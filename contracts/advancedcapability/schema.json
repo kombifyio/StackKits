@@ -152,9 +152,27 @@
           "type": "string",
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
         },
+        "testFault": {
+          "$ref": "#/$defs/ApplicationReleaseTestFault",
+          "description": "TestFault is present only on a capability Homelab issues for a test identity in a test tenant. The node runs the real update and then treats the named stage as failed, so the rollback (verify) or the rollback itself (rollback) is exercised."
+        },
         "useCaseRef": {
           "type": "string",
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+        }
+      }
+    },
+    "ApplicationReleaseTestFault": {
+      "description": "ApplicationReleaseTestFault forces one failure of a scoped release update after it started, for a fixture journey: stage verify fails the update after its live verify passed, so the node rolls back to the prior release and data; stage rollback also fails that rollback after the prior data is restored and before the prior release is applied, so the node reports rollback_failed. It grants nothing beyond its ApplicationRelease scope.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "stage"
+      ],
+      "properties": {
+        "stage": {
+          "type": "string",
+          "pattern": "^(verify|rollback)$"
         }
       }
     },

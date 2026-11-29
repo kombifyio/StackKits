@@ -19,6 +19,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 
 	wire "github.com/kombifyio/stackkits/contracts/advancedcapability"
@@ -633,6 +634,10 @@ func verifyRestoreDrillRuntime(
 }
 
 func writeRestoreDrillDenial(cmd *cobra.Command, drillID string, err error) error {
+	var ownerDecision *resolvedplan.PrivilegedRouteOwnerDecision
+	if errors.As(err, &ownerDecision) {
+		return machineAwareCommandError(cmd, err)
+	}
 	reason, ok := advancedcapability.Reason(err)
 	if !ok {
 		now := time.Now().UTC()

@@ -20,6 +20,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 )
 
@@ -282,6 +283,10 @@ func ptrTrustBundle(bundle advancedcapability.TrustBundle) *advancedcapability.T
 }
 
 func writeAdvancedChangeSetDenial(cmd *cobra.Command, err error) error {
+	var ownerDecision *resolvedplan.PrivilegedRouteOwnerDecision
+	if errors.As(err, &ownerDecision) {
+		return machineAwareCommandError(cmd, err)
+	}
 	reason, ok := advancedcapability.Reason(err)
 	if !ok {
 		if changesetReason, typed := advancedchangeset.Reason(err); typed {

@@ -51,6 +51,7 @@
     {"name": "useCaseRef", "regexp": "^[a-z0-9][a-z0-9-]{0,62}$"},
     {"name": "releaseTag", "regexp": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     {"name": "releaseKind", "regexp": "^(tested|untested)$"},
+    {"name": "applicationReleaseTestFaultStage", "regexp": "^(verify|rollback)$"},
     {"name": "ownApplicationName", "regexp": "^[a-z][a-z0-9-]{0,39}$"},
     {"name": "ownApplicationAction", "regexp": "^(start|stop|restart|update|rollback|discard-checkpoint)$"},
     {"name": "ownApplicationOperationId", "regexp": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"}
@@ -88,7 +89,15 @@
         {"json": "releaseKind", "go": "ReleaseKind", "type": "string", "pattern": "releaseKind"},
         {"json": "targetDigest", "go": "TargetDigest", "type": "string", "pattern": "sha256Digest"},
         {"json": "targetRelease", "go": "TargetRelease", "type": "string", "pattern": "releaseTag"},
+        {"json": "testFault", "go": "TestFault", "type": "object:ApplicationReleaseTestFault", "optional": true, "doc": "TestFault is present only on a capability Homelab issues for a test identity in a test tenant. The node runs the real update and then treats the named stage as failed, so the rollback (verify) or the rollback itself (rollback) is exercised."},
         {"json": "useCaseRef", "go": "UseCaseRef", "type": "string", "pattern": "useCaseRef"}
+      ]
+    },
+    {
+      "go": "ApplicationReleaseTestFault",
+      "doc": "ApplicationReleaseTestFault forces one failure of a scoped release update after it started, for a fixture journey: stage verify fails the update after its live verify passed, so the node rolls back to the prior release and data; stage rollback also fails that rollback after the prior data is restored and before the prior release is applied, so the node reports rollback_failed. It grants nothing beyond its ApplicationRelease scope.",
+      "fields": [
+        {"json": "stage", "go": "Stage", "type": "string", "pattern": "applicationReleaseTestFaultStage"}
       ]
     },
     {

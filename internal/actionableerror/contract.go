@@ -4,19 +4,26 @@ package actionableerror
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
 
 const SchemaVersionV1 = "stackkit.actionable-error/v1"
+const MaxAccessPolicyRefs = 8
+
+var accessPolicyRefPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$`)
+
+func IsAccessPolicyRef(ref string) bool { return accessPolicyRefPattern.MatchString(ref) }
 
 type Contract struct {
-	SchemaVersion string   `json:"schemaVersion"`
-	Code          string   `json:"code"`
-	ReasonCode    string   `json:"reasonCode"`
-	Message       string   `json:"message"`
-	UserGuidance  []string `json:"userGuidance"`
-	Retryable     bool     `json:"retryable"`
+	SchemaVersion    string   `json:"schemaVersion"`
+	Code             string   `json:"code"`
+	ReasonCode       string   `json:"reasonCode"`
+	Message          string   `json:"message"`
+	UserGuidance     []string `json:"userGuidance"`
+	Retryable        bool     `json:"retryable"`
+	AccessPolicyRefs []string `json:"accessPolicyRefs,omitempty"`
 	// RetryAfter is the RFC 3339 UTC time an external authority named for the
 	// next attempt; it is omitted when no authority named one.
 	RetryAfter string `json:"retryAfter,omitempty"`
@@ -47,6 +54,14 @@ func (c Contract) Validate() error {
 	}
 	if len(c.UserGuidance) == 0 {
 		return errors.New("actionable error requires at least one recovery action")
+	}
+	if len(c.AccessPolicyRefs) > MaxAccessPolicyRefs {
+		return errors.New("actionable error has too many access policy references")
+	}
+	for _, ref := range c.AccessPolicyRefs {
+		if !IsAccessPolicyRef(ref) {
+			return errors.New("actionable error has an invalid access policy reference")
+		}
 	}
 	if c.RetryAfter != "" {
 		parsed, err := time.Parse(time.RFC3339, c.RetryAfter)

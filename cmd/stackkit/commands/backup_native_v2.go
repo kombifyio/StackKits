@@ -24,6 +24,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 )
 
@@ -144,7 +145,19 @@ func runNativeV2BackupRequest(
 		ctx = context.Background()
 	}
 	workspace := getWorkDir()
-	initial, err := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile)
+	inspect := func(ctx context.Context) (nativeV2BackupAuthority, *resolvedplan.PrivilegedRouteOwnerDecision, error) {
+		current, err := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile)
+		var refusal *resolvedplan.PrivilegedRouteOwnerDecision
+		if operation != nativeV2BackupStatus || !errors.As(err, &refusal) {
+			return current, nil, err
+		}
+		historical, sourceErr := inspectLegacyPrivilegedRouteBackupStatus(ctx, workspace, specFile)
+		if sourceErr != nil {
+			return nativeV2BackupAuthority{}, nil, errors.Join(err, fmt.Errorf("backup status cannot verify the retained Apply: %w", sourceErr))
+		}
+		return historical, refusal, nil
+	}
+	initial, initialWarning, err := inspect(ctx)
 	if err != nil {
 		if operation == nativeV2BackupStatus && errors.Is(err, errBackupSourceAbsent) {
 			// On the read only: this server has no backup to check.
@@ -155,11 +168,11 @@ func runNativeV2BackupRequest(
 	var result any
 	execute := func(ctx context.Context) error {
 		observe := func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
-			current, inspectErr := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile)
+			current, warning, inspectErr := inspect(ctx)
 			if inspectErr != nil {
 				return fmt.Errorf("backup %s locked authority: %w", operation, inspectErr)
 			}
-			if !sameNativeV2BackupAuthority(initial, current) {
+			if !sameNativeV2BackupAuthority(initial, current) || !reflect.DeepEqual(initialWarning, warning) {
 				return errors.New("native v2 backup authority changed while acquiring the output lock")
 			}
 			var scheduleAuthorization localbackupschedule.Authorization
@@ -201,6 +214,17 @@ func runNativeV2BackupRequest(
 				}
 			}
 			result, inspectErr = continueNativeV2Backup(ctx, operation, current, request)
+			if inspectErr == nil && warning != nil {
+				status, ok := result.(backuplifecycle.RepositoryStatus)
+				if !ok {
+					return errors.New("historical backup observation returned no repository status")
+				}
+				detail := warning.ActionableError()
+				result = retainedBackupStatus{
+					RepositoryStatus: status, AppliedPlanHash: current.Lineage.Binding.PlanHash,
+					Warning: retainedBackupWarning{ReasonCode: detail.ReasonCode, Message: detail.Message, AccessPolicyRefs: detail.AccessPolicyRefs},
+				}
+			}
 			if inspectErr == nil && request.Scheduled {
 				inspectErr = completeScheduledNativeBackup(current, scheduleAuthorization, result)
 			}
@@ -708,6 +732,12 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No new snapshot: the approved schedule has no pending UTC slot.")
 		return err
 	}
+	if retained, ok := result.(retainedBackupStatus); ok {
+		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Warning: %s (%s)\nShowing backups for the last verified Apply.\n", retained.Warning.Message, retained.Warning.ReasonCode); err != nil {
+			return err
+		}
+		result = retained.RepositoryStatus
+	}
 	if status, ok := result.(backuplifecycle.RepositoryStatus); operation == nativeV2BackupStatus && ok {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Repository ready: %t\nConsistency: %s\n", status.Ready, status.Consistency); err != nil {
 			return err
@@ -787,4 +817,16 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\n", operation)
 	return err
+}
+
+type retainedBackupStatus struct {
+	backuplifecycle.RepositoryStatus
+	AppliedPlanHash string                `json:"appliedPlanHash"`
+	Warning         retainedBackupWarning `json:"warning"`
+}
+
+type retainedBackupWarning struct {
+	ReasonCode       string   `json:"reasonCode"`
+	Message          string   `json:"message"`
+	AccessPolicyRefs []string `json:"accessPolicyRefs,omitempty"`
 }

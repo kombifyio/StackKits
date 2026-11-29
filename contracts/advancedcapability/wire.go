@@ -173,6 +173,12 @@ func (c Capability) ValidateClaims() error {
 			validation := err.(*ValidationError)
 			return invalid("applicationRelease."+validation.Field, validation.Detail)
 		}
+		if c.ApplicationRelease.TestFault != nil {
+			if err := c.ApplicationRelease.TestFault.checkFormats(); err != nil {
+				validation := err.(*ValidationError)
+				return invalid("applicationRelease.testFault."+validation.Field, validation.Detail)
+			}
+		}
 	}
 	lifecycleOperation := slices.Contains(c.AllowedOperations, OperationOwnApplicationLifecycle)
 	if lifecycleOperation || c.OwnApplicationLifecycle != nil {

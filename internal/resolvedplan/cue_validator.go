@@ -163,6 +163,9 @@ func (v *CUEContractValidator) normalizeBinding(definition KitDefinition, spec S
 	}
 	value, err := v.normalizeContract("binding", "foundation.#KitSpecBinding", "{definition: "+string(definitionJSON)+", spec: "+string(specJSON)+"}")
 	if err != nil {
+		if refusal := v.privilegedRouteOwnerDecision(definitionJSON, spec); refusal != nil {
+			return nil, nil, refusal
+		}
 		// If both documents are valid on their own, a failure of the binding is
 		// specifically a definition/spec profile mismatch. If either standalone
 		// document is invalid (for example an unknown field), preserve that as a

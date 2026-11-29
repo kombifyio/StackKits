@@ -5,11 +5,11 @@
   "source": {
     "repository": "github.com/kombifyio/stackkits",
     "path": "contracts/advancedcapability/contract.json",
-    "sha256": "014921c76cb7923b845ac5863619abbcc831af72f4dc01962995ae40aad98bf4"
+    "sha256": "cbe8cc3314adef1adcacce4c884e198d38a2826edd2b3929ceaaa60f5ca2b7d5"
   },
   "outputs": {
-    "advancedcapability_gen.go": "c6535f35e18758c6a312ad1fc45176033fe6185c89cb9ea58576407e441ec11c",
-    "schema.json": "ff3bbf87e2edd75799c885461ec8576e5d550a5cb721e3ac5ce45bf7978bc1f5",
+    "advancedcapability_gen.go": "b484efa13cdfbbcc25d57b94c937e2843da4b9ea2749ab13b4ed130e0e1aa24e",
+    "schema.json": "ab97c055a2939216feae763f3b10ba1f5258e7f55a1b7b3eeeb2b8ae0b32b6e9",
     "testdata/advanced-capability-v1.json": "e5b6cae9c30171ef8965bbd440a607fca408659375c3d24ec0eb2d726cae632a",
     "testdata/advanced-capability-v1.trust-bundle.json": "4add1a28ecffe1e958983255b6aee467c3c6c0a37f84e0ca5f18577ed4590cb7",
     "testdata/application-release-v1.json": "c87f008b0a85187b24b0a1ba4030910c6e91379096f51efd33ba101da87e5513",

@@ -1,0 +1,82 @@
+package resolvedplan
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/kombifyio/stackkits/internal/actionableerror"
+)
+
+const privilegedRouteOwnerDecisionReason = "privileged_route_owner_decision_required"
+
+type PrivilegedRouteOwnerDecision struct {
+	accessPolicyRefs []string
+}
+
+func (e *PrivilegedRouteOwnerDecision) Error() string {
+	return privilegedRouteOwnerDecisionReason + ": " + e.ActionableError().Message
+}
+
+func (e *PrivilegedRouteOwnerDecision) ActionableStatus() string { return "failed" }
+
+func (e *PrivilegedRouteOwnerDecision) ActionableError() actionableerror.Contract {
+	message := "A privileged access policy is not local-only and has no explicit owner opt-in."
+	if len(e.accessPolicyRefs) > 0 {
+		message = "Privileged access policies without owner opt-in: " + strings.Join(e.accessPolicyRefs, ", ") + "."
+	}
+	detail := actionableerror.New("stackkit_command_failed", privilegedRouteOwnerDecisionReason, message, []string{
+		"The owner can choose local-only administration, without opting in to remote access.",
+		"Keeping public administration requires an explicit owner decision and a policy that enforces enrolled-device authentication and owner step-up for human access.",
+	}, false)
+	detail.AccessPolicyRefs = slices.Clone(e.accessPolicyRefs)
+	return detail
+}
+
+func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byte, spec StackSpecV2) *PrivilegedRouteOwnerDecision {
+	access, _ := spec["access"].(map[string]any)
+	if len(access) == 0 {
+		return nil
+	}
+	lanBound, err := v.normalizeContract("access-lan-bound-privileges", "foundation.#AccessLANBoundPrivilegesV2")
+	var privileges []string
+	if err != nil || lanBound.Decode(&privileges) != nil {
+		return nil
+	}
+	var diagnosticAccess map[string]any
+	var refs []string
+	for ref, raw := range access {
+		policy, _ := raw.(map[string]any)
+		exposure, _ := policy["exposure"].(string)
+		privilege, _ := policy["privilege"].(string)
+		value, present := policy["ownerRemoteOptIn"]
+		optIn, valid := value.(bool)
+		if (exposure != "public" && exposure != "remote-private") || !slices.Contains(privileges, privilege) || (present && (!valid || optIn)) {
+			continue
+		}
+		if diagnosticAccess == nil {
+			diagnosticAccess = maps.Clone(access)
+		}
+		diagnosticPolicy := maps.Clone(policy)
+		diagnosticPolicy["ownerRemoteOptIn"] = true
+		diagnosticAccess[ref] = diagnosticPolicy
+		if actionableerror.IsAccessPolicyRef(ref) {
+			refs = append(refs, ref)
+		}
+	}
+	if diagnosticAccess == nil {
+		return nil
+	}
+	diagnosticSpec := maps.Clone(spec)
+	diagnosticSpec["access"] = diagnosticAccess
+	diagnosticJSON, err := json.Marshal(diagnosticSpec)
+	if err != nil || requireSessionScopableDomain(diagnosticSpec) != nil {
+		return nil
+	}
+	if err := v.validateContract("binding", "foundation.#KitSpecBinding", "{definition: "+string(definitionJSON)+", spec: "+string(diagnosticJSON)+"}"); err != nil {
+		return nil
+	}
+	slices.Sort(refs)
+	return &PrivilegedRouteOwnerDecision{accessPolicyRefs: refs[:min(actionableerror.MaxAccessPolicyRefs, len(refs))]}
+}

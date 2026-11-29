@@ -99,26 +99,27 @@ func IsOperation(value string) bool {
 }
 
 var (
-	issuerIdPattern                  = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
-	stackIdPattern                   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
-	ownerRefPattern                  = regexp.MustCompile(`^owner/local/[0-9a-f]{32}$`)
-	keyIdPattern                     = regexp.MustCompile(`^ed25519://sha256/[0-9a-f]{64}$`)
-	capabilityIdPattern              = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-	renewalIdentityPattern           = regexp.MustCompile(`^[A-Za-z0-9_:@|.-]{1,180}$`)
-	renewalJobIdPattern              = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{7,99}$`)
-	sha256DigestPattern              = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	backupTargetRefPattern           = regexp.MustCompile(`^backup-target://sha256/[0-9a-f]{64}$`)
-	custodyAttestationRefPattern     = regexp.MustCompile(`^backup-custody-attestation://sha256/[0-9a-f]{64}$`)
-	decimalInt64Pattern              = regexp.MustCompile(`^(0|[1-9][0-9]{0,18})$`)
-	transferOperationIdPattern       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	transferRetirementRolePattern    = regexp.MustCompile(`^(source|destination)$`)
-	transferReceiveStepPattern       = regexp.MustCompile(`^(admit|prepare|import)$`)
-	useCaseRefPattern                = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
-	releaseTagPattern                = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
-	releaseKindPattern               = regexp.MustCompile(`^(tested|untested)$`)
-	ownApplicationNamePattern        = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	ownApplicationActionPattern      = regexp.MustCompile(`^(start|stop|restart|update|rollback|discard-checkpoint)$`)
-	ownApplicationOperationIdPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+	issuerIdPattern                         = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	stackIdPattern                          = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,127}$`)
+	ownerRefPattern                         = regexp.MustCompile(`^owner/local/[0-9a-f]{32}$`)
+	keyIdPattern                            = regexp.MustCompile(`^ed25519://sha256/[0-9a-f]{64}$`)
+	capabilityIdPattern                     = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+	renewalIdentityPattern                  = regexp.MustCompile(`^[A-Za-z0-9_:@|.-]{1,180}$`)
+	renewalJobIdPattern                     = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{7,99}$`)
+	sha256DigestPattern                     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	backupTargetRefPattern                  = regexp.MustCompile(`^backup-target://sha256/[0-9a-f]{64}$`)
+	custodyAttestationRefPattern            = regexp.MustCompile(`^backup-custody-attestation://sha256/[0-9a-f]{64}$`)
+	decimalInt64Pattern                     = regexp.MustCompile(`^(0|[1-9][0-9]{0,18})$`)
+	transferOperationIdPattern              = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	transferRetirementRolePattern           = regexp.MustCompile(`^(source|destination)$`)
+	transferReceiveStepPattern              = regexp.MustCompile(`^(admit|prepare|import)$`)
+	useCaseRefPattern                       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	releaseTagPattern                       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	releaseKindPattern                      = regexp.MustCompile(`^(tested|untested)$`)
+	applicationReleaseTestFaultStagePattern = regexp.MustCompile(`^(verify|rollback)$`)
+	ownApplicationNamePattern               = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	ownApplicationActionPattern             = regexp.MustCompile(`^(start|stop|restart|update|rollback|discard-checkpoint)$`)
+	ownApplicationOperationIdPattern        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
 )
 
 // Capability is one stackkit.advanced-capability/v1 document. Its canonical
@@ -175,7 +176,22 @@ type ApplicationRelease struct {
 	ReleaseKind   string `json:"releaseKind"`
 	TargetDigest  string `json:"targetDigest"`
 	TargetRelease string `json:"targetRelease"`
-	UseCaseRef    string `json:"useCaseRef"`
+	// TestFault is present only on a capability Homelab issues for a test
+	// identity in a test tenant. The node runs the real update and then treats
+	// the named stage as failed, so the rollback (verify) or the rollback itself
+	// (rollback) is exercised.
+	TestFault  *ApplicationReleaseTestFault `json:"testFault,omitempty"`
+	UseCaseRef string                       `json:"useCaseRef"`
+}
+
+// ApplicationReleaseTestFault forces one failure of a scoped release update
+// after it started, for a fixture journey: stage verify fails the update
+// after its live verify passed, so the node rolls back to the prior release
+// and data; stage rollback also fails that rollback after the prior data is
+// restored and before the prior release is applied, so the node reports
+// rollback_failed. It grants nothing beyond its ApplicationRelease scope.
+type ApplicationReleaseTestFault struct {
+	Stage string `json:"stage"`
 }
 
 // BackupRenewal authorizes one local staged drill against unchanged applied
@@ -348,6 +364,10 @@ func (a ApplicationRelease) appendCanonical(out []byte) []byte {
 	out = strconv.AppendQuote(out, a.TargetDigest)
 	out = append(out, ",\"targetRelease\":"...)
 	out = strconv.AppendQuote(out, a.TargetRelease)
+	if a.TestFault != nil {
+		out = append(out, ",\"testFault\":"...)
+		out = a.TestFault.appendCanonical(out)
+	}
 	out = append(out, ",\"useCaseRef\":"...)
 	out = strconv.AppendQuote(out, a.UseCaseRef)
 	return append(out, '}')
@@ -366,6 +386,21 @@ func (a ApplicationRelease) checkFormats() error {
 	}
 	if !useCaseRefPattern.MatchString(a.UseCaseRef) {
 		return invalid("useCaseRef", "is not canonical")
+	}
+	return nil
+}
+
+// appendCanonical appends the RFC 8785 bytes of ApplicationReleaseTestFault.
+func (a ApplicationReleaseTestFault) appendCanonical(out []byte) []byte {
+	out = append(out, "{\"stage\":"...)
+	out = strconv.AppendQuote(out, a.Stage)
+	return append(out, '}')
+}
+
+// checkFormats checks the constant and pattern members of ApplicationReleaseTestFault.
+func (a ApplicationReleaseTestFault) checkFormats() error {
+	if !applicationReleaseTestFaultStagePattern.MatchString(a.Stage) {
+		return invalid("stage", "is not canonical")
 	}
 	return nil
 }

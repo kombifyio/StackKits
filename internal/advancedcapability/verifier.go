@@ -88,7 +88,7 @@ func Verify(raw []byte, request Request) (Grant, error) {
 	if request.Operation == OperationApplicationTransferReceive && (document.TransferReceive == nil || *document.TransferReceive != *request.TransferReceive) {
 		return Grant{}, deny(ReasonCapabilityScopeMismatch, "transferReceive", "does not match the local receiving intent, source Owner and step")
 	}
-	if request.Operation == OperationApplicationReleaseUpdate && (document.ApplicationRelease == nil || *document.ApplicationRelease != *request.ApplicationRelease) {
+	if request.Operation == OperationApplicationReleaseUpdate && (document.ApplicationRelease == nil || applicationReleaseScope(*document.ApplicationRelease) != applicationReleaseScope(*request.ApplicationRelease)) {
 		return Grant{}, deny(ReasonCapabilityScopeMismatch, "applicationRelease", "does not match the local use case, release, digest and release kind")
 	}
 	if request.Operation == OperationOwnApplicationLifecycle && (document.OwnApplicationLifecycle == nil || *document.OwnApplicationLifecycle != *request.OwnApplicationLifecycle) {
@@ -150,6 +150,9 @@ func validateVerificationRequest(request Request) error {
 	}
 	if request.ApplicationRelease != nil && request.Operation != OperationApplicationReleaseUpdate {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "cannot authorize another operation")
+	}
+	if request.ApplicationRelease != nil && request.ApplicationRelease.TestFault != nil {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease.testFault", "is chosen by the issuer, never by the local caller")
 	}
 	if request.Operation == OperationOwnApplicationLifecycle && request.OwnApplicationLifecycle == nil {
 		return deny(ReasonCapabilityScopeMismatch, "ownApplicationLifecycle", "authenticated local scope is required")
@@ -306,4 +309,12 @@ func VerifyTrustedDigest(bundle *TrustBundle, issuerID, keyID string, digest, si
 		return deny(ReasonCapabilitySignatureInvalid, "signature", "does not verify against the trusted issuer key")
 	}
 	return nil
+}
+
+// applicationReleaseScope is the locally reconstructed part of an application
+// release scope: use case, release, digest and kind. The issuer's optional
+// test fault is not part of it; the caller reads it from the verified grant.
+func applicationReleaseScope(scope wire.ApplicationRelease) wire.ApplicationRelease {
+	scope.TestFault = nil
+	return scope
 }

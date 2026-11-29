@@ -67,3 +67,18 @@ release (`releaseKind`). A managed node reconstructs every field from its own
 application; the grant permits that one release override and the automatic
 rollback of the same operation, nothing else. Older consumers reject the new
 operation; existing conformance bytes remain unchanged.
+
+The optional `testFault` member (`{"stage": "verify" | "rollback"}`) is for
+fixture journeys only: Homelab adds it only for a test identity in a test
+tenant. It is not part of the locally reconstructed scope; the node reads it
+from the verified grant, runs the real update and then fails it at the named
+stage (`verify`: after the live verify passed, so the automatic rollback runs;
+`rollback`: after that rollback restored the prior data and before the prior
+release is applied, so the node reports `rollback_failed`). A consumer that
+predates the member rejects such a capability as an unknown member, so the
+update is refused before anything stops. Capabilities without it keep their
+bytes. The fault applies only to an uninterrupted `--apply`: a run that stops
+after its checkpoint completed is not resumed by `--operation-id` (which resumes
+only an unfinished checkpoint), and a node whose release record carries
+`managed.testFault` must not go back to a CLI that predates it, because that
+CLI cannot read its release records. Both are lab-node constraints.

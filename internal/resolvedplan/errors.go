@@ -49,6 +49,7 @@ type CompileError struct {
 	Code    ErrorCode
 	Path    string
 	Message string
+	cause   error
 }
 
 func (e *CompileError) Error() string {
@@ -57,6 +58,8 @@ func (e *CompileError) Error() string {
 	}
 	return fmt.Sprintf("resolvedplan %s at %s: %s", e.Code, e.Path, e.Message)
 }
+
+func (e *CompileError) Unwrap() error { return e.cause }
 
 func fail(code ErrorCode, path, format string, args ...any) error {
 	return &CompileError{Code: code, Path: path, Message: fmt.Sprintf(format, args...)}

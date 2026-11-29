@@ -249,6 +249,7 @@ const (
 	updateFailedVerify             = "verify_failed"
 	updateFailedCheckpoint         = "checkpoint_failed"
 	updateFailedRollback           = "rollback_failed"
+	updateTestFaultInjected        = "test_fault_injected"
 	updateOutcomeUpdated           = "updated"
 	updateOutcomeRolledBack        = "rolled_back"
 	updateOutcomeRollbackFailed    = "rollback_failed"
@@ -659,7 +660,13 @@ func admitApplicationReleaseIntent(workspace string, canonical []byte, plan gene
 		return nil, refuse(err)
 	}
 	digest := sha256.Sum256(raw)
-	return &applicationrelease.ManagedAuthority{CapabilityID: grant.CapabilityID, CapabilitySHA256: "sha256:" + hex.EncodeToString(digest[:]), IssuerID: grant.IssuerID, KeyID: grant.KeyID}, nil
+	authority := &applicationrelease.ManagedAuthority{CapabilityID: grant.CapabilityID, CapabilitySHA256: "sha256:" + hex.EncodeToString(digest[:]), IssuerID: grant.IssuerID, KeyID: grant.KeyID}
+	// A fixture capability's forced failure is the issuer's signed choice; the
+	// owner-signed record keeps it so a resumed update fails the same way.
+	if grant.ApplicationRelease != nil && grant.ApplicationRelease.TestFault != nil {
+		authority.TestFault = grant.ApplicationRelease.TestFault.Stage
+	}
+	return authority, nil
 }
 
 // applicationReleaseIntentManaged reports whether the intent is Homelab

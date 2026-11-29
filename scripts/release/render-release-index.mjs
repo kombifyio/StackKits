@@ -173,10 +173,15 @@ export function main(argv = process.argv.slice(2)) {
     attestation: options.attestation,
     certificateIdentity: options['certificate-identity']
   })
-  const notes = renderReleaseNotes(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'), options.tag)
+  const indexBytes = `${JSON.stringify(index, null, 2)}\n`
+  const notes = {
+    ...renderReleaseNotes(readFileSync(new URL('../../CHANGELOG.md', import.meta.url), 'utf8'), options.tag),
+    edition: 'public',
+    releaseIndexSha256: createHash('sha256').update(indexBytes).digest('hex')
+  }
   writeFileSync(path.join(path.dirname(path.resolve(options.output)), 'stackkits-release-notes-v1.json'),
     `${JSON.stringify(notes, null, 2)}\n`, { mode: 0o600 })
-  writeFileSync(path.resolve(options.output), `${JSON.stringify(index, null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(path.resolve(options.output), indexBytes, { mode: 0o600 })
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {

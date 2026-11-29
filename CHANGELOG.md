@@ -1,5 +1,9 @@
 # Changelog
 
+- Added: a fixture journey can force a scoped application update to fail after it started (platform-yvz7l8). The `application-release.update` capability takes an optional `applicationRelease.testFault` (`{"stage": "verify"}` or `{"stage": "rollback"}`) that only Homelab sets, and only for a test identity in a test tenant. The node reads it from the verified grant (a local caller cannot choose one, and it is not part of the reconstructed scope), keeps it in the owner-signed release record and runs the real update: `verify` fails it after its live verify passed, so the automatic rollback to the prior release and data runs and the result is `rolled_back` with `reason_code` `test_fault_injected`; `rollback` also stops that rollback after the prior data is restored and before the prior release is applied, so the result is `rollback_failed`. A node whose CLI predates the member refuses such a capability (unknown member) before anything stops. Real updates and existing capability bytes are unchanged.
+
+- Added: the signed public release notes record the runtime edition with the digest of its release index, without changing the index format older nodes use for upgrades. The private hosted-pack companion stays separate from the public export (platform-0vq2zf).
+
 - Changed: the recommended release now needs all three declared lanes (public package, KVM release matrix and the closed-window Core Trio lifecycle) bound to one release `checksums.txt` digest; `recommended.json` stays `stackkits.recommended-release/v1` with additive fields. A dedicated `publish-recommendation-r2.yml` stages the tag and its upgrade predecessor on R2, verifies the served bytes and writes the recommendation last, so a recommendation from the earlier two-lane rule is withdrawn until a release qualifies on all three. The release mirror runs from `main` (`--assets-only`), keeps the recommended, predecessor and reserved tags and never prunes when its live documents are unreadable. The public docs sync is dispatched after each release again, and the public CI installs pnpm and verifies a dispatched tag without cancellation (platform-m09kf.8.1).
 
 - Removed: the unused pre-1.0 HTTP v1 tfvars and preview generators. Architecture v2 generation uses an Inventory-bound ResolvedPlan through the governed CLI/executor path.
@@ -315,6 +319,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: a StackSpec with a non-local privileged access policy and no owner opt-in is refused with `privileged_route_owner_decision_required` and the affected access policy identifiers. The access requirements are unchanged; a refusal never edits the specification.
+
 - Existing Home Assistant adoption is dispatchable as `application.home-graph.adopt`; confirmed decisions converge before leader changes, populated registries stay observed, and HA-leading synchronization returns a graph mirror.
 
 - Added: catalog operation `application.home-graph.loxone-import` (read-only, `stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file {homeGraphDocumentFile} --json`) and the result schema `stackkit.loxone-import-result/v1`, so Techstack can dispatch the Loxone import on a managed node (platform-cn7fa.6). The Miniserver credential stays a node file and is never part of the dispatch.
@@ -494,6 +500,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.1 (2026-11-29)
+
+### Added
+
+* **homelab:** expose installed use-case configuration as a read
+* record applied release edition and verify use-case changes
+* **stackkits:** let a fixture capability force an application update failure
+
+### Fixed
+
+* **backup:** observe a verified retained generation
+* **stackkits:** explain legacy privileged route refusals
 
 ## 0.62.0 (2026-11-29)
 

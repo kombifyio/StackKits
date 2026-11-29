@@ -183,6 +183,10 @@ func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
 	}
 	normalizedDefinition, normalizedSpec, err := c.options.ContractValidator.normalizeBinding(input.Definition, input.Spec)
 	if err != nil {
+		var refusal *PrivilegedRouteOwnerDecision
+		if errors.As(err, &refusal) {
+			return nil, &CompileError{Code: ErrContractValidation, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + refusal.Error(), cause: refusal}
+		}
 		code := ErrContractValidation
 		var bindingErr *cueBindingError
 		if errors.As(err, &bindingErr) && bindingErr.profileMismatch {

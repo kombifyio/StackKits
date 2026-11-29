@@ -67,7 +67,21 @@ type ManagedAuthority struct {
 	CapabilitySHA256 string `json:"capabilitySha256"`
 	IssuerID         string `json:"issuerId"`
 	KeyID            string `json:"keyId"`
+	// TestFault is the stage (TestFaultVerify or TestFaultRollback) a fixture
+	// capability named for a forced failure; empty for every real update.
+	TestFault string `json:"testFault,omitempty"`
 }
+
+// Stages of a fixture capability's forced failure (the capability's
+// applicationRelease.testFault.stage).
+const (
+	// TestFaultVerify fails the update after its live verify passed, so the
+	// automatic rollback runs.
+	TestFaultVerify = "verify"
+	// TestFaultRollback also fails that rollback after the prior data is
+	// restored and before the prior release is applied.
+	TestFaultRollback = "rollback"
+)
 
 // Volume is one governed live volume of the application and its retained,
 // operation-bound copy.
@@ -158,6 +172,9 @@ func (record Record) validate() error {
 	}
 	if record.Managed != nil && (record.Managed.CapabilityID == "" || len(record.Managed.CapabilitySHA256) != len("sha256:")+64 || record.Managed.IssuerID == "" || record.Managed.KeyID == "") {
 		return errors.New("applicationrelease: managed authority is incomplete")
+	}
+	if record.Managed != nil && record.Managed.TestFault != "" && record.Managed.TestFault != TestFaultVerify && record.Managed.TestFault != TestFaultRollback {
+		return errors.New("applicationrelease: managed test fault is unknown")
 	}
 	if _, known := transitions[record.State]; !known && record.Open() {
 		return errors.New("applicationrelease: record state is unknown")

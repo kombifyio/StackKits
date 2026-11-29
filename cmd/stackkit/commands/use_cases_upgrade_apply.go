@@ -111,6 +111,11 @@ func applyApplicationRelease(ctx context.Context, cmd *cobra.Command, o useCaseU
 	}
 	if checkpointFailure == nil && record.State == applicationrelease.StateCheckpointed {
 		reason, failure := converge()
+		if failure == nil && applicationReleaseTestFault(record) != "" {
+			// A fixture capability fails the update after the target release
+			// passed its live verify, so the real rollback runs from here.
+			reason, failure = updateTestFaultInjected, fmt.Errorf("test fault %s of capability %s: the update is failed after its live verify passed", applicationReleaseTestFault(record), record.Managed.CapabilityID)
+		}
 		if failure == nil {
 			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
 			result.NextSteps = []string{
@@ -132,7 +137,15 @@ func rollbackFailedApplicationUpdate(ctx context.Context, cmd *cobra.Command, o 
 	rolled, abandoned, err := rollbackApplicationRelease(ctx, wd, record.OperationID)
 	if err == nil {
 		record = rolled
-		if !abandoned {
+		switch {
+		case abandoned:
+		case injectedRollbackFault(record, reason):
+			// A fixture capability fails the rollback of its own forced failure
+			// after the prior data is restored and before the prior release is
+			// applied: the record stays rolled-back and the application stays
+			// stopped. A real forward failure always takes the normal recovery.
+			err = fmt.Errorf("test fault %s of capability %s: the prior release was not applied", applicationrelease.TestFaultRollback, record.Managed.CapabilityID)
+		default:
 			if _, err = converge(); err == nil {
 				record, err = finalizeApplicationRelease(ctx, wd, record.OperationID)
 			}
@@ -141,9 +154,32 @@ func rollbackFailedApplicationUpdate(ctx context.Context, cmd *cobra.Command, o 
 	if err != nil {
 		result := applicationUpdateResultFor(record, updateOutcomeRollbackFailed, reason, failure.Error()+"; rollback: "+err.Error())
 		result.NextSteps = []string{"stackkit use-cases upgrade --status " + record.OperationID, "stackkit use-cases upgrade --rollback " + record.OperationID + " --owner-approve (repeat the rollback)"}
+		if injectedRollbackFault(record, reason) {
+			// The prior data and intent are back; only the prior release is not
+			// applied yet, and a rolled-back record takes no second rollback.
+			result.NextSteps = []string{
+				"stackkit generate && stackkit apply --auto-approve && stackkit verify (start the prior release on the restored data)",
+				"stackkit use-cases upgrade --finalize " + record.OperationID + " --owner-approve (then remove the retained data)",
+			}
+		}
 		return writeApplicationUpdateResult(cmd, o, result, errors.Join(failure, err))
 	}
 	return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRolledBack, reason, failure.Error()), failure)
+}
+
+// applicationReleaseTestFault is the forced-failure stage a fixture
+// capability named, or "" for every real update.
+func applicationReleaseTestFault(record applicationrelease.Record) string {
+	if record.Managed == nil {
+		return ""
+	}
+	return record.Managed.TestFault
+}
+
+// injectedRollbackFault reports whether this rollback follows the forced
+// failure of a fixture capability whose stage is rollback.
+func injectedRollbackFault(record applicationrelease.Record, reason string) bool {
+	return reason == updateTestFaultInjected && applicationReleaseTestFault(record) == applicationrelease.TestFaultRollback
 }
 
 // runApplicationReleaseOverrides reports every release override of the
