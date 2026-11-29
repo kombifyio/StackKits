@@ -59,12 +59,7 @@ type GuacamoleWorkloadBundleDescriptor struct {
 }
 
 func GuacamoleWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(guacamoleWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: guacamoleWorkloadTemplateRef, Version: guacamoleWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(guacamoleWorkloadTemplateRef, guacamoleWorkloadVersion, guacamoleWorkloadRendererSchema())
 }
 
 type guacamoleWorkloadBundleRenderer struct{ contract RendererContract }

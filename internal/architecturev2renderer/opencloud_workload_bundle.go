@@ -40,12 +40,7 @@ type OpencloudWorkloadBundleDescriptor struct {
 }
 
 func OpencloudWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(opencloudWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: opencloudWorkloadTemplateRef, Version: opencloudWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(opencloudWorkloadTemplateRef, opencloudWorkloadVersion, opencloudWorkloadRendererSchema())
 }
 
 type opencloudWorkloadBundleRenderer struct{ contract RendererContract }

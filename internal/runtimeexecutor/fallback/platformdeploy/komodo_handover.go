@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
-func (a *KomodoAdapter) HostStackAttachment(ctx context.Context, ref DeploymentRef, directory string) (string, error) {
+func (a *KomodoAdapter) HostStackAttachment(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string) (string, error) {
 	if err := a.validateConfig(); err != nil {
 		return "", err
 	}
@@ -22,7 +24,7 @@ func (a *KomodoAdapter) HostStackAttachment(ctx context.Context, ref DeploymentR
 // SetHostStackAttachment changes only the server attachment of an existing
 // exact host project. Komodo 2.3.3 UpdateStack does not execute Compose; unlike
 // DeleteStack this retains the running project and its API identity.
-func (a *KomodoAdapter) SetHostStackAttachment(ctx context.Context, ref DeploymentRef, directory string, attached bool) error {
+func (a *KomodoAdapter) SetHostStackAttachment(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string, attached bool) error {
 	if err := a.validateConfig(); err != nil {
 		return err
 	}
@@ -62,7 +64,7 @@ func (a *KomodoAdapter) SetHostStackAttachment(ctx context.Context, ref Deployme
 	return nil
 }
 
-func (a *KomodoAdapter) readBoundHostStack(ctx context.Context, ref DeploymentRef, directory string) (map[string]any, error) {
+func (a *KomodoAdapter) readBoundHostStack(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string) (map[string]any, error) {
 	var stack map[string]any
 	if _, _, err := a.client.postJSON(ctx, "/read/GetStack", map[string]any{"stack": ref.ExternalID}, &stack); err != nil {
 		return nil, err

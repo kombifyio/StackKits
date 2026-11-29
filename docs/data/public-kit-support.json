@@ -1,13 +1,13 @@
 {
-  "publicationTag": "v0.61.19",
+  "publicationTag": "v0.62.0",
   "rows": [
     {
       "id": "basement",
       "slug": "basement-kit",
       "name": "Basement Kit",
       "target": "an existing Linux host at home",
-      "grade": "alpha",
-      "label": "alpha at v0.61.19; no public-package pass recorded",
+      "grade": "preview",
+      "label": "Preview (qualification pending)",
       "proofUrl": null
     },
     {
@@ -15,8 +15,8 @@
       "slug": "cloud-kit",
       "name": "Cloud Kit",
       "target": "an existing VPS with your own domain",
-      "grade": "alpha",
-      "label": "alpha at v0.61.19; no public-package pass recorded",
+      "grade": "preview",
+      "label": "Preview (not in Beta scope)",
       "proofUrl": null
     },
     {
@@ -24,8 +24,8 @@
       "slug": "modern-homelab",
       "name": "Modern Homelab",
       "target": "Home + Cloud, joined by an explicit federation bridge",
-      "grade": "alpha",
-      "label": "alpha definition archive at v0.61.19; no public-package pass recorded",
+      "grade": "preview",
+      "label": "Preview (not in Beta scope)",
       "proofUrl": null
     }
   ]

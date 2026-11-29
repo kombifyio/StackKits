@@ -38,7 +38,7 @@ gzip_count="$(find "$dist_dir" -maxdepth 1 -type f -name '*.tar.gz' | wc -l | tr
   cd "$dist_dir"
   mapfile -d '' assets < <(
     find . -maxdepth 1 -type f \
-      \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.deb' -o -name '*.rpm' -o -name '*.apk' \) \
+      \( -name '*.tar.gz' -o -name '*.zip' -o -name '*.deb' -o -name '*.rpm' -o -name '*.apk' -o -name '*.sh' \) \
       -printf '%f\0' | sort -z
   )
   [ "${#assets[@]}" -gt 0 ] || fail "no publishable release assets found"

@@ -14,6 +14,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -261,13 +262,13 @@ func (o *KomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployment
 		if heldID == "" {
 			return adapter.RequireAbsentProviderStack(ctx, project)
 		}
-		return adapter.RequireProviderHostStack(ctx, platformdeploy.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: heldID}, prepared.Directory)
+		return adapter.RequireProviderHostStack(ctx, deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: heldID}, prepared.Directory)
 	}
 	run, err := runtime.runRoot(ctx, relative, root, binary, environment)
 	if err != nil {
 		return empty, err
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 	if err != nil {
 		return empty, errors.New("Komodo provider apply has no independently held deployment ID")
 	}
@@ -298,9 +299,9 @@ func (o *KomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployment
 	return nativehost.SelectedPaaSApplyReceipt{InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, Status: "applied"}, nil
 }
 
-func (o *KomodoWorkloadOperations) requireKomodoOwnership(ctx context.Context, deployment nativehost.SelectedPaaSWorkloadDeployment, project, root string, cfg platformdeploy.HTTPConfig, providerRoot bool, importID string) (platformdeploy.HostDeployment, string, error) {
-	var empty platformdeploy.HostDeployment
-	present, err := platformdeploy.HasOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
+func (o *KomodoWorkloadOperations) requireKomodoOwnership(ctx context.Context, deployment nativehost.SelectedPaaSWorkloadDeployment, project, root string, cfg platformdeploy.HTTPConfig, providerRoot bool, importID string) (deploymentcontract.HostDeployment, string, error) {
+	var empty deploymentcontract.HostDeployment
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
 	if err != nil {
 		return empty, "", err
 	}
@@ -313,11 +314,11 @@ func (o *KomodoWorkloadOperations) requireKomodoOwnership(ctx context.Context, d
 		return empty, "", errors.New("explicit Komodo import requires a valid exact ID and no existing OpenTofu state")
 	}
 	if present {
-		prior, err := platformdeploy.LoadOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
+		prior, err := deploymentcontract.LoadOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
 		if err != nil {
 			return empty, "", err
 		}
-		if err := platformdeploy.RequireHostDeploymentManager(prior, "komodo"); err != nil {
+		if err := deploymentcontract.RequireHostDeploymentManager(prior, "komodo"); err != nil {
 			return empty, "", err
 		}
 		if prior.Manager != "komodo" || prior.Signature == nil {
@@ -399,7 +400,7 @@ func (o *KomodoWorkloadOperations) ObserveWorkload(ctx context.Context, deployme
 			if err := requireKomodoProviderDeployment(deployment); err != nil {
 				return nativehost.SelectedPaaSWorkloadObservation{}, err
 			}
-			held, err := platformdeploy.LoadOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
+			held, err := deploymentcontract.LoadOwnerHostDeployment(o.runtime.WorkspaceRoot, project)
 			if err != nil || !komodoProviderRootMatches(marker, held) || marker.ModuleRef != deployment.ModuleRef || marker.InstanceRef != deployment.InstanceRef {
 				return nativehost.SelectedPaaSWorkloadObservation{}, errors.New("Komodo provider observation differs from its authenticated workload root")
 			}

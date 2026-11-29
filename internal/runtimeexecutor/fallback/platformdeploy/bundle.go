@@ -9,66 +9,10 @@ import (
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
-func LoadBundleManifest(path string) (BundleManifest, error) {
-	return deploymentcontract.LoadBundleManifest(path)
-}
-
-func IsStackKitOwnedApp(app AppManifest) bool {
-	return deploymentcontract.IsStackKitOwnedApp(app)
-}
-
-// ApplyBundle applies StackKit-owned systemApps and StackKit-owned/default L3
-// apps through the supplied PaaS adapter. Customer-owned apps in Apps are
-// handoff metadata and are intentionally not deployed by StackKit.
-func ApplyBundle(ctx context.Context, adapter Adapter, bundle BundleManifest) ([]DeploymentRef, error) {
-	systemRefs := make([]DeploymentRef, 0, len(bundle.SystemApps))
-	appRefs := make([]DeploymentRef, 0, len(bundle.Apps))
-	if readiness, ok := adapter.(ReadinessChecker); ok {
-		if err := readiness.WaitReady(ctx); err != nil {
-			return nil, fmt.Errorf("wait for platform API readiness: %w", err)
-		}
-	}
-	for _, systemApp := range bundle.SystemApps {
-		app := systemApp.AppManifest
-		app.ApplyDefaults(bundle.Platform)
-		ref, err := adapter.ApplyCompose(ctx, app)
-		if err != nil {
-			return append(systemRefs, appRefs...), fmt.Errorf("deploy platform system app %q: %w", app.Name, err)
-		}
-		systemRefs = append(systemRefs, ref)
-	}
-	if len(systemRefs) > 0 {
-		var err error
-		systemRefs, err = observeDeployments(ctx, adapter, systemRefs)
-		if err != nil {
-			return append(systemRefs, appRefs...), err
-		}
-	}
-	for _, app := range bundle.Apps {
-		if !IsStackKitOwnedApp(app) {
-			continue
-		}
-		app.ApplyDefaults(bundle.Platform)
-		ref, err := adapter.ApplyCompose(ctx, app)
-		if err != nil {
-			return append(systemRefs, appRefs...), fmt.Errorf("deploy StackKit L3 app %q: %w", app.Name, err)
-		}
-		appRefs = append(appRefs, ref)
-	}
-	if len(appRefs) > 0 {
-		var err error
-		appRefs, err = observeDeployments(ctx, adapter, appRefs)
-		if err != nil {
-			return append(systemRefs, appRefs...), err
-		}
-	}
-	return append(systemRefs, appRefs...), nil
-}
-
 // ApplyBundleResilient executes every independent StackKit-owned application
 // and preserves partial success. Adapter/application failures become component
 // results; cancellation remains a fatal orchestration boundary.
-func ApplyBundleResilient(ctx context.Context, adapter Adapter, bundle BundleManifest) (BundleResult, error) {
+func ApplyBundleResilient(ctx context.Context, adapter Adapter, bundle deploymentcontract.BundleManifest) (BundleResult, error) {
 	var result BundleResult
 	apps := deployableApps(bundle)
 	if readiness, ok := adapter.(ReadinessChecker); ok {
@@ -107,7 +51,7 @@ func ApplyBundleResilient(ctx context.Context, adapter Adapter, bundle BundleMan
 			continue
 		}
 
-		observed, observeErr := observeDeployments(ctx, adapter, []DeploymentRef{ref})
+		observed, observeErr := observeDeployments(ctx, adapter, []deploymentcontract.DeploymentRef{ref})
 		if len(observed) > 0 {
 			ref = observed[0]
 		}
@@ -122,20 +66,20 @@ func ApplyBundleResilient(ctx context.Context, adapter Adapter, bundle BundleMan
 	return result, nil
 }
 
-func deployableApps(bundle BundleManifest) []AppManifest {
-	apps := make([]AppManifest, 0, len(bundle.SystemApps)+len(bundle.Apps))
+func deployableApps(bundle deploymentcontract.BundleManifest) []deploymentcontract.AppManifest {
+	apps := make([]deploymentcontract.AppManifest, 0, len(bundle.SystemApps)+len(bundle.Apps))
 	for _, systemApp := range bundle.SystemApps {
 		apps = append(apps, systemApp.AppManifest)
 	}
 	for _, app := range bundle.Apps {
-		if IsStackKitOwnedApp(app) {
+		if deploymentcontract.IsStackKitOwnedApp(app) {
 			apps = append(apps, app)
 		}
 	}
 	return apps
 }
 
-func componentFailure(app AppManifest, platform, stage string, err error, identityCommitted bool) ComponentFailure {
+func componentFailure(app deploymentcontract.AppManifest, platform, stage string, err error, identityCommitted bool) ComponentFailure {
 	return ComponentFailure{
 		AppName: app.Name, Platform: firstNonEmptyPlatform(app.ManagedBy, app.Platform, platform),
 		Stage: stage, Message: err.Error(), IdentityCommitted: identityCommitted, Retryable: true,
@@ -153,16 +97,16 @@ func firstNonEmptyPlatform(values ...string) string {
 
 // StandaloneFallbackBundle selects only components that have no committed
 // platform identity. It is safe to execute after a preferred adapter failed.
-func StandaloneFallbackBundle(bundle BundleManifest, failures []ComponentFailure) BundleManifest {
+func StandaloneFallbackBundle(bundle deploymentcontract.BundleManifest, failures []ComponentFailure) deploymentcontract.BundleManifest {
 	wanted := map[string]bool{}
 	for _, failure := range failures {
 		if !failure.IdentityCommitted {
 			wanted[failure.AppName] = true
 		}
 	}
-	fallback := BundleManifest{
+	fallback := deploymentcontract.BundleManifest{
 		Version: bundle.Version, Platform: "none",
-		Fallback:  FallbackManifest{Enabled: true, Mode: "standalone-compose"},
+		Fallback:  deploymentcontract.FallbackManifest{Enabled: true, Mode: "standalone-compose"},
 		Bootstrap: bundle.Bootstrap,
 	}
 	for _, systemApp := range bundle.SystemApps {
@@ -173,7 +117,7 @@ func StandaloneFallbackBundle(bundle BundleManifest, failures []ComponentFailure
 		fallback.SystemApps = append(fallback.SystemApps, systemApp)
 	}
 	for _, app := range bundle.Apps {
-		if !wanted[app.Name] || !IsStackKitOwnedApp(app) {
+		if !wanted[app.Name] || !deploymentcontract.IsStackKitOwnedApp(app) {
 			continue
 		}
 		app.Platform, app.ManagedBy = "none", "standalone-compose"
@@ -182,7 +126,7 @@ func StandaloneFallbackBundle(bundle BundleManifest, failures []ComponentFailure
 	return fallback
 }
 
-func observeDeployments(ctx context.Context, adapter Adapter, refs []DeploymentRef) ([]DeploymentRef, error) {
+func observeDeployments(ctx context.Context, adapter Adapter, refs []deploymentcontract.DeploymentRef) ([]deploymentcontract.DeploymentRef, error) {
 	if observer, ok := adapter.(DeploymentBatchObserver); ok {
 		observed, err := observer.ObserveDeployments(ctx, refs)
 		if err != nil {
@@ -194,7 +138,7 @@ func observeDeployments(ctx context.Context, adapter Adapter, refs []DeploymentR
 	if !ok {
 		return refs, nil
 	}
-	observed := make([]DeploymentRef, 0, len(refs))
+	observed := make([]deploymentcontract.DeploymentRef, 0, len(refs))
 	for _, ref := range refs {
 		next, err := observer.ObserveDeployment(ctx, ref)
 		if err != nil {

@@ -25,31 +25,31 @@ the services.
 
 ![Photos running in the homelab after setup](https://docs.kombify.io/images/guides/photos/immich/web-01-photo.webp)
 
-## What you get in about ten minutes
+## Address zones and Public Beta scope
 
-The installer picks the address zone that fits the host it detects, so there is
-no domain to configure before you start. All three zones are equal first-class
-modes; choose one explicitly with `stackkit init --address-zone`
-(`custom-domain`, `kombify-me` or `local-only`):
+The Public Beta default is Basement Kit on a home network. On a detected public
+VPS the full installer stops unless you provide an explicit domain,
+`STACKKIT_PLACEMENT=cloud`, or an existing `kbi_` kombify.me key.
 
 | Zone | Addresses | What you get |
 | --- | --- | --- |
-| Custom domain | `*.example.com` | Your own domain. Kit-Traefik requests certificates directly (ACME HTTP-01 or DNS-01) and serves sign-in at `id.example.com` and `auth.example.com`, with no `kombify.me` dependency. |
-| kombify.me | `*.kombify.me` | The default on a public VPS or cloud host: HTTPS names that need no own domain, no DNS change and no certificate on your devices. On a home server, set `DOMAIN=kombify.me` and turn on a reach path with `stackkit reach`. |
-| Local only | `*.lab.home` | The default on a home server, and an explicit choice anywhere with `DOMAIN=lab.home`. A private home zone with a local owner CA and resolver for devices on your own network; it needs no internet service and no kombify account. |
+| Local only | `*.lab.home` | Home/LAN default. Uses a local owner CA and resolver; needs neither a domain nor a kombify account. |
+| Custom domain (Preview) | `*.example.com` | Pass `DOMAIN=example.com` with your own domain and DNS. Kit-Traefik requests public ACME certificates. |
+| kombify.me (opt-in) | `*.kombify.me` | Pass `DOMAIN=kombify.me` or supply an existing `kbi_` key. Use `stackkit connect` with a kombify account and enable a reach path for the services you want to expose. `STACKKIT_PLACEMENT=cloud` explicitly selects Cloud Kit Preview; it uses `kombify.me` if no domain is given. |
 
-Three use cases are checked by default and need nothing from you:
+Three use cases are selected by default:
 
 | Use case | What you get |
 | --- | --- |
-| Photos | Your family photos, backed up and reachable from your phone |
-| Files | Your documents, shared across the household |
-| Vault | Your passwords, behind a passkey sign-in with no default passwords |
+| Photos (Immich) | Your family photos, backed up and reachable from your phone |
+| Files (Cloudreve) | Your documents, shared across the household |
+| Vault (Vaultwarden) | Your passwords; complete the Vault onboarding below |
 
-It installs the recommended release: the newest one on which every declared
-test lane passed. While no release is recommended it installs the newest release
-and says so; `stackkit compat` and the
-[Compatibility page](https://stackkit.cc/compatibility) show which it is.
+The base lifecycle (without application workloads) is qualified separately on
+Linux amd64 KVM guests: Ubuntu 26.04 LTS, Ubuntu 24.04 LTS, Debian 13 and Debian 12.
+The full Files, Photos and Vault journey is in scope on Ubuntu 24.04 LTS amd64
+KVM only. Check [Compatibility](https://stackkit.cc/compatibility) for evidence
+on the exact release.
 
 On your phone or laptop, join the same home network and open the **Second device**
 address printed by the installer (`http://<server-LAN-IP>/device/setup`). This page
@@ -58,13 +58,70 @@ two steps: configure homelab DNS and approve the public homelab CA after compari
 its SHA-256 fingerprint with the install terminal. On Linux, also compare the
 whole downloaded adapter file’s SHA-256 with the installer’s Linux adapter digest
 before running it with sudo. It has instructions for iPhone,
-Android, Windows, macOS and Linux. Then open the HTTPS Hub, create your Pocket ID
-owner passkey on first use and sign in. The address is also `secondDevice.setupUrl`
+Android, Windows, macOS and Linux. Then run `stackkit setup identity --owner-approve`
+on the server and open the one-time Pocket ID passkey link it prints on that device;
+after the passkey exists, open the HTTPS Hub and sign in. The address is also `secondDevice.setupUrl`
 in `.stackkit/access.json`, and the Hub links back to setup. No router change or
 kombify account is required for this private home mode. Custom-domain and
 kombify.me installations use the printed HTTPS Hub directly, with no client DNS
 or CA setup; they need the domain or the kombify.me registration and a reach
 path.
+
+For Vault, configure SMTP with trusted TLS in Pocket ID. In the stack workspace
+run `stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json`.
+Verify your Pocket ID email and repeat the command until it reports
+`emailVerification: "verified"`. Then use an official Bitwarden client to
+register with your master password and client keys, create an item, sync, lock,
+unlock and check the item. `setup-pending` does not complete Vault onboarding.
+
+## Release selection and offline verification
+
+On a fresh host the installer selects `recommended_tag` from `recommended.json`,
+the newest stable release that passed every declared test lane. If the feed has
+no recommended release or cannot be read, it says so and uses Latest instead.
+An installed version newer than the recommendation stays unless you set
+`STACKKIT_RELEASE_VERSION` to an exact tag.
+
+The bootstrap trusts `https://install.stackkit.cc` over HTTPS. It checks the
+CLI/kit archive and the kit installer from the selected tag against that tag's
+`checksums.txt`. For independent verification, download the artifact and both
+trust files from the same public release, then verify offline with GitHub CLI:
+
+```sh
+gh attestation verify stackkit-base-install.sh -R kombifyio/stackKits \
+  --bundle stackkits-release-assets.intoto.jsonl \
+  --custom-trusted-root sigstore-trusted-root.jsonl
+```
+
+The same bundle covers the published `.tar.gz` and `.zip` archives, `.deb`
+packages, all three `stackkit-*.sh` installers and `checksums.txt`.
+
+### Installation auf Deutsch
+
+Public Beta startet im Heimnetz mit Basement Kit und `*.lab.home`, ohne eigene
+Domain oder kombify-Konto. Auf einem erkannten öffentlichen VPS (Preview) stoppt
+die Installation ohne ausdrückliche Auswahl. Setze `DOMAIN=example.com` für
+deine eigene Domain (ACME Preview). Alternativ kannst du mit `DOMAIN=kombify.me`,
+einem vorhandenen `kbi_`-Schlüssel oder `STACKKIT_PLACEMENT=cloud` Cloud-Zugriff
+wählen. Für `kombify.me` brauchst du ein kombify-Konto und `stackkit connect`.
+Cloud Kit ist Preview und wird nicht automatisch gewählt.
+
+Die Basis ohne Apps wird auf Linux-amd64-KVM-Gästen geprüft: Ubuntu 26.04 LTS,
+Ubuntu 24.04 LTS, Debian 13 und Debian 12. Der vollständige Ablauf für Dateien
+(Cloudreve), Fotos (Immich) und Tresor (Vaultwarden) gilt nur für Ubuntu 24.04 LTS
+amd64 auf KVM. Richte für den Tresor SMTP mit vertrauenswürdigem TLS in Pocket ID
+ein und führe `stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json`
+aus. Bestätige deine E-Mail in Pocket ID und wiederhole den Befehl, bis
+`emailVerification: "verified"` erscheint. Registriere dich im offiziellen
+Bitwarden-Client mit Master-Passwort und Client-Schlüsseln, erstelle einen
+Eintrag, synchronisiere, sperre und entsperre den Tresor und prüfe den Eintrag.
+
+Bei einer Neuinstallation gilt `recommended_tag` aus `recommended.json`.
+Fehlt die Empfehlung oder ist sie nicht abrufbar, meldet der Installer den
+Wechsel auf Latest. Eine installierte Version, die neuer als die Empfehlung
+ist, bleibt erhalten, außer du setzt `STACKKIT_RELEASE_VERSION`. Für die
+Offline-Prüfung lade das Artefakt und beide `.jsonl`-Dateien vom selben Release
+und nutze den oben gezeigten Befehl `gh attestation verify`.
 
 ## The six commands
 
@@ -147,9 +204,9 @@ Select the kit with `stackkit init`:
 <!-- kit-support:begin -->
 | Kit | Target | Status |
 | --- | --- | --- |
-| Basement Kit | an existing Linux host at home | alpha at v0.61.19; no public-package pass recorded |
-| Cloud Kit | an existing VPS with your own domain | alpha at v0.61.19; no public-package pass recorded |
-| Modern Homelab | Home + Cloud, joined by an explicit federation bridge | alpha definition archive at v0.61.19; no public-package pass recorded |
+| Basement Kit | an existing Linux host at home | Preview (qualification pending) |
+| Cloud Kit | an existing VPS with your own domain | Preview (not in Beta scope) |
+| Modern Homelab | Home + Cloud, joined by an explicit federation bridge | Preview (not in Beta scope) |
 <!-- kit-support:end -->
 
 A published release is source and distribution evidence, not runtime

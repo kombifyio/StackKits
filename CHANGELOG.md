@@ -1,5 +1,7 @@
 # Changelog
 
+- Changed: the recommended release now needs all three declared lanes (public package, KVM release matrix and the closed-window Core Trio lifecycle) bound to one release `checksums.txt` digest; `recommended.json` stays `stackkits.recommended-release/v1` with additive fields. A dedicated `publish-recommendation-r2.yml` stages the tag and its upgrade predecessor on R2, verifies the served bytes and writes the recommendation last, so a recommendation from the earlier two-lane rule is withdrawn until a release qualifies on all three. The release mirror runs from `main` (`--assets-only`), keeps the recommended, predecessor and reserved tags and never prunes when its live documents are unreadable. The public docs sync is dispatched after each release again, and the public CI installs pnpm and verifies a dispatched tag without cancellation (platform-m09kf.8.1).
+
 - Removed: the unused pre-1.0 HTTP v1 tfvars and preview generators. Architecture v2 generation uses an Inventory-bound ResolvedPlan through the governed CLI/executor path.
 
 - Added: `stackkit service logs <workload>` reads a bounded tail of a Coolify-managed workload's component containers, and `stackkit service start|stop|restart` now controls the service's database components (for example Immich's postgres and redis) as well as its applications, as the quiesce path already did. Coolify has no log endpoint for service components, so the node's Docker engine reads the containers of the signed service UUID's Compose project (kombify-StackKits-2ujh.3.7). Source only; no Coolify support claim, no mode_matrix change.
@@ -492,6 +494,120 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.0 (2026-11-29)
+
+### Added
+
+* **apply,retry-appsetup:** emit stackkit.lifecycle-tiers/v1 and command-result/v1 for ADR-0055 KVM verification
+* **automation:** declare the private Automation pack with its hosted skill
+* **blueprint:** wire Phase 1E/2D CLI contracts and real-VM harness alignments
+* **catalog:** module-level application presentation for one shared app-details source
+* **compat:** add two-phase write-once beta_freeze, Beta window routes, digest-verified feed and surface hygiene
+* complete Managed Apps Phase 2 contracts
+* **coolify,auth:** add Coolify 4.7.5+ isolation, zero-custody cookie-scrubber sidecar and scoped Agent facade
+* **coolify:** service logs and database-component control for Coolify-managed workloads
+* **coolify:** wire zero-custody coolify-cookie-scrubber sidecar into Marketplace runtime
+* **diagnose:** implement ADR-0051 redacted snapshot, playbooks, open-default repair and watchdog
+* **diagnose:** wire live ADR-0051 watchdog probes and command-result envelopes (Phase 3D)
+* **dokploy:** service controls for Dokploy-managed workloads
+* **engine:** add #AppModuleV3 contract, internal/engine, core boundary and 3 golden-parity pilots
+* **guard:** add fenced multi-site recovery and failback admission state machine
+* **guard:** add Guard C producer Sigstore image admission and unhealthy rollback
+* **guard:** add Guard D short-lived workload identity qualification
+* **guard:** add two-tenant live tenant-isolation suite and native receipt
+* **guard:** backup survival proof under source-node compromise
+* **guard:** explain attack paths and verify their repair
+* **guard:** prove IPv6 and origin-bypass exposure of owned endpoints (Guard J source slice)
+* **guard:** run bounded cached recovery offline
+* **homegraph:** classify HA devices by entity domain, enforce mirror_classes, and match device identity
+* **homelab:** add Beta Trio harness, auto-repin exact-tag pinning and native proof routes
+* **homelab:** release the isolated IONOS shared worker agent
+* **homelab:** renew private Wiki pulls through node custody
+* **homelab:** run admitted resumable Paperwork node moves
+* **homelab:** sign request-bound Paperwork pull proofs
+* **homelab:** tunnel IONOS pool mTLS through userspace WireGuard
+* **hostsecurity:** add inventory-bound observe SSH
+* **installer:** add Go stackkit install, 69-line binary fetcher and SHA-256 digest-bound release gate
+* **installer:** tag-addressed 2-stage install, .deb/.sh trust bundles, VPS guard and cleanup
+* **lan:** rack-capture-relay lane for rack RUN browser captures
+* **lifecycle:** add Clean/Bootstrapped two-tier rollout, retry-appsetup and 3-zone address contract
+* **modules,engine:** migrate all 41 remaining curated apps to #AppModuleV3 with 44/44 golden Compose parity
+* **opentofu:** add live drift pair, unified node lease, --no-recreate adoption and sequential multi-root
+* **os-compat:** Blueprint v5.1 real-VM rack-kvm scenarios & VM220 smoke harness (Phases 1E/2D/3D)
+* **photos:** add native Ente Photos Architecture v2 alternative
+* **photos:** declare the first use-case pack for Immich with its hosted albums skill and knowledge
+* **providercontrol:** add Cloud Run europe-west3 provider adapter and schema support
+* **rack-kvm:** add Beta release-mode package path, candidate pinning, kit-support binding and export manifest
+* **release:** add 3-lane recommendation, main-pinned R2 mirror, nested docs sync and public CI pnpm fix
+* **release:** build and attest hosted use-case packs
+* **restore-drill:** add isolated PostgreSQL app recovery drill
+* **stackkits,homelab:** NAT-capable age-encrypted HTTPS ciphertext relay transport for native app transfers
+* **stackkits:** cut over the use-case agent surface to V2
+* **stackkits:** generalize First-Class in-place adoption profiles to Home Assistant, Vaultwarden, and Cloudreve
+* **stackkits:** keep linked Paperwork sign-in in node custody
+* **stackkits:** pragmatic Home Assistant in-place adoption (host net, USB devices, TZ env, HACS, official image drift)
+* **stackkits:** start a verified Paperwork bundle on a linked node
+* **stackkits:** support single-service and multi-service Docker Compose project adoption in stackkit app own
+* verify Paperwork delivery on linked servers
+* **website:** preview homelab apps without signing in
+* **wiki:** admit published knowledge-node artifact into StackKits catalog
+* **wiki:** prepare the optional server module
+
+### Fixed
+
+* **apply:** allow checkpoint resume to retry abandoned non-completed ScopeOwner steps
+* **ci:** carry the pre-merge owning-workspace install fix
+* **ci:** download paired StackKits runtime archives for Guard verification in golden-prepare
+* **ci:** fetch full git tags in rack-kvm blueprint-candidate for GoReleaser snapshot version
+* **ci:** mint shared library read token in rack-kvm blueprint-candidate job
+* **ci:** pass --candidate-base-installer to build service-vm.py for Blueprint v5.1 rack-kvm runs
+* **ci:** pass workspace source/receipt tokens to issue tracker-bridge@4f333b6457
+* **ci:** pin homelab-schema-expand.yml to post-rename .github SHA
+* **ci:** the Go job compiles with the toolchain the tree requires and shows the compiler output
+* **ci:** the Go job keeps a pull request's own version lag red
+* **contracts:** preserve runtimeinventory export digests and rename StackKits test ref
+* **coolify:** start coolify-cookie-scrubber sidecar during Marketplace apply
+* **cue,oss:** batch ReadAllModules for publish-oss and clean up public StackKits standard
+* **day2:** guard nil runtime adapter, honor workload release overrides, cache preflight port hashes
+* **deps:** update internal products
+* **deps:** update module golang.org/x/crypto to v0.59.0 [security]
+* **diagnose,kvm:** reconcile created coolify-proxy drift and align circuit-breaker target
+* **docs:** OPEN-SPEC names no private product in the public export
+* **docs:** refresh StackKits product-facts and CUE generator for standards fan-out
+* **guards:** sign Guard G survival receipt headers and wire restore-drill joiner
+* **guards:** wire Guard C image-trust CLI, tighten Komodo/Coolify servicecontrol and Guard F probe order
+* **homelab:** admission at the workspace revision that qualified the Blueprint fix
+* **homelab:** call the schema-expand producer .github at Go 1.27.4
+* **homelab:** run the Render download admission at the workspace revision that qualified the 37c46f0d recipe
+* **homelab:** run the Render download admission at the workspace revision that qualified the 4b36b522 recipe
+* **homelab:** run the Render download admission at the workspace revision that qualified the 4ee1cabc recipe
+* **homelab:** run the Render download admission at the workspace revision that qualifies current main
+* **installer:** name stackkit setup identity for the Owner passkey; journey follows it
+* **installer:** prepare fresh Linux targets before the public package journey
+* **marketplace:** retry the remaining post-bootstrap Coolify readiness steps
+* **offlinerecovery:** admit local ownerRef format and valid offline authority age
+* **oss-export:** include ADR-0051, ADR-0054 and ADR-0055 in public export manifest
+* **oss,kvm:** drop internal/auth import from coolify proxy_guard and align fault-injection useCases
+* **owner:** return typed not-bound status before Apply in owner status ( / 42)
+* **public-export:** keep hosted pack skills and pack knowledge out of every public projection
+* **release:** bundle OPEN-SPEC public ADRs and extract app_module_v3.cue in archive check
+* **release:** keep Homelab notices out of the StackKits export
+* **release:** package the application recovery receipt schema
+* **release:** publish installers with the public StackKits release
+* **security:** bump compress, Go 1.27.4, homelab npm floors, static-check fixes
+* **security:** clear the Trivy findings on main
+* **setup,os-compat:** admit manual policy in Clean Rollout Tier-2 discovery and fix real-VM KVM tier1/tier2 checks
+* **stackkits,homelab:** resolve P0 and P1 tech-debt audit findings across transfer relay, Compose adoption, and enrichment
+* **stackkits,homelab:** resolve pre-existing init panic, company-secrets test sorting, and application-facts parity
+* **stackkits:** isolate Guard J vantages, stop Guard H denial journal lock, enforce Dokploy plan-binding, sync STATUS
+* **stackkits:** keep hosted edge URL out of public archives
+* **stackkits:** keep the private registry endpoint out of the public binaries
+* **stackkits:** retry Paperwork sign-in custody after interruption
+* **stackkits:** split diagnose statDisk for windows cross-compile
+* **wiki:** declare no recovery sequence while Wiki admission is closed
+
+
 
 ## 0.61.19 (2026-11-28)
 

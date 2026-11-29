@@ -96,8 +96,8 @@ Two independent axes. Automation never enlarges the CLI's execution authority; m
 | ID | Process | Agent location | Entrypoint | Auto | Indiv | Authority | Best fit |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `P0` | Website and Web-MCP discovery | Browser/remote agent | `https://stackkit.cc`, `/llms.txt`, `/openmcp.json` | `A0` | `I0-I4` planning | Read-only | Learn, choose a path, generate commands |
-| `P1` | Basement one-line installer | Target shell | `curl -sSL https://base.stackkit.cc \| sh` | `A3` | `I0-I3` (env vars) | Target shell, root or sudo | Fastest fresh-server rollout |
-| `P2` | Shared CLI installer + direct CLI | User/agent shell | `curl -sSL https://install.stackkit.cc \| sh` | `A1-A2` | `I0-I4` | Local shell; root/sudo only to prepare the host | Explicit, reviewable lifecycle steps |
+| `P1` | Full one-line installer | Target shell | `curl -sSL https://install.stackkit.cc \| sh` | `A3` | `I0-I3` (env vars) | Target shell, root or sudo | Fastest fresh-server rollout |
+| `P2` | Shared CLI installer + direct CLI | User/agent shell | `curl -sSL https://install.stackkit.cc \| STACKKIT_CLI_ONLY=1 sh` | `A1-A2` | `I0-I4` | Local shell; root/sudo only to prepare the host | Explicit, reviewable lifecycle steps |
 | `P3` | Agent on the target server | Target shell | Website prompt or `stackkit agent prompt ...` | `A2-A3` | `I0-I4` | Shell user | Autonomous local rollout |
 | `P4` | External agent over SSH | Operator/agent host | SSH plus installer/CLI | `A2-A3` | `I1-I4` | SSH user privileges | Agent outside the server, no MCP endpoint yet |
 | `P5` | Protected durable MCP endpoint | Operator/agent host | `POST https://<protected-target>/mcp`, VPN or tunnel | target `A4` | `I1-I4` | MCP tools gated by token, scope and write policy | Durable day-2 after install without SSH |
@@ -109,29 +109,29 @@ Decision rules: `P0` first when only discovering; `P1` for a fresh target when a
 
 Read-only; installs nothing and acts on no target. Entrypoints: `https://stackkit.cc/llms.txt`, `/llms-full.txt`, `/llms-snippets.txt`, `/openmcp.json`, `/mcp/stackkit-mcp.md`. The agent reads docs, kit stance, installer URLs, OpenAPI, schemas and prompts, picks the execution path, asks for missing intent (email, domain mode, target host, SSH key, write approval) and produces commands or connects to a local/native surface. The website may point to the native local connector but does not host it.
 
-## P1: Full Basement Kit One-Line Installer
+## P1: Full One-Line Installer
 
 ```bash
-curl -sSL https://base.stackkit.cc | sh
+curl -sSL https://install.stackkit.cc | sh
 ```
 
 Run it in the target server's own shell (SSH, console or on-server agent). Default URLs use `*.lab.home` with Owner-CA HTTPS; each client enrolls once so its OS-approved profile scopes `lab.home` lookups to the StackKits resolver and trusts the public Owner-CA root. No router/DHCP changes, hosts entries or alternate local names. Beta validation pins the release:
 
 ```bash
-env STACKKIT_RELEASE_VERSION='<exact-release-tag>' sh -c 'curl -fsSL https://base.stackkit.cc | sh'
+curl -fsSL https://install.stackkit.cc | STACKKIT_RELEASE_VERSION='<exact-release-tag>' sh
 ```
 
 Whoever wants stepwise control installs the CLI and drives the verbs (P2); this entrypoint carries the user to a running homelab:
 
 1. Resolves the install mode: `STACKKIT_INSTALL_MODE=auto|guided|expert` (default `auto`). `guided` and `expert` stay accepted for existing automation and take the same defaults as `auto`; without a terminal every mode asks nothing.
-2. Collects what a terminal still asks: the Owner email (and, in Cloud Kit, the optional Cloudflare DNS token); `STACKKIT_ADMIN_EMAIL`/`KOMBIFY_USER_EMAIL` pre-seed the email. Every other decision is taken from its default, printed as one line with the environment variable that overrides it (`HOMELAB_DIR`, `DOMAIN`, `STACKKIT_NAME`, `STACKKIT_PLATFORM`/`STACKKIT_PAAS`, `STACKKIT_USE_CASES`), and mapped to a CLI parameter; the use-case picker still runs on a terminal.
+2. Collects what a terminal still asks: the Owner email (and, in Cloud Kit, the optional Cloudflare DNS token); `STACKKIT_ADMIN_EMAIL`/`KOMBIFY_USER_EMAIL` pre-seed the email. `HOMELAB_DIR`, `DOMAIN`, `STACKKIT_NAME`, and `STACKKIT_USE_CASES` override the defaults. The use-case picker still runs on a terminal.
 3. Re-running on a workspace with deployment intent skips init, prepares the host, re-resolves the plan (`stackkit generate`) and resumes `stackkit apply` (native Apply journal). The installer journal preserves pre-init selections and interrupted phases; any directory works with the same workspace; saved kit intent beats new network detection; a re-run never removes a stack or converts its kit.
-4. Runs the shared CLI installer from `https://install.stackkit.cc` (binaries, packaged OpenTofu, kit definitions; SUDO_USER-safe).
-5. `stackkit init basement-kit --catalog-defaults --non-interactive --owner-source=local --owner-email <collected-email>` with the collected `--domain`, `--name`, `--owner-username`, `--use-case`, `--platform`, then `stackkit validate`. Empty use-case input is passed explicitly so it cannot become the default application set.
+4. Stage 1 installs the selected release (binaries, packaged OpenTofu, kit definitions), then verifies the kit installer from the same tag against `checksums.txt` before executing it. Stage 2 uses the CLI and kit definitions already installed by Stage 1. A public VPS without an explicit `DOMAIN`, `STACKKIT_PLACEMENT=cloud` or a `kbi_` kombify.me key stops before kit setup.
+5. `stackkit init basement-kit --catalog-defaults --non-interactive --owner-source=local --owner-email <collected-email>` with the collected `--domain`, `--name`, `--owner-username`, `--use-case`, then `stackkit validate`. Empty use-case input is passed explicitly so it cannot become the default application set.
 6. Bootstraps the container runtime (Docker via get.docker.com when missing, docker group activated for non-root runs). Native `stackkit prepare` only checks prerequisites; the full installer owns bootstrap.
 7. Builds the local FROM-scratch `stackkit-server:local` image with the host CA bundle, falling back to the registry image when Docker or the binary is unavailable.
 8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change: a non-root run hands that Apply to root via passwordless `sudo` (restoring workspace ownership) or prints the exact command. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
-9. `stackkit verify` runs before the journal completes and the access summary prints (service URLs, initial admin credentials, machine-readable access summary path, project directory, shell-quoted whole-install removal commands with their scope). A refused host exits 3 untouched; a failed rollout exits non-zero and names how to inspect and re-apply.
+9. `stackkit verify` runs before the journal completes and the access summary prints (service URLs, Owner passkey setup, machine-readable access summary path, project directory, shell-quoted whole-install removal commands with their scope). A refused host exits 3 untouched; a failed rollout exits non-zero and names how to inspect and re-apply.
 
 Important environment variables (each pre-seeds one decision):
 
@@ -139,14 +139,14 @@ Important environment variables (each pre-seeds one decision):
 | --- | --- |
 | `STACKKIT_INSTALL_MODE` | `auto`, `guided`, or `expert`; `guided`/`expert` take the `auto` defaults, so a run without a terminal asks nothing. |
 | `HOMELAB_DIR` | Workspace; defaults to `$HOME/my-homelab`. |
-| `DOMAIN` | Canonical service domain. Basement defaults to `lab.home`; Cloud defaults to `kombify.me`. Local clients enroll the scoped resolver/Owner-CA profile. |
+| `DOMAIN` | `lab.home` is the home/LAN default. On a public VPS provide your own domain (ACME Preview), or opt into `kombify.me` with a kombify account and `stackkit connect`. Local clients enroll the scoped resolver/Owner-CA profile. |
+| `STACKKIT_PLACEMENT` | `home` (Basement Kit, default) or explicit `cloud` (Cloud Kit Preview). Cloud Kit uses `kombify.me` when no domain is supplied. |
 | `STACKKIT_NAME` | Deployment contract ID; default derives from the workspace name. |
 | `STACKKIT_ADMIN_EMAIL` | Admin/owner email (`KOMBIFY_USER_EMAIL` fallback). |
 | `STACKKIT_OWNER_USERNAME` | Node-local login username; default derives from the Owner email. |
 | `STACKKIT_USE_CASES` | Optional workloads; `''` or `none` is an explicit core-only selection, preserved on retry. Omit to use the picker or noninteractive defaults. |
-| `STACKKIT_PLATFORM` / `STACKKIT_PAAS` | Explicit compatibility workload-adapter selection (`coolify`/`komodo`); does not select Marketplace or define native defaults. |
 | `STACKKIT_SERVER_IMAGE` | stackkit-server image override (skips the local build). |
-| `STACKKIT_INSTALL_URL` | Alternate published release-installer endpoint for fixtures or mirrors. |
+| `STACKKIT_INSTALL_URL` | Alternate Stage-1 endpoint when invoking a kit installer directly. The canonical two-stage path does not use this override. |
 | `STACKKIT_RELEASE_VERSION` | Exact release tag consumed by the shared installer when testing a candidate. Without it the installer takes the recommended release (the newest one on which every declared test lane passed, named by the mirror's `recommended.json`), or the newest stable release while none is recommended or the document cannot be read, and says which; a newer `stackkit` already installed stays unless this variable is set; StackKits ships Stable only, with no Early Access or Nightly channel (D-2026-11-07-07). |
 | `STACKKIT_RELEASE_RECOMMENDED_URL` | Alternate `recommended.json` for fixtures; by default the installer reads it from the release mirror, and not at all when `STACKKIT_RELEASE_API_URL` names another release source. |
 
@@ -157,7 +157,7 @@ STACKKIT_INSTALL_MODE=auto \
 HOMELAB_DIR="$HOME/my-homelab" \
 STACKKIT_ADMIN_EMAIL='<your-email>' \
 STACKKIT_USE_CASES='' \
-sh -c 'curl -fsSL https://base.stackkit.cc | sh'
+sh -c 'curl -fsSL https://install.stackkit.cc | sh'
 ```
 
 Use when the user wants one command to a running homelab and can run shell on the target. Do not use when the operator wants to drive each verb (install the CLI and run P2) or the intent is outside the published Basement scope.

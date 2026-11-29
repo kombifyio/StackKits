@@ -105,11 +105,7 @@ type SpeechKitWorkloadBundleDescriptor struct {
 }
 
 func SpeechKitWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(speechKitWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: speechKitWorkloadTemplateRef,
-		Version: speechKitWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(speechKitWorkloadTemplateRef, speechKitWorkloadVersion, speechKitWorkloadRendererSchema())
 }
 
 type speechKitWorkloadBundleRenderer struct{ contract RendererContract }

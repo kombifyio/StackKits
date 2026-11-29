@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -16,21 +17,21 @@ import (
 
 type komodoActionIntent struct {
 	Version       string                                  `json:"version"`
-	Deployment    platformdeploy.HostDeployment           `json:"deployment"`
+	Deployment    deploymentcontract.HostDeployment       `json:"deployment"`
 	HeldID        string                                  `json:"heldId"`
 	ComposeDigest string                                  `json:"composeDigest"`
 	EnvDigest     string                                  `json:"envDigest"`
 	Signature     localevidence.OwnerPolicyStateSignature `json:"signature"`
 }
 
-func newKomodoActionIntent(workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, prepared nativehost.NativeWorkloadCompose, env []byte, server, held string, prior platformdeploy.HostDeployment) (komodoActionIntent, error) {
+func newKomodoActionIntent(workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, prepared nativehost.NativeWorkloadCompose, env []byte, server, held string, prior deploymentcontract.HostDeployment) (komodoActionIntent, error) {
 	intent := komodoActionIntent{
 		Version: "stackkit.komodo-provider-action/v1", HeldID: held,
 		ComposeDigest: digestBytes(prepared.Compose), EnvDigest: digestBytes(env),
-		Deployment: platformdeploy.HostDeployment{
+		Deployment: deploymentcontract.HostDeployment{
 			WorkloadRef: deployment.WorkloadRef, InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest,
 			SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, ServerID: server, Manager: "komodo",
-			Deployment: platformdeploy.DeploymentRef{Platform: "komodo", AppName: prepared.ProjectName},
+			Deployment: deploymentcontract.DeploymentRef{Platform: "komodo", AppName: prepared.ProjectName},
 			Handover:   prior.Handover,
 		},
 	}
@@ -126,17 +127,17 @@ func RunKomodoWorkloadAction(ctx context.Context, action, project, stackID strin
 	if err := adapter.RequireProviderHostStack(ctx, ref, filepath.Dir(root)); err != nil {
 		return err
 	}
-	present, err := platformdeploy.HasOwnerHostDeployment(workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(workspace, project)
 	if err != nil {
 		return err
 	}
-	var held platformdeploy.HostDeployment
+	var held deploymentcontract.HostDeployment
 	if present {
-		held, err = platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		held, err = deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return err
 		}
-		if !komodoProviderRootMatches(marker, held) || held.Manager != "komodo" || held.Signature == nil || platformdeploy.RequireHostDeploymentManager(held, "komodo") != nil || held.Deployment.ExternalID != stackID ||
+		if !komodoProviderRootMatches(marker, held) || held.Manager != "komodo" || held.Signature == nil || deploymentcontract.RequireHostDeploymentManager(held, "komodo") != nil || held.Deployment.ExternalID != stackID ||
 			held.ServerID != cfg.ServerID || held.InstanceRef != intent.Deployment.InstanceRef || held.SiteRef != intent.Deployment.SiteRef || held.NodeRef != intent.Deployment.NodeRef {
 			return errors.New("Komodo action differs from independently held workload ownership")
 		}
@@ -237,7 +238,7 @@ func RunKomodoWorkloadAction(ctx context.Context, action, project, stackID strin
 // not a second owner record. A fresh live down read also precedes provider Delete.
 type komodoTeardown struct {
 	Version    string                                  `json:"version"`
-	Custody    platformdeploy.HostDeployment           `json:"custody"`
+	Custody    deploymentcontract.HostDeployment       `json:"custody"`
 	RootDigest string                                  `json:"rootDigest"`
 	Signature  localevidence.OwnerPolicyStateSignature `json:"signature"`
 }

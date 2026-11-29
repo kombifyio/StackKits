@@ -271,93 +271,6 @@
     },
     {
       "schemaVersion": "stackkits.runtime-observation/v1",
-      "id": "runtime_65ffab0386d97f1d01eb425463fcbe8d66d175bc10fbff11c23520ef5fe77546",
-      "subject": {
-        "kind": "StackKitUseCase",
-        "product": "stackkits",
-        "useCase": "files",
-        "platform": "coolify"
-      },
-      "originalOutcome": "PASS",
-      "receiptSha256": "7b975ceb1dbdaf1d0c319e4a282cbe7f4be78f022e08e7098f64e97b4619def3",
-      "operations": [
-        {
-          "name": "install",
-          "status": "passed"
-        },
-        {
-          "name": "init",
-          "status": "passed"
-        },
-        {
-          "name": "generate",
-          "status": "passed"
-        },
-        {
-          "name": "apply",
-          "status": "passed"
-        },
-        {
-          "name": "setup-files",
-          "status": "passed"
-        },
-        {
-          "name": "verify",
-          "status": "passed"
-        },
-        {
-          "name": "files-restart",
-          "status": "passed"
-        },
-        {
-          "name": "backup",
-          "status": "passed"
-        },
-        {
-          "name": "restore",
-          "status": "passed"
-        },
-        {
-          "name": "cleanup",
-          "status": "passed"
-        }
-      ],
-      "artifactSha256": "fe57eb8c0936bc9dc1c303af6f106d6ba562555aa7aae42abf6d00ee7073023c",
-      "indexSha256": "5266f7bb065d24347e9c853afb20b5d5b404b0028de50525d46d95259d0a38f3",
-      "candidateDigest": "3a6bc30a33d434e046e0708dba93b1fc44643d18cf7f6f5b99b845267104e618",
-      "githubNativeArchiveSha256": "f05551457a03736cbebe014e804d99fcad111f012e54cb0cef525fb21f64c2d8",
-      "githubSuiteArchiveSha256": "fe266c6fc748fd09bb8fe625d453d5199c844b70b5ea31404ad5df7904c77c92",
-      "githubMetadataSha256": "8f79f948440cd41d97ca3ca11c69d3ee288c6791599f02759bf3ff1c089f186d",
-      "windowReportSha256": "70ec2988d877007214e51bb95b973f3131591c6408559646c630dd587b9003a4",
-      "producerArtifactSha256": "579bdd06d6383bf7aaa1240315bc171d117ea9f93d269a25e70fb0c0364cec10",
-      "suiteBindingSha256": "dc02fdd5669bf076ca74c852e8dff767a039f109874504c9ebe791a446565790",
-      "suiteCandidateDigest": "3a6bc30a33d434e046e0708dba93b1fc44643d18cf7f6f5b99b845267104e618",
-      "sourceCommit": "fc2c151d30af1010992ef41b928ba46173a505c6",
-      "producerCommit": "0247f5b8c8ed6e0b9cc1cc5b0f263b443b65385f",
-      "consumerSha": "0247f5b8c8ed6e0b9cc1cc5b0f263b443b65385f",
-      "testedRelease": "v0.54.15",
-      "suiteBindingState": "artifact-verified",
-      "runtimeIdentity": {
-        "family": "linux",
-        "distribution": "ubuntu",
-        "version": "26.04",
-        "arch": "amd64",
-        "environment": "depot-vm"
-      },
-      "capacity": {
-        "cpus": 2,
-        "memoryMiB": 4096,
-        "diskGiB": 100
-      },
-      "executionState": "passed",
-      "applicability": "historical",
-      "currentResult": "NOT_RUN",
-      "reasonCodes": [
-        "release-mismatch"
-      ]
-    },
-    {
-      "schemaVersion": "stackkits.runtime-observation/v1",
       "id": "runtime_68b4ece6a4236515f03caf22991cf8d1df7b2990e6a3d627e977ed56ec0a7784",
       "subject": {
         "kind": "Product",
@@ -543,106 +456,43 @@
       "reasonCodes": [
         "exact-bindings-required"
       ]
-    },
-    {
-      "schemaVersion": "stackkits.runtime-observation/v1",
-      "id": "runtime_e4c6a326e87bfc882cff8f65401d49d14129c8e3f1008df4b76daac254095b3c",
-      "subject": {
-        "kind": "StackKitUseCase",
-        "product": "stackkits",
-        "useCase": "photos",
-        "platform": "coolify"
-      },
-      "originalOutcome": "PASS",
-      "receiptSha256": "5d0122bb996c86b2845c3a6b8e007f55cdeabf338dea225345514a621a62ca8c",
-      "operations": [
-        {
-          "name": "install",
-          "status": "passed"
-        },
-        {
-          "name": "init",
-          "status": "passed"
-        },
-        {
-          "name": "generate",
-          "status": "passed"
-        },
-        {
-          "name": "apply",
-          "status": "passed"
-        },
-        {
-          "name": "setup-photos",
-          "status": "passed"
-        },
-        {
-          "name": "verify",
-          "status": "passed"
-        },
-        {
-          "name": "backup",
-          "status": "passed"
-        },
-        {
-          "name": "restore",
-          "status": "passed"
-        },
-        {
-          "name": "cleanup",
-          "status": "passed"
-        }
-      ],
-      "artifactSha256": "fe57eb8c0936bc9dc1c303af6f106d6ba562555aa7aae42abf6d00ee7073023c",
-      "indexSha256": "5266f7bb065d24347e9c853afb20b5d5b404b0028de50525d46d95259d0a38f3",
-      "candidateDigest": "bb22cd136f617d86229be46501026c998acc002e920d6b6a1afd77cddc7e43de",
-      "githubNativeArchiveSha256": "fda49d2e62e94831f27d51b8cac1314211673040410129ddb8483e2f2d650094",
-      "githubSuiteArchiveSha256": "37bedc5bca98770cfcd2201d35e57e866c05f840c72c87a500f896b28654c1c6",
-      "githubMetadataSha256": "c45ab0d771b00e05a10448d5b9b4bcd7d993fa456410e9bba1d4cf52fd03beee",
-      "windowReportSha256": "1c283620c47df0803ee368a2ee9feaf0b165dc39fa96a471162ef5a4114dc821",
-      "producerArtifactSha256": "d39dc68360323416c48123d0fb2a291934fffc7ef0fe1c80c2c4f9e18a6f4b2b",
-      "suiteBindingSha256": "22f8db87c57a55ffe4396a8eabad19316eb0d952c8a1a64542c87032ac7c8b3b",
-      "suiteCandidateDigest": "bb22cd136f617d86229be46501026c998acc002e920d6b6a1afd77cddc7e43de",
-      "sourceCommit": "fc2c151d30af1010992ef41b928ba46173a505c6",
-      "producerCommit": "0247f5b8c8ed6e0b9cc1cc5b0f263b443b65385f",
-      "consumerSha": "0247f5b8c8ed6e0b9cc1cc5b0f263b443b65385f",
-      "testedRelease": "v0.54.15",
-      "suiteBindingState": "artifact-verified",
-      "runtimeIdentity": {
-        "family": "linux",
-        "distribution": "ubuntu",
-        "version": "26.04",
-        "arch": "amd64",
-        "environment": "depot-vm"
-      },
-      "capacity": {
-        "cpus": 8,
-        "memoryMiB": 24576,
-        "diskGiB": 100
-      },
-      "executionState": "passed",
-      "applicability": "historical",
-      "currentResult": "NOT_RUN",
-      "reasonCodes": [
-        "release-mismatch"
-      ]
     }
   ],
   "windowCoverage": {
-    "reportSha256": "1c283620c47df0803ee368a2ee9feaf0b165dc39fa96a471162ef5a4114dc821",
-    "candidateDigest": "bb22cd136f617d86229be46501026c998acc002e920d6b6a1afd77cddc7e43de",
-    "generatedAt": "2026-10-31T21:22:55.591Z",
-    "result": "passed",
-    "declared": 1,
-    "passed": 1,
-    "pending": 0,
+    "reportSha256": "833cbdf1a9c32aa84537d483f3b1a85b994d0e15ee79a330e5e5ae1d996ab9dc",
+    "candidateDigest": "73e67e9bafa4b2bc4a191c3adcd046b74b6369c3a52e7366df63e61bf35f7424",
+    "generatedAt": "2026-10-22T23:36:44.942Z",
+    "result": "pending",
+    "declared": 6,
+    "passed": 2,
+    "pending": 4,
     "failed": 0,
     "blocked": 0,
     "notRun": 0,
     "obligations": [
       {
-        "suite": "stackkits-coolify-photos-restore",
+        "suite": "stackkits-standalone-files-restore",
         "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-photos-restore",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-files-restore-ubuntu-24.04",
+        "result": "pending"
+      },
+      {
+        "suite": "stackkits-standalone-photos-restore-ubuntu-24.04",
+        "result": "pending"
+      },
+      {
+        "suite": "stackkits-standalone-files-restore-debian-13",
+        "result": "pending"
+      },
+      {
+        "suite": "stackkits-standalone-photos-restore-debian-13",
+        "result": "pending"
       }
     ]
   },

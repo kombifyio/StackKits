@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -33,12 +31,7 @@ type MosquittoWorkloadBundleDescriptor struct {
 }
 
 func MosquittoWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(mosquittoWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: mosquittoWorkloadTemplateRef, Version: mosquittoWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(mosquittoWorkloadTemplateRef, mosquittoWorkloadVersion, mosquittoWorkloadRendererSchema)
 }
 
 type mosquittoWorkloadBundleRenderer struct{ contract RendererContract }

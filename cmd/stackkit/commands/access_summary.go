@@ -329,7 +329,7 @@ func writeAccessSummary(wd string, summary *accessSummary) error {
 	if summary.ClientTrust != nil {
 		summary.SecondDevice = &accessSecondDevice{
 			SetupURL: clientsetup.URL(summary.ClientTrust.ResolverAddress), Network: "same home network",
-			Steps: []string{"Open setupUrl on the new device; no DNS or CA setup is needed for this page.", "Compare the Owner-CA SHA-256 fingerprint with this terminal, then follow the page for your device to configure DNS and approve the public CA.", "Open the HTTPS Hub, create the Pocket ID owner passkey on first use, then sign in. Trust grants no service session."},
+			Steps: []string{"Open setupUrl on the new device; no DNS or CA setup is needed for this page.", "Compare the Owner-CA SHA-256 fingerprint with this terminal, then follow the page for your device to configure DNS and approve the public CA.", "For a new homelab, run stackkit setup identity --owner-approve on the server and open its one-time passkey link on this device; then open the HTTPS Hub and sign in. Trust grants no service session."},
 		}
 	}
 	dir := filepath.Join(wd, ".stackkit")
@@ -404,7 +404,7 @@ func attachAccessClientTrust(wd string, summary *accessSummary) {
 			"Open " + clientsetup.URL(resolverAddress) + " on this device on the same home network; choose its device-specific DNS and CA trust steps.",
 			"For Linux NetworkManager, download the existing enroll-linux.sh adapter from that page, or copy .stackkit/client-trust/enroll-linux.sh through trusted server access.",
 			"Review the printed Owner-CA fingerprint, then approve the local OS trust profile with sudo sh enroll-linux.sh --approve.",
-			"Open the printed id URL to register or confirm your passkey, then sign in through auth. DNS and CA trust grant no service session or Home device credential.",
+			"Register your passkey with the one-time link that stackkit setup identity --owner-approve prints on the server (household members use the link the Owner shares), or use an existing passkey, then sign in through auth. DNS and CA trust grant no service session or Home device credential.",
 		},
 		RemoteAccess: accessRemoteAccess{
 			Selection: "optional", Status: remoteStatus, CapabilityRef: "private-remote-access",

@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -34,12 +32,7 @@ type VaultwardenWorkloadBundleDescriptor struct {
 }
 
 func VaultwardenWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(vaultwardenWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: vaultwardenWorkloadTemplateRef, Version: vaultwardenWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(vaultwardenWorkloadTemplateRef, vaultwardenWorkloadVersion, vaultwardenWorkloadRendererSchema)
 }
 
 type vaultwardenWorkloadBundleRenderer struct{ contract RendererContract }

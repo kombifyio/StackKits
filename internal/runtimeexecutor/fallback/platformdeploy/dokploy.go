@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // DokployAdapter deploys generated compose bundles through Dokploy's Compose
@@ -35,7 +37,7 @@ func (a *DokployAdapter) BootstrapCapabilities() []BootstrapCapability {
 	}
 }
 
-func (a *DokployAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *DokployAdapter) ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	ref, err := a.UpsertCompose(ctx, manifest)
 	if err != nil {
 		return dokployApplyFailure(ref, err)
@@ -47,7 +49,7 @@ func (a *DokployAdapter) ApplyCompose(ctx context.Context, manifest AppManifest)
 	return ref, nil
 }
 
-func dokployApplyFailure(ref DeploymentRef, err error) (DeploymentRef, error) {
+func dokployApplyFailure(ref deploymentcontract.DeploymentRef, err error) (deploymentcontract.DeploymentRef, error) {
 	if ref.ExternalID != "" {
 		// Retrying ApplyCompose creates another randomized appName. Keep the
 		// known identity and require reconciliation through its recorded ID.
@@ -59,12 +61,12 @@ func dokployApplyFailure(ref DeploymentRef, err error) (DeploymentRef, error) {
 // UpsertCompose retains the historical entry point for a new deployment.
 // Reconciliation of an existing deployment must use UpdateCompose with custody's
 // composeId: Dokploy randomizes appName, so repeated creation is not an upsert.
-func (a *DokployAdapter) UpsertCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *DokployAdapter) UpsertCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	if manifest.ManagedBy != "dokploy" || strings.TrimSpace(manifest.Name) == "" {
-		return DeploymentRef{}, fmt.Errorf("dokploy compose create requires a named Dokploy-managed workload")
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("dokploy compose create requires a named Dokploy-managed workload")
 	}
 	if strings.TrimSpace(a.cfg.EnvironmentID) == "" {
-		return DeploymentRef{}, fmt.Errorf("dokploy compose create requires an environment id")
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("dokploy compose create requires an environment id")
 	}
 	payload := map[string]any{
 		"name":        manifest.Name,
@@ -88,16 +90,16 @@ func (a *DokployAdapter) UpsertCompose(ctx context.Context, manifest AppManifest
 		// A conflict identifies an existing owner, not its composeId. A lost
 		// response, decode failure or server error can follow a committed create.
 		if status == 0 || status == http.StatusConflict || status >= 500 || (status >= 200 && status < 300) {
-			return DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("%w; reconcile the platform identity before retrying; use UpdateCompose with the recorded composeId", cause)}
+			return deploymentcontract.DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("%w; reconcile the platform identity before retrying; use UpdateCompose with the recorded composeId", cause)}
 		}
-		return DeploymentRef{}, cause
+		return deploymentcontract.DeploymentRef{}, cause
 	}
 
 	composeID, _ := created["composeId"].(string)
 	if strings.TrimSpace(composeID) == "" || strings.TrimSpace(composeID) != composeID {
-		return DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("dokploy compose create %q returned no valid composeId; reconcile the platform identity before retrying", manifest.Name)}
+		return deploymentcontract.DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("dokploy compose create %q returned no valid composeId; reconcile the platform identity before retrying", manifest.Name)}
 	}
-	ref := DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: composeID}
+	ref := deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: composeID}
 	// Earlier Dokploy APIs omit sourceType from compose.create's accepted
 	// fields. Set raw explicitly while preserving the identity on any failure.
 	return a.UpdateCompose(ctx, ref, manifest)
@@ -105,7 +107,7 @@ func (a *DokployAdapter) UpsertCompose(ctx context.Context, manifest AppManifest
 
 // UpdateCompose changes only an explicitly recorded deployment. A matching
 // display name or a create conflict never authorizes adopting another service.
-func (a *DokployAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, manifest AppManifest) (DeploymentRef, error) {
+func (a *DokployAdapter) UpdateCompose(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	if err := validateDokployRef(ref); err != nil {
 		return ref, err
 	}
@@ -129,7 +131,7 @@ func (a *DokployAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, m
 	return ref, nil
 }
 
-func (a *DokployAdapter) Deploy(ctx context.Context, ref DeploymentRef) error {
+func (a *DokployAdapter) Deploy(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if err := validateDokployRef(ref); err != nil {
 		return err
 	}
@@ -147,7 +149,7 @@ func (a *DokployAdapter) Deploy(ctx context.Context, ref DeploymentRef) error {
 // Status validates placement and the last recorded deployment state only.
 // A newly queued Deploy can retain a previous done state until its worker starts;
 // nil does not certify the latest queued apply, application health or data access.
-func (a *DokployAdapter) Status(ctx context.Context, ref DeploymentRef) error {
+func (a *DokployAdapter) Status(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	status, err := a.readCompose(ctx, ref)
 	if err != nil {
 		return err
@@ -159,7 +161,7 @@ func (a *DokployAdapter) Status(ctx context.Context, ref DeploymentRef) error {
 	return nil
 }
 
-func (a *DokployAdapter) Delete(ctx context.Context, ref DeploymentRef, deleteVolumes bool) error {
+func (a *DokployAdapter) Delete(ctx context.Context, ref deploymentcontract.DeploymentRef, deleteVolumes bool) error {
 	if err := validateDokployRef(ref); err != nil {
 		return err
 	}
@@ -173,14 +175,14 @@ func (a *DokployAdapter) Delete(ctx context.Context, ref DeploymentRef, deleteVo
 	return nil
 }
 
-func validateDokployRef(ref DeploymentRef) error {
+func validateDokployRef(ref deploymentcontract.DeploymentRef) error {
 	if ref.Platform != "dokploy" || strings.TrimSpace(ref.ExternalID) == "" || strings.TrimSpace(ref.ExternalID) != ref.ExternalID {
 		return fmt.Errorf("dokploy operation requires a recorded Dokploy composeId")
 	}
 	return nil
 }
 
-func (a *DokployAdapter) readCompose(ctx context.Context, ref DeploymentRef) (string, error) {
+func (a *DokployAdapter) readCompose(ctx context.Context, ref deploymentcontract.DeploymentRef) (string, error) {
 	if err := validateDokployRef(ref); err != nil {
 		return "", err
 	}

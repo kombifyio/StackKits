@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"gopkg.in/yaml.v3"
 )
 
@@ -27,7 +29,7 @@ var ErrCoolifyPendingRevision = errors.New("Coolify has a pending activation; se
 type CoolifyProviderWorkload struct {
 	Prepared                    NativeWorkloadCompose
 	Config                      platformdeploy.HTTPConfig
-	Prior                       platformdeploy.HostDeployment
+	Prior                       deploymentcontract.HostDeployment
 	Compose                     []byte
 	EnvironmentDigest, Revision string
 	operations                  *osCoolifyWorkloadOperations
@@ -230,7 +232,7 @@ func (p *CoolifyProviderWorkload) BeginActivation(deployment SelectedPaaSWorkloa
 	state.ActivationSourceIDs = maps.Clone(sourceIDs)
 	state.Deployment.ObservedStatus = coolifyProviderUncertain
 	state.Deployment.LastDeployed = time.Now().UTC()
-	if err := platformdeploy.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state); err != nil {
 		return err
 	}
 	p.activationSourceIDs = maps.Clone(sourceIDs)
@@ -253,7 +255,7 @@ func (p *CoolifyProviderWorkload) Complete(ctx context.Context, deployment Selec
 		state.Deployment.LastDeployed = time.Now().UTC()
 		state.ActivationSourceIDs = maps.Clone(p.activationSourceIDs)
 	}
-	if err := platformdeploy.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state); err != nil {
 		return err
 	}
 	p.Prepared.project.runtimeProject = state.Deployment.ExternalID
@@ -282,7 +284,7 @@ func (p *CoolifyProviderWorkload) Complete(ctx context.Context, deployment Selec
 	}
 	state.Deployment.ObservedStatus = "applied"
 	state.ActivationSourceIDs = nil
-	return platformdeploy.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state)
+	return deploymentcontract.SaveOwnerHostDeployment(p.operations.workspace, p.Prepared.ProjectName, state)
 }
 
 // ObserveCoolifyProviderWorkload is read-only and reconstructs the authorized

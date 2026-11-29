@@ -526,7 +526,7 @@ installer_save_inputs
 info "Step 1/5 -- Installing stackkit CLI + cloud-kit"
 installer_phase install-cli
 STACKKIT_INSTALL_URL="${STACKKIT_INSTALL_URL:-https://install.stackkit.cc}"
-STACKKIT_NO_BANNER=1 installer_run_entry "$STACKKIT_INSTALL_URL" cloud-kit
+installer_ensure_release_kit cloud-kit "$STACKKIT_INSTALL_URL" || exit 1
 ok "  stackkit $(stackkit version 2>/dev/null | head -1) installed"
 
 if workspace_has_deployment_intent && [ "$(workspace_spec_kit "$HOMELAB_DIR/stack-spec.yaml")" = "cloud-kit" ]; then

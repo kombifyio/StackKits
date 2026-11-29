@@ -33,7 +33,7 @@ func CoolifyProviderRecipeDigest(recipe string) (string, error) {
 
 // RequireProviderService checks the held ID independently before provider
 // refresh/import. Its name alone never authorizes adoption or replacement.
-func (a *CoolifyAdapter) RequireProviderService(ctx context.Context, ref DeploymentRef, heldRecipeDigest string, expectedRecipes ...string) error {
+func (a *CoolifyAdapter) RequireProviderService(ctx context.Context, ref deploymentcontract.DeploymentRef, heldRecipeDigest string, expectedRecipes ...string) error {
 	if ref.Platform != "coolify" || ref.ExternalID == "" || ref.AppName == "" ||
 		a.cfg.ProjectUUID == "" || a.cfg.ServerID == "" || a.cfg.EnvironmentID != "production" ||
 		(len(expectedRecipes) == 0 && heldRecipeDigest == "") ||

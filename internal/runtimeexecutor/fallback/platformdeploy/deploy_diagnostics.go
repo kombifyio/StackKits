@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // diagRunner runs a single diagnostic command and returns its combined output.
@@ -30,7 +32,7 @@ func dockerDiagRunner(dockerEnv []string) diagRunner {
 // image pull) that are otherwise buried in Coolify's internal database and made
 // a disk-full failure look like a bare "docker:missing containers". Best-effort,
 // bounded, and redacted; returns "" if nothing useful was collected.
-func gatherDeployFailureDiagnostics(ctx context.Context, ref DeploymentRef, run diagRunner) string {
+func gatherDeployFailureDiagnostics(ctx context.Context, ref deploymentcontract.DeploymentRef, run diagRunner) string {
 	if run == nil {
 		return ""
 	}

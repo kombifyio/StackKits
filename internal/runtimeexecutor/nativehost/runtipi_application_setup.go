@@ -5,15 +5,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
-
-// PreparedRuntipiApplicationSetupAdapter supplies the existing Files owner
-// bootstrap over its own node session. applicationSetupAdapterRegistrations
-// admits it for the exact Runtipi adapter binding.
-func PreparedRuntipiApplicationSetupAdapter() ApplicationSetupAdapter {
-	return runtipiApplicationSetupAdapter{}
-}
 
 type runtipiApplicationSetupAdapter struct{}
 
@@ -30,11 +23,11 @@ func (runtipiApplicationSetupAdapter) WithHTTP(ctx context.Context, workspace st
 		return err
 	}
 	owner := operations.(*osRuntipiWorkloadOperations)
-	state, err := platformdeploy.LoadOwnerHostDeployment(owner.workspace, "stackkit-"+deployment.WorkloadRef+"-"+deployment.NodeRef)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(owner.workspace, "stackkit-"+deployment.WorkloadRef+"-"+deployment.NodeRef)
 	if err != nil {
 		return err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "runtipi"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "runtipi"); err != nil {
 		return err
 	}
 	if state.InstanceRef != deployment.InstanceRef || state.SiteRef != deployment.SiteRef || state.NodeRef != deployment.NodeRef || state.ArtifactDigest != deployment.ArtifactDigest {

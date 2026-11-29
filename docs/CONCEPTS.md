@@ -18,15 +18,17 @@ Nobody installs a StackKit for infrastructure. They install it because they want
 - A smart home (Home Assistant)
 - ...and more
 
-**Standalone Compose is the complete primary StackKits experience, including
-applications.** The Basement core retains host/Docker setup, router, PocketID,
-TinyAuth, step-ca, Kopia, Hub, and verification without a platform manager.
-Selected Photos, Files, Vault, and other supported workloads use the same
-standalone lifecycle. The CLI is an optional user-facing interface, not a
-full edition. Komodo and Coolify require explicit selection; their parity and
-the full standalone runtime proof remain separate evidence obligations.
-The local PocketID/TinyAuth Owner retains `ownerRef`/step-ca custody. See
-[ADR-0042](ADR/ADR-0042-standalone-default-and-optional-platforms.md).
+**OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`) is the complete primary
+StackKits experience, including applications.** The Basement core retains
+host/Docker setup, router, PocketID, TinyAuth, step-ca, Kopia, Hub, and
+verification without a platform manager. Selected Photos, Files, Vault, and
+other supported workloads use the same declarative lifecycle. Coolify `4.7.5+`
+is solely an optional Layer-3 Marketplace / Custom-Apps extension with zero
+custody and Kit-Traefik port ownership (Komodo, Dokploy, and Runtipi are
+retired as Layer-2 PaaS runtime targets). The local PocketID/TinyAuth Owner
+retains `ownerRef`/step-ca custody. See
+[ADR-0042](ADR/ADR-0042-standalone-default-and-optional-platforms.md) and
+[ADR-0054](ADR/ADR-0054-single-core-engine-and-coolify-extensibility-boundary.md).
 
 ---
 
@@ -178,7 +180,7 @@ The compact authoring and promotion matrix lives in [OPTIONS_AND_AUTHORING.md](O
 | Role | Meaning | Example |
 |------|---------|---------|
 | `default` | Selected by the CUE catalog for new intent | Standalone Compose core in Basement Kit |
-| `alternative` | Curated swap for a default (same category) | Komodo as explicit PaaS alternative |
+| `alternative` | Curated swap for a default (same category) | OpenCloud as explicit Files alternative to Cloudreve |
 | `optional` | Available but off by default, user enables | Game Server |
 
 Native authoring uses explicit workload alternatives and module profiles.

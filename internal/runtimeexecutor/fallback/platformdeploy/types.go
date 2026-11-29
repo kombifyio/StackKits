@@ -2,35 +2,11 @@ package platformdeploy
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
-)
-
-type BundleManifest = deploymentcontract.BundleManifest
-type FallbackManifest = deploymentcontract.FallbackManifest
-type BootstrapManifest = deploymentcontract.BootstrapManifest
-type DemoDataManifest = deploymentcontract.DemoDataManifest
-type SetupPoliciesManifest = deploymentcontract.SetupPoliciesManifest
-type SystemAppManifest = deploymentcontract.SystemAppManifest
-type AppManifest = deploymentcontract.AppManifest
-type SetupPolicy = deploymentcontract.SetupPolicy
-type SetupDropManifest = deploymentcontract.SetupDropManifest
-type DeploymentRef = deploymentcontract.DeploymentRef
-
-const (
-	AppManagementManaged   = deploymentcontract.AppManagementManaged
-	AppManagementHandoff   = deploymentcontract.AppManagementHandoff
-	AppManagementUnmanaged = deploymentcontract.AppManagementUnmanaged
-	AppManagementFallback  = deploymentcontract.AppManagementFallback
-	AppOwnershipStackKit   = deploymentcontract.AppOwnershipStackKit
-	AppOwnershipCustomer   = deploymentcontract.AppOwnershipCustomer
-	SetupPolicyManual      = deploymentcontract.SetupPolicyManual
-	SetupPolicyOnDemand    = deploymentcontract.SetupPolicyOnDemand
-	SetupPolicyAutomatic   = deploymentcontract.SetupPolicyAutomatic
 )
 
 // ComponentFailure records one application-scoped rollout failure. A failure
@@ -58,46 +34,25 @@ func (e *DeploymentIdentityUncertainError) Unwrap() error { return e.Err }
 // application-scoped failures. Callers can finish the independent graph,
 // persist a degraded state, and retry only components that still need work.
 type BundleResult struct {
-	Refs     []DeploymentRef    `json:"refs,omitempty" yaml:"refs,omitempty"`
-	Failures []ComponentFailure `json:"failures,omitempty" yaml:"failures,omitempty"`
-}
-
-func (r BundleResult) Degraded() bool { return len(r.Failures) > 0 }
-
-// DegradedError is a terminal, usable rollout result rather than a lost
-// deployment. It deliberately carries component failures without discarding
-// successful references.
-type DegradedError struct {
-	Failures []ComponentFailure
-}
-
-func (e *DegradedError) Error() string {
-	if e == nil || len(e.Failures) == 0 {
-		return "rollout completed with degraded components"
-	}
-	return fmt.Sprintf("rollout completed with %d degraded component(s); first: %s: %s", len(e.Failures), e.Failures[0].AppName, e.Failures[0].Message)
-}
-
-func IsDegraded(err error) bool {
-	var degraded *DegradedError
-	return errors.As(err, &degraded)
+	Refs     []deploymentcontract.DeploymentRef `json:"refs,omitempty" yaml:"refs,omitempty"`
+	Failures []ComponentFailure                 `json:"failures,omitempty" yaml:"failures,omitempty"`
 }
 
 // Adapter is implemented by concrete platform API clients.
 type Adapter interface {
-	ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error)
+	ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error)
 }
 
 // DeploymentObserver is implemented by adapters that can verify platform-side
 // start state after the deploy API accepted a compose bundle.
 type DeploymentObserver interface {
-	ObserveDeployment(ctx context.Context, ref DeploymentRef) (DeploymentRef, error)
+	ObserveDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (deploymentcontract.DeploymentRef, error)
 }
 
 // DeploymentBatchObserver is implemented by adapters that can observe several
 // started deployments under one shared time budget.
 type DeploymentBatchObserver interface {
-	ObserveDeployments(ctx context.Context, refs []DeploymentRef) ([]DeploymentRef, error)
+	ObserveDeployments(ctx context.Context, refs []deploymentcontract.DeploymentRef) ([]deploymentcontract.DeploymentRef, error)
 }
 
 type BootstrapCapability string

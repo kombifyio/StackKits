@@ -14,6 +14,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
@@ -209,7 +210,7 @@ func PrepareDokployProviderWorkload(ctx context.Context, workspace, project, com
 	if err != nil {
 		return empty, err
 	}
-	observed, err := platformdeploy.NewDokployAdapter(cfg).RequireProviderCompose(ctx, platformdeploy.DeploymentRef{Platform: "dokploy", AppName: project, ExternalID: composeID})
+	observed, err := platformdeploy.NewDokployAdapter(cfg).RequireProviderCompose(ctx, deploymentcontract.DeploymentRef{Platform: "dokploy", AppName: project, ExternalID: composeID})
 	if err != nil {
 		return empty, err
 	}

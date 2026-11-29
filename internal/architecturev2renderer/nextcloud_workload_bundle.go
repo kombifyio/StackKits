@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -35,11 +33,7 @@ type NextcloudWorkloadBundleDescriptor struct {
 }
 
 func NextcloudWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(nextcloudWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: nextcloudWorkloadTemplateRef,
-		Version: nextcloudWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(nextcloudWorkloadTemplateRef, nextcloudWorkloadVersion, nextcloudWorkloadRendererSchema)
 }
 
 type nextcloudWorkloadBundleRenderer struct{ contract RendererContract }

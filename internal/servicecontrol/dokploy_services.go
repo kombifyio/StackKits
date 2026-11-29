@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // dokployServiceAdapter controls one selected workload that the dokploy
@@ -36,24 +36,24 @@ func (c *Controller) dokployRuntimeTarget(definition serviceDefinition) (runtime
 	return runtimeTarget{Adapter: definition.Adapter, RuntimeRef: definition.RuntimeRef, ComposePath: filepath.Clean(path), RuntimeProject: state.RuntimeProject}, nil
 }
 
-func loadDokployServiceCustody(workspace, runtimeRef string) (platformdeploy.HostDeployment, error) {
+func loadDokployServiceCustody(workspace, runtimeRef string) (deploymentcontract.HostDeployment, error) {
 	project := "stackkit-" + runtimeRef
-	present, err := platformdeploy.HasOwnerHostDeployment(workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(workspace, project)
 	if err != nil {
-		return platformdeploy.HostDeployment{}, err
+		return deploymentcontract.HostDeployment{}, err
 	}
 	if !present {
-		return platformdeploy.HostDeployment{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "declared Dokploy workload has no owner custody"}
+		return deploymentcontract.HostDeployment{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "declared Dokploy workload has no owner custody"}
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 	if err != nil {
-		return platformdeploy.HostDeployment{}, err
+		return deploymentcontract.HostDeployment{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, dokployServiceAdapter); err != nil {
-		return platformdeploy.HostDeployment{}, &Error{ReasonCode: "workload_manager_conflict", Message: err.Error()}
+	if err := deploymentcontract.RequireHostDeploymentManager(state, dokployServiceAdapter); err != nil {
+		return deploymentcontract.HostDeployment{}, &Error{ReasonCode: "workload_manager_conflict", Message: err.Error()}
 	}
 	if state.Signature == nil || !dokployRuntimeProjectPattern.MatchString(state.RuntimeProject) {
-		return platformdeploy.HostDeployment{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Message: "Dokploy workload custody has no signed physical Compose project"}
+		return deploymentcontract.HostDeployment{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Message: "Dokploy workload custody has no signed physical Compose project"}
 	}
 	return state, nil
 }

@@ -20,6 +20,9 @@ import (
 // (docs/data/os-compat/latest.json, written only by the receipt projector
 // scripts/compat/project-os-compat.mjs) into docs and the website feed.
 // Private diagnostics are rejected here even when they have been redacted.
+// A frozen Public Beta snapshot (<archive-dir>/snapshots/<release>/, written once
+// by scripts/compat/beta-freeze.mjs) is immutable byte authority: the projection
+// must equal its matrix.json and the website feed is its os-compat.json.
 var (
 	emitOSMatrixInput      string
 	emitOSMatrixArchiveDir string
@@ -83,7 +86,6 @@ type osMatrixReferenceBinding struct {
 	Scope            string `json:"scope,omitempty"`
 	RequestedRelease string `json:"requestedRelease"`
 	OperationScope   string `json:"operationScope,omitempty"`
-	Platform         string `json:"platform,omitempty"`
 	osMatrixRuntimeBindings
 	RuntimeIdentity *osMatrixRuntimeIdentity `json:"runtimeIdentity,omitempty"`
 	RequiredPhases  []string                 `json:"requiredPhases,omitempty"`
@@ -98,10 +100,9 @@ type osMatrixRuntimeObservation struct {
 	SchemaVersion string `json:"schemaVersion"`
 	ID            string `json:"id"`
 	Subject       struct {
-		Kind     string `json:"kind"`
-		Product  string `json:"product"`
-		UseCase  string `json:"useCase,omitempty"`
-		Platform string `json:"platform,omitempty"`
+		Kind    string `json:"kind"`
+		Product string `json:"product"`
+		UseCase string `json:"useCase,omitempty"`
 	} `json:"subject"`
 	OriginalOutcome string `json:"originalOutcome"`
 	OperationScope  string `json:"operationScope,omitempty"`
@@ -250,6 +251,10 @@ func runCompatEmitOSMatrix(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("matrix input must be public schemaVersion 3; schemaVersion 2 is readable only as an archive")
 	}
 
+	frozenFeed, err := frozenOSMatrixFeed(raw, matrix.StackKitsVersion, emitOSMatrixArchiveDir)
+	if err != nil {
+		return err
+	}
 	sourceHash := sha256.Sum256(raw)
 	if err := writeGenerated(emitOSMatrixDocsOut, []byte(renderOSMatrixMarkdown(matrix, fmt.Sprintf("%x", sourceHash)))); err != nil {
 		return err
@@ -258,11 +263,42 @@ func runCompatEmitOSMatrix(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	if frozenFeed != nil {
+		feed = frozenFeed
+	}
 	if err := writeGenerated(emitOSMatrixWebsiteOut, feed); err != nil {
 		return err
 	}
 	fmt.Printf("emitted %s and %s from %s (%d OS, %d virtualization, %d application, %d environment rows)\n", emitOSMatrixDocsOut, emitOSMatrixWebsiteOut, emitOSMatrixInput, len(matrix.Results), len(matrix.Virtualization), len(matrix.Applications), len(matrix.Environments))
 	return nil
+}
+
+// frozenOSMatrixFeed returns the sealed website feed of a frozen release
+// snapshot, nil when the release has no snapshot or its feed is not sealed yet,
+// and an error when the projection differs from the frozen matrix bytes.
+func frozenOSMatrixFeed(raw []byte, release, archiveDir string) ([]byte, error) {
+	if !osMatrixRelease.MatchString(release) {
+		return nil, nil
+	}
+	dir := filepath.Join(archiveDir, "snapshots", release)
+	frozen, err := os.ReadFile(filepath.Join(dir, "matrix.json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read frozen %s snapshot: %w", release, err)
+	}
+	if !bytes.Equal(frozen, raw) {
+		return nil, fmt.Errorf("matrix input differs from the frozen %s snapshot; a frozen snapshot is never rewritten", release)
+	}
+	feed, err := os.ReadFile(filepath.Join(dir, "os-compat.json"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read frozen %s feed: %w", release, err)
+	}
+	return feed, nil
 }
 
 func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
@@ -479,14 +515,33 @@ func validateOSMatrixPublicDigests(value any) error {
 }
 
 func validOSMatrixRuntime(identity *osMatrixRuntimeIdentity) bool {
-	return identity == nil || identity.Family == "linux" && osMatrixOneOf(identity.Distribution, "ubuntu", "unknown") &&
-		osMatrixOneOf(identity.Version, "26.04", "24.04", "unknown") && osMatrixOneOf(identity.Arch, "amd64", "arm64", "unknown") &&
+	return identity == nil || identity.Family == "linux" && osMatrixOneOf(identity.Distribution, "ubuntu", "debian", "unknown") &&
+		osMatrixOneOf(identity.Version, "26.04", "24.04", "13", "12", "unknown") && osMatrixOneOf(identity.Arch, "amd64", "arm64", "unknown") &&
 		osMatrixOneOf(identity.Environment, "depot-vm", "disposable-vm", "retained-lxd-guest")
 }
 
 func validOSMatrixRuntimePhase(phase string) bool {
-	return osMatrixOneOf(phase, "install", "init", "generate", "apply", "verify", "backup", "restore", "setup-files", "setup-photos",
-		"files-restart", "photos-restart", "owner-setup", "enrollment", "connected", "independent-readback", "cleanup", "remove", "retain-data")
+	return osMatrixOneOf(phase, "install", "init", "generate", "apply", "verify", "backup", "restore", "setup-files", "setup-photos", "setup-vault",
+		"files-restart", "photos-restart", "vault-restart", "owner-activation", "vault-email-verification",
+		"owner-setup", "enrollment", "connected", "independent-readback", "cleanup", "remove", "retain-data")
+}
+
+// osMatrixCoverageSuite mirrors coverageSuites in scripts/compat/runtime-observations.mjs:
+// the released standalone Files, Photos and Vault restores on the four core cells,
+// the eleven Public Beta window suites and the retained Marketplace operation.
+func osMatrixCoverageSuite(suite string) bool {
+	if osMatrixOneOf(suite, "stackkits-retained-marketplace", "stackkits-beta-public-package", "stackkits-beta-stranger-browser",
+		"stackkits-beta-trio-trace", "stackkits-beta-trio-upgrade") {
+		return true
+	}
+	for _, scenario := range []string{"core", "files", "photos", "vault"} {
+		for _, suffix := range []string{"", "-ubuntu-24.04", "-debian-13", "-debian-12"} {
+			if suite == "stackkits-standalone-"+scenario+"-restore"+suffix {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func validateOSMatrixWindowCoverage(coverage *osMatrixWindowCoverage) error {
@@ -504,10 +559,7 @@ func validateOSMatrixWindowCoverage(coverage *osMatrixWindowCoverage) error {
 	}
 	counts, seen := map[string]int{}, map[string]bool{}
 	for _, row := range coverage.Obligations {
-		if !osMatrixOneOf(row.Suite, "stackkits-standalone-files-restore", "stackkits-standalone-photos-restore",
-			"stackkits-standalone-files-restore-ubuntu-24.04", "stackkits-standalone-photos-restore-ubuntu-24.04",
-			"stackkits-standalone-files-restore-debian-13", "stackkits-standalone-photos-restore-debian-13", "stackkits-retained-marketplace",
-			"stackkits-coolify-files-restore", "stackkits-coolify-photos-restore") ||
+		if !osMatrixCoverageSuite(row.Suite) ||
 			!osMatrixOneOf(row.Result, "passed", "pending", "failed", "blocked", "not-run") || seen[row.Suite] {
 			return fmt.Errorf("invalid or duplicate runtime window obligation")
 		}
@@ -540,7 +592,7 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 	if matrix.SchemaVersion != 3 || !osMatrixRelease.MatchString(matrix.RequestedStackKitsVersion) || binding == nil ||
 		binding.RequestedRelease != matrix.RequestedStackKitsVersion || !osMatrixOneOf(binding.Scope, "product-artifact", "test-window-candidate") ||
 		!validOSMatrixRuntime(binding.RuntimeIdentity) || binding.OperationScope != "" && binding.OperationScope != "retained-selective-files-removal" ||
-		binding.Platform != "" && (binding.Platform != "coolify" || binding.OperationScope != "") || matrix.CurrentPassCount == nil || *matrix.CurrentPassCount < 0 {
+		matrix.CurrentPassCount == nil || *matrix.CurrentPassCount < 0 {
 		return bad()
 	}
 	if len(matrix.TestedStackKitsVersion) == 0 {
@@ -593,14 +645,13 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 			return bad()
 		}
 		mandatory := []string{"owner-setup", "install", "enrollment", "connected", "independent-readback", "cleanup"}
-		if observation.Subject.Kind == "StackKitUseCase" && observation.Subject.Product == "stackkits" && osMatrixOneOf(observation.Subject.UseCase, "files", "photos") &&
-			osMatrixOneOf(observation.Subject.Platform, "", "coolify") {
+		if observation.Subject.Kind == "StackKitUseCase" && observation.Subject.Product == "stackkits" && osMatrixOneOf(observation.Subject.UseCase, "files", "photos", "vault") {
 			mandatory = []string{"install", "init", "generate", "apply", "setup-" + observation.Subject.UseCase, "verify", "backup", "restore", "cleanup"}
-		} else if observation.Subject.Kind != "Product" || observation.Subject.Product != "guard" || observation.Subject.UseCase != "" || observation.Subject.Platform != "" {
+		} else if observation.Subject.Kind != "Product" || observation.Subject.Product != "guard" || observation.Subject.UseCase != "" {
 			return bad()
 		}
 		if observation.OperationScope != "" {
-			if observation.OperationScope != "retained-selective-files-removal" || observation.Subject.Kind != "StackKitUseCase" || observation.Subject.Product != "stackkits" || observation.Subject.UseCase != "files" || observation.Subject.Platform != "" || observation.SuiteBindingState != "artifact-verified" || len(observation.Operations) != 4 ||
+			if observation.OperationScope != "retained-selective-files-removal" || observation.Subject.Kind != "StackKitUseCase" || observation.Subject.Product != "stackkits" || observation.Subject.UseCase != "files" || observation.SuiteBindingState != "artifact-verified" || len(observation.Operations) != 4 ||
 				observation.RuntimeIdentity == nil || *observation.RuntimeIdentity != (osMatrixRuntimeIdentity{Family: "linux", Distribution: "ubuntu", Version: "24.04", Arch: "amd64", Environment: "retained-lxd-guest"}) {
 				return bad()
 			}
@@ -637,7 +688,7 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 			return bad()
 		}
 		if observation.Applicability == "current" {
-			if binding.OperationScope != observation.OperationScope || binding.Platform != observation.Subject.Platform || binding.RequestedRelease != observation.TestedRelease || binding.SourceCommit == "" || binding.ProducerCommit == "" || binding.ArtifactSHA256 == "" ||
+			if binding.OperationScope != observation.OperationScope || binding.RequestedRelease != observation.TestedRelease || binding.SourceCommit == "" || binding.ProducerCommit == "" || binding.ArtifactSHA256 == "" ||
 				binding.RuntimeIdentity == nil || observation.RuntimeIdentity == nil || *binding.RuntimeIdentity != *observation.RuntimeIdentity {
 				return bad()
 			}
@@ -811,9 +862,6 @@ func renderOSMatrixMarkdown(matrix osMatrixDoc, sourceHash string) string {
 			subject := observation.Subject.Product
 			if observation.Subject.UseCase != "" {
 				subject += "/" + observation.Subject.UseCase
-			}
-			if observation.Subject.Platform != "" {
-				subject += " via " + observation.Subject.Platform
 			}
 			if observation.OperationScope != "" {
 				subject += " (retained selective removal)"

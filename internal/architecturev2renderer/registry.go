@@ -2,6 +2,8 @@ package architecturev2renderer
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -36,6 +38,18 @@ type RendererContract struct {
 	TemplateRef  string
 	Version      string
 	ContractHash string
+}
+
+func hashRendererSchema(schema string) string {
+	sum := sha256.Sum256([]byte(schema))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func workloadBundleContract(templateRef, version, schema string) RendererContract {
+	return RendererContract{
+		Kind: "native-config", RendererRef: "stackkit",
+		TemplateRef: templateRef, Version: version, ContractHash: hashRendererSchema(schema),
+	}
 }
 
 // Registry maps exact renderer contracts to implementations. There is no

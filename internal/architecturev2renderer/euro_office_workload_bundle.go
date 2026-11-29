@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -30,12 +28,7 @@ type EuroofficeWorkloadBundleDescriptor struct {
 }
 
 func EuroofficeWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(euroofficeWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: euroofficeWorkloadTemplateRef, Version: euroofficeWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(euroofficeWorkloadTemplateRef, euroofficeWorkloadVersion, euroofficeWorkloadRendererSchema)
 }
 
 type euroofficeWorkloadBundleRenderer struct{ contract RendererContract }

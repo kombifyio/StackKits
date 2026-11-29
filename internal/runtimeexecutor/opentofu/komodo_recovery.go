@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -30,8 +31,8 @@ type komodoRecovery struct {
 	ComposeDigest  string                                  `json:"composeDigest"`
 	EnvDigest      string                                  `json:"envDigest"`
 	DataDigest     string                                  `json:"dataDigest"`
-	Previous       *platformdeploy.HostDeployment          `json:"previous,omitempty"`
-	Target         platformdeploy.HostDeployment           `json:"target"`
+	Previous       *deploymentcontract.HostDeployment      `json:"previous,omitempty"`
+	Target         deploymentcontract.HostDeployment       `json:"target"`
 	Signature      localevidence.OwnerPolicyStateSignature `json:"signature"`
 }
 
@@ -109,7 +110,7 @@ func (o *KomodoWorkloadOperations) recoverKomodoOwnership(ctx context.Context, d
 		}
 	}
 	adapter := platformdeploy.NewKomodoAdapter(cfg)
-	ref := platformdeploy.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: targetID}
+	ref := deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: targetID}
 	if err := adapter.RequireProviderHostStack(ctx, ref, filepath.Dir(root)); err != nil {
 		return err
 	}
@@ -118,17 +119,17 @@ func (o *KomodoWorkloadOperations) recoverKomodoOwnership(ctx context.Context, d
 			return err
 		}
 	}
-	present, err := platformdeploy.HasOwnerHostDeployment(workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(workspace, project)
 	if err != nil {
 		return err
 	}
-	var prior *platformdeploy.HostDeployment
+	var prior *deploymentcontract.HostDeployment
 	if present {
-		value, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		value, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return err
 		}
-		if value.Manager != "komodo" || value.Signature == nil || platformdeploy.RequireHostDeploymentManager(value, "komodo") != nil || !sameKomodoTarget(value, i) {
+		if value.Manager != "komodo" || value.Signature == nil || deploymentcontract.RequireHostDeploymentManager(value, "komodo") != nil || !sameKomodoTarget(value, i) {
 			return errors.New("Komodo recovery existing signed ownership differs from the original intent")
 		}
 		prior = &value

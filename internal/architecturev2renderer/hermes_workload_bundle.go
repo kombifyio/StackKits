@@ -84,11 +84,7 @@ type HermesWorkloadBundleDescriptor struct {
 }
 
 func HermesWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(hermesWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: hermesWorkloadTemplateRef,
-		Version: hermesWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(hermesWorkloadTemplateRef, hermesWorkloadVersion, hermesWorkloadRendererSchema())
 }
 
 type hermesWorkloadBundleRenderer struct{ contract RendererContract }

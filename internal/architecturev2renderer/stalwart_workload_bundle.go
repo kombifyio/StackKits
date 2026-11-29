@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -47,11 +45,7 @@ type StalwartWorkloadBundleDescriptor struct {
 }
 
 func StalwartWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(stalwartWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: stalwartWorkloadTemplateRef,
-		Version: stalwartWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(stalwartWorkloadTemplateRef, stalwartWorkloadVersion, stalwartWorkloadRendererSchema)
 }
 
 type stalwartWorkloadBundleRenderer struct{ contract RendererContract }

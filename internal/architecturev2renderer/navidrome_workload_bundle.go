@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -31,12 +29,7 @@ type NavidromeWorkloadBundleDescriptor struct {
 }
 
 func NavidromeWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(navidromeWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: navidromeWorkloadTemplateRef, Version: navidromeWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(navidromeWorkloadTemplateRef, navidromeWorkloadVersion, navidromeWorkloadRendererSchema)
 }
 
 type navidromeWorkloadBundleRenderer struct{ contract RendererContract }

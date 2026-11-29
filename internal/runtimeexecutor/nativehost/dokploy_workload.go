@@ -15,6 +15,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
@@ -143,7 +144,7 @@ func (o *DokployWorkloadPreparation) PrepareAdoptionRecipe(ctx context.Context, 
 		return empty, err
 	}
 	project := "stackkit-" + d.WorkloadRef + "-" + d.NodeRef
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return empty, err
 	}
@@ -218,16 +219,16 @@ func (o *DokployWorkloadPreparation) CompleteWorkloadCompose(ctx context.Context
 
 // HeldDeployment uses the canonical signed platform-deployment.json authority.
 // A missing or invalid record never permits adopting by display name.
-func (o *DokployWorkloadPreparation) HeldDeployment(d SelectedPaaSWorkloadDeployment) (platformdeploy.HostDeployment, error) {
-	var empty platformdeploy.HostDeployment
+func (o *DokployWorkloadPreparation) HeldDeployment(d SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, error) {
+	var empty deploymentcontract.HostDeployment
 	if err := o.ValidateDeployment(d); err != nil {
 		return empty, err
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, "stackkit-"+d.WorkloadRef+"-"+d.NodeRef)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, "stackkit-"+d.WorkloadRef+"-"+d.NodeRef)
 	if err != nil {
 		return empty, err
 	}
-	if platformdeploy.RequireHostDeploymentManager(state, "dokploy") != nil || state.Signature == nil ||
+	if deploymentcontract.RequireHostDeploymentManager(state, "dokploy") != nil || state.Signature == nil ||
 		state.Manager != "dokploy" || state.WorkloadRef != d.WorkloadRef || state.InstanceRef != d.InstanceRef ||
 		state.SiteRef != d.SiteRef || state.NodeRef != d.NodeRef || state.ServerID != "" {
 		return empty, errors.New("Dokploy requires signed exact-node workload custody; use explicit adoption or reconcile the existing manager")
@@ -237,13 +238,13 @@ func (o *DokployWorkloadPreparation) HeldDeployment(d SelectedPaaSWorkloadDeploy
 
 // Adopt explicitly binds an already-running, byte-identical generated service.
 // No project, service, container or volume is created or replaced here.
-func (o *DokployWorkloadPreparation) Adopt(ctx context.Context, d SelectedPaaSWorkloadDeployment, composeID string) (platformdeploy.HostDeployment, error) {
-	var empty platformdeploy.HostDeployment
+func (o *DokployWorkloadPreparation) Adopt(ctx context.Context, d SelectedPaaSWorkloadDeployment, composeID string) (deploymentcontract.HostDeployment, error) {
+	var empty deploymentcontract.HostDeployment
 	if err := o.ValidateDeployment(d); err != nil {
 		return empty, err
 	}
 	project := "stackkit-" + d.WorkloadRef + "-" + d.NodeRef
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return empty, err
 	}
@@ -263,7 +264,7 @@ func (o *DokployWorkloadPreparation) Adopt(ctx context.Context, d SelectedPaaSWo
 	if cfg.ServerID != "" {
 		return empty, errors.New("Dokploy opt-in admits only its own node, without an invented server ID")
 	}
-	ref := platformdeploy.DeploymentRef{Platform: "dokploy", AppName: project, ExternalID: composeID}
+	ref := deploymentcontract.DeploymentRef{Platform: "dokploy", AppName: project, ExternalID: composeID}
 	observed, err := platformdeploy.NewDokployAdapter(cfg).RequireProviderCompose(ctx, ref)
 	if err != nil {
 		return empty, err
@@ -302,7 +303,7 @@ func (o *DokployWorkloadPreparation) Adopt(ctx context.Context, d SelectedPaaSWo
 		return empty, err
 	}
 	ref.DeploymentID = history.DeploymentID
-	state := platformdeploy.HostDeployment{WorkloadRef: d.WorkloadRef, InstanceRef: d.InstanceRef, ArtifactDigest: d.ArtifactDigest,
+	state := deploymentcontract.HostDeployment{WorkloadRef: d.WorkloadRef, InstanceRef: d.InstanceRef, ArtifactDigest: d.ArtifactDigest,
 		SiteRef: d.SiteRef, NodeRef: d.NodeRef, Manager: "dokploy", Deployment: ref,
 		EnvironmentID: cfg.EnvironmentID, RuntimeProject: observed.AppName, RecipeDigest: DokployProviderRecipeDigest(observed.ComposeFile, observed.Description)}
 	if present {
@@ -315,7 +316,7 @@ func (o *DokployWorkloadPreparation) Adopt(ctx context.Context, d SelectedPaaSWo
 		}
 		return held, nil
 	}
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return empty, err
 	}
 	state, err = o.HeldDeployment(d)

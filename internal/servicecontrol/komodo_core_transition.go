@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
@@ -16,11 +17,11 @@ import (
 // TransitionNativeKomodoCore transfers only an already custodied host recipe.
 // Fresh generated-plan selection is verified inside the existing lifecycle
 // lock; the subsequent normal Apply still owns all recipe and runtime effects.
-func TransitionNativeKomodoCore(ctx context.Context, workspace, workload, resume string, approved bool, selectPlan func(platformdeploy.HostDeployment) (string, error)) (ManagerTransitionResult, error) {
+func TransitionNativeKomodoCore(ctx context.Context, workspace, workload, resume string, approved bool, selectPlan func(deploymentcontract.HostDeployment) (string, error)) (ManagerTransitionResult, error) {
 	return transitionNativeKomodoCore(ctx, workspace, workload, resume, approved, selectPlan, observeManagerBindings, platformdeploy.LoadOwnerNativeKomodoConfig)
 }
 
-func transitionNativeKomodoCore(ctx context.Context, workspace, workload, resume string, approved bool, selectPlan func(platformdeploy.HostDeployment) (string, error), observe func(context.Context, string, string) (string, string, error), nativeConfig func(context.Context, string) (platformdeploy.HTTPConfig, error)) (ManagerTransitionResult, error) {
+func transitionNativeKomodoCore(ctx context.Context, workspace, workload, resume string, approved bool, selectPlan func(deploymentcontract.HostDeployment) (string, error), observe func(context.Context, string, string) (string, string, error), nativeConfig func(context.Context, string) (platformdeploy.HTTPConfig, error)) (ManagerTransitionResult, error) {
 	return nativeKomodoCoreHandover(ctx, workspace, workload, resume, approved, false, selectPlan, observe, nativeConfig)
 }
 
@@ -30,7 +31,7 @@ func CancelNativeKomodoCoreTransfer(ctx context.Context, workspace, workload, re
 	return nativeKomodoCoreHandover(ctx, workspace, workload, resume, approved, true, nil, observeManagerBindings, platformdeploy.LoadOwnerNativeKomodoConfig)
 }
 
-func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume string, approved, cancelTransfer bool, selectPlan func(platformdeploy.HostDeployment) (string, error), observe func(context.Context, string, string) (string, string, error), nativeConfig func(context.Context, string) (platformdeploy.HTTPConfig, error)) (ManagerTransitionResult, error) {
+func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume string, approved, cancelTransfer bool, selectPlan func(deploymentcontract.HostDeployment) (string, error), observe func(context.Context, string, string) (string, string, error), nativeConfig func(context.Context, string) (platformdeploy.HTTPConfig, error)) (ManagerTransitionResult, error) {
 	result := ManagerTransitionResult{APIVersion: "stackkit.manager-transition-result/v1", From: "komodo", To: "komodo"}
 	if ctx == nil || !approved || (!cancelTransfer && selectPlan == nil) || (cancelTransfer && resume == "") || !contractIDPattern.MatchString(workload) {
 		return result, errors.New("native Core transition requires exact workload, fresh generated selection and explicit owner approval")
@@ -42,11 +43,11 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 		}
 		project := "stackkit-" + workload + "-" + owner.Binding.NodeRef
 		result.Project = project
-		state, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return err
 		}
-		if state.WorkloadRef != workload || state.SiteRef != owner.Binding.SiteRef || state.NodeRef != owner.Binding.NodeRef || platformdeploy.HostDeploymentManager(state) != "komodo" || state.Deployment.Platform != "komodo" {
+		if state.WorkloadRef != workload || state.SiteRef != owner.Binding.SiteRef || state.NodeRef != owner.Binding.NodeRef || deploymentcontract.HostDeploymentManager(state) != "komodo" || state.Deployment.Platform != "komodo" {
 			return errors.New("native Core transfer requires the existing exact owner/node Komodo workload")
 		}
 		h := state.Handover
@@ -105,9 +106,9 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 			if _, err := rand.Read(nonce[:]); err != nil {
 				return err
 			}
-			h = &platformdeploy.HostManagerHandover{ID: "handover-" + hex.EncodeToString(nonce[:]), From: "komodo", To: "komodo", Status: "pending", RecipeDigest: recipe, RuntimeDigest: runtime, SourceServerID: source.ServerID, SourceExternalID: state.Deployment.ExternalID, TargetServerID: target.ServerID, TargetPlanHash: planHash, TargetCreateState: "not-started", CoreProtocol: "komodo-core-detached-create/v2", SourceDetachState: "not-started"}
+			h = &deploymentcontract.HostManagerHandover{ID: "handover-" + hex.EncodeToString(nonce[:]), From: "komodo", To: "komodo", Status: "pending", RecipeDigest: recipe, RuntimeDigest: runtime, SourceServerID: source.ServerID, SourceExternalID: state.Deployment.ExternalID, TargetServerID: target.ServerID, TargetPlanHash: planHash, TargetCreateState: "not-started", CoreProtocol: "komodo-core-detached-create/v2", SourceDetachState: "not-started"}
 			state.Manager, state.Handover = "komodo", h
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 		}
@@ -117,7 +118,7 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 			// An inverse write can outlive its caller too. Journal and send it
 			// once, before permitting either target activation or cancellation.
 			h.SourceDetachState = "detaching"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 			if err := oldCore.SetHostStackAttachment(ctx, state.Deployment, directory, false); err != nil {
@@ -134,7 +135,7 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 		}
 		if h.SourceDetachState != "detached" {
 			h.SourceDetachState = "detached"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 		}
@@ -151,7 +152,7 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 				// Send restoration once. Persist direction before the write,
 				// excluding forward recovery if its response is lost.
 				h.TargetCreateState = "restoring-source"
-				if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+				if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 					return err
 				}
 				if err := oldCore.SetHostStackAttachment(ctx, state.Deployment, directory, true); err != nil {
@@ -179,14 +180,14 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 				return err
 			}
 			h.Status = "cancelled"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
-			confirmed, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+			confirmed, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 			if err != nil {
 				return err
 			}
-			if err := platformdeploy.RequireHostDeploymentManager(confirmed, "komodo"); err != nil {
+			if err := deploymentcontract.RequireHostDeploymentManager(confirmed, "komodo"); err != nil {
 				return err
 			}
 			result.Status, result.ExternalID = "cancelled", state.Deployment.ExternalID
@@ -202,17 +203,17 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 		if sourceAttachment != "" {
 			return errors.New("source is no longer detached; retain pending custody without repeating the original detach")
 		}
-		var ref platformdeploy.DeploymentRef
+		var ref deploymentcontract.DeploymentRef
 		if h.TargetCreateState == "not-started" {
 			h.TargetCreateState = "creating"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 			ref, err = newCore.CreateHostStackForHandover(ctx, project, directory, h.ID)
 		} else if h.TargetCreateState == "creating" {
 			ref, err = newCore.FindHostStackForHandover(ctx, project, directory, h.ID)
 		} else {
-			ref = platformdeploy.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: h.TargetExternalID}
+			ref = deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: h.TargetExternalID}
 		}
 		if err != nil {
 			return err
@@ -226,11 +227,11 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 				return errors.New("target acquired an attachment before its signed attachment phase")
 			}
 			h.TargetExternalID, h.TargetCreateState = ref.ExternalID, "created"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 			h.TargetCreateState = "attaching"
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 			if err := newCore.SetHostStackAttachment(ctx, ref, directory, true); err != nil {
@@ -265,14 +266,14 @@ func nativeKomodoCoreHandover(ctx context.Context, workspace, workload, resume s
 			return errors.New("source controller regained an attachment; custody remains pending")
 		}
 		state.ServerID, state.Deployment, h.Status, state.PlanBinding = target.ServerID, ref, "succeeded", nil
-		if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+		if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 			return err
 		}
-		confirmed, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		confirmed, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return err
 		}
-		if err := platformdeploy.RequireHostDeploymentManager(confirmed, "komodo"); err != nil {
+		if err := deploymentcontract.RequireHostDeploymentManager(confirmed, "komodo"); err != nil {
 			return err
 		}
 		result.ExternalID, result.Status = ref.ExternalID, "succeeded"

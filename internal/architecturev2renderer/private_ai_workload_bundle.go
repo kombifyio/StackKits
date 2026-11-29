@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -58,12 +56,7 @@ type PrivateAIWorkloadBundleDescriptor struct {
 }
 
 func PrivateAIWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(privateAIWorkloadRendererSchema + fullLocalNetworkContractSalt))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: privateAIWorkloadTemplateRef, Version: privateAIWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(privateAIWorkloadTemplateRef, privateAIWorkloadVersion, privateAIWorkloadRendererSchema+fullLocalNetworkContractSalt)
 }
 
 type privateAIWorkloadBundleRenderer struct{ contract RendererContract }

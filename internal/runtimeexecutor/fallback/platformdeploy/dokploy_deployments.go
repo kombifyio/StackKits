@@ -25,7 +25,7 @@ type DokployDeployment struct {
 	Status string
 }
 
-func (a *DokployAdapter) ComposeState(ctx context.Context, ref DeploymentRef) (DokployComposeState, error) {
+func (a *DokployAdapter) ComposeState(ctx context.Context, ref deploymentcontract.DeploymentRef) (DokployComposeState, error) {
 	if err := validateDokployRef(ref); err != nil {
 		return DokployComposeState{}, err
 	}
@@ -69,7 +69,7 @@ func (a *DokployAdapter) ComposeState(ctx context.Context, ref DeploymentRef) (D
 }
 
 // Redeploy rebuilds the recorded compose service from its stored recipe.
-func (a *DokployAdapter) Redeploy(ctx context.Context, ref DeploymentRef) error {
+func (a *DokployAdapter) Redeploy(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if err := validateDokployRef(ref); err != nil {
 		return err
 	}
@@ -83,7 +83,7 @@ func (a *DokployAdapter) Redeploy(ctx context.Context, ref DeploymentRef) error 
 // WaitNewDeployment waits for a deployment record absent from previous and
 // returns its ID once it is done. Dokploy queues deployments in memory, so a
 // done compose status alone may still belong to an earlier deployment.
-func (a *DokployAdapter) WaitNewDeployment(ctx context.Context, ref DeploymentRef, previous map[string]bool, timeout time.Duration) (string, error) {
+func (a *DokployAdapter) WaitNewDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef, previous map[string]bool, timeout time.Duration) (string, error) {
 	deadline := time.NewTimer(timeout)
 	defer deadline.Stop()
 	for {
@@ -114,7 +114,7 @@ func (a *DokployAdapter) WaitNewDeployment(ctx context.Context, ref DeploymentRe
 
 // ComposeAbsent reports whether Dokploy no longer holds the recorded service.
 // A present service must still be the recorded one.
-func (a *DokployAdapter) ComposeAbsent(ctx context.Context, ref DeploymentRef) (bool, error) {
+func (a *DokployAdapter) ComposeAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	if err := validateDokployRef(ref); err != nil {
 		return false, err
 	}

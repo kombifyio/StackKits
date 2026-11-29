@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // CoolifyAdapter deploys generated compose bundles through Coolify's API.
@@ -173,10 +175,10 @@ func (a *CoolifyAdapter) WaitReady(ctx context.Context) error {
 	}
 }
 
-func (a *CoolifyAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *CoolifyAdapter) ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	ref, err := a.UpsertCompose(ctx, manifest)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	ref.ServiceNames = composeLongRunningServiceNames(manifest.ComposeYAML)
 	ref.ComposeYAML = normalizeComposeYAML(manifest.ComposeYAML)
@@ -194,8 +196,8 @@ func (a *CoolifyAdapter) ApplyCompose(ctx context.Context, manifest AppManifest)
 	return ref, nil
 }
 
-func (a *CoolifyAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRef) (DeploymentRef, error) {
-	refs, err := a.ObserveDeployments(ctx, []DeploymentRef{ref})
+func (a *CoolifyAdapter) ObserveDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (deploymentcontract.DeploymentRef, error) {
+	refs, err := a.ObserveDeployments(ctx, []deploymentcontract.DeploymentRef{ref})
 	if err != nil {
 		return ref, err
 	}
@@ -205,11 +207,11 @@ func (a *CoolifyAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRe
 	return refs[0], nil
 }
 
-func (a *CoolifyAdapter) ObserveDeployments(ctx context.Context, refs []DeploymentRef) ([]DeploymentRef, error) {
+func (a *CoolifyAdapter) ObserveDeployments(ctx context.Context, refs []deploymentcontract.DeploymentRef) ([]deploymentcontract.DeploymentRef, error) {
 	if len(refs) == 0 {
 		return refs, nil
 	}
-	observed := append([]DeploymentRef(nil), refs...)
+	observed := append([]deploymentcontract.DeploymentRef(nil), refs...)
 	state := coolifyObserveLoopState{
 		lastStatuses:             make(map[int]coolifyObservedStatus, len(refs)),
 		lastErrors:               make(map[int]error, len(refs)),
@@ -265,11 +267,11 @@ func (a *CoolifyAdapter) ObserveDeployments(ctx context.Context, refs []Deployme
 // on-host diagnostic bundle (host disk, docker disk, the failing project's
 // containers + logs) so the failure names its cause — e.g. "No space left on
 // device" during an image pull — instead of only "docker:missing containers".
-func (a *CoolifyAdapter) decorateStartTimeout(ctx context.Context, baseErr error, observed []DeploymentRef, state *coolifyObserveLoopState) error {
+func (a *CoolifyAdapter) decorateStartTimeout(ctx context.Context, baseErr error, observed []deploymentcontract.DeploymentRef, state *coolifyObserveLoopState) error {
 	if baseErr == nil || state == nil {
 		return baseErr
 	}
-	culprit, found := DeploymentRef{}, false
+	culprit, found := deploymentcontract.DeploymentRef{}, false
 	for i, ref := range observed {
 		if st, ok := state.lastStatuses[i]; ok && st.running() {
 			continue
@@ -289,7 +291,7 @@ func (a *CoolifyAdapter) decorateStartTimeout(ctx context.Context, baseErr error
 	return fmt.Errorf("%w\n\n=== deploy diagnostics (%s) ===\n%s", baseErr, culprit.AppName, bundle)
 }
 
-func (a *CoolifyAdapter) observeCoolifyDeploymentTick(ctx context.Context, observed []DeploymentRef, index int, state *coolifyObserveLoopState, startReconcileInterval time.Duration, ref DeploymentRef) bool {
+func (a *CoolifyAdapter) observeCoolifyDeploymentTick(ctx context.Context, observed []deploymentcontract.DeploymentRef, index int, state *coolifyObserveLoopState, startReconcileInterval time.Duration, ref deploymentcontract.DeploymentRef) bool {
 	status, err := a.serviceStatus(ctx, ref)
 	if err != nil {
 		state.lastErrors[index] = err
@@ -307,7 +309,7 @@ func (a *CoolifyAdapter) observeCoolifyDeploymentTick(ctx context.Context, obser
 	return false
 }
 
-func (a *CoolifyAdapter) coolifyObservedStatusReady(ctx context.Context, ref *DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) bool {
+func (a *CoolifyAdapter) coolifyObservedStatusReady(ctx context.Context, ref *deploymentcontract.DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) bool {
 	if !status.RuntimeKnown {
 		return true
 	}
@@ -328,7 +330,7 @@ func (a *CoolifyAdapter) trackCoolifyRuntimeStability(index int, status coolifyO
 	delete(state.runtimeRunningSince, index)
 }
 
-func (a *CoolifyAdapter) reconcileCoolifyDeploymentStart(ctx context.Context, ref *DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) {
+func (a *CoolifyAdapter) reconcileCoolifyDeploymentStart(ctx context.Context, ref *deploymentcontract.DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) {
 	if status.shouldStartDockerRuntime() && shouldReconcileCoolifyStart(state.lastRuntimeStartRequests[index], startReconcileInterval) {
 		a.reconcileCoolifyDockerRuntimeStart(ctx, ref, status, state, index, startReconcileInterval)
 		return
@@ -344,7 +346,7 @@ func (a *CoolifyAdapter) reconcileCoolifyDeploymentStart(ctx context.Context, re
 	}
 }
 
-func (a *CoolifyAdapter) reconcileCoolifyDockerRuntimeStart(ctx context.Context, ref *DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) {
+func (a *CoolifyAdapter) reconcileCoolifyDockerRuntimeStart(ctx context.Context, ref *deploymentcontract.DeploymentRef, status coolifyObservedStatus, state *coolifyObserveLoopState, index int, startReconcileInterval time.Duration) {
 	if !status.RuntimeKnown || status.RuntimeRunning {
 		return
 	}
@@ -369,7 +371,7 @@ func shouldReconcileCoolifyStart(last time.Time, interval time.Duration) bool {
 	return last.IsZero() || time.Since(last) >= interval
 }
 
-func coolifyStartEvidenceError(refs []DeploymentRef, statuses map[int]coolifyObservedStatus, errs map[int]error, timeout time.Duration) error {
+func coolifyStartEvidenceError(refs []deploymentcontract.DeploymentRef, statuses map[int]coolifyObservedStatus, errs map[int]error, timeout time.Duration) error {
 	for i, ref := range refs {
 		if status, ok := statuses[i]; ok && status.running() {
 			continue
@@ -386,7 +388,7 @@ func coolifyStartEvidenceError(refs []DeploymentRef, statuses map[int]coolifyObs
 	return fmt.Errorf("coolify services did not reach running status after %s", timeout)
 }
 
-func (a *CoolifyAdapter) UpsertCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *CoolifyAdapter) UpsertCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	if a.cfg.LegacyDockerComposeAPI {
 		return a.upsertLegacyDockerCompose(ctx, manifest)
 	}
@@ -397,7 +399,7 @@ func (a *CoolifyAdapter) UpsertCompose(ctx context.Context, manifest AppManifest
 	status, body, err := a.client.postJSON(ctx, "/api/v1/services", payload, &created)
 	if err != nil {
 		if status != http.StatusConflict {
-			return DeploymentRef{}, fmt.Errorf("coolify service create %q: %w", manifest.Name, err)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("coolify service create %q: %w", manifest.Name, err)
 		}
 		return a.updateConflictingService(ctx, manifest, payload, body, "service")
 	}
@@ -405,10 +407,10 @@ func (a *CoolifyAdapter) UpsertCompose(ctx context.Context, manifest AppManifest
 	if uuid == "" {
 		uuid = manifest.Name
 	}
-	return DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
+	return deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
 }
 
-func (a *CoolifyAdapter) upsertLegacyDockerCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *CoolifyAdapter) upsertLegacyDockerCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	payload := map[string]any{
 		"name":               manifest.Name,
 		"description":        "Managed by StackKit",
@@ -435,7 +437,7 @@ func (a *CoolifyAdapter) upsertLegacyDockerCompose(ctx context.Context, manifest
 	status, body, err := a.client.postJSON(ctx, "/api/v1/applications/dockercompose", payload, &created)
 	if err != nil {
 		if status != http.StatusConflict {
-			return DeploymentRef{}, fmt.Errorf("coolify compose app create %q: %w", manifest.Name, err)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("coolify compose app create %q: %w", manifest.Name, err)
 		}
 		return a.updateConflictingService(ctx, manifest, payload, body, "compose app")
 	}
@@ -443,31 +445,31 @@ func (a *CoolifyAdapter) upsertLegacyDockerCompose(ctx context.Context, manifest
 	if uuid == "" {
 		uuid = manifest.Name
 	}
-	return DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
+	return deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
 }
 
-func (a *CoolifyAdapter) updateConflictingService(ctx context.Context, manifest AppManifest, payload map[string]any, body []byte, label string) (DeploymentRef, error) {
+func (a *CoolifyAdapter) updateConflictingService(ctx context.Context, manifest deploymentcontract.AppManifest, payload map[string]any, body []byte, label string) (deploymentcontract.DeploymentRef, error) {
 	uuid := idFromBody(body)
 	if uuid == "" {
-		return DeploymentRef{}, fmt.Errorf("coolify %s create conflict %q did not include uuid", label, manifest.Name)
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("coolify %s create conflict %q did not include uuid", label, manifest.Name)
 	}
 	if !a.cfg.LegacyDockerComposeAPI {
-		return a.UpdateCompose(ctx, DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, manifest)
+		return a.UpdateCompose(ctx, deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, manifest)
 	}
 	var updated map[string]any
 	if _, _, updateErr := a.client.doJSON(ctx, http.MethodPatch, "/api/v1/services/"+url.PathEscape(uuid), payload, &updated); updateErr != nil {
-		return DeploymentRef{}, fmt.Errorf("coolify %s update %q: %w", label, manifest.Name, updateErr)
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("coolify %s update %q: %w", label, manifest.Name, updateErr)
 	}
 	if id := firstString(updated, "uuid", "id"); id != "" {
 		uuid = id
 	}
-	return DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
+	return deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: uuid}, nil
 }
 
 // UpdateCompose repairs an existing service through its retained deployment
 // reference. Placement belongs to creation; the service PATCH contract rejects
 // project, environment and server fields and must not create another identity.
-func (a *CoolifyAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, manifest AppManifest) (DeploymentRef, error) {
+func (a *CoolifyAdapter) UpdateCompose(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	if a.cfg.LegacyDockerComposeAPI {
 		return ref, errors.New("Coolify service updates require the service API, not the legacy application API")
 	}
@@ -489,7 +491,7 @@ func (a *CoolifyAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, m
 }
 
 // Redeploy updates an established service without issuing Start to a running service.
-func (a *CoolifyAdapter) Redeploy(ctx context.Context, ref DeploymentRef) (string, error) {
+func (a *CoolifyAdapter) Redeploy(ctx context.Context, ref deploymentcontract.DeploymentRef) (string, error) {
 	if a.cfg.LegacyDockerComposeAPI {
 		return a.Deploy(ctx, ref)
 	}
@@ -507,7 +509,7 @@ func (a *CoolifyAdapter) Redeploy(ctx context.Context, ref DeploymentRef) (strin
 	return firstDeploymentID(deployed), nil
 }
 
-func (a *CoolifyAdapter) Deploy(ctx context.Context, ref DeploymentRef) (string, error) {
+func (a *CoolifyAdapter) Deploy(ctx context.Context, ref deploymentcontract.DeploymentRef) (string, error) {
 	if ref.ExternalID == "" {
 		return "", fmt.Errorf("coolify deploy requires external id")
 	}
@@ -526,7 +528,7 @@ func (a *CoolifyAdapter) Deploy(ctx context.Context, ref DeploymentRef) (string,
 	return firstDeploymentID(deployed), nil
 }
 
-func (a *CoolifyAdapter) waitForServiceResources(ctx context.Context, ref DeploymentRef, manifest AppManifest) error {
+func (a *CoolifyAdapter) waitForServiceResources(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) error {
 	expected := composeServiceNames(manifest.ComposeYAML)
 	if len(expected) == 0 {
 		expected = []string{coolifyServiceResourceName(manifest.Name, normalizeComposeYAML(manifest.ComposeYAML))}
@@ -563,7 +565,7 @@ func (a *CoolifyAdapter) waitForServiceResources(ctx context.Context, ref Deploy
 	}
 }
 
-func (a *CoolifyAdapter) Status(ctx context.Context, ref DeploymentRef) error {
+func (a *CoolifyAdapter) Status(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if ref.ExternalID == "" {
 		return fmt.Errorf("coolify status requires external id")
 	}
@@ -611,7 +613,7 @@ func (status coolifyObservedStatus) shouldStartDockerRuntime() bool {
 	return status.RuntimeKnown && !status.RuntimeRunning && !status.RuntimeActive
 }
 
-func (a *CoolifyAdapter) serviceStatus(ctx context.Context, ref DeploymentRef) (coolifyObservedStatus, error) {
+func (a *CoolifyAdapter) serviceStatus(ctx context.Context, ref deploymentcontract.DeploymentRef) (coolifyObservedStatus, error) {
 	path := "/api/v1/services/" + url.PathEscape(ref.ExternalID)
 	if a.cfg.LegacyDockerComposeAPI {
 		path = "/api/v1/applications/" + url.PathEscape(ref.ExternalID)
@@ -673,7 +675,7 @@ type dockerInspectContainer struct {
 	} `json:"State"`
 }
 
-func inspectCoolifyDockerRuntimeStatus(ctx context.Context, ref DeploymentRef, dockerEnv []string) (coolifyDockerRuntimeObservation, error) {
+func inspectCoolifyDockerRuntimeStatus(ctx context.Context, ref deploymentcontract.DeploymentRef, dockerEnv []string) (coolifyDockerRuntimeObservation, error) {
 	serviceNames := ref.ServiceNames
 	if len(serviceNames) == 0 && strings.TrimSpace(ref.AppName) != "" {
 		serviceNames = []string{strings.TrimSpace(ref.AppName)}
@@ -714,7 +716,7 @@ func inspectCoolifyDockerRuntimeStatus(ctx context.Context, ref DeploymentRef, d
 	return coolifyDockerRuntimeForServices(serviceNames, containers), nil
 }
 
-func startCoolifyServiceRuntime(ctx context.Context, ref DeploymentRef, dockerEnv []string) error {
+func startCoolifyServiceRuntime(ctx context.Context, ref deploymentcontract.DeploymentRef, dockerEnv []string) error {
 	composePath, err := coolifyServiceComposePath(ref.ExternalID)
 	if err != nil {
 		return err
@@ -742,7 +744,7 @@ func startCoolifyServiceRuntime(ctx context.Context, ref DeploymentRef, dockerEn
 	return nil
 }
 
-func coolifyServiceRuntimeComposeFile(ref DeploymentRef, composePath string) (string, func(), error) {
+func coolifyServiceRuntimeComposeFile(ref deploymentcontract.DeploymentRef, composePath string) (string, func(), error) {
 	if _, err := os.Stat(composePath); err == nil {
 		return composePath, func() {}, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -791,7 +793,7 @@ func coolifyRuntimeSafeName(value string) string {
 	return b.String()
 }
 
-func coolifyServiceRuntimeStartArgs(composePath string, ref DeploymentRef) []string {
+func coolifyServiceRuntimeStartArgs(composePath string, ref deploymentcontract.DeploymentRef) []string {
 	args := []string{"compose", "-p", ref.ExternalID, "-f", composePath, "up", "-d", "--no-recreate"}
 	for _, serviceName := range ref.ServiceNames {
 		serviceName = strings.TrimSpace(serviceName)
@@ -893,7 +895,7 @@ type coolifyServiceResourceStatus struct {
 	Resources map[string]struct{}
 }
 
-func (a *CoolifyAdapter) serviceResourceStatus(ctx context.Context, ref DeploymentRef) (coolifyServiceResourceStatus, error) {
+func (a *CoolifyAdapter) serviceResourceStatus(ctx context.Context, ref deploymentcontract.DeploymentRef) (coolifyServiceResourceStatus, error) {
 	path := "/api/v1/services/" + url.PathEscape(ref.ExternalID)
 	var payload map[string]any
 	if _, _, err := a.client.getJSON(ctx, path, &payload); err != nil {
@@ -915,7 +917,7 @@ func (a *CoolifyAdapter) serviceResourceStatus(ctx context.Context, ref Deployme
 	}, nil
 }
 
-func (a *CoolifyAdapter) Delete(ctx context.Context, ref DeploymentRef) error {
+func (a *CoolifyAdapter) Delete(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if ref.ExternalID == "" {
 		return fmt.Errorf("coolify delete requires external id")
 	}
@@ -932,7 +934,7 @@ func (a *CoolifyAdapter) Delete(ctx context.Context, ref DeploymentRef) error {
 // DeleteServiceKeepingData deletes one service and its stored configuration.
 // Coolify keeps its volumes, networks and unrelated Docker resources; the
 // caller owns the data disposition of the volumes it created.
-func (a *CoolifyAdapter) DeleteServiceKeepingData(ctx context.Context, ref DeploymentRef) error {
+func (a *CoolifyAdapter) DeleteServiceKeepingData(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if ref.ExternalID == "" || a.cfg.LegacyDockerComposeAPI {
 		return fmt.Errorf("coolify service delete requires an exact service id")
 	}
@@ -946,7 +948,7 @@ func (a *CoolifyAdapter) DeleteServiceKeepingData(ctx context.Context, ref Deplo
 
 // ServiceAbsent is true only when the exact service id positively returns
 // 404; transport or authorization failures never read as absence.
-func (a *CoolifyAdapter) ServiceAbsent(ctx context.Context, ref DeploymentRef) (bool, error) {
+func (a *CoolifyAdapter) ServiceAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	if ref.ExternalID == "" {
 		return false, fmt.Errorf("coolify service lookup requires an exact service id")
 	}
@@ -957,7 +959,7 @@ func (a *CoolifyAdapter) ServiceAbsent(ctx context.Context, ref DeploymentRef) (
 	return false, err
 }
 
-func coolifyServicePayload(manifest AppManifest, cfg HTTPConfig) map[string]any {
+func coolifyServicePayload(manifest deploymentcontract.AppManifest, cfg HTTPConfig) map[string]any {
 	compose := normalizeComposeYAML(manifest.ComposeYAML)
 	resourceName := coolifyServiceResourceName(manifest.Name, compose)
 	payload := map[string]any{
@@ -1110,7 +1112,7 @@ func missingServiceResources(expected []string, actual map[string]struct{}) []st
 	return missing
 }
 
-func coolifyServiceRoute(manifest AppManifest) string {
+func coolifyServiceRoute(manifest deploymentcontract.AppManifest) string {
 	route := strings.TrimSpace(manifest.RouteURL)
 	if route == "" {
 		route = strings.TrimSpace(manifest.URL)

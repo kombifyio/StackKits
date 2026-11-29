@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -80,8 +81,8 @@ func (r Runtime) runKomodoRootDestroy(ctx context.Context, relative, root, binar
 	if err != nil || !isKomodoProviderRoot(marker) || marker.ComposeProject != project || marker.RuntimeDir != project || marker.Kind != RootKindWorkload {
 		return empty, errors.New("Komodo destroy requires the identified provider root")
 	}
-	held, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
-	if err != nil || held.Signature == nil || !komodoProviderRootMatches(marker, held) || held.InstanceRef != marker.InstanceRef || platformdeploy.RequireHostDeploymentManager(held, "komodo") != nil {
+	held, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
+	if err != nil || held.Signature == nil || !komodoProviderRootMatches(marker, held) || held.InstanceRef != marker.InstanceRef || deploymentcontract.RequireHostDeploymentManager(held, "komodo") != nil {
 		return empty, errors.New("Komodo destroy requires authenticated held ownership")
 	}
 	cfg, err := platformdeploy.LoadOwnerNativeKomodoConfig(ctx, workspace)

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"gopkg.in/yaml.v3"
@@ -89,17 +90,17 @@ func (o *osRuntipiWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 	if len(project) > 50 {
 		return SelectedPaaSApplyReceipt{}, errors.New("Runtipi requires a node workload identity within its upstream 50-character app-name limit")
 	}
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
-	var prior platformdeploy.HostDeployment
+	var prior deploymentcontract.HostDeployment
 	if present {
-		prior, err = platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+		prior, err = deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 		if err != nil {
 			return SelectedPaaSApplyReceipt{}, err
 		}
-		if err := platformdeploy.RequireHostDeploymentManager(prior, "runtipi"); err != nil {
+		if err := deploymentcontract.RequireHostDeploymentManager(prior, "runtipi"); err != nil {
 			return SelectedPaaSApplyReceipt{}, err
 		}
 		if prior.WorkloadRef != deployment.WorkloadRef || prior.InstanceRef != deployment.InstanceRef || prior.SiteRef != deployment.SiteRef || prior.NodeRef != deployment.NodeRef {
@@ -154,7 +155,7 @@ func (o *osRuntipiWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 			return SelectedPaaSApplyReceipt{}, err
 		}
 	}
-	manifest := platformdeploy.AppManifest{Name: project, ServiceKey: prepared.project.entry.ID, Port: prepared.project.entry.HealthPort, Platform: "runtipi", ManagedBy: "runtipi", ComposeYAML: string(compose)}
+	manifest := deploymentcontract.AppManifest{Name: project, ServiceKey: prepared.project.entry.ID, Port: prepared.project.entry.HealthPort, Platform: "runtipi", ManagedBy: "runtipi", ComposeYAML: string(compose)}
 	ref := prior.Deployment
 	needsRecipe := present && (prior.ArtifactDigest != deployment.ArtifactDigest || app.Status() == "missing")
 	if present {
@@ -198,7 +199,7 @@ func (o *osRuntipiWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 	state.ArtifactDigest, state.SiteRef, state.NodeRef = deployment.ArtifactDigest, deployment.SiteRef, deployment.NodeRef
 	state.ServerID, state.Manager, state.Deployment = installationID, "runtipi", ref
 	state.Deployment.ObservedStatus = intent
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	if needsRecipe {
@@ -239,7 +240,7 @@ func (o *osRuntipiWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	state.Deployment = observed
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	return SelectedPaaSApplyReceipt{InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, Status: "applied"}, nil
@@ -247,11 +248,11 @@ func (o *osRuntipiWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 
 func (o *osRuntipiWorkloadOperations) ObserveWorkload(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (SelectedPaaSWorkloadObservation, error) {
 	project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "runtipi"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "runtipi"); err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
 	if state.ArtifactDigest != deployment.ArtifactDigest || state.InstanceRef != deployment.InstanceRef || state.SiteRef != deployment.SiteRef || state.NodeRef != deployment.NodeRef {
@@ -282,7 +283,7 @@ func (o *osRuntipiWorkloadOperations) ObserveWorkload(ctx context.Context, deplo
 	if err := o.verifyRuntimeRevision(ctx, prepared, deployment.ArtifactDigest, recipeDigest); err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
-	manifest := platformdeploy.AppManifest{Name: project, ServiceKey: prepared.entry.ID, Port: prepared.entry.HealthPort, ComposeYAML: string(compose)}
+	manifest := deploymentcontract.AppManifest{Name: project, ServiceKey: prepared.entry.ID, Port: prepared.entry.HealthPort, ComposeYAML: string(compose)}
 	if matches, err := adapter.ComposeMatches(ctx, state.Deployment, manifest); err != nil || !matches {
 		if err == nil {
 			err = &runtipiRevisionMismatchError{}

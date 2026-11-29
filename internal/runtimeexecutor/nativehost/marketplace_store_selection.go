@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -26,7 +27,7 @@ func InspectMarketplaceStoreSelection(ctx context.Context, workspace string, d a
 		return localbackuppolicy.MarketplaceService{}, err
 	}
 	adapter := platformdeploy.NewCoolifyAdapter(platformdeploy.HTTPConfig{BaseURL: endpoint, Token: state.APIToken, ServerID: state.ServerID})
-	components, err := adapter.ApplicationComponents(ctx, platformdeploy.DeploymentRef{Platform: "coolify", ExternalID: service})
+	components, err := adapter.ApplicationComponents(ctx, deploymentcontract.DeploymentRef{Platform: "coolify", ExternalID: service})
 	if err != nil {
 		return localbackuppolicy.MarketplaceService{}, err
 	}

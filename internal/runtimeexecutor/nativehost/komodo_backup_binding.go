@@ -7,23 +7,24 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
 
-func komodoOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osKomodoWorkloadOperations, platformdeploy.HostDeployment, standaloneComposeProject, error) {
+func komodoOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osKomodoWorkloadOperations, deploymentcontract.HostDeployment, standaloneComposeProject, error) {
 	ops, err := NewOSKomodoWorkloadOperations(workspace)
 	if err != nil {
-		return nil, platformdeploy.HostDeployment{}, standaloneComposeProject{}, err
+		return nil, deploymentcontract.HostDeployment{}, standaloneComposeProject{}, err
 	}
 	o := ops.(*osKomodoWorkloadOperations)
 	name := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, name)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, name)
 	if err != nil {
 		return nil, state, standaloneComposeProject{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "komodo"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "komodo"); err != nil {
 		return nil, state, standaloneComposeProject{}, err
 	}
 	if state.Signature == nil || state.Manager != "komodo" || deployment.RuntimeAdapter.ID != "komodo" ||

@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -16,11 +14,10 @@ const (
 const immichLiteWorkloadRendererSchema = `stackkit.workload-bundle/v2|ImmichWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:server,postgres,postgres-init,valkey|native-oidc:pocketid-confidential-pkce|mobile-oauth:kombify-app-link-v1|immich-config:runtime-owner-only|secret-material:not-included|machine-learning:omitted-and-disabled`
 
 func ImmichLiteWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(immichLiteWorkloadRendererSchema))
 	return RendererContract{
 		Kind: "native-config", RendererRef: immichWorkloadRendererRef,
 		TemplateRef: immichLiteWorkloadTemplateRef, Version: immichWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
+		ContractHash: hashRendererSchema(immichLiteWorkloadRendererSchema),
 	}
 }
 

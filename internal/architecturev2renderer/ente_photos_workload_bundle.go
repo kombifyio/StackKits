@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -96,11 +94,7 @@ var (
 )
 
 func EntePhotosWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(entePhotosWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: entePhotosWorkloadTemplateRef,
-		Version: entePhotosWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(entePhotosWorkloadTemplateRef, entePhotosWorkloadVersion, entePhotosWorkloadRendererSchema)
 }
 
 type entePhotosWorkloadBundleRenderer struct{ contract RendererContract }

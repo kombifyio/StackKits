@@ -9,7 +9,7 @@ import (
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
 
@@ -188,8 +188,8 @@ func KomodoDestroyPlanAdmission(workspace, root string) func(context.Context, *t
 		if err != nil || !isKomodoProviderRoot(marker) || marker.RuntimeDir != marker.ComposeProject || marker.Kind != RootKindWorkload {
 			return deny
 		}
-		held, err := platformdeploy.LoadOwnerHostDeployment(workspace, marker.ComposeProject)
-		if err != nil || held.Signature == nil || !komodoProviderRootMatches(marker, held) || platformdeploy.RequireHostDeploymentManager(held, "komodo") != nil || marker.InstanceRef != held.InstanceRef {
+		held, err := deploymentcontract.LoadOwnerHostDeployment(workspace, marker.ComposeProject)
+		if err != nil || held.Signature == nil || !komodoProviderRootMatches(marker, held) || deploymentcontract.RequireHostDeploymentManager(held, "komodo") != nil || marker.InstanceRef != held.InstanceRef {
 			return deny
 		}
 		expected, err := architecturev2renderer.RenderKomodoWorkloadOpenTofu(architecturev2renderer.KomodoWorkloadSpec{ProjectName: marker.ComposeProject, Directory: filepath.Dir(root), ServerID: held.ServerID, HeldID: held.Deployment.ExternalID})

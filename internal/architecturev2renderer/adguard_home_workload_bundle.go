@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -43,12 +41,7 @@ type AdguardHomeWorkloadBundleDescriptor struct {
 }
 
 func AdguardHomeWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(adguardHomeWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: adguardHomeWorkloadTemplateRef, Version: adguardHomeWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(adguardHomeWorkloadTemplateRef, adguardHomeWorkloadVersion, adguardHomeWorkloadRendererSchema)
 }
 
 type adguardHomeWorkloadBundleRenderer struct{ contract RendererContract }

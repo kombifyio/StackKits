@@ -100,11 +100,7 @@ type ComfyUIWorkloadBundleDescriptor struct {
 }
 
 func ComfyUIWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(comfyUIWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: comfyUIWorkloadTemplateRef,
-		Version: comfyUIWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(comfyUIWorkloadTemplateRef, comfyUIWorkloadVersion, comfyUIWorkloadRendererSchema())
 }
 
 type comfyUIWorkloadBundleRenderer struct{ contract RendererContract }

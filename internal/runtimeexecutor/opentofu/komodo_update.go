@@ -13,8 +13,8 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -37,7 +37,7 @@ type komodoRecipe struct {
 type komodoAppliedRecipe struct {
 	Version   string                                  `json:"version"`
 	Recipe    komodoRecipe                            `json:"recipe"`
-	Custody   platformdeploy.HostDeployment           `json:"custody"`
+	Custody   deploymentcontract.HostDeployment       `json:"custody"`
 	Signature localevidence.OwnerPolicyStateSignature `json:"signature"`
 }
 
@@ -45,8 +45,8 @@ type komodoAppliedRecipe struct {
 // after the API confirms the target running, never merely after saving its ID.
 // It shares the authenticated update/source authority, not a second custody.
 type komodoCustodyWitness struct {
-	Custody  platformdeploy.HostDeployment `json:"custody"`
-	Observed bool                          `json:"observed,omitempty"`
+	Custody  deploymentcontract.HostDeployment `json:"custody"`
+	Observed bool                              `json:"observed,omitempty"`
 }
 type komodoPendingUpdate struct {
 	Version          string                                  `json:"version"`
@@ -77,7 +77,7 @@ func sameKomodoIntentIdentity(a, b komodoActionIntent) bool {
 	a.Signature, b.Signature = localevidence.OwnerPolicyStateSignature{}, localevidence.OwnerPolicyStateSignature{}
 	return sameKomodoRecord(a, b)
 }
-func sameKomodoTarget(a, b platformdeploy.HostDeployment) bool {
+func sameKomodoTarget(a, b deploymentcontract.HostDeployment) bool {
 	return a.Manager == "komodo" && b.Manager == "komodo" && a.WorkloadRef == b.WorkloadRef && a.InstanceRef == b.InstanceRef && a.SiteRef == b.SiteRef && a.NodeRef == b.NodeRef && a.ServerID == b.ServerID && a.Deployment.AppName == b.Deployment.AppName
 }
 func readKomodoRecord(workspace, root, name string, out any) error {
@@ -299,7 +299,7 @@ func pendingKomodoRecoveryIntent(workspace, root string, current komodoActionInt
 	}
 	return u.Target.Intent, u, nil
 }
-func saveKomodoApplied(workspace, root string, recipe komodoRecipe, custody platformdeploy.HostDeployment) error {
+func saveKomodoApplied(workspace, root string, recipe komodoRecipe, custody deploymentcontract.HostDeployment) error {
 	if custody.Signature == nil || custody.Deployment.ObservedStatus != "running" {
 		return errors.New("Komodo applied recipe requires API-observed signed running custody")
 	}
@@ -322,7 +322,7 @@ func saveKomodoApplied(workspace, root string, recipe komodoRecipe, custody plat
 // This runs before native preparation replaces anything. Existing roots created
 // before encrypted recipe retention need one unchanged original-artifact Apply
 // to establish a source checkpoint; an update cannot invent a missing source.
-func komodoUpdateSource(workspace, root string, prior platformdeploy.HostDeployment, deployment nativehost.SelectedPaaSWorkloadDeployment) (*komodoAppliedRecipe, error) {
+func komodoUpdateSource(workspace, root string, prior deploymentcontract.HostDeployment, deployment nativehost.SelectedPaaSWorkloadDeployment) (*komodoAppliedRecipe, error) {
 	if prior.Signature == nil {
 		return nil, nil
 	}
@@ -404,7 +404,7 @@ func komodoUpdateSource(workspace, root string, prior platformdeploy.HostDeploym
 	return a, nil
 }
 
-func journalKomodoUpdate(workspace, root string, source *komodoAppliedRecipe, prior platformdeploy.HostDeployment, intent komodoActionIntent, bundle []byte, files map[string][]byte) error {
+func journalKomodoUpdate(workspace, root string, source *komodoAppliedRecipe, prior deploymentcontract.HostDeployment, intent komodoActionIntent, bundle []byte, files map[string][]byte) error {
 	recipe, err := retainKomodoRecipe(workspace, intent, bundle, files)
 	if err != nil {
 		return err
@@ -517,7 +517,7 @@ func commitKomodoApplied(workspace, root string, intent komodoActionIntent) erro
 	if err := requireKomodoRecipeFiles(root, u.Target); err != nil {
 		return err
 	}
-	custody, err := platformdeploy.LoadOwnerHostDeployment(workspace, intent.Deployment.Deployment.AppName)
+	custody, err := deploymentcontract.LoadOwnerHostDeployment(workspace, intent.Deployment.Deployment.AppName)
 	if err != nil {
 		return err
 	}
@@ -530,7 +530,7 @@ func commitKomodoApplied(workspace, root string, intent komodoActionIntent) erro
 // Canonicalize exactly as SaveOwnerHostDeployment does for explicit managers.
 // Only an undeclared version can be filled in; declared versions and signatures
 // must already agree. The save/readback below detects persistence drift.
-func canonicalKomodoCustody(workspace string, state platformdeploy.HostDeployment) (platformdeploy.HostDeployment, error) {
+func canonicalKomodoCustody(workspace string, state deploymentcontract.HostDeployment) (deploymentcontract.HostDeployment, error) {
 	const version = "stackkit.platform-host-deployment/v2"
 	if state.Manager != "komodo" || (state.APIVersion != "" && state.APIVersion != version) {
 		return state, errors.New("Komodo custody has an incompatible declared version")
@@ -552,15 +552,15 @@ func canonicalKomodoCustody(workspace string, state platformdeploy.HostDeploymen
 	}
 	return state, nil
 }
-func saveKomodoCustody(workspace string, state platformdeploy.HostDeployment) error {
+func saveKomodoCustody(workspace string, state deploymentcontract.HostDeployment) error {
 	expected, err := canonicalKomodoCustody(workspace, state)
 	if err != nil {
 		return err
 	}
-	if err := platformdeploy.SaveOwnerHostDeployment(workspace, expected.Deployment.AppName, expected); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(workspace, expected.Deployment.AppName, expected); err != nil {
 		return err
 	}
-	actual, err := platformdeploy.LoadOwnerHostDeployment(workspace, expected.Deployment.AppName)
+	actual, err := deploymentcontract.LoadOwnerHostDeployment(workspace, expected.Deployment.AppName)
 	if err != nil {
 		return err
 	}
@@ -579,7 +579,7 @@ func requireKomodoRetainedMaterial(workspace string, r komodoRecipe) error {
 // All pending paths use this resolver. A declared source never falls back to B
 // because B's artifact equals held custody; only exact authenticated witnesses
 // or an API-observed applied checkpoint can retire A.
-func resolveKomodoPendingSource(workspace, root string, u *komodoPendingUpdate, prior platformdeploy.HostDeployment) (*komodoRecipe, error) {
+func resolveKomodoPendingSource(workspace, root string, u *komodoPendingUpdate, prior deploymentcontract.HostDeployment) (*komodoRecipe, error) {
 	a, err := loadKomodoApplied(workspace, root)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
@@ -631,7 +631,7 @@ func resolveKomodoPendingSource(workspace, root string, u *komodoPendingUpdate, 
 // Ordered witnesses form one persistent phase log. A later authenticated
 // running target supersedes its exact earlier pending custody, even if the
 // final custody write was interrupted. No unrelated ID or artifact can do so.
-func observedKomodoTarget(u *komodoPendingUpdate, prior platformdeploy.HostDeployment) *platformdeploy.HostDeployment {
+func observedKomodoTarget(u *komodoPendingUpdate, prior deploymentcontract.HostDeployment) *deploymentcontract.HostDeployment {
 	matched := -1
 	for n, w := range u.CustodyWitnesses {
 		if sameKomodoRecord(w.Custody, prior) {
@@ -653,7 +653,7 @@ func observedKomodoTarget(u *komodoPendingUpdate, prior platformdeploy.HostDeplo
 
 // Caller first opens the exact target's encrypted material and independently
 // verifies its physical graph. Journal observation alone never changes custody.
-func commitVerifiedKomodoObservation(workspace, root string, u *komodoPendingUpdate, prior platformdeploy.HostDeployment) (platformdeploy.HostDeployment, error) {
+func commitVerifiedKomodoObservation(workspace, root string, u *komodoPendingUpdate, prior deploymentcontract.HostDeployment) (deploymentcontract.HostDeployment, error) {
 	observed := observedKomodoTarget(u, prior)
 	if observed == nil {
 		return prior, nil
@@ -679,7 +679,7 @@ func commitVerifiedKomodoObservation(workspace, root string, u *komodoPendingUpd
 	}
 	return *observed, nil
 }
-func (o *KomodoWorkloadOperations) resumeKomodoObservedCustody(ctx context.Context, workspace, root string, prior platformdeploy.HostDeployment) (platformdeploy.HostDeployment, error) {
+func (o *KomodoWorkloadOperations) resumeKomodoObservedCustody(ctx context.Context, workspace, root string, prior deploymentcontract.HostDeployment) (deploymentcontract.HostDeployment, error) {
 	if prior.Signature == nil {
 		return prior, nil
 	}
@@ -717,7 +717,7 @@ func (o *KomodoWorkloadOperations) resumeKomodoObservedCustody(ctx context.Conte
 	}
 	return commitVerifiedKomodoObservation(workspace, root, u, prior)
 }
-func komodoRecoverySource(workspace, root string, intent komodoActionIntent, prior platformdeploy.HostDeployment) (*komodoRecipe, error) {
+func komodoRecoverySource(workspace, root string, intent komodoActionIntent, prior deploymentcontract.HostDeployment) (*komodoRecipe, error) {
 	u, err := loadKomodoUpdate(workspace, root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -736,7 +736,7 @@ func komodoRecoverySource(workspace, root string, intent komodoActionIntent, pri
 
 // The caller has admitted the exact previous custody. Persist this link BEFORE
 // saving target custody, and retain it until running observation is durable.
-func witnessKomodoCustody(workspace, root string, intent komodoActionIntent, state platformdeploy.HostDeployment, observed bool) (platformdeploy.HostDeployment, error) {
+func witnessKomodoCustody(workspace, root string, intent komodoActionIntent, state deploymentcontract.HostDeployment, observed bool) (deploymentcontract.HostDeployment, error) {
 	canonical, err := canonicalKomodoCustody(workspace, state)
 	if err != nil {
 		return state, err

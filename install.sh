@@ -18,8 +18,8 @@
 # `cloud.stackkit.cc`) to provide the shared install + kit-download step
 # before the kit-specific flow. The retired `base-kit` name is rejected.
 # STACKKIT_CLI_ONLY=1 keeps this script from launching a kit installer.
-# STACKKIT_PLACEMENT=home|cloud picks the kit for this host instead of the
-# detected network; without it a public server takes Cloud Kit.
+# STACKKIT_PLACEMENT=cloud explicitly selects Cloud Kit Preview; the default
+# is Basement Kit. A public VPS requires an explicit address or cloud opt-in.
 # KOMBIFY_LANG (or LC_ALL, LC_MESSAGES, LANG) sets the language of the
 # installer notices: en, de, es, fr, hi, ar, zh-Hans; default en.
 # =============================================================================
@@ -272,7 +272,7 @@ fi
 if [ -z "$LATEST" ]; then
   echo "Error: could not determine latest version." >&2
   # Diagnostics (error path only): probe the API status so the failure names a
-  # cause instead of swallowing it (bead kombify-StackKits-0lb). Common cases:
+  # cause instead of swallowing it. Common cases:
   # 403 = unauthenticated rate limit (set STACKKIT_GITHUB_TOKEN); 404 =
   # releases/latest has no non-prerelease (repo may carry only prereleases —
   # pin STACKKIT_RELEASE_VERSION=<tag>).
@@ -417,38 +417,49 @@ sha256_of_file() {
   fi
 }
 
-if [ "${STACKKIT_SKIP_CHECKSUM_VERIFY:-0}" != "1" ]; then
+download_selected_release_asset() (
+  _selected_name="$1"
+  _selected_dst="$2"
   if [ -n "$ASSET_API_URL" ]; then
-    CHECKSUMS_API_URL=$(release_asset_api_url "$CHECKSUMS_FILE")
-    if [ -n "$CHECKSUMS_API_URL" ]; then
-      curl_release -H "Accept: application/octet-stream" -fsSL "$CHECKSUMS_API_URL" -o "$TMP/$CHECKSUMS_FILE" || true
-    fi
+    _selected_url=$(release_asset_api_url "$_selected_name")
+    [ -n "$_selected_url" ] && curl_release -H "Accept: application/octet-stream" -fsSL "$_selected_url" -o "$_selected_dst"
   else
-    download_release_asset "${DOWNLOAD_BASE%/}/${CHECKSUMS_FILE}" "$TMP/$CHECKSUMS_FILE" ||
-      # A release pruned from the mirror after its archive download.
+    download_release_asset "${DOWNLOAD_BASE%/}/$_selected_name" "$_selected_dst" ||
       { [ -z "$DOWNLOAD_BASE_OVERRIDE" ] && [ "$DOWNLOAD_BASE" != "$GITHUB_DOWNLOAD_BASE" ] &&
-        download_release_asset "${GITHUB_DOWNLOAD_BASE}/${CHECKSUMS_FILE}" "$TMP/$CHECKSUMS_FILE"; } || true
+        download_release_asset "$GITHUB_DOWNLOAD_BASE/$_selected_name" "$_selected_dst"; }
   fi
-  if [ ! -s "$TMP/$CHECKSUMS_FILE" ]; then
-    echo "Error: could not download ${CHECKSUMS_FILE} for release v${LATEST}; refusing to install an unverified archive." >&2
-    exit 1
+)
+
+load_release_checksums() {
+  if ! download_selected_release_asset "$CHECKSUMS_FILE" "$TMP/$CHECKSUMS_FILE" || [ ! -s "$TMP/$CHECKSUMS_FILE" ]; then
+    echo "Error: could not download ${CHECKSUMS_FILE} for release v${LATEST}; refusing to execute unverified release assets." >&2
+    return 1
   fi
-  EXPECTED_SHA256=$(awk -v name="$ARCHIVE" '$2 == name { print $1; exit }' "$TMP/$CHECKSUMS_FILE")
+}
+
+verify_release_asset() (
+  _verified_name="$1"
+  EXPECTED_SHA256=$(awk -v name="$_verified_name" '$2 == name { print $1; exit }' "$TMP/$CHECKSUMS_FILE")
   if [ -z "$EXPECTED_SHA256" ]; then
-    echo "Error: ${CHECKSUMS_FILE} of release v${LATEST} has no entry for ${ARCHIVE}." >&2
-    exit 1
+    echo "Error: ${CHECKSUMS_FILE} of release v${LATEST} has no entry for ${_verified_name}." >&2
+    return 1
   fi
-  if ! ACTUAL_SHA256=$(sha256_of_file "$TMP/$ARCHIVE"); then
-    echo "Error: no sha256sum, shasum, or openssl available to verify ${ARCHIVE}." >&2
-    exit 1
+  if ! ACTUAL_SHA256=$(sha256_of_file "$TMP/$_verified_name"); then
+    echo "Error: no sha256sum, shasum, or openssl available to verify ${_verified_name}." >&2
+    return 1
   fi
   if [ "$ACTUAL_SHA256" != "$EXPECTED_SHA256" ]; then
-    echo "Error: checksum mismatch for ${ARCHIVE}." >&2
+    echo "Error: checksum mismatch for ${_verified_name}." >&2
     echo "  expected: ${EXPECTED_SHA256}" >&2
     echo "  actual:   ${ACTUAL_SHA256}" >&2
-    exit 1
+    return 1
   fi
-  echo "Verified ${ARCHIVE} against ${CHECKSUMS_FILE} (sha256 ${EXPECTED_SHA256})."
+  echo "Verified ${_verified_name} against ${CHECKSUMS_FILE} (sha256 ${EXPECTED_SHA256})."
+)
+
+if [ "${STACKKIT_SKIP_CHECKSUM_VERIFY:-0}" != "1" ]; then
+  load_release_checksums
+  verify_release_asset "$ARCHIVE"
 fi
 
 installer_phase verify-archive
@@ -604,11 +615,10 @@ install_kit_definitions() {
 if [ -n "$INSTALL_KITS" ]; then
   installer_phase install-definitions
   install_kit_definitions "$TARGET_HOME/.stackkits" "$TARGET_USER"
-  # A root-run workspace (the Cloud Kit host installer runs as root) reads
-  # root's own ~/.stackkits. When sudo sent the kits to the invoking user,
-  # refresh an existing root copy too instead of leaving it on the previous
-  # release.
-  if [ "$TARGET_HOME" != "$HOME" ] && [ -d "$HOME/.stackkits" ]; then
+  # A full sudo-run install passes the same release to Stage 2 as root.
+  # CLI-only runs need only refresh a root copy that already exists.
+  if [ "$TARGET_HOME" != "$HOME" ] && { [ -d "$HOME/.stackkits" ] ||
+    { [ -z "$KIT_NAME" ] && [ "${STACKKIT_CLI_ONLY:-}" != 1 ]; }; }; then
     install_kit_definitions "$HOME/.stackkits" "$(id -un)"
   fi
 fi
@@ -677,20 +687,6 @@ installer_msg_lang() {
 }
 KOMBIFY_MSG_LANG=$(installer_msg_lang "${KOMBIFY_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}")
 
-# kit_placement DETECTED_ENV prints the kit this host gets: an explicit
-# STACKKIT_PLACEMENT wins in both directions, otherwise the detected network
-# decides (public → cloud, home or unknown → home).
-kit_placement() {
-  case "${STACKKIT_PLACEMENT:-}" in
-    home|cloud) printf '%s' "$STACKKIT_PLACEMENT"; return 0 ;;
-    "") ;;
-    *) printf "Unsupported STACKKIT_PLACEMENT '%s'. Expected home or cloud.\n" "$STACKKIT_PLACEMENT" >&2; return 2 ;;
-  esac
-  case "${1:-}" in
-    vps|cloud) printf 'cloud' ;;
-    *) printf 'home' ;;
-  esac
-}
 # t KEY prints one localized installer notice.
 t() {
   case "$KOMBIFY_MSG_LANG:$1" in
@@ -701,27 +697,6 @@ t() {
     ar:blueprint_notice) printf 'جارٍ تثبيت StackKit Blueprint الآن. اضبط STACKKIT_CLI_ONLY=1 لتثبيت CLI فقط.' ;;
     zh-Hans:blueprint_notice) printf '正在安装 StackKit Blueprint。设置 STACKKIT_CLI_ONLY=1 可只安装 CLI。' ;;
     *:blueprint_notice) printf 'Installing StackKit Blueprint now. Set STACKKIT_CLI_ONLY=1 to install only the CLI.' ;;
-    de:cloud_notice) printf 'Öffentlicher Server: Cloud Kit wird verwendet. Mit STACKKIT_PLACEMENT=home wird stattdessen das Basement Kit verwendet.' ;;
-    es:cloud_notice) printf 'Servidor público: se continúa con Cloud Kit. Define STACKKIT_PLACEMENT=home para usar Basement Kit en su lugar.' ;;
-    fr:cloud_notice) printf 'Serveur public : poursuite avec Cloud Kit. Définissez STACKKIT_PLACEMENT=home pour utiliser Basement Kit à la place.' ;;
-    hi:cloud_notice) printf 'सार्वजनिक सर्वर: Cloud Kit के साथ जारी। Basement Kit के लिए STACKKIT_PLACEMENT=home सेट करें।' ;;
-    ar:cloud_notice) printf 'خادم عام: المتابعة باستخدام Cloud Kit. اضبط STACKKIT_PLACEMENT=home لاستخدام Basement Kit بدلًا منه.' ;;
-    zh-Hans:cloud_notice) printf '公共服务器：继续使用 Cloud Kit。设置 STACKKIT_PLACEMENT=home 可改用 Basement Kit。' ;;
-    *:cloud_notice) printf 'Public server: continuing with Cloud Kit. Set STACKKIT_PLACEMENT=home to use Basement Kit instead.' ;;
-    de:basement_public_notice) printf 'Basement Kit bleibt mit kombify.me für den öffentlichen Zugang. Mit STACKKIT_PLACEMENT=cloud wird stattdessen das Cloud Kit verwendet.' ;;
-    es:basement_public_notice) printf 'Se mantiene Basement Kit con kombify.me para el acceso público. Define STACKKIT_PLACEMENT=cloud para usar Cloud Kit en su lugar.' ;;
-    fr:basement_public_notice) printf 'Basement Kit est conservé avec kombify.me pour l’accès public. Définissez STACKKIT_PLACEMENT=cloud pour utiliser Cloud Kit à la place.' ;;
-    hi:basement_public_notice) printf 'सार्वजनिक पहुँच के लिए Basement Kit और kombify.me बने रहेंगे। Cloud Kit के लिए STACKKIT_PLACEMENT=cloud सेट करें।' ;;
-    ar:basement_public_notice) printf 'يبقى Basement Kit مع kombify.me للوصول العام. اضبط STACKKIT_PLACEMENT=cloud لاستخدام Cloud Kit بدلًا منه.' ;;
-    zh-Hans:basement_public_notice) printf '保留 Basement Kit，并用 kombify.me 提供公开访问。设置 STACKKIT_PLACEMENT=cloud 可改用 Cloud Kit。' ;;
-    *:basement_public_notice) printf 'Keeping Basement Kit with kombify.me for public access. Set STACKKIT_PLACEMENT=cloud to use Cloud Kit instead.' ;;
-    de:basement_notice) printf 'Heimnetz oder VPS konnte nicht erkannt werden: Basement Kit wird verwendet. Mit STACKKIT_PLACEMENT=cloud wird stattdessen das Cloud Kit verwendet.' ;;
-    es:basement_notice) printf 'No se pudo distinguir entre red doméstica y VPS: se continúa con Basement Kit. Define STACKKIT_PLACEMENT=cloud para usar Cloud Kit en su lugar.' ;;
-    fr:basement_notice) printf 'Impossible de distinguer réseau domestique et VPS : poursuite avec Basement Kit. Définissez STACKKIT_PLACEMENT=cloud pour utiliser Cloud Kit à la place.' ;;
-    hi:basement_notice) printf 'होम नेटवर्क या VPS पहचाना नहीं गया: Basement Kit के साथ जारी। Cloud Kit के लिए STACKKIT_PLACEMENT=cloud सेट करें।' ;;
-    ar:basement_notice) printf 'تعذّر تمييز الشبكة المنزلية من VPS: المتابعة باستخدام Basement Kit. اضبط STACKKIT_PLACEMENT=cloud لاستخدام Cloud Kit بدلًا منه.' ;;
-    zh-Hans:basement_notice) printf '无法区分家庭网络和 VPS：继续使用 Basement Kit。设置 STACKKIT_PLACEMENT=cloud 可改用 Cloud Kit。' ;;
-    *:basement_notice) printf 'Could not tell home vs VPS: continuing with Basement Kit. Set STACKKIT_PLACEMENT=cloud to use Cloud Kit instead.' ;;
     *) printf '' ;;
   esac
 }
@@ -740,55 +715,13 @@ if [ -n "$KIT_NAME" ] || [ "${STACKKIT_CLI_ONLY:-}" = "1" ]; then
 fi
 
 # Website default: confirm the CLI, then hand off to the kit installer.
-if [ "${STACKKIT_SKIP_RELEASE_INSTALL:-}" = "1" ]; then
-  echo ""
-  echo "StackKit CLI installed successfully."
-fi
+[ "${STACKKIT_SKIP_RELEASE_INSTALL:-}" != 1 ] || {
+  echo 'Error: the full installer requires a selected release for its verified kit installer. Use STACKKIT_CLI_ONLY=1 to stop after the CLI.' >&2
+  exit 1
+}
 echo ""
 echo "  $(t blueprint_notice)"
 echo ""
-
-# Copy of stop_on_hypervisor_host from install-host-bootstrap.sh: StackKits
-# install into a guest VM on a hypervisor, never onto the hypervisor host.
-stop_on_hypervisor_host() {
-  [ -d /etc/pve ] || command -v pveversion >/dev/null 2>&1 || return 0
-  [ "${STACKKIT_ALLOW_HYPERVISOR_HOST:-}" = "1" ] && return 0
-  printf '\033[1;31m==> %s\033[0m\n' "This host is a Proxmox VE hypervisor. StackKits install into a guest VM, not onto the hypervisor host." >&2
-  echo "  Create an Ubuntu 26.04 LTS VM on this host (or let kombify Homelab create it) and run the installer inside that VM (Ubuntu 24.04 LTS is the other target; which release has lifecycle evidence on each system is at https://stackkit.cc/compatibility):" >&2
-  echo "    curl -sSL https://install.stackkit.cc | sh" >&2
-  echo "  To install on the hypervisor host anyway, rerun with STACKKIT_ALLOW_HYPERVISOR_HOST=1." >&2
-  exit 1
-}
-
-# Copy of refine_home_network_detection from install-host-bootstrap.sh (this
-# installer runs standalone and cannot source it). A dual-stack home server
-# sees its own global IPv6 as the public IP and reads as a public server; a
-# "vps" verdict is re-checked over IPv4 and exported for the kit installer.
-refine_home_network_detection() {
-  [ "${DETECTED_ENV:-}" = "vps" ] || return 0
-  [ -z "${STACKKIT_NETWORK_ENV:-}" ] || return 0
-  command -v curl >/dev/null 2>&1 || return 0
-  if curl -s -o /dev/null --connect-timeout 1 --max-time 2 http://169.254.169.254/ 2>/dev/null; then
-    return 0
-  fi
-  _public_ipv4=$(curl -4 -fsS --max-time 5 https://api.ipify.org 2>/dev/null || true)
-  case "$_public_ipv4" in
-    ''|*[!0-9.]*) return 0 ;;
-  esac
-  if command -v ip >/dev/null 2>&1; then
-    _local_ipv4=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1)
-  else
-    _local_ipv4=$(hostname -I 2>/dev/null || true)
-  fi
-  [ -n "$_local_ipv4" ] || return 0
-  if printf '%s\n' $_local_ipv4 | grep -Fxq "$_public_ipv4"; then
-    return 0
-  fi
-  DETECTED_ENV="home"
-  PUBLIC_SERVER="false"
-  STACKKIT_NETWORK_ENV="home"
-  export STACKKIT_NETWORK_ENV
-}
 
 stop_on_hypervisor_host
 echo "  Checking whether this host is a home network or a public server..."
@@ -808,21 +741,17 @@ fi
 refine_home_network_detection
 echo "  Detected network: $DETECTED_ENV"
 
-KIT_INSTALL_URL=""
-KIT_PLACEMENT=$(kit_placement "$DETECTED_ENV") || exit 2
-case "$DETECTED_ENV:$KIT_PLACEMENT" in
-  home:home) echo "  Home/LAN host → Basement Kit" ;;
-  vps:home|cloud:home) echo "  $(t basement_public_notice)" ;;
-  vps:cloud|cloud:cloud) echo "  $(t cloud_notice)" ;;
-  unknown:home) echo "  $(t basement_notice)" ;;
-esac
+KIT_PLACEMENT=$(kit_placement) || exit 2
+installer_require_vps_opt_in "${DOMAIN:-}" || exit 1
 if [ "$KIT_PLACEMENT" = "cloud" ]; then
-  KIT_INSTALL_URL="${STACKKIT_CLOUD_INSTALL_URL:-https://cloud.stackkit.cc}"
+  KIT_INSTALL_ASSET=stackkit-cloud-install.sh
 else
-  KIT_INSTALL_URL="${STACKKIT_BASE_INSTALL_URL:-https://base.stackkit.cc}"
+  KIT_INSTALL_ASSET=stackkit-base-install.sh
 fi
 export STACKKIT_PLACEMENT="$KIT_PLACEMENT"
+export STACKKIT_NETWORK_ENV="$DETECTED_ENV"
 
-echo "  Continuing with the matching kit installer..."
+[ -s "$TMP/$CHECKSUMS_FILE" ] || load_release_checksums
+echo "  Continuing with ${KIT_INSTALL_ASSET} from v${LATEST}..."
 export STACKKIT_NO_BANNER=1
-installer_run_entry "$KIT_INSTALL_URL"
+installer_run_entry --release-asset "$KIT_INSTALL_ASSET"

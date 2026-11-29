@@ -142,7 +142,7 @@ func (o RuntipiAppObservation) Status() string {
 // WaitForAppStatus observes the asynchronous v4 lifecycle without resubmitting
 // commands. A terminal status establishes no application health, image, data or
 // update-success claim; those remain the node workload observer's responsibility.
-func (a *RuntipiAdapter) WaitForAppStatus(ctx context.Context, ref DeploymentRef, expected ...string) (RuntipiAppObservation, error) {
+func (a *RuntipiAdapter) WaitForAppStatus(ctx context.Context, ref deploymentcontract.DeploymentRef, expected ...string) (RuntipiAppObservation, error) {
 	if ctx == nil || len(expected) == 0 {
 		return RuntipiAppObservation{}, errors.New("Runtipi lifecycle wait requires its context and terminal statuses")
 	}
@@ -203,7 +203,7 @@ func runtipiURN(name string) (string, error) {
 	return name + ":_user", nil
 }
 
-func (a *RuntipiAdapter) App(ctx context.Context, ref DeploymentRef) (RuntipiAppObservation, error) {
+func (a *RuntipiAdapter) App(ctx context.Context, ref deploymentcontract.DeploymentRef) (RuntipiAppObservation, error) {
 	expected, err := runtipiURN(ref.AppName)
 	if err != nil || ref.Platform != "runtipi" || ref.ExternalID != expected {
 		return RuntipiAppObservation{}, errors.New("Runtipi observation requires its exact retained custom-app identity")
@@ -218,29 +218,29 @@ func (a *RuntipiAdapter) App(ctx context.Context, ref DeploymentRef) (RuntipiApp
 
 // ApplyCompose creates one custom app. It deliberately refuses an existing name:
 // updating an installed app requires the retained DeploymentRef via UpdateCompose.
-func (a *RuntipiAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *RuntipiAdapter) ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	urn, err := runtipiURN(manifest.Name)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	config, err := runtipiCompose(manifest)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	var result struct {
 		AppURN string `json:"appUrn"`
 	}
 	if err := a.request(ctx, http.MethodPost, "/api/custom-apps", map[string]any{"name": manifest.Name, "config": config}, &result); err != nil {
-		return DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("Runtipi custom-app creation did not confirm its identity; reconcile before retrying: %w", err)}
+		return deploymentcontract.DeploymentRef{}, &DeploymentIdentityUncertainError{Err: fmt.Errorf("Runtipi custom-app creation did not confirm its identity; reconcile before retrying: %w", err)}
 	}
-	ref := DeploymentRef{Platform: "runtipi", AppName: manifest.Name, ExternalID: urn, ComposeYAML: manifest.ComposeYAML}
+	ref := deploymentcontract.DeploymentRef{Platform: "runtipi", AppName: manifest.Name, ExternalID: urn, ComposeYAML: manifest.ComposeYAML}
 	if result.AppURN != urn {
 		return ref, &DeploymentIdentityUncertainError{Err: errors.New("Runtipi custom-app creation returned another identity")}
 	}
 	return ref, nil
 }
 
-func runtipiCompose(manifest AppManifest) (map[string]any, error) {
+func runtipiCompose(manifest deploymentcontract.AppManifest) (map[string]any, error) {
 	if manifest.ComposeYAML == "" || manifest.ServiceKey == "" || manifest.Port < 1 || manifest.Port > 65535 {
 		return nil, errors.New("Runtipi requires the generated Compose graph, exact entry service and internal port")
 	}
@@ -261,7 +261,7 @@ func runtipiCompose(manifest AppManifest) (map[string]any, error) {
 	return config, nil
 }
 
-func (a *RuntipiAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, manifest AppManifest) error {
+func (a *RuntipiAdapter) UpdateCompose(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) error {
 	if manifest.Name != ref.AppName {
 		return errors.New("Runtipi update cannot change its retained app identity")
 	}
@@ -297,7 +297,7 @@ func (a *RuntipiAdapter) UpdateCompose(ctx context.Context, ref DeploymentRef, m
 // ComposeMatches reads the installed editable recipe, not an app-store source
 // and not DeploymentRef.ComposeYAML, which is deliberately absent from custody
 // JSON. This also detects recipe-format changes at an unchanged artifact pin.
-func (a *RuntipiAdapter) ComposeMatches(ctx context.Context, ref DeploymentRef, manifest AppManifest) (bool, error) {
+func (a *RuntipiAdapter) ComposeMatches(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) (bool, error) {
 	if manifest.Name != ref.AppName {
 		return false, errors.New("Runtipi recipe readback cannot change its retained app identity")
 	}
@@ -337,7 +337,7 @@ type RuntipiBackupObservation struct {
 	Size int64  `json:"size"`
 }
 
-func (a *RuntipiAdapter) backups(ctx context.Context, ref DeploymentRef) ([]RuntipiBackupObservation, error) {
+func (a *RuntipiAdapter) backups(ctx context.Context, ref deploymentcontract.DeploymentRef) ([]RuntipiBackupObservation, error) {
 	var result struct {
 		Data []RuntipiBackupObservation `json:"data"`
 	}
@@ -350,7 +350,7 @@ func (a *RuntipiAdapter) backups(ctx context.Context, ref DeploymentRef) ([]Runt
 // running-image/configuration/data observations pass. The upstream archive
 // covers Runtipi's app directories, not node-owned external Docker volumes;
 // those keep the existing Kopia custody and restore obligations.
-func (a *RuntipiAdapter) ActivateCompose(ctx context.Context, ref DeploymentRef, manifest AppManifest) (RuntipiBackupObservation, error) {
+func (a *RuntipiAdapter) ActivateCompose(ctx context.Context, ref deploymentcontract.DeploymentRef, manifest deploymentcontract.AppManifest) (RuntipiBackupObservation, error) {
 	if manifest.Name != ref.AppName {
 		return RuntipiBackupObservation{}, errors.New("Runtipi activation cannot change its retained app identity")
 	}
@@ -413,7 +413,7 @@ func (a *RuntipiAdapter) ActivateCompose(ctx context.Context, ref DeploymentRef,
 
 // Control submits one upstream lifecycle operation. The caller must persist
 // app identity before install; a successful queue submission is not readiness.
-func (a *RuntipiAdapter) Control(ctx context.Context, ref DeploymentRef, action string) error {
+func (a *RuntipiAdapter) Control(ctx context.Context, ref deploymentcontract.DeploymentRef, action string) error {
 	if action == "update" {
 		return errors.New("Runtipi custom apps require stopped recipe editing and start; the app-store update command cannot activate their revisions")
 	}
@@ -435,7 +435,7 @@ func (a *RuntipiAdapter) Control(ctx context.Context, ref DeploymentRef, action 
 // Install keeps ports and public exposure closed. A local subdomain asks the
 // upstream router to own local ingress; an empty subdomain preserves the
 // compiler-bound Kit router labels without creating a competing route.
-func (a *RuntipiAdapter) Install(ctx context.Context, ref DeploymentRef, localSubdomain string) error {
+func (a *RuntipiAdapter) Install(ctx context.Context, ref deploymentcontract.DeploymentRef, localSubdomain string) error {
 	if _, err := a.App(ctx, ref); err != nil {
 		return err
 	}
@@ -449,7 +449,7 @@ func (a *RuntipiAdapter) Install(ctx context.Context, ref DeploymentRef, localSu
 	return a.request(ctx, http.MethodPost, "/api/app-lifecycle/"+url.PathEscape(ref.ExternalID)+"/install", payload, nil)
 }
 
-func (a *RuntipiAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRef) (DeploymentRef, error) {
+func (a *RuntipiAdapter) ObserveDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (deploymentcontract.DeploymentRef, error) {
 	result, err := a.App(ctx, ref)
 	if err != nil {
 		ref.ObservedStatus = "unexpected"
@@ -469,7 +469,7 @@ func (a *RuntipiAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRe
 
 // AppAbsent reports whether Runtipi no longer knows the app. Custom-app
 // uninstall deletes its source metadata too, so /apps/:urn returns 404.
-func (a *RuntipiAdapter) AppAbsent(ctx context.Context, ref DeploymentRef) (bool, error) {
+func (a *RuntipiAdapter) AppAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	_, err := a.App(ctx, ref)
 	if runtipiAppNotFound(err) {
 		return true, nil
@@ -479,7 +479,7 @@ func (a *RuntipiAdapter) AppAbsent(ctx context.Context, ref DeploymentRef) (bool
 
 // Uninstall retains upstream backups unless the installed lifecycle explicitly
 // authorizes their deletion. Node-owned external volumes retain their custody.
-func (a *RuntipiAdapter) Uninstall(ctx context.Context, ref DeploymentRef, removeBackups bool) error {
+func (a *RuntipiAdapter) Uninstall(ctx context.Context, ref deploymentcontract.DeploymentRef, removeBackups bool) error {
 	if _, err := a.App(ctx, ref); err != nil {
 		return err
 	}

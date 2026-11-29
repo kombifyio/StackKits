@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -43,12 +41,7 @@ type HomeAssistantWorkloadBundleDescriptor struct {
 }
 
 func HomeAssistantWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(homeAssistantWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: homeAssistantWorkloadTemplateRef, Version: homeAssistantWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(homeAssistantWorkloadTemplateRef, homeAssistantWorkloadVersion, homeAssistantWorkloadRendererSchema)
 }
 
 type homeAssistantWorkloadBundleRenderer struct{ contract RendererContract }

@@ -41,7 +41,7 @@ type DokployProviderDeployment struct {
 // LatestProviderDeployment deliberately fails closed. The provider's waiter
 // tolerates an unavailable history endpoint and can accept an older done
 // status, so independent acceptance must retain the actual successful run ID.
-func (a *DokployAdapter) LatestProviderDeployment(ctx context.Context, ref DeploymentRef) (DokployProviderDeployment, error) {
+func (a *DokployAdapter) LatestProviderDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (DokployProviderDeployment, error) {
 	var empty DokployProviderDeployment
 	if validateDokployRef(ref) != nil {
 		return empty, errors.New("Dokploy deployment history requires the held Compose identity")
@@ -92,7 +92,7 @@ func (a *DokployAdapter) RequireProviderEnvironment(ctx context.Context, project
 
 // RequireProviderCompose is read-only. It never creates, adopts by name,
 // deploys or removes a service. The existing adapter remains the API owner.
-func (a *DokployAdapter) RequireProviderCompose(ctx context.Context, ref DeploymentRef) (DokployProviderCompose, error) {
+func (a *DokployAdapter) RequireProviderCompose(ctx context.Context, ref deploymentcontract.DeploymentRef) (DokployProviderCompose, error) {
 	var observed DokployProviderCompose
 	if !deploymentcontract.ValidDokployID(ref.ExternalID) || validateDokployRef(ref) != nil {
 		return observed, errors.New("Dokploy provider requires an explicit recorded composeId")

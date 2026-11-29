@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
@@ -29,17 +30,17 @@ func RemoveRuntipiWorkload(ctx context.Context, workspace string, request worklo
 		label: "Runtipi", adapterRef: "runtipi", moduleRef: runtipiAdapterModuleRef,
 		journalFile: runtipiRemovalJournalFile, journalVersion: runtipiRemovalJournalVersion,
 		prepared: o.prepared,
-		custody: func(deployment SelectedPaaSWorkloadDeployment) (platformdeploy.HostDeployment, bool, error) {
+		custody: func(deployment SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, bool, error) {
 			name := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-			present, err := platformdeploy.HasOwnerHostDeployment(workspace, name)
+			present, err := deploymentcontract.HasOwnerHostDeployment(workspace, name)
 			if err != nil || !present {
-				return platformdeploy.HostDeployment{}, false, err
+				return deploymentcontract.HostDeployment{}, false, err
 			}
-			state, err := platformdeploy.LoadOwnerHostDeployment(workspace, name)
+			state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, name)
 			if err != nil {
 				return state, false, err
 			}
-			if err := platformdeploy.RequireHostDeploymentManager(state, "runtipi"); err != nil {
+			if err := deploymentcontract.RequireHostDeploymentManager(state, "runtipi"); err != nil {
 				return state, false, err
 			}
 			if state.WorkloadRef != deployment.WorkloadRef || state.InstanceRef != deployment.InstanceRef || state.SiteRef != deployment.SiteRef || state.NodeRef != deployment.NodeRef || state.Deployment.ExternalID != name+":_user" {
@@ -47,7 +48,7 @@ func RemoveRuntipiWorkload(ctx context.Context, workspace string, request worklo
 			}
 			return state, true, nil
 		},
-		runtimeProject: func(state platformdeploy.HostDeployment) string { return state.Deployment.AppName + "__user" },
+		runtimeProject: func(state deploymentcontract.HostDeployment) string { return state.Deployment.AppName + "__user" },
 		connect: func(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (paasRemovalManager, error) {
 			adapter, installationID, err := o.configuration(ctx, deployment)
 			if err != nil {
@@ -74,7 +75,7 @@ func guardRuntipiUninstall(ctx context.Context, o *osRuntipiWorkloadOperations, 
 	if err != nil {
 		return err
 	}
-	manifest := platformdeploy.AppManifest{Name: project.name, ServiceKey: project.entry.ID, Port: project.entry.HealthPort, ComposeYAML: string(compose)}
+	manifest := deploymentcontract.AppManifest{Name: project.name, ServiceKey: project.entry.ID, Port: project.entry.HealthPort, ComposeYAML: string(compose)}
 	matches, err := adapter.ComposeMatches(ctx, journal.Deployment.Deployment, manifest)
 	if err != nil {
 		return err
@@ -112,11 +113,11 @@ type runtipiRemovalManager struct {
 
 func (m runtipiRemovalManager) ServerID() string { return m.serverID }
 
-func (m runtipiRemovalManager) AppAbsent(ctx context.Context, ref platformdeploy.DeploymentRef) (bool, error) {
+func (m runtipiRemovalManager) AppAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	return m.adapter.AppAbsent(ctx, ref)
 }
 
 // Runtipi's own pre-update backups of the app follow the data disposition.
-func (m runtipiRemovalManager) RemoveApp(ctx context.Context, ref platformdeploy.DeploymentRef, disposition string) error {
+func (m runtipiRemovalManager) RemoveApp(ctx context.Context, ref deploymentcontract.DeploymentRef, disposition string) error {
 	return m.adapter.Uninstall(ctx, ref, disposition == workloadremoval.DataDispositionDelete)
 }

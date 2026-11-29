@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"sort"
@@ -352,11 +350,10 @@ func ParseImmichWorkloadBundle(data []byte) (ImmichWorkloadBundleDescriptor, err
 }
 
 func ImmichWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(immichWorkloadRendererSchema))
 	return RendererContract{
 		Kind: "native-config", RendererRef: immichWorkloadRendererRef,
 		TemplateRef: immichWorkloadTemplateRef, Version: immichWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
+		ContractHash: hashRendererSchema(immichWorkloadRendererSchema),
 	}
 }
 

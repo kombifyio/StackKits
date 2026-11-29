@@ -7,8 +7,8 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -65,7 +65,7 @@ func nativeBackupApplicationBindings(ctx context.Context, authority nativeV2Back
 			bindings = append(bindings, binding)
 			continue
 		}
-		state, err := platformdeploy.LoadOwnerHostDeployment(authority.WorkspaceRoot, graph.ComposeProject)
+		state, err := deploymentcontract.LoadOwnerHostDeployment(authority.WorkspaceRoot, graph.ComposeProject)
 		if err != nil {
 			return nil, err
 		}

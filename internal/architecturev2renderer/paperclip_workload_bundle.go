@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -55,11 +53,7 @@ type PaperclipWorkloadBundleDescriptor struct {
 }
 
 func PaperclipWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(paperclipWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: paperclipWorkloadTemplateRef,
-		Version: paperclipWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(paperclipWorkloadTemplateRef, paperclipWorkloadVersion, paperclipWorkloadRendererSchema())
 }
 
 type paperclipWorkloadBundleRenderer struct{ contract RendererContract }

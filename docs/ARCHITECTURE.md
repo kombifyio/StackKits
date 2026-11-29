@@ -463,10 +463,11 @@ one of those refs. Resolution then binds the unique adapter-owning provider and
 module plus both versions and canonical contract hashes. Adapter providers use
 the separate `runtimeAdapterRefs` namespace and may expose zero Kit
 capabilities. Under [ADR-0042](ADR/ADR-0042-standalone-default-and-optional-platforms.md),
-`standalone-compose` is the governed default for new application selections;
-Coolify and Komodo require explicit compatibility selection. Coolify belongs to
-the optional Marketplace application; Komodo is the planned operations platform,
-not a store. Neither is a default core service. Existing persisted adapter
+OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`) is the single core
+execution engine for all curated application selections (`ADR-0054`, `ADR-0055`).
+Coolify `4.7.5+` is solely an optional Layer-3 Marketplace / Custom-Apps
+extension with zero custody and Kit-Traefik port-80/443 ownership; Komodo,
+Dokploy, and Runtipi are retired as Layer-2 PaaS runtime targets. Existing persisted adapter
 identities retain their authority. The umbrella delivery class is
 `application-adapter`, because the same workload contract may be executed by a
 PaaS or by the StackKits-owned no-PaaS Compose adapter. All three adapters are
@@ -1526,7 +1527,7 @@ the retained fallbacks read apart:
 | --- | --- |
 | `internal/runtimeexecutor/opentofu` | Standard executor (ADR-0045): the `opentofu` and `terramate` units, workload roots and contract roots. |
 | `internal/runtimeexecutor/nativehost` | Native host executors: the S-F Compose fallback behind `compose` (native `up` for the Core and standalone workloads), plus the shared halves the standard executor calls (Compose prepare and complete, native Verify, project naming, generation-target reading) and the native host owners that have no OpenTofu counterpart. |
-| `internal/runtimeexecutor/fallback/platformdeploy` | Historical in-house HTTP compatibility adapters. Komodo may be retained as an operations fallback until its exact replacement has current-pin parity receipts. Coolify, Komodo and Dokploy are the Layer-2 PaaS platforms and later OpenTofu runtime targets; Coolify additionally powers the Marketplace use case. Existing persisted compatibility behavior does not establish current-pin support. |
+| `internal/runtimeexecutor/fallback/platformdeploy` | Legacy compatibility adapter package retired by `ADR-0054` (shared deployment custody contracts live in `internal/deploymentcontract`). Curated workloads run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`); Coolify `4.7.5+` is solely an optional Layer-3 Marketplace / Custom-Apps extension. |
 
 `nativehost` is not under `fallback/` because the standard executor imports
 its shared halves. Its fallback-only `up` paths are methods on the same OS
@@ -2599,8 +2600,11 @@ platform does not transfer existing workloads or their routes implicitly.
 For a workload explicitly assigned to Coolify, generated routes must be served
 by the selected Coolify Traefik/proxy authority; a second StackKits router must
 not serve the same route. Any transition must reconcile listener and route
-ownership before activation. Dokploy is a Layer-2 PaaS platform and later runtime target; its
-historical integrated-router draft does not establish current-pin support.
+ownership before activation. Under `ADR-0054`, Kit-Traefik owns host ports 80
+and 443 unconditionally, including when the optional Coolify `4.7.5+` Layer-3
+Marketplace extension is enabled (`coolify-proxy` never claims public ports,
+and traffic traverses the zero-custody `coolify-cookie-scrubber`). Dokploy,
+Komodo, and Runtipi are retired as Layer-2 PaaS runtime targets.
 
 Komodo is the first explicit exception: the initial `paas: komodo` contract uses exactly one StackKit-owned Traefik while Komodo owns Compose Stack deployment. The generated dashboard/status output and release evidence must label that routing ownership as StackKit-owned, not Komodo-owned.
 

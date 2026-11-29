@@ -322,10 +322,9 @@ func (s *Server) handleGetStackKitDefaults(w http.ResponseWriter, r *http.Reques
 }
 
 const (
-	architectureV2AuthoringAPIVersion = "stackkit/v2alpha1"
-	architectureV2AuthoringKind       = "InitialStackSpecAuthoring"
-	overrideMetadataName              = "metadata.name"
-	overrideNetworkDomainBase         = "network.domain.base"
+	architectureV2AuthoringKind = "InitialStackSpecAuthoring"
+	overrideMetadataName        = "metadata.name"
+	overrideNetworkDomainBase   = "network.domain.base"
 )
 
 type architectureV2AuthoringResponse struct {
@@ -357,7 +356,7 @@ func (s *Server) handleGetArchitectureV2AuthoringDefaults(w http.ResponseWriter,
 		writeStructuredError(w, r, http.StatusNotFound, stackKitNotFoundError(name))
 		return
 	}
-	response, err := s.architectureV2AuthoringResponse(profile, architecturev2.AuthoringOverrides{}, false)
+	response, err := s.architectureV2AuthoringResponse(profile, architecturev2.AuthoringOverrides{APIVersion: stackspecmigration.APIVersionV2Alpha2, CatalogDefaults: true}, false)
 	if err != nil {
 		writeMappedArchitectureV2ResolveError(w, err)
 		return
@@ -555,7 +554,7 @@ func (s *Server) handleValidateArchitectureV2Authoring(w http.ResponseWriter, r 
 		})
 		return
 	}
-	if (request.APIVersion != architectureV2AuthoringAPIVersion && request.APIVersion != stackspecmigration.APIVersionV2Alpha2) || request.Kind != architectureV2AuthoringKind {
+	if (request.APIVersion != stackspecmigration.APIVersionV2Alpha1 && request.APIVersion != stackspecmigration.APIVersionV2Alpha2) || request.Kind != architectureV2AuthoringKind {
 		writeMappedArchitectureV2ResolveError(w, &architecturev2.ResolveError{
 			Code:    architecturev2.ErrInvalidStackSpec,
 			Message: fmt.Sprintf("Architecture v2 authoring requires a supported apiVersion and kind %q", architectureV2AuthoringKind),

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // RequireProviderHostStack checks the ID independently of provider Read, which
 // in v0.12.0 can adopt a replacement by name. It also refuses remote material
 // that the provider would otherwise copy into state on refresh or import.
-func (a *KomodoAdapter) RequireProviderHostStack(ctx context.Context, ref DeploymentRef, directory string) error {
+func (a *KomodoAdapter) RequireProviderHostStack(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string) error {
 	if err := a.validateConfig(); err != nil {
 		return err
 	}
@@ -90,7 +92,7 @@ func (a *KomodoAdapter) RequireAbsentProviderStack(ctx context.Context, project 
 // DestroyProviderHostStack removes containers through the same Komodo API.
 // Komodo v2.3.3 DestroyStack invokes compose down without --volumes. It has no
 // volume deletion option. Provider DeleteStack then removes the configuration.
-func (a *KomodoAdapter) DestroyProviderHostStack(ctx context.Context, ref DeploymentRef, directory string) error {
+func (a *KomodoAdapter) DestroyProviderHostStack(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string) error {
 	if !filepath.IsAbs(directory) {
 		return errors.New("Komodo destroy requires the exact host directory")
 	}
@@ -122,7 +124,7 @@ func (a *KomodoAdapter) DestroyProviderHostStack(ctx context.Context, ref Deploy
 
 // RequireProviderHostStackDown is read-only and shares the existing API client.
 // A signed old completion cannot authorize deleting a restarted configuration.
-func (a *KomodoAdapter) RequireProviderHostStackDown(ctx context.Context, ref DeploymentRef, directory string) error {
+func (a *KomodoAdapter) RequireProviderHostStackDown(ctx context.Context, ref deploymentcontract.DeploymentRef, directory string) error {
 	if err := a.RequireProviderHostStack(ctx, ref, directory); err != nil {
 		return err
 	}

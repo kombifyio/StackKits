@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -27,7 +27,7 @@ type runtipiActionIntent struct {
 	Version          string                                    `json:"version"`
 	Request          nativehost.SelectedPaaSWorkloadDeployment `json:"request"`
 	RequestDigest    string                                    `json:"requestDigest"`
-	Held             platformdeploy.HostDeployment             `json:"held"`
+	Held             deploymentcontract.HostDeployment         `json:"held"`
 	Phase            string                                    `json:"phase"`
 	CapabilityDigest string                                    `json:"capabilityDigest"`
 	Signature        localevidence.OwnerPolicyStateSignature   `json:"signature"`

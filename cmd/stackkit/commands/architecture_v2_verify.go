@@ -20,13 +20,13 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownernotify"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
@@ -323,7 +323,7 @@ func coolifyAPIManagedWorkload(workspaceRoot string, adapter *generationartifact
 	if workspaceRoot == "" || adapter == nil || (adapter.ID != "coolify" && adapter.ID != "runtipi" && adapter.ID != "dokploy") {
 		return false
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspaceRoot, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspaceRoot, project)
 	if err != nil || state.Manager != adapter.ID {
 		return false
 	}

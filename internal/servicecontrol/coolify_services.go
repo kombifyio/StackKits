@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -28,11 +29,11 @@ var coolifyServiceIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63
 func runCoolifyService(ctx context.Context, request runtimeCommandRequest) (runtimeCommandOutput, error) {
 	// Re-read signed custody after target resolution, including for logs. A
 	// transfer, removal or replacement invalidates the queued request.
-	state, err := platformdeploy.LoadOwnerHostDeployment(request.Workspace, "stackkit-"+request.RuntimeRef)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(request.Workspace, "stackkit-"+request.RuntimeRef)
 	if err != nil {
 		return runtimeCommandOutput{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "coolify"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "coolify"); err != nil {
 		return runtimeCommandOutput{}, err
 	}
 	if state.Signature == nil || request.CustodyDigest == "" || hostDeploymentDigest(state) != request.CustodyDigest || state.Deployment.ExternalID != request.ExternalID {
@@ -164,7 +165,7 @@ const (
 	maxCoolifyErrorBytes = 4096
 )
 
-func hostDeploymentDigest(state platformdeploy.HostDeployment) string {
+func hostDeploymentDigest(state deploymentcontract.HostDeployment) string {
 	payload, _ := json.Marshal(state)
 	sum := sha256.Sum256(payload)
 	return hex.EncodeToString(sum[:])
@@ -201,7 +202,7 @@ func dockerOutput(ctx context.Context, remaining *int, args ...string) ([]byte, 
 	return output.buffer.Bytes(), nil
 }
 
-func waitCoolifyServicePhase(ctx context.Context, adapter *platformdeploy.CoolifyAdapter, ref platformdeploy.DeploymentRef, selected map[string]string, phase string) error {
+func waitCoolifyServicePhase(ctx context.Context, adapter *platformdeploy.CoolifyAdapter, ref deploymentcontract.DeploymentRef, selected map[string]string, phase string) error {
 	for {
 		components, err := adapter.ServiceComponents(ctx, ref)
 		if err != nil {

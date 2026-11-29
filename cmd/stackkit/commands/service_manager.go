@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
 )
@@ -44,7 +44,7 @@ func newServiceManagerCommand() *cobra.Command {
 				if to != "komodo" {
 					return machineAwareCommandError(cmd, fmt.Errorf("--native-core requires --to komodo"))
 				}
-				result, err := servicecontrol.TransitionNativeKomodoCore(commandContext(cmd), getWorkDir(), args[0], resume, approved, func(state platformdeploy.HostDeployment) (string, error) {
+				result, err := servicecontrol.TransitionNativeKomodoCore(commandContext(cmd), getWorkDir(), args[0], resume, approved, func(state deploymentcontract.HostDeployment) (string, error) {
 					authority, err := inspectNativeV2GeneratedAuthority(commandContext(cmd), getWorkDir(), specFile)
 					if err != nil {
 						return "", err
@@ -63,22 +63,22 @@ func newServiceManagerCommand() *cobra.Command {
 				}
 				return writeManagerTransitionResult(cmd, result, outputJSON)
 			}
-			result, err := servicecontrol.TransitionAppliedWorkloadManager(commandContext(cmd), getWorkDir(), args[0], to, resume, approved, func(state platformdeploy.HostDeployment) (platformdeploy.HostManagerPlanBinding, error) {
+			result, err := servicecontrol.TransitionAppliedWorkloadManager(commandContext(cmd), getWorkDir(), args[0], to, resume, approved, func(state deploymentcontract.HostDeployment) (deploymentcontract.HostManagerPlanBinding, error) {
 				authority, err := inspectNativeV2AppliedAuthority(commandContext(cmd), getWorkDir(), specFile)
 				if err != nil {
-					return platformdeploy.HostManagerPlanBinding{}, err
+					return deploymentcontract.HostManagerPlanBinding{}, err
 				}
 				applied, err := nativeAppliedWorkloadDeployment(authority, args[0])
 				if err != nil {
-					return platformdeploy.HostManagerPlanBinding{}, err
+					return deploymentcontract.HostManagerPlanBinding{}, err
 				}
 				if state.InstanceRef != applied.InstanceRef || state.ArtifactDigest != applied.ArtifactDigest || state.SiteRef != applied.SiteRef || state.NodeRef != applied.NodeRef {
-					return platformdeploy.HostManagerPlanBinding{}, fmt.Errorf("current signed Apply differs from existing workload custody")
+					return deploymentcontract.HostManagerPlanBinding{}, fmt.Errorf("current signed Apply differs from existing workload custody")
 				}
 				planPath := filepath.Join(authority.WorkspaceRoot, filepath.FromSlash(authority.OutputRoot), ".stackkit", "resolved-plan.json")
 				controller, err := servicecontrol.NewOSController(authority.WorkspaceRoot, planPath, authority.Plan)
 				if err != nil {
-					return platformdeploy.HostManagerPlanBinding{}, err
+					return deploymentcontract.HostManagerPlanBinding{}, err
 				}
 				return controller.ManagerPlanBinding(state, authority.Lineage.ApplyResultHash)
 			})

@@ -8,21 +8,14 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 type localComposeRunner func(ctx context.Context, dir string, env []string, args ...string) ([]byte, error)
 
 // LocalComposeOption configures the local Docker Compose adapter.
 type LocalComposeOption func(*LocalComposeAdapter)
-
-// WithLocalComposeRunner injects the command runner used by tests.
-func WithLocalComposeRunner(runner localComposeRunner) LocalComposeOption {
-	return func(adapter *LocalComposeAdapter) {
-		if runner != nil {
-			adapter.run = runner
-		}
-	}
-}
 
 // WithLocalComposeEnv binds Compose to the same target transport used by the
 // resolved runtime (for example a remote DOCKER_HOST from an enrolled agent).
@@ -52,27 +45,27 @@ func NewLocalComposeAdapter(workDir string, opts ...LocalComposeOption) *LocalCo
 }
 
 // ApplyCompose runs docker compose up for one generated compose bundle.
-func (a *LocalComposeAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *LocalComposeAdapter) ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	composePath := strings.TrimSpace(manifest.ComposePath)
 	if composePath == "" {
-		return DeploymentRef{}, fmt.Errorf("local compose app %q missing composePath", manifest.Name)
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("local compose app %q missing composePath", manifest.Name)
 	}
 	appName := strings.TrimSpace(manifest.Name)
 	if appName == "" {
-		return DeploymentRef{}, fmt.Errorf("local compose app missing name")
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("local compose app missing name")
 	}
 
 	project := "stackkit-" + appName
 	output, err := a.run(ctx, a.workDir, a.env, "compose", "-p", project, "-f", composePath, "up", "-d")
 	if err != nil {
-		return DeploymentRef{}, fmt.Errorf("docker compose up %q: %w: %s", appName, err, strings.TrimSpace(string(output)))
+		return deploymentcontract.DeploymentRef{}, fmt.Errorf("docker compose up %q: %w: %s", appName, err, strings.TrimSpace(string(output)))
 	}
 
 	platform := manifest.ManagedBy
 	if platform == "" {
 		platform = manifest.Platform
 	}
-	return DeploymentRef{
+	return deploymentcontract.DeploymentRef{
 		Platform:     platform,
 		AppName:      appName,
 		ExternalID:   "local-compose:" + appName,
@@ -84,7 +77,7 @@ func (a *LocalComposeAdapter) ApplyCompose(ctx context.Context, manifest AppMani
 
 // ObserveDeployment verifies the generated Compose project instead of treating
 // a successful `up -d` process exit as runtime evidence.
-func (a *LocalComposeAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRef) (DeploymentRef, error) {
+func (a *LocalComposeAdapter) ObserveDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (deploymentcontract.DeploymentRef, error) {
 	if strings.TrimSpace(ref.DeploymentID) == "" || strings.TrimSpace(ref.ComposePath) == "" {
 		return ref, fmt.Errorf("local compose observe %q requires project and compose path", ref.AppName)
 	}

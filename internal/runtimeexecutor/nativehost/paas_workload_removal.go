@@ -15,10 +15,10 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localorigin"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 	"gopkg.in/yaml.v3"
 )
@@ -34,14 +34,14 @@ type paasRemovalJournal struct {
 	// RuntimeProject is the Compose project the manager runs the app as: the
 	// Coolify service UUID, Runtipi's <project>__user. The JSON name is the
 	// one existing Coolify journals carry.
-	RuntimeProject   string                         `json:"serviceUuid"`
-	ServerID         string                         `json:"serverId"`
-	DataDisposition  string                         `json:"dataDisposition"`
-	EntryContainerID string                         `json:"entryContainerId,omitempty"`
-	Containers       map[string]string              `json:"containers"`
-	Volumes          map[string]dockerVolumeInspect `json:"volumes"`
-	Deployment       platformdeploy.HostDeployment  `json:"deployment"`
-	Complete         bool                           `json:"complete"`
+	RuntimeProject   string                            `json:"serviceUuid"`
+	ServerID         string                            `json:"serverId"`
+	DataDisposition  string                            `json:"dataDisposition"`
+	EntryContainerID string                            `json:"entryContainerId,omitempty"`
+	Containers       map[string]string                 `json:"containers"`
+	Volumes          map[string]dockerVolumeInspect    `json:"volumes"`
+	Deployment       deploymentcontract.HostDeployment `json:"deployment"`
+	Complete         bool                              `json:"complete"`
 }
 
 type paasRemovalJournalRecord struct {
@@ -52,10 +52,10 @@ type paasRemovalJournalRecord struct {
 // paasRemovalManager is one authenticated session with the node's manager.
 type paasRemovalManager interface {
 	ServerID() string
-	AppAbsent(context.Context, platformdeploy.DeploymentRef) (bool, error)
+	AppAbsent(context.Context, deploymentcontract.DeploymentRef) (bool, error)
 	// RemoveApp deletes the manager's app record and containers but never the
 	// node-owned volumes; StackKits applies the data disposition itself.
-	RemoveApp(context.Context, platformdeploy.DeploymentRef, string) error
+	RemoveApp(context.Context, deploymentcontract.DeploymentRef, string) error
 }
 
 // paasRemovalOwner is the manager-specific half of one workload removal.
@@ -64,10 +64,10 @@ type paasRemovalOwner struct {
 	journalFile, journalVersion  string
 	prepared                     *osStandaloneComposeWorkloadOperations
 	// custody returns the signed node deployment of the workload, if present.
-	custody func(SelectedPaaSWorkloadDeployment) (platformdeploy.HostDeployment, bool, error)
+	custody func(SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, bool, error)
 	// refuse rejects a deployment this owner must not remove; it may be nil.
-	refuse         func(platformdeploy.HostDeployment) error
-	runtimeProject func(platformdeploy.HostDeployment) string
+	refuse         func(deploymentcontract.HostDeployment) error
+	runtimeProject func(deploymentcontract.HostDeployment) string
 	// guard re-checks, before every manager removal call, that the call can
 	// delete nothing outside the journal; it may be nil.
 	guard   func(context.Context, SelectedPaaSWorkloadDeployment, paasRemovalManager, paasRemovalJournal) error
@@ -267,7 +267,7 @@ func removePaaSWorkload(ctx context.Context, workspace string, request workloadr
 	}
 	if present {
 		progressed = true
-		if err := platformdeploy.RemoveOwnerHostDeployment(workspace, project.name, journal.Deployment); err != nil {
+		if err := deploymentcontract.RemoveOwnerHostDeployment(workspace, project.name, journal.Deployment); err != nil {
 			return result, err
 		}
 	}
@@ -295,7 +295,7 @@ func removePaaSWorkload(ctx context.Context, workspace string, request workloadr
 
 // admitPaaSRemoval observes the signed app read-only: only declared
 // components on their pinned images, and only the volumes Apply created.
-func admitPaaSRemoval(ctx context.Context, owner paasRemovalOwner, remover standaloneComposeRemover, deployment SelectedPaaSWorkloadDeployment, project standaloneComposeProject, owned []standaloneComposeOwnedVolume, state platformdeploy.HostDeployment, request workloadremoval.Request) (paasRemovalJournal, error) {
+func admitPaaSRemoval(ctx context.Context, owner paasRemovalOwner, remover standaloneComposeRemover, deployment SelectedPaaSWorkloadDeployment, project standaloneComposeProject, owned []standaloneComposeOwnedVolume, state deploymentcontract.HostDeployment, request workloadremoval.Request) (paasRemovalJournal, error) {
 	label := owner.label
 	manager, err := owner.connect(ctx, deployment)
 	if err != nil {
@@ -397,7 +397,7 @@ func (r standaloneComposeRemover) readPaaSStatuses(ctx context.Context, label st
 	return parseStandaloneComposeStatusesAllowingEmpty(raw)
 }
 
-func waitPaaSAppAbsent(ctx context.Context, label string, manager paasRemovalManager, ref platformdeploy.DeploymentRef) error {
+func waitPaaSAppAbsent(ctx context.Context, label string, manager paasRemovalManager, ref deploymentcontract.DeploymentRef) error {
 	for {
 		absent, err := manager.AppAbsent(ctx, ref)
 		if err != nil {
@@ -509,7 +509,7 @@ func requireAppliedAdapterRemoval(deployment SelectedPaaSWorkloadDeployment, ada
 	return fmt.Errorf("applied %s adapter contract does not admit remove; run `stackkit generate` and `stackkit apply` with this release first", adapterRef)
 }
 
-func sameHostDeployment(left, right platformdeploy.HostDeployment) bool {
+func sameHostDeployment(left, right deploymentcontract.HostDeployment) bool {
 	a, errA := json.Marshal(left)
 	b, errB := json.Marshal(right)
 	return errA == nil && errB == nil && string(a) == string(b)

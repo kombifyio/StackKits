@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -65,12 +63,7 @@ func (w aiAddOnWorkload) contract() RendererContract {
 	}
 	schema := "stackkit.workload-bundle/v2|" + w.kind + "|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:" +
 		w.unitID + state + "|release:" + w.release + "|secret-material:" + secretMaterial + boundary
-	sum := sha256.Sum256([]byte(schema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: w.templateRef(), Version: "2.0.0",
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(w.templateRef(), "2.0.0", schema)
 }
 
 func searxngWorkload() aiAddOnWorkload {

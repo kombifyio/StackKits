@@ -4,7 +4,7 @@ import (
 	"errors"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -39,7 +39,7 @@ func isKomodoProviderRoot(marker RootMarker) bool {
 
 // Marker text alone cannot select a workload. Bind it to the authenticated
 // deployment at each subprocess/destroy boundary before loading credentials.
-func komodoProviderRootMatches(marker RootMarker, held platformdeploy.HostDeployment) bool {
+func komodoProviderRootMatches(marker RootMarker, held deploymentcontract.HostDeployment) bool {
 	identity, admitted := komodoProviderIdentity(marker.ModuleRef)
 	return admitted && isKomodoProviderRoot(marker) && held.WorkloadRef == identity.workload &&
 		marker.InstanceRef == held.InstanceRef && held.Manager == "komodo" && held.Deployment.Platform == "komodo" &&

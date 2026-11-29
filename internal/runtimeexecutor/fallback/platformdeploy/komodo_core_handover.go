@@ -58,17 +58,17 @@ func (a *KomodoAdapter) HostStackNameAvailable(ctx context.Context, project stri
 // It configures an existing host recipe without executing or copying it.
 // An uncertain response is recovered with FindHostStackForHandover, never
 // another CreateStack or an implicit UpdateStack.
-func (a *KomodoAdapter) CreateHostStackForHandover(ctx context.Context, project, directory, operation string) (DeploymentRef, error) {
+func (a *KomodoAdapter) CreateHostStackForHandover(ctx context.Context, project, directory, operation string) (deploymentcontract.DeploymentRef, error) {
 	if err := a.validateConfig(); err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	if !deploymentcontract.ValidHostProject(project) || !filepath.IsAbs(directory) || filepath.Clean(directory) != directory || filepath.Base(directory) != project || a.cfg.ServerID == "" {
-		return DeploymentRef{}, errors.New("Core handover requires the exact host project and target server")
+		return deploymentcontract.DeploymentRef{}, errors.New("Core handover requires the exact host project and target server")
 	}
-	manifest := AppManifest{Name: project, HostDirectory: directory, ComposePath: "compose.yaml"}
+	manifest := deploymentcontract.AppManifest{Name: project, HostDirectory: directory, ComposePath: "compose.yaml"}
 	marker, err := handoverMarker(operation)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	config := komodoStackConfig(manifest, a.cfg)
 	// This request can never attach the workload, even if it commits after
@@ -77,41 +77,41 @@ func (a *KomodoAdapter) CreateHostStackForHandover(ctx context.Context, project,
 	config["links"] = []string{marker}
 	var created map[string]any
 	if _, _, err := a.client.postJSON(ctx, "/write/CreateStack", map[string]any{"name": project, "config": config}, &created); err != nil {
-		return DeploymentRef{}, errors.New("target stack creation is uncertain; inspect and resume this handover without replay")
+		return deploymentcontract.DeploymentRef{}, errors.New("target stack creation is uncertain; inspect and resume this handover without replay")
 	}
-	ref := DeploymentRef{Platform: "komodo", AppName: project, ExternalID: firstKomodoID(created)}
+	ref := deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: firstKomodoID(created)}
 	if ref.ExternalID == "" {
-		return DeploymentRef{}, errors.New("target stack creation returned no identity; inspect and resume without replay")
+		return deploymentcontract.DeploymentRef{}, errors.New("target stack creation returned no identity; inspect and resume without replay")
 	}
 	attachment, err := a.HostStackHandoverAttachment(ctx, ref, directory, operation)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	if attachment != "" {
-		return DeploymentRef{}, errors.New("new handover resource is unexpectedly attached")
+		return deploymentcontract.DeploymentRef{}, errors.New("new handover resource is unexpectedly attached")
 	}
 	return ref, nil
 }
 
 // FindHostStackForHandover is read-only recovery of the exact private recipe
 // after a journaled creation. It does not create, update, deploy or delete.
-func (a *KomodoAdapter) FindHostStackForHandover(ctx context.Context, project, directory, operation string) (DeploymentRef, error) {
+func (a *KomodoAdapter) FindHostStackForHandover(ctx context.Context, project, directory, operation string) (deploymentcontract.DeploymentRef, error) {
 	if err := a.validateConfig(); err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	var stack map[string]any
 	if _, _, err := a.client.postJSON(ctx, "/read/GetStack", map[string]any{"stack": project}, &stack); err != nil {
-		return DeploymentRef{}, errors.New("journaled target creation has no verified outcome; inspect existing Core resources without replay")
+		return deploymentcontract.DeploymentRef{}, errors.New("journaled target creation has no verified outcome; inspect existing Core resources without replay")
 	}
-	ref := DeploymentRef{Platform: "komodo", AppName: project, ExternalID: firstKomodoID(stack)}
+	ref := deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: firstKomodoID(stack)}
 	attachment, err := a.HostStackHandoverAttachment(ctx, ref, directory, operation)
 	if err != nil || attachment != "" {
-		return DeploymentRef{}, errors.New("journaled target stack differs from the exact native server and recipe")
+		return deploymentcontract.DeploymentRef{}, errors.New("journaled target stack differs from the exact native server and recipe")
 	}
 	return ref, nil
 }
 
-func (a *KomodoAdapter) HostStackHandoverAttachment(ctx context.Context, ref DeploymentRef, directory, operation string) (string, error) {
+func (a *KomodoAdapter) HostStackHandoverAttachment(ctx context.Context, ref deploymentcontract.DeploymentRef, directory, operation string) (string, error) {
 	if err := a.validateConfig(); err != nil {
 		return "", err
 	}
@@ -152,7 +152,7 @@ func (a *KomodoAdapter) RequireUnattachedHandoverTarget(ctx context.Context, pro
 		if id == "" || (externalID != "" && id != externalID) {
 			return errors.New("cancellation found a different target identity")
 		}
-		attachment, err := a.HostStackHandoverAttachment(ctx, DeploymentRef{Platform: "komodo", AppName: project, ExternalID: id}, directory, operation)
+		attachment, err := a.HostStackHandoverAttachment(ctx, deploymentcontract.DeploymentRef{Platform: "komodo", AppName: project, ExternalID: id}, directory, operation)
 		if err != nil {
 			return err
 		}

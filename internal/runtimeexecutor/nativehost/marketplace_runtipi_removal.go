@@ -16,9 +16,9 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 )
 
@@ -237,15 +237,15 @@ func requireNoRuntipiWorkloads(workspace string) error {
 		if !entry.IsDir() || !strings.HasPrefix(entry.Name(), "stackkit-") {
 			continue
 		}
-		present, err := platformdeploy.HasOwnerHostDeployment(workspace, entry.Name())
+		present, err := deploymentcontract.HasOwnerHostDeployment(workspace, entry.Name())
 		if err != nil || !present {
 			continue
 		}
-		state, err := platformdeploy.LoadOwnerHostDeployment(workspace, entry.Name())
+		state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, entry.Name())
 		if err != nil {
 			return err
 		}
-		if platformdeploy.HostDeploymentManager(state) == "runtipi" {
+		if deploymentcontract.HostDeploymentManager(state) == "runtipi" {
 			return fmt.Errorf("Marketplace removal refuses while workload %q still runs on Runtipi; remove it first", state.WorkloadRef)
 		}
 	}

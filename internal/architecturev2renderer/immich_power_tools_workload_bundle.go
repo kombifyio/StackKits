@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -30,12 +28,7 @@ type ImmichPowerToolsWorkloadBundleDescriptor struct {
 }
 
 func ImmichPowerToolsWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(immichPowerToolsWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: immichPowerToolsWorkloadTemplateRef, Version: immichPowerToolsWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(immichPowerToolsWorkloadTemplateRef, immichPowerToolsWorkloadVersion, immichPowerToolsWorkloadRendererSchema)
 }
 
 type immichPowerToolsWorkloadBundleRenderer struct{ contract RendererContract }

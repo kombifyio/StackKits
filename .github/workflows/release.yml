@@ -142,7 +142,7 @@ jobs:
             '.release.commit == $expectedSourceCommit and .checks.attestationVerification.status == "pass"' \
             dist/release-evidence.json >/dev/null
 
-      - name: Download exact per-kit archives and SBOMs
+      - name: Download exact release archives, packages, installers, and SBOMs
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -155,28 +155,33 @@ jobs:
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.tar.gz' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.zip' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.spdx.json' --clobber
+          gh release download "$TAG" --dir dist --pattern 'kombify-stackkits_*.deb' --clobber
+          gh release download "$TAG" --dir dist --pattern 'stackkit-*.sh' --clobber
           (
             cd dist
-            sha256sum --ignore-missing --check --strict checksums.txt
+            sha256sum --check --strict checksums.txt
           )
-          bash scripts/release/validate-release-archives.sh dist
+          STACKKIT_REQUIRE_DEB_PACKAGES=1 bash scripts/release/validate-release-archives.sh dist
+          for installer in dist/stackkit-{install,base-install,cloud-install}.sh; do
+            test -s "$installer"
+          done
           for archive in dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.tar.gz \
             dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.zip; do
             test -s "$archive"
             test -s "${archive}.spdx.json"
           done
 
-      - name: Attest exact per-kit release archives
-        id: archive-attestation
+      - name: Attest exact public release assets
         uses: actions/attest-build-provenance@a2bbfa25375fe432b6a289bc6b6cd05ecd0c4c32 # v4.1.0
         with:
           subject-path: |
-            dist/stackkits-basement-kit_*.tar.gz
-            dist/stackkits-basement-kit_*.zip
-            dist/stackkits-cloud-kit_*.tar.gz
-            dist/stackkits-cloud-kit_*.zip
-            dist/stackkits-modern-homelab_*.tar.gz
-            dist/stackkits-modern-homelab_*.zip
+            dist/stackkits_*.tar.gz
+            dist/stackkits_*.zip
+            dist/stackkits-*.tar.gz
+            dist/stackkits-*.zip
+            dist/kombify-stackkits_*.deb
+            dist/stackkit-*.sh
+            dist/checksums.txt
           create-storage-record: false
           show-summary: false
 
@@ -187,15 +192,15 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          bundle_root="${RUNNER_TEMP}/archive-bundles"
+          bundle_root="${RUNNER_TEMP}/release-asset-bundles"
           mkdir -p "$bundle_root"
-          for archive in dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.tar.gz \
-            dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.zip; do
-            subject_dir="${bundle_root}/$(basename "$archive")"
+          subjects=(dist/stackkits{_,-}*.{tar.gz,zip} dist/kombify-stackkits_*.deb dist/stackkit-*.sh dist/checksums.txt)
+          for subject in "${subjects[@]}"; do
+            subject_dir="${bundle_root}/$(basename "$subject")"
             mkdir -p "$subject_dir"
             (
               cd "$subject_dir"
-              gh attestation download "$GITHUB_WORKSPACE/$archive" -R "$GITHUB_REPOSITORY"
+              gh attestation download "$GITHUB_WORKSPACE/$subject" -R "$GITHUB_REPOSITORY"
             )
           done
           find "$bundle_root" -type f -name 'sha256:*.jsonl' -print0 \
@@ -221,14 +226,13 @@ jobs:
             --certificate-identity "$identity" \
             --output dist/stackkits-release-index-v1.json
 
-          for archive in dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.tar.gz \
-            dist/stackkits-{basement-kit,cloud-kit,modern-homelab}_*.zip; do
-            gh attestation verify "$archive" \
+          for subject in "${subjects[@]}"; do
+            gh attestation verify "$subject" \
               -R "$GITHUB_REPOSITORY" \
               --bundle dist/stackkits-release-assets.intoto.jsonl \
               --custom-trusted-root dist/sigstore-trusted-root.jsonl
           done
-      - name: Upload archive trust material to the draft
+      - name: Upload release asset trust material to the draft
         shell: bash
         env:
           # uploads.github.com answers HTTP/2 uploads with HTTP 500 (seen

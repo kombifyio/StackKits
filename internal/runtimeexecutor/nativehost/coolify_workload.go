@@ -12,6 +12,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"gopkg.in/yaml.v3"
@@ -49,18 +50,18 @@ func NewOSCoolifyWorkloadOperations(workspace string) (SelectedPaaSWorkloadOpera
 	return &osCoolifyWorkloadOperations{workspace: prepared.workspaceRoot, prepared: prepared}, nil
 }
 
-func (o *osCoolifyWorkloadOperations) manager(deployment SelectedPaaSWorkloadDeployment) (platformdeploy.HostDeployment, bool, error) {
+func (o *osCoolifyWorkloadOperations) manager(deployment SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, bool, error) {
 	project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil || !present {
-		return platformdeploy.HostDeployment{}, present, err
+		return deploymentcontract.HostDeployment{}, present, err
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return state, true, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "coolify"); err != nil {
-		return state, true, &WorkloadManagerConflictError{Project: project, CurrentManager: platformdeploy.HostDeploymentManager(state), RequestedManager: "coolify"}
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "coolify"); err != nil {
+		return state, true, &WorkloadManagerConflictError{Project: project, CurrentManager: deploymentcontract.HostDeploymentManager(state), RequestedManager: "coolify"}
 	}
 	if state.WorkloadRef != deployment.WorkloadRef || state.InstanceRef != deployment.InstanceRef || state.SiteRef != deployment.SiteRef || state.NodeRef != deployment.NodeRef {
 		return state, true, errors.New("Coolify workload custody differs from the exact node placement")
@@ -145,8 +146,8 @@ func (o *osCoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 			return SelectedPaaSApplyReceipt{}, errors.New("Coolify workload project has a service without exact node deployment custody; inspect before retrying")
 		}
 	}
-	manifest := platformdeploy.AppManifest{Name: project, Platform: "coolify", ManagedBy: "coolify", ComposePath: "compose.yaml", ComposeYAML: string(compose)}
-	var ref platformdeploy.DeploymentRef
+	manifest := deploymentcontract.AppManifest{Name: project, Platform: "coolify", ManagedBy: "coolify", ComposePath: "compose.yaml", ComposeYAML: string(compose)}
+	var ref deploymentcontract.DeploymentRef
 	if present {
 		ref, err = adapter.UpdateCompose(ctx, prior.Deployment, manifest)
 	} else {
@@ -155,8 +156,8 @@ func (o *osCoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 	if err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
-	state := platformdeploy.HostDeployment{WorkloadRef: deployment.WorkloadRef, InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, ServerID: cfg.ServerID, Deployment: ref, Manager: "coolify"}
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	state := deploymentcontract.HostDeployment{WorkloadRef: deployment.WorkloadRef, InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, ServerID: cfg.ServerID, Deployment: ref, Manager: "coolify"}
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	if present {
@@ -169,7 +170,7 @@ func (o *osCoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deploym
 	}
 	ref.LastDeployed = time.Now().UTC()
 	state.Deployment = ref
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	prepared.project.runtimeProject = ref.ExternalID

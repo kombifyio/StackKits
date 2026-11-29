@@ -9,6 +9,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
@@ -113,7 +114,7 @@ func (d *marketplaceStoreControlDriver) validateOnce(ctx context.Context, action
 		return err
 	}
 	adapter := platformdeploy.NewCoolifyAdapter(platformdeploy.HTTPConfig{BaseURL: endpoint, Token: state.APIToken, ServerID: state.ServerID})
-	if err := adapter.ValidateApplicationControl(ctx, platformdeploy.DeploymentRef{Platform: "coolify", ExternalID: d.source.ServiceUUID}, d.source.ComponentUUID, strings.TrimPrefix(action, "rollback-")); err != nil {
+	if err := adapter.ValidateApplicationControl(ctx, deploymentcontract.DeploymentRef{Platform: "coolify", ExternalID: d.source.ServiceUUID}, d.source.ComponentUUID, strings.TrimPrefix(action, "rollback-")); err != nil {
 		return err
 	}
 	_, _, ids, _, err := marketplaceStoreInstallation(ctx, d.workspace, d.document)

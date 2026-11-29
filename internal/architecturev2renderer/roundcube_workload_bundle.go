@@ -80,11 +80,7 @@ type RoundcubeWorkloadBundleDescriptor struct {
 }
 
 func RoundcubeWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(roundcubeWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: roundcubeWorkloadTemplateRef,
-		Version: roundcubeWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(roundcubeWorkloadTemplateRef, roundcubeWorkloadVersion, roundcubeWorkloadRendererSchema())
 }
 
 type roundcubeWorkloadBundleRenderer struct{ contract RendererContract }

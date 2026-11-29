@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -104,11 +102,6 @@ type komodoPeripheryBundle struct {
 		NodeIdentityBinding bool     `json:"nodeIdentityBinding"`
 		RuntimeReadback     bool     `json:"runtimeReadback"`
 	} `json:"verification"`
-}
-
-func hashRendererSchema(schema string) string {
-	sum := sha256.Sum256([]byte(schema))
-	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
 // KomodoCoreRendererContract returns the exact Core API handoff identity.

@@ -210,16 +210,6 @@ func NewOSController(workspace, planPath string, plan generationartifact.Verifie
 	}, nil
 }
 
-func newController(workspace string, runner runner, signer signer, now func() time.Time, canonical []byte) *Controller {
-	expected := append([]byte(nil), canonical...)
-	return &Controller{workspace: workspace, planPath: filepath.Join(workspace, filepath.FromSlash(defaultPlanPath)), runner: runner, signer: signer, now: now, verifyPlan: func(candidate []byte) error {
-		if !bytes.Equal(candidate, expected) {
-			return errors.New("persisted plan differs from the verified plan")
-		}
-		return nil
-	}}
-}
-
 func (c *Controller) Mutate(ctx context.Context, action, serviceKey string, ownerApproved bool) (Result, error) {
 	result := Result{APIVersion: ResultAPIVersion, Action: strings.ToLower(strings.TrimSpace(action)), ServiceKey: normalizeServiceKey(serviceKey), Retryable: false}
 	if ctx == nil || c == nil || c.runner == nil || c.signer == nil || c.now == nil || c.verifyPlan == nil {

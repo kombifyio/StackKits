@@ -11,7 +11,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -121,11 +121,11 @@ func (o *CoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deploymen
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	prior, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+	prior, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 	if err != nil {
 		return empty, errors.New("Coolify provider requires an explicitly imported, signed existing service; fresh creation remains with the retained adapter")
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(prior, "coolify"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(prior, "coolify"); err != nil {
 		return empty, err
 	}
 	_, stateErr := os.Lstat(filepath.Join(root, StateFile))

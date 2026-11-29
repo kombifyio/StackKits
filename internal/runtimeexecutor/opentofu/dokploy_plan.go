@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -13,7 +13,7 @@ import (
 // DokployPlanAdmission admits only in-place convergence of the independently
 // held imported service. A missing remote object must never become a create,
 // even if the provider removed it from refreshed state after API preflight.
-func DokployPlanAdmission(held platformdeploy.HostDeployment, payload []byte, description string) func(context.Context, *tofu.Executor, string) error {
+func DokployPlanAdmission(held deploymentcontract.HostDeployment, payload []byte, description string) func(context.Context, *tofu.Executor, string) error {
 	expectedDigest := nativehost.DokployProviderRecipeDigest(string(payload), description)
 	return func(ctx context.Context, runner *tofu.Executor, plan string) error {
 		result, err := runner.Show(ctx, plan)
@@ -26,7 +26,7 @@ func DokployPlanAdmission(held platformdeploy.HostDeployment, payload []byte, de
 	}
 }
 
-func admitDokployPlan(raw []byte, held platformdeploy.HostDeployment, desiredDigest string) error {
+func admitDokployPlan(raw []byte, held deploymentcontract.HostDeployment, desiredDigest string) error {
 	deny := errors.New("Dokploy plan refused: only in-place update of the signed held ID, node, environment, physical project and secret-file recipe is admitted")
 	if len(raw) > 4<<20 {
 		return deny

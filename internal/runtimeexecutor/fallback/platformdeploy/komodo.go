@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // KomodoAdapter deploys generated compose bundles through Komodo's Stack API.
@@ -53,10 +55,10 @@ func (a *KomodoAdapter) BootstrapCapabilities() []BootstrapCapability {
 	}
 }
 
-func (a *KomodoAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *KomodoAdapter) ApplyCompose(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	ref, err := a.UpsertStack(ctx, manifest)
 	if err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	ref.ServiceNames = composeLongRunningServiceNames(manifest.ComposeYAML)
 	deploymentID, err := a.Deploy(ctx, ref)
@@ -68,14 +70,14 @@ func (a *KomodoAdapter) ApplyCompose(ctx context.Context, manifest AppManifest) 
 	return ref, nil
 }
 
-func (a *KomodoAdapter) UpsertStack(ctx context.Context, manifest AppManifest) (DeploymentRef, error) {
+func (a *KomodoAdapter) UpsertStack(ctx context.Context, manifest deploymentcontract.AppManifest) (deploymentcontract.DeploymentRef, error) {
 	if err := a.validateConfig(); err != nil {
-		return DeploymentRef{}, err
+		return deploymentcontract.DeploymentRef{}, err
 	}
 	if manifest.HostDirectory != "" {
 		if !filepath.IsAbs(manifest.HostDirectory) || filepath.Clean(manifest.HostDirectory) != manifest.HostDirectory ||
 			manifest.ComposePath != "compose.yaml" || strings.TrimSpace(a.cfg.ServerID) == "" {
-			return DeploymentRef{}, fmt.Errorf("Komodo host project requires an exact absolute directory, compose.yaml and a server identity")
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("Komodo host project requires an exact absolute directory, compose.yaml and a server identity")
 		}
 	}
 	payload := map[string]any{
@@ -87,11 +89,11 @@ func (a *KomodoAdapter) UpsertStack(ctx context.Context, manifest AppManifest) (
 	status, body, err := a.client.postJSON(ctx, "/write/CreateStack", payload, &created)
 	if err != nil {
 		if status != http.StatusConflict && status != http.StatusBadRequest {
-			return DeploymentRef{}, fmt.Errorf("komodo stack create %q: %w", manifest.Name, err)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("komodo stack create %q: %w", manifest.Name, err)
 		}
 		stackID, resolveErr := a.resolveStackID(ctx, manifest.Name, body)
 		if resolveErr != nil {
-			return DeploymentRef{}, fmt.Errorf("komodo stack resolve %q after create conflict: %w", manifest.Name, resolveErr)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("komodo stack resolve %q after create conflict: %w", manifest.Name, resolveErr)
 		}
 		updatePayload := map[string]any{
 			"id":     stackID,
@@ -99,23 +101,23 @@ func (a *KomodoAdapter) UpsertStack(ctx context.Context, manifest AppManifest) (
 		}
 		var updated map[string]any
 		if _, _, updateErr := a.client.postJSON(ctx, "/write/UpdateStack", updatePayload, &updated); updateErr != nil {
-			return DeploymentRef{}, fmt.Errorf("komodo stack update %q: %w", manifest.Name, updateErr)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("komodo stack update %q: %w", manifest.Name, updateErr)
 		}
 		if id := firstKomodoID(updated); id != "" {
 			stackID = id
 		}
-		return DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: stackID}, nil
+		return deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: stackID}, nil
 	}
 
 	stackID := firstKomodoID(created)
 	if stackID == "" {
 		resolvedID, resolveErr := a.resolveStackID(ctx, manifest.Name, body)
 		if resolveErr != nil {
-			return DeploymentRef{}, fmt.Errorf("komodo stack resolve %q after create: %w", manifest.Name, resolveErr)
+			return deploymentcontract.DeploymentRef{}, fmt.Errorf("komodo stack resolve %q after create: %w", manifest.Name, resolveErr)
 		}
 		stackID = resolvedID
 	}
-	return DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: stackID}, nil
+	return deploymentcontract.DeploymentRef{Platform: manifest.ManagedBy, AppName: manifest.Name, ExternalID: stackID}, nil
 }
 
 func (a *KomodoAdapter) resolveStackID(ctx context.Context, stackName string, responseBody []byte) (string, error) {
@@ -132,7 +134,7 @@ func (a *KomodoAdapter) resolveStackID(ctx context.Context, stackName string, re
 	return "", fmt.Errorf("komodo GetStack returned no stack id")
 }
 
-func (a *KomodoAdapter) Deploy(ctx context.Context, ref DeploymentRef) (string, error) {
+func (a *KomodoAdapter) Deploy(ctx context.Context, ref deploymentcontract.DeploymentRef) (string, error) {
 	if err := a.validateConfig(); err != nil {
 		return "", err
 	}
@@ -175,7 +177,7 @@ func (a *KomodoAdapter) Deploy(ctx context.Context, ref DeploymentRef) (string, 
 
 // ControlStack dispatches one bounded service action through Komodo's Stack
 // authority and waits for the returned update to complete.
-func (a *KomodoAdapter) ControlStack(ctx context.Context, ref DeploymentRef, action string, services []string) (KomodoStackControlResult, error) {
+func (a *KomodoAdapter) ControlStack(ctx context.Context, ref deploymentcontract.DeploymentRef, action string, services []string) (KomodoStackControlResult, error) {
 	if err := a.validateConfig(); err != nil {
 		return KomodoStackControlResult{}, err
 	}
@@ -217,7 +219,7 @@ func (a *KomodoAdapter) ControlStack(ctx context.Context, ref DeploymentRef, act
 
 // ReadStackLogs retrieves one bounded, non-following log tail. Redaction and
 // durable evidence remain the caller's owner-bound responsibility.
-func (a *KomodoAdapter) ReadStackLogs(ctx context.Context, ref DeploymentRef, services []string, tail int) ([]byte, error) {
+func (a *KomodoAdapter) ReadStackLogs(ctx context.Context, ref deploymentcontract.DeploymentRef, services []string, tail int) ([]byte, error) {
 	if err := a.validateConfig(); err != nil {
 		return nil, err
 	}
@@ -249,7 +251,7 @@ func (a *KomodoAdapter) ReadStackLogs(ctx context.Context, ref DeploymentRef, se
 	return []byte(output), nil
 }
 
-func validKomodoStackControlTarget(ref DeploymentRef, services []string) bool {
+func validKomodoStackControlTarget(ref deploymentcontract.DeploymentRef, services []string) bool {
 	if ref.ExternalID == "" || ref.ExternalID != strings.TrimSpace(ref.ExternalID) || ref.AppName == "" || ref.AppName != strings.TrimSpace(ref.AppName) || len(services) == 0 {
 		return false
 	}
@@ -298,7 +300,7 @@ func (a *KomodoAdapter) waitForUpdateResult(ctx context.Context, appName, update
 	return nil, fmt.Errorf("komodo stack operation %q update %s did not complete after %d polls (last status: %s)", appName, updateID, komodoDeployPollAttempt, lastStatus)
 }
 
-func (a *KomodoAdapter) Status(ctx context.Context, ref DeploymentRef) error {
+func (a *KomodoAdapter) Status(ctx context.Context, ref deploymentcontract.DeploymentRef) error {
 	if err := a.validateConfig(); err != nil {
 		return err
 	}
@@ -315,7 +317,7 @@ func (a *KomodoAdapter) Status(ctx context.Context, ref DeploymentRef) error {
 	return nil
 }
 
-func (a *KomodoAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRef) (DeploymentRef, error) {
+func (a *KomodoAdapter) ObserveDeployment(ctx context.Context, ref deploymentcontract.DeploymentRef) (deploymentcontract.DeploymentRef, error) {
 	if err := a.validateConfig(); err != nil {
 		return ref, err
 	}
@@ -359,7 +361,7 @@ func (a *KomodoAdapter) ObserveDeployment(ctx context.Context, ref DeploymentRef
 	return ref, fmt.Errorf("komodo stack %q (externalId=%s) observedStatus is missing", ref.AppName, ref.ExternalID)
 }
 
-func (a *KomodoAdapter) readStackObservedStatus(ctx context.Context, ref DeploymentRef) (string, error) {
+func (a *KomodoAdapter) readStackObservedStatus(ctx context.Context, ref deploymentcontract.DeploymentRef) (string, error) {
 	var stack map[string]any
 	if _, _, err := a.client.postJSON(ctx, "/read/GetStack", map[string]any{"stack": ref.ExternalID}, &stack); err != nil {
 		return "", err
@@ -399,7 +401,7 @@ func (a *KomodoAdapter) validateConfig() error {
 	return nil
 }
 
-func komodoStackConfig(manifest AppManifest, cfg HTTPConfig) map[string]any {
+func komodoStackConfig(manifest deploymentcontract.AppManifest, cfg HTTPConfig) map[string]any {
 	config := map[string]any{
 		"file_contents":         normalizeComposeYAML(manifest.ComposeYAML),
 		"project_name":          manifest.Name,
@@ -431,7 +433,7 @@ func komodoStackConfig(manifest AppManifest, cfg HTTPConfig) map[string]any {
 	return config
 }
 
-func manifestRouteURL(manifest AppManifest) string {
+func manifestRouteURL(manifest deploymentcontract.AppManifest) string {
 	if route := strings.TrimSpace(manifest.RouteURL); route != "" {
 		return route
 	}
@@ -600,30 +602,4 @@ func isRetryableKomodoDeployError(err error) bool {
 	return strings.Contains(msg, "server is unreachable or disabled") ||
 		strings.Contains(msg, "failed to get swarm or server") ||
 		strings.Contains(msg, "server is unreachable")
-}
-
-// GenerateKomodoStackResource creates the bounded PoC artifact for Komodo
-// Resource Sync. It intentionally does not make Komodo the default adapter.
-func GenerateKomodoStackResource(manifest AppManifest) ([]byte, error) {
-	if strings.TrimSpace(manifest.Name) == "" {
-		return nil, fmt.Errorf("komodo stack resource requires app name")
-	}
-	if strings.TrimSpace(manifest.ComposeYAML) == "" {
-		return nil, fmt.Errorf("komodo stack resource requires compose yaml")
-	}
-
-	var sb strings.Builder
-	sb.WriteString("type: Stack\n")
-	fmt.Fprintf(&sb, "name: %s\n", manifest.Name)
-	sb.WriteString("tags:\n")
-	sb.WriteString("  - stackkit\n")
-	sb.WriteString("  - komodo-spike\n")
-	sb.WriteString("config:\n")
-	sb.WriteString("  file_contents: |\n")
-	for _, line := range strings.Split(strings.TrimRight(manifest.ComposeYAML, "\n"), "\n") {
-		sb.WriteString("    ")
-		sb.WriteString(line)
-		sb.WriteByte('\n')
-	}
-	return []byte(sb.String()), nil
 }

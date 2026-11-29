@@ -10,6 +10,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
@@ -79,8 +80,8 @@ func (o *DokployWorkloadOperations) lock(project string) (*confinedfs.Root, *con
 
 // AdoptWorkload records an explicit exact service, never an inferred display
 // name. Existing foreign roots/state cannot be reinterpreted as Dokploy.
-func (o *DokployWorkloadOperations) AdoptWorkload(ctx context.Context, d nativehost.SelectedPaaSWorkloadDeployment, composeID string) (platformdeploy.HostDeployment, error) {
-	var empty platformdeploy.HostDeployment
+func (o *DokployWorkloadOperations) AdoptWorkload(ctx context.Context, d nativehost.SelectedPaaSWorkloadDeployment, composeID string) (deploymentcontract.HostDeployment, error) {
+	var empty deploymentcontract.HostDeployment
 	if err := requireDokployOptIn(); err != nil {
 		return empty, err
 	}
@@ -267,7 +268,7 @@ func (o *DokployWorkloadOperations) ApplyWorkload(ctx context.Context, d nativeh
 	}
 	held.Deployment.DeploymentID = historyAfter.DeploymentID
 	held.ArtifactDigest, held.RecipeDigest = d.ArtifactDigest, desiredDigest
-	if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, held); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, held); err != nil {
 		return empty, err
 	}
 	if err := o.native.CompleteWorkloadCompose(ctx, prepared, held.RuntimeProject); err != nil {

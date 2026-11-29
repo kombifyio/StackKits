@@ -38,17 +38,12 @@
 #   STACKKIT_OWNER_USERNAME   Login username (default: derived from the email)
 #   STACKKIT_USE_CASES     Comma-separated optional workloads; skip the picker.
 #                          files,photos,vault are the L3 defaults; none = core only
-#   STACKKIT_PLATFORM / STACKKIT_PAAS
-#                          Workload runtime adapter: standalone-compose (default) | komodo | coolify
-#                          (applies to the selected use cases)
-#   STACKKIT_PLACEMENT     home | cloud; picks the kit instead of the detection
+#   STACKKIT_PLACEMENT     home (default) | cloud (explicit Preview opt-in)
 #   STACKKIT_SKIP_APPLY=1  Stop after generate; keep the deployment intent
 #   STACKKIT_SERVER_IMAGE  Optional stackkit-server image override
 #   STACKKIT_INSTALL_URL   Release installer (default: https://install.stackkit.cc)
 #   CLOUDFLARE_API_TOKEN / CLOUDFLARE_EMAIL
 #                          DNS credentials for custom public domains
-#   STACKKIT_PLATFORM_* / COOLIFY_* / KOMODO_* / DOKPLOY_*
-#                          Advanced override for an external existing PaaS
 #
 # Requirements: Linux or macOS, root/sudo access
 # =============================================================================
@@ -107,20 +102,6 @@ installer_msg_lang() {
 }
 KOMBIFY_MSG_LANG=$(installer_msg_lang "${KOMBIFY_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}")
 
-# kit_placement DETECTED_ENV prints the kit this host gets: an explicit
-# STACKKIT_PLACEMENT wins in both directions, otherwise the detected network
-# decides (public → cloud, home or unknown → home).
-kit_placement() {
-  case "${STACKKIT_PLACEMENT:-}" in
-    home|cloud) printf '%s' "$STACKKIT_PLACEMENT"; return 0 ;;
-    "") ;;
-    *) printf "Unsupported STACKKIT_PLACEMENT '%s'. Expected home or cloud.\n" "$STACKKIT_PLACEMENT" >&2; return 2 ;;
-  esac
-  case "${1:-}" in
-    vps|cloud) printf 'cloud' ;;
-    *) printf 'home' ;;
-  esac
-}
 # t KEY [VALUE] prints one localized installer message.
 t() {
   _t_value="${2:-}"
@@ -181,13 +162,6 @@ t() {
     ar:stack_name_label) printf 'اسم الـ stack' ;;
     zh-Hans:stack_name_label) printf 'Stack 名称' ;;
     *:stack_name_label) printf 'Stack name' ;;
-    de:platform_label) printf 'Plattform-Adapter' ;;
-    es:platform_label) printf 'Adaptador de plataforma' ;;
-    fr:platform_label) printf 'Adaptateur de plateforme' ;;
-    hi:platform_label) printf 'प्लेटफ़ॉर्म अडैप्टर' ;;
-    ar:platform_label) printf 'محوّل المنصة' ;;
-    zh-Hans:platform_label) printf '平台适配器' ;;
-    *:platform_label) printf 'Platform adapter' ;;
     de:mode_label) printf 'Installationsmodus' ;;
     es:mode_label) printf 'Modo de instalación' ;;
     fr:mode_label) printf 'Mode d’installation' ;;
@@ -209,20 +183,6 @@ t() {
     ar:use_cases_required) printf 'اختيار حالات الاستخدام مطلوب قبل التثبيت. ثبّت stackkit CLI أولًا أو اضبط STACKKIT_USE_CASES.' ;;
     zh-Hans:use_cases_required) printf '安装前必须选择用例。请先安装 stackkit CLI，或设置 STACKKIT_USE_CASES。' ;;
     *:use_cases_required) printf 'Use-case selection is required before install. Install the stackkit CLI first, or set STACKKIT_USE_CASES.' ;;
-    de:cloud_notice) printf 'Öffentlicher Server: Cloud Kit wird verwendet. Mit STACKKIT_PLACEMENT=home wird stattdessen das Basement Kit verwendet.' ;;
-    es:cloud_notice) printf 'Servidor público: se continúa con Cloud Kit. Define STACKKIT_PLACEMENT=home para usar Basement Kit en su lugar.' ;;
-    fr:cloud_notice) printf 'Serveur public : poursuite avec Cloud Kit. Définissez STACKKIT_PLACEMENT=home pour utiliser Basement Kit à la place.' ;;
-    hi:cloud_notice) printf 'सार्वजनिक सर्वर: Cloud Kit के साथ जारी। Basement Kit के लिए STACKKIT_PLACEMENT=home सेट करें।' ;;
-    ar:cloud_notice) printf 'خادم عام: المتابعة باستخدام Cloud Kit. اضبط STACKKIT_PLACEMENT=home لاستخدام Basement Kit بدلًا منه.' ;;
-    zh-Hans:cloud_notice) printf '公共服务器：继续使用 Cloud Kit。设置 STACKKIT_PLACEMENT=home 可改用 Basement Kit。' ;;
-    *:cloud_notice) printf 'Public server: continuing with Cloud Kit. Set STACKKIT_PLACEMENT=home to use Basement Kit instead.' ;;
-    de:basement_notice) printf 'Heimnetz oder VPS konnte nicht erkannt werden: Basement Kit wird verwendet. Mit STACKKIT_PLACEMENT=cloud wird stattdessen das Cloud Kit verwendet.' ;;
-    es:basement_notice) printf 'No se pudo distinguir entre red doméstica y VPS: se continúa con Basement Kit. Define STACKKIT_PLACEMENT=cloud para usar Cloud Kit en su lugar.' ;;
-    fr:basement_notice) printf 'Impossible de distinguer réseau domestique et VPS : poursuite avec Basement Kit. Définissez STACKKIT_PLACEMENT=cloud pour utiliser Cloud Kit à la place.' ;;
-    hi:basement_notice) printf 'होम नेटवर्क या VPS पहचाना नहीं गया: Basement Kit के साथ जारी। Cloud Kit के लिए STACKKIT_PLACEMENT=cloud सेट करें।' ;;
-    ar:basement_notice) printf 'تعذّر تمييز الشبكة المنزلية من VPS: المتابعة باستخدام Basement Kit. اضبط STACKKIT_PLACEMENT=cloud لاستخدام Cloud Kit بدلًا منه.' ;;
-    zh-Hans:basement_notice) printf '无法区分家庭网络和 VPS：继续使用 Basement Kit。设置 STACKKIT_PLACEMENT=cloud 可改用 Cloud Kit。' ;;
-    *:basement_notice) printf 'Could not tell home vs VPS: continuing with Basement Kit. Set STACKKIT_PLACEMENT=cloud to use Cloud Kit instead.' ;;
     de:domain_public_notice) printf 'Keine eigene Domain angegeben; kombify.me wird für den öffentlichen Zugang verwendet.' ;;
     es:domain_public_notice) printf 'No se indicó un dominio propio; se usa kombify.me para el acceso público.' ;;
     fr:domain_public_notice) printf 'Aucun domaine personnalisé fourni ; kombify.me est utilisé pour l’accès public.' ;;
@@ -294,21 +254,6 @@ read_host_environment() {
     DETECTED_ENV="vps"
   fi
   refine_home_network_detection
-}
-
-env_value() { eval "printf '%s' \"\${$1:-}\""; }
-first_env_value() {
-  for _stackkit_key in "$@"; do
-    _stackkit_value=$(env_value "$_stackkit_key")
-    if [ -n "$_stackkit_value" ]; then
-      printf '%s' "$_stackkit_value"
-      return 0
-    fi
-  done
-  return 0
-}
-json_escape() {
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
 }
 
 valid_owner_email() {
@@ -433,13 +378,8 @@ DOMAIN_VALUE="${DOMAIN:-}"
 # Domain and kit placement are decided after the CLI is installed so we can
 # observe whether this host is a home network or a public server.
 
-if [ "$RESUME_EXISTING" != "1" ] || workspace_needs_owner_identity; then
-  collect_owner_identity
-fi
-
 STACK_NAME="${STACKKIT_NAME:-}"
 USE_CASES="${STACKKIT_USE_CASES:-}"
-PLATFORM_SELECTION=$(printf '%s' "${STACKKIT_PLATFORM:-${STACKKIT_PAAS:-}}" | tr '[:upper:]' '[:lower:]')
 
 if [ "$INSTALL_MODE" = "expert" ]; then
   if [ -z "${STACKKIT_NAME:-}" ]; then
@@ -450,15 +390,6 @@ fi
 
 [ "$USE_CASES" = "none" ] && USE_CASES=""
 
-case "$PLATFORM_SELECTION" in
-  ""|coolify|komodo|standalone-compose) ;;
-  dokploy) die "Platform 'dokploy' is draft-only and not installable through this installer." ;;
-  *) die "Unsupported platform '$PLATFORM_SELECTION'. Expected standalone-compose, komodo or coolify." ;;
-esac
-if [ -n "$PLATFORM_SELECTION" ] && [ -z "$USE_CASES" ]; then
-  warn "STACKKIT_PLATFORM=$PLATFORM_SELECTION applies to selected use cases; none are selected, so the platform choice is recorded for the external-PaaS override only."
-fi
-
 # Legacy v0.6 knobs: accepted for compatibility, no longer part of native v2 init.
 if [ -n "${STACKKIT_MODE:-}" ]; then
   warn "STACKKIT_MODE is a retired v0.6 knob; native v2 install mode is CUE-owned (ignored)."
@@ -466,122 +397,6 @@ fi
 if [ -n "${STACKKIT_SERVICE_PROFILE:-}" ]; then
   warn "STACKKIT_SERVICE_PROFILE is a retired v0.6 knob; select use cases instead (ignored)."
 fi
-
-# --- External platform override helpers (unchanged advanced path) -----------------
-
-platform_config_env_present() {
-  for _stackkit_key in \
-    STACKKIT_PLATFORM_ENDPOINT STACKKIT_PLATFORM_TOKEN \
-    STACKKIT_PLATFORM_API_KEY STACKKIT_PLATFORM_API_SECRET \
-    STACKKIT_PLATFORM_ENVIRONMENT_ID STACKKIT_PLATFORM_ENVIRONMENT_NAME \
-    STACKKIT_PLATFORM_SERVER_ID STACKKIT_PLATFORM_SERVER_UUID \
-    STACKKIT_PLATFORM_PROJECT_UUID STACKKIT_PLATFORM_ENVIRONMENT_UUID STACKKIT_PLATFORM_DESTINATION_UUID \
-    DOKPLOY_API_URL DOKPLOY_API_KEY DOKPLOY_ENVIRONMENT_ID DOKPLOY_SERVER_ID \
-    KOMODO_API_URL KOMODO_API_KEY KOMODO_API_SECRET KOMODO_SERVER_ID \
-    COOLIFY_API_URL COOLIFY_API_TOKEN COOLIFY_ENVIRONMENT_NAME COOLIFY_SERVER_UUID \
-    COOLIFY_PROJECT_UUID COOLIFY_ENVIRONMENT_UUID COOLIFY_DESTINATION_UUID; do
-    if [ -n "$(env_value "$_stackkit_key")" ]; then
-      return 0
-    fi
-  done
-  return 1
-}
-write_platform_json_field() {
-  _stackkit_json_name="$1"
-  _stackkit_json_value="$2"
-  _stackkit_json_file="$3"
-  if [ -z "$_stackkit_json_value" ]; then
-    return 0
-  fi
-  if [ "$PLATFORM_JSON_HAS_FIELDS" = "true" ]; then
-    printf ',\n' >> "$_stackkit_json_file"
-  else
-    PLATFORM_JSON_HAS_FIELDS="true"
-  fi
-  printf '  "%s": "%s"' "$_stackkit_json_name" "$(json_escape "$_stackkit_json_value")" >> "$_stackkit_json_file"
-}
-persist_platform_config() {
-  if ! platform_config_env_present; then
-    return 0
-  fi
-
-  PLATFORM_NAME="$PLATFORM_SELECTION"
-  if [ -z "$PLATFORM_NAME" ]; then
-    if [ -n "${COOLIFY_API_URL:-}" ] || [ -n "${COOLIFY_API_TOKEN:-}" ]; then
-      PLATFORM_NAME="coolify"
-    elif [ -n "${KOMODO_API_URL:-}" ] || [ -n "${KOMODO_API_KEY:-}" ] || [ -n "${KOMODO_API_SECRET:-}" ]; then
-      PLATFORM_NAME="komodo"
-    elif [ -n "${DOKPLOY_API_URL:-}" ] || [ -n "${DOKPLOY_API_KEY:-}" ]; then
-      PLATFORM_NAME="dokploy"
-    else
-      PLATFORM_NAME="coolify"
-    fi
-  fi
-  PLATFORM_TOKEN=""
-  PLATFORM_API_KEY=""
-  PLATFORM_API_SECRET=""
-  PLATFORM_ENVIRONMENT_ID=""
-  PLATFORM_SERVER_ID=""
-
-  case "$PLATFORM_NAME" in
-    coolify)
-      PLATFORM_ENDPOINT=$(first_env_value COOLIFY_API_URL STACKKIT_PLATFORM_ENDPOINT)
-      PLATFORM_TOKEN=$(first_env_value COOLIFY_API_TOKEN STACKKIT_PLATFORM_TOKEN)
-      PLATFORM_ENVIRONMENT_ID=$(first_env_value COOLIFY_ENVIRONMENT_NAME STACKKIT_PLATFORM_ENVIRONMENT_NAME)
-      PLATFORM_SERVER_ID=$(first_env_value COOLIFY_SERVER_UUID STACKKIT_PLATFORM_SERVER_UUID STACKKIT_PLATFORM_SERVER_ID)
-      ;;
-    dokploy)
-      PLATFORM_ENDPOINT=$(first_env_value DOKPLOY_API_URL STACKKIT_PLATFORM_ENDPOINT)
-      PLATFORM_TOKEN=$(first_env_value DOKPLOY_API_KEY STACKKIT_PLATFORM_TOKEN)
-      PLATFORM_ENVIRONMENT_ID=$(first_env_value DOKPLOY_ENVIRONMENT_ID STACKKIT_PLATFORM_ENVIRONMENT_ID)
-      PLATFORM_SERVER_ID=$(first_env_value DOKPLOY_SERVER_ID STACKKIT_PLATFORM_SERVER_ID)
-      ;;
-    komodo)
-      PLATFORM_ENDPOINT=$(first_env_value KOMODO_API_URL STACKKIT_PLATFORM_ENDPOINT)
-      PLATFORM_API_KEY=$(first_env_value KOMODO_API_KEY STACKKIT_PLATFORM_API_KEY STACKKIT_PLATFORM_TOKEN)
-      PLATFORM_API_SECRET=$(first_env_value KOMODO_API_SECRET STACKKIT_PLATFORM_API_SECRET)
-      PLATFORM_SERVER_ID=$(first_env_value KOMODO_SERVER_ID STACKKIT_PLATFORM_SERVER_ID)
-      ;;
-    *)
-      die "Unsupported STACKKIT_PLATFORM '$PLATFORM_NAME'. Expected coolify, komodo, or draft-only dokploy."
-      ;;
-  esac
-
-  if [ "$PLATFORM_NAME" = "komodo" ]; then
-    if [ -z "$PLATFORM_ENDPOINT" ] || [ -z "$PLATFORM_API_KEY" ] || [ -z "$PLATFORM_API_SECRET" ]; then
-      die "Komodo platform config override is incomplete. Provide endpoint, api key, and api secret for an external existing Komodo."
-    fi
-  elif [ -z "$PLATFORM_ENDPOINT" ] || [ -z "$PLATFORM_TOKEN" ]; then
-    die "Platform config override is incomplete. Remove the partial STACKKIT_PLATFORM_* / provider env vars, or provide endpoint and token for an external existing PaaS."
-  fi
-
-  PLATFORM_PROJECT_UUID=$(first_env_value COOLIFY_PROJECT_UUID STACKKIT_PLATFORM_PROJECT_UUID)
-  PLATFORM_ENVIRONMENT_UUID=$(first_env_value COOLIFY_ENVIRONMENT_UUID STACKKIT_PLATFORM_ENVIRONMENT_UUID)
-  PLATFORM_DESTINATION_UUID=$(first_env_value COOLIFY_DESTINATION_UUID STACKKIT_PLATFORM_DESTINATION_UUID)
-
-  mkdir -p "$HOMELAB_DIR/.stackkit"
-  chmod 700 "$HOMELAB_DIR/.stackkit" 2>/dev/null || true
-  PLATFORM_JSON="$HOMELAB_DIR/.stackkit/platform.json"
-  PLATFORM_JSON_TMP="$PLATFORM_JSON.tmp"
-  PLATFORM_JSON_HAS_FIELDS="false"
-  : > "$PLATFORM_JSON_TMP"
-  chmod 600 "$PLATFORM_JSON_TMP" 2>/dev/null || true
-  printf '{\n' > "$PLATFORM_JSON_TMP"
-  write_platform_json_field "platform" "$PLATFORM_NAME" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "endpoint" "$PLATFORM_ENDPOINT" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "token" "$PLATFORM_TOKEN" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "apiKey" "$PLATFORM_API_KEY" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "apiSecret" "$PLATFORM_API_SECRET" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "environmentId" "$PLATFORM_ENVIRONMENT_ID" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "serverId" "$PLATFORM_SERVER_ID" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "projectUuid" "$PLATFORM_PROJECT_UUID" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "environmentUuid" "$PLATFORM_ENVIRONMENT_UUID" "$PLATFORM_JSON_TMP"
-  write_platform_json_field "destinationUuid" "$PLATFORM_DESTINATION_UUID" "$PLATFORM_JSON_TMP"
-  printf '\n}\n' >> "$PLATFORM_JSON_TMP"
-  mv "$PLATFORM_JSON_TMP" "$PLATFORM_JSON"
-  chmod 600 "$PLATFORM_JSON" 2>/dev/null || true
-  ok "  Platform API config persisted to $PLATFORM_JSON"
-}
 
 configure_stackkit_server_image() {
   if [ -n "${STACKKIT_SERVER_IMAGE:-}" ]; then
@@ -664,14 +479,14 @@ installer_save_inputs
 info "Step 1/5 -- Installing stackkit CLI + basement-kit"
 installer_phase install-cli
 STACKKIT_INSTALL_URL="${STACKKIT_INSTALL_URL:-https://install.stackkit.cc}"
-STACKKIT_NO_BANNER=1 installer_run_entry "$STACKKIT_INSTALL_URL" basement-kit
+installer_ensure_release_kit basement-kit "$STACKKIT_INSTALL_URL" || exit 1
 ok "  stackkit $(stackkit version 2>/dev/null | head -1) installed"
 
 SELECTED_KIT="basement-kit"
 read_host_environment
 info "Detected network: $DETECTED_ENV"
 
-PLACEMENT=$(kit_placement "$DETECTED_ENV") || exit 2
+PLACEMENT=$(kit_placement) || exit 2
 _existing_kit=$(workspace_spec_kit "$HOMELAB_DIR/stack-spec.yaml")
 if [ "$RESUME_EXISTING" = "1" ]; then
   # Saved intent wins over network detection. A rerun is never a kit migration
@@ -690,12 +505,7 @@ if [ "$RESUME_EXISTING" = "1" ]; then
 fi
 
 if [ "$RESUME_EXISTING" != "1" ]; then
-  # The notice explains a default taken from detection; an explicit
-  # STACKKIT_PLACEMENT was the person's own choice and needs no line.
-  case "$DETECTED_ENV:$PLACEMENT" in
-    vps:cloud|cloud:cloud) info "$(t cloud_notice)" ;;
-    unknown:home) info "$(t basement_notice)" ;;
-  esac
+  installer_require_vps_opt_in "$DOMAIN_VALUE" || exit 1
   if [ "$PLACEMENT" = "cloud" ]; then
     SELECTED_KIT="cloud-kit"
     export STACKKIT_PLACEMENT=cloud
@@ -720,7 +530,7 @@ if [ "$RESUME_EXISTING" != "1" ]; then
   fi
 
   if [ -z "$DOMAIN_VALUE" ]; then
-    if [ "$SELECTED_KIT" = "cloud-kit" ] || [ "$DETECTED_ENV" = "vps" ] || [ "$DETECTED_ENV" = "cloud" ]; then
+    if [ "$SELECTED_KIT" = "cloud-kit" ] || installer_has_kombify_me_key; then
       DOMAIN_VALUE="kombify.me"
       info "$(t domain_public_notice)"
     else
@@ -733,14 +543,6 @@ if [ "$RESUME_EXISTING" != "1" ]; then
   if [ "$SELECTED_KIT" = "basement-kit" ] && [ "$DOMAIN_VALUE" = "home" ]; then
     DOMAIN_VALUE="lab.home"
     info "DOMAIN=home is a public suffix without shared logins; using lab.home"
-  fi
-  if [ "$SELECTED_KIT" = "basement-kit" ] && [ "$DOMAIN_VALUE" = "lab.home" ]; then
-    case "$DETECTED_ENV" in
-      vps|cloud)
-        DOMAIN_VALUE="kombify.me"
-        info "Local *.lab.home addresses are not reachable on this public server; using kombify.me"
-        ;;
-    esac
   fi
 fi
 
@@ -766,11 +568,10 @@ pick_use_cases() {
 
 # --- Step 2: Initialize selected kit ----------------------------------------------
 
-pick_use_cases
-if [ "$INSTALL_MODE" = "expert" ] && [ -n "$USE_CASES" ] && [ -z "$PLATFORM_SELECTION" ]; then
-  PLATFORM_SELECTION="standalone-compose"
-  info "$(t platform_label): $PLATFORM_SELECTION"
+if [ "$RESUME_EXISTING" != "1" ] || workspace_needs_owner_identity; then
+  collect_owner_identity
 fi
+pick_use_cases
 info "Step 2/5 -- Initializing $SELECTED_KIT"
 installer_phase init
 mkdir -p "$HOMELAB_DIR"
@@ -798,11 +599,6 @@ else
   fi
   set -- "$@" --owner-email "$ADMIN_EMAIL" --owner-username "$OWNER_USERNAME"
   set -- "$@" --use-case "$USE_CASES"
-  if [ -n "$USE_CASES" ]; then
-    if [ -n "$PLATFORM_SELECTION" ]; then
-      set -- "$@" --platform "$PLATFORM_SELECTION"
-    fi
-  fi
   stackkit "$@"
   stackkit validate
   ok "  $SELECTED_KIT initialized and validated in $HOMELAB_DIR"
@@ -912,8 +708,6 @@ fi
 if [ -z "${STACKKIT_DNS_EMAIL:-}" ] && [ -n "${CLOUDFLARE_EMAIL:-}" ]; then
   export STACKKIT_DNS_EMAIL="$CLOUDFLARE_EMAIL"
 fi
-
-persist_platform_config
 
 # --- Step 5: Generate + Deploy ------------------------------------------------
 
@@ -1097,37 +891,9 @@ if [ -f "$HOMELAB_DIR/stack-spec.yaml" ]; then
   [ -n "$_d" ] && DOMAIN_EFFECTIVE="$_d"
 fi
 
-TFVARS="$HOMELAB_DIR/deploy/terraform.tfvars.json"
-PAAS=""
-ENABLE_HTTPS="false"
-ADMIN_PASSWORD=""
-# tfvars_value KEY: exact-key extraction that stays correct on single-line JSON.
-tfvars_value() {
-  grep -o "\"$1\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" "$TFVARS" 2>/dev/null | head -1 | sed -E 's/.*"([^"]*)"$/\1/' || true
-}
-if [ -f "$TFVARS" ]; then
-  PAAS="coolify" # Legacy tfvars use the historical default.
-  _paas=$(tfvars_value paas)
-  [ -n "$_paas" ] && PAAS="$_paas"
-  if grep -q '"enable_https"[[:space:]]*:[[:space:]]*true' "$TFVARS"; then ENABLE_HTTPS="true"; fi
-  ADMIN_PASSWORD=$(tfvars_value admin_password_plaintext)
-  _admin_email=$(tfvars_value admin_email)
-  [ -n "$_admin_email" ] && ADMIN_EMAIL="$_admin_email"
-fi
-
-case "$PAAS" in
-  komodo) PAAS_ROUTE="komodo"; PAAS_LABEL="Komodo" ;;
-  dokploy) PAAS_ROUTE="dokploy"; PAAS_LABEL="Dokploy" ;;
-  coolify) PAAS_ROUTE="coolify"; PAAS_LABEL="Coolify" ;;
-  *) PAAS_ROUTE=""; PAAS_LABEL="" ;;
-esac
-
-PROTO="http"
-if [ "$ENABLE_HTTPS" = "true" ] || [ ! -f "$TFVARS" ]; then PROTO="https"; fi
-DASH_URL="${PROTO}://base.${DOMAIN_EFFECTIVE}"
-PAAS_URL="${PROTO}://${PAAS_ROUTE}.${DOMAIN_EFFECTIVE}"
-AUTH_URL="${PROTO}://auth.${DOMAIN_EFFECTIVE}"
-ID_URL="${PROTO}://id.${DOMAIN_EFFECTIVE}"
+DASH_URL="https://base.${DOMAIN_EFFECTIVE}"
+AUTH_URL="https://auth.${DOMAIN_EFFECTIVE}"
+ID_URL="https://id.${DOMAIN_EFFECTIVE}"
 
 ACCESS_JSON="$HOMELAB_DIR/.stackkit/access.json"
 SETUP_URL=""
@@ -1155,7 +921,7 @@ if [ -n "$SETUP_URL" ]; then
   echo "    $CA_FINGERPRINT"
   echo "    Linux adapter SHA-256 (compare the downloaded file before running sudo):"
   echo "    $LINUX_PROFILE_SHA256"
-  echo "    Then open the HTTPS Hub and create your PocketID passkey to sign in."
+  echo "    Then register your Owner passkey (Next steps) and sign in on that device."
   echo ""
 fi
 echo "  Dashboard:  ${HUB_URL:-$DASH_URL}"
@@ -1163,35 +929,21 @@ printf '\033[0m'
 echo ""
 echo "  Core services:"
 echo "    ${HUB_URL:-$DASH_URL}    Base hub"
-if [ -n "$PAAS_ROUTE" ]; then
-  echo "    ${PAAS_URL}    ${PAAS_LABEL} controller"
-fi
 echo "    ${AUTH_URL}    Authentication"
 echo "    ${ID_URL}    Identity (PocketID)"
 echo ""
-echo "  Initial admin login credentials:"
-if [ -f "$TFVARS" ]; then
-  echo "    Use for: TinyAuth gateway and ${PAAS_LABEL} initial admin"
-  echo "    Email:    ${ADMIN_EMAIL:-generated (see $TFVARS)}"
-  if [ -n "$ADMIN_PASSWORD" ]; then
-    echo "    Password: ${ADMIN_PASSWORD}"
-  fi
-else
-  # Native v2: TinyAuth federates to PocketID; there is no shared admin
-  # password. The owner identity is a passkey created at first login.
-  echo "    Identity: PocketID passkey (no shared admin password on native v2)"
-  echo "    Create it at ${ID_URL}/setup, then sign in at ${AUTH_URL}"
-  if [ -n "${ADMIN_EMAIL:-}" ]; then
-    echo "    Owner email: ${ADMIN_EMAIL}"
-  fi
-  if [ -n "${OWNER_USERNAME:-}" ]; then
-    echo "    Login username: ${OWNER_USERNAME}"
-  fi
+echo "  Initial admin login: PocketID passkey (no shared admin password)"
+if [ -n "${ADMIN_EMAIL:-}" ]; then
+  echo "    Owner email: ${ADMIN_EMAIL}"
+fi
+if [ -n "${OWNER_USERNAME:-}" ]; then
+  echo "    Login username: ${OWNER_USERNAME}"
 fi
 echo ""
 echo "  Next steps:"
 if [ "${BOOTSTRAP_OWNER:-}" = "true" ]; then
-  echo "    1. Complete the one-time PocketID owner setup URL printed above"
+  echo "    1. On this server run: cd $HOMELAB_DIR && stackkit setup identity --owner-approve"
+  echo "       Open the one-time passkey link it prints on a device that trusts the homelab CA."
 else
   echo "    1. Create your PocketID admin passkey at ${ID_URL}/setup"
 fi

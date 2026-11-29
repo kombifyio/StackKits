@@ -23,7 +23,6 @@ _test_matrix_valid: #KitModeSupport & {
 	}
 	paas: {
 		coolify: "default"
-		dokploy: "draft"
 	}
 	evidence: {
 		"placement.standard":     ["SK-S1"]

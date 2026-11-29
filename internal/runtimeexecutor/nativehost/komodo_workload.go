@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
@@ -72,15 +73,15 @@ func (o *osKomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployme
 		return SelectedPaaSApplyReceipt{}, errors.New("local Komodo requires its registered node server identity")
 	}
 	project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	var prior platformdeploy.HostDeployment
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	var prior deploymentcontract.HostDeployment
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	if present {
-		state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+		state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 		if err == nil {
-			err = platformdeploy.RequireHostDeploymentManager(state, "komodo")
+			err = deploymentcontract.RequireHostDeploymentManager(state, "komodo")
 		}
 		if err != nil || state.WorkloadRef != deployment.WorkloadRef || state.NodeRef != deployment.NodeRef ||
 			state.SiteRef != deployment.SiteRef || state.ServerID != cfg.ServerID {
@@ -108,7 +109,7 @@ func (o *osKomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployme
 		}
 	}
 	adapter := platformdeploy.NewKomodoAdapter(cfg)
-	ref, err := adapter.UpsertStack(ctx, platformdeploy.AppManifest{
+	ref, err := adapter.UpsertStack(ctx, deploymentcontract.AppManifest{
 		Name: prepared.ProjectName, Platform: "komodo", ManagedBy: "komodo",
 		HostDirectory: prepared.Directory, ComposePath: "compose.yaml", ComposeYAML: string(prepared.Compose),
 		IgnoredServices: ignored,
@@ -116,7 +117,7 @@ func (o *osKomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployme
 	if err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
-	state := platformdeploy.HostDeployment{
+	state := deploymentcontract.HostDeployment{
 		WorkloadRef: deployment.WorkloadRef, InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest,
 		SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, ServerID: cfg.ServerID, Deployment: ref,
 	}
@@ -145,14 +146,14 @@ func (o *osKomodoWorkloadOperations) ApplyWorkload(ctx context.Context, deployme
 
 // A native Komodo Apply always establishes an explicit signed manager claim,
 // including when it refreshes an installation's older implicit v1 claim.
-func persistKomodoDeployment(workspace, project string, state platformdeploy.HostDeployment) error {
+func persistKomodoDeployment(workspace, project string, state deploymentcontract.HostDeployment) error {
 	state.Manager = "komodo"
-	return platformdeploy.SaveOwnerHostDeployment(workspace, project, state)
+	return deploymentcontract.SaveOwnerHostDeployment(workspace, project, state)
 }
 
 func (o *osKomodoWorkloadOperations) ObserveWorkload(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (SelectedPaaSWorkloadObservation, error) {
 	project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
@@ -165,7 +166,7 @@ func (o *osKomodoWorkloadOperations) ObserveWorkload(ctx context.Context, deploy
 		state.NodeRef != deployment.NodeRef || state.ServerID != cfg.ServerID {
 		return SelectedPaaSWorkloadObservation{}, errors.New("Komodo deployment custody differs from the exact workload target")
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "komodo"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "komodo"); err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
 	if _, err := platformdeploy.NewKomodoAdapter(cfg).ObserveDeployment(ctx, state.Deployment); err != nil {

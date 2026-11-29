@@ -62,11 +62,10 @@ package foundation
 	}
 
 	// PAAS options the kit names; omitted PAAS = not offered by this kit.
+	// Only the Layer-3 Coolify Marketplace remains; Layer-2 PaaS execution
+	// targets are retired (D-2026-11-27-20).
 	paas: {
 		coolify?: #PaasStatus
-		komodo?:  #PaasStatus
-		dokploy?: #PaasStatus
-		dockge?:  #PaasStatus
 	}
 
 	// Per-cell evidence citations proving each "supported"/"default" cell.

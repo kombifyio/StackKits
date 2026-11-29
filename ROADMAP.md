@@ -14,15 +14,15 @@ Basement, Cloud, and Modern Homelab kits.
   - Modern Homelab (`modern-homelab`) — public native-v2 definition
     combining an explicit Home Site and Cloud Site. Archive presence proves
     authoring/validation only; incomplete runtime owners remain fail-closed.
-- Standalone Docker Compose is the primary application runtime. Komodo and
-  Coolify are explicit integrations with separately stated evidence.
+- Standalone Docker Compose is the primary application runtime. Coolify is
+  only the optional Marketplace for additional apps (preview).
 
 <!-- kit-support:begin -->
 | Kit | Target | Status |
 | --- | --- | --- |
-| Basement Kit | an existing Linux host at home | alpha at v0.61.19; no public-package pass recorded |
-| Cloud Kit | an existing VPS with your own domain | alpha at v0.61.19; no public-package pass recorded |
-| Modern Homelab | Home + Cloud, joined by an explicit federation bridge | alpha definition archive at v0.61.19; no public-package pass recorded |
+| Basement Kit | an existing Linux host at home | Preview (qualification pending) |
+| Cloud Kit | an existing VPS with your own domain | Preview (not in Beta scope) |
+| Modern Homelab | Home + Cloud, joined by an explicit federation bridge | Preview (not in Beta scope) |
 <!-- kit-support:end -->
 
 ## Release Priorities

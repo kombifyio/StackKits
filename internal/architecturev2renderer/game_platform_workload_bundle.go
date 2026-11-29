@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -48,11 +46,7 @@ type GamePlatformWorkloadBundleDescriptor struct {
 }
 
 func (p gamePlatform) rendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(p.schema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: p.templateRef,
-		Version: "1.0.0", ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(p.templateRef, "1.0.0", p.schema)
 }
 
 type gamePlatformWorkloadBundleRenderer struct {

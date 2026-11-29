@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"reflect"
@@ -42,12 +40,7 @@ type AnythingLLMWorkloadBundleDescriptor struct {
 }
 
 func AnythingLLMWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(anythingLLMWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: anythingLLMWorkloadTemplateRef, Version: anythingLLMWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(anythingLLMWorkloadTemplateRef, anythingLLMWorkloadVersion, anythingLLMWorkloadRendererSchema)
 }
 
 // anythingLLMExpectedComponents is the closed component graph before companion

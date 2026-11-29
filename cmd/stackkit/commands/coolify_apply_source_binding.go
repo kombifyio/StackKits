@@ -5,10 +5,10 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 )
@@ -59,7 +59,7 @@ func bindAppliedCoolifySources(ctx context.Context, workspace string, tx *confin
 		if err != nil {
 			return err
 		}
-		state, err := platformdeploy.LoadOwnerHostDeployment(workspace, graph.ComposeProject)
+		state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, graph.ComposeProject)
 		if err != nil {
 			return err
 		}
@@ -69,7 +69,7 @@ func bindAppliedCoolifySources(ctx context.Context, workspace string, tx *confin
 		}
 		binding.SourceDigest, binding.VolumeNames = digest, bound.VolumeNames
 		state.PlanBinding = &binding
-		if err := platformdeploy.SaveOwnerHostDeployment(workspace, graph.ComposeProject, state); err != nil {
+		if err := deploymentcontract.SaveOwnerHostDeployment(workspace, graph.ComposeProject, state); err != nil {
 			return err
 		}
 	}

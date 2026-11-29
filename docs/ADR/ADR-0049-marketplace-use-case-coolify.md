@@ -76,19 +76,10 @@ check. Without PocketID login it cannot meet the identity promise.
 3. **Dokploy is not the Marketplace engine** because its OIDC/SSO is
    licence-gated; it remains a Layer-2 execution platform. Komodo is the
    execution and operations platform without a store.
-4. **Runtipi is an accepted target for both the Marketplace app-store use case
-   and use-case workload execution as a platform** (workspace
-   [D-2026-10-20-09](https://github.com/kombify/kombify-workspace/blob/main/internal/records/DECISIONS.md)).
-   The product-intent catalog records Runtipi as a Marketplace alternative.
-   CUE contracts, native bootstrap and an API workload adapter are prepared;
-   executable selection and current-pin lifecycle admission remain pending.
-   Implementation must use the existing CUE,
-   OpenTofu, application-adapter and node-custody seams; no Runtipi OpenTofu
-   provider or API compatibility is presumed. Marketplace installation and
-   workload execution need separate current-pin install, login, routing,
-   app-operation, backup, restore and removal evidence. Scope admission
-   changes neither the current Coolify engine nor selected/default execution
-   adapters.
+4. **Runtipi** was historically evaluated as a Marketplace alternative (D-2026-10-20-09),
+   and subsequently retired alongside Komodo and Dokploy as a Layer-2 PaaS target in
+   [ADR-0054](ADR-0054-single-core-engine-and-coolify-extensibility-boundary.md).
+   Coolify `4.7.5+` is the optional Layer-3 Marketplace / Custom-Apps extension.
 5. **Dockhand is a prospective platform option** subject to its BSL/license
    profile; this is not an unqualified open-source or runtime-support claim.
 6. Identity: the owner e-mail is the Coolify root user and signs in through

@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -33,12 +31,7 @@ type CloudreveWorkloadBundleDescriptor struct {
 }
 
 func CloudreveWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(cloudreveWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: cloudreveWorkloadTemplateRef, Version: cloudreveWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(cloudreveWorkloadTemplateRef, cloudreveWorkloadVersion, cloudreveWorkloadRendererSchema)
 }
 
 type cloudreveWorkloadBundleRenderer struct{ contract RendererContract }

@@ -2,9 +2,7 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"net/url"
 	"reflect"
@@ -69,11 +67,7 @@ type PterodactylWorkloadBundleDescriptor struct {
 }
 
 func PterodactylWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(pterodactylWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: pterodactylWorkloadTemplateRef,
-		Version: pterodactylWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(pterodactylWorkloadTemplateRef, pterodactylWorkloadVersion, pterodactylWorkloadRendererSchema)
 }
 
 type pterodactylWorkloadBundleRenderer struct{ contract RendererContract }

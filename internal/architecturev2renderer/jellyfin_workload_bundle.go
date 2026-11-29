@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 
@@ -33,12 +31,7 @@ type JellyfinWorkloadBundleDescriptor struct {
 }
 
 func JellyfinWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(jellyfinWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: jellyfinWorkloadTemplateRef, Version: jellyfinWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(jellyfinWorkloadTemplateRef, jellyfinWorkloadVersion, jellyfinWorkloadRendererSchema)
 }
 
 type jellyfinWorkloadBundleRenderer struct{ contract RendererContract }

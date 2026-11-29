@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"gopkg.in/yaml.v3"
@@ -34,18 +35,18 @@ func NewOSDokployWorkloadOperations(workspace string) (SelectedPaaSWorkloadOpera
 	return &osDokployWorkloadOperations{workspace: prepared.workspaceRoot, prepared: prepared}, nil
 }
 
-func (o *osDokployWorkloadOperations) manager(d SelectedPaaSWorkloadDeployment) (platformdeploy.HostDeployment, bool, error) {
+func (o *osDokployWorkloadOperations) manager(d SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, bool, error) {
 	project := "stackkit-" + d.WorkloadRef + "-" + d.NodeRef
-	present, err := platformdeploy.HasOwnerHostDeployment(o.workspace, project)
+	present, err := deploymentcontract.HasOwnerHostDeployment(o.workspace, project)
 	if err != nil || !present {
-		return platformdeploy.HostDeployment{}, present, err
+		return deploymentcontract.HostDeployment{}, present, err
 	}
-	state, err := platformdeploy.LoadOwnerHostDeployment(o.workspace, project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspace, project)
 	if err != nil {
 		return state, true, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "dokploy"); err != nil {
-		return state, true, &WorkloadManagerConflictError{Project: project, CurrentManager: platformdeploy.HostDeploymentManager(state), RequestedManager: "dokploy"}
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "dokploy"); err != nil {
+		return state, true, &WorkloadManagerConflictError{Project: project, CurrentManager: deploymentcontract.HostDeploymentManager(state), RequestedManager: "dokploy"}
 	}
 	if state.WorkloadRef != d.WorkloadRef || state.InstanceRef != d.InstanceRef || state.SiteRef != d.SiteRef || state.NodeRef != d.NodeRef {
 		return state, true, errors.New("Dokploy workload custody differs from the exact node placement")
@@ -118,7 +119,7 @@ func (o *osDokployWorkloadOperations) ApplyWorkload(ctx context.Context, d Selec
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	adapter := platformdeploy.NewDokployAdapter(cfg)
-	manifest := platformdeploy.AppManifest{Name: project, Platform: "dokploy", ManagedBy: "dokploy", ComposePath: "docker-compose.yml", ComposeYAML: string(compose)}
+	manifest := deploymentcontract.AppManifest{Name: project, Platform: "dokploy", ManagedBy: "dokploy", ComposePath: "docker-compose.yml", ComposeYAML: string(compose)}
 	if !present {
 		// A create whose identity was lost (no response, crash before custody)
 		// leaves a service under this name; a second create would run beside it
@@ -132,7 +133,7 @@ func (o *osDokployWorkloadOperations) ApplyWorkload(ctx context.Context, d Selec
 		}
 	}
 	previousIDs, previousDeployments := map[string]bool{}, map[string]bool{}
-	var ref platformdeploy.DeploymentRef
+	var ref deploymentcontract.DeploymentRef
 	if present {
 		ref = prior.Deployment
 		state, err := adapter.ComposeState(ctx, ref)
@@ -196,7 +197,7 @@ func (o *osDokployWorkloadOperations) ApplyWorkload(ctx context.Context, d Selec
 	}
 	state.Deployment.LastDeployed = time.Now().UTC()
 	state.RecipeDigest = DokployRecipeDigest(compose)
-	if err := platformdeploy.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
+	if err := deploymentcontract.SaveOwnerHostDeployment(o.workspace, project, state); err != nil {
 		return SelectedPaaSApplyReceipt{}, err
 	}
 	prepared.project.runtimeProject = state.RuntimeProject
@@ -221,14 +222,14 @@ func (o *osDokployWorkloadOperations) ApplyWorkload(ctx context.Context, d Selec
 
 // saveCreated signs the exact service, its suffixed physical project and the
 // given recipe digest before any deployment runs.
-func (o *osDokployWorkloadOperations) saveCreated(ctx context.Context, adapter *platformdeploy.DokployAdapter, d SelectedPaaSWorkloadDeployment, cfg platformdeploy.HTTPConfig, ref platformdeploy.DeploymentRef, recipeDigest string) (platformdeploy.HostDeployment, error) {
+func (o *osDokployWorkloadOperations) saveCreated(ctx context.Context, adapter *platformdeploy.DokployAdapter, d SelectedPaaSWorkloadDeployment, cfg platformdeploy.HTTPConfig, ref deploymentcontract.DeploymentRef, recipeDigest string) (deploymentcontract.HostDeployment, error) {
 	observed, err := adapter.ComposeState(ctx, ref)
 	if err != nil {
-		return platformdeploy.HostDeployment{}, err
+		return deploymentcontract.HostDeployment{}, err
 	}
-	state := platformdeploy.HostDeployment{WorkloadRef: d.WorkloadRef, InstanceRef: d.InstanceRef, ArtifactDigest: d.ArtifactDigest, SiteRef: d.SiteRef, NodeRef: d.NodeRef,
+	state := deploymentcontract.HostDeployment{WorkloadRef: d.WorkloadRef, InstanceRef: d.InstanceRef, ArtifactDigest: d.ArtifactDigest, SiteRef: d.SiteRef, NodeRef: d.NodeRef,
 		EnvironmentID: cfg.EnvironmentID, RuntimeProject: observed.AppName, RecipeDigest: recipeDigest, Deployment: ref, Manager: "dokploy"}
-	return state, platformdeploy.SaveOwnerHostDeployment(o.workspace, "stackkit-"+d.WorkloadRef+"-"+d.NodeRef, state)
+	return state, deploymentcontract.SaveOwnerHostDeployment(o.workspace, "stackkit-"+d.WorkloadRef+"-"+d.NodeRef, state)
 }
 
 // createExternalVolumes keeps workload data in node-named volumes that outlive

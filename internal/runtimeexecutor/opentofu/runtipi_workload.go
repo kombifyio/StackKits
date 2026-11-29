@@ -9,8 +9,8 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -61,12 +61,12 @@ func validateRuntipiAPIRequest(workspace string, d nativehost.SelectedPaaSWorklo
 	return nil
 }
 
-func requireRuntipiHeldDeployment(workspace, project string, d nativehost.SelectedPaaSWorkloadDeployment, prior *platformdeploy.HostDeployment) (platformdeploy.HostDeployment, error) {
-	held, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+func requireRuntipiHeldDeployment(workspace, project string, d nativehost.SelectedPaaSWorkloadDeployment, prior *deploymentcontract.HostDeployment) (deploymentcontract.HostDeployment, error) {
+	held, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 	if err != nil {
 		return held, errors.New("Runtipi API bridge requires an already signed native workload; bootstrap/adoption must complete first")
 	}
-	if held.Signature == nil || platformdeploy.RequireHostDeploymentManager(held, "runtipi") != nil || held.ServerID == "" ||
+	if held.Signature == nil || deploymentcontract.RequireHostDeploymentManager(held, "runtipi") != nil || held.ServerID == "" ||
 		held.InstanceRef != d.InstanceRef || held.WorkloadRef != d.WorkloadRef || held.SiteRef != d.SiteRef || held.NodeRef != d.NodeRef ||
 		held.Deployment.Platform != "runtipi" || held.Deployment.AppName != project || held.Deployment.ExternalID != project+":_user" {
 		return held, errors.New("Runtipi API bridge differs from exact retained workload ownership")

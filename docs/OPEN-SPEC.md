@@ -133,8 +133,8 @@ public JSON Schemas; the release ships the instances.
 Vocabulary:
 
 - Kits: `supported` (a cited verification path exists for the committed
-  cell), `preview` (installs, but verification or recovery evidence is
-  pending), `alpha` (definition only).
+  cell) or `preview` (installs or is defined, but verification or recovery
+  evidence is pending).
 - Compatibility rows (operating systems, hypervisors, kits by environment,
   applications): `supported` (every lifecycle phase passed in the newest run
   on the evidence release), `preview` (install through verify passed; a later

@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -33,12 +31,7 @@ type Zigbee2mqttWorkloadBundleDescriptor struct {
 }
 
 func Zigbee2mqttWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(zigbee2mqttWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: zigbee2mqttWorkloadTemplateRef, Version: zigbee2mqttWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(zigbee2mqttWorkloadTemplateRef, zigbee2mqttWorkloadVersion, zigbee2mqttWorkloadRendererSchema)
 }
 
 type zigbee2mqttWorkloadBundleRenderer struct{ contract RendererContract }

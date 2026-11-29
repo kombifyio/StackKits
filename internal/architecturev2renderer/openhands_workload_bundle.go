@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -64,11 +62,7 @@ type OpenHandsWorkloadBundleDescriptor struct {
 }
 
 func OpenHandsWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(openHandsWorkloadRendererSchema()))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: openHandsWorkloadTemplateRef,
-		Version: openHandsWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(openHandsWorkloadTemplateRef, openHandsWorkloadVersion, openHandsWorkloadRendererSchema())
 }
 
 type openHandsWorkloadBundleRenderer struct{ contract RendererContract }

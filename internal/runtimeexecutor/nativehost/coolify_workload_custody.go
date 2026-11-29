@@ -5,36 +5,37 @@ import (
 	"errors"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
 
 // LoadOwnedCoolifyServiceConfig resolves only an existing signed node service.
-func LoadOwnedCoolifyServiceConfig(ctx context.Context, workspace, project string) (platformdeploy.HTTPConfig, platformdeploy.DeploymentRef, error) {
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+func LoadOwnedCoolifyServiceConfig(ctx context.Context, workspace, project string) (platformdeploy.HTTPConfig, deploymentcontract.DeploymentRef, error) {
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 	if err != nil {
-		return platformdeploy.HTTPConfig{}, platformdeploy.DeploymentRef{}, err
+		return platformdeploy.HTTPConfig{}, deploymentcontract.DeploymentRef{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "coolify"); err != nil {
-		return platformdeploy.HTTPConfig{}, platformdeploy.DeploymentRef{}, err
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "coolify"); err != nil {
+		return platformdeploy.HTTPConfig{}, deploymentcontract.DeploymentRef{}, err
 	}
 	ops, err := NewOSCoolifyWorkloadOperations(workspace)
 	if err != nil {
-		return platformdeploy.HTTPConfig{}, platformdeploy.DeploymentRef{}, err
+		return platformdeploy.HTTPConfig{}, deploymentcontract.DeploymentRef{}, err
 	}
 	cfg, _, err := ops.(*osCoolifyWorkloadOperations).configuration(ctx, SelectedPaaSWorkloadDeployment{WorkloadRef: state.WorkloadRef, InstanceRef: state.InstanceRef, ArtifactDigest: state.ArtifactDigest, SiteRef: state.SiteRef, NodeRef: state.NodeRef})
 	if err != nil {
-		return cfg, platformdeploy.DeploymentRef{}, err
+		return cfg, deploymentcontract.DeploymentRef{}, err
 	}
 	if cfg.ServerID != state.ServerID {
-		return cfg, platformdeploy.DeploymentRef{}, errors.New("Coolify service differs from the node server")
+		return cfg, deploymentcontract.DeploymentRef{}, errors.New("Coolify service differs from the node server")
 	}
 	return cfg, state.Deployment, nil
 }
 
-func coolifyOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osCoolifyWorkloadOperations, platformdeploy.HostDeployment, standaloneComposeProject, error) {
+func coolifyOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osCoolifyWorkloadOperations, deploymentcontract.HostDeployment, standaloneComposeProject, error) {
 	ops, err := NewOSCoolifyWorkloadOperations(workspace)
 	if err != nil {
-		return nil, platformdeploy.HostDeployment{}, standaloneComposeProject{}, err
+		return nil, deploymentcontract.HostDeployment{}, standaloneComposeProject{}, err
 	}
 	o := ops.(*osCoolifyWorkloadOperations)
 	state, present, err := o.manager(deployment)

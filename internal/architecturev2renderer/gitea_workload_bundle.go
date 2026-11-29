@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -36,12 +34,7 @@ type GiteaWorkloadBundleDescriptor struct {
 }
 
 func GiteaWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(giteaWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: giteaWorkloadTemplateRef, Version: giteaWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(giteaWorkloadTemplateRef, giteaWorkloadVersion, giteaWorkloadRendererSchema)
 }
 
 type giteaWorkloadBundleRenderer struct{ contract RendererContract }

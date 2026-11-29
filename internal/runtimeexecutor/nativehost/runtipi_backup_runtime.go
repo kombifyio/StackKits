@@ -8,27 +8,27 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
 
 const runtipiBackupStopGrace = 20 * time.Second
 
 // runtipiOwnedWorkload resolves the exact signed Runtipi app of one node
 // workload. It reads node custody only; it neither logs in nor changes the app.
-func runtipiOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osRuntipiWorkloadOperations, platformdeploy.HostDeployment, standaloneComposeProject, error) {
+func runtipiOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osRuntipiWorkloadOperations, deploymentcontract.HostDeployment, standaloneComposeProject, error) {
 	ops, err := NewOSRuntipiWorkloadOperations(workspace)
 	if err != nil {
-		return nil, platformdeploy.HostDeployment{}, standaloneComposeProject{}, err
+		return nil, deploymentcontract.HostDeployment{}, standaloneComposeProject{}, err
 	}
 	o := ops.(*osRuntipiWorkloadOperations)
 	name := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, name)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, name)
 	if err != nil {
 		return nil, state, standaloneComposeProject{}, err
 	}
-	if err := platformdeploy.RequireHostDeploymentManager(state, "runtipi"); err != nil {
+	if err := deploymentcontract.RequireHostDeploymentManager(state, "runtipi"); err != nil {
 		return nil, state, standaloneComposeProject{}, err
 	}
 	if deployment.RuntimeAdapter.ID != "runtipi" || state.WorkloadRef != deployment.WorkloadRef || state.InstanceRef != deployment.InstanceRef ||

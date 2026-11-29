@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -35,11 +33,7 @@ type PassboltWorkloadBundleDescriptor struct {
 }
 
 func PassboltWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(passboltWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: passboltWorkloadTemplateRef,
-		Version: passboltWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(passboltWorkloadTemplateRef, passboltWorkloadVersion, passboltWorkloadRendererSchema)
 }
 
 type passboltWorkloadBundleRenderer struct{ contract RendererContract }

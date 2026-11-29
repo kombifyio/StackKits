@@ -170,6 +170,16 @@ installer_save_intent() {
 
 # A failed/empty download must not look like a successful shell installation.
 installer_run_entry() (
+  if [ "$1" = --release-asset ]; then
+    _entry_asset="$2"
+    download_selected_release_asset "$_entry_asset" "$TMP/$_entry_asset" || {
+      printf 'Could not download %s for release v%s; no kit installer was executed.\n' "$_entry_asset" "$LATEST" >&2
+      return 1
+    }
+    verify_release_asset "$_entry_asset" || return 1
+    STACKKIT_RELEASE_VERSION="v$LATEST" STACKKIT_CLI_INSTALLED_TAG="v$LATEST" sh "$TMP/$_entry_asset"
+    return $?
+  fi
   _entry_url="$1"
   shift
   _entry_script=$(mktemp) || return 1
@@ -178,6 +188,50 @@ installer_run_entry() (
   [ -s "$_entry_script" ] || { printf 'Empty installer download: %s\n' "$_entry_url" >&2; return 1; }
   sh "$_entry_script" "$@"
 )
+
+installer_ensure_release_kit() {
+  if [ -z "${STACKKIT_CLI_INSTALLED_TAG:-}" ]; then
+    STACKKIT_NO_BANNER=1 installer_run_entry "$2" "$1"
+    return $?
+  fi
+  if [ "$STACKKIT_CLI_INSTALLED_TAG" = "${STACKKIT_RELEASE_VERSION:-}" ] &&
+    [ -r "$HOME/.stackkits/$1/stackkit.yaml" ] &&
+    [ "$(stackkit version 2>/dev/null | sed -nE '1s/^stackkit version v?([^[:space:]]+)[[:space:]]*$/v\1/p')" = "$STACKKIT_CLI_INSTALLED_TAG" ]; then
+    return 0
+  fi
+  printf 'Expected stackkit and %s from %s; refusing to re-fetch the bootstrap.\n' "$1" "$STACKKIT_CLI_INSTALLED_TAG" >&2
+  return 1
+}
+
+kit_placement() {
+  case "${STACKKIT_PLACEMENT:-}" in
+    home|cloud) printf '%s' "$STACKKIT_PLACEMENT" ;;
+    "") printf 'home' ;;
+    *) printf "Unsupported STACKKIT_PLACEMENT '%s'. Expected home or cloud.\n" "$STACKKIT_PLACEMENT" >&2; return 2 ;;
+  esac
+}
+
+installer_has_kombify_me_key() {
+  case "${KOMBIFY_ME_API_KEY:-${KOMBIFY_API_KEY:-}}" in
+    kbi_?*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+installer_require_vps_opt_in() {
+  case "$DETECTED_ENV" in vps|cloud) ;; *) return 0 ;; esac
+  [ -n "${1:-}" ] || [ "${STACKKIT_PLACEMENT:-}" = cloud ] || installer_has_kombify_me_key || {
+    case "$KOMBIFY_MSG_LANG" in
+      de) printf '%s\n' 'Public Beta: Standard ist das Heimnetz (Basement Kit, *.lab.home).' \
+        'Für einen öffentlichen VPS (Preview) erneut mit DOMAIN=example.com (eigene Domain, ACME Preview) starten.' \
+        'Alternativ ausdrücklich DOMAIN=kombify.me oder STACKKIT_PLACEMENT=cloud setzen (kombify-Konto und stackkit connect erforderlich).' ;;
+      *) printf '%s\n' 'Public Beta defaults to home/LAN (Basement Kit, *.lab.home).' \
+        'For a public VPS (Preview), rerun with DOMAIN=example.com (your own domain, ACME Preview).' \
+        'Or explicitly opt in with DOMAIN=kombify.me or STACKKIT_PLACEMENT=cloud (requires a kombify account and stackkit connect).' ;;
+    esac >&2
+    return 1
+  }
+}
 
 cloud_execution_channel_key_dir() {
   printf '%s' "$HOMELAB_DIR/.stackkit/cloud-host-security/execution-channel"
@@ -305,7 +359,6 @@ verify_execution_channel_account_ready() {
 
 # StackKits install into a guest VM on a hypervisor, never onto the hypervisor
 # host: Docker and the StackKit services would share the host with its guests.
-# Keep in sync with the copy in install.sh, which cannot source this file.
 stop_on_hypervisor_host() {
   [ -d /etc/pve ] || command -v pveversion >/dev/null 2>&1 || return 0
   [ "${STACKKIT_ALLOW_HYPERVISOR_HOST:-}" = "1" ] && return 0
@@ -323,7 +376,6 @@ stop_on_hypervisor_host() {
 # IPv4 on an interface or answers a cloud metadata endpoint; a home server
 # reaches the internet through NAT with a private IPv4. Re-check a "vps" verdict
 # over IPv4 and export the corrected environment for the CLI steps that follow.
-# Keep in sync with the copy in install.sh, which cannot source this file.
 refine_home_network_detection() {
   [ "${DETECTED_ENV:-}" = "vps" ] || return 0
   [ -z "${STACKKIT_NETWORK_ENV:-}" ] || return 0

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 )
 
 // CoolifyApplicationComponent is a component inside one retained service.
@@ -16,7 +18,7 @@ type CoolifyApplicationComponent struct {
 
 // ServiceComponents includes database components for an existing signed
 // curated graph. Store-only filesystem admission belongs to its own selector.
-func (a *CoolifyAdapter) ServiceComponents(ctx context.Context, ref DeploymentRef) ([]CoolifyApplicationComponent, error) {
+func (a *CoolifyAdapter) ServiceComponents(ctx context.Context, ref deploymentcontract.DeploymentRef) ([]CoolifyApplicationComponent, error) {
 	if ref.Platform != "coolify" || ref.ExternalID == "" || a.cfg.LegacyDockerComposeAPI {
 		return nil, errors.New("Coolify component control requires retained service custody")
 	}
@@ -42,7 +44,7 @@ func (a *CoolifyAdapter) ServiceComponents(ctx context.Context, ref DeploymentRe
 	return components, nil
 }
 
-func (a *CoolifyAdapter) ApplicationComponents(ctx context.Context, ref DeploymentRef) ([]CoolifyApplicationComponent, error) {
+func (a *CoolifyAdapter) ApplicationComponents(ctx context.Context, ref deploymentcontract.DeploymentRef) ([]CoolifyApplicationComponent, error) {
 	if ref.Platform != "coolify" || ref.ExternalID == "" || a.cfg.LegacyDockerComposeAPI {
 		return nil, errors.New("Coolify component control requires a retained service identity")
 	}
@@ -62,7 +64,7 @@ func (a *CoolifyAdapter) ApplicationComponents(ctx context.Context, ref Deployme
 
 // ControlApplication uses the manager's component controls. Stop retains the
 // container, and Start does not request forced recreation or an image update.
-func (a *CoolifyAdapter) ControlApplication(ctx context.Context, ref DeploymentRef, componentUUID, action string) error {
+func (a *CoolifyAdapter) ControlApplication(ctx context.Context, ref deploymentcontract.DeploymentRef, componentUUID, action string) error {
 	if err := a.ValidateApplicationControl(ctx, ref, componentUUID, action); err != nil {
 		return err
 	}
@@ -74,7 +76,7 @@ func (a *CoolifyAdapter) ControlApplication(ctx context.Context, ref DeploymentR
 
 // ValidateApplicationControl is shared by API control and the node-private
 // completion-bound transport. Neither may act on another service's component.
-func (a *CoolifyAdapter) ValidateApplicationControl(ctx context.Context, ref DeploymentRef, componentUUID, action string) error {
+func (a *CoolifyAdapter) ValidateApplicationControl(ctx context.Context, ref deploymentcontract.DeploymentRef, componentUUID, action string) error {
 	if action != "stop" && action != "start" {
 		return errors.New("unsupported Coolify component control")
 	}
@@ -114,7 +116,7 @@ func SelectCoolifyServiceComponent(components []CoolifyApplicationComponent, nam
 // service through the manager. Coolify lists database containers (for example
 // Immich's postgres) under the service's databases, not its applications, so
 // the control path follows the component's actual kind.
-func (a *CoolifyAdapter) ControlServiceComponent(ctx context.Context, ref DeploymentRef, componentUUID, action string) error {
+func (a *CoolifyAdapter) ControlServiceComponent(ctx context.Context, ref deploymentcontract.DeploymentRef, componentUUID, action string) error {
 	if action != "stop" && action != "start" {
 		return errors.New("unsupported Coolify component control")
 	}

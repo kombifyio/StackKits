@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -31,12 +29,7 @@ type AudiobookshelfWorkloadBundleDescriptor struct {
 }
 
 func AudiobookshelfWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(audiobookshelfWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: audiobookshelfWorkloadTemplateRef, Version: audiobookshelfWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(audiobookshelfWorkloadTemplateRef, audiobookshelfWorkloadVersion, audiobookshelfWorkloadRendererSchema)
 }
 
 type audiobookshelfWorkloadBundleRenderer struct{ contract RendererContract }

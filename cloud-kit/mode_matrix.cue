@@ -56,13 +56,10 @@ modeMatrix: foundation.#KitModeSupport & {
 	paas: {
 		// Explicit adapter availability; native execution defaults are CUE-owned
 		// by the product Definition (ADR-0042), not this legacy matrix.
-		// coolify/komodo were graded "supported" on the same unresolved
-		// SK-S2/SK-S3 citation; both drop to "draft" (implemented, unproven)
-		// until a real receipt cites them. Coolify, Komodo and Dokploy are the
-		// Layer-2 PaaS platforms (STACKKITS-PRODUCT-BOUNDARY-STANDARD, owner
-		// 2026-10-15); Coolify is also the Marketplace application.
+		// Layer-2 PaaS execution targets (Komodo, Dokploy, Runtipi, Dockge,
+		// Dockhand) are retired (D-2026-11-27-20). Coolify 4.7.5+ remains only
+		// the optional Layer-3 Marketplace module; "draft" (implemented,
+		// unproven) until a real receipt cites it.
 		coolify: "draft"
-		komodo:  "draft"
-		dokploy: "draft"
 	}
 }

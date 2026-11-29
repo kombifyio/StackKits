@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 )
 
@@ -31,13 +33,13 @@ func RemoveCoolifyWorkload(ctx context.Context, workspace string, request worklo
 		custody:  o.manager,
 		// The opt-in Coolify provider owns its service through an OpenTofu root
 		// and encrypted state; deleting the service here would leave it behind.
-		refuse: func(state platformdeploy.HostDeployment) error {
+		refuse: func(state deploymentcontract.HostDeployment) error {
 			if state.RecipeDigest != "" {
 				return errors.New("Coolify workload removal does not admit a provider-owned service; its OpenTofu provider root owns it")
 			}
 			return nil
 		},
-		runtimeProject: func(state platformdeploy.HostDeployment) string { return state.Deployment.ExternalID },
+		runtimeProject: func(state deploymentcontract.HostDeployment) string { return state.Deployment.ExternalID },
 		connect: func(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (paasRemovalManager, error) {
 			cfg, _, err := o.configuration(ctx, deployment)
 			if err != nil {
@@ -55,10 +57,10 @@ type coolifyRemovalManager struct {
 
 func (m coolifyRemovalManager) ServerID() string { return m.serverID }
 
-func (m coolifyRemovalManager) AppAbsent(ctx context.Context, ref platformdeploy.DeploymentRef) (bool, error) {
+func (m coolifyRemovalManager) AppAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	return m.adapter.ServiceAbsent(ctx, ref)
 }
 
-func (m coolifyRemovalManager) RemoveApp(ctx context.Context, ref platformdeploy.DeploymentRef, _ string) error {
+func (m coolifyRemovalManager) RemoveApp(ctx context.Context, ref deploymentcontract.DeploymentRef, _ string) error {
 	return m.adapter.DeleteServiceKeepingData(ctx, ref)
 }

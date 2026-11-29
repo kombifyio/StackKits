@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 )
 
@@ -30,12 +28,7 @@ type EsphomeWorkloadBundleDescriptor struct {
 }
 
 func EsphomeWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(esphomeWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: esphomeWorkloadTemplateRef, Version: esphomeWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(esphomeWorkloadTemplateRef, esphomeWorkloadVersion, esphomeWorkloadRendererSchema)
 }
 
 type esphomeWorkloadBundleRenderer struct{ contract RendererContract }

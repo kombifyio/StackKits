@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -31,12 +29,7 @@ type EmbyWorkloadBundleDescriptor struct {
 }
 
 func EmbyWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(embyWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: embyWorkloadTemplateRef, Version: embyWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(embyWorkloadTemplateRef, embyWorkloadVersion, embyWorkloadRendererSchema)
 }
 
 type embyWorkloadBundleRenderer struct{ contract RendererContract }

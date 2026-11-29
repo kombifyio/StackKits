@@ -8,17 +8,17 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 )
 
 // dokployOwnedWorkload returns the exact signed Dokploy workload and its node
 // project bound to the service's physical Compose project.
-func dokployOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osDokployWorkloadOperations, platformdeploy.HostDeployment, standaloneComposeProject, error) {
+func dokployOwnedWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (*osDokployWorkloadOperations, deploymentcontract.HostDeployment, standaloneComposeProject, error) {
 	ops, err := NewOSDokployWorkloadOperations(workspace)
 	if err != nil {
-		return nil, platformdeploy.HostDeployment{}, standaloneComposeProject{}, err
+		return nil, deploymentcontract.HostDeployment{}, standaloneComposeProject{}, err
 	}
 	o := ops.(*osDokployWorkloadOperations)
 	state, present, err := o.manager(deployment)

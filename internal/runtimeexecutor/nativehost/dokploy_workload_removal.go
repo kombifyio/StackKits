@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 )
 
@@ -27,7 +29,7 @@ func RemoveDokployWorkload(ctx context.Context, workspace string, request worklo
 		custody:  o.manager,
 		// The held-ID provider path owns its service through an OpenTofu root
 		// and encrypted state; deleting the service here would leave it behind.
-		refuse: func(state platformdeploy.HostDeployment) error {
+		refuse: func(state deploymentcontract.HostDeployment) error {
 			marker := filepath.Join(o.workspace, ".stackkit", "runtime", "applications", "stackkit-"+state.WorkloadRef+"-"+state.NodeRef, "opentofu", "stackkit-root.json")
 			if _, err := os.Lstat(marker); err == nil {
 				return errors.New("Dokploy workload removal does not admit a provider-owned service; its OpenTofu provider root owns it")
@@ -36,7 +38,7 @@ func RemoveDokployWorkload(ctx context.Context, workspace string, request worklo
 			}
 			return nil
 		},
-		runtimeProject: func(state platformdeploy.HostDeployment) string { return state.RuntimeProject },
+		runtimeProject: func(state deploymentcontract.HostDeployment) string { return state.RuntimeProject },
 		// compose.delete removes the suffixed physical project; the service must
 		// still be the journaled one before every call.
 		guard: func(ctx context.Context, _ SelectedPaaSWorkloadDeployment, manager paasRemovalManager, journal paasRemovalJournal) error {
@@ -74,10 +76,10 @@ type dokployRemovalManager struct {
 
 func (dokployRemovalManager) ServerID() string { return "" }
 
-func (m dokployRemovalManager) AppAbsent(ctx context.Context, ref platformdeploy.DeploymentRef) (bool, error) {
+func (m dokployRemovalManager) AppAbsent(ctx context.Context, ref deploymentcontract.DeploymentRef) (bool, error) {
 	return m.adapter.ComposeAbsent(ctx, ref)
 }
 
-func (m dokployRemovalManager) RemoveApp(ctx context.Context, ref platformdeploy.DeploymentRef, _ string) error {
+func (m dokployRemovalManager) RemoveApp(ctx context.Context, ref deploymentcontract.DeploymentRef, _ string) error {
 	return m.adapter.Delete(ctx, ref, false)
 }

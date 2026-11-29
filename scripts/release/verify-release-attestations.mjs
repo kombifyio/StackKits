@@ -73,6 +73,7 @@ function isReleaseArtifact(name, opts) {
   if (name === 'checksums.txt') return true;
   if (name.endsWith('.spdx.json') || name.endsWith('.cdx.json')) return true;
   if (name.endsWith('.tar.gz') || name.endsWith('.zip')) return true;
+  if (name.endsWith('.sh')) return true;
   if (name.endsWith('.deb') || name.endsWith('.rpm') || name.endsWith('.apk')) return true;
   return false;
 }

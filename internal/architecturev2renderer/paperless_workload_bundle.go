@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -34,11 +32,7 @@ type PaperlessWorkloadBundleDescriptor struct {
 }
 
 func PaperlessWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(paperlessWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit", TemplateRef: paperlessWorkloadTemplateRef,
-		Version: paperlessWorkloadVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(paperlessWorkloadTemplateRef, paperlessWorkloadVersion, paperlessWorkloadRendererSchema)
 }
 
 type paperlessWorkloadBundleRenderer struct{ contract RendererContract }

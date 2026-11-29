@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
@@ -47,14 +48,14 @@ func InspectOwnedWorkloadManager(workspace, workload string) (ManagerTransitionR
 		return result, err
 	}
 	result.Project = "stackkit-" + workload + "-" + owner.Binding.NodeRef
-	state, err := platformdeploy.LoadOwnerHostDeployment(workspace, result.Project)
+	state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, result.Project)
 	if err != nil {
 		return result, err
 	}
 	if state.WorkloadRef != workload || state.SiteRef != owner.Binding.SiteRef || state.NodeRef != owner.Binding.NodeRef {
 		return result, errors.New("manager inspection refuses another node binding")
 	}
-	result.To, result.ExternalID, result.Status = platformdeploy.HostDeploymentManager(state), state.Deployment.ExternalID, "established"
+	result.To, result.ExternalID, result.Status = deploymentcontract.HostDeploymentManager(state), state.Deployment.ExternalID, "established"
 	if h := state.Handover; h != nil {
 		result.OperationID, result.From, result.To, result.Status = h.ID, h.From, h.To, h.Status
 		result.RecipeDigest, result.RuntimeDigest = h.RecipeDigest, h.RuntimeDigest
@@ -62,28 +63,16 @@ func InspectOwnedWorkloadManager(workspace, workload string) (ManagerTransitionR
 	return result, nil
 }
 
-// TransitionOwnedWorkloadManager uses the existing owner-bound node custody.
-// It transfers API attachment, never application data or generated recipes.
-// A retained application remains addressable even after an unrelated scoped
-// plan became current; an unclaimed project is never implicitly adopted.
-func TransitionOwnedWorkloadManager(ctx context.Context, workspace, workload, to, resume string, approved bool) (ManagerTransitionResult, error) {
-	return transitionOwnedWorkloadManager(ctx, workspace, workload, to, resume, approved, observeManagerBindings)
-}
-
-func transitionOwnedWorkloadManager(ctx context.Context, workspace, workload, to, resume string, approved bool, observe func(context.Context, string, string) (string, string, error)) (ManagerTransitionResult, error) {
-	return transitionOwnedWorkloadManagerBound(ctx, workspace, workload, to, resume, approved, observe, nil)
-}
-
 // TransitionAppliedWorkloadManager obtains fresh signed-Apply admission inside
 // the same lifecycle lock that covers the attachment and custody mutation.
-func TransitionAppliedWorkloadManager(ctx context.Context, workspace, workload, to, resume string, approved bool, bind func(platformdeploy.HostDeployment) (platformdeploy.HostManagerPlanBinding, error)) (ManagerTransitionResult, error) {
+func TransitionAppliedWorkloadManager(ctx context.Context, workspace, workload, to, resume string, approved bool, bind func(deploymentcontract.HostDeployment) (deploymentcontract.HostManagerPlanBinding, error)) (ManagerTransitionResult, error) {
 	if bind == nil {
 		return ManagerTransitionResult{}, errors.New("manager transition requires verified applied-plan admission")
 	}
 	return transitionOwnedWorkloadManagerBound(ctx, workspace, workload, to, resume, approved, observeManagerBindings, bind)
 }
 
-func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workload, to, resume string, approved bool, observe func(context.Context, string, string) (string, string, error), bind func(platformdeploy.HostDeployment) (platformdeploy.HostManagerPlanBinding, error)) (ManagerTransitionResult, error) {
+func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workload, to, resume string, approved bool, observe func(context.Context, string, string) (string, string, error), bind func(deploymentcontract.HostDeployment) (deploymentcontract.HostManagerPlanBinding, error)) (ManagerTransitionResult, error) {
 	result := ManagerTransitionResult{APIVersion: "stackkit.manager-transition-result/v1", To: to}
 	if ctx == nil || !approved {
 		return result, errors.New("manager transition requires its context and explicit owner approval")
@@ -98,7 +87,7 @@ func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workloa
 		}
 		project := "stackkit-" + workload + "-" + owner.Binding.NodeRef
 		result.Project = project
-		state, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		state, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return fmt.Errorf("manager transition requires existing node deployment custody: %w", err)
 		}
@@ -132,7 +121,7 @@ func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workloa
 		if err != nil {
 			return err
 		}
-		from := platformdeploy.HostDeploymentManager(state)
+		from := deploymentcontract.HostDeploymentManager(state)
 		directory := filepath.Join(workspace, ".stackkit", "runtime", "applications", project)
 		adapter := platformdeploy.NewKomodoAdapter(cfg)
 		initialWrite := false
@@ -165,9 +154,9 @@ func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workloa
 				return err
 			}
 			state.Manager = from
-			state.Handover = &platformdeploy.HostManagerHandover{ID: "handover-" + hex.EncodeToString(nonce[:]), From: from, To: to, Status: "pending", RecipeDigest: recipe, RuntimeDigest: runtime, AttachmentState: "updating"}
+			state.Handover = &deploymentcontract.HostManagerHandover{ID: "handover-" + hex.EncodeToString(nonce[:]), From: from, To: to, Status: "pending", RecipeDigest: recipe, RuntimeDigest: runtime, AttachmentState: "updating"}
 			result.OperationID = state.Handover.ID
-			if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+			if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 				return err
 			}
 			initialWrite = true
@@ -201,14 +190,14 @@ func transitionOwnedWorkloadManagerBound(ctx context.Context, workspace, workloa
 		}
 		state.Manager, state.Handover.Status = to, "succeeded"
 		state.Handover.AttachmentState = "confirmed"
-		if err := platformdeploy.SaveOwnerHostDeployment(workspace, project, state); err != nil {
+		if err := deploymentcontract.SaveOwnerHostDeployment(workspace, project, state); err != nil {
 			return err
 		}
-		confirmed, err := platformdeploy.LoadOwnerHostDeployment(workspace, project)
+		confirmed, err := deploymentcontract.LoadOwnerHostDeployment(workspace, project)
 		if err != nil {
 			return err
 		}
-		if err := platformdeploy.RequireHostDeploymentManager(confirmed, to); err != nil {
+		if err := deploymentcontract.RequireHostDeploymentManager(confirmed, to); err != nil {
 			return err
 		}
 		result.Status = "succeeded"

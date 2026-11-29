@@ -2,8 +2,6 @@ package architecturev2renderer
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"reflect"
 )
@@ -36,12 +34,7 @@ type ForgejoWorkloadBundleDescriptor struct {
 }
 
 func ForgejoWorkloadBundleRendererContract() RendererContract {
-	sum := sha256.Sum256([]byte(forgejoWorkloadRendererSchema))
-	return RendererContract{
-		Kind: "native-config", RendererRef: "stackkit",
-		TemplateRef: forgejoWorkloadTemplateRef, Version: forgejoWorkloadVersion,
-		ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
-	}
+	return workloadBundleContract(forgejoWorkloadTemplateRef, forgejoWorkloadVersion, forgejoWorkloadRendererSchema)
 }
 
 type forgejoWorkloadBundleRenderer struct{ contract RendererContract }
