@@ -6,6 +6,16 @@ import (
 	"time"
 )
 
+// KitAudience values classify a kit for the consumer/prosumer versus business
+// product boundary (schemas.#KitAudience, D-2026-11-28-07).
+//
+// A kit that declares no audience is a consumer kit: the field was added
+// without changing the meaning of any kit published before it.
+const (
+	KitAudienceConsumer = "consumer"
+	KitAudienceBusiness = "business"
+)
+
 // KitMetadata is the canonical Go representation of the shared metadata
 // envelope in schemas.#KitMetadata.
 //
@@ -24,8 +34,19 @@ type KitMetadata struct {
 	Homepage    string   `yaml:"homepage,omitempty" json:"homepage,omitempty"`
 	Repository  string   `yaml:"repository,omitempty" json:"repository,omitempty"`
 	Maturity    string   `yaml:"maturity,omitempty" json:"maturity,omitempty"`
+	Audience    string   `yaml:"audience,omitempty" json:"audience,omitempty"`
 	Status      string   `yaml:"status,omitempty" json:"status,omitempty"`
 	Tags        []string `yaml:"tags,omitempty" json:"tags,omitempty"`
+}
+
+// AudienceOrDefault returns the declared audience of the kit. A kit that
+// declares none is a consumer kit, so every reader that only cares about the
+// consumer/prosumer product line can ignore the field entirely.
+func (m KitMetadata) AudienceOrDefault() string {
+	if m.Audience == "" {
+		return KitAudienceConsumer
+	}
+	return m.Audience
 }
 
 // StackKitMetadata is retained as a source-compatible alias. KitMetadata is

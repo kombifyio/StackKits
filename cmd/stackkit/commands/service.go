@@ -76,6 +76,37 @@ func newServiceCommand() *cobra.Command {
 	logs.Flags().StringVar(&cursor, "cursor", "", "Opaque cursor from a previous result")
 	logs.Flags().BoolVar(&outputJSON, "json", false, "Write the versioned service log page as JSON")
 	command.AddCommand(logs)
+
+	var seedID string
+	var seedApproved, seedJSON bool
+	pilotSeed := &cobra.Command{
+		Use:    "pilot-log-seed <service-key>",
+		Short:  "Seed the source-defined pilot test log line on one managed service",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runServicePilotLogSeed(cmd, args[0], seedID, seedApproved, seedJSON)
+		},
+	}
+	pilotSeed.Flags().StringVar(&seedID, "seed-id", "", "Short token (8..64 of A-Z, a-z, 0-9, _, -) appended as pilot-seed=<id>")
+	pilotSeed.Flags().BoolVar(&seedApproved, "owner-approve", false, "Explicitly approve the owner-bound pilot log seed")
+	pilotSeed.Flags().BoolVar(&seedJSON, "json", false, "Write the versioned pilot log result as JSON")
+	command.AddCommand(pilotSeed)
+
+	var clearApproved, clearJSON bool
+	pilotClear := &cobra.Command{
+		Use:    "pilot-log-clear <service-key>",
+		Short:  "Recreate the target component of one managed service to clear its pilot test log line",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runServicePilotLogClear(cmd, args[0], clearApproved, clearJSON)
+		},
+	}
+	pilotClear.Flags().BoolVar(&clearApproved, "owner-approve", false, "Explicitly approve the owner-bound pilot log clear")
+	pilotClear.Flags().BoolVar(&clearJSON, "json", false, "Write the versioned pilot log result as JSON")
+	command.AddCommand(pilotClear)
+
 	command.AddCommand(newServiceManagerCommand())
 	return command
 }
@@ -125,6 +156,48 @@ func runServiceLogs(cmd *cobra.Command, serviceKey string, tail int, cursor stri
 	for _, entry := range result.Entries {
 		fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", entry.Timestamp.Format("2006-01-02T15:04:05.000Z07:00"), entry.Message)
 	}
+	return nil
+}
+
+func runServicePilotLogSeed(cmd *cobra.Command, serviceKey, seedID string, ownerApproved, outputJSON bool) error {
+	if _, bound, err := (applicationlifecycle.Store{Workspace: getWorkDir()}).AdoptionBinding(serviceKey); err != nil {
+		return machineAwareCommandError(cmd, err)
+	} else if bound {
+		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit pilot log seeding"))
+	}
+	controller, err := serviceController(commandContext(cmd))
+	if err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
+	result, err := controller.SeedPilotLog(commandContext(cmd), serviceKey, seedID, ownerApproved)
+	if err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
+	if outputJSON {
+		return writeServiceJSON(cmd, result)
+	}
+	printSuccess("Seeded pilot log on %s (%s): seed=%s observed=%s", result.ServiceKey, result.ComponentRef, result.SeedID, result.ObservedState)
+	return nil
+}
+
+func runServicePilotLogClear(cmd *cobra.Command, serviceKey string, ownerApproved, outputJSON bool) error {
+	if _, bound, err := (applicationlifecycle.Store{Workspace: getWorkDir()}).AdoptionBinding(serviceKey); err != nil {
+		return machineAwareCommandError(cmd, err)
+	} else if bound {
+		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit pilot log clearing"))
+	}
+	controller, err := serviceController(commandContext(cmd))
+	if err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
+	result, err := controller.ClearPilotLog(commandContext(cmd), serviceKey, ownerApproved)
+	if err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
+	if outputJSON {
+		return writeServiceJSON(cmd, result)
+	}
+	printSuccess("Cleared pilot log on %s (%s): observed=%s", result.ServiceKey, result.ComponentRef, result.ObservedState)
 	return nil
 }
 

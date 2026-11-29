@@ -231,8 +231,22 @@ func (l *Loader) SaveDeploymentState(state *models.DeploymentState, path string)
 	return nil
 }
 
-// FindStackKitDir finds the stackkit directory for a given name
+// FindStackKitDir finds the stackkit directory for a given name.
+//
+// The lookup is the consumer/prosumer product line. A business kit is only
+// found through FindStackKitDirForAudience with an explicit business request.
 func (l *Loader) FindStackKitDir(name string) (string, error) {
+	return l.FindStackKitDirForAudience(name, productkits.AudienceConsumer)
+}
+
+// FindStackKitDirForAudience finds the stackkit directory for a given name
+// within the requested audience.
+//
+// The kit must belong to the requested audience in the product taxonomy and
+// declare that same audience in its own metadata. A kit that is not in the
+// requested audience is not found, so the consumer lookup never resolves a
+// business kit.
+func (l *Loader) FindStackKitDirForAudience(name, audience string) (string, error) {
 	// Validate name to prevent path traversal (TD-007)
 	if err := validateStackKitName(name); err != nil {
 		return "", err
@@ -244,13 +258,13 @@ func (l *Loader) FindStackKitDir(name string) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("invalid path: %w", err)
 		}
-		if err := validateStackKitDirectoryProduct(absPath, ""); err != nil {
+		if err := validateStackKitDirectoryProductForAudience(absPath, "", audience); err != nil {
 			return "", err
 		}
 		return absPath, nil
 	}
 
-	if err := productkits.Validate(name); err != nil {
+	if err := productkits.ValidateAudience(name, audience); err != nil {
 		return "", err
 	}
 
@@ -274,7 +288,7 @@ func (l *Loader) FindStackKitDir(name string) (string, error) {
 	for _, loc := range locations {
 		stackkitPath := filepath.Join(loc, "stackkit.yaml")
 		if _, err := os.Stat(stackkitPath); err == nil {
-			if err := validateStackKitDirectoryProduct(loc, name); err != nil {
+			if err := validateStackKitDirectoryProductForAudience(loc, name, audience); err != nil {
 				return "", err
 			}
 			return loc, nil
@@ -284,22 +298,32 @@ func (l *Loader) FindStackKitDir(name string) (string, error) {
 	return "", fmt.Errorf("stackkit '%s' not found", name)
 }
 
-func validateStackKitDirectoryProduct(dir, expectedName string) error {
+// validateStackKitDirectoryProductForAudience validates that a local kit
+// directory holds the expected product kit and that the kit belongs to the
+// requested audience.
+//
+// The declared metadata audience and the product taxonomy must agree. A kit
+// that contradicts either is refused, so a wrong declaration can never make a
+// business kit resolvable through a consumer lookup.
+func validateStackKitDirectoryProductForAudience(dir, expectedName, audience string) error {
 	definitionPath := filepath.Join(dir, "stackkit.yaml")
 	data, err := os.ReadFile(definitionPath)
 	if err != nil {
 		return fmt.Errorf("failed to read local stackkit definition %s: %w", definitionPath, err)
 	}
 	var identity struct {
-		Metadata struct {
-			Name string `yaml:"name"`
-		} `yaml:"metadata"`
+		Metadata models.KitMetadata `yaml:"metadata"`
 	}
 	if err := yaml.Unmarshal(data, &identity); err != nil {
 		return fmt.Errorf("failed to parse local stackkit definition %s: %w", definitionPath, err)
 	}
-	if err := productkits.Validate(identity.Metadata.Name); err != nil {
-		return fmt.Errorf("invalid stackkit product in %s: %w", definitionPath, err)
+	if !productkits.MatchesAudienceFor(identity.Metadata.Name, identity.Metadata.AudienceOrDefault(), audience) {
+		return fmt.Errorf(
+			"invalid stackkit product in %s: %q is not a %s stackkit",
+			definitionPath,
+			identity.Metadata.Name,
+			audience,
+		)
 	}
 	if expectedName != "" && identity.Metadata.Name != expectedName {
 		return fmt.Errorf(
@@ -435,7 +459,38 @@ func GetDeployDir() string {
 
 // DiscoverStackKits scans directories for stackkit.yaml files and returns loaded StackKits.
 // It scans the given directories in order and deduplicates by name.
+//
+// The listing is the consumer/prosumer product line: a kit that declares
+// audience "business" is never returned here, even when it sits next to the
+// consumer kits in the same directory. A business kit is reachable only through
+// DiscoverStackKitsForAudience with an explicit business request.
 func (l *Loader) DiscoverStackKits(dirs ...string) ([]*models.StackKit, error) {
+	return l.DiscoverStackKitsForAudience(productkits.AudienceConsumer, dirs...)
+}
+
+// DiscoverStackKitsForAudience scans directories for stackkit.yaml files and
+// returns the kits whose audience matches the requested one.
+//
+// The declared metadata audience and the product taxonomy must agree before a
+// kit is listed, so a missing or wrong declaration excludes the kit from every
+// listing instead of widening one.
+func (l *Loader) DiscoverStackKitsForAudience(audience string, dirs ...string) ([]*models.StackKit, error) {
+	requested := strings.TrimSpace(audience)
+	if requested == "" {
+		requested = productkits.AudienceConsumer
+	}
+	switch requested {
+	case productkits.AudienceConsumer, productkits.AudienceBusiness, productkits.AudienceAll:
+	default:
+		return nil, fmt.Errorf(
+			"unsupported stackkit audience %q; expected %s, %s or %s",
+			requested,
+			productkits.AudienceConsumer,
+			productkits.AudienceBusiness,
+			productkits.AudienceAll,
+		)
+	}
+
 	var kits []*models.StackKit
 	seen := make(map[string]bool)
 
@@ -453,7 +508,10 @@ func (l *Loader) DiscoverStackKits(dirs ...string) ([]*models.StackKit, error) {
 				continue
 			}
 			sk, err := l.LoadStackKit(yamlPath)
-			if err != nil || !productkits.IsActive(sk.Metadata.Name) || seen[sk.Metadata.Name] {
+			if err != nil || seen[sk.Metadata.Name] {
+				continue
+			}
+			if !productkits.MatchesAudience(sk.Metadata, requested) {
 				continue
 			}
 			seen[sk.Metadata.Name] = true

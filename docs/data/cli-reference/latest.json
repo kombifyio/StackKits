@@ -89,6 +89,7 @@
       "flags": [],
       "subcommands": [
         "stackkit address bind",
+        "stackkit address cookie-policy",
         "stackkit address plan",
         "stackkit address session-zone"
       ]
@@ -128,6 +129,39 @@
           "name": "zone",
           "type": "string",
           "description": "Allocated install zone label: the stack is served from <zone>.<domain> with hosts <service>.<zone>.<domain>",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit address cookie-policy",
+      "name": "cookie-policy",
+      "parent": "stackkit address",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit address cookie-policy [flags]",
+      "short": "Describe the installation's cookie scope without issuing credentials",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "base",
+          "type": "string",
+          "description": "Installation base domain",
+          "required": true
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable policy",
+          "required": false
+        },
+        {
+          "name": "zone",
+          "type": "string",
+          "description": "Address zone kind",
           "required": false
         }
       ],
@@ -181,6 +215,61 @@
           "name": "zone",
           "type": "string",
           "description": "Already allocated private kombify.me zone for Auth and Hub; the existing PocketID origin is retained",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit adopt",
+      "name": "adopt",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit adopt [flags]",
+      "short": "Bring existing workloads under StackKit custody",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit adopt compose"
+      ]
+    },
+    {
+      "path": "stackkit adopt compose",
+      "name": "compose",
+      "parent": "stackkit adopt",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit adopt compose [flags]",
+      "short": "Adopt one running Compose project without replacing containers",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable evidence",
+          "required": false
+        },
+        {
+          "name": "no-recreate",
+          "type": "bool",
+          "description": "Preserve container identity",
+          "required": false
+        },
+        {
+          "name": "project-dir",
+          "type": "string",
+          "description": "Directory of the running Compose project",
+          "required": true
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "description": "Target runtime",
           "required": false
         }
       ],
@@ -1717,6 +1806,12 @@
           "required": false
         },
         {
+          "name": "clean-rollout",
+          "type": "bool",
+          "description": "Shorthand for --setup-style=clean (keeps mandatory Tier-1 safety init; skips Tier-2 automatic app personalization)",
+          "required": false
+        },
+        {
           "name": "expected-plan-hash",
           "type": "string",
           "description": "Require the canonical ResolvedPlan to match this sha256 digest immediately before Apply",
@@ -1759,6 +1854,12 @@
           "required": false
         },
         {
+          "name": "no-recreate",
+          "type": "bool",
+          "description": "Verify the existing deployment and converge adopted Compose projects without replacing containers",
+          "required": false
+        },
+        {
           "name": "preflight",
           "type": "string",
           "description": "Host admission policy before mutation: strict, warn (default), or skip",
@@ -1768,6 +1869,12 @@
           "name": "resolved-plan",
           "type": "string",
           "description": "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)",
+          "required": false
+        },
+        {
+          "name": "setup-style",
+          "type": "string",
+          "description": "Tier-2 app personalization style for this Apply (bootstrapped or clean; defaults to spec intent)",
           "required": false
         },
         {
@@ -4390,6 +4497,103 @@
       "subcommands": []
     },
     {
+      "path": "stackkit coolify",
+      "name": "coolify",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit coolify [flags]",
+      "short": "Inspect the Coolify integration",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit coolify facade"
+      ]
+    },
+    {
+      "path": "stackkit coolify facade",
+      "name": "facade",
+      "parent": "stackkit coolify",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit coolify facade [flags]",
+      "short": "Inspect agent authorization policy",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable policy",
+          "required": false,
+          "persistent": true
+        }
+      ],
+      "subcommands": [
+        "stackkit coolify facade call",
+        "stackkit coolify facade describe"
+      ]
+    },
+    {
+      "path": "stackkit coolify facade call",
+      "name": "call",
+      "parent": "stackkit coolify facade",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit coolify facade call [flags]",
+      "short": "Evaluate a tool request without executing it",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "project",
+          "type": "string",
+          "description": "Requested project",
+          "required": true
+        },
+        {
+          "name": "tool",
+          "type": "string",
+          "description": "Requested tool",
+          "required": true
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable policy",
+          "required": false,
+          "inheritedFrom": "stackkit coolify facade"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit coolify facade describe",
+      "name": "describe",
+      "parent": "stackkit coolify facade",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit coolify facade describe [flags]",
+      "short": "Describe available tools and token scopes",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable policy",
+          "required": false,
+          "inheritedFrom": "stackkit coolify facade"
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit device",
       "name": "device",
       "parent": "stackkit",
@@ -4596,6 +4800,39 @@
       "runnable": true,
       "examples": [],
       "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit diagnose",
+      "name": "diagnose",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit diagnose [flags]",
+      "short": "Observe host health and emit a redacted, secret-free diagnostic snapshot (ADR-0051)",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the secret-free observation snapshot as JSON",
+          "required": false
+        },
+        {
+          "name": "snapshot-path",
+          "type": "string",
+          "description": "Override snapshot output path (default .stackkit/runtime/observation-snapshot.json)",
+          "required": false
+        },
+        {
+          "name": "write-snapshot",
+          "type": "bool",
+          "description": "Atomically write the redacted observation snapshot for stackkit-server read-only mount",
+          "required": false
+        }
+      ],
       "subcommands": []
     },
     {
@@ -6686,7 +6923,7 @@
       "group": "reference",
       "usage": "stackkit host ssh apply [flags]",
       "short": "Apply a sealed SSH CA trust, revocation or host certificate delivery from stdin",
-      "description": "Read one sealed ssh-ca-trust, ssh-ca-revoke or ssh-host-certificate envelope on\nstdin, signed by the pinned delivering authority, and apply it to this server's\nsshd:\n\n  - ssh-ca-trust installs the owner's user CA keys as TrustedUserCAKeys\n    (/etc/ssh/stackkit/trusted_user_ca_keys) and one AuthorizedPrincipalsFile\n    per local user (/etc/ssh/stackkit/principals/<user>). Root is never a\n    target. An empty key list revokes like ssh-ca-revoke.\n  - ssh-ca-revoke removes that trust. Revocations take effect at once and are\n    never rolled back; one sshd cannot reload for is recorded as cleanup\n    pending and finished by 'host security repair'.\n  - ssh-host-certificate installs a host certificate beside the host key it\n    certifies, only if it names every --host-name (default: the system\n    hostname) and is currently valid.\n\nsshd is reloaded only after 'sshd -t' accepts the new configuration; a change\nthat fails is rolled back. The applied state is recorded in owner custody, so\n'host security verify' reports drift and 'host security repair' reinstalls it.",
+      "description": "Read one sealed ssh-ca-trust, ssh-ca-revoke or ssh-host-certificate envelope on\nstdin, signed by the pinned delivering authority, and apply it to this server's\nsshd:\n\n  - ssh-ca-trust installs the owner's user CA keys as TrustedUserCAKeys\n    (/etc/ssh/stackkit/trusted_user_ca_keys) and one AuthorizedPrincipalsFile\n    per local user (/etc/ssh/stackkit/principals/<user>). Root is never a\n    target. An empty key list revokes like ssh-ca-revoke.\n  - ssh-ca-revoke removes that trust. Revocations take effect at once and are\n    never rolled back; one sshd cannot reload for is recorded as cleanup\n    pending and finished by 'host security repair'.\n  - ssh-host-certificate installs a host certificate beside the host key it\n    certifies, only if it names every --host-name (default: the system\n    hostname) and is currently valid.\n\nsshd is reloaded only after 'sshd -t' accepts the new configuration. A failed\nobserve grant is reported separately and does not undo valid admin CA trust.\nThe desired state is recorded in owner custody, so\n'host security verify' reports drift and 'host security repair' reinstalls it.",
       "runnable": true,
       "examples": [
         {
@@ -7824,6 +8061,12 @@
       ],
       "flags": [
         {
+          "name": "address-zone",
+          "type": "string",
+          "description": "Address zone axis (custom-domain, kombify-me, or local-only); inferred from --domain and Kit when omitted",
+          "required": false
+        },
+        {
           "name": "admin-email",
           "type": "string",
           "description": "v0.6 compatibility only: admin email for login accounts",
@@ -7846,6 +8089,12 @@
           "name": "catalog-defaults",
           "type": "bool",
           "description": "Accept CUE catalog defaults for omitted native alternatives and compute profiles; persist explicit intent",
+          "required": false
+        },
+        {
+          "name": "clean-rollout",
+          "type": "bool",
+          "description": "Shorthand for --setup-style=clean (runs mandatory Tier-1 safety init only; skips Tier-2 automatic app personalization)",
           "required": false
         },
         {
@@ -8048,6 +8297,12 @@
           "name": "service-profile",
           "type": "string",
           "description": "v0.6 compatibility only: BaseKit service profile",
+          "required": false
+        },
+        {
+          "name": "setup-style",
+          "type": "string",
+          "description": "Setup style axis for Tier-2 app personalization (bootstrapped or clean; default bootstrapped)",
           "required": false
         },
         {
@@ -10753,6 +11008,45 @@
       "subcommands": []
     },
     {
+      "path": "stackkit repair",
+      "name": "repair",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit repair <action> [flags]",
+      "short": "Run an effect-classified host repair under ADR-0051 authorization and circuit breaker",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "approval-id",
+          "type": "string",
+          "description": "Verified owner approval ID for D-2026-11-20-06 guarded actions",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit repair decision as JSON",
+          "required": false
+        },
+        {
+          "name": "signature",
+          "type": "string",
+          "description": "Failure signature ID for circuit-breaker accounting",
+          "required": false
+        },
+        {
+          "name": "target",
+          "type": "string",
+          "description": "Optional service or workload target",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit resolve",
       "name": "resolve",
       "parent": "stackkit",
@@ -10794,6 +11088,46 @@
           "shorthand": "o",
           "type": "string",
           "description": "Write canonical ResolvedPlan JSON beneath the working directory instead of stdout",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit retry-appsetup",
+      "name": "retry-appsetup",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit retry-appsetup [workload] [flags]",
+      "short": "Retry degraded Tier-2 automatic app personalizations",
+      "description": "Retry Tier-2 automatic application personalization for workloads in\nbootstrap_degraded or failed state without re-running Core/OpenTofu apply.\n\nWithout a workload argument, retries every workload currently recorded as\nbootstrap_degraded (or failed) for the active Plan. Pass a workload name to\nretry one specific application, or pass --all to run Tier-2 personalization\nfor every pending application (including those skipped during Clean Rollout).",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit retry-appsetup",
+          "description": "Retry every application currently in bootstrap_degraded state"
+        },
+        {
+          "command": "stackkit retry-appsetup photos",
+          "description": "Retry one specific application"
+        },
+        {
+          "command": "stackkit retry-appsetup --all",
+          "description": "Run Tier-2 personalization for all pending applications (e.g. after a Clean Rollout)"
+        }
+      ],
+      "flags": [
+        {
+          "name": "all",
+          "type": "bool",
+          "description": "Retry all workloads declaring a Tier-2 setup action, including those skipped by Clean Rollout",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit machine-readable secret-free retry outcomes as JSON",
           "required": false
         }
       ],
@@ -12024,7 +12358,7 @@
       "group": "reference",
       "usage": "stackkit use-cases upgrade [slug] [flags]",
       "short": "Move one application to a newer release of its entry image, keeping its prior data for a rollback",
-      "description": "Move one selected application to a newer release of its entry image, without\ntouching unrelated applications or the StackKits release. --to names a tested\nrelease the catalog admits; --to with --digest sha256:... names an untested\nstable upstream release of the same image inside the module's release track\n(same major; a \"patch\" track also keeps the minor), which needs\n--accept-untested. A major release moves only with a StackKits release. An\nuntested tag is re-resolved from its registry for this node's platform and\nrefused when it no longer names that digest. The selection is stored as the\nworkload's release override {version, ref, digest, tested}. A later StackKits\nrelease whose default is at or above the override supersedes it; a newer\nin-track override is kept (--overrides reports which).\n\nThe command stops only that application, copies each of its governed volumes\ninto a retained volume, reads the copy back as a file-tree digest, records an\nowner-signed checkpoint and selects the target release. The application stays\nstopped until generate and apply start the target release.\n\n--apply runs the whole update on this node: checkpoint, generate, apply and\nlive verify. When generate, apply or verify fails, it rolls back to the prior\nrelease and data, applies again and finalizes that rollback. With --json the\nresult names update_outcome (updated, rolled_back, rollback_failed or\nrefused), reason_code and the prior and target version and digest.\n\n--rollback <operation-id> stops the application again, verifies the retained\ncopy, copies it back, proves the live data equals the checkpoint and selects the\nprior release; the next apply starts the prior release on exactly that data, and\ndata written since the checkpoint is discarded. Rolling back a checkpoint that\nnever completed releases it and restarts the unchanged application. While an\noperation is open, apply starts only the release it expects (or a later\nStackKits default that supersedes it); without one, apply refuses every move\nto an earlier release.\n--finalize <operation-id> removes the retained data once the change is\naccepted (or after the rollback was applied). --status reads a record.\n\nOn a node Homelab manages, a forward change also needs --capability: the\nexact Homelab-signed application-release.update capability for this use\ncase, release, digest and tested or untested kind, verified offline against\nthe Owner-approved Advanced trust before the application is stopped. The\nrecord keeps that authority, and the result reports the prior and target\nStackSpec hashes so Homelab's desired state follows the override. A\nstandalone node takes no capability.",
+      "description": "Move one selected application to a newer release of its entry image, without\ntouching unrelated applications or the StackKits release. --to names a tested\nrelease the catalog admits; --to with --digest sha256:... names an untested\nstable upstream release of the same image inside the module's release track\n(same major; a \"patch\" track also keeps the minor), which needs\n--accept-untested. A major release moves only with a StackKits release. An\nuntested tag is re-resolved from its registry for this node's platform and\nrefused when it no longer names that digest. The selection is stored as the\nworkload's release override {version, ref, digest, tested}. A later StackKits\nrelease whose default is at or above the override supersedes it; a newer\nin-track override is kept (--overrides reports which).\n\nThe command stops only that application, copies each of its governed volumes\ninto a retained volume, reads the copy back as a file-tree digest, records an\nowner-signed checkpoint and selects the target release. The application stays\nstopped until generate and apply start the target release.\n\n--apply runs the whole update on this node: checkpoint, generate, apply and\nlive verify. When generate, apply or verify fails, it rolls back to the prior\nrelease and data, applies again and finalizes that rollback. With --json the\nresult names update_outcome (updated, rolled_back, rollback_failed or\nrefused), reason_code and the prior and target version and digest.\n\n--rollback <operation-id> stops the application again, verifies the retained\ncopy, copies it back, proves the live data equals the checkpoint and selects the\nprior release; the next apply starts the prior release on exactly that data, and\ndata written since the checkpoint is discarded. Rolling back a checkpoint that\nnever completed releases it and restarts the unchanged application. With\n--apply the rollback runs to its end on this node: generate, apply and live\nverify start the prior release, and the rollback is finalized; a rollback whose\ndata is already restored only converges and finalizes. With --json the result\nis the same stackkit.application-update-result/v1 (update_outcome rolled_back,\nreason_code rollback_requested, or rollback_failed). While an operation is\nopen, apply starts only the release it expects (or a later StackKits default\nthat supersedes it); without one, apply refuses every move to an earlier\nrelease.\n--finalize <operation-id> removes the retained data once the change is\naccepted (or after the rollback was applied). A new forward change of the same\napplication accepts the release it moves from: an open, completed checkpoint\nwhose target release is applied is finalized under the same lock, after the new\nchange is admitted and before its own checkpoint starts. --rollback and\n--finalize take the use case slug as an optional expectation and refuse a\nrecord of another use case. --status reads a record.\n\nOn a node Homelab manages, a forward change also needs --capability: the\nexact Homelab-signed application-release.update capability for this use\ncase, release, digest and tested or untested kind, verified offline against\nthe Owner-approved Advanced trust before the application is stopped. The\nrecord keeps that authority, and the result reports the prior and target\nStackSpec hashes so Homelab's desired state follows the override. A\nstandalone node takes no capability.",
       "runnable": true,
       "examples": [
         {
@@ -12038,6 +12372,10 @@
         {
           "command": "stackkit use-cases upgrade --rollback release.vault.20261101T120000Z --owner-approve\nstackkit generate && stackkit apply",
           "description": "Return to the prior release and its data, then apply it"
+        },
+        {
+          "command": "stackkit use-cases upgrade vault --rollback release.vault.20261101T120000Z --apply --owner-approve --json",
+          "description": "Return to the prior release, apply, verify and finalize in one step"
         },
         {
           "command": "stackkit use-cases upgrade --finalize release.vault.20261101T120000Z --owner-approve",
@@ -12058,7 +12396,7 @@
         {
           "name": "apply",
           "type": "bool",
-          "description": "Run checkpoint, generate, apply and live verify, rolling back automatically on failure",
+          "description": "Run checkpoint, generate, apply and live verify, rolling back automatically on failure; with --rollback, run the rollback to its finalized end",
           "required": false
         },
         {

@@ -90,8 +90,8 @@ func (s *Server) requireStackActionServiceAuth(next http.Handler) http.Handler {
 		if !hasAnySecretStackAction(secrets) && len(s.config.ServiceAuthCallerKeys) == 0 {
 			writeStructuredError(w, r, http.StatusServiceUnavailable, skerrors.NewAuthError(
 				"service_auth_not_configured",
-				"SERVICE_AUTH_SECRET is required for internal StackActions",
-				skerrors.WithSuggestion("Set SERVICE_AUTH_SECRET in the StackKits runtime environment"),
+				"service auth is not configured for internal StackActions: set SERVICE_AUTH_ED25519_PUBLIC_KEYS or SERVICE_AUTH_SECRET",
+				skerrors.WithSuggestion("Set SERVICE_AUTH_ED25519_PUBLIC_KEYS (with SERVICE_AUTH_REQUIRE_ED25519=true to refuse HS256) or SERVICE_AUTH_SECRET in the StackKits runtime environment"),
 			))
 			return
 		}

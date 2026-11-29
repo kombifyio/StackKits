@@ -91,6 +91,26 @@ traefik_dashboard_insecure = false
 stacks_dir = "/opt/stacks"
 
 # =============================================================================
+# HOMEPAGE START PAGE
+# =============================================================================
+#
+# The Homepage dashboard at home.<domain> is generated from the StackKits
+# service catalog and is rewritten on every apply. Custom tiles, bookmarks and
+# theme preferences live in the overlay directory below; the StackKit never
+# writes into it, so they survive every apply.
+#
+# homepage_overlay_dir = "/etc/stackkit/homepage/custom"
+#
+# Live application widgets (Immich, Jellyfin) read their credential from the
+# container environment. Leave a credential empty to keep the plain health
+# tile instead of a live widget.
+#
+# homepage_immich_api_key   = "…"
+# homepage_jellyfin_api_key = "…"
+#
+# See docs/HOMEPAGE_STARTPAGE.md for the overlay schema and the widget rules.
+
+# =============================================================================
 # SERVICE URLS (Quick mental model)
 # =============================================================================
 # Default (ports mode):

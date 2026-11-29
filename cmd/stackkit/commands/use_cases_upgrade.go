@@ -68,12 +68,22 @@ refused), reason_code and the prior and target version and digest.
 copy, copies it back, proves the live data equals the checkpoint and selects the
 prior release; the next apply starts the prior release on exactly that data, and
 data written since the checkpoint is discarded. Rolling back a checkpoint that
-never completed releases it and restarts the unchanged application. While an
-operation is open, apply starts only the release it expects (or a later
-StackKits default that supersedes it); without one, apply refuses every move
-to an earlier release.
+never completed releases it and restarts the unchanged application. With
+--apply the rollback runs to its end on this node: generate, apply and live
+verify start the prior release, and the rollback is finalized; a rollback whose
+data is already restored only converges and finalizes. With --json the result
+is the same stackkit.application-update-result/v1 (update_outcome rolled_back,
+reason_code rollback_requested, or rollback_failed). While an operation is
+open, apply starts only the release it expects (or a later StackKits default
+that supersedes it); without one, apply refuses every move to an earlier
+release.
 --finalize <operation-id> removes the retained data once the change is
-accepted (or after the rollback was applied). --status reads a record.
+accepted (or after the rollback was applied). A new forward change of the same
+application accepts the release it moves from: an open, completed checkpoint
+whose target release is applied is finalized under the same lock, after the new
+change is admitted and before its own checkpoint starts. --rollback and
+--finalize take the use case slug as an optional expectation and refuse a
+record of another use case. --status reads a record.
 
 On a node Homelab manages, a forward change also needs --capability: the
 exact Homelab-signed application-release.update capability for this use
@@ -93,6 +103,9 @@ standalone node takes no capability.`,
   stackkit use-cases upgrade --rollback release.vault.20261101T120000Z --owner-approve
   stackkit generate && stackkit apply
 
+  # Return to the prior release, apply, verify and finalize in one step
+  stackkit use-cases upgrade vault --rollback release.vault.20261101T120000Z --apply --owner-approve --json
+
   # Accept the result and remove the retained data
   stackkit use-cases upgrade --finalize release.vault.20261101T120000Z --owner-approve
 
@@ -110,22 +123,26 @@ standalone node takes no capability.`,
 			switch {
 			case modes != 1:
 				return errors.New("choose exactly one of <slug> --to, --rollback, --finalize, --status or --overrides")
-			case o.to == "" && (o.digest != "" || o.acceptUntested || o.apply || o.capability != ""):
-				return errors.New("--digest, --accept-untested, --apply and --capability belong to <slug> --to")
+			case o.to == "" && (o.digest != "" || o.acceptUntested || o.capability != ""):
+				return errors.New("--digest, --accept-untested and --capability belong to <slug> --to")
+			case o.apply && o.to == "" && o.rollback == "":
+				return errors.New("--apply belongs to <slug> --to or --rollback")
 			case o.to != "" && len(args) != 1:
 				return errors.New("--to requires the use case slug")
-			case o.to == "" && len(args) != 0:
-				return errors.New("--rollback, --finalize, --status and --overrides take no slug")
+			case (o.status != "" || o.overrides) && len(args) != 0:
+				return errors.New("--status and --overrides take no slug")
 			case o.status != "":
 				return runApplicationReleaseStatus(cmd, *o)
 			case o.overrides:
 				return runApplicationReleaseOverrides(cmd, *o)
 			case !o.ownerApprove:
 				return errors.New("--owner-approve is required: the application is stopped while its data is copied")
+			case o.rollback != "" && o.apply:
+				return runApplicationReleaseRollbackApply(cmd, optionalUseCaseSlug(args), *o)
 			case o.rollback != "":
-				return runApplicationReleaseRollback(cmd, *o)
+				return runApplicationReleaseRollback(cmd, optionalUseCaseSlug(args), *o)
 			case o.finalize != "":
-				return runApplicationReleaseFinalize(cmd, *o)
+				return runApplicationReleaseFinalize(cmd, optionalUseCaseSlug(args), *o)
 			}
 			return runApplicationReleaseForward(cmd, strings.TrimSpace(args[0]), *o)
 		},
@@ -133,7 +150,7 @@ standalone node takes no capability.`,
 	cmd.Flags().StringVar(&o.to, "to", "", "Release (image tag) to move the selected application to")
 	cmd.Flags().StringVar(&o.digest, "digest", "", "Exact sha256 manifest digest of the --to release; required for a release outside the catalog")
 	cmd.Flags().BoolVar(&o.acceptUntested, "accept-untested", false, "Accept a release the catalog has not tested (inside the module's release track only)")
-	cmd.Flags().BoolVar(&o.apply, "apply", false, "Run checkpoint, generate, apply and live verify, rolling back automatically on failure")
+	cmd.Flags().BoolVar(&o.apply, "apply", false, "Run checkpoint, generate, apply and live verify, rolling back automatically on failure; with --rollback, run the rollback to its finalized end")
 	cmd.Flags().StringVar(&o.rollback, "rollback", "", "Return the application of this release operation to its prior release and data")
 	cmd.Flags().StringVar(&o.finalize, "finalize", "", "Remove the retained data of this release operation")
 	cmd.Flags().StringVar(&o.status, "status", "", "Read one release operation record")
@@ -249,6 +266,8 @@ const (
 	updateFailedVerify             = "verify_failed"
 	updateFailedCheckpoint         = "checkpoint_failed"
 	updateFailedRollback           = "rollback_failed"
+	updateRefusedRollback          = "rollback_refused"
+	updateRollbackRequested        = "rollback_requested"
 	updateTestFaultInjected        = "test_fault_injected"
 	updateOutcomeUpdated           = "updated"
 	updateOutcomeRolledBack        = "rolled_back"
@@ -257,9 +276,12 @@ const (
 	applicationUpdateResultVersion = "stackkit.application-update-result/v1"
 )
 
-// applicationUpdateRefusal refuses an update before any runtime change.
+// applicationUpdateRefusal refuses an update before any runtime change. open
+// is the release operation that still governs the application, when that is
+// the reason, so the caller can roll it back or finalize it.
 type applicationUpdateRefusal struct {
 	reason string
+	open   *applicationrelease.Record
 	err    error
 }
 
@@ -350,12 +372,9 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
-	open, found, err := applicationrelease.OpenFor(wd, selected.workload)
+	replaced, err := replaceableApplicationRelease(wd, selected.workload)
 	if err != nil {
 		return applicationrelease.Record{}, err
-	}
-	if found {
-		return applicationrelease.Record{}, refuseUpdate(updateRefusedOperationOpen, "release operation %s still governs %s (%s); roll it back or finalize it first", open.OperationID, selected.workload, open.State)
 	}
 	specPath, _, _, err := config.NewLoader(wd).ResolveStackSpecPathForRead(specFile)
 	if err != nil {
@@ -399,9 +418,10 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 		PriorSpecHash: current.SpecHash, TargetSpecHash: candidate.SpecHash, PriorSpec: current.CanonicalStackSpec, TargetSpec: candidate.CanonicalStackSpec,
 	}
 	return checkpointApplicationRelease(ctx, service, specPath, record, func(record applicationrelease.Record) (applicationrelease.Record, error) {
-		if open, found, err := applicationrelease.OpenFor(wd, selected.workload); err != nil {
+		open, found, err := applicationrelease.OpenFor(wd, selected.workload)
+		if err != nil {
 			return record, err
-		} else if found {
+		} else if found && open.OperationID != replaced {
 			return record, fmt.Errorf("release operation %s now governs %s", open.OperationID, selected.workload)
 		}
 		// The intent switch at the end compares the exact prior spec hash, so a
@@ -423,8 +443,89 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 				return record, err
 			}
 		}
+		if found {
+			// The admitted forward change accepts the applied release it moves
+			// from. Only once everything this checkpoint derives is in hand and
+			// the intent is still the one it was admitted on is the replaced
+			// operation's retained data removed, before this checkpoint
+			// retains the data of the running release.
+			if err := requireApplicationReleaseSpecHash(service, specPath, record.PriorSpecHash); err != nil {
+				return record, err
+			}
+			if err := acceptReplacedApplicationRelease(ctx, wd, open); err != nil {
+				return record, err
+			}
+		}
 		return record, nil
 	})
+}
+
+// requireApplicationReleaseSpecHash refuses when the StackSpec no longer has
+// the canonical hash a release change was admitted on.
+func requireApplicationReleaseSpecHash(service *architecturev2.Service, specPath, hash string) error {
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		return err
+	}
+	current, err := service.ValidateStackSpec(raw)
+	if err != nil {
+		return err
+	}
+	if current.SpecHash != hash {
+		return fmt.Errorf("intent changed after the release change was admitted (spec hash %s); nothing was accepted", current.SpecHash)
+	}
+	return nil
+}
+
+// replaceableApplicationRelease returns the open release operation of the
+// workload that a new forward change accepts: a completed checkpoint whose
+// target release is applied. Any other open operation refuses the change and
+// is named in the refusal.
+func replaceableApplicationRelease(wd, workload string) (string, error) {
+	open, found, err := applicationrelease.OpenFor(wd, workload)
+	if err != nil || !found {
+		return "", err
+	}
+	applied, err := applicationReleaseTargetApplied(wd, open)
+	if err != nil {
+		return "", err
+	}
+	if !applied {
+		return "", &applicationUpdateRefusal{reason: updateRefusedOperationOpen, open: &open, err: fmt.Errorf("release operation %s still governs %s (%s); roll it back or finalize it first", open.OperationID, workload, open.State)}
+	}
+	return open.OperationID, nil
+}
+
+// applicationReleaseTargetApplied reports whether a completed checkpoint's
+// target release is the one this node's runtime custody starts.
+func applicationReleaseTargetApplied(wd string, record applicationrelease.Record) (bool, error) {
+	if record.State != applicationrelease.StateCheckpointed {
+		return false, nil
+	}
+	image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
+	if err != nil {
+		return false, err
+	}
+	return applied && image == record.TargetImage.Ref+"@"+record.TargetImage.Digest, nil
+}
+
+// acceptReplacedApplicationRelease finalizes the open operation a new forward
+// change replaces. The caller holds the lifecycle lock; the operation is
+// checked again under it.
+func acceptReplacedApplicationRelease(ctx context.Context, wd string, open applicationrelease.Record) error {
+	applied, err := applicationReleaseTargetApplied(wd, open)
+	if err != nil {
+		return err
+	}
+	if !applied {
+		return fmt.Errorf("release operation %s changed to %s before it was accepted", open.OperationID, open.State)
+	}
+	runtime, err := restoreactivation.NewDockerRuntime(wd)
+	if err != nil {
+		return err
+	}
+	_, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, open.OperationID)
+	return err
 }
 
 // resumeApplicationReleaseCheckpoint continues an interrupted checkpoint from
@@ -471,6 +572,9 @@ func finishApplicationReleaseForward(ctx context.Context, cmd *cobra.Command, o 
 			}
 			if record.OperationID != "" {
 				result = applicationUpdateResultFor(record, result.Outcome, result.Reason, result.Message)
+			}
+			if refusal != nil && refusal.open != nil {
+				result.OpenOperationID, result.OpenOperationState = refusal.open.OperationID, refusal.open.State
 			}
 			return writeApplicationUpdateResult(cmd, o, result, err)
 		}

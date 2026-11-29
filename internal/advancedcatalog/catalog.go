@@ -425,7 +425,7 @@ func New() Catalog {
 				Events: []EventPhase{changeSetPrepareEvents},
 				Modes:  capabilityModes,
 			},
-		}, append(append(applicationOperations(), applicationTransferReceiveEntry(), applicationTransferConfigurationEntry(), applicationReleaseUpdateEntry()), ownApplicationOperations()...)...),
+		}, append(append(applicationOperations(), applicationTransferReceiveEntry(), applicationTransferConfigurationEntry(), applicationReleaseUpdateEntry()), append(applicationReleaseCloseEntries(), ownApplicationOperations()...)...)...),
 	}
 	slices.SortFunc(catalog.Operations, func(a, b Operation) int { return cmp.Compare(a.Operation, b.Operation) })
 	return catalog
@@ -472,6 +472,7 @@ func placeholders() []Placeholder {
 	return []Placeholder{
 		{Name: "workloadRef", Description: "Exact selected application workload."},
 		{Name: "useCase", Description: "Exact selected catalog use case.", Pattern: `^[a-z0-9][a-z0-9-]{0,62}$`},
+		{Name: "releaseOperationId", Description: "Exact application release operation ID an update returned (operation_id).", Pattern: `^release\.[a-z0-9][a-z0-9-]{0,62}\.[0-9]{8}T[0-9]{6}Z$`},
 		{Name: "releaseTag", Description: "Exact release (image tag) of the use case's application.", Pattern: `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`},
 		{Name: "imageDigest", Description: "Exact sha256 manifest digest of the release.", Pattern: sha},
 		{Name: "containerId", Description: "Exact immutable Docker container ID.", Pattern: `^[0-9a-f]{64}$`},

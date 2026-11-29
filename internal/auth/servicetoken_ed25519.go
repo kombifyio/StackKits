@@ -12,10 +12,11 @@ import (
 )
 
 // Per-caller Ed25519 service identity, wire-compatible with
-// kombify-go-common/servicecall (kept inline for the same reason as
-// SignServiceToken). A receiver holds only public keys, each bound to one
-// caller service, so it can neither mint tokens nor let one caller speak for
-// another. HS256 stays accepted until SERVICE_AUTH_REQUIRE_ED25519=true.
+// kombify-go-common/servicecall (kept inline for the same reason the shared
+// service-token vocabulary is kept inline). A receiver holds only public keys,
+// each bound to one caller service, so it can neither mint tokens nor let one
+// caller speak for another. HS256 stays accepted until
+// SERVICE_AUTH_REQUIRE_ED25519=true.
 const (
 	EnvEd25519PublicKeys = "SERVICE_AUTH_ED25519_PUBLIC_KEYS"
 	EnvRequireEd25519    = "SERVICE_AUTH_REQUIRE_ED25519"
@@ -71,8 +72,9 @@ func LoadEd25519FromEnv() (map[string]CallerPublicKey, bool, error) {
 
 // SignServiceTokenEd25519 mints an EdDSA service token with the caller's own
 // seed. kid and the claim shape match kombify-go-common/servicecall. The
-// seed is 32 bytes; the header carries kid. HS256 stays on SignServiceToken
-// for callers that do not have a key yet.
+// seed is 32 bytes; the header carries kid. It is the only signer this
+// package keeps: a caller without a key signs through
+// kombify-go-common/servicecall instead.
 func SignServiceTokenEd25519(svc, target, kid string, seed []byte, ttl time.Duration) (string, error) {
 	if svc == "" || target == "" {
 		return "", fmt.Errorf("auth: svc and target are required")

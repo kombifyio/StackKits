@@ -13,6 +13,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 )
@@ -68,6 +69,12 @@ type Request struct {
 	ExpectedSpecHash string
 	BuildVersion     string
 	Authority        *architecturev2.Service
+	// AdmitPrivilegedRouteSettlement lets an explicit candidate replace a stored
+	// intent the current contract refuses for privileged access policies
+	// without the owner opt-in, when it is exactly their settlement. A writer
+	// that authors intent itself (a kit template) never sets it, so a template
+	// default can never stand in for the owner's choice.
+	AdmitPrivilegedRouteSettlement bool
 	// RequireAlreadyApplied admits only an unchanged existing canonical intent.
 	// It cannot create or replace intent, even with a matching expected hash.
 	RequireAlreadyApplied bool
@@ -79,6 +86,11 @@ type Result struct {
 	SpecHash         string
 	PreviousSpecHash string
 	Canonical        []byte
+
+	// Settlement is set when the replaced intent was refused for privileged
+	// access policies without the owner opt-in and the candidate settled them.
+	// PreviousSpecHash is then the Revision of the stored bytes.
+	Settlement *Settlement
 }
 
 // Persist acquires the non-blocking intent writer lock before validating
@@ -235,37 +247,52 @@ func persist(request Request) (result Result, returnErr error) {
 			return result, fmt.Errorf("read stable current StackSpec intent: %w", err)
 		}
 		current, err := authority.ValidateStackSpec(currentRaw)
-		if err != nil {
-			return result, &Error{
-				Code: ErrInvalidCurrent, CandidateSpecHash: result.SpecHash,
-				Cause: fmt.Errorf("existing intent is not CUE-valid StackSpec v2; migrate or repair it explicitly: %w", err),
+		var ownerDecision *resolvedplan.PrivilegedRouteOwnerDecision
+		if err != nil && request.AdmitPrivilegedRouteSettlement && errors.As(err, &ownerDecision) {
+			// The stored intent predates the owner opt-in rule for privileged
+			// routes. Only the settlement of exactly the refused policies may
+			// replace it; nothing is inferred from the stored value.
+			settlement, settleErr := admitStoredIntentSettlement(authority, currentRaw, candidate, ownerDecision.SettlementPolicyRefs(), expected, request.RequireAlreadyApplied)
+			if settleErr != nil {
+				return result, settleErr
 			}
-		}
-		if err := admitPersistedDataProfile(current.CanonicalStackSpec); err != nil {
-			return result, &Error{Code: ErrInvalidCurrent, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash, Cause: err}
-		}
-		result.PreviousSpecHash = current.SpecHash
-		switch {
-		case current.SpecHash == result.SpecHash:
-			result.Outcome = OutcomeAlreadyApplied
-		case request.RequireAlreadyApplied:
-			return result, &Error{Code: ErrResumeRequired, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
-				Cause: fmt.Errorf("resume cannot replace existing canonical StackSpec v2 intent")}
-		case expected == "":
-			return result, &Error{
-				Code: ErrCASRequired, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
-				Cause: fmt.Errorf("expected_spec_hash is required to replace existing StackSpec v2 intent"),
-			}
-		case expected != current.SpecHash:
-			return result, &Error{
-				Code: ErrCASConflict, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
-				Cause: fmt.Errorf("expected_spec_hash does not match current CUE-normalized intent"),
-			}
-		default:
 			if _, err := view.WriteAtomic0600(portable, result.Canonical); err != nil {
-				return result, fmt.Errorf("replace canonical StackSpec v2 intent under CAS lock: %w", err)
+				return result, fmt.Errorf("replace the stored intent with its privileged route settlement under CAS lock: %w", err)
 			}
-			result.Outcome = OutcomeReplaced
+			result.PreviousSpecHash, result.Outcome, result.Settlement = Revision(currentRaw), OutcomeReplaced, &settlement
+		} else {
+			if err != nil {
+				return result, &Error{
+					Code: ErrInvalidCurrent, CandidateSpecHash: result.SpecHash,
+					Cause: fmt.Errorf("existing intent is not CUE-valid StackSpec v2; migrate or repair it explicitly: %w", err),
+				}
+			}
+			if err := admitPersistedDataProfile(current.CanonicalStackSpec); err != nil {
+				return result, &Error{Code: ErrInvalidCurrent, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash, Cause: err}
+			}
+			result.PreviousSpecHash = current.SpecHash
+			switch {
+			case current.SpecHash == result.SpecHash:
+				result.Outcome = OutcomeAlreadyApplied
+			case request.RequireAlreadyApplied:
+				return result, &Error{Code: ErrResumeRequired, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
+					Cause: fmt.Errorf("resume cannot replace existing canonical StackSpec v2 intent")}
+			case expected == "":
+				return result, &Error{
+					Code: ErrCASRequired, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
+					Cause: fmt.Errorf("expected_spec_hash is required to replace existing StackSpec v2 intent"),
+				}
+			case expected != current.SpecHash:
+				return result, &Error{
+					Code: ErrCASConflict, CurrentSpecHash: current.SpecHash, CandidateSpecHash: result.SpecHash,
+					Cause: fmt.Errorf("expected_spec_hash does not match current CUE-normalized intent"),
+				}
+			default:
+				if _, err := view.WriteAtomic0600(portable, result.Canonical); err != nil {
+					return result, fmt.Errorf("replace canonical StackSpec v2 intent under CAS lock: %w", err)
+				}
+				result.Outcome = OutcomeReplaced
+			}
 		}
 	}
 

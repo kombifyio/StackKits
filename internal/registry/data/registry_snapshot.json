@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-11-29T11:35:34Z",
+  "generated_at": "2026-11-29T18:50:54Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -490,6 +490,9 @@
       "description": "IaC-managed homelab start dashboard generated from the StackKits service catalog",
       "tool_name": "homepage",
       "module_slug": "homepage",
+      "alternatives": [
+        "homarr"
+      ],
       "local_slug": "home",
       "public_slug": "home",
       "legacy_aliases": [
@@ -1152,6 +1155,18 @@
         "name": "Apache Guacamole",
         "website": "https://guacamole.apache.org",
         "docs": "https://guacamole.apache.org/doc/gug/",
+        "license": "Apache-2.0"
+      }
+    },
+    {
+      "tool_name": "homarr",
+      "module_slug": "homarr",
+      "display_name": "Homarr",
+      "service_key": "home",
+      "vendor": {
+        "name": "Homarr",
+        "website": "https://homarr.dev/",
+        "docs": "https://homarr.dev/docs/",
         "license": "Apache-2.0"
       }
     },
@@ -1831,6 +1846,20 @@
         "cloud",
         "pi"
       ]
+    },
+    {
+      "slug": "homarr",
+      "display_name": "Homarr",
+      "version": "1.0.0",
+      "layer": "L3-application",
+      "description": "Opt-in drag-and-drop homelab startpage; IaC-managed Homepage remains the default",
+      "contract_hash": "03e21b575087eebe494a11d3637328f4034c2feee5cb3565b3d9c77e9322ae21",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ],
+      "core": true
     },
     {
       "slug": "home-assistant",

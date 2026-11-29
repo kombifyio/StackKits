@@ -294,6 +294,9 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		ExpectedSpecHash: initExpectedSpecHash,
 		BuildVersion:     version,
 		Authority:        service,
+		// Only an explicit candidate states the owner's settlement; intent this
+		// command materializes from the kit template never does.
+		AdmitPrivilegedRouteSettlement: strings.TrimSpace(initCandidateSpec) != "",
 	}
 	if err := admitPreinstalledInit(cmd, wd, stackkitName, validation.CanonicalStackSpec, service, &request); err != nil {
 		return err
@@ -306,7 +309,21 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w; current spec hash: %s. Review the current intent, then retry with --expected-spec-hash %s",
 				err, storeErr.CurrentSpecHash, storeErr.CurrentSpecHash)
 		}
+		if errors.As(err, &storeErr) && storeErr.Code == stackspecintent.ErrSettlementOnly {
+			return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w; stored intent revision: %s. Settle each named policy as local-only, or keep it remote with ownerRemoteOptIn, human+device authentication and owner step-up, and change nothing else",
+				err, storeErr.CurrentSpecHash)
+		}
 		return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w", err)
+	}
+	if result.Settlement != nil {
+		refs := make([]string, 0, len(result.Settlement.Policies))
+		for ref := range result.Settlement.Policies {
+			refs = append(refs, ref)
+		}
+		sort.Strings(refs)
+		for _, ref := range refs {
+			printSuccess("Settled privileged access policy %s: %s", ref, result.Settlement.Policies[ref])
+		}
 	}
 
 	switch result.Outcome {

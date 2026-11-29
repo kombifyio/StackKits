@@ -135,6 +135,11 @@
       "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
     },
     {
+      "name": "releaseOperationId",
+      "description": "Exact application release operation ID an update returned (operation_id).",
+      "pattern": "^release\\.[a-z0-9][a-z0-9-]{0,62}\\.[0-9]{8}T[0-9]{6}Z$"
+    },
+    {
       "name": "releaseTag",
       "description": "Exact release (image tag) of the use case's application.",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
@@ -386,6 +391,97 @@
           "status": "success",
           "schemaVersion": "stackkit.local-advanced-trust/v1",
           "schema": "schemas/stackkit-local-advanced-trust-v1.schema.json"
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-release.finalize",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Accept one application update: remove the data its checkpoint retained, only once the target release (after a rollback: the prior release) is applied. The record turns finalized and the application takes its next update; a repeated finalize of a finalized record changes nothing. A new update of the same application accepts an applied update by itself.",
+      "command": "stackkit use-cases upgrade --finalize",
+      "argv": [
+        "use-cases",
+        "upgrade",
+        "{useCase}",
+        "--finalize",
+        "{releaseOperationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-release-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_rollback.go",
+          "description": "Command-result data: the release operation with state finalized and the removed retained volumes."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.command-result/v1",
+          "schema": "schemas/stackkit-command-result-v1.schema.json",
+          "description": "The record stays open: it belongs to another use case, its release is not applied, it is not a completed checkpoint or rollback, or a retained volume could not be removed (some may already be gone; repeat the finalize, a rollback then refuses before it changes live data)."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-release.rollback",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Return one updated application to the release and data of its checkpoint and run that to its end: stop it, verify and restore the retained copy, select the prior release, generate, apply and live verify it, then finalize the rollback. Data written since the checkpoint is discarded. A rollback whose data is already restored only converges and finalizes; an incomplete checkpoint is released.",
+      "command": "stackkit use-cases upgrade --rollback",
+      "argv": [
+        "use-cases",
+        "upgrade",
+        "{useCase}",
+        "--rollback",
+        "{releaseOperationId}",
+        "--apply",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "Command-result data: update_outcome rolled_back, reason_code rollback_requested, the prior release now running and the finalized operation."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "update_outcome refused (nothing changed: another use case, or nothing to roll back) or rollback_failed (repeat the rollback)."
         }
       ],
       "events": [],

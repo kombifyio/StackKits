@@ -16,6 +16,17 @@ depend on them.
 | `alternative` | Curated swap for a default in the same group. | Same generated contract shape as the default, documented migration/limits, and explicit user selection. |
 | `optional` | Available but off by default. | CUE validation, generate path, documented enablement, and known gaps. |
 
+## Operator-owned configuration surfaces
+
+Some configuration belongs to the person or the agent operating a deployed
+stack rather than to the generated artifacts. The StackKit owns the generated
+side and never overwrites the operator-owned side.
+
+| Surface | Owner | Contract |
+| --- | --- | --- |
+| Homepage overlay under `/etc/stackkit/homepage/custom/` | Operator or agent | Declared in `modules/homepage/module.cue`; see [Homepage Start Page](HOMEPAGE_STARTPAGE.md). |
+| Homepage widget credentials (`homepage_immich_api_key`, `homepage_jellyfin_api_key`) | Operator | Sensitive OpenTofu variables; empty leaves the plain health tile in place. |
+
 ## Current Basement Kit Platform Matrix
 
 | Concern | Release value |
@@ -205,6 +216,17 @@ owned by the [Architecture v2 catalog](../foundation/architecture_v2_catalog.cue
 4. Update docs and website copy only after the source contract is decided.
 5. Run the affected behavioral gate. Packaging, activation, and stable promotion
    use their separately declared evidence paths.
+
+### Kit audience
+
+A kit manifest may declare its audience in `metadata.audience`
+(`consumer` | `business`), defined by
+[`schemas.#KitAudience`](../schemas/kit_metadata_document.cue). Omitting it
+means `consumer`, so a kit published before the field existed keeps validating
+and keeps its behavior. A kit that declares `audience: business` is never
+returned by consumer listing or onboarding; it is reachable only when the
+business audience is requested explicitly. A business kit composes the
+existing foundation modules and never changes a consumer kit default.
 
 ### AppModuleV3 declarations (Stage 1 pilots)
 

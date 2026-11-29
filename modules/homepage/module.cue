@@ -135,7 +135,91 @@ Contract: foundation.#ModuleContract & {
 					containerNameSource: "service-catalog-module-map"
 					note:                "Homepage health badges must use Docker container status. Browser-facing .localhost hostnames are not resolvable from inside the Homepage container."
 				}
-				generatedFiles: ["settings.yaml", "services.yaml", "widgets.yaml", "docker.yaml"]
+				generatedFiles: ["settings.yaml", "services.yaml", "widgets.yaml", "bookmarks.yaml", "docker.yaml"]
+
+				// Generated + user/agent-owned merge layer.
+				//
+				// The generatedFiles above are owned by the StackKit and are
+				// rewritten from the service catalog on every apply. The
+				// overlay files below are owned by the person or the agent
+				// operating the stack, live outside the StackKit's write set,
+				// and are merged into the generated configuration at apply
+				// time. They therefore survive every `stackkit apply`,
+				// every template regeneration and every service change
+				// without drift and without being overwritten.
+				overlay: {
+					dir:        "/etc/stackkit/homepage/custom"
+					owner:      "user-or-agent"
+					preserved:  true
+					mergeOrder: "generated-then-overlay"
+					precedence: "overlay-wins"
+					files: {
+						services: {
+							file:  "services.yaml"
+							shape: "map[group]map[service]attributes"
+							merge: "per-group, per-service"
+							note: "The overlay attributes are merged into the generated service and win per key; the generated attributes the overlay does not name stay in place. The live widget of a service the catalog enables (Immich, Jellyfin, Traefik) is applied last, so the managed live widget definition wins over an overlay widget of the same service. A tile only the overlay knows is added to its group."
+						}
+						bookmarks: {
+							file:  "bookmarks.yaml"
+							shape: "map[group]map[bookmark]attributes"
+							merge: "per-group, per-bookmark"
+							note: "Bookmarks are merged into the group of the same name; a group only the overlay knows is added as a new group."
+						}
+						settings: {
+							file:  "settings.yaml"
+							shape: "map[setting]value"
+							merge: "per-setting; `layout` merges per layout group"
+							note: "Theme, color and title overrides belong here. `layout` is merged per group so a column change does not drop the generated groups."
+						}
+						widgets: {
+							file:  "widgets.yaml"
+							shape: "list[widget]"
+							merge: "per-widget-type"
+							note: "The overlay replaces a generated widget of the same type and adds every widget type the generated configuration does not have."
+						}
+					}
+					notes: [
+						"An overlay file that does not exist is not an error: the generated configuration is used unchanged.",
+						"An overlay file that is not valid YAML fails the apply closed, so a broken customization never silently disappears from the start page.",
+						"The overlay directory is never written by the StackKit. IaC only creates the empty directory.",
+					]
+				}
+
+				// Live per-app widgets.
+				//
+				// A widget credential is never part of the generated YAML.
+				// The generated configuration references Homepage's native
+				// placeholder and the container receives the value through
+				// the container environment (HOMEPAGE_VAR_*) or through a
+				// secret file (HOMEPAGE_FILE_*). A widget whose credential
+				// is not populated is not rendered at all, so the service
+				// keeps its Docker health tile instead of showing a broken
+				// widget.
+				widgets: {
+					credentialPlaceholder: "{{HOMEPAGE_VAR_<NAME>}}"
+					secretFilePlaceholder:  "{{HOMEPAGE_FILE_<NAME>}}"
+					envPrefix:              "HOMEPAGE_VAR_"
+					degradeTo:              "docker-health-tile"
+					apps: {
+						"Immich": {
+							type:       "immich"
+							credential: "IMMICH_API_KEY"
+							fields:     ["photos", "videos", "storage"]
+						}
+						"Jellyfin": {
+							type:       "jellyfin"
+							credential: "JELLYFIN_API_KEY"
+							fields:     []
+						}
+						"Traefik": {
+							type:       "traefik"
+							credential: ""
+							fields:     ["routers", "services", "middleware"]
+						}
+					}
+					note: "Traefik needs no credential because the StackKits Traefik exposes its API insecurely on the internal port. Immich and Jellyfin need an API key with read access."
+				}
 			}
 
 			labels: {

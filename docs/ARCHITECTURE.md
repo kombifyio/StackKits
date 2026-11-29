@@ -2563,6 +2563,35 @@ by StackKits are projected from the exact pinned module during OSS export.
 | Public docs | `README.md`, `docs/` | Homelab/BaseKit OSS documentation and CLI install contract. |
 | Release automation | `.github/workflows`, `.goreleaser.yaml`, `scripts/public/` | CI, release, server image, private website validation, and curated Homelab/Basement Kit OSS mirror sync. The old `scripts/sync-public.sh` path is intentionally deprecated. |
 
+## Homepage Start Page
+
+The Homepage dashboard is generated from the same CUE service catalog as the
+Node Hub: `foundation/templates/simple/main.tf` builds `settings.yaml`,
+`services.yaml`, `widgets.yaml`, `bookmarks.yaml` and `docker.yaml` and
+delivers them into the container through the Docker API. Because the generated
+files are rewritten on every apply, the customizations a person or an agent
+owns live in a separate overlay layer:
+
+- The overlay lives in `/etc/stackkit/homepage/custom/`. The StackKit creates
+  the empty directory and never writes into it, so every file there survives
+  an apply, a rollout and a template regeneration.
+- The merge happens at apply time, in the same template, and is deterministic:
+  the overlay wins per key, the generated configuration keeps every key the
+  overlay does not name, and the generated service order stays intact.
+- The merge contract — overlay paths, file shapes and merge rules — is declared
+  in `modules/homepage/module.cue` under `services.homepage.config`, so
+  downstream Homelab and agent tooling reads one declaration instead of
+  parsing the template.
+
+Live application widgets follow the same rule: the generated widget carries
+Homepage's native `{{HOMEPAGE_VAR_*}}` placeholder and the container receives
+the credential through the environment. A widget whose credential is empty is
+not rendered, and the service keeps its Docker health tile.
+
+`mise run check:homepage-overlay` evaluates the merge block against fixtures
+and proves that a simulated re-apply keeps the custom tiles, bookmarks and
+live widgets intact. See [Homepage Start Page](HOMEPAGE_STARTPAGE.md).
+
 ## Core Data Flow
 
 1. `stackkit init --owner-source=local` verifies the exact published release,

@@ -14,6 +14,7 @@ This document collects the runtime configuration surfaces for StackKits. CUE rem
 | `stackkit-server` flags/env | Operators or platform | Local API auth, CORS, rate limits, and log directory. |
 | Registry snapshot | Release pipeline | Read-only, CUE-derived catalog mirror baked into CLI/runtime; it has no Admin or DB availability dependency. |
 | Historical test-harness inputs | Historical versions only | Removed Fresh-VM, Simulate, provider, DNS-test, and proxy-harness inputs; no native-v2 lifecycle dependency. |
+| Homepage overlay under `/etc/stackkit/homepage/custom/` | Operators or agents | Custom tiles, bookmarks, theme and widgets that survive every apply; see [Homepage Start Page](HOMEPAGE_STARTPAGE.md). |
 
 ## Stack Spec
 

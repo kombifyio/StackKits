@@ -181,15 +181,34 @@ type stackKitSummary struct {
 	Description string   `json:"description"`
 	Version     string   `json:"version"`
 	Maturity    string   `json:"maturity"`
+	Audience    string   `json:"audience"`
 	Status      string   `json:"status,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
 }
 
+// stackKitAudience resolves the audience of a catalog request.
+//
+// The consumer/prosumer product line is the default everywhere. A business kit
+// is only reachable when the business audience is requested explicitly, so the
+// consumer catalog never resolves a business kit by name.
+func stackKitAudience(r *http.Request) (string, error) {
+	return productkits.NormalizeAudience(r.URL.Query().Get("audience"))
+}
+
 func (s *Server) handleListStackKits(w http.ResponseWriter, r *http.Request) {
-	loader := config.NewLoader(s.config.BaseDir)
-	discovered, err := loader.DiscoverStackKits(s.config.BaseDir)
+	// The catalog lists the consumer/prosumer product line unless the caller
+	// explicitly asks for another audience. A business kit therefore never
+	// reaches consumer onboarding by default (D-2026-11-28-07).
+	audience, err := stackKitAudience(r)
 	if err != nil {
-		slog.Warn("failed to discover stackkits", "error", err, "baseDir", s.config.BaseDir)
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	loader := config.NewLoader(s.config.BaseDir)
+	discovered, err := loader.DiscoverStackKitsForAudience(audience, s.config.BaseDir)
+	if err != nil {
+		slog.Warn("failed to discover stackkits", "error", err, "baseDir", s.config.BaseDir, "audience", audience)
 	}
 
 	kits := make([]stackKitSummary, 0, len(discovered))
@@ -200,6 +219,7 @@ func (s *Server) handleListStackKits(w http.ResponseWriter, r *http.Request) {
 			Description: sk.Metadata.Description,
 			Version:     sk.Metadata.Version,
 			Maturity:    sk.Metadata.Maturity,
+			Audience:    sk.Metadata.AudienceOrDefault(),
 			Status:      sk.Metadata.Status,
 			Tags:        sk.Metadata.Tags,
 		})
@@ -232,9 +252,14 @@ func (s *Server) handleGetStackKit(w http.ResponseWriter, r *http.Request) {
 		writeStructuredError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	audience, err := stackKitAudience(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	loader := config.NewLoader(s.config.BaseDir)
-	dir, err := loader.FindStackKitDir(name)
+	dir, err := loader.FindStackKitDirForAudience(name, audience)
 	if err != nil {
 		writeStructuredError(w, r, http.StatusNotFound, stackKitNotFoundError(name))
 		return
@@ -257,9 +282,14 @@ func (s *Server) handleGetStackKitSchema(w http.ResponseWriter, r *http.Request)
 		writeStructuredError(w, r, http.StatusBadRequest, err)
 		return
 	}
+	audience, err := stackKitAudience(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	loader := config.NewLoader(s.config.BaseDir)
-	dir, err := loader.FindStackKitDir(name)
+	dir, err := loader.FindStackKitDirForAudience(name, audience)
 	if err != nil {
 		writeStructuredError(w, r, http.StatusNotFound, stackKitNotFoundError(name))
 		return
@@ -294,9 +324,14 @@ func (s *Server) handleGetStackKitDefaults(w http.ResponseWriter, r *http.Reques
 		s.handleGetArchitectureV2AuthoringDefaults(w, r, name)
 		return
 	}
+	audience, err := stackKitAudience(r)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	loader := config.NewLoader(s.config.BaseDir)
-	dir, err := loader.FindStackKitDir(name)
+	dir, err := loader.FindStackKitDirForAudience(name, audience)
 	if err != nil {
 		writeStructuredError(w, r, http.StatusNotFound, stackKitNotFoundError(name))
 		return

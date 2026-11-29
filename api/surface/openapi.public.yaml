@@ -412,6 +412,16 @@ paths:
       operationId: listStackKits
       summary: List all available StackKits
       tags: [Catalog]
+      parameters:
+        - name: audience
+          in: query
+          required: false
+          description: >-
+            Audience of the kits to list. The default is the consumer/prosumer product line; a business kit is only listed when the business audience is requested explicitly.
+          schema:
+            type: string
+            enum: [consumer, business, all]
+            default: consumer
       responses:
         "200":
           description: List of StackKit summaries
@@ -432,6 +442,7 @@ paths:
       tags: [Catalog]
       parameters:
         - $ref: "#/components/parameters/StackKitName"
+        - $ref: "#/components/parameters/StackKitAudience"
       responses:
         "200":
           description: Full StackKit configuration
@@ -452,6 +463,7 @@ paths:
       tags: [Catalog]
       parameters:
         - $ref: "#/components/parameters/StackKitName"
+        - $ref: "#/components/parameters/StackKitAudience"
       responses:
         "200":
           description: CUE schema content
@@ -470,6 +482,7 @@ paths:
       tags: [Catalog]
       parameters:
         - $ref: "#/components/parameters/StackKitName"
+        - $ref: "#/components/parameters/StackKitAudience"
       responses:
         "200":
           description: Default spec values
@@ -1049,6 +1062,16 @@ components:
       schema:
         type: string
         pattern: "^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+    StackKitAudience:
+      name: audience
+      in: query
+      required: false
+      description: >-
+        Audience of the kit to read. The default is the consumer/prosumer product line; a business kit is only read when the business audience is requested explicitly.
+      schema:
+        type: string
+        enum: [consumer, business, all]
+        default: consumer
     RunID:
       name: runID
       in: path
@@ -7341,6 +7364,11 @@ components:
         maturity:
           type: string
           enum: [supported, preview, alpha]
+        audience:
+          type: string
+          description: >-
+            Audience of the kit. A kit that declares no audience is a consumer kit.
+          enum: [consumer, business]
         status:
           type: string
         tags:
@@ -7409,6 +7437,11 @@ components:
         maturity:
           type: string
           enum: [supported, preview, alpha]
+        audience:
+          type: string
+          description: >-
+            Audience of the kit. A kit that declares no audience is a consumer kit.
+          enum: [consumer, business]
         status:
           type: string
         tags:

@@ -22,9 +22,12 @@ import (
 // open, so live data is unchanged and the unchanged application restarts.
 // Every precondition is checked under the lifecycle lock before live data is
 // touched, and the retained copy is read back before it overwrites live data.
-func runApplicationReleaseRollback(cmd *cobra.Command, o useCaseUpgradeOptions) error {
+func runApplicationReleaseRollback(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
 	defer cancel()
+	if _, err := expectApplicationReleaseUseCase(getWorkDir(), strings.TrimSpace(o.rollback), slug); err != nil {
+		return err
+	}
 	record, abandoned, err := rollbackApplicationRelease(ctx, getWorkDir(), strings.TrimSpace(o.rollback))
 	if err != nil {
 		return err
@@ -138,9 +141,12 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string) (appl
 // runApplicationReleaseFinalize removes the retained data. After a rollback
 // it first requires the prior release to be applied, because the open
 // rolled-back record is what admits that earlier release.
-func runApplicationReleaseFinalize(cmd *cobra.Command, o useCaseUpgradeOptions) error {
+func runApplicationReleaseFinalize(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
 	defer cancel()
+	if _, err := expectApplicationReleaseUseCase(getWorkDir(), strings.TrimSpace(o.finalize), slug); err != nil {
+		return err
+	}
 	record, err := finalizeApplicationRelease(ctx, getWorkDir(), strings.TrimSpace(o.finalize))
 	if err != nil {
 		return err
@@ -156,35 +162,80 @@ func finalizeApplicationRelease(ctx context.Context, wd, operation string) (appl
 	}
 	err = withLifecycleMutation(wd, "use-cases upgrade", func() error {
 		var err error
-		if record, err = applicationrelease.Read(wd, operation); err != nil {
-			return err
-		}
-		if record.State != applicationrelease.StateCheckpointed && record.State != applicationrelease.StateRolledBack {
-			return fmt.Errorf("release operation %s is %s; only a completed checkpoint or rollback is finalized", record.OperationID, record.State)
-		}
-		if record.State == applicationrelease.StateRolledBack {
-			image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
-			if err != nil {
-				return err
-			}
-			if !applied || image != record.PriorImage.Ref+"@"+record.PriorImage.Digest {
-				return fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
-			}
-		}
-		authority := applicationReleaseAuthority(record)
-		for _, volume := range authority.VolumeDetails {
-			if err := runtime.CleanupRollback(ctx, authority, volume); err != nil {
-				return err
-			}
-		}
-		if err := applicationrelease.RemoveRetainedRuntimeFiles(wd, record); err != nil {
-			return err
-		}
-		record.State = applicationrelease.StateFinalized
-		record, err = applicationrelease.Persist(wd, record)
+		record, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, operation)
 		return err
 	})
 	return record, err
+}
+
+// finalizeApplicationReleaseLocked removes the retained data of one completed
+// checkpoint or applied rollback; the caller holds the lifecycle lock.
+func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime restoreactivation.Runtime, operation string) (applicationrelease.Record, error) {
+	record, err := applicationrelease.Read(wd, operation)
+	if err != nil {
+		return record, err
+	}
+	if record.State == applicationrelease.StateFinalized {
+		// A repeated finalize (a lost answer) reads back the closed record
+		// and changes nothing.
+		return record, nil
+	}
+	if record.State != applicationrelease.StateCheckpointed && record.State != applicationrelease.StateRolledBack {
+		return record, fmt.Errorf("release operation %s is %s; only a completed checkpoint or rollback is finalized", record.OperationID, record.State)
+	}
+	if record.State == applicationrelease.StateCheckpointed {
+		// Accepting a change removes the only way back to the prior data, so
+		// the target release must be the one the node's runtime starts.
+		applied, err := applicationReleaseTargetApplied(wd, record)
+		if err != nil {
+			return record, err
+		}
+		if !applied {
+			return record, fmt.Errorf("apply %s %s before accepting it; the retained data of %s stays", record.WorkloadRef, record.TargetRelease, record.PriorRelease)
+		}
+	}
+	if record.State == applicationrelease.StateRolledBack {
+		image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
+		if err != nil {
+			return record, err
+		}
+		if !applied || image != record.PriorImage.Ref+"@"+record.PriorImage.Digest {
+			return record, fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
+		}
+	}
+	authority := applicationReleaseAuthority(record)
+	for _, volume := range authority.VolumeDetails {
+		if err := runtime.CleanupRollback(ctx, authority, volume); err != nil {
+			return record, err
+		}
+	}
+	if err := applicationrelease.RemoveRetainedRuntimeFiles(wd, record); err != nil {
+		return record, err
+	}
+	record.State = applicationrelease.StateFinalized
+	return applicationrelease.Persist(wd, record)
+}
+
+// optionalUseCaseSlug is the use case slug --rollback and --finalize may name.
+func optionalUseCaseSlug(args []string) string {
+	if len(args) == 1 {
+		return strings.TrimSpace(args[0])
+	}
+	return ""
+}
+
+// expectApplicationReleaseUseCase reads one release operation and, when the
+// caller named a use case, refuses a record of another one before anything
+// changes.
+func expectApplicationReleaseUseCase(wd, operation, slug string) (applicationrelease.Record, error) {
+	record, err := applicationrelease.Read(wd, operation)
+	if err != nil {
+		return record, err
+	}
+	if slug != "" && record.UseCaseRef != slug {
+		return record, fmt.Errorf("release operation %s belongs to use case %s, not %s; nothing was changed", record.OperationID, record.UseCaseRef, slug)
+	}
+	return record, nil
 }
 
 // requireApplicationReleaseIntent refuses before any runtime change when the

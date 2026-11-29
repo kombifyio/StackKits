@@ -1010,7 +1010,7 @@ func allowedArgs(args, components []string) bool {
 		tail, err := strconv.Atoi(args[4])
 		return err == nil && tail >= 1 && tail <= 200 && allowedComponents(args[5:], components)
 	}
-	return false
+	return isAllowedPilotLogArgs(args, components)
 }
 
 func allowedComponents(requested, declared []string) bool {

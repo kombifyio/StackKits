@@ -518,6 +518,26 @@ variable "homepage_image" {
   default     = "ghcr.io/gethomepage/homepage:latest"
 }
 
+variable "homepage_immich_api_key" {
+  type        = string
+  description = "Immich API key for the Homepage Immich widget. Empty leaves the widget out and keeps the service health tile."
+  default     = ""
+  sensitive   = true
+}
+
+variable "homepage_jellyfin_api_key" {
+  type        = string
+  description = "Jellyfin API key for the Homepage Jellyfin widget. Empty leaves the widget out and keeps the service health tile."
+  default     = ""
+  sensitive   = true
+}
+
+variable "homepage_overlay_dir" {
+  type        = string
+  description = "Directory holding the user- or agent-owned Homepage overlay files. IaC never writes into it."
+  default     = "/etc/stackkit/homepage/custom"
+}
+
 variable "admin_email" {
   type        = string
   description = "Admin email for login accounts (TinyAuth, Coolify, Kuma)"
@@ -2516,26 +2536,15 @@ locals {
   # secondary homelab start page; Node Hub remains the first-run entrypoint.
   # Docker discovery goes through a socket proxy instead of a direct writable
   # docker.sock mount in the Homepage container.
+  #
+  # The generated files are owned by the StackKit and are rewritten from the
+  # catalog on every apply. The overlay files under
+  # /etc/stackkit/homepage/custom are owned by the person or the agent
+  # operating the stack: IaC never writes them and merges them into the
+  # generated configuration below. Custom tiles, bookmarks and theme or layout
+  # preferences therefore survive every `stackkit apply` and every template
+  # regeneration without drift and without being overwritten.
   # =============================================================================
-  homepage_settings_yaml = yamlencode({
-    title       = var.dashboard_title
-    description = "StackKits Homelab"
-    startUrl    = "${local.proto}://${local.domains.home}"
-    theme       = "dark"
-    color       = "slate"
-    target      = "_blank"
-    layout = {
-      Platform = {
-        style   = "row"
-        columns = 4
-      }
-      Applications = {
-        style   = "row"
-        columns = 4
-      }
-    }
-  })
-
   homepage_container_names = {
     auth    = "tinyauth"
     base    = "dashboard"
@@ -2550,9 +2559,8 @@ locals {
     whoami  = "whoami"
   }
 
-  homepage_services = [
-    {
-      Platform = concat(
+  homepage_services_groups = {
+    Platform = concat(
 {{ range catalogSection "Platform" .Catalog }}{{ if hasEnableVar . }}        var.{{ .EnableVar }} ? [{
           "{{ .DisplayName }}" = {
             href        = "${local.proto}://${local.domains.{{ .Key }}}"
@@ -2570,9 +2578,8 @@ locals {
           }
         }],
 {{ end }}{{ end }}      )
-    },
-    {
-      Applications = concat(
+    }
+    Applications = concat(
 {{ range catalogSection "Applications" .Catalog }}{{ if hasEnableVar . }}        var.{{ .EnableVar }} ? [{
           "{{ .DisplayName }}" = {
             href        = "${local.proto}://${local.domains.{{ .Key }}}"
@@ -2591,10 +2598,151 @@ locals {
         }],
 {{ end }}{{ end }}      )
     }
+  }
+
+  # HOMEPAGE-OVERLAY-MERGE-BEGIN
+  # The block below is the generated-plus-user/agent merge layer. It reads the
+  # overlay files owned by the person or the agent operating the stack and
+  # merges them into the configuration generated from the service catalog.
+  # cmd/homepage-overlay-check evaluates this exact block against fixtures, so
+  # keep it free of template directives.
+  homepage_overlay_dir = var.homepage_overlay_dir
+
+  homepage_overlay_services_file  = fileexists("${local.homepage_overlay_dir}/services.yaml") ? file("${local.homepage_overlay_dir}/services.yaml") : ""
+  homepage_overlay_bookmarks_file = fileexists("${local.homepage_overlay_dir}/bookmarks.yaml") ? file("${local.homepage_overlay_dir}/bookmarks.yaml") : ""
+  homepage_overlay_settings_file  = fileexists("${local.homepage_overlay_dir}/settings.yaml") ? file("${local.homepage_overlay_dir}/settings.yaml") : ""
+  homepage_overlay_widgets_file   = fileexists("${local.homepage_overlay_dir}/widgets.yaml") ? file("${local.homepage_overlay_dir}/widgets.yaml") : ""
+
+  # An absent or empty overlay file is not an error and leaves the generated
+  # configuration unchanged. A malformed overlay file fails the apply closed,
+  # so a broken customization never silently disappears from the start page.
+  homepage_overlay_services  = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_services_file) == "" ? "{}" : local.homepage_overlay_services_file)))
+  homepage_overlay_bookmarks = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_bookmarks_file) == "" ? "{}" : local.homepage_overlay_bookmarks_file)))
+  homepage_overlay_settings  = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_settings_file) == "" ? "{}" : local.homepage_overlay_settings_file)))
+  homepage_overlay_widgets   = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_widgets_file) == "" ? "[]" : local.homepage_overlay_widgets_file)))
+
+  # Live per-app widgets. A credential is never part of the generated YAML: the
+  # widget carries Homepage's native placeholder and the container receives the
+  # value through the container environment (HOMEPAGE_VAR_*) or a secret file
+  # (HOMEPAGE_FILE_*). A widget whose credential is not populated is not
+  # rendered at all, so the service keeps its Docker health tile instead of
+  # showing a broken widget.
+  homepage_immich_api_url   = local.setup_immich_url
+  homepage_jellyfin_api_url = local.is_host ? "http://127.0.0.1:${local.host_ports.jellyfin}" : "http://jellyfin:8096"
+  homepage_traefik_api_url  = local.is_host ? "http://127.0.0.1:8080" : "http://traefik:8080"
+
+  homepage_service_widget_catalog = {
+    "Immich" = {
+      enabled = var.enable_immich && var.homepage_immich_api_key != ""
+      widget = {
+        type   = "immich"
+        url    = local.homepage_immich_api_url
+        key    = "{{HOMEPAGE_VAR_IMMICH_API_KEY}}"
+        fields = ["photos", "videos", "storage"]
+      }
+    }
+    "Jellyfin" = {
+      enabled = var.enable_jellyfin && var.homepage_jellyfin_api_key != ""
+      widget = {
+        type = "jellyfin"
+        url  = local.homepage_jellyfin_api_url
+        key  = "{{HOMEPAGE_VAR_JELLYFIN_API_KEY}}"
+      }
+    }
+    "Traefik" = {
+      enabled = local.stackkit_traefik_enabled
+      widget = {
+        type = "traefik"
+        url  = local.homepage_traefik_api_url
+      }
+    }
+  }
+
+  homepage_service_widgets = jsondecode(jsonencode({
+    for sname, sdef in local.homepage_service_widget_catalog : sname => { widget = sdef.widget } if sdef.enabled
+  }))
+
+  homepage_settings_generated = jsondecode(jsonencode({
+    title       = var.dashboard_title
+    description = "StackKits Homelab"
+    startUrl    = "${local.proto}://${local.domains.home}"
+    theme       = "dark"
+    color       = "slate"
+    target      = "_blank"
+    layout = {
+      Platform = {
+        style   = "row"
+        columns = 4
+      }
+      Applications = {
+        style   = "row"
+        columns = 4
+      }
+    }
+  }))
+
+  # `layout` is merged per layout group so a column change in the overlay does
+  # not drop the groups the StackKit generated.
+  homepage_settings_layout_merged = merge([
+    for gname in distinct(concat(
+      keys(local.homepage_settings_generated.layout),
+      keys(lookup(local.homepage_overlay_settings, "layout", jsondecode("{}")))
+    )) :
+    jsondecode(jsonencode({
+      (gname) = merge(
+        lookup(local.homepage_settings_generated.layout, gname, jsondecode("{}")),
+        lookup(lookup(local.homepage_overlay_settings, "layout", jsondecode("{}")), gname, jsondecode("{}"))
+      )
+    }))
+  ]...)
+
+  homepage_settings_merged = jsondecode(jsonencode(merge(
+    local.homepage_settings_generated,
+    local.homepage_overlay_settings,
+    { layout = local.homepage_settings_layout_merged }
+  )))
+
+  homepage_settings_yaml = yamlencode(local.homepage_settings_merged)
+
+  # The generated service groups are merged with the overlay service groups.
+  # A generated service keeps its catalog order and gains the overlay
+  # attributes; an overlay service the catalog does not know is appended to
+  # its group; an overlay group the catalog does not know becomes a new group.
+  # The live widget of an app is applied last, so an overlay that redefines a
+  # service cannot drop the widget and a service without a populated widget
+  # credential keeps its plain health tile.
+  homepage_services_groups_merged = jsondecode(jsonencode(local.homepage_services_groups))
+
+  homepage_services = [
+    for gname in distinct(concat(
+      keys(local.homepage_services_groups_merged),
+      keys(local.homepage_overlay_services)
+    )) : {
+      (gname) = concat(
+        [
+          for entry in lookup(local.homepage_services_groups_merged, gname, []) :
+          { (keys(entry)[0]) = merge(
+            merge(
+              entry[keys(entry)[0]],
+              lookup(lookup(local.homepage_overlay_services, gname, jsondecode("{}")), keys(entry)[0], jsondecode("{}"))
+            ),
+            lookup(local.homepage_service_widgets, keys(entry)[0], jsondecode("{}"))
+          ) }
+        ],
+        [
+          for sname in setsubtract(
+            toset(keys(lookup(local.homepage_overlay_services, gname, jsondecode("{}")))),
+            toset([for e in lookup(local.homepage_services_groups_merged, gname, []) : keys(e)[0]])
+          ) :
+          { (sname) = lookup(lookup(local.homepage_overlay_services, gname, jsondecode("{}")), sname, jsondecode("{}")) }
+        ]
+      )
+    }
   ]
+
   homepage_services_yaml = yamlencode(local.homepage_services)
 
-  homepage_widgets_yaml = yamlencode([
+  homepage_widgets_generated = [
     {
       resources = {
         cpu    = true
@@ -2612,7 +2760,73 @@ locals {
         }
       }
     }
-  ])
+  ]
+
+  # Widgets are merged per widget type: the overlay replaces the options of a
+  # generated widget of the same type and adds every type the generated
+  # configuration does not have.
+  #
+  # The generated widgets keep the order the service catalog produced them in
+  # and an overlay-only widget type is appended after them. Sorting the widget
+  # types alphabetically would reshuffle the dashboard on every apply, so the
+  # merge walks the generated list instead of the key set.
+  homepage_widgets_overlay_merged = jsondecode(jsonencode(merge(local.homepage_overlay_widgets...)))
+  homepage_widgets_generated_types = { for widget in local.homepage_widgets_generated : keys(widget)[0] => true }
+
+  homepage_widgets_merged = concat(
+    [
+      for widget in local.homepage_widgets_generated :
+      jsondecode(jsonencode({
+        (keys(widget)[0]) = merge(
+          widget[keys(widget)[0]],
+          lookup(local.homepage_widgets_overlay_merged, keys(widget)[0], jsondecode("{}"))
+        )
+      }))
+    ],
+    [
+      for widget in local.homepage_overlay_widgets :
+      jsondecode(jsonencode({
+        (keys(widget)[0]) = widget[keys(widget)[0]]
+      }))
+      if !lookup(local.homepage_widgets_generated_types, keys(widget)[0], false)
+    ]
+  )
+
+  homepage_widgets_yaml = yamlencode(local.homepage_widgets_merged)
+
+  # Bookmarks are merged per group and per bookmark the same way services are.
+  homepage_bookmarks_generated = jsondecode(jsonencode({
+    "StackKits" = {
+      "Node Hub" = {
+        href = "${local.proto}://${local.domains.base}"
+        abbr = "NH"
+      }
+      "Homepage" = {
+        href = "${local.proto}://${local.domains.home}"
+        abbr = "HP"
+      }
+    }
+  }))
+
+  homepage_bookmarks = [
+    for gname in distinct(concat(
+      keys(local.homepage_bookmarks_generated),
+      keys(local.homepage_overlay_bookmarks)
+    )) : {
+      (gname) = [
+        for bname in distinct(concat(
+          keys(lookup(local.homepage_bookmarks_generated, gname, jsondecode("{}"))),
+          keys(lookup(local.homepage_overlay_bookmarks, gname, jsondecode("{}")))
+        )) :
+        { (bname) = [merge(
+          lookup(lookup(local.homepage_bookmarks_generated, gname, jsondecode("{}")), bname, jsondecode("{}")),
+          lookup(lookup(local.homepage_overlay_bookmarks, gname, jsondecode("{}")), bname, jsondecode("{}"))
+        )] }
+      ]
+    }
+  ]
+
+  homepage_bookmarks_yaml = yamlencode(local.homepage_bookmarks)
 
   homepage_docker_yaml = yamlencode({
     stackkit = {
@@ -2620,6 +2834,7 @@ locals {
       port = local.host_ports.socket_proxy
     }
   })
+  # HOMEPAGE-OVERLAY-MERGE-END
 }
 
 # =============================================================================
@@ -6500,6 +6715,28 @@ resource "local_file" "homepage_docker" {
   content  = local.homepage_docker_yaml
 }
 
+resource "local_file" "homepage_bookmarks" {
+  count = var.enable_homepage ? 1 : 0
+
+  filename = "${path.module}/.homepage-bookmarks.yaml"
+  content  = local.homepage_bookmarks_yaml
+}
+
+# The overlay directory holds the user- or agent-owned Homepage customizations.
+# IaC only creates the empty directory and never writes into it, so every file
+# a person or an agent drops there survives the next apply untouched.
+resource "null_resource" "homepage_overlay_dir" {
+  count = var.enable_homepage ? 1 : 0
+
+  triggers = {
+    dir = local.homepage_overlay_dir
+  }
+
+  provisioner "local-exec" {
+    command = "mkdir -p '${local.homepage_overlay_dir}' && chmod 0755 '${local.homepage_overlay_dir}'"
+  }
+}
+
 resource "docker_image" "homepage_socket_proxy" {
   count = var.enable_homepage ? 1 : 0
   name  = "ghcr.io/tecnativa/docker-socket-proxy:latest"
@@ -6636,10 +6873,23 @@ resource "docker_container" "homepage" {
     file    = "/app/config/docker.yaml"
   }
 
-  env = [
-    "HOMEPAGE_ALLOWED_HOSTS=${local.domains.home},localhost,127.0.0.1",
-    "PORT=${local.is_host ? local.host_ports.homepage : 3000}",
-  ]
+  upload {
+    content = local.homepage_bookmarks_yaml
+    file    = "/app/config/bookmarks.yaml"
+  }
+
+  # Widget credentials reach the container through the environment only. The
+  # generated YAML carries Homepage's native {{HOMEPAGE_VAR_*}} placeholder and
+  # never the credential itself. An unset credential leaves the variable out
+  # entirely, and the matching widget is not rendered.
+  env = concat(
+    [
+      "HOMEPAGE_ALLOWED_HOSTS=${local.domains.home},localhost,127.0.0.1",
+      "PORT=${local.is_host ? local.host_ports.homepage : 3000}",
+    ],
+    var.homepage_immich_api_key != "" ? ["HOMEPAGE_VAR_IMMICH_API_KEY=${var.homepage_immich_api_key}"] : [],
+    var.homepage_jellyfin_api_key != "" ? ["HOMEPAGE_VAR_JELLYFIN_API_KEY=${var.homepage_jellyfin_api_key}"] : [],
+  )
 
   labels {
     label = "stackkit.layer"
@@ -6708,6 +6958,8 @@ resource "docker_container" "homepage" {
     local_file.homepage_services,
     local_file.homepage_widgets,
     local_file.homepage_docker,
+    local_file.homepage_bookmarks,
+    null_resource.homepage_overlay_dir,
   ]
 }
 

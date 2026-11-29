@@ -307,6 +307,8 @@ stackkit use-cases upgrade --finalize <operation-id> --owner-approve
 stackkit use-cases upgrade --rollback <operation-id> --owner-approve
 stackkit generate
 stackkit apply
+# or return, apply, verify and finalize in one step
+stackkit use-cases upgrade vault --rollback <operation-id> --apply --owner-approve --json
 ```
 
 The checkpoint stops only that application, copies each governed volume into
@@ -319,7 +321,21 @@ the prior release, so the next `apply` starts it on exactly that data; data
 written since the checkpoint is discarded. While an operation is open, `apply`
 starts only the release it expects (none while a checkpoint or rollback is
 incomplete); without one, `apply` refuses every move to an earlier release. `--finalize` removes the retained
-copy; after a rollback it first requires the prior release to be applied.
+copy once the target release is applied (after a rollback: the prior
+release), and a repeated finalize of a finalized record changes nothing. A
+new forward change of the same application accepts the release it moves from:
+an open, completed checkpoint whose target release is applied is finalized
+under the same lock once the new change is admitted and its authority derived
+on an unchanged intent, before its own checkpoint starts; any other open operation refuses the change and the result names it
+(`open_operation_id`, `open_operation_state`). `--rollback` and `--finalize`
+take the use case slug as an optional expectation and refuse a record of
+another use case. `--rollback <operation-id> --apply` runs the rollback to its
+end (restore, generate, apply, live verify, finalize; a rollback whose data is
+already restored only converges and finalizes) and reports
+`stackkit.application-update-result/v1` with `update_outcome` `rolled_back` and
+`reason_code` `rollback_requested`, or `rollback_failed`. Homelab dispatches
+both as the catalog operations `application-release.rollback` and
+`application-release.finalize`.
 `--status <operation-id>` reads the record; `--operation-id` resumes an
 interrupted checkpoint, and `--rollback` on one releases it and restarts the
 unchanged application. The retained copy lives on the same disk; it is a

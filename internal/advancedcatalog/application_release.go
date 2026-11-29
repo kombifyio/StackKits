@@ -30,3 +30,56 @@ func applicationReleaseUpdateEntry() Operation {
 		Modes:  Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability},
 	}
 }
+
+// Catalog operations that close one application release operation. Both act
+// only inside the owner-signed record the update left: a rollback returns the
+// application to the release and data of its checkpoint, a finalize removes
+// the retained copy once the person accepts the result. Like
+// application.stack.restore-original and release-original they take the
+// Owner's approval and no capability: they admit no new release, and
+// {useCase} refuses a record of another use case before anything changes.
+const (
+	OperationApplicationReleaseRollback = "application-release.rollback"
+	OperationApplicationReleaseFinalize = "application-release.finalize"
+)
+
+func applicationReleaseCloseEntries() []Operation {
+	update := ref("stackkit.application-update-result/v1", "cmd/stackkit/commands/use_cases_upgrade_apply.go")
+	release := ref("stackkit.application-release-result/v1", "cmd/stackkit/commands/use_cases_upgrade_rollback.go")
+	return []Operation{
+		{
+			Operation: OperationApplicationReleaseFinalize, Status: StatusAvailable, SinceRelease: SincePending,
+			Summary: "Accept one application update: remove the data its checkpoint retained, only once the target release (after a rollback: the prior release) is applied. " +
+				"The record turns finalized and the application takes its next update; a repeated finalize of a finalized record changes nothing. A new update of the same application accepts an applied update by itself.",
+			Command:      "stackkit use-cases upgrade --finalize",
+			Argv:         []string{"use-cases", "upgrade", "{useCase}", "--finalize", "{releaseOperationId}", "--owner-approve", "--json"},
+			OptionalArgs: []OptionalArgs{},
+			Mutates:      true,
+			Requires:     Requirements{OwnerApproval: true},
+			Inputs:       []Input{},
+			Results: []Outcome{
+				{Status: "success", ContractRef: release, Description: "Command-result data: the release operation with state finalized and the removed retained volumes."},
+				{Status: "failed", ContractRef: ref(CommandResultSchemaVersion, CommandResultSchema), Description: "The record stays open: it belongs to another use case, its release is not applied, it is not a completed checkpoint or rollback, or a retained volume could not be removed (some may already be gone; repeat the finalize, a rollback then refuses before it changes live data)."},
+			},
+			Events: []EventPhase{},
+			Modes:  Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+		},
+		{
+			Operation: OperationApplicationReleaseRollback, Status: StatusAvailable, SinceRelease: SincePending,
+			Summary: "Return one updated application to the release and data of its checkpoint and run that to its end: stop it, verify and restore the retained copy, select the prior release, generate, apply and live verify it, then finalize the rollback. " +
+				"Data written since the checkpoint is discarded. A rollback whose data is already restored only converges and finalizes; an incomplete checkpoint is released.",
+			Command:      "stackkit use-cases upgrade --rollback",
+			Argv:         []string{"use-cases", "upgrade", "{useCase}", "--rollback", "{releaseOperationId}", "--apply", "--owner-approve", "--json"},
+			OptionalArgs: []OptionalArgs{},
+			Mutates:      true,
+			Requires:     Requirements{OwnerApproval: true},
+			Inputs:       []Input{},
+			Results: []Outcome{
+				{Status: "success", ContractRef: update, Description: "Command-result data: update_outcome rolled_back, reason_code rollback_requested, the prior release now running and the finalized operation."},
+				{Status: "failed", ContractRef: update, Description: "update_outcome refused (nothing changed: another use case, or nothing to roll back) or rollback_failed (repeat the rollback)."},
+			},
+			Events: []EventPhase{},
+			Modes:  Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+		},
+	}
+}

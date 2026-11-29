@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/applicationrelease"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
@@ -41,6 +42,11 @@ type applicationUpdateResult struct {
 	// CapabilityID names the Homelab capability that admitted the change on
 	// a managed node.
 	CapabilityID string `json:"capability_id,omitempty"`
+	// OpenOperationID and OpenOperationState name the release operation that
+	// still governs the application when it refuses a new change
+	// (reason_code release_operation_open).
+	OpenOperationID    string                   `json:"open_operation_id,omitempty"`
+	OpenOperationState applicationrelease.State `json:"open_operation_state,omitempty"`
 }
 
 func applicationUpdateResultFor(record applicationrelease.Record, outcome, reason, message string) applicationUpdateResult {
@@ -59,12 +65,13 @@ func applicationUpdateResultFor(record applicationrelease.Record, outcome, reaso
 }
 
 // writeApplicationUpdateResult reports the outcome; cause is the error the
-// command returns for every outcome but updated.
+// command returns for every outcome but updated and a requested rollback that
+// completed.
 func writeApplicationUpdateResult(cmd *cobra.Command, o useCaseUpgradeOptions, result applicationUpdateResult, cause error) error {
 	result.APIVersion = applicationUpdateResultVersion
 	if o.json {
 		status := "success"
-		if result.Outcome != updateOutcomeUpdated {
+		if cause != nil {
 			status = "failed"
 		}
 		if err := writeCommandResultStatus(cmd, cmd.CommandPath(), status, result); err != nil {
@@ -79,6 +86,10 @@ func writeApplicationUpdateResult(cmd *cobra.Command, o useCaseUpgradeOptions, r
 		}
 		return nil
 	}
+	if cause == nil {
+		printSuccess("Returned %s to %s with its checkpoint data; the rollback is finalized", result.WorkloadRef, result.Prior.Version)
+		return nil
+	}
 	printInfo("Update outcome: %s (%s)", result.Outcome, result.Reason)
 	return cause
 }
@@ -88,13 +99,44 @@ func writeApplicationUpdateResult(cmd *cobra.Command, o useCaseUpgradeOptions, r
 // taking the lifecycle lock itself. A failure rolls back to the prior release
 // and data, converges again and finalizes the rollback.
 func applyApplicationRelease(ctx context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, checkpointFailure error) error {
-	wd := getWorkDir()
-	executable, err := os.Executable()
+	converge, err := applicationReleaseConverge(ctx)
 	if err != nil {
 		return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRollbackFailed, updateFailedRollback, err.Error()), err)
 	}
+	if checkpointFailure == nil && record.State == applicationrelease.StateCheckpointed {
+		reason, failure := converge()
+		if failure == nil && applicationReleaseTestFault(record) != "" {
+			// A fixture capability fails the update after the target release
+			// passed its live verify, so the real rollback runs from here.
+			reason, failure = updateTestFaultInjected, fmt.Errorf("test fault %s of capability %s: the update is failed after its live verify passed", applicationReleaseTestFault(record), record.Managed.CapabilityID)
+		}
+		if failure == nil {
+			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
+			result.NextSteps = []string{
+				"stackkit use-cases upgrade " + record.UseCaseRef + " --rollback " + record.OperationID + " --apply --owner-approve (return to " + record.PriorRelease + " with its checkpoint data)",
+				"stackkit use-cases upgrade --finalize " + record.OperationID + " --owner-approve (accept and remove the retained data; the next update of " + record.WorkloadRef + " accepts it too)",
+			}
+			return writeApplicationUpdateResult(cmd, o, result, nil)
+		}
+		return rollbackFailedApplicationUpdate(ctx, cmd, o, record, reason, failure, converge)
+	}
+	if checkpointFailure == nil {
+		checkpointFailure = fmt.Errorf("release operation %s is %s", record.OperationID, record.State)
+	}
+	return rollbackFailedApplicationUpdate(ctx, cmd, o, record, updateFailedCheckpoint, checkpointFailure, converge)
+}
+
+// applicationReleaseConverge returns the generate, apply and live verify of
+// this node as child invocations of this CLI, each taking the lifecycle lock
+// itself; it reports the reason code of the step that failed.
+func applicationReleaseConverge(ctx context.Context) (func() (string, error), error) {
+	wd := getWorkDir()
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
 	runner := upgradelifecycle.ExecRunner{}
-	converge := func() (string, error) {
+	return func() (string, error) {
 		for _, step := range []struct {
 			reason string
 			args   []string
@@ -108,28 +150,60 @@ func applyApplicationRelease(ctx context.Context, cmd *cobra.Command, o useCaseU
 			}
 		}
 		return "", nil
-	}
-	if checkpointFailure == nil && record.State == applicationrelease.StateCheckpointed {
-		reason, failure := converge()
-		if failure == nil && applicationReleaseTestFault(record) != "" {
-			// A fixture capability fails the update after the target release
-			// passed its live verify, so the real rollback runs from here.
-			reason, failure = updateTestFaultInjected, fmt.Errorf("test fault %s of capability %s: the update is failed after its live verify passed", applicationReleaseTestFault(record), record.Managed.CapabilityID)
+	}, nil
+}
+
+// runApplicationReleaseRollbackApply runs a requested rollback to its end:
+// the prior release and its checkpoint data return, generate, apply and live
+// verify start the prior release, and the rollback is finalized. A rollback
+// whose data is already restored (rolled-back, the prior release not yet
+// applied) only converges and finalizes; a checkpoint that never completed is
+// released. The result is stackkit.application-update-result/v1 with
+// update_outcome rolled_back (reason_code rollback_requested), rollback_failed
+// or refused.
+func runApplicationReleaseRollbackApply(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
+	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
+	defer cancel()
+	wd := getWorkDir()
+	record, err := expectApplicationReleaseUseCase(wd, strings.TrimSpace(o.rollback), slug)
+	if err != nil {
+		result := applicationUpdateResult{Outcome: updateOutcomeRefused, Reason: updateRefusedRollback, Message: err.Error()}
+		if record.OperationID != "" {
+			result = applicationUpdateResultFor(record, updateOutcomeRefused, updateRefusedRollback, err.Error())
 		}
-		if failure == nil {
-			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
-			result.NextSteps = []string{
-				"stackkit use-cases upgrade --rollback " + record.OperationID + " --owner-approve (return to " + record.PriorRelease + " with its checkpoint data)",
-				"stackkit use-cases upgrade --finalize " + record.OperationID + " --owner-approve (accept and remove the retained data)",
+		return writeApplicationUpdateResult(cmd, o, result, err)
+	}
+	switch record.State {
+	case applicationrelease.StateCheckpointStarted, applicationrelease.StateCheckpointed, applicationrelease.StateRollbackStarted, applicationrelease.StateRolledBack:
+	default:
+		err := fmt.Errorf("release operation %s is %s and has nothing to roll back", record.OperationID, record.State)
+		return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRefused, updateRefusedRollback, err.Error()), err)
+	}
+	converge, err := applicationReleaseConverge(ctx)
+	if err != nil {
+		return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRefused, updateRefusedRollback, err.Error()), err)
+	}
+	if record.State != applicationrelease.StateRolledBack {
+		var abandoned bool
+		var rolled applicationrelease.Record
+		if rolled, abandoned, err = rollbackApplicationRelease(ctx, wd, record.OperationID); err == nil {
+			record = rolled
+			if abandoned {
+				return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRolledBack, updateRollbackRequested, "the incomplete checkpoint was released; the unchanged application restarted"), nil)
 			}
-			return writeApplicationUpdateResult(cmd, o, result, nil)
 		}
-		return rollbackFailedApplicationUpdate(ctx, cmd, o, record, reason, failure, converge)
 	}
-	if checkpointFailure == nil {
-		checkpointFailure = fmt.Errorf("release operation %s is %s", record.OperationID, record.State)
+	if err == nil {
+		if _, err = converge(); err == nil {
+			record, err = finalizeApplicationRelease(ctx, wd, record.OperationID)
+		}
 	}
-	return rollbackFailedApplicationUpdate(ctx, cmd, o, record, updateFailedCheckpoint, checkpointFailure, converge)
+	if err != nil {
+		result := applicationUpdateResultFor(record, updateOutcomeRollbackFailed, updateFailedRollback, err.Error())
+		result.NextSteps = []string{"stackkit use-cases upgrade --status " + record.OperationID, "stackkit use-cases upgrade " + record.UseCaseRef + " --rollback " + record.OperationID + " --apply --owner-approve (repeat the rollback)"}
+		return writeApplicationUpdateResult(cmd, o, result, err)
+	}
+	return writeApplicationUpdateResult(cmd, o, applicationUpdateResultFor(record, updateOutcomeRolledBack, updateRollbackRequested, ""), nil)
 }
 
 func rollbackFailedApplicationUpdate(ctx context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, reason string, failure error, converge func() (string, error)) error {

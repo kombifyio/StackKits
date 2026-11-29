@@ -13,6 +13,16 @@ const privilegedRouteOwnerDecisionReason = "privileged_route_owner_decision_requ
 
 type PrivilegedRouteOwnerDecision struct {
 	accessPolicyRefs []string
+
+	// settlementRefs are every refused policy, uncapped and unfiltered: the
+	// settlement of the stored intent must cover each of them at once.
+	settlementRefs []string
+}
+
+// SettlementPolicyRefs returns every access policy the refusal names, sorted.
+// A settlement replaces the stored intent only when it settles all of them.
+func (e *PrivilegedRouteOwnerDecision) SettlementPolicyRefs() []string {
+	return slices.Clone(e.settlementRefs)
 }
 
 func (e *PrivilegedRouteOwnerDecision) Error() string {
@@ -29,6 +39,7 @@ func (e *PrivilegedRouteOwnerDecision) ActionableError() actionableerror.Contrac
 	detail := actionableerror.New("stackkit_command_failed", privilegedRouteOwnerDecisionReason, message, []string{
 		"The owner can choose local-only administration, without opting in to remote access.",
 		"Keeping public administration requires an explicit owner decision and a policy that enforces enrolled-device authentication and owner step-up for human access.",
+		"Until the owner decides, the saved intent accepts only the settlement of these policies; every other change is refused.",
 	}, false)
 	detail.AccessPolicyRefs = slices.Clone(e.accessPolicyRefs)
 	return detail
@@ -45,7 +56,7 @@ func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byt
 		return nil
 	}
 	var diagnosticAccess map[string]any
-	var refs []string
+	var refs, settlementRefs []string
 	for ref, raw := range access {
 		policy, _ := raw.(map[string]any)
 		exposure, _ := policy["exposure"].(string)
@@ -61,6 +72,7 @@ func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byt
 		diagnosticPolicy := maps.Clone(policy)
 		diagnosticPolicy["ownerRemoteOptIn"] = true
 		diagnosticAccess[ref] = diagnosticPolicy
+		settlementRefs = append(settlementRefs, ref)
 		if actionableerror.IsAccessPolicyRef(ref) {
 			refs = append(refs, ref)
 		}
@@ -78,5 +90,9 @@ func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byt
 		return nil
 	}
 	slices.Sort(refs)
-	return &PrivilegedRouteOwnerDecision{accessPolicyRefs: refs[:min(actionableerror.MaxAccessPolicyRefs, len(refs))]}
+	slices.Sort(settlementRefs)
+	return &PrivilegedRouteOwnerDecision{
+		accessPolicyRefs: refs[:min(actionableerror.MaxAccessPolicyRefs, len(refs))],
+		settlementRefs:   settlementRefs,
+	}
 }

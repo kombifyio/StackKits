@@ -827,7 +827,9 @@ func discoverStackKits(loader *config.Loader, wd string) ([]*models.StackKit, er
 func filterDiscoverableStackKits(kits []*models.StackKit) []*models.StackKit {
 	discoverable := make([]*models.StackKit, 0, len(kits))
 	for _, kit := range kits {
-		if !productkits.IsActive(kit.Metadata.Name) {
+		// The init picker is the consumer/prosumer onboarding surface: a kit
+		// that declares the business audience is never offered here.
+		if !productkits.MatchesAudience(kit.Metadata, productkits.AudienceConsumer) {
 			continue
 		}
 		discoverable = append(discoverable, kit)

@@ -25,9 +25,10 @@ type VerifyOptions struct {
 	RequireEd25519 bool
 }
 
-// VerifyServiceToken verifies a service-auth JWT minted by SignServiceToken or
-// kombify-go-common/servicecall.IssueToken: EdDSA against the caller-bound
-// public keys, HS256 against the shared secrets unless RequireEd25519 is set.
+// VerifyServiceToken verifies a service-auth JWT minted by
+// SignServiceTokenEd25519 or kombify-go-common/servicecall.IssueToken: EdDSA
+// against the caller-bound public keys, HS256 against the shared secrets
+// unless RequireEd25519 is set.
 func VerifyServiceToken(token string, opts VerifyOptions) (*Claims, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {

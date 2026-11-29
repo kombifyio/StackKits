@@ -1,5 +1,11 @@
 # Changelog
 
+- Fixed: a stack whose saved intent keeps a privileged access policy (for example the Cloud Kit's `cloud-public-admin`) reachable from outside without `ownerRemoteOptIn` can be settled through `stackkit init --candidate`; intent that init materializes from the kit template never settles it. Before, the saved intent was refused as invalid, so every replacement failed, including the one that settles the route. The intent store now replaces such an intent only with the settlement of exactly the refused policies: each one either `local-only`, or kept at its exposure with `ownerRemoteOptIn: true`, `human+device` authentication, `enrolledDeviceRequired` and `ownerStepUpRequired`. The saved intent with only that settlement applied must normalize to the candidate's spec hash, so every other change stays refused until the route is settled. Such an intent has no normalized hash, so `--expected-spec-hash` is optional for the settlement; when given, it must be the SHA-256 of the saved bytes. The owner opt-in rule is unchanged (platform-zrxsrz).
+
+- Added: an application update can be closed by the orchestrator that started it (platform-bw2gnw). The catalog lists `application-release.rollback` (`stackkit use-cases upgrade <use case> --rollback <operation-id> --apply --owner-approve --json`: restore the checkpoint data and prior release, generate, apply, live verify and finalize, reported as `update_outcome` `rolled_back` with `reason_code` `rollback_requested`) and `application-release.finalize` (`--finalize <operation-id>`, which removes the retained copy only once the target release, after a rollback the prior one, is applied; a repeated finalize of a finalized record changes nothing). Both take the use case slug as an expectation and refuse another use case's record. A new forward update of the same application now accepts the applied update it moves from (finalizes it under the same lock after the new change is admitted) instead of refusing with `release_operation_open`; any other open operation still refuses, and the result names it (`open_operation_id`, `open_operation_state`).
+
+- Added: typed managed-service pilot log seed and clear commands (`stackkit service pilot-log-seed <service-key> --seed-id <token> --owner-approve --json` and `stackkit service pilot-log-clear <service-key> --owner-approve --json`) for read-only pilot fixture runs (platform-txr5og). Seed writes one source-defined fixed log line (carrying the `passphrase=` synthetic canary form that passes node redaction so the agent runtime's tool-result filter is tested, plus the validated `pilot-seed=<token>` suffix; no caller free text is accepted) to the service's first declared Compose component stdout; clear recreates that component (`docker compose up -d --no-deps --force-recreate <component>`) so the seeded line is removed completely.
+
 - Added: a fixture journey can force a scoped application update to fail after it started (platform-yvz7l8). The `application-release.update` capability takes an optional `applicationRelease.testFault` (`{"stage": "verify"}` or `{"stage": "rollback"}`) that only Homelab sets, and only for a test identity in a test tenant. The node reads it from the verified grant (a local caller cannot choose one, and it is not part of the reconstructed scope), keeps it in the owner-signed release record and runs the real update: `verify` fails it after its live verify passed, so the automatic rollback to the prior release and data runs and the result is `rolled_back` with `reason_code` `test_fault_injected`; `rollback` also stops that rollback after the prior data is restored and before the prior release is applied, so the result is `rollback_failed`. A node whose CLI predates the member refuses such a capability (unknown member) before anything stops. Real updates and existing capability bytes are unchanged.
 
 - Added: the signed public release notes record the runtime edition with the digest of its release index, without changing the index format older nodes use for upgrades. The private hosted-pack companion stays separate from the public export (platform-0vq2zf).
@@ -500,6 +506,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.2 (2026-11-29)
+
+### Added
+
+* **homelab:** add typed managed-service pilot log seed and clear operations
+* **homelab:** backup status names the verified Apply; server-scoped backup read and pinned log reads
+* **homelab:** expose creation drafts as native MCP tools (read_creation_draft & put_creation_draft)
+* **homelab:** issue the update capability's test fault only for a test identity in a test tenant
+* **stackkits:** add Homarr as an opt-in startpage
+* **stackkits:** add the Business StackKit audience boundary and the business-studio-kit preview scaffold
+
+### Fixed
+
+* **homelab:** close an application update by accept, rollback or the next update (, )
+* **stackkits:** close the Homepage overlay review findings from
+* **stackkits:** drop the dead HS256 service-token signer and make the Guard qualification Ed25519-aware
+* **stackkits:** the owner settles a legacy public admin route through one admitted transition
 
 ## 0.62.1 (2026-11-29)
 

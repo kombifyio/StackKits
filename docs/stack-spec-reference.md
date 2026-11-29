@@ -475,5 +475,6 @@ Target behavior: platform services (TinyAuth, PocketID, Dashboard, Kuma, Whoami)
 
 - [Concepts (V5)](./CONCEPTS.md) — Architecture overview
 - [CLI Reference](./CLI.md) — Command documentation
+- [Homepage Start Page](./HOMEPAGE_STARTPAGE.md) — Start-page overlay merge layer and live widgets
 - [kombify.me Integration Guide](./kombify-me-integration-guide.md) — Subdomain service
 - private development workflow — Development workflow for current CUE contracts
