@@ -22,7 +22,7 @@ import (
 // stackkit reach is the Owner's console of the remote reach paths of a home
 // server (homelab identity target §8): kombify.me tunnel mode with the
 // homelab's own Me registration, a Cloudflare Tunnel in the Owner's own
-// account (a token delivered from the kombify Wallet, or one the Owner
+// account (a token delivered from the kombify Vault, or one the Owner
 // supplies in Standard Mode), and the LAN-name certificate. A local-only
 // homelab has no reach path.
 func newReachCommand() *cobra.Command {
@@ -95,7 +95,7 @@ func newReachEnableCommand() *cobra.Command {
 		Long: "Exactly one source of the tunnel token:\n" +
 			"  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n" +
 			"                                rotated and sealed to a fresh key of this node's local custody\n" +
-			"  --wallet-item <tenant>/<item> a token the kombify Wallet delivered to this node (kombify-account tunnel mode, or a\n" +
+			"  --wallet-item <tenant>/<item> a token the kombify Vault delivered to this node (kombify-account tunnel mode, or a\n" +
 			"                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n" +
 			"  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n" +
 			"                                in the Owner's dashboard and must lead every public hostname to " + remotereach.ListenerService,
@@ -105,7 +105,7 @@ func newReachEnableCommand() *cobra.Command {
 		},
 	}
 	command.Flags().BoolVar(&options.kombifyMe, "kombify-me", false, "kombify.me tunnel mode with this homelab's Me registration")
-	command.Flags().StringVar(&options.walletItem, "wallet-item", "", "Wallet item in this node's custody holding the tunnel token, as <tenant-ref>/<item-ref>")
+	command.Flags().StringVar(&options.walletItem, "wallet-item", "", "kombify Vault item in this node's custody holding the tunnel token, as <tenant-ref>/<item-ref>")
 	command.Flags().StringVar(&options.ownerTokenFile, "owner-token-file", "", "file holding a tunnel token of the Owner's own Cloudflare account")
 	return command
 }
@@ -209,7 +209,7 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		}
 		_, value, err := hostcustody.LoadWalletItem(backupcustody.HostStore(root), tenant, item)
 		if err != nil {
-			return fmt.Errorf("reach: the Wallet item is not in this node's custody (deliver it with 'stackkit wallet-item import'): %w", err)
+			return fmt.Errorf("reach: the kombify Vault item is not in this node's custody (deliver it with 'stackkit wallet-item import'): %w", err)
 		}
 		token, state = []byte(strings.TrimSpace(string(value))), remotereach.State{Mode: remotereach.ModeWalletItem, WalletTenant: tenant, WalletItem: item}
 		clear(value)

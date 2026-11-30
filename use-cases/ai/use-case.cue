@@ -154,7 +154,7 @@ Package: foundation.#UseCasePackage & {
 		}, {
 			name:        "external-ai-provider"
 			policy:      "on_demand"
-			description: "Offer an external OpenAI-compatible provider in Open WebUI with `stackkit setup ai-provider`: the API key is a kombify Wallet item sealed to this node with `stackkit wallet-item import`; local custody keeps only its binding and each apply reads the newest delivered version."
+			description: "Offer an external OpenAI-compatible provider in Open WebUI with `stackkit setup ai-provider`: the API key is a kombify Vault item sealed to this node with `stackkit wallet-item import`; local custody keeps only its binding and each apply reads the newest delivered version."
 		}]
 	}
 	lifecycle: foundation.#StandardUseCaseLifecycle

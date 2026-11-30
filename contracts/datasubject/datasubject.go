@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,7 +19,34 @@ type Kind string
 const (
 	KindExport Kind = "export"
 	KindErase  Kind = "erase"
+	// KindReset deletes one person's content in one product and keeps the
+	// account; Request.Scope names the product and the categories to keep.
+	KindReset Kind = "reset"
 )
+
+// Resettable products. Scope.Product is one of these.
+const (
+	ProductHomelab    = "homelab"
+	ProductAIPlatform = "ai-platform"
+	ProductPaperwork  = "paperwork"
+	ProductSites      = "sites"
+)
+
+// Paperwork keep categories.
+const (
+	KeepMail      = "mail"
+	KeepDocuments = "documents"
+)
+
+// ResetKeepOptions declares the resettable products and, per product, the
+// categories a person may keep. An empty list means the product has none: the
+// reset deletes all of the person's content in it.
+var ResetKeepOptions = map[string][]string{
+	ProductHomelab:    {},
+	ProductAIPlatform: {},
+	ProductPaperwork:  {KeepMail, KeepDocuments},
+	ProductSites:      {},
+}
 
 // RequestState is the participant-reported progress of a request.
 type RequestState string
@@ -35,8 +63,9 @@ const (
 // ReceiptState is the terminal outcome a participant reports.
 type ReceiptState string
 
-// Receipt states. Only Erased and NothingHeld let an erasure complete;
-// Exported is the terminal state of an export.
+// Receipt states. Only Erased and NothingHeld let an erasure or reset
+// complete; Exported is the terminal state of an export and is never reported
+// for a reset.
 const (
 	ReceiptErased      ReceiptState = "erased"
 	ReceiptNothingHeld ReceiptState = "nothing_held"
@@ -52,6 +81,34 @@ type Request struct {
 	SubjectRef  string    `json:"subject_ref"`
 	RequestedAt time.Time `json:"requested_at"`
 	Deadline    time.Time `json:"deadline"`
+	// Scope is required for KindReset and forbidden for every other kind.
+	Scope *ResetScope `json:"scope,omitempty"`
+}
+
+// ResetScope names the product a reset applies to and the categories of that
+// product the person keeps. Keep is never null on the wire; it may be empty.
+type ResetScope struct {
+	Product string   `json:"product"`
+	Keep    []string `json:"keep"`
+}
+
+// Validate checks the scope against the declared vocabulary.
+func (s ResetScope) Validate() error {
+	allowed, ok := ResetKeepOptions[s.Product]
+	if !ok {
+		return fmt.Errorf("datasubject: scope.product %q is not resettable", s.Product)
+	}
+	seen := make(map[string]bool, len(s.Keep))
+	for _, keep := range s.Keep {
+		if seen[keep] {
+			return fmt.Errorf("datasubject: scope.keep %q is duplicated", keep)
+		}
+		seen[keep] = true
+		if !slices.Contains(allowed, keep) {
+			return fmt.Errorf("datasubject: scope.keep %q is not a keep option of %q", keep, s.Product)
+		}
+	}
+	return nil
 }
 
 // Validate checks the request locally.
@@ -59,7 +116,19 @@ func (r Request) Validate() error {
 	if _, err := uuid.Parse(r.RequestID); err != nil {
 		return fmt.Errorf("datasubject: request_id must be a UUID: %w", err)
 	}
-	if r.Kind != KindExport && r.Kind != KindErase {
+	switch r.Kind {
+	case KindExport, KindErase:
+		if r.Scope != nil {
+			return fmt.Errorf("datasubject: scope is only allowed for kind %q", KindReset)
+		}
+	case KindReset:
+		if r.Scope == nil {
+			return fmt.Errorf("datasubject: scope is required for kind %q", KindReset)
+		}
+		if err := r.Scope.Validate(); err != nil {
+			return err
+		}
+	default:
 		return fmt.Errorf("datasubject: unknown kind %q", r.Kind)
 	}
 	if err := validateSubjectRef(r.SubjectRef); err != nil {
@@ -80,6 +149,11 @@ func validateSubjectRef(ref string) error {
 	}
 	return nil
 }
+
+// DatasetKept is the Dataset.Action of a reset category that the person chose
+// to keep; Rows is the count kept. Kept data is not Retained: Retained is data
+// that stays against the person's wish for a declared reason.
+const DatasetKept = "kept"
 
 // Dataset reports what a participant did with one dataset.
 type Dataset struct {
@@ -138,6 +212,10 @@ func (r Receipt) Validate() error {
 	case KindExport:
 		if r.State == ReceiptErased {
 			return errors.New("datasubject: an export receipt cannot be erased")
+		}
+	case KindReset:
+		if r.State == ReceiptExported {
+			return errors.New("datasubject: a reset receipt cannot be exported")
 		}
 	default:
 		return fmt.Errorf("datasubject: unknown kind %q", r.Kind)

@@ -4,7 +4,11 @@ package localowner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,6 +27,60 @@ const (
 	pocketIDHealthTimeout  = 2 * time.Minute
 	ownerEnrollmentRelPath = ".stackkit/custody/pocketid-owner-enrollment.json"
 )
+
+type EnrollmentFailure struct {
+	code       string
+	httpStatus int
+}
+
+func (err *EnrollmentFailure) Error() string {
+	if err.httpStatus != 0 {
+		return fmt.Sprintf("localowner: PocketID owner enrollment creation failed (HTTP %d)", err.httpStatus)
+	}
+	return "localowner: PocketID owner enrollment creation failed (" + err.code + ")"
+}
+
+func (err *EnrollmentFailure) DiagnosticCode() string { return err.code }
+
+func enrollmentFailure(cause error) error {
+	var httpError *pocketid.HTTPError
+	var networkError net.Error
+	var syntaxError *json.SyntaxError
+	switch {
+	case errors.As(cause, &httpError):
+		code := "pocketid_enrollment_unexpected_status"
+		switch httpError.StatusCode {
+		case http.StatusBadRequest, http.StatusUnprocessableEntity:
+			code = "pocketid_enrollment_input_rejected"
+		case http.StatusUnauthorized, http.StatusForbidden:
+			code = "pocketid_enrollment_authorization_denied"
+		case http.StatusNotFound:
+			code = "pocketid_enrollment_not_found"
+		case http.StatusConflict:
+			code = "pocketid_enrollment_conflict"
+		case http.StatusTooManyRequests:
+			code = "pocketid_enrollment_rate_limited"
+		default:
+			if httpError.StatusCode >= 500 && httpError.StatusCode < 600 {
+				code = "pocketid_enrollment_server_error"
+			}
+		}
+		return &EnrollmentFailure{code: code, httpStatus: httpError.StatusCode}
+	case errors.Is(cause, context.Canceled):
+		return &EnrollmentFailure{code: "pocketid_enrollment_cancelled"}
+	case errors.As(cause, &syntaxError):
+		return &EnrollmentFailure{code: "pocketid_enrollment_invalid_response"}
+	case errors.As(cause, &networkError):
+		if networkError.Timeout() {
+			return &EnrollmentFailure{code: "pocketid_enrollment_timeout"}
+		}
+		return &EnrollmentFailure{code: "pocketid_enrollment_transport"}
+	case cause == nil:
+		return &EnrollmentFailure{code: "pocketid_enrollment_empty_token"}
+	default:
+		return &EnrollmentFailure{code: "pocketid_enrollment_failed"}
+	}
+}
 
 // pocketIDLocalAPI is this Authority's Pocket ID API: its loopback
 // publication on the host, or its name on the Basement core network when
@@ -402,7 +460,7 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	}
 	token, err := client.CreateOneTimeAccessToken(ctx, subject, ownerEnrollmentTTL)
 	if err != nil || strings.TrimSpace(token) == "" {
-		return Result{}, errors.New("localowner: PocketID owner enrollment creation failed")
+		return Result{}, enrollmentFailure(err)
 	}
 	expiresAt := s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
 	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)

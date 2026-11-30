@@ -507,6 +507,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.62.4 (2026-11-30)
+
+### Added
+
+* **contracts:** datasubject reset kind scoped to one product
+
+### Fixed
+
+* **apply:** increase standaloneComposeApplyBudget to 20m for cold Photos/Trio image pulls
+* **compat:** refresh the unverified pin and route evidence through the merge batch
+* **evidence:** prove the Basement Hub and retain rack journey receipts
+* **homelab:** align v0.62.3 retention, expand Linux setup details, retry lane watch, and raise Trio/Photos apply budgets
+
 ## 0.62.3 (2026-11-30)
 
 ### Added

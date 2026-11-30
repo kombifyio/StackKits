@@ -9863,7 +9863,7 @@
       "group": "reference",
       "usage": "stackkit reach enable [flags]",
       "short": "Start the reach connector (requires root on the home server)",
-      "description": "Exactly one source of the tunnel token:\n  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n                                rotated and sealed to a fresh key of this node's local custody\n  --wallet-item <tenant>/<item> a token the kombify Wallet delivered to this node (kombify-account tunnel mode, or a\n                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n                                in the Owner's dashboard and must lead every public hostname to http://stackkit-remote-listener.internal:8000",
+      "description": "Exactly one source of the tunnel token:\n  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n                                rotated and sealed to a fresh key of this node's local custody\n  --wallet-item <tenant>/<item> a token the kombify Vault delivered to this node (kombify-account tunnel mode, or a\n                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n                                in the Owner's dashboard and must lead every public hostname to http://stackkit-remote-listener.internal:8000",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -9882,7 +9882,7 @@
         {
           "name": "wallet-item",
           "type": "string",
-          "description": "Wallet item in this node's custody holding the tunnel token, as <tenant-ref>/<item-ref>",
+          "description": "kombify Vault item in this node's custody holding the tunnel token, as <tenant-ref>/<item-ref>",
           "required": false
         }
       ],
@@ -11634,13 +11634,13 @@
       "aliases": [],
       "group": "start",
       "usage": "stackkit setup ai-provider [flags]",
-      "short": "Offer an external OpenAI-compatible provider in Private AI with a key from your kombify Wallet",
-      "description": "Let Open WebUI of the Private AI use case use an external OpenAI-compatible\ninference provider (for example OpenAI, Mistral, Groq or OpenRouter) next to\nthe node's Ollama. The provider's API key never passes through this command,\nthe StackSpec or the generated bundle: keep it as an AI credential in your\nkombify Wallet, allow this node on the item, and deliver it sealed to this node\nwith \"stackkit wallet-item import\". This command binds the provider key to that\ndelivered item and sets the provider's https base URL. Every apply then reads\nthe newest delivered version, so a rotation in the Wallet takes effect after\n\"stackkit wallet-item import\" of the rotated item and the next apply. Apply\nfails closed when the item is not in this node's custody.\n\n--disable removes the provider from Open WebUI and the binding from local\ncustody. The delivered item stays in the node's Wallet item custody.",
+      "short": "Offer an external OpenAI-compatible provider in Private AI with a key from your kombify Vault",
+      "description": "Let Open WebUI of the Private AI use case use an external OpenAI-compatible\ninference provider (for example OpenAI, Mistral, Groq or OpenRouter) next to\nthe node's Ollama. The provider's API key never passes through this command,\nthe StackSpec or the generated bundle: keep it as an AI credential in your\nkombify Vault, allow this node on the item, and deliver it sealed to this node\nwith \"stackkit wallet-item import\". This command binds the provider key to that\ndelivered item and sets the provider's https base URL. Every apply then reads\nthe newest delivered version, so a rotation in the kombify Vault takes effect after\n\"stackkit wallet-item import\" of the rotated item and the next apply. Apply\nfails closed when the item is not in this node's custody.\n\n--disable removes the provider from Open WebUI and the binding from local\ncustody. The delivered item stays in the node's kombify Vault item custody.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit setup ai-provider --base-url https://api.openai.com/v1 --tenant-ref \"$TENANT\" --wallet-item itm_abc...",
-          "description": "Bind the provider key delivered as Wallet item itm_... and set the provider"
+          "description": "Bind the provider key delivered as kombify Vault item itm_... and set the provider"
         },
         {
           "command": "stackkit setup ai-provider --disable",
@@ -11669,13 +11669,13 @@
         {
           "name": "tenant-ref",
           "type": "string",
-          "description": "Tenant the Wallet item was delivered under",
+          "description": "Tenant the kombify Vault item was delivered under",
           "required": false
         },
         {
           "name": "wallet-item",
           "type": "string",
-          "description": "Wallet item reference of the delivered provider key",
+          "description": "kombify Vault item reference of the delivered provider key",
           "required": false
         }
       ],

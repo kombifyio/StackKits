@@ -44,8 +44,9 @@ const (
 	// standaloneComposeEnvFile is the private interpolation file beside
 	// compose.yaml; `docker compose --env-file` reads it.
 	standaloneComposeEnvFile = ".env"
-	// standaloneComposeApplyBudget bounds startup plus readiness.
-	standaloneComposeApplyBudget = 600 * time.Second
+	// standaloneComposeApplyBudget bounds cold image pull, startup, and readiness
+	// for heavy standalone workloads (such as Photos/Immich + ML on home links).
+	standaloneComposeApplyBudget = 1200 * time.Second
 	// Verification permits one ordinary image health interval after a service
 	// Start or Restart. It never extends the caller's cancellation/deadline.
 	standaloneComposeVerifyReadinessBudget = 90 * time.Second

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/applyoutcome"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
@@ -321,6 +322,17 @@ func healthTargetsRuntime(health runtimeexecutor.HealthTarget, target runtimeexe
 		health.TargetKind == "runtime" && health.TargetRef == target.InstanceRef
 }
 
+type ApplyExitFailure struct {
+	exitCode int
+	code     string
+}
+
+func (err *ApplyExitFailure) Error() string {
+	return fmt.Sprintf("tofu apply failed with exit code %d (%s)", err.exitCode, err.code)
+}
+
+func (err *ApplyExitFailure) DiagnosticCode() string { return err.code }
+
 func requireTofuStep(step string, result *tofu.Result, err error) error {
 	if err != nil {
 		return fmt.Errorf("tofu %s did not complete: %w", step, err)
@@ -329,6 +341,22 @@ func requireTofuStep(step string, result *tofu.Result, err error) error {
 		exitCode := -1
 		if result != nil {
 			exitCode = result.ExitCode
+			if step == "apply" {
+				output := result.Stderr + "\n" + result.Stdout
+				class := applyoutcome.Classify(output).Class
+				code := "opentofu_apply_exit"
+				switch {
+				case class != applyoutcome.ClassUnknown:
+					code = string(class)
+				case strings.Contains(output, "local-exec provisioner error"):
+					code = "opentofu_apply_provisioner_error"
+				case strings.Contains(output, "Error acquiring the state lock"):
+					code = "opentofu_apply_state_lock_error"
+				case strings.Contains(output, "Failed to save state"):
+					code = "opentofu_apply_state_write_error"
+				}
+				return &ApplyExitFailure{exitCode: exitCode, code: code}
+			}
 		}
 		// OpenTofu diagnostics may quote encryption configuration or provider
 		// values. Keep the lifecycle error secret-free; operators can rerun the

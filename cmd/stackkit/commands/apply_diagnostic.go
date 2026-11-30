@@ -12,6 +12,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/hostconformance"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 )
 
 // Only construction-owned diagnostics cross this boundary. Arbitrary wrapped
@@ -65,12 +67,20 @@ func diagnoseExecutorFailure(err error) executorFailureDiagnostic {
 	result := executorFailureDiagnostic{}
 	cause := ""
 	pending := []error{err}
-	stage, boundary := "", ""
+	stage, boundary, primary := "", "", ""
 	for visited := 0; len(pending) > 0 && visited < 64; visited++ {
 		current := pending[0]
 		pending = pending[1:]
 		if current == nil {
 			continue
+		}
+		if primary == "" {
+			switch failure := current.(type) {
+			case *localowner.EnrollmentFailure:
+				primary = failure.DiagnosticCode()
+			case *opentofu.ApplyExitFailure:
+				primary = failure.DiagnosticCode()
+			}
 		}
 		if detail, ok := actionableerror.FromError(current); ok && cause == "" {
 			cause = detail.ReasonCode
@@ -151,6 +161,8 @@ func diagnoseExecutorFailure(err error) executorFailureDiagnostic {
 		}
 	}
 	switch {
+	case primary != "":
+		result.Code = primary
 	case cause != "":
 		result.Code = cause
 	case stage != "":
