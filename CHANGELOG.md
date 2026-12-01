@@ -509,6 +509,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.62.6 (2026-12-01)
+
+### Added
+
+* **homelab:** classify wiki services (app/runtime/os_unit) and enable kit-less core baseline
+
+### Fixed
+
+* **release:** adopt admitted B2 preparation readers
+* **release:** adopt durable B2 preparation custody
+
 ## 0.62.5 (2026-12-01)
 
 ### Fixed
