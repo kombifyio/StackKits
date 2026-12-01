@@ -203,7 +203,7 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	appHosts, launchHosts := []string{}, []string{}
+	appHosts, appOIDCHosts, launchHosts := []string{}, []string{}, []string{}
 	var additionalLaunchHosts func() ([]string, error)
 	if *accessGateListen != "" {
 		table, tableErr := loadAccessGateTable()
@@ -211,7 +211,7 @@ func main() {
 			slog.Error("access gate configuration rejected", "error", tableErr)
 			os.Exit(1)
 		}
-		appHosts, launchHosts = accessGateAppHosts(table), accessGateLaunchHosts(table)
+		appHosts, appOIDCHosts, launchHosts = accessGateAppHosts(table), accessGateAppOIDCHosts(table), accessGateLaunchHosts(table)
 		additionalLaunchHosts = func() ([]string, error) {
 			expanded, err := ownapplication.AccessTable(identityRoot, table)
 			if err != nil {
@@ -231,7 +231,7 @@ func main() {
 		serveAccessGate(gateServer)
 	}
 	if *hubListen != "" {
-		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{Signer: signer, AppHosts: appHosts, LaunchHosts: launchHosts, AdditionalLaunchHosts: additionalLaunchHosts})
+		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts, LaunchHosts: launchHosts, AdditionalLaunchHosts: additionalLaunchHosts})
 		if hubErr != nil {
 			slog.Error("hub listener configuration rejected", "error", hubErr)
 			os.Exit(1)

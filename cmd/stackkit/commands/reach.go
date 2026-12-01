@@ -77,7 +77,36 @@ func newReachRegistrationCommand() *cobra.Command {
 			return nil
 		},
 	}
-	command.AddCommand(set, remove)
+	domain := &cobra.Command{
+		Use: "domain", Short: "Print the verified registration domain, or nothing if not registered", Args: cobra.NoArgs, SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			registration, err := mereach.LoadRegistration(getWorkDir())
+			if errors.Is(err, mereach.ErrNoRegistration) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if strings.TrimRight(registration.API, "/") != mereach.DefaultAPI {
+				return errors.New("reach: the install domain requires a registration issued by kombify Me")
+			}
+			ctx, cancel := context.WithTimeout(commandContext(cmd), 20*time.Second)
+			defer cancel()
+			view, err := (mereach.Client{Registration: registration}).Tunnel(ctx)
+			var apiErr *mereach.APIError
+			switch {
+			case errors.As(err, &apiErr):
+				return fmt.Errorf("reach: kombify Me did not verify the saved registration (HTTP %d); check the base and key", apiErr.Status)
+			case err != nil:
+				return errors.New("reach: could not read kombify Me registration status; check the network and retry")
+			case view.Base != registration.Base:
+				return errors.New("reach: kombify Me returned a different base than the saved registration")
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), registration.Base+"."+mereach.Zone)
+			return err
+		},
+	}
+	command.AddCommand(set, remove, domain)
 	return command
 }
 

@@ -55,6 +55,21 @@
         <input id="app-pass-secret" readonly>
       </div>
     </div>
+    <div id="app-oidc-section" hidden>
+      <h3>Native app OIDC sessions</h3>
+      <ul id="app-oidc-sessions"></ul>
+      <form id="app-oidc">
+        <label for="app-oidc-host">Service</label>
+        <select id="app-oidc-host" name="host" required></select>
+        <label for="app-oidc-name">App name</label>
+        <input id="app-oidc-name" name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="bitwarden-laptop" autocomplete="off">
+        <button type="submit">Create app OIDC session</button>
+      </form>
+      <div id="app-oidc-created" hidden>
+        <label for="app-oidc-secret">Add this header in a client that supports custom request headers (shown once; host-scoped bearer revoked with this device)</label>
+        <input id="app-oidc-secret" readonly>
+      </div>
+    </div>
     <div id="approvals-section" hidden>
       <h3>Owner approvals</h3>
       <ul id="approvals"></ul>

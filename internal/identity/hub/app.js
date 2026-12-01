@@ -18,6 +18,7 @@ const paths = {
   recoveryNotices: '/api/v1/identity/recovery/device-notices',
   approvals: '/api/v1/identity/home/step-up/requests',
   appPasses: '/api/v1/identity/home/app-passes',
+  appOidcSessions: '/api/v1/identity/home/app-oidc-sessions',
 };
 // What waits for a passkey user verification: a launch or an app pass.
 let afterVerification = null;
@@ -166,6 +167,7 @@ async function finishSignIn() {
     await renew(idToken, flow.jti);
     if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
+    if (flow.then && flow.then.appOidc) return startAppOidcSession(flow.then.appOidc.host, flow.then.appOidc.name);
     return status('Your passkey is confirmed; this device stays connected.');
   }
   if (flow.action === 'approve') {
@@ -175,6 +177,12 @@ async function finishSignIn() {
   if (flow.action === 'confirm') {
     await deviceRequest('POST', '/api/v1/identity/home/enrollments/' + encodeURIComponent(flow.deviceId) + '/confirm', { challenge: flow.challenge, stepUp: idToken });
     return status('The other device is confirmed.');
+  }
+  if (flow.action === 'app-oidc') {
+    const { secret, header } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
+    $('#app-oidc-secret').value = header + ': ' + secret;
+    $('#app-oidc-created').hidden = false;
+    return status('Device-bound app OIDC session created. Enter it in the client now; it is shown only once.');
   }
   throw new Error('Unknown sign-in step.');
 }
@@ -246,6 +254,22 @@ async function createAppPass(host, name) {
     await verifyUser();
     return undefined;
   }
+}
+
+// ---- device-bound app OIDC sessions ---------------------------------------
+// Native apps that authenticate through Pocket ID OIDC (such as Bitwarden
+// against Vaultwarden) bind a per-device credential with a fresh passkey
+// sign-in whose nonce names this device, the target host and a single-use jti.
+async function startAppOidcSession(host, name) {
+  afterVerification = { appOidc: { host, name } };
+  try {
+    await currentCredential();
+  } finally {
+    if (afterVerification && afterVerification.appOidc) afterVerification = null;
+  }
+  const jti = random();
+  const nonce = await sha256('stackkit-app-oidc-session/v1\0' + await thumbprint(await deviceKey()) + '\0' + host + '\0' + jti);
+  await signIn({ action: 'app-oidc', host, name, jti }, nonce);
 }
 
 // ---- notices and push ----------------------------------------------------
@@ -321,6 +345,13 @@ async function render() {
     pass.name + ' - ' + pass.host + (pass.revokedAt ? ' - revoked' : ' - until ' + pass.expiresAt.slice(0, 10)),
     pass.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appPasses + '/' + encodeURIComponent(pass.id) + '/revoke', {})]],
   )));
+  const { sessions: oidcSessions, hosts: oidcHosts } = await deviceRequest('GET', paths.appOidcSessions);
+  $('#app-oidc-section').hidden = oidcHosts.length === 0 && oidcSessions.length === 0;
+  $('#app-oidc-host').replaceChildren(...oidcHosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
+  $('#app-oidc-sessions').replaceChildren(...oidcSessions.map((session) => item(
+    session.name + ' - ' + session.host + (session.revokedAt ? ' - revoked' : ' - until ' + session.expiresAt.slice(0, 10)),
+    session.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
+  )));
   // Owner approvals answer only on the home network; away the list is empty.
   const { requests } = await deviceRequest('GET', paths.approvals).catch((error) => {
     if (error.reason === 'lan_only') return { requests: [] };
@@ -338,6 +369,7 @@ $('#renew').addEventListener('click', () => ready.then(() => renew()).then(rende
 $('#push').addEventListener('click', () => ready.then(enablePush).catch(fail));
 $('#refresh').addEventListener('click', () => ready.then(render).catch(fail));
 $('#app-pass').addEventListener('submit', (event) => { event.preventDefault(); ready.then(() => createAppPass($('#app-host').value, $('#app-name').value)).then(render).catch(fail); });
+$('#app-oidc').addEventListener('submit', (event) => { event.preventDefault(); ready.then(() => startAppOidcSession($('#app-oidc-host').value, $('#app-oidc-name').value)).catch(fail); });
 
 async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/device/sw.js', { scope: '/device/' }).catch(() => {});

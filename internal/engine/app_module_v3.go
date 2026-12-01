@@ -992,6 +992,20 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 	} else {
 		if endpoint.IngressAuth == "forward-auth" {
 			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
+			if route.Host != "" && module.ModuleRef == "stackkits-vaultwarden-runtime" {
+				appOIDCRouter := router + "-app-oidc"
+				labels["traefik.http.routers."+appOIDCRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+appOIDCRouter+".rule"] = rule + " && HeaderRegexp(`Stackkit-App-OIDC`,`.+`)"
+				labels["traefik.http.routers."+appOIDCRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+appOIDCRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+appOIDCRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+appOIDCRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+appOIDCRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
 		}
 		if route.Host != "" && (route.Exposure == "remote-private" || route.Exposure == "public") {
 			remote := router + "-remote"

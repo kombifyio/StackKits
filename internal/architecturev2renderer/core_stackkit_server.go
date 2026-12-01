@@ -285,7 +285,7 @@ const (
       - io.stackkit.remote-listener=true
 `
 	// accessGateResponseHeaders is accessgatetable.ResponseHeaders; init proves it.
-	accessGateResponseHeaders = "Stackkit-Access-Listener,Stackkit-Access-Subject,Stackkit-Access-Device,Authorization,DPoP,Stackkit-Agent-Envelope,Stackkit-App-Pass,Remote-User,Remote-Sub,Remote-Name,Remote-Email,Remote-Groups"
+	accessGateResponseHeaders = "Stackkit-Access-Listener,Stackkit-Access-Subject,Stackkit-Access-Device,Authorization,DPoP,Stackkit-Agent-Envelope,Stackkit-App-Pass,Stackkit-App-OIDC,Remote-User,Remote-Sub,Remote-Name,Remote-Email,Remote-Groups"
 	// The Basement /mcp is behind the Access Gate's agent class (homelab
 	// identity target §7, §10) on both listeners: the LAN router calls the
 	// LAN gate, where a request without an agent envelope reaches the

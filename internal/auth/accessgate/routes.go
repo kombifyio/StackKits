@@ -60,6 +60,9 @@ const (
 	HeaderGatewayAgentEnvelope = accessgatetable.HeaderGatewayAgentEnvelope
 	// HeaderAppPass carries an app pass; the router strips it before the backend.
 	HeaderAppPass = accessgatetable.HeaderAppPass
+	// HeaderAppOIDC carries a Hub-issued device-bound Pocket ID app OIDC
+	// session credential; the router strips it before the backend.
+	HeaderAppOIDC = accessgatetable.HeaderAppOIDC
 )
 
 var (

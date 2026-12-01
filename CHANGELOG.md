@@ -1,5 +1,7 @@
 # Changelog
 
+- Added: Hub-issued Pocket ID app OIDC sessions (`Stackkit-App-OIDC`, `POST /api/v1/identity/home/app-oidc-sessions`) for native Vault clients and `appAccessAway` user routes (kombify-StackKits-karq). Issuing requires an active enrolled Hub device and a fresh single-use Pocket ID passkey ID token whose nonce binds device, host and `jti`; the host-scoped bearer credential (`skao1_...`, 30 days, not possession-bound per request like DPoP) is shown once, stored only as a SHA-256 hash, stripped by the router before the backend while leaving `Authorization: Bearer` intact, and revoked immediately with its session, enrolled device, or account. Vault keeps its LAN/VPN default, `/admin` exclusion, DPoP precedence, Owner step-up requirements, and fail-closed household group admission (`owners`/`admins`) on both LAN (via a dedicated priority-1500 Access-Gate-only Vault LAN router, including when combined with DPoP) and opted-in remote listeners. Stock Bitwarden Desktop, Mobile, and Extension builds without custom request-header UI have no supported native path today; the Web Vault through the Hub launch remains the supported client route.
+
 - Fixed: the Web Vault opens through the Hub on an enrolled device, using its host-only device-recorded session with existing expiry and revocation. Vault administration remains outside that browser session, and Vault stays LAN/VPN unless the Owner opts in. Native Bitwarden app access is tracked separately (kombify-StackKits-karq).
 
 - Fixed: a stack whose saved intent keeps a privileged access policy (for example the Cloud Kit's `cloud-public-admin`) reachable from outside without `ownerRemoteOptIn` can be settled through `stackkit init --candidate`; intent that init materializes from the kit template never settles it. Before, the saved intent was refused as invalid, so every replacement failed, including the one that settles the route. The intent store now replaces such an intent only with the settlement of exactly the refused policies: each one either `local-only`, or kept at its exposure with `ownerRemoteOptIn: true`, `human+device` authentication, `enrolledDeviceRequired` and `ownerStepUpRequired`. The saved intent with only that settlement applied must normalize to the candidate's spec hash, so every other change stays refused until the route is settled. Such an intent has no normalized hash, so `--expected-spec-hash` is optional for the settlement; when given, it must be the SHA-256 of the saved bytes. The owner opt-in rule is unchanged (platform-zrxsrz).
@@ -508,6 +510,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.7 (2026-12-01)
+
+### Added
+
+* **vault:** add Hub-issued Pocket ID app OIDC sessions for native clients
+
+### Fixed
+
+* **homelab:** fail closed on managed private image selection
+* **stackkits:** restore Pages delivery and verify the install zone before Init
+* **test-window:** opt test-window-homelab.yml into ancestor main heads and repin test-window.yml to .github
 
 ## 0.62.6 (2026-12-01)
 

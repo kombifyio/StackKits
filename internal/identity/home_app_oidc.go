@@ -1,0 +1,410 @@
+package identity
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/kombifyio/stackkits/internal/localevidence"
+)
+
+// Device-bound Pocket ID app OIDC sessions (homelab identity target §6.3, §12):
+// for native clients whose backend authenticates through Pocket ID OIDC and
+// owns its own Authorization: Bearer token (such as Bitwarden clients against
+// Vaultwarden), the Hub binds a per-device credential to an active enrolled
+// device and a fresh Pocket ID passkey OIDC assertion (single-use nonce over
+// device thumbprint, host and jti). The credential travels in
+// HomeAppOIDCHeader, which the router strips before the backend; the Access
+// Gate admits it only on admitted personal routes (never Vault /admin) while
+// the session and its device remain active, so revoking the device ends native
+// app access. The Authority keeps only a hash of each credential.
+const (
+	HomeAppOIDCHeader          = "Stackkit-App-OIDC"
+	HomeAppOIDCSessionLifetime = 30 * 24 * time.Hour
+	// HomeAppOIDCSessionsPath lists (GET) and issues (POST) the caller's
+	// device-bound app OIDC sessions; POST HomeAppOIDCSessionsPath/{id}/revoke
+	// revokes one.
+	HomeAppOIDCSessionsPath = "/api/v1/identity/home/app-oidc-sessions"
+
+	homeAppOIDCPrefix           = "skao1_"
+	homeAppOIDCSessionsFile     = ".stackkit/custody/home-verifier/app-oidc-sessions.json"
+	homeAppOIDCSessionsSchema   = "stackkit.home-app-oidc-sessions/v1"
+	homeAppOIDCSessionsMaxSize  = 256 << 10
+	homeAppOIDCSessionsPerDev   = 16
+	homeAppOIDCSessionsCap      = 256
+	homeAppOIDCSessionsCacheTTL = 2 * time.Second
+	homeAppOIDCRetentionRevoke  = 7 * 24 * time.Hour
+	homeAppOIDCReplayRetention  = HomeUserVerificationFreshness + HomeClockLeeway + time.Second
+)
+
+// ErrHomeAppOIDCAssertionInvalid reports that issuing a device-bound app OIDC
+// session lacked a fresh Pocket ID passkey assertion bound to the device, host
+// and single-use jti.
+var ErrHomeAppOIDCAssertionInvalid = errors.New("identity: issuing an app OIDC session needs a fresh passkey sign-in bound to this device and host")
+
+// HomeAppOIDCSession is one device-bound Pocket ID app OIDC session, without
+// its credential secret.
+type HomeAppOIDCSession struct {
+	ID           string     `json:"id"`
+	Host         string     `json:"host"`
+	Name         string     `json:"name"`
+	Account      string     `json:"account"`
+	Device       string     `json:"device"`
+	OIDCIssuer   string     `json:"oidcIssuer"`
+	OIDCClientID string     `json:"oidcClientId"`
+	OIDCAuthTime time.Time  `json:"oidcAuthTime"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	ExpiresAt    time.Time  `json:"expiresAt"`
+	RevokedAt    *time.Time `json:"revokedAt,omitempty"`
+}
+
+// HomeAppOIDCSessionRequest is the Hub request to bind a native app OIDC
+// session to the calling enrolled device.
+type HomeAppOIDCSessionRequest struct {
+	Host    string `json:"host"`
+	Name    string `json:"name"`
+	IDToken string `json:"idToken"`
+	JTI     string `json:"jti"`
+}
+
+type homeAppOIDCSessionRecord struct {
+	HomeAppOIDCSession
+	Hash string `json:"hash"`
+}
+
+type homeAppOIDCSessions struct {
+	Schema   string                     `json:"schema"`
+	Sessions []homeAppOIDCSessionRecord `json:"sessions"`
+}
+
+// HomeAppOIDCSessionNonce is the domain-separated Pocket ID OIDC nonce binding
+// a fresh passkey sign-in to exactly one enrolled device key thumbprint, target
+// host and single-use jti.
+func HomeAppOIDCSessionNonce(thumbprint, host, jti string) string {
+	return homeTokenHash("stackkit-app-oidc-session/v1\x00" + thumbprint + "\x00" + host + "\x00" + jti)
+}
+
+func validHomeAppOIDCJTI(value string) bool {
+	if len(value) < 22 || len(value) > 128 {
+		return false
+	}
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// IssueHomeAppOIDCSession issues a device-bound Pocket ID app OIDC session for
+// host to the calling enrolled device. Issuing requires an active enrolled
+// device, an admitted host from the Access Gate route table, and a fresh
+// single-use Pocket ID passkey ID token whose nonce binds device, host and jti.
+// The credential secret is returned once and only its SHA-256 hash is stored.
+func (v *HomeVerifier) IssueHomeAppOIDCSession(caller HomeAuthentication, req HomeAppOIDCSessionRequest, appOIDCHosts []string) (string, HomeAppOIDCSession, error) {
+	now := v.now().UTC()
+	if homeJoined(v.root) || !slices.Contains(appOIDCHosts, req.Host) || !ValidHomeDeviceName(req.Name) {
+		return "", HomeAppOIDCSession{}, ErrHomeNoticeNotFound
+	}
+	issuer, verified, err := v.verifyAppOIDCAssertion(caller, req, now)
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	secret := homeAppOIDCPrefix + base64.RawURLEncoding.EncodeToString(raw)
+	id, err := homeRandomID()
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	created := now.Truncate(time.Second)
+	session := HomeAppOIDCSession{
+		ID:           id,
+		Host:         req.Host,
+		Name:         req.Name,
+		Account:      caller.Subject,
+		Device:       caller.Device,
+		OIDCIssuer:   issuer,
+		OIDCClientID: HomeDeviceClientID,
+		OIDCAuthTime: verified.Truncate(time.Second),
+		CreatedAt:    created,
+		ExpiresAt:    created.Add(HomeAppOIDCSessionLifetime),
+	}
+	err = updateHomeAppOIDCSessions(v.root, func(sessions *homeAppOIDCSessions) error {
+		kept, perDevice := sessions.Sessions[:0], 0
+		for _, existing := range sessions.Sessions {
+			if existing.RevokedAt != nil && now.Sub(*existing.RevokedAt) > homeAppOIDCRetentionRevoke || now.Sub(existing.ExpiresAt) > homeAppOIDCRetentionRevoke {
+				continue
+			}
+			if existing.Device == caller.Device && existing.RevokedAt == nil && now.Before(existing.ExpiresAt) {
+				perDevice++
+			}
+			kept = append(kept, existing)
+		}
+		if perDevice >= homeAppOIDCSessionsPerDev || len(kept) >= homeAppOIDCSessionsCap {
+			return ErrHomeEnrollmentRateLimited
+		}
+		sessions.Sessions = append(kept, homeAppOIDCSessionRecord{HomeAppOIDCSession: session, Hash: homeTokenHash(secret)})
+		return nil
+	})
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	return secret, session, nil
+}
+
+func (v *HomeVerifier) verifyAppOIDCAssertion(caller HomeAuthentication, req HomeAppOIDCSessionRequest, now time.Time) (string, time.Time, error) {
+	if caller.Subject == "" || caller.Device == "" || !validHomeAppOIDCJTI(req.JTI) || strings.TrimSpace(req.IDToken) == "" {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	trust, err := loadCurrentHomeTrust(v.root, now)
+	if err != nil {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	authority, err := homeAuthority(v.root)
+	if err != nil || authority.SiteRef != trust.HomeSiteRef {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	nonce := HomeAppOIDCSessionNonce(caller.Device, req.Host, req.JTI)
+	claims, err := verifyHomePasskeyIDToken(req.IDToken, trust, HomeDeviceClientID, nonce, now)
+	if err != nil || claims.Subject != caller.Subject || claims.IssuedAt == nil {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	verified := claims.IssuedAt.Time().UTC()
+	if age := now.Sub(verified); age < -HomeClockLeeway || age > HomeUserVerificationFreshness || !v.afterStart(verified) {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	if verified.After(now) {
+		verified = now
+	}
+	if !v.activeDevice(caller.Device, caller.Subject, now) {
+		return "", time.Time{}, ErrHomeAccessDenied
+	}
+	v.mu.Lock()
+	fresh := v.rememberLocked(caller.Device, "app-oidc\x00"+req.JTI, now.Add(homeAppOIDCReplayRetention), now)
+	v.mu.Unlock()
+	if !fresh {
+		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
+	}
+	return trust.PocketID.Issuer, verified, nil
+}
+
+// ListHomeAppOIDCSessions returns the actor's device-bound app OIDC sessions
+// (the Owner's devices see all).
+func ListHomeAppOIDCSessions(root string, actor HomeActor) ([]HomeAppOIDCSession, error) {
+	sessions, err := loadHomeAppOIDCSessions(root)
+	if err != nil {
+		return nil, err
+	}
+	result := []HomeAppOIDCSession{}
+	for _, record := range sessions.Sessions {
+		if actor.Owner || record.Account == actor.Account {
+			result = append(result, record.HomeAppOIDCSession)
+		}
+	}
+	return result, nil
+}
+
+// RevokeHomeAppOIDCSession revokes one app OIDC session of the actor's account
+// (Owner: any).
+func RevokeHomeAppOIDCSession(root, id string, actor HomeActor, now time.Time) error {
+	return updateHomeAppOIDCSessions(root, func(sessions *homeAppOIDCSessions) error {
+		for index := range sessions.Sessions {
+			record := &sessions.Sessions[index]
+			if record.ID != id || !actor.Owner && record.Account != actor.Account {
+				continue
+			}
+			if record.RevokedAt == nil {
+				at := now.UTC()
+				record.RevokedAt = &at
+			}
+			return nil
+		}
+		return ErrHomeNoticeNotFound
+	})
+}
+
+// revokeHomeAppOIDCSessionsOfDevices ends every app OIDC session of the given
+// devices; the live active-device check at every verification also refuses them.
+func revokeHomeAppOIDCSessionsOfDevices(root string, devices []string, now time.Time) (int, error) {
+	revoked := 0
+	err := updateHomeAppOIDCSessions(root, func(sessions *homeAppOIDCSessions) error {
+		for index := range sessions.Sessions {
+			record := &sessions.Sessions[index]
+			if record.RevokedAt == nil && slices.Contains(devices, record.Device) {
+				at := now.UTC()
+				record.RevokedAt, revoked = &at, revoked+1
+			}
+		}
+		return nil
+	})
+	return revoked, err
+}
+
+// VerifyHomeAppOIDCSession admits a credential only for its bound host, before
+// expiry, unrevoked, and while its enrolled device remains active for its
+// Homelab account.
+func (v *HomeVerifier) VerifyHomeAppOIDCSession(secret, host string) (HomeAppOIDCSession, error) {
+	if homeJoined(v.root) || !strings.HasPrefix(secret, homeAppOIDCPrefix) || len(secret) > 128 {
+		return HomeAppOIDCSession{}, ErrHomeAccessDenied
+	}
+	now := v.now().UTC()
+	sessions, err := cachedHomeAppOIDCSessions(v.root, now)
+	if err != nil {
+		return HomeAppOIDCSession{}, ErrHomeAccessDenied
+	}
+	hash := homeTokenHash(secret)
+	for _, record := range sessions.Sessions {
+		if subtle.ConstantTimeCompare([]byte(record.Hash), []byte(hash)) != 1 {
+			continue
+		}
+		if record.Host != host || record.RevokedAt != nil || !now.Before(record.ExpiresAt) || !v.activeDevice(record.Device, record.Account, now) {
+			return HomeAppOIDCSession{}, ErrHomeAccessDenied
+		}
+		return record.HomeAppOIDCSession, nil
+	}
+	return HomeAppOIDCSession{}, ErrHomeAccessDenied
+}
+
+// registerHomeAppOIDCSessionRoutes mounts the device-authenticated app OIDC
+// session routes on the Hub.
+func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHosts []string) {
+	hosts := append([]string{}, appOIDCHosts...)
+	mux.Handle("GET "+HomeAppOIDCSessionsPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, _ *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
+		sessions, err := ListHomeAppOIDCSessions(root, actor)
+		if err != nil {
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+			return
+		}
+		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "hosts": hosts})
+	}))
+	mux.Handle("POST "+HomeAppOIDCSessionsPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, verifier *HomeVerifier, caller HomeAuthentication, _ HomeActor) {
+		var body HomeAppOIDCSessionRequest
+		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &body, false) {
+			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
+			return
+		}
+		secret, session, err := verifier.IssueHomeAppOIDCSession(caller, body, hosts)
+		switch {
+		case errors.Is(err, ErrHomeAppOIDCAssertionInvalid):
+			denyHomeIdentity(w, http.StatusUnauthorized, "user_verification_required", false)
+		case errors.Is(err, ErrHomeNoticeNotFound):
+			denyHomeIdentity(w, http.StatusForbidden, "app_oidc_not_allowed", false)
+		case errors.Is(err, ErrHomeAccessDenied):
+			denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)
+		case errors.Is(err, ErrHomeEnrollmentRateLimited), errors.Is(err, ErrHomeRegistryFull):
+			denyHomeIdentity(w, http.StatusTooManyRequests, "rate_limited", true)
+		case err != nil:
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+		default:
+			writeHomeIdentityJSON(w, http.StatusCreated, map[string]any{"session": session, "secret": secret, "header": HomeAppOIDCHeader})
+		}
+	}))
+	mux.Handle("POST "+HomeAppOIDCSessionsPath+"/{id}/revoke", homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
+		err := RevokeHomeAppOIDCSession(root, r.PathValue("id"), actor, time.Now())
+		switch {
+		case errors.Is(err, ErrHomeNoticeNotFound):
+			denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
+		case err != nil:
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+		default:
+			writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"revoked": true})
+		}
+	}))
+}
+
+func updateHomeAppOIDCSessions(root string, mutate func(*homeAppOIDCSessions) error) error {
+	release, err := localevidence.AcquireCustodyLock(root, homeAppOIDCSessionsFile, 101)
+	if err != nil {
+		return err
+	}
+	defer release()
+	sessions, err := loadHomeAppOIDCSessions(root)
+	if err != nil {
+		return err
+	}
+	if err := mutate(&sessions); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(sessions)
+	if err != nil {
+		return err
+	}
+	if len(raw) > homeAppOIDCSessionsMaxSize {
+		return ErrHomeRegistryFull
+	}
+	if err := writeHomePrivate(root, homeAppOIDCSessionsFile, raw, false); err != nil {
+		return err
+	}
+	invalidateHomeAppOIDCSessions(root)
+	return nil
+}
+
+func loadHomeAppOIDCSessions(root string) (homeAppOIDCSessions, error) {
+	sessions := homeAppOIDCSessions{Schema: homeAppOIDCSessionsSchema, Sessions: []homeAppOIDCSessionRecord{}}
+	raw, err := readHomePrivate(root, homeAppOIDCSessionsFile, homeAppOIDCSessionsMaxSize)
+	if errors.Is(err, fs.ErrNotExist) {
+		return sessions, nil
+	}
+	if err != nil {
+		return sessions, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&sessions) != nil || decoder.Decode(new(any)) != io.EOF || sessions.Schema != homeAppOIDCSessionsSchema {
+		return sessions, errors.New("identity: unreadable app OIDC sessions")
+	}
+	return sessions, nil
+}
+
+type homeAppOIDCSessionsCache struct {
+	mu       sync.Mutex
+	read     time.Time
+	sessions *homeAppOIDCSessions
+}
+
+var homeAppOIDCSessionsCaches sync.Map
+
+func cachedHomeAppOIDCSessions(root string, now time.Time) (homeAppOIDCSessions, error) {
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return homeAppOIDCSessions{}, err
+	}
+	value, _ := homeAppOIDCSessionsCaches.LoadOrStore(absolute, &homeAppOIDCSessionsCache{})
+	cache := value.(*homeAppOIDCSessionsCache)
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if cache.sessions == nil || now.Sub(cache.read) >= homeAppOIDCSessionsCacheTTL || now.Before(cache.read) {
+		sessions, loadErr := loadHomeAppOIDCSessions(absolute)
+		if loadErr != nil {
+			cache.sessions = nil
+			return homeAppOIDCSessions{}, loadErr
+		}
+		cache.read, cache.sessions = now, &sessions
+	}
+	return *cache.sessions, nil
+}
+
+func invalidateHomeAppOIDCSessions(root string) {
+	if absolute, err := filepath.Abs(root); err == nil {
+		if value, ok := homeAppOIDCSessionsCaches.Load(absolute); ok {
+			cache := value.(*homeAppOIDCSessionsCache)
+			cache.mu.Lock()
+			cache.sessions = nil
+			cache.mu.Unlock()
+		}
+	}
+}

@@ -51,7 +51,7 @@ discover -> collect intent -> install toolchain -> init -> validate -> generate 
 | StackKit | Kit to install | `basement-kit` |
 | Product mode | Execution boundary | Standard only; Advanced is Homelab-only |
 | Context | Target environment | `local`, `cloud` or `pi` |
-| Domain strategy | Routing and user links | device-enrolled `home`, `kombify.me`, or one custom domain |
+| Domain strategy | Routing and identity host | Device-enrolled `lab.home`, an already allocated `<base>.kombify.me` zone, or a custom domain |
 | Workspace/spec path | Where the contract lives | `./stack-spec.yaml` |
 | Target access | Local shell, SSH or MCP endpoint | per path |
 | Write approval | Permission to mutate | Explicit operator approval; MCP writes also need `STACKKIT_MCP_ALLOW_WRITE=true` |
@@ -126,7 +126,7 @@ Whoever wants stepwise control installs the CLI and drives the verbs (P2); this 
 1. Resolves the install mode: `STACKKIT_INSTALL_MODE=auto|guided|expert` (default `auto`). `guided` and `expert` stay accepted for existing automation and take the same defaults as `auto`; without a terminal every mode asks nothing.
 2. Collects what a terminal still asks: the Owner email (and, in Cloud Kit, the optional Cloudflare DNS token); `STACKKIT_ADMIN_EMAIL`/`KOMBIFY_USER_EMAIL` pre-seed the email. `HOMELAB_DIR`, `DOMAIN`, `STACKKIT_NAME`, and `STACKKIT_USE_CASES` override the defaults. The use-case picker still runs on a terminal.
 3. Re-running on a workspace with deployment intent skips init, prepares the host, re-resolves the plan (`stackkit generate`) and resumes `stackkit apply` (native Apply journal). The installer journal preserves pre-init selections and interrupted phases; any directory works with the same workspace; saved kit intent beats new network detection; a re-run never removes a stack or converts its kit.
-4. Stage 1 installs the selected release (binaries, packaged OpenTofu, kit definitions), then verifies the kit installer from the same tag against `checksums.txt` before executing it. Stage 2 uses the CLI and kit definitions already installed by Stage 1. A public VPS without an explicit `DOMAIN`, `STACKKIT_PLACEMENT=cloud` or a `kbi_` kombify.me key stops before kit setup.
+4. Stage 1 installs the selected release (binaries, packaged OpenTofu, kit definitions), then verifies the kit installer from the same tag against `checksums.txt` before executing it. Stage 2 uses the CLI and kit definitions already installed by Stage 1. For a public VPS, supply an explicit `DOMAIN` or opt into `STACKKIT_PLACEMENT=cloud`. Host detection does not allocate an address.
 5. `stackkit init basement-kit --catalog-defaults --non-interactive --owner-source=local --owner-email <collected-email>` with the collected `--domain`, `--name`, `--owner-username`, `--use-case`, then `stackkit validate`. Empty use-case input is passed explicitly so it cannot become the default application set.
 6. Bootstraps the container runtime (Docker via get.docker.com when missing, docker group activated for non-root runs). Native `stackkit prepare` only checks prerequisites; the full installer owns bootstrap.
 7. Builds the local FROM-scratch `stackkit-server:local` image with the host CA bundle, falling back to the registry image when Docker or the binary is unavailable.
@@ -139,8 +139,8 @@ Important environment variables (each pre-seeds one decision):
 | --- | --- |
 | `STACKKIT_INSTALL_MODE` | `auto`, `guided`, or `expert`; `guided`/`expert` take the `auto` defaults, so a run without a terminal asks nothing. |
 | `HOMELAB_DIR` | Workspace; defaults to `$HOME/my-homelab`. |
-| `DOMAIN` | `lab.home` is the home/LAN default. On a public VPS provide your own domain (ACME Preview), or opt into `kombify.me` with a kombify account and `stackkit connect`. Local clients enroll the scoped resolver/Owner-CA profile. |
-| `STACKKIT_PLACEMENT` | `home` (Basement Kit, default) or explicit `cloud` (Cloud Kit Preview). Cloud Kit uses `kombify.me` when no domain is supplied. |
+| `DOMAIN` | `lab.home` is the home/LAN default. For public access choose your own domain (ACME Preview) or a concrete, already allocated `<base>.kombify.me` zone. Local clients enroll the scoped resolver/Owner-CA profile. |
+| `STACKKIT_PLACEMENT` | `home` (Basement Kit, default) or explicit `cloud` (Cloud Kit Preview). An unbound `kombify.me` placeholder does not prove that a zone was allocated or that public reach works. |
 | `STACKKIT_NAME` | Deployment contract ID; default derives from the workspace name. |
 | `STACKKIT_ADMIN_EMAIL` | Admin/owner email (`KOMBIFY_USER_EMAIL` fallback). |
 | `STACKKIT_OWNER_USERNAME` | Node-local login username; default derives from the Owner email. |
@@ -161,6 +161,39 @@ sh -c 'curl -fsSL https://install.stackkit.cc | sh'
 ```
 
 Use when the user wants one command to a running homelab and can run shell on the target. Do not use when the operator wants to drive each verb (install the CLI and run P2) or the intent is outside the published Basement scope.
+
+### Public address, Cloud pairing and reach
+
+- Pick the identity hostname before Init. A bare `kombify.me` domain or a
+  `kbi_` key prefix is not evidence that a name has been allocated.
+- `stackkit connect` pairs Guard with the account that created the one-time
+  Homelab pairing. It does not register a Me name, change a kit's addresses or
+  start the reach connector.
+- On an applied Basement Kit, `stackkit reach registration set` stores the
+  existing Me key from a file in local Owner custody. `stackkit reach enable
+  --kombify-me` requires the registration base to match the applied
+  `<base>.kombify.me` domain. It connects the remote listener without bypassing
+  its access checks. Use `stackkit reach status` and verify from the intended client.
+  `lab.home` has no such tunnel path; use private VPN access to keep it. Cloud
+  Kit uses its public edge rather than this connector.
+
+#### Pre-Init registration check (unreleased)
+
+The Stage 1B default selection runs only for fresh Basement installs with no
+explicit `DOMAIN`, after the public VPS opt-in check.
+To prepare that path, stage an already allocated Me registration in
+`HOMELAB_DIR` with `stackkit reach registration set --base … --key-file …`.
+Before Init, the installer runs `stackkit reach registration domain` in that
+workspace. The command checks the saved base and key against kombify Me:
+
+- No saved registration: use `lab.home`.
+- Verified registration: use the exact `<base>.kombify.me` returned by the check.
+- Invalid, mismatched or unreachable registration: stop before Init rather than
+  silently choosing a different identity hostname.
+
+An explicit `DOMAIN` or a resumed install does not run this default selection.
+This work does not add a Cloud onboarding step that stages the registration,
+turn on a tunnel, or migrate an existing `lab.home` identity or passkeys.
 
 ### Core installer custody under sudo
 

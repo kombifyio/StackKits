@@ -93,6 +93,8 @@ func guidance(reason string) string {
 		return "Too many requests; try again shortly."
 	case "app_pass_refused":
 		return "This app pass is not valid for this service. Create a new one in the Homelab Hub on an enrolled device."
+	case "app_oidc_session_refused":
+		return "This app OIDC session is not valid for this service. Create a new device-bound session in the Homelab Hub on an enrolled device."
 	case "launch_state_mismatch", "launch_refused", "launch_malformed", "browser_sessions_unavailable":
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
 	case "group_membership_unverified":

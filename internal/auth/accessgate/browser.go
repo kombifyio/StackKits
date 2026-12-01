@@ -72,6 +72,12 @@ type AppPassVerifier interface {
 	VerifyAppPass(ctx context.Context, host, pass string) (Principal, error)
 }
 
+// AppOIDCSessionVerifier verifies a Hub-issued, device-bound Pocket ID app OIDC
+// session credential for one host (homelab identity target §6.3).
+type AppOIDCSessionVerifier interface {
+	VerifyAppOIDCSession(ctx context.Context, host, credential string) (Principal, error)
+}
+
 // completeLaunch exchanges the launch at LaunchPath for a session: the
 // query's state must equal this browser's launch cookie on this host.
 func (g *Gate) completeLaunch(ctx context.Context, request Request, host string, remote bool) Decision {
@@ -174,6 +180,18 @@ func (g *Gate) appPass(ctx context.Context, route Route, host string, header htt
 		return Principal{}, false
 	}
 	principal, err := g.appPasses.VerifyAppPass(ctx, host, values[0])
+	return principal, err == nil && principal.Subject != "" && principal.Device != ""
+}
+
+// appOIDCSession returns the principal of the request's device-bound Pocket ID
+// app OIDC session on an admitted route (personal Vault routes excluding /admin
+// or user routes opened to apps away).
+func (g *Gate) appOIDCSession(ctx context.Context, route Route, host, path string, header http.Header) (Principal, bool) {
+	values := header.Values(HeaderAppOIDC)
+	if !route.AppOIDCSessionAllowed(path) || g.appOIDC == nil || len(values) != 1 {
+		return Principal{}, false
+	}
+	principal, err := g.appOIDC.VerifyAppOIDCSession(ctx, host, values[0])
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
 }
 

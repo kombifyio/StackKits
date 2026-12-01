@@ -190,6 +190,13 @@ t() {
     ar:domain_public_notice) printf 'لم يُحدَّد نطاق مخصص؛ يُستخدم kombify.me للوصول العام.' ;;
     zh-Hans:domain_public_notice) printf '未提供自定义域名；公开访问使用 kombify.me。' ;;
     *:domain_public_notice) printf 'No custom domain given; using kombify.me for public access.' ;;
+    de:domain_verified_notice) printf 'Verifizierte kombify Me-Adresszone: %s' "$_t_value" ;;
+    es:domain_verified_notice) printf 'Zona de direcciones verificada de kombify Me: %s' "$_t_value" ;;
+    fr:domain_verified_notice) printf 'Zone d’adresses kombify Me vérifiée : %s' "$_t_value" ;;
+    hi:domain_verified_notice) printf 'सत्यापित kombify Me पता ज़ोन: %s' "$_t_value" ;;
+    ar:domain_verified_notice) printf 'نطاق عناوين kombify Me موثَّق: %s' "$_t_value" ;;
+    zh-Hans:domain_verified_notice) printf '已验证的 kombify Me 地址域：%s' "$_t_value" ;;
+    *:domain_verified_notice) printf 'Using verified kombify Me address zone: %s' "$_t_value" ;;
     de:domain_private_notice) printf 'Es wird die private Heimnetz-Adresszone *.lab.home verwendet.' ;;
     es:domain_private_notice) printf 'Se usa la zona de direcciones privadas *.lab.home.' ;;
     fr:domain_private_notice) printf 'Utilisation de la zone d’adresses privées *.lab.home.' ;;
@@ -530,12 +537,21 @@ if [ "$RESUME_EXISTING" != "1" ]; then
   fi
 
   if [ -z "$DOMAIN_VALUE" ]; then
-    if [ "$SELECTED_KIT" = "cloud-kit" ] || installer_has_kombify_me_key; then
+    if [ "$SELECTED_KIT" = "cloud-kit" ]; then
       DOMAIN_VALUE="kombify.me"
       info "$(t domain_public_notice)"
     else
-      DOMAIN_VALUE="lab.home"
-      info "$(t domain_private_notice)"
+      DOMAIN_VALUE=$(cd "$HOMELAB_DIR" && stackkit reach registration domain) || die "Could not verify the saved kombify Me registration. The install domain has not been chosen."
+      if [ -n "$DOMAIN_VALUE" ]; then
+        case "$DOMAIN_VALUE" in
+          *[!a-z0-9.-]*) die "The CLI did not return a valid kombify Me installation domain." ;;
+        esac
+        printf '%s\n' "$DOMAIN_VALUE" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.kombify\.me$' || die "The CLI did not return a valid kombify Me installation domain."
+        info "$(t domain_verified_notice "$DOMAIN_VALUE")"
+      else
+        DOMAIN_VALUE="lab.home"
+        info "$(t domain_private_notice)"
+      fi
     fi
   fi
   # A bare "home" is a public suffix no browser shares a login session across;

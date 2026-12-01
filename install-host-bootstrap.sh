@@ -211,23 +211,16 @@ kit_placement() {
   esac
 }
 
-installer_has_kombify_me_key() {
-  case "${KOMBIFY_ME_API_KEY:-${KOMBIFY_API_KEY:-}}" in
-    kbi_?*) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 installer_require_vps_opt_in() {
   case "$DETECTED_ENV" in vps|cloud) ;; *) return 0 ;; esac
-  [ -n "${1:-}" ] || [ "${STACKKIT_PLACEMENT:-}" = cloud ] || installer_has_kombify_me_key || {
+  [ -n "${1:-}" ] || [ "${STACKKIT_PLACEMENT:-}" = cloud ] || {
     case "$KOMBIFY_MSG_LANG" in
       de) printf '%s\n' 'Public Beta: Standard ist das Heimnetz (Basement Kit, *.lab.home).' \
         'Für einen öffentlichen VPS (Preview) erneut mit DOMAIN=example.com (eigene Domain, ACME Preview) starten.' \
-        'Alternativ ausdrücklich DOMAIN=kombify.me oder STACKKIT_PLACEMENT=cloud setzen (kombify-Konto und stackkit connect erforderlich).' ;;
+        'Alternativ DOMAIN=<registrierter-name>.kombify.me oder STACKKIT_PLACEMENT=cloud setzen.' ;;
       *) printf '%s\n' 'Public Beta defaults to home/LAN (Basement Kit, *.lab.home).' \
         'For a public VPS (Preview), rerun with DOMAIN=example.com (your own domain, ACME Preview).' \
-        'Or explicitly opt in with DOMAIN=kombify.me or STACKKIT_PLACEMENT=cloud (requires a kombify account and stackkit connect).' ;;
+        'Or explicitly opt in with DOMAIN=<registered-name>.kombify.me or STACKKIT_PLACEMENT=cloud.' ;;
     esac >&2
     return 1
   }

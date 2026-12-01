@@ -85,9 +85,34 @@ when its signed result says `emailVerification: "verified"`.
 
 Then complete registration with that email in the Web Vault through the Hub
 on the enrolled device. Create the master password and client-side encryption
-keys there. Native Bitwarden apps are pending a Pocket ID app OIDC session
-bound to Hub enrollment and revoked with the device; they cannot send the
-Hub's custom app-pass header and are not a supported client path yet (tracked by `kombify-StackKits-karq`).
+keys there.
+
+## Native Vault clients (Hub-issued app OIDC session)
+
+Native Vault clients that can attach a per-host request header can reach the
+personal Vault route (never `/admin`) while keeping Hub enrollment and
+revocation enforced at the Access Gate:
+
+1. In the Homelab Hub on an enrolled device, open **App OIDC sessions**, pick
+   the exact Vault host, and confirm with a fresh Pocket ID passkey assertion.
+   The Hub issues a host-scoped bearer credential tied to that enrolled device
+   and host (30 days, shown once as `skao1_...`, stored only as a SHA-256 hash;
+   unlike DPoP it is not possession-bound per request, so treat it as a secret
+   and revoke it if compromised).
+2. Send that token in the `Stackkit-App-OIDC` header toward the Vault host;
+   the router strips `Stackkit-App-OIDC` before Vaultwarden while preserving
+   Vaultwarden's own `Authorization: Bearer` JWT. Sign in through Vaultwarden's
+   Pocket ID SSO client (`stackkit-vault`) and unlock the vault locally with
+   the master password.
+3. Vault stays LAN/VPN-only unless the Owner opts in to remote access, `/admin`
+   is always refused for `Stackkit-App-OIDC`, household group admission
+   (`owners`/`admins`) is enforced fail-closed, and revoking the session, the
+   enrolled device, or the account ends access immediately.
+4. Stock Bitwarden Desktop, Mobile, and Browser Extension builds without custom
+   request-header support have no supported native client path today (StackKits
+   ships no local header-injecting forwarder). Use the Web Vault through the
+   Hub launch on the enrolled device.
+
 Never put a master password, recovery code, encrypted private key,
 session token, or client key in a StackKits credential file, CLI/MCP argument,
 generated artifact, issue, or repository. The break-glass admin token and the

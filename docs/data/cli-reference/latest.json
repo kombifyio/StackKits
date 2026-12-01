@@ -10095,9 +10095,24 @@
       "examples": [],
       "flags": [],
       "subcommands": [
+        "stackkit reach registration domain",
         "stackkit reach registration remove",
         "stackkit reach registration set"
       ]
+    },
+    {
+      "path": "stackkit reach registration domain",
+      "name": "domain",
+      "parent": "stackkit reach registration",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit reach registration domain [flags]",
+      "short": "Print the verified registration domain, or nothing if not registered",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": []
     },
     {
       "path": "stackkit reach registration remove",

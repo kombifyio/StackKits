@@ -111,6 +111,7 @@ type Gate struct {
 	browsers  BrowserSessionVerifier
 	launcher  BrowserLauncher
 	appPasses AppPassVerifier
+	appOIDC   AppOIDCSessionVerifier
 	agents    AgentEnvelopeVerifier
 	limiter   *anonymousLimiter
 	now       func() time.Time
@@ -122,6 +123,7 @@ type Options struct {
 	Browsers  BrowserSessionVerifier
 	Launcher  BrowserLauncher
 	AppPasses AppPassVerifier
+	AppOIDC   AppOIDCSessionVerifier
 	Agents    AgentEnvelopeVerifier
 	Now       func() time.Time
 }
@@ -140,7 +142,8 @@ func New(table Table, options Options) (*Gate, error) {
 		agents = PinnedGatewayKeyMissing{}
 	}
 	return &Gate{
-		table: table, devices: options.Devices, browsers: options.Browsers, launcher: options.Launcher, appPasses: options.AppPasses,
+		table: table, devices: options.Devices, browsers: options.Browsers, launcher: options.Launcher,
+		appPasses: options.AppPasses, appOIDC: options.AppOIDC,
 		agents: agents, limiter: newAnonymousLimiter(), now: now,
 	}, nil
 }
@@ -293,7 +296,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 			}
 			return deny(http.StatusForbidden, "human_route_without_login")
 		}
-		principal, reason := g.remoteHuman(ctx, route, host, method, routeOrigin, request)
+		principal, reason := g.remoteHuman(ctx, route, host, path, method, routeOrigin, request)
 		if reason == "remote_proof_required" {
 			return g.sendToHub(request, host, method, reason)
 		}
@@ -303,14 +306,25 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		return g.admit(route, principal, headers, false)
 	case AuthenticationHumanDevice:
 		principal, reason := g.deviceProof(ctx, method, routeOrigin, request)
-		// A browser's session is device-bound (Hub launch proof); it stands
-		// for the device proof on personal user/Vault routes, never administration.
-		if reason == "device_proof_required" && !hasDPoPAuthorization(request.Header) && route.BrowserSessionAllowed(path) {
-			session, ok := g.browserSession(ctx, host, request)
-			if !ok {
-				return g.sendToHub(request, host, method, reason)
+		hasAppOIDCHeader := len(request.Header.Values(HeaderAppOIDC)) != 0
+		// A Hub-issued Pocket ID app OIDC session or browser launch session
+		// stands for the device proof on admitted personal routes (such as
+		// personal Vault), never administration (/admin) and never masking a
+		// present DPoP proof.
+		if reason == "device_proof_required" && !hasDPoPAuthorization(request.Header) {
+			if hasAppOIDCHeader {
+				session, ok := g.appOIDCSession(ctx, route, host, path, request.Header)
+				if !ok {
+					return deny(http.StatusUnauthorized, "app_oidc_session_refused")
+				}
+				principal, reason = session, ""
+			} else if route.BrowserSessionAllowed(path) {
+				session, ok := g.browserSession(ctx, host, request)
+				if !ok {
+					return g.sendToHub(request, host, method, reason)
+				}
+				principal, reason = session, ""
 			}
-			principal, reason = session, ""
 		}
 		if reason != "" {
 			return deny(http.StatusUnauthorized, reason)
@@ -318,8 +332,13 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		if principal.Device == "" {
 			return deny(http.StatusUnauthorized, "device_proof_required")
 		}
-		// On the LAN listener TinyAuth checks the route's groups next.
-		return g.admit(route, principal, headers, !remote && route.IngressAuth == IngressForwardAuth)
+		// On the LAN listener TinyAuth checks the route's groups next for
+		// forward-auth traffic, except when Stackkit-App-OIDC is present: the
+		// Vault LAN app-OIDC router matches any non-empty Stackkit-App-OIDC
+		// header and skips TinyAuth even if DPoP authenticated the request, so
+		// group membership must be enforced fail-closed here whenever that
+		// header is present.
+		return g.admit(route, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth)
 	}
 	return deny(http.StatusForbidden, "authentication_unknown")
 }
@@ -351,12 +370,19 @@ func (g *Gate) agent(ctx context.Context, route Route, method, target string, re
 	return decision
 }
 
-// remoteHuman accepts only a per-request device proof, an app pass on a
-// route the Owner opened to apps away, or the gate's own per-host browser
-// session; TinyAuth's parent-domain cookie is not a remote credential.
-func (g *Gate) remoteHuman(ctx context.Context, route Route, host, method, routeOrigin string, request Request) (Principal, string) {
+// remoteHuman accepts only a per-request device proof, a device-bound app OIDC
+// session or an app pass on a route the Owner opened to apps away, or the
+// gate's own per-host browser session; TinyAuth's parent-domain cookie is not a
+// remote credential.
+func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method, routeOrigin string, request Request) (Principal, string) {
 	if hasDPoPAuthorization(request.Header) {
 		return g.deviceProof(ctx, method, routeOrigin, request)
+	}
+	if len(request.Header.Values(HeaderAppOIDC)) != 0 {
+		if principal, ok := g.appOIDCSession(ctx, route, host, path, request.Header); ok {
+			return principal, ""
+		}
+		return Principal{}, "app_oidc_session_refused"
 	}
 	if len(request.Header.Values(HeaderAppPass)) != 0 {
 		if principal, ok := g.appPass(ctx, route, host, request.Header); ok {

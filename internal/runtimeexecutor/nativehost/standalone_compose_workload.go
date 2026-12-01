@@ -1441,6 +1441,27 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 		// session and the route's groups. A native endpoint authenticates itself.
 		if route.IngressAuth == "forward-auth" {
 			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
+			// Native Vault clients carry a device-bound Hub OIDC session in
+			// Stackkit-App-OIDC instead of a TinyAuth browser cookie. Route those
+			// requests through the LAN Access Gate directly (priority 1500: above
+			// the default host router, below the 2000 gate-launch routers); the
+			// gate strips the header, refuses /admin, and enforces household
+			// group membership fail-closed. No space after the comma so
+			// standaloneComposeCSVMap reads the rule back byte-for-byte.
+			if route.Host != "" && route.ModuleRef == "stackkits-vaultwarden-runtime" {
+				appOIDCRouter := router + "-app-oidc"
+				labels["traefik.http.routers."+appOIDCRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+appOIDCRouter+".rule"] = rule + " && HeaderRegexp(`Stackkit-App-OIDC`,`.+`)"
+				labels["traefik.http.routers."+appOIDCRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+appOIDCRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+appOIDCRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+appOIDCRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+appOIDCRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
 		}
 		// Remote listener: the remote router binds the Access Gate to its only
 		// entrypoint for every route, native endpoints included. Only a host

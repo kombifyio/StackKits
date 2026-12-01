@@ -47,6 +47,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-vault-app-oidc.entrypoints: websecure
+            traefik.http.routers.stackkit-vault-app-oidc.middlewares: stackkit-access-gate-lan@docker
+            traefik.http.routers.stackkit-vault-app-oidc.priority: "1500"
+            traefik.http.routers.stackkit-vault-app-oidc.rule: Host(`vault.home.example`) && HeaderRegexp(`Stackkit-App-OIDC`,`.+`)
+            traefik.http.routers.stackkit-vault-app-oidc.service: stackkit-vault
+            traefik.http.routers.stackkit-vault-app-oidc.tls: "true"
+            traefik.http.routers.stackkit-vault-app-oidc.tls.certresolver: stackkits
             traefik.http.routers.stackkit-vault-remote.entrypoints: remote
             traefik.http.routers.stackkit-vault-remote.rule: Host(`vault.home.example`)
             traefik.http.routers.stackkit-vault-remote.service: stackkit-vault

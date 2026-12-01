@@ -60,6 +60,8 @@ type homeHubConfig struct {
 	LaunchHosts []string `json:"launchHosts"`
 	// AppHosts are the hosts the Owner opened to app passes away.
 	AppHosts []string `json:"appHosts"`
+	// AppOIDCHosts are the hosts the Hub binds Pocket ID app OIDC sessions for.
+	AppOIDCHosts []string `json:"appOidcHosts"`
 }
 
 // NewHomeHubServer is the Hub listener of the Authority: the Hub PWA and the
@@ -91,6 +93,10 @@ type HomeHubOptions struct {
 	// AppHosts are the hosts with a route the Owner opened to app passes away
 	// (the Access Gate's table); the Hub issues app passes for these only.
 	AppHosts []string
+	// AppOIDCHosts are the hosts that accept Hub-issued, device-bound Pocket ID
+	// app OIDC sessions (personal Vault routes and away-opened user apps);
+	// the Hub issues app OIDC sessions for these only.
+	AppOIDCHosts []string
 	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.
 	LaunchHosts []string
@@ -166,6 +172,7 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	mux.Handle("GET "+RecoveryDeviceNoticesPath, homeLANListenerOnly(recovery))
 	registerHomePushRoutes(mux, root)
 	registerHomeAppPassRoutes(mux, root, options.AppHosts)
+	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts)
 	approvals := http.NewServeMux()
 	registerHomeStepUpRequestRoutes(approvals, root)
 	mux.Handle(HomeStepUpRequestsPath, homeLANListenerOnly(approvals))
@@ -208,7 +215,7 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 	if bootstrap, bootstrapErr := LoadHomeEnrollmentBootstrap(root); bootstrapErr == nil {
 		config.HomeEnrollment = bootstrap.HubEnrollmentURL
 	}
-	config.LaunchHosts, config.AppHosts = append([]string{}, options.LaunchHosts...), append([]string{}, options.AppHosts...)
+	config.LaunchHosts, config.AppHosts, config.AppOIDCHosts = append([]string{}, options.LaunchHosts...), append([]string{}, options.AppHosts...), append([]string{}, options.AppOIDCHosts...)
 	if options.AdditionalLaunchHosts != nil {
 		hosts, err := options.AdditionalLaunchHosts()
 		if err != nil {

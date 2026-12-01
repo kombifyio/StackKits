@@ -875,10 +875,20 @@ always compile to human-plus-enrolled-device authentication; a caller cannot
 relabel those surfaces as ordinary `user` access. As adopted in
 `HOMELAB-IDENTITY-ACCESS-TARGET.md` §6.3, the personal Web Vault accepts a
 host-only session issued by the Hub launch of an enrolled device, with the
-same device revocation and one-hour away/four-hour home lifetimes. Vault
-administration (`/admin`) remains excluded from that browser-session path;
-privileged actions retain their Owner step-up requirement. Native Bitwarden
-apps remain pending a device-bound Pocket ID app OIDC session. This is a
+same device revocation and one-hour away/four-hour home lifetimes. Native Vault
+clients that can attach a per-host request header additionally accept a
+Hub-issued Pocket ID app OIDC session (`Stackkit-App-OIDC`, a host-scoped
+bearer credential minted from a fresh single-use Pocket ID passkey ID token on
+an enrolled device, stripped by the router before Vaultwarden while keeping
+Vaultwarden's own `Authorization: Bearer` JWT intact, and revoked immediately
+with its session, enrolled device, or account; unlike DPoP it is not
+possession-bound per request). Both paths keep Vault LAN/VPN-only unless the
+Owner opts in, keep Vault administration (`/admin`) excluded, enforce the Vault
+household group ceiling (`owners`/`admins`) fail-closed, preserve DPoP
+precedence, and retain Owner step-up for privileged actions. Stock Bitwarden
+Desktop, Mobile, and Browser Extension builds without custom request-header UI
+have no supported native client path today; the Web Vault through the Hub
+launch is the supported client route. This is a
 contract and admission guarantee. Replay prevention, revocation enforcement,
 session issuance, and the live access decision remain unclaimed until the exact
 typed enforcer consumes the artifact and returns fresh bound Health/evidence.

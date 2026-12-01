@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -190,13 +191,21 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 	report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactSession, Status: "revoked",
 		Detail: fmt.Sprintf("Access Gate browser sessions of these devices end: every session check needs an active device (within %s)", homeRevocationRefresh)})
 	passes, passErr := revokeHomeAppPassesOfDevices(root, ids, now)
+	oidcSessions, oidcErr := revokeHomeAppOIDCSessionsOfDevices(root, ids, now)
 	switch {
-	case passErr != nil:
+	case passErr != nil || oidcErr != nil:
+		var errs []string
+		if passErr != nil {
+			errs = append(errs, "app passes: "+passErr.Error())
+		}
+		if oidcErr != nil {
+			errs = append(errs, "app OIDC sessions: "+oidcErr.Error())
+		}
 		report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactAppCredential, Status: "revoked",
-			Detail: "the app pass records could not be updated (" + passErr.Error() + "); every app pass check needs an active device, so the passes are refused"})
+			Detail: "app credential records could not be fully updated (" + strings.Join(errs, "; ") + "); every app pass and app OIDC session check needs an active device, so both are refused"})
 	default:
 		report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactAppCredential, Status: "revoked",
-			Detail: fmt.Sprintf("%d app passes revoked; no per-device app OIDC session is issued", passes)})
+			Detail: fmt.Sprintf("%d app passes and %d device-bound app OIDC sessions revoked; every check needs an active device (within %s)", passes, oidcSessions, homeRevocationRefresh)})
 	}
 	return report, nil
 }

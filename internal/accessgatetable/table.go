@@ -44,6 +44,10 @@ const (
 	// HeaderAppPass carries a device's app pass (homelab identity target
 	// §6.3); the gate never returns it, so the router strips it.
 	HeaderAppPass = "Stackkit-App-Pass"
+	// HeaderAppOIDC carries a Hub-issued, device-bound Pocket ID app OIDC
+	// session credential (homelab identity target §6.3); the gate never
+	// returns it, so the router strips it before the backend.
+	HeaderAppOIDC = "Stackkit-App-OIDC"
 )
 
 // ResponseHeaders is the exact authResponseHeaders list of both gate
@@ -52,7 +56,7 @@ const (
 // them.
 var ResponseHeaders = []string{
 	HeaderListener, HeaderSubject, HeaderDevice,
-	HeaderAuthorization, HeaderDPoP, HeaderAgentEnvelope, HeaderAppPass,
+	HeaderAuthorization, HeaderDPoP, HeaderAgentEnvelope, HeaderAppPass, HeaderAppOIDC,
 	"Remote-User", "Remote-Sub", "Remote-Name", "Remote-Email", "Remote-Groups",
 }
 
@@ -330,15 +334,33 @@ func HasDotSegment(path string) bool {
 	return false
 }
 
+func isVaultAdminPath(requestPath string) bool {
+	cleaned := strings.ToLower(path.Clean(requestPath))
+	return cleaned == "/admin" || strings.HasPrefix(cleaned, "/admin/")
+}
+
 // BrowserSessionAllowed is the §6.3 browser path for personal services. Vault
 // administration remains a device-proof/Owner step-up surface.
 func (r Route) BrowserSessionAllowed(requestPath string) bool {
-	requestPath = path.Clean(requestPath)
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
 	}
 	if r.Privilege == PrivilegeUser {
 		return true
 	}
-	return r.Privilege == PrivilegeVault && requestPath != "/admin" && !strings.HasPrefix(requestPath, "/admin/")
+	return r.Privilege == PrivilegeVault && !isVaultAdminPath(requestPath)
+}
+
+// AppOIDCSessionAllowed is the §6.3 device-bound Pocket ID app OIDC session
+// path for native clients (such as Bitwarden clients against Vaultwarden) and
+// Owner-opened away user apps. Vault administration (/admin) remains a
+// per-request device-proof/Owner step-up surface.
+func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
+	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
+		return false
+	}
+	if r.Privilege == PrivilegeVault {
+		return !isVaultAdminPath(requestPath)
+	}
+	return r.Privilege == PrivilegeUser && r.AppAccessAway
 }

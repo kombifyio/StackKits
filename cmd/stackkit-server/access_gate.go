@@ -29,8 +29,8 @@ func init() {
 	if accessgate.DBSCRegisterPath != identity.HomeDBSCRegisterPath || accessgate.DBSCRefreshPath != identity.HomeDBSCRefreshPath {
 		panic("stackkit-server: the Access Gate and the identity verifier must agree on the DBSC paths")
 	}
-	if accessgate.LaunchPath != identity.HomeLaunchPath || accessgate.HeaderAppPass != identity.HomeAppPassHeader {
-		panic("stackkit-server: the Access Gate and the identity verifier must agree on the launch path and the app pass header")
+	if accessgate.LaunchPath != identity.HomeLaunchPath || accessgate.HeaderAppPass != identity.HomeAppPassHeader || accessgate.HeaderAppOIDC != identity.HomeAppOIDCHeader {
+		panic("stackkit-server: the Access Gate and the identity verifier must agree on the launch path and app credential headers")
 	}
 }
 
@@ -58,6 +58,20 @@ func accessGateAppHosts(table accessgate.Table) []string {
 	return hosts
 }
 
+// accessGateAppOIDCHosts are the hosts with a route that admits Hub-issued,
+// device-bound Pocket ID app OIDC sessions (personal Vault routes and
+// Owner-opened away user apps); the Hub issues app OIDC sessions for these only.
+func accessGateAppOIDCHosts(table accessgate.Table) []string {
+	hosts := []string{}
+	for _, route := range table.Routes {
+		if route.AppOIDCSessionAllowed(route.Path) && !slices.Contains(hosts, route.Host) {
+			hosts = append(hosts, route.Host)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts
+}
+
 // accessGateLaunchHosts are the hosts with a personal user/Vault route a browser session
 // opens; the Hub signs launch proofs for these only.
 func accessGateLaunchHosts(table accessgate.Table) []string {
@@ -77,7 +91,8 @@ func accessGateLaunchHosts(table accessgate.Table) []string {
 func newAccessGateServer(baseDir, listen string, table accessgate.Table) (*http.Server, error) {
 	options := accessgate.Options{
 		Devices: identityDeviceVerifier{root: baseDir}, Browsers: identityBrowserSessions{root: baseDir},
-		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
+		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir},
+		AppOIDC: identityAppOIDCSessions{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
 	}
 	baseGate, err := accessgate.New(table, options)
 	if err != nil {
@@ -267,6 +282,22 @@ func (a identityAppPasses) VerifyAppPass(_ context.Context, host, pass string) (
 		return accessgate.Principal{}, err
 	}
 	record, err := verifier.VerifyHomeAppPass(pass, host)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	return withHouseholdGroups(a.root, accessgate.Principal{Subject: record.Account, Device: record.Device, ExpiresAt: record.ExpiresAt}), nil
+}
+
+// identityAppOIDCSessions verifies Hub-issued, device-bound Pocket ID app OIDC
+// sessions against the Authority's records.
+type identityAppOIDCSessions struct{ root string }
+
+func (a identityAppOIDCSessions) VerifyAppOIDCSession(_ context.Context, host, credential string) (accessgate.Principal, error) {
+	verifier, err := identity.HomeVerifierFor(a.root)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	record, err := verifier.VerifyHomeAppOIDCSession(credential, host)
 	if err != nil {
 		return accessgate.Principal{}, err
 	}

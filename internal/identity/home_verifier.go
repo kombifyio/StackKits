@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -142,6 +143,12 @@ func revokeHomeAccountDevices(root string, accounts []string, now time.Time) err
 		return err
 	}
 	invalidateHomeVerifier(root)
+	if _, passErr := revokeHomeAppPassesOfDevices(root, revoked, now); passErr != nil {
+		slog.Warn("failed to mark revoked account app passes", "error", passErr)
+	}
+	if _, oidcErr := revokeHomeAppOIDCSessionsOfDevices(root, revoked, now); oidcErr != nil {
+		slog.Warn("failed to mark revoked account app OIDC sessions", "error", oidcErr)
+	}
 	// A revoked account keeps no VPN add-on peer either (where this workspace
 	// holds the add-on's custody; the host's resync drops it otherwise).
 	if _, err = removeHomeOverlayPeers(root, revoked); errors.Is(err, ErrHomeOverlayCustodyAbsent) {
