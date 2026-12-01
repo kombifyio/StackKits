@@ -7,8 +7,7 @@ description: Complete the owner-managed Vaultwarden account after a native Stack
 
 Native Architecture v2 can prepare the server-side owner invitation through
 the bounded `vault-owner-invite` action. StackKits owns the digest-pinned
-runtime, its route, backup intent and lifecycle evidence. The official
-Bitwarden-compatible client owns the personal account's master password,
+runtime, its route, backup intent and lifecycle evidence. The shipped Web Vault owns the personal account's master password,
 derived encryption keys and encrypted vault contents.
 
 ## Before the first account
@@ -17,9 +16,11 @@ derived encryption keys and encrypted vault contents.
    runtime. Use the exact Vault route from the current Plan and Apply output;
    do not substitute a guessed hostname, the StackKit `/mcp` endpoint, or a
    container-only address.
-2. Open that route over HTTPS with a certificate and hostname the owner
-   trusts. Configure the official client with the route's origin and keep the
-   client connection separate from the Vaultwarden `/admin` panel.
+2. Open the Homelab Hub over trusted HTTPS, connect this device with your
+   passkey, then open the Vault route. Its Hub launch signs a proof from the
+   enrolled device and opens a host-only Vault session. Vault stays LAN/VPN
+   unless the Owner opts in to remote access. The personal Web Vault session
+   cannot open the Vaultwarden `/admin` panel.
 3. Keep app-local public signups disabled. The native Vaultwarden bundle
    declares `SIGNUPS_ALLOWED=false`; if the administrator panel exposes the
    setting, confirm it remains disabled after the invitation is prepared.
@@ -82,8 +83,11 @@ token to that authenticated subject and email. StackKits administrator custody
 cannot confirm it for the owner. Re-run `stackkit setup vault`; continue only
 when its signed result says `emailVerification: "verified"`.
 
-Then complete registration with that email in the official web or Bitwarden
-client. Create the master password and client-side encryption keys there.
+Then complete registration with that email in the Web Vault through the Hub
+on the enrolled device. Create the master password and client-side encryption
+keys there. Native Bitwarden apps are pending a Pocket ID app OIDC session
+bound to Hub enrollment and revoked with the device; they cannot send the
+Hub's custom app-pass header and are not a supported client path yet (tracked by `kombify-StackKits-karq`).
 Never put a master password, recovery code, encrypted private key,
 session token, or client key in a StackKits credential file, CLI/MCP argument,
 generated artifact, issue, or repository. The break-glass admin token and the
@@ -92,7 +96,7 @@ interchangeable.
 
 ## Client acceptance
 
-The owner should create a disposable test login item in the official client,
+The owner should create a disposable test login item in the Web Vault,
 save and sync it, lock the client, unlock it with the local master password,
 and read the item back. Delete the disposable item afterwards. This is the
 first evidence that the personal client can use its keys; `/alive`, an admin

@@ -91,7 +91,7 @@ type HomeHubOptions struct {
 	// AppHosts are the hosts with a route the Owner opened to app passes away
 	// (the Access Gate's table); the Hub issues app passes for these only.
 	AppHosts []string
-	// LaunchHosts are the hosts a browser session opens (user routes of the
+	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.
 	LaunchHosts []string
 	// AdditionalLaunchHosts supplies signed local application routes at request time.

@@ -112,13 +112,11 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 	return decision
 }
 
-// hostTakesBrowserSessions reports whether host has a user route a browser
-// session can open on this listener: human or human+device, and away not
-// local-only.
+// hostTakesBrowserSessions keeps Hub launch on personal user/Vault routes,
+// with local-only exposure still enforced on the remote listener.
 func (g *Gate) hostTakesBrowserSessions(host string, remote bool) bool {
 	for _, route := range g.table.Routes {
-		if route.Host != host || route.Privilege != PrivilegeUser ||
-			route.Authentication != AuthenticationHuman && route.Authentication != AuthenticationHumanDevice {
+		if route.Host != host || !route.BrowserSessionAllowed(route.Path) {
 			continue
 		}
 		if !remote || route.Exposure != ExposureLocalOnly {

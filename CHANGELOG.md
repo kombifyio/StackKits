@@ -1,5 +1,7 @@
 # Changelog
 
+- Fixed: the Web Vault opens through the Hub on an enrolled device, using its host-only device-recorded session with existing expiry and revocation. Vault administration remains outside that browser session, and Vault stays LAN/VPN unless the Owner opts in. Native Bitwarden app access is tracked separately (kombify-StackKits-karq).
+
 - Fixed: a stack whose saved intent keeps a privileged access policy (for example the Cloud Kit's `cloud-public-admin`) reachable from outside without `ownerRemoteOptIn` can be settled through `stackkit init --candidate`; intent that init materializes from the kit template never settles it. Before, the saved intent was refused as invalid, so every replacement failed, including the one that settles the route. The intent store now replaces such an intent only with the settlement of exactly the refused policies: each one either `local-only`, or kept at its exposure with `ownerRemoteOptIn: true`, `human+device` authentication, `enrolledDeviceRequired` and `ownerStepUpRequired`. The saved intent with only that settlement applied must normalize to the candidate's spec hash, so every other change stays refused until the route is settled. Such an intent has no normalized hash, so `--expected-spec-hash` is optional for the settlement; when given, it must be the SHA-256 of the saved bytes. The owner opt-in rule is unchanged (platform-zrxsrz).
 
 - Added: an application update can be closed by the orchestrator that started it (platform-bw2gnw). The catalog lists `application-release.rollback` (`stackkit use-cases upgrade <use case> --rollback <operation-id> --apply --owner-approve --json`: restore the checkpoint data and prior release, generate, apply, live verify and finalize, reported as `update_outcome` `rolled_back` with `reason_code` `rollback_requested`) and `application-release.finalize` (`--finalize <operation-id>`, which removes the retained copy only once the target release, after a rollback the prior one, is applied; a repeated finalize of a finalized record changes nothing). Both take the use case slug as an expectation and refuse another use case's record. A new forward update of the same application now accepts the applied update it moves from (finalizes it under the same lock after the new change is admitted) instead of refusing with `release_operation_open`; any other open operation still refuses, and the result names it (`open_operation_id`, `open_operation_state`).
@@ -506,6 +508,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.5 (2026-12-01)
+
+### Fixed
+
+* **homelab:** check the live database producer policy
+* **vault:** open Web Vault through enrolled Hub devices
 
 ## 0.62.4 (2026-11-30)
 

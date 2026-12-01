@@ -871,8 +871,14 @@ separate executor implements those mechanisms.
 Every routable v2 service endpoint also declares one catalog-owned
 `requiredPrivilege`. Route intent and Modern publication intent must preserve it
 exactly. The `admin`, `identity`, `secrets`, `vault`, and `recovery` classes
-always compile to human-plus-enrolled-device authentication with owner step-up;
-a caller cannot relabel those surfaces as ordinary `user` access. This is a
+always compile to human-plus-enrolled-device authentication; a caller cannot
+relabel those surfaces as ordinary `user` access. As adopted in
+`HOMELAB-IDENTITY-ACCESS-TARGET.md` §6.3, the personal Web Vault accepts a
+host-only session issued by the Hub launch of an enrolled device, with the
+same device revocation and one-hour away/four-hour home lifetimes. Vault
+administration (`/admin`) remains excluded from that browser-session path;
+privileged actions retain their Owner step-up requirement. Native Bitwarden
+apps remain pending a device-bound Pocket ID app OIDC session. This is a
 contract and admission guarantee. Replay prevention, revocation enforcement,
 session issuance, and the live access decision remain unclaimed until the exact
 typed enforcer consumes the artifact and returns fresh bound Health/evidence.

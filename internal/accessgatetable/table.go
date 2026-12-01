@@ -2,14 +2,15 @@
 // renderer, which projects the plan's routes into it, and the StackKits Access
 // Gate (internal/auth/accessgate), which decides from it (homelab identity
 // target §7). It also names the headers the routers' gate middlewares carry.
-// It holds no decision code and no credential handling, so the public CLI's
-// renderer can depend on it.
+// Pure route predicates here use no credentials or clock; authentication
+// decisions stay in the Gate, so the public CLI renderer can depend on it.
 package accessgatetable
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -327,4 +328,17 @@ func HasDotSegment(path string) bool {
 		}
 	}
 	return false
+}
+
+// BrowserSessionAllowed is the §6.3 browser path for personal services. Vault
+// administration remains a device-proof/Owner step-up surface.
+func (r Route) BrowserSessionAllowed(requestPath string) bool {
+	requestPath = path.Clean(requestPath)
+	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
+		return false
+	}
+	if r.Privilege == PrivilegeUser {
+		return true
+	}
+	return r.Privilege == PrivilegeVault && requestPath != "/admin" && !strings.HasPrefix(requestPath, "/admin/")
 }

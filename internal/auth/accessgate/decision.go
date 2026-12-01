@@ -304,8 +304,8 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	case AuthenticationHumanDevice:
 		principal, reason := g.deviceProof(ctx, method, routeOrigin, request)
 		// A browser's session is device-bound (Hub launch proof); it stands
-		// for the device proof on user routes, never on privileged ones.
-		if reason == "device_proof_required" && !hasDPoPAuthorization(request.Header) && privilege == PrivilegeUser {
+		// for the device proof on personal user/Vault routes, never administration.
+		if reason == "device_proof_required" && !hasDPoPAuthorization(request.Header) && route.BrowserSessionAllowed(path) {
 			session, ok := g.browserSession(ctx, host, request)
 			if !ok {
 				return g.sendToHub(request, host, method, reason)

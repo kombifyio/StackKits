@@ -58,13 +58,12 @@ func accessGateAppHosts(table accessgate.Table) []string {
 	return hosts
 }
 
-// accessGateLaunchHosts are the hosts with a user route a browser session
+// accessGateLaunchHosts are the hosts with a personal user/Vault route a browser session
 // opens; the Hub signs launch proofs for these only.
 func accessGateLaunchHosts(table accessgate.Table) []string {
 	hosts := []string{}
 	for _, route := range table.Routes {
-		if route.Privilege == accessgate.PrivilegeUser && !slices.Contains(hosts, route.Host) &&
-			(route.Authentication == accessgate.AuthenticationHuman || route.Authentication == accessgate.AuthenticationHumanDevice) {
+		if route.BrowserSessionAllowed(route.Path) && !slices.Contains(hosts, route.Host) {
 			hosts = append(hosts, route.Host)
 		}
 	}

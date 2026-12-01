@@ -45,13 +45,12 @@ func PublicNameCovers(domain, host string) bool {
 	return ok && label != "" && !strings.Contains(label, ".")
 }
 
-// gateLaunchHosts are the hosts with a user route a browser session opens.
+// gateLaunchHosts includes the personal user/Vault routes opened through the Hub.
 func gateLaunchHosts(table accessgatetable.Table) []string {
 	hosts := []string{}
 	seen := map[string]bool{}
 	for _, route := range table.Routes {
-		if route.Privilege == accessgatetable.PrivilegeUser && !seen[route.Host] &&
-			(route.Authentication == accessgatetable.AuthenticationHuman || route.Authentication == accessgatetable.AuthenticationHumanDevice) {
+		if route.BrowserSessionAllowed(route.Path) && !seen[route.Host] {
 			seen[route.Host] = true
 			hosts = append(hosts, route.Host)
 		}
