@@ -40,12 +40,12 @@ documented in [`docs/CLI.md`](CLI.md).
 | `init` | Create a StackSpec for a kit with local owner custody (`--owner-source=local`) |
 | `validate` | Validate the StackSpec against the CUE contract |
 | `generate` | Render deterministic rollout artifacts: Docker Compose workloads and the OpenTofu Stage 1 per-stack roots that execute them |
-| `apply` | Execute the generated plan on the target host (`--setup-style bootstrapped` by default, `--setup-style clean` or `--clean-rollout` for a Clean Rollout) |
+| `apply` | Execute the generated plan on the target host at the bootstrap level the applied ResolvedPlan records (`init --bootstrap-level clean\|identity\|tailored`, default `tailored`) |
 | `verify` | Check routes, identity and service health after apply |
 | `backup` (`backup run`, `backup restore …`) | Snapshot declared volumes and restore them with verified readback and explicit activation |
 | `upgrade` | Move an installed kit to a newer release with compatibility checks |
 | `remove` | Remove an application or the kit while keeping data explicit |
-| `retry-appsetup` | Run a failed Tier-2 app personalization step again |
+| `retry-appsetup` | Run a failed Tier-2 app setup step again, up to the workload's applied bootstrap level |
 | `diagnose` | Write a redacted, secret-free host health snapshot ([ADR-0051](ADR/ADR-0051-server-mcp-host-execution-authority.md)) |
 | `repair <action>` | Run one bounded, effect-classified host repair under the repair policy and circuit breaker ([ADR-0051](ADR/ADR-0051-server-mcp-host-execution-authority.md)) |
 
@@ -76,11 +76,14 @@ enables ACME.
   (digest-pinned images, private networks, generated secrets, no default
   passwords, closed open registration, Pocket ID with the access gate,
   private-by-default routing). It fails closed.
-- **Tier 2** runs only with the default `bootstrapped` setup style: per-app
-  personalization such as owner accounts and single sign-on wiring. A Tier-2
-  failure never fails the apply; it records `bootstrap_degraded`, keeps the app
-  private behind the access gate and names `retry-appsetup`. The `clean` setup
-  style (Clean Rollout) runs Tier 1 only.
+- **Tier 2** follows the required `install.bootstrapLevel` (per workload
+  overridable; `install.mode: bare` clamps it to `clean`): `identity` runs the
+  declared owner and single sign-on setup actions with every existing approval
+  prerequisite, `tailored` (the default `init` writes) adds personalization,
+  and `clean` runs Tier 1 only. A Tier-2 failure never fails the apply; it
+  records `bootstrap_degraded`, keeps the app private behind the access gate
+  and names `retry-appsetup`. A clean application is set up by its owner with
+  `stackkit setup <workload> --owner-approve`.
 
 ### Address zones
 

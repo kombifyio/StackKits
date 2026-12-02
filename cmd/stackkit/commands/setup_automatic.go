@@ -37,21 +37,31 @@ const (
 	automaticSetupOwnerRequired       = "owner-input-required"
 )
 
-const cleanRolloutSkipDetail = "Clean Rollout skipped Tier-2 automatic app personalization; application remains private behind Access Gate for its own first-run wizard"
+const cleanRolloutSkipDetail = "bootstrap level clean skipped Tier-2 application setup; application remains private behind Access Gate for its own first-run wizard"
 
-// automaticOwnerSetupOptions configures Tier-2 automatic app personalization.
+// Catalog alternative.setup.mode values the automatic setup admits. The
+// catalog mode is a module capability fact, not the operator's bootstrap
+// level: automatic-mode refs (marketplace/runtipi) stay with their own
+// optional contracts and are never newly automated here.
+const (
+	catalogSetupModeOnDemand = "on-demand"
+	catalogSetupModeManual   = "manual"
+)
+
+// automaticOwnerSetupOptions configures Tier-2 application setup. There is no
+// level override: the applied ResolvedPlan is the single authority.
 type automaticOwnerSetupOptions struct {
-	SetupStyleOverride stackspecintent.SetupStyle
-	WorkloadFilter     string
-	OnlyDegraded       bool
+	WorkloadFilter string
+	OnlyDegraded   bool
 }
 
 // automaticOwnerSetupOutcome is the secret-free result for one workload.
 type automaticOwnerSetupOutcome struct {
-	WorkloadRef string `json:"workloadRef"`
-	ActionRef   string `json:"actionRef,omitempty"`
-	Status      string `json:"status"`
-	Detail      string `json:"detail,omitempty"`
+	WorkloadRef    string `json:"workloadRef"`
+	ActionRef      string `json:"actionRef,omitempty"`
+	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
+	Status         string `json:"status"`
+	Detail         string `json:"detail,omitempty"`
 }
 
 const lifecycleTiersSchemaVersion = "stackkit.lifecycle-tiers/v1"
@@ -59,10 +69,11 @@ const lifecycleTiersSchemaVersion = "stackkit.lifecycle-tiers/v1"
 // lifecycleTiersReport is the secret-free ADR-0055 two-tier rollout summary
 // emitted under `data.lifecycle` by `stackkit apply --json`.
 type lifecycleTiersReport struct {
-	SchemaVersion string               `json:"schemaVersion"`
-	SetupStyle    string               `json:"setupStyle"`
-	Tier1         lifecycleTier1Report `json:"tier1"`
-	Tier2         lifecycleTier2Report `json:"tier2"`
+	SchemaVersion        string               `json:"schemaVersion"`
+	BootstrapLevel       string               `json:"bootstrapLevel"`
+	BootstrapLevelSource string               `json:"bootstrapLevelSource,omitempty"`
+	Tier1                lifecycleTier1Report `json:"tier1"`
+	Tier2                lifecycleTier2Report `json:"tier2"`
 }
 
 type lifecycleTier1Report struct {
@@ -75,103 +86,105 @@ type lifecycleTier2Report struct {
 }
 
 type lifecycleTier2AppReport struct {
-	Application string `json:"application"`
-	Status      string `json:"status"`
-	Exposure    string `json:"exposure"`
-	RetryAction string `json:"retryAction,omitempty"`
+	Application    string `json:"application"`
+	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
+	Status         string `json:"status"`
+	Exposure       string `json:"exposure"`
+	RetryAction    string `json:"retryAction,omitempty"`
 }
 
-func buildLifecycleTiersReport(
-	workspace string,
-	setupStyleOverride stackspecintent.SetupStyle,
-	outcomes []automaticOwnerSetupOutcome,
-) *lifecycleTiersReport {
-	style := setupStyleOverride
-	if style == "" {
-		if setup, err := newAutomaticOwnerSetup(context.Background(), workspace); err == nil {
-			style = stackspecintent.SetupStyleFromResolvedPlan(setup.plan)
-		}
-	}
-	if style == "" {
-		style = stackspecintent.SetupStyleBootstrapped
+// buildLifecycleTiersReport summarizes Tier 1 and Tier 2 from the applied
+// ResolvedPlan. A clean or owner-input-required workload is not retried by
+// retry-appsetup: the owner runs `stackkit setup <workload> --owner-approve`
+// or raises the workload's level in the StackSpec and applies it.
+func buildLifecycleTiersReport(workspace string, outcomes []automaticOwnerSetupOutcome) *lifecycleTiersReport {
+	report := &lifecycleTiersReport{SchemaVersion: lifecycleTiersSchemaVersion, Tier1: lifecycleTier1Report{Status: "passed"}}
+	if setup, err := newAutomaticOwnerSetup(context.Background(), workspace); err == nil {
+		report.BootstrapLevel = string(setup.levels.Install.Level)
+		report.BootstrapLevelSource = string(setup.levels.Install.Source)
+	} else {
+		report.BootstrapLevel = "unresolved"
 	}
 	apps := make([]lifecycleTier2AppReport, 0, len(outcomes))
-	anyDegraded := false
+	anyDegraded, allSkipped := false, true
 	for _, outcome := range outcomes {
 		if strings.TrimSpace(outcome.WorkloadRef) == "" {
 			continue
 		}
 		app := lifecycleTier2AppReport{
-			Application: outcome.WorkloadRef,
-			Exposure:    "access-gate",
+			Application:    outcome.WorkloadRef,
+			BootstrapLevel: outcome.BootstrapLevel,
+			Exposure:       "access-gate",
+		}
+		ownerSetup := "stackkit setup " + outcome.WorkloadRef + " --owner-approve"
+		if outcome.Status != automaticSetupSkippedCleanRollout {
+			allSkipped = false
 		}
 		switch outcome.Status {
 		case automaticSetupSucceeded, automaticSetupAlreadyDone:
 			app.Status = "passed"
-		case automaticSetupSkippedCleanRollout, automaticSetupOwnerRequired:
+		case automaticSetupSkippedCleanRollout:
 			app.Status = "setup-pending"
-			app.RetryAction = "retry-appsetup"
+			app.RetryAction = ownerSetup + " (or raise its bootstrapLevel in the StackSpec, then generate and apply)"
+		case automaticSetupOwnerRequired:
+			app.Status = "setup-pending"
+			app.RetryAction = ownerSetup
 		case automaticSetupBootstrapDegraded, automaticSetupFailed:
 			app.Status = automaticSetupBootstrapDegraded
-			app.RetryAction = "retry-appsetup"
+			app.RetryAction = "stackkit retry-appsetup " + outcome.WorkloadRef
 			anyDegraded = true
 		default:
 			app.Status = "setup-pending"
-			app.RetryAction = "retry-appsetup"
+			app.RetryAction = ownerSetup
 		}
 		apps = append(apps, app)
 	}
 	tier2Status := "passed"
-	if style == stackspecintent.SetupStyleClean {
-		tier2Status = automaticSetupSkippedCleanRollout
-	} else if anyDegraded {
+	if anyDegraded {
 		tier2Status = automaticSetupBootstrapDegraded
+	} else if (len(apps) > 0 && allSkipped) || (len(apps) == 0 && report.BootstrapLevel == string(stackspecintent.BootstrapLevelClean)) {
+		tier2Status = automaticSetupSkippedCleanRollout
 	}
-	return &lifecycleTiersReport{
-		SchemaVersion: lifecycleTiersSchemaVersion,
-		SetupStyle:    string(style),
-		Tier1:         lifecycleTier1Report{Status: "passed"},
-		Tier2: lifecycleTier2Report{
-			Status:       tier2Status,
-			Applications: apps,
-		},
-	}
+	report.Tier2 = lifecycleTier2Report{Status: tier2Status, Applications: apps}
+	return report
 }
 
 // automaticOwnerSetup realizes Tier-2 optional application personalization
 // (owner account / OIDC bootstrap) after mandatory Tier-1 Core rollout and
 // safety initialization have converged.
 //
-// In Clean Rollout (`clean`), Tier-2 personalization is explicitly skipped
-// (`skipped-clean-rollout`) while every application remains private behind
-// Access Gate so the user can complete each app's own first-run wizard.
+// Each workload runs at the bootstrap level the applied ResolvedPlan resolved
+// for it (bare clamp, then workload override, then install.bootstrapLevel).
+// A clean workload is skipped (`skipped-clean-rollout`) and stays private
+// behind Access Gate for its own first-run wizard.
 //
-// In Bootstrapped (`bootstrapped`, default), Tier-2 runs after Tier 1 is
-// healthy. Any failure records `bootstrap_degraded` in applicationlifecycle
-// without ever failing Core/OpenTofu apply, keeping the application private
-// behind Access Gate until retried via `stackkit retry-appsetup [workload]` or
-// `stackkit setup <workload> --owner-approve`.
+// At identity or tailored, Tier-2a runs after Tier 1 is healthy with every
+// existing trigger and approval prerequisite of its action. Any failure records
+// `bootstrap_degraded` in applicationlifecycle without ever failing
+// Core/OpenTofu apply, keeping the application private behind Access Gate until
+// retried via `stackkit retry-appsetup [workload]` or `stackkit setup
+// <workload> --owner-approve`.
 type automaticOwnerSetup struct {
 	workspace      string
 	owner          localevidence.OwnerProjection
 	contracts      []applicationlifecycle.Contract
 	plan           resolvedplan.ResolvedPlan
 	supports       map[string]appsetup.NativeActionSupport
-	setupStyle     stackspecintent.SetupStyle
+	levels         stackspecintent.AppliedBootstrapLevels
 	workloadFilter string
 	onlyDegraded   bool
 	execute        func(ctx context.Context, workload string, options nativeSetupOptions) error
 }
 
-// runAutomaticOwnerSetup runs Tier-2 app personalization after a converged
-// top-level Apply, change-set apply, or Advanced reconcile using the SetupStyle
-// persisted in the ResolvedPlan (defaulting to Bootstrapped).
+// runAutomaticOwnerSetup runs Tier-2 application setup after a converged
+// top-level Apply, change-set apply, or Advanced reconcile at the bootstrap
+// levels of the applied ResolvedPlan.
 func runAutomaticOwnerSetup(ctx context.Context, workspace string) []automaticOwnerSetupOutcome {
 	return runAutomaticOwnerSetupWithOptions(ctx, workspace, automaticOwnerSetupOptions{})
 }
 
-// runAutomaticOwnerSetupWithOptions runs Tier-2 app personalization with
-// optional SetupStyle or workload filters. Tier-2 failures NEVER fail
+// runAutomaticOwnerSetupWithOptions runs Tier-2 application setup with
+// optional workload filters. Tier-2 failures NEVER fail
 // Core/OpenTofu apply: each degraded workload is recorded as
 // `bootstrap_degraded` in applicationlifecycle and stays private behind Access
 // Gate until retried with `stackkit retry-appsetup [workload]` or `stackkit
@@ -188,56 +201,30 @@ func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, op
 		rolloutFailure("owner-setup", fmt.Errorf("application owner setup could not start: %w", err))
 		return []automaticOwnerSetupOutcome{{Status: automaticSetupBootstrapDegraded, Detail: err.Error()}}
 	}
-	setup.setupStyle = stackspecintent.SetupStyleFromResolvedPlan(setup.plan)
-	if opts.SetupStyleOverride != "" {
-		setup.setupStyle = opts.SetupStyleOverride
-	}
 	setup.workloadFilter = strings.TrimSpace(opts.WorkloadFilter)
 	setup.onlyDegraded = opts.OnlyDegraded
 	if !setup.declared() {
 		return nil
 	}
-	if setup.setupStyle == stackspecintent.SetupStyleClean {
-		rolloutEvent("owner-setup", "skipped", "Clean Rollout skipped Tier-2 automatic app personalization; apps remain private behind Access Gate", map[string]string{
-			"setupStyle": string(stackspecintent.SetupStyleClean),
-			"outcome":    automaticSetupSkippedCleanRollout,
-		})
-		outcomes := setup.run(ctx)
-		skipped := 0
-		for _, outcome := range outcomes {
-			attributes := map[string]string{
-				"workloadRef": outcome.WorkloadRef,
-				"actionRef":   outcome.ActionRef,
-				"outcome":     outcome.Status,
-				"setupStyle":  string(stackspecintent.SetupStyleClean),
-			}
-			status := "succeeded"
-			if outcome.Status == automaticSetupSkippedCleanRollout {
-				status = "skipped"
-				skipped++
-			}
-			rolloutEvent("owner-setup.workload", status, outcome.WorkloadRef+" "+outcome.Status, attributes)
-		}
-		printInfo(
-			"Clean Rollout: Tier-1 core safety init completed; skipped Tier-2 automatic app personalization for %d app(s). Apps remain private behind Access Gate for their own first-run wizards (or run `stackkit setup <workload> --owner-approve`).",
-			skipped,
-		)
-		return outcomes
-	}
 
 	rolloutEvent("owner-setup", "started", "setting up application owners", map[string]string{
-		"setupStyle": string(setup.setupStyle),
+		"bootstrapLevel":       string(setup.levels.Install.Level),
+		"bootstrapLevelSource": string(setup.levels.Install.Source),
 	})
 	outcomes := setup.run(ctx)
-	degraded := 0
+	degraded, skipped := 0, 0
 	for _, outcome := range outcomes {
 		attributes := map[string]string{
-			"workloadRef": outcome.WorkloadRef,
-			"actionRef":   outcome.ActionRef,
-			"outcome":     outcome.Status,
-			"setupStyle":  string(setup.setupStyle),
+			"workloadRef":    outcome.WorkloadRef,
+			"actionRef":      outcome.ActionRef,
+			"outcome":        outcome.Status,
+			"bootstrapLevel": outcome.BootstrapLevel,
 		}
 		status := "succeeded"
+		if outcome.Status == automaticSetupSkippedCleanRollout {
+			status = "skipped"
+			skipped++
+		}
 		if outcome.Status == automaticSetupBootstrapDegraded || outcome.Status == automaticSetupFailed {
 			status = "degraded"
 			attributes["state"] = automaticSetupBootstrapDegraded
@@ -249,6 +236,12 @@ func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, op
 		}
 		rolloutEvent("owner-setup.workload", status, outcome.WorkloadRef+" "+outcome.Status, attributes)
 	}
+	if skipped > 0 {
+		printInfo(
+			"Bootstrap level clean: Tier-1 core safety init completed; skipped Tier-2 application setup for %d app(s). They remain private behind Access Gate for their own first-run wizards (or run `stackkit setup <workload> --owner-approve`).",
+			skipped,
+		)
+	}
 	if degraded > 0 {
 		rolloutEvent("owner-setup", "degraded", fmt.Sprintf("%d application Tier-2 setups degraded; Core/Tier-1 remains healthy", degraded), map[string]string{
 			"state":         automaticSetupBootstrapDegraded,
@@ -256,16 +249,19 @@ func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, op
 		})
 	} else {
 		rolloutEvent("owner-setup", "succeeded", "application owners set up", map[string]string{
-			"setupStyle": string(setup.setupStyle),
+			"bootstrapLevel": string(setup.levels.Install.Level),
 		})
 	}
 	return outcomes
 }
 
-// newAutomaticOwnerSetup reads the generated Plan and owner custody; each
-// setup it runs re-admits the signed Apply through executeNativeSetup.
+// newAutomaticOwnerSetup reads the APPLIED Plan (signed Apply receipt
+// required) and owner custody. The bootstrap levels come only from that exact
+// plan; a plan compiled before the bootstrap-level cutover fails closed. Each
+// setup it runs re-admits the same applied plan under the lifecycle execution
+// lock through executeNativeSetup.
 func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOwnerSetup, error) {
-	authority, err := inspectNativeV2GeneratedAuthority(ctx, workspace, specFile)
+	authority, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
 	if err != nil {
 		return nil, err
 	}
@@ -273,6 +269,11 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 	if err != nil {
 		return nil, err
 	}
+	levels, err := stackspecintent.BootstrapLevelsFromResolvedPlan(plan)
+	if err != nil {
+		return nil, err
+	}
+	appliedBinding := authority.Plan.Binding()
 	contracts, err := applicationlifecycle.ContractsFromResolvedPlan(plan)
 	if err != nil {
 		return nil, err
@@ -285,10 +286,11 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 	}
 	return &automaticOwnerSetup{
 		workspace: authority.WorkspaceRoot, owner: authority.Owner.PocketID, contracts: contracts, plan: plan,
-		supports: supports,
+		supports: supports, levels: levels,
 		execute: func(ctx context.Context, workload string, options nativeSetupOptions) error {
 			ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
 			defer cancel()
+			options.automaticPlanBinding = &appliedBinding
 			_, err := executeNativeSetup(ctx, workspace, workload, options)
 			return err
 		},
@@ -307,7 +309,7 @@ func (s *automaticOwnerSetup) declared() bool {
 
 func (s *automaticOwnerSetup) action(contract applicationlifecycle.Contract) (string, appsetup.NativeActionDescription, bool) {
 	setup := architectureV2SetupInput(s.plan, contract, nil)
-	if _, staged := contract.Stages["setup"]; !staged || (setup.Policy != stackspecintent.ApplicationDefaultBootstrapped && setup.Policy != stackspecintent.ApplicationDefaultCleanRollout) || len(setup.ActionRefs) != 1 {
+	if _, staged := contract.Stages["setup"]; !staged || (setup.Policy != catalogSetupModeOnDemand && setup.Policy != catalogSetupModeManual) || len(setup.ActionRefs) != 1 {
 		return "", appsetup.NativeActionDescription{}, false
 	}
 	description, supported := appsetup.DescribeNativeAction(setup.ActionRefs[0], s.supports[contract.WorkloadRef])
@@ -322,10 +324,11 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 	degrade := func(contract applicationlifecycle.Contract, action, detail string) automaticOwnerSetupOutcome {
 		recordBootstrapDegradedIfMissing(store, contract, detail)
 		return automaticOwnerSetupOutcome{
-			WorkloadRef: contract.WorkloadRef,
-			ActionRef:   action,
-			Status:      automaticSetupBootstrapDegraded,
-			Detail:      detail,
+			WorkloadRef:    contract.WorkloadRef,
+			ActionRef:      action,
+			BootstrapLevel: string(s.levels.ForWorkload(contract.WorkloadRef).Level),
+			Status:         automaticSetupBootstrapDegraded,
+			Detail:         detail,
 		}
 	}
 	for _, contract := range contracts {
@@ -346,7 +349,8 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 				continue
 			}
 		}
-		outcome := automaticOwnerSetupOutcome{WorkloadRef: contract.WorkloadRef, ActionRef: action}
+		level := s.levels.ForWorkload(contract.WorkloadRef).Level
+		outcome := automaticOwnerSetupOutcome{WorkloadRef: contract.WorkloadRef, ActionRef: action, BootstrapLevel: string(level)}
 		done, previouslySetUp, err := automaticSetupCompletion(store, contract)
 		if err == nil && done && action == "home-assistant-owner-bootstrap" {
 			requested, requestErr := requestedHomeAssistantConnector(s.workspace, description.CredentialsFile)
@@ -364,7 +368,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, outcome)
 			continue
 		}
-		if s.setupStyle == stackspecintent.SetupStyleClean {
+		if !level.RunsTier2a() {
 			_, _ = store.RecordSkippedCleanRollout(contract, cleanRolloutSkipDetail, time.Now().UTC())
 			outcome.Status = automaticSetupSkippedCleanRollout
 			outcome.Detail = cleanRolloutSkipDetail

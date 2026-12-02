@@ -1,18 +1,25 @@
 # Homepage Start Page
 
-> Last verified: 2026-11-29
+> Last verified: 2026-12-02
 
 The Homepage dashboard (`home.<domain>`) is the IaC-managed start page of a
 StackKit. Its `settings.yaml`, `services.yaml`, `widgets.yaml`,
 `bookmarks.yaml` and `docker.yaml` are generated from the StackKits service
 catalog, so a `stackkit apply` rewrites them.
 
+Catalog services are curated into household **Use-Case groups** (`Smart Home`,
+`Media`, `Photos`, `Files`, `Monitoring`, `Security`, `Platform`) across two
+tabs (`Home` and `Platform`), styled with the kombify dark/zinc clean header
+and curated service icons, and paired with `kombify` and `StackKits`
+bookmarks. Empty generated groups are omitted automatically.
+
 This page describes the two layers that sit on top of that generated
 configuration:
 
 - the **overlay merge layer**, which carries the customizations a person or an
   agent adds, and
-- the **live widgets**, which show live application state next to a tile.
+- the **live widgets**, which show live application state next to a tile
+  without leaking plaintext API keys into OpenTofu state.
 
 Both are declared as the module contract in
 [`modules/homepage/module.cue`](../modules/homepage/module.cue) under
@@ -54,22 +61,24 @@ every key it does not name is left alone.
 
 ### Custom tiles and bookmarks
 
-`services.yaml` adds a tile to an existing group or creates a new group:
+`services.yaml` adds a tile to an existing Use-Case group or creates a new group:
 
 ```yaml
-Applications:
+Photos:
+  Immich:
+    description: My photos
+Platform:
   "kombify Sites":
     href: https://sites.example.com
     description: Personal kombify Sites apps
-  Immich:
-    description: My photos
 Personal:
   "My Wiki":
     href: https://wiki.example.com
 ```
 
-`Immich` is a generated tile, so the overlay only overrides `description`; the
-link, the container and the live widget stay as the catalog produced them.
+`Immich` is a generated tile in the `Photos` group, so the overlay only
+overrides `description`; the link, icon, and Docker container health badge stay
+as the catalog produced them.
 
 `bookmarks.yaml` uses the same shape:
 
@@ -82,18 +91,20 @@ Personal:
 
 ### Theme and layout
 
-`settings.yaml` overrides the generated dashboard settings:
+`settings.yaml` overrides the generated dashboard settings (`theme: dark`,
+`color: zinc`, `headerStyle: clean`, `statusStyle: dot`, `useEqualHeights: true`,
+`hideVersion: true`, and `Home` / `Platform` tabs):
 
 ```yaml
 theme: light
 title: My Homelab
 layout:
-  Applications:
+  Photos:
     columns: 6
 ```
 
 The `layout` is merged per layout group, so changing the column count of one
-group keeps the other groups intact.
+group keeps the other groups and their tab assignments intact.
 
 ### Widgets
 
@@ -117,48 +128,26 @@ widget type only the overlay knows is appended after them:
 - An overlay file that is not valid YAML fails the apply closed, so a broken
   customization never silently disappears from the start page.
 
-## Live widgets
+## Live widgets & secret custody
 
-Homepage renders a live widget inside a service tile. The StackKits wires one
-for every enabled application that Homepage supports natively:
+Homepage can render a live widget inside a service tile. To prevent plaintext
+API keys from entering OpenTofu state, StackKits **never** accepts application
+widget credentials via OpenTofu variables or container `HOMEPAGE_VAR_*`
+environment variables.
 
 | Tile | Widget | Credential |
 | --- | --- | --- |
-| Immich | `immich` (photos, videos, storage) | `IMMICH_API_KEY` |
-| Jellyfin | `jellyfin` (sessions, now playing) | `JELLYFIN_API_KEY` |
-| Traefik | `traefik` (routers, services, middleware) | none |
+| Traefik | `traefik` (routers, services, middleware) | none (internal network API) |
 
-A credential is never part of the generated YAML. The generated widget carries
-Homepage's native placeholder and the container receives the value through the
-container environment:
+Traefik needs no credential because the StackKits Traefik exposes its API on
+the internal network port, so its live widget is active out of the box and
+preserved across overlay merges.
 
-```yaml
-widget:
-  type: immich
-  url: http://immich:2283
-  key: "{{HOMEPAGE_VAR_IMMICH_API_KEY}}"
-```
-
-Set the credential as an OpenTofu variable. The variables are sensitive and
-default to empty:
-
-```hcl
-homepage_immich_api_key   = "…"
-homepage_jellyfin_api_key = "…"
-```
-
-**A widget whose credential is empty is not rendered at all.** The service
-keeps its plain Docker health tile instead of showing a broken widget, and the
-container does not receive an empty credential.
-
-Traefik needs no credential: the StackKits Traefik exposes its API insecurely
-on the internal port, which is where the widget reads it from.
-
-If a deployment delivers the credential as a secret file instead of an inline
-value, Homepage's `HOMEPAGE_FILE_<NAME>` placeholder reads the file contents.
-The StackKits template uses the `HOMEPAGE_VAR_<NAME>` pattern; a deployment
-that wants the file variant sets the same variable to the file path and
-switches the placeholder in the overlay.
+All authenticated applications (such as Immich, Jellyfin, Home Assistant, or
+Uptime Kuma) render their curated icon and Docker Socket Proxy health badge by
+default. Future authenticated per-app widgets will use node-local secret files
+referenced through Homepage's `{{HOMEPAGE_FILE_<NAME>}}` placeholder
+provisioned outside OpenTofu state.
 
 ## Verifying the merge
 
@@ -169,6 +158,7 @@ mise run check:homepage-overlay
 ```
 
 It evaluates the merge block of the canonical OpenTofu template against
-fixtures and asserts that a simulated re-apply keeps the custom tiles, the
-bookmarks and the live widgets intact, that the generated configuration stays
-correct, and that no credential ever reaches the generated YAML.
+fixtures and asserts that a simulated re-apply keeps the curated Use-Case
+grouping, icons, kombify theme/tabs, bookmarks, custom tiles and Traefik live
+widget intact, and that no plaintext `HOMEPAGE_VAR_*` credentials exist in the
+templates or emitted YAML.

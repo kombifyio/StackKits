@@ -511,7 +511,7 @@ func (l *Loader) DiscoverStackKitsForAudience(audience string, dirs ...string) (
 			if err != nil || seen[sk.Metadata.Name] {
 				continue
 			}
-			if !productkits.MatchesAudience(sk.Metadata, requested) {
+			if !productkits.MatchesAudienceFor(sk.Metadata.Name, sk.Metadata.AudienceOrDefault(), requested) {
 				continue
 			}
 			seen[sk.Metadata.Name] = true

@@ -453,17 +453,16 @@ func GuardEndpointAvailability(contract AddressZoneContract, endpointAvailable b
 // OnboardingAxesInput captures the 3 user-facing onboarding axes (ADR-0055 §2):
 //  1. Workloads / Kit (Kit + UseCases)
 //  2. Address Zone (ZoneKind + Domain + SubdomainPrefix + PSLActive)
-//  3. Setup Style (SetupStyle + CleanRollout)
+//  3. Bootstrap level (clean | identity | tailored; empty selects the
+//     system default tailored)
 type OnboardingAxesInput struct {
-	Kit               string
-	UseCases          []string
-	ZoneKind          AddressZoneKind
-	Domain            string
-	SubdomainPrefix   string
-	PSLActive         bool
-	SetupStyle        string
-	CleanRollout      bool
-	SetupStyleChanged bool
+	Kit             string
+	UseCases        []string
+	ZoneKind        AddressZoneKind
+	Domain          string
+	SubdomainPrefix string
+	PSLActive       bool
+	BootstrapLevel  string
 }
 
 // OnboardingAxes is the resolved 3-axis onboarding selection ready for
@@ -472,7 +471,7 @@ type OnboardingAxes struct {
 	Kit         string              `json:"kit"`
 	UseCases    []string            `json:"useCases,omitempty"`
 	AddressZone AddressZoneContract `json:"addressZone"`
-	SetupStyle  SetupStyle          `json:"setupStyle"`
+	Bootstrap   StackBootstrapLevel `json:"bootstrap"`
 	Rollout     RolloutTierPolicy   `json:"rollout"`
 	Posture     SecurityPosture     `json:"posture"`
 }
@@ -484,11 +483,11 @@ func ResolveOnboardingAxes(input OnboardingAxesInput) (OnboardingAxes, error) {
 	if err := productkits.Validate(kit); err != nil {
 		return OnboardingAxes{}, err
 	}
-	setupStyle, err := ResolveSetupStyleFlags(input.SetupStyle, input.CleanRollout, input.SetupStyleChanged)
+	bootstrap, err := InitialBootstrapLevel(input.BootstrapLevel)
 	if err != nil {
 		return OnboardingAxes{}, err
 	}
-	rolloutPolicy, err := RolloutPolicyForSetupStyle(setupStyle)
+	rolloutPolicy, err := RolloutPolicyForBootstrapLevel(bootstrap.Level)
 	if err != nil {
 		return OnboardingAxes{}, err
 	}
@@ -541,7 +540,7 @@ func ResolveOnboardingAxes(input OnboardingAxesInput) (OnboardingAxes, error) {
 		Kit:         kit,
 		UseCases:    useCases,
 		AddressZone: zoneContract,
-		SetupStyle:  setupStyle,
+		Bootstrap:   bootstrap,
 		Rollout:     rolloutPolicy,
 		Posture:     DefaultSecurityPosture(),
 	}, nil

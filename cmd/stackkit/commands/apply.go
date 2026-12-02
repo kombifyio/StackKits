@@ -6,7 +6,6 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
-	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
 
@@ -18,8 +17,6 @@ var (
 	applySkipPlatformApps   bool
 	applyJSON               bool
 	applyNoRecreate         bool
-	applySetupStyle         string
-	applyCleanRollout       bool
 	applyV2ExecutionOptions architectureV2ExecutionCLIOptions
 )
 
@@ -57,8 +54,6 @@ func init() {
 	applyCmd.Flags().BoolVar(&applyVerifyStrict, "verify-strict", false, "No effect: run stackkit verify after Apply instead")
 	applyCmd.Flags().BoolVar(&applySkipPlatformApps, "skip-platform-apps", false, "No effect: native Apply has no separate platform-app stage")
 	applyCmd.Flags().BoolVar(&applyJSON, "json", false, "Emit the versioned Apply result and runtime observations as machine-readable JSON")
-	applyCmd.Flags().StringVar(&applySetupStyle, "setup-style", "", "Tier-2 app personalization style for this Apply (bootstrapped or clean; defaults to spec intent)")
-	applyCmd.Flags().BoolVar(&applyCleanRollout, "clean-rollout", false, "Shorthand for --setup-style=clean (keeps mandatory Tier-1 safety init; skips Tier-2 automatic app personalization)")
 	applyCmd.Flags().StringVar(&applyV2ExecutionOptions.inventoryPath, "inventory", "", "Architecture v2 observed Inventory (otherwise one conventional inventory file is selected)")
 	applyCmd.Flags().StringVar(&applyV2ExecutionOptions.planPath, "resolved-plan", "", "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)")
 	applyCmd.Flags().StringVar(&applyV2ExecutionOptions.manifestPath, "artifact-manifest", "", "Architecture v2 generation manifest (default: <outputRoot>/.stackkit/generation-manifest.json)")
@@ -114,14 +109,6 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	// workspace being valid, and an operator who passed one deserves to know
 	// even when Apply stops earlier for another reason.
 	noteInertApplyFlags(cmd)
-	var setupStyleOverride stackspecintent.SetupStyle
-	if applyCleanRollout || commandFlagChanged(cmd, "setup-style") {
-		resolvedStyle, styleErr := stackspecintent.ResolveSetupStyleFlags(applySetupStyle, applyCleanRollout, commandFlagChanged(cmd, "setup-style"))
-		if styleErr != nil {
-			return styleErr
-		}
-		setupStyleOverride = resolvedStyle
-	}
 	stopHeartbeat := startLifecycleHeartbeat(
 		"Applying the StackKit. Resolving the plan, pulling images, and waiting for health checks can take several minutes.",
 		"Still applying",
@@ -170,12 +157,10 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 			})
 			var ownerOutcomes []automaticOwnerSetupOutcome
 			runApplyPostHook("owner-setup", "Setting up application owners", func() {
-				ownerOutcomes = runAutomaticOwnerSetupWithOptions(cmd.Context(), wd, automaticOwnerSetupOptions{
-					SetupStyleOverride: setupStyleOverride,
-				})
+				ownerOutcomes = runAutomaticOwnerSetup(cmd.Context(), wd)
 			})
 			if pendingResult != nil {
-				pendingResult.Lifecycle = buildLifecycleTiersReport(wd, setupStyleOverride, ownerOutcomes)
+				pendingResult.Lifecycle = buildLifecycleTiersReport(wd, ownerOutcomes)
 			}
 			// A server carried to another network recovers by itself.
 			runApplyPostHook("network-watch", "Configuring network recovery", func() {

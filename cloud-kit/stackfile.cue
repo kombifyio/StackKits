@@ -282,12 +282,14 @@ Definition: foundation.#ProductKitDefinition & {
 			source: kind:   "native-v2"
 			kit: slug:      "cloud-kit"
 			install: {
-				mode:    "bootstrapped"
-				runtime: "docker"
+				mode:                 "bootstrapped"
+				runtime:              "docker"
+				bootstrapLevel:       "tailored"
+				bootstrapLevelSource: "system_default"
 				platform: {
 					management:      "standalone"
 					fallbackAllowed: false
-					setupPolicy: {platform: "automatic", applicationDefault: "on-demand"}
+					setupPolicy: {platform: "automatic"}
 				}
 			}
 			generation: {

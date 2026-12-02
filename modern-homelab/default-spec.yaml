@@ -22,6 +22,8 @@ kit:
   slug: modern-homelab
 
 install:
+  bootstrapLevel: tailored
+  bootstrapLevelSource: system_default
   mode: bootstrapped
   runtime: docker
   platform:

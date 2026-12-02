@@ -185,7 +185,7 @@ func safeModuleAvailability(moduleID string, availability map[string]any) (map[s
 }
 
 func safeModuleHostRuntimePolicy(install, system map[string]any) (map[string]any, error) {
-	installProjection, err := selectObjectFields(install, "install", []string{"mode", "runtime"})
+	installProjection, err := selectObjectFields(install, "install", []string{"mode", "runtime", "bootstrapLevel"})
 	if err != nil {
 		return nil, err
 	}

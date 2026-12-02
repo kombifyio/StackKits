@@ -29,13 +29,15 @@ const (
 )
 
 type migrateCLIOptions struct {
-	targetKit     string
-	completeWith  string
-	inventoryPath string
-	outputPath    string
-	specOutput    string
-	format        string
-	force         bool
+	targetKit      string
+	completeWith   string
+	inventoryPath  string
+	outputPath     string
+	specOutput     string
+	format         string
+	force          bool
+	bootstrapLevel bool
+	inPlace        bool
 }
 
 type migrationResult struct {
@@ -158,7 +160,13 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
   stackkit migrate legacy.yaml --format yaml
 
   # Write the report to a file beneath the working directory
-  stackkit migrate legacy.yaml --output .stackkit/migration-result.json`,
+  stackkit migrate legacy.yaml --output .stackkit/migration-result.json
+
+  # Cut a pre-cutover StackSpec v2 over to install.bootstrapLevel (stdout only)
+  stackkit migrate stack-spec.yaml --bootstrap-level
+
+  # Replace the spec in place after a backup snapshot, then generate and apply
+  stackkit migrate stack-spec.yaml --bootstrap-level --in-place`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMigrate(cmd, args, options, getWorkDir())
@@ -171,12 +179,20 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
 	cmd.Flags().StringVar(&options.specOutput, "spec-output", "", "Write the completed canonical StackSpec v2 as deterministic JSON beneath the working directory (requires --complete-with)")
 	cmd.Flags().StringVar(&options.format, "format", "json", "Machine-readable output format: json or yaml")
 	cmd.Flags().BoolVar(&options.force, "force", false, "Atomically replace an existing migration result output; canonical StackSpec output requires a new path")
+	cmd.Flags().BoolVar(&options.bootstrapLevel, "bootstrap-level", false, "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated)")
+	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
 	return cmd
 }
 
 func runMigrate(cmd *cobra.Command, args []string, options *migrateCLIOptions, wd string) (returnErr error) {
 	if options == nil {
 		return fmt.Errorf("migrate options are not initialized")
+	}
+	if err := validateBootstrapLevelMigrationFlags(options); err != nil {
+		return err
+	}
+	if options.bootstrapLevel {
+		return runMigrateBootstrapLevel(cmd, args, options, wd)
 	}
 	if !migrationNeedsOutputSession(options.outputPath, options.specOutput) {
 		return runMigrateLocked(cmd, args, options, wd)
@@ -425,16 +441,22 @@ func readMigrationFile(path, label string) ([]byte, error) {
 	return data, nil
 }
 
-func encodeMigrationResult(result migrationResult, format string) ([]byte, error) {
-	var (
-		data []byte
-		err  error
-	)
-	if format == "yaml" {
-		data, err = yaml.Marshal(result)
-	} else {
-		data, err = json.MarshalIndent(result, "", "  ")
+func encodeMigrationYAML(value any) ([]byte, error) {
+	data, err := yaml.Marshal(value)
+	if err != nil {
+		return nil, err
 	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	return data, nil
+}
+
+func encodeMigrationResult(result migrationResult, format string) ([]byte, error) {
+	if format == "yaml" {
+		return encodeMigrationYAML(result)
+	}
+	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
 		return nil, err
 	}

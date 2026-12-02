@@ -12,6 +12,12 @@ func (c *Compiler) buildInstall(spec *specView, resolved *resolution) (map[strin
 	if err != nil {
 		return nil, err
 	}
+	bootstrap, err := resolveInstallBootstrapLevel(install)
+	if err != nil {
+		return nil, err
+	}
+	install["bootstrapLevel"] = bootstrap.level
+	install["bootstrapLevelSource"] = bootstrap.source
 	platform, err := objectField(install, "spec.install", "platform")
 	if err != nil {
 		return nil, err

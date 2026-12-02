@@ -26,6 +26,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
 
@@ -39,6 +40,11 @@ type nativeSetupOptions struct {
 	connectorIntent                               string
 	connectorDependencies                         *homeAssistantConnectorDependencies
 	homeAssistantMQTT                             *homeAssistantMQTTSetup
+	// automaticPlanBinding is set only by the automatic Tier-2 setup. It binds
+	// the run to the exact applied plan its bootstrap levels were read from and
+	// re-checks the workload's applied level under the execution lock; an
+	// explicit owner `stackkit setup` leaves it nil.
+	automaticPlanBinding *generationartifact.PlanBinding
 }
 
 func newSetupCommand() *cobra.Command {
@@ -144,9 +150,21 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if initial.Plan.Binding() != current.Plan.Binding() || initial.Lineage != current.Lineage {
 				return errors.New("application setup authority changed while acquiring the output lock")
 			}
+			if options.automaticPlanBinding != nil && *options.automaticPlanBinding != current.Plan.Binding() {
+				return errors.New("the applied plan changed after automatic setup read its bootstrap levels; rerun it against the current applied plan")
+			}
 			resolved, err := resolvedplan.DecodeCanonicalPlan(current.Plan.Canonical())
 			if err != nil {
 				return err
+			}
+			if options.automaticPlanBinding != nil {
+				levels, err := stackspecintent.BootstrapLevelsFromResolvedPlan(resolved)
+				if err != nil {
+					return err
+				}
+				if level := levels.ForWorkload(workload); !level.Level.RunsTier2a() {
+					return fmt.Errorf("%s is applied at bootstrap level %s (%s); automatic setup never overrides it", workload, level.Level, level.Source)
+				}
 			}
 			contract, err := applicationlifecycle.ContractFromResolvedPlan(resolved, workload)
 			if err != nil {

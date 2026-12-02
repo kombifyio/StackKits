@@ -20,7 +20,7 @@ func newInstallCommand() *cobra.Command {
 Exposes the three user-facing onboarding axes:
   1. Workloads & Kit: basement-kit | cloud-kit | modern-homelab
   2. Address Zone:    custom-domain | kombify-me | local-only (lab.home)
-  3. Setup Style:     bootstrapped (default) | clean (Clean Rollout)`,
+  3. Bootstrap level: clean | identity | tailored (default tailored)`,
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -43,7 +43,9 @@ Exposes the three user-facing onboarding axes:
 	cmd.Flags().StringVar(&opts.Kit, "kit", "", "Kit to install: basement-kit, cloud-kit, or modern-homelab")
 	cmd.Flags().StringVar(&opts.AddressZone, "address-zone", "", "Address zone: custom-domain, kombify-me, or local-only")
 	cmd.Flags().StringVar(&opts.Domain, "domain", "", "Zone domain (e.g. example.com, demo.kombify.me, or lab.home)")
-	cmd.Flags().StringVar(&opts.SetupStyle, "setup-style", "bootstrapped", "Setup style: bootstrapped (default) or clean")
+	cmd.Flags().StringVar(&opts.BootstrapLevel, "bootstrap-level", "", "Application setup depth: clean, identity or tailored (default tailored, recorded as system_default)")
+	cmd.Flags().StringVar(&opts.Timezone, "timezone", "", "Host timezone for system.timezone (IANA name; default UTC)")
+	cmd.Flags().StringVar(&opts.Locale, "locale", "", "Host locale for system.locale (default en_US.UTF-8)")
 	cmd.Flags().StringVar(&opts.WorkspaceDir, "workspace", "my-homelab", "Workspace directory to prepare")
 	cmd.Flags().StringVar(&opts.OwnerEmail, "owner-email", "", "Local owner email address")
 	cmd.Flags().StringVar(&opts.Language, "lang", "", "Installer language: en, de, es, fr, hi, ar, zh-Hans")

@@ -34,8 +34,9 @@ var (
 	initName                      string
 	initDomain                    string
 	initAddressZone               string
-	initSetupStyle                string
-	initCleanRollout              bool
+	initBootstrapLevel            string
+	initTimezone                  string
+	initLocale                    string
 	initMode                      string
 	initOutputDir                 string
 	initForce                     bool
@@ -123,8 +124,9 @@ func init() {
 	initCmd.Flags().StringVar(&initNotifyNtfyServer, "notify-ntfy-server", "", "ntfy server URL for --notify-ntfy-topic (default https://ntfy.sh)")
 	initCmd.Flags().StringVar(&initDomain, "domain", "", "Domain override for the generated stack spec")
 	initCmd.Flags().StringVar(&initAddressZone, "address-zone", "", "Address zone axis (custom-domain, kombify-me, or local-only); inferred from --domain and Kit when omitted")
-	initCmd.Flags().StringVar(&initSetupStyle, "setup-style", "", "Setup style axis for Tier-2 app personalization (bootstrapped or clean; default bootstrapped)")
-	initCmd.Flags().BoolVar(&initCleanRollout, "clean-rollout", false, "Shorthand for --setup-style=clean (runs mandatory Tier-1 safety init only; skips Tier-2 automatic app personalization)")
+	initCmd.Flags().StringVar(&initBootstrapLevel, "bootstrap-level", "", "Application setup depth persisted as install.bootstrapLevel: clean (Tier-1 safety only), identity (plus declared owner/OIDC setup) or tailored (plus personalization); default tailored")
+	initCmd.Flags().StringVar(&initTimezone, "timezone", "", "Host timezone for system.timezone (IANA name such as Europe/Berlin; default UTC)")
+	initCmd.Flags().StringVar(&initLocale, "locale", "", "Host locale for system.locale (such as de_DE.UTF-8; default en_US.UTF-8)")
 	initCmd.Flags().BoolVar(&initLocalDNS, "local-dns", false, "v0.6 compatibility only: use Kombify Point local DNS names")
 	initCmd.Flags().StringVar(&initLocalName, "local-name", "", "v0.6 compatibility only: local DNS short name for --local-dns")
 	initCmd.Flags().StringVar(&initMode, "mode", "", "v0.6 compatibility only: installation mode (bare, bootstrapped, advanced)")
@@ -829,7 +831,7 @@ func filterDiscoverableStackKits(kits []*models.StackKit) []*models.StackKit {
 	for _, kit := range kits {
 		// The init picker is the consumer/prosumer onboarding surface: a kit
 		// that declares the business audience is never offered here.
-		if !productkits.MatchesAudience(kit.Metadata, productkits.AudienceConsumer) {
+		if !productkits.MatchesAudienceFor(kit.Metadata.Name, kit.Metadata.AudienceOrDefault(), productkits.AudienceConsumer) {
 			continue
 		}
 		discoverable = append(discoverable, kit)

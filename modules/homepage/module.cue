@@ -137,6 +137,19 @@ Contract: foundation.#ModuleContract & {
 				}
 				generatedFiles: ["settings.yaml", "services.yaml", "widgets.yaml", "bookmarks.yaml", "docker.yaml"]
 
+				curation: {
+					theme:       "dark"
+					color:       "zinc"
+					headerStyle: "clean"
+					statusStyle: "dot"
+					tabs: {
+						Home: ["Smart Home", "Media", "Photos", "Files"]
+						Platform: ["Monitoring", "Security", "Platform", "Applications"]
+					}
+					omitEmptyGeneratedGroups: true
+					bookmarksGroups: ["kombify", "StackKits"]
+				}
+
 				// Generated + user/agent-owned merge layer.
 				//
 				// The generatedFiles above are owned by the StackKit and are
@@ -158,7 +171,7 @@ Contract: foundation.#ModuleContract & {
 							file:  "services.yaml"
 							shape: "map[group]map[service]attributes"
 							merge: "per-group, per-service"
-							note: "The overlay attributes are merged into the generated service and win per key; the generated attributes the overlay does not name stay in place. The live widget of a service the catalog enables (Immich, Jellyfin, Traefik) is applied last, so the managed live widget definition wins over an overlay widget of the same service. A tile only the overlay knows is added to its group."
+							note: "Generated catalog services are grouped by Use Case (Smart Home, Media, Photos, Files, Monitoring, Security, Platform) and enriched with curated icons. Overlay attributes are merged into the generated service and win per key; generated attributes the overlay does not name stay in place. Managed live widgets (Traefik) are applied last so an overlay cannot drop them. A tile only the overlay knows is added to its group."
 						}
 						bookmarks: {
 							file:  "bookmarks.yaml"
@@ -170,7 +183,7 @@ Contract: foundation.#ModuleContract & {
 							file:  "settings.yaml"
 							shape: "map[setting]value"
 							merge: "per-setting; `layout` merges per layout group"
-							note: "Theme, color and title overrides belong here. `layout` is merged per group so a column change does not drop the generated groups."
+							note: "Theme, color and title overrides belong here. `layout` is merged per group so a column change does not drop the generated Use-Case groups and tabs."
 						}
 						widgets: {
 							file:  "widgets.yaml"
@@ -188,37 +201,25 @@ Contract: foundation.#ModuleContract & {
 
 				// Live per-app widgets.
 				//
-				// A widget credential is never part of the generated YAML.
-				// The generated configuration references Homepage's native
-				// placeholder and the container receives the value through
-				// the container environment (HOMEPAGE_VAR_*) or through a
-				// secret file (HOMEPAGE_FILE_*). A widget whose credential
-				// is not populated is not rendered at all, so the service
-				// keeps its Docker health tile instead of showing a broken
-				// widget.
+				// Homepage never receives application API keys through OpenTofu
+				// variables or plaintext container environment variables
+				// (HOMEPAGE_VAR_*), so credentials never enter OpenTofu state.
+				// Only unauthenticated internal widgets (Traefik) are enabled
+				// by default; all other services keep their Docker Socket Proxy
+				// health badge until node-local HOMEPAGE_FILE_* secret mounts
+				// are provisioned outside OpenTofu state.
 				widgets: {
-					credentialPlaceholder: "{{HOMEPAGE_VAR_<NAME>}}"
-					secretFilePlaceholder:  "{{HOMEPAGE_FILE_<NAME>}}"
-					envPrefix:              "HOMEPAGE_VAR_"
-					degradeTo:              "docker-health-tile"
+					secretFilePlaceholder: "{{HOMEPAGE_FILE_<NAME>}}"
+					plaintextEnvAllowed:   false
+					degradeTo:             "docker-health-tile"
 					apps: {
-						"Immich": {
-							type:       "immich"
-							credential: "IMMICH_API_KEY"
-							fields:     ["photos", "videos", "storage"]
-						}
-						"Jellyfin": {
-							type:       "jellyfin"
-							credential: "JELLYFIN_API_KEY"
-							fields:     []
-						}
 						"Traefik": {
 							type:       "traefik"
 							credential: ""
 							fields:     ["routers", "services", "middleware"]
 						}
 					}
-					note: "Traefik needs no credential because the StackKits Traefik exposes its API insecurely on the internal port. Immich and Jellyfin need an API key with read access."
+					note: "Traefik needs no credential because the StackKits Traefik exposes its API on the internal network port. Authenticated per-app widgets (such as Immich or Jellyfin) are intentionally omitted from OpenTofu env variables and require node-local HOMEPAGE_FILE_* secret custody."
 				}
 			}
 

@@ -233,12 +233,12 @@ A rollout has two tiers:
   (digest-pinned images, private networks, generated secrets, no default
   passwords, closed open registration, Pocket ID with the access gate,
   private-by-default routing). A failure here fails the rollout.
-- **Tier 2, Bootstrapped only (the default):** per-app personalization such as
-  the owner account and single sign-on wiring. A Tier-2 failure never fails
-  the rollout: the app stays private behind the access gate and
-  `stackkit retry-appsetup` runs the step again. Choose `--setup-style clean`
-  (or `--clean-rollout`) on `stackkit init` or `stackkit apply` for a Clean
-  Rollout, which runs Tier 1 only.
+- **Tier 2, at bootstrap level `identity` or `tailored` (the default):** per-app
+  setup such as the owner account and single sign-on wiring. A Tier-2 failure
+  never fails the rollout: the app stays private behind the access gate and
+  `stackkit retry-appsetup` runs the step again. Choose
+  `stackkit init --bootstrap-level clean` for a rollout that runs Tier 1 only;
+  the level lives in the StackSpec, not on `stackkit apply`.
 
 On the host, `stackkit diagnose` writes a redacted, secret-free health snapshot
 and `stackkit repair <action>` runs bounded, effect-classified repairs behind a

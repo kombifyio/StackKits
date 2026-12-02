@@ -27,7 +27,7 @@ _validBasementV2: #BasementKitStackV2 & {
 		kind:       "StackSpec"
 		metadata: name: "family-home"
 		kit: slug:      "basement-kit"
-		install: {platform: {setupPolicy: {}}}
+		install: {bootstrapLevel: "tailored", platform: {setupPolicy: {}}}
 		generation: {strategy: "kit-template", target: "compose"}
 		network: {
 			mode: "private"

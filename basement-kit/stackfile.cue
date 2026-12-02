@@ -305,8 +305,10 @@ Definition: foundation.#ProductKitDefinition & {
 			source: kind:   "native-v2"
 			kit: slug:      "basement-kit"
 			install: {
-				mode:    "bootstrapped"
-				runtime: "docker"
+				mode:                 "bootstrapped"
+				runtime:              "docker"
+				bootstrapLevel:       "tailored"
+				bootstrapLevelSource: "system_default"
 				platform: {
 					management:      "selected-provider"
 					fallbackAllowed: false

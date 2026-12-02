@@ -113,13 +113,14 @@
         "target": "compose"
       },
       "install": {
+        "bootstrapLevel": "tailored",
+        "bootstrapLevelSource": "system_default",
         "computeTier": "standard",
         "mode": "bootstrapped",
         "platform": {
           "fallbackAllowed": false,
           "management": "standalone",
           "setupPolicy": {
-            "applicationDefault": "on-demand",
             "platform": "automatic"
           }
         },

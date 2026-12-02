@@ -155,13 +155,14 @@
         "target": "opentofu"
       },
       "install": {
+        "bootstrapLevel": "tailored",
+        "bootstrapLevelSource": "system_default",
         "computeTier": "standard",
         "mode": "bootstrapped",
         "platform": {
           "fallbackAllowed": false,
           "management": "selected-provider",
           "setupPolicy": {
-            "applicationDefault": "on-demand",
             "platform": "automatic"
           }
         },

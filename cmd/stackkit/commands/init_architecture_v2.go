@@ -74,7 +74,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			return err
 		}
 	} else {
-		setupStyle, err := stackspecintent.ResolveSetupStyleFlags(initSetupStyle, initCleanRollout, commandFlagChanged(cmd, "setup-style"))
+		bootstrap, err := stackspecintent.InitialBootstrapLevel(initBootstrapLevel)
 		if err != nil {
 			return err
 		}
@@ -155,13 +155,11 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			(zoneKind == "" || zoneKind == stackspecintent.AddressZoneKombifyMe)
 		if !unboundKombifyMe {
 			axes, axesErr := stackspecintent.ResolveOnboardingAxes(stackspecintent.OnboardingAxesInput{
-				Kit:               stackkitName,
-				UseCases:          initUseCases,
-				ZoneKind:          zoneKind,
-				Domain:            domain,
-				SetupStyle:        string(setupStyle),
-				CleanRollout:      initCleanRollout,
-				SetupStyleChanged: commandFlagChanged(cmd, "setup-style"),
+				Kit:            stackkitName,
+				UseCases:       initUseCases,
+				ZoneKind:       zoneKind,
+				Domain:         domain,
+				BootstrapLevel: initBootstrapLevel,
 			})
 			if axesErr != nil {
 				return axesErr
@@ -211,24 +209,27 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			return err
 		}
 		validation, err = service.MaterializeInitialStackSpec(profile, architecturev2.AuthoringOverrides{
-			DataProfile:         dataProfile,
-			OfflineBundle:       offlineBundle,
-			CatalogDefaults:     initCatalogDefaults,
-			APIVersion:          architectureV2InitAPIVersion(),
-			Name:                name,
-			DomainBase:          domain,
-			Platform:            platform,
-			EnableCapabilities:  initEnableCapabilities,
-			UseCases:            initUseCases,
-			ComputeTier:         initComputeTier,
-			ModuleProfiles:      moduleProfiles,
-			UseCaseAlternatives: useCaseAlternatives,
-			UseCaseCapabilities: useCaseCapabilities,
-			DataCapacityDemands: dataCapacity,
-			HardwareProfile:     initHardwareProfile,
-			NtfyTopic:           initNotifyNtfyTopic,
-			NtfyServerURL:       initNotifyNtfyServer,
-			SetupStyle:          string(setupStyle),
+			DataProfile:          dataProfile,
+			OfflineBundle:        offlineBundle,
+			CatalogDefaults:      initCatalogDefaults,
+			APIVersion:           architectureV2InitAPIVersion(),
+			Name:                 name,
+			DomainBase:           domain,
+			Platform:             platform,
+			EnableCapabilities:   initEnableCapabilities,
+			UseCases:             initUseCases,
+			ComputeTier:          initComputeTier,
+			ModuleProfiles:       moduleProfiles,
+			UseCaseAlternatives:  useCaseAlternatives,
+			UseCaseCapabilities:  useCaseCapabilities,
+			DataCapacityDemands:  dataCapacity,
+			HardwareProfile:      initHardwareProfile,
+			NtfyTopic:            initNotifyNtfyTopic,
+			NtfyServerURL:        initNotifyNtfyServer,
+			BootstrapLevel:       string(bootstrap.Level),
+			BootstrapLevelSource: string(bootstrap.Source),
+			Timezone:             initTimezone,
+			Locale:               initLocale,
 		})
 		if err != nil {
 			return fmt.Errorf("materialize %s initial StackSpec from CUE authority: %w", stackkitName, err)
@@ -397,8 +398,11 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 	if resolvedAxes != nil {
 		printInfo("Address zone: %s (%s; TLS: %s, cookies: %s)", resolvedAxes.AddressZone.Kind, resolvedAxes.AddressZone.Zone, resolvedAxes.AddressZone.TLSMode, resolvedAxes.AddressZone.CookieMode)
 	}
-	persistedStyle := stackspecintent.SetupStyleFromCanonicalStackSpec(validation.CanonicalStackSpec)
-	printInfo("Setup style: %s (Tier-1 core safety mandatory; Tier-2 automatic app personalization: %t)", persistedStyle, persistedStyle == stackspecintent.SetupStyleBootstrapped)
+	if persisted, levelErr := stackspecintent.BootstrapLevelFromCanonicalStackSpec(validation.CanonicalStackSpec); levelErr != nil {
+		return levelErr
+	} else {
+		printInfo("Bootstrap level: %s (%s; Tier-1 core safety mandatory; Tier-2a setup actions: %t; Tier-2b personalization: %t)", persisted.Level, persisted.Source, persisted.Level.RunsTier2a(), persisted.Level.RunsTier2b())
+	}
 	if strings.TrimSpace(initOwnerSource) != "local" {
 		printWarning("No local owner was established, so apply will refuse this workspace. Establish the owner with: %s", publicpath.CustodyRepairCommand(displayPath))
 	}
@@ -505,7 +509,7 @@ func validateArchitectureV2InitFlags(cmd *cobra.Command) error {
 	if err := validateInitCandidateFlags(cmd); err != nil {
 		return err
 	}
-	if _, err := stackspecintent.ResolveSetupStyleFlags(initSetupStyle, initCleanRollout, commandFlagChanged(cmd, "setup-style")); err != nil {
+	if _, err := stackspecintent.InitialBootstrapLevel(initBootstrapLevel); err != nil {
 		return err
 	}
 	if _, err := stackspecintent.ParseAddressZoneKind(initAddressZone); err != nil {

@@ -22,6 +22,7 @@ type resolvedWorkloadSelection struct {
 	siteRefs                  []string
 	nodeRefs                  []string
 	exclusiveNode             bool
+	bootstrapLevel            string
 }
 
 func resolveWorkloadSelections(profile *profileView, spec *specView, catalog *indexedCatalog) (map[string]*resolvedWorkloadSelection, error) {
@@ -129,12 +130,16 @@ func resolveWorkloadSelections(profile *profileView, spec *specView, catalog *in
 		if err != nil {
 			return nil, err
 		}
+		bootstrapLevel, err := selectionBootstrapLevel(selection, path)
+		if err != nil {
+			return nil, err
+		}
 		resolved[id] = &resolvedWorkloadSelection{
 			id: id, alternativeID: alternativeID, providerID: providerID, moduleID: moduleID,
 			runtimeAdapterID: adapterID, runtimeAdapterProviderID: adapterProviderID, runtimeAdapterModuleID: adapterModuleID,
 			runtimeAdapterFallbackIDs: fallbackIDs,
 			contract:                  contract, alternative: alternative, settings: settings, secretRefs: secretRefs,
-			siteRefs: siteRefs, nodeRefs: nodeRefs, exclusiveNode: exclusiveNode,
+			siteRefs: siteRefs, nodeRefs: nodeRefs, exclusiveNode: exclusiveNode, bootstrapLevel: bootstrapLevel,
 		}
 	}
 	if err := validateExclusiveNodePlacements(resolved); err != nil {

@@ -25,7 +25,7 @@ side and never overwrites the operator-owned side.
 | Surface | Owner | Contract |
 | --- | --- | --- |
 | Homepage overlay under `/etc/stackkit/homepage/custom/` | Operator or agent | Declared in `modules/homepage/module.cue`; see [Homepage Start Page](HOMEPAGE_STARTPAGE.md). |
-| Homepage widget credentials (`homepage_immich_api_key`, `homepage_jellyfin_api_key`) | Operator | Sensitive OpenTofu variables; empty leaves the plain health tile in place. |
+| Homepage live widget credentials | Node-local custody only | Plaintext OpenTofu variables (`HOMEPAGE_VAR_*`) are prohibited so secrets never enter OpenTofu state; only the unauthenticated internal Traefik widget is active by default, while authenticated widgets require node-local `HOMEPAGE_FILE_*` mounts outside OpenTofu state. |
 
 ## Current Basement Kit Platform Matrix
 

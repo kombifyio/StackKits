@@ -284,8 +284,10 @@ Definition: foundation.#ProductKitDefinition & {
 			source: kind:   "native-v2"
 			kit: slug:      "modern-homelab"
 			install: {
-				mode:    "bootstrapped"
-				runtime: "docker"
+				mode:                 "bootstrapped"
+				runtime:              "docker"
+				bootstrapLevel:       "tailored"
+				bootstrapLevelSource: "system_default"
 				platform: {
 					management:      "selected-provider"
 					fallbackAllowed: false

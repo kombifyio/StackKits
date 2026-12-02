@@ -1459,19 +1459,36 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 // pi names a constrained homelab device, not Raspberry Pi exclusive.
 #HardwareProfileV2: "standard" | "pi" | "gpu" | "storage"
 
+// #BootstrapLevelV2 is the application setup depth (ADR-0055 §2-§3): clean
+// runs Tier-1 safety only, identity adds declared Tier-2a setup actions and
+// tailored adds Tier-2b personalization. It is independent of install.mode,
+// the execution/lifecycle mode.
+#BootstrapLevelV2: "clean" | "identity" | "tailored"
+
+// #BootstrapLevelSourceV2 records who chose install.bootstrapLevel. A spec
+// that omits it resolves as explicit_stack_override.
+#BootstrapLevelSourceV2: "unifier_proposal" | "system_default" | "explicit_stack_override" | "upgrade_migrated"
+
+// #ResolvedBootstrapLevelSourceV2 is the provenance of one resolved level.
+#ResolvedBootstrapLevelSourceV2: #BootstrapLevelSourceV2 | "bare_clamp" | "workload_override"
+
 #InstallIntentV2: {
 	mode:    *"bootstrapped" | "bare" | "advanced"
 	runtime: *"docker" | "native"
 	// Native v2alpha2 has no kit-wide compute selector. v2alpha1 keeps the
 	// optional field for one explicit compatibility adapter in the compiler.
 	computeTier?: #ComputeTierV2
+	// Required with no default: a spec that never chose a level fails closed
+	// instead of being silently promoted to tailored.
+	bootstrapLevel:        #BootstrapLevelV2
+	bootstrapLevelSource?: #BootstrapLevelSourceV2
 	platform: {
 		management:      *"selected-provider" | "standalone" | "native"
 		providerRef?:    #ContractID
 		fallbackAllowed: bool | *false
+		// setupPolicy governs the L1/L2 core platform lifecycle only.
 		setupPolicy: {
-			platform:           *"automatic" | "on-demand" | "manual"
-			applicationDefault: *"on-demand" | "automatic" | "manual"
+			platform: *"automatic" | "on-demand" | "manual"
 		}
 	}
 
@@ -1528,6 +1545,84 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 
 // #StackSpecV2 is desired intent. It contains no discovered host facts and no
 // plaintext secret material.
+// #StackBrandColorV1 is the closed set of nine Brand favourite colours of
+// @kombiverselabs/design/stack-identity/v2 (FAVOURITE_COLORS).
+#StackBrandColorV1: "green" | "mint" | "teal" | "blue" | "violet" | "rose" | "red" | "orange" | "yellow"
+
+// _stackBrandAccentHexV1 is each colour's canonical 6-digit sRGB legacy_hex.
+_stackBrandAccentHexV1: {
+	green:  "#43a84c"
+	mint:   "#00ad8a"
+	teal:   "#00a7c4"
+	blue:   "#4390ee"
+	violet: "#877deb"
+	rose:   "#cd63ad"
+	red:    "#e0615c"
+	orange: "#dc692e"
+	yellow: "#bb8500"
+}
+
+// #StackBrandSymbolV1 is the closed emblem symbol set (StackSymbolId).
+#StackBrandSymbolV1: "home" | "tree" | "cat" | "cloud" | "rocket" | "robot" | "ghost" | "bolt" | "mountain" | "moon" | "cube" | "layers" | "shield" | "planet" | "leaf" | "spark" | "wave" | "sun"
+
+// A bounded single-line display text: no control characters, no leading or
+// trailing space. Every sink escapes it again for its own syntax.
+#StackBrandTextV1: string & !~"[\\x00-\\x1f\\x7f-\\x9f]" & =~"^\\S(.*\\S)?$"
+
+// #StackBrandMarkV1 is the closed StackMark union. Marks render from pinned
+// local Brand assets only: there is no URL, raw SVG, CSS or upload field.
+#StackBrandMarkV1: #StackBrandMonogramMarkV1 | #StackBrandGeneratedMarkV1 | #StackBrandSymbolMarkV1
+
+#StackBrandMonogramMarkV1: close({
+	kind:    "monogram"
+	letters: #StackBrandTextV1 & strings.MinRunes(1) & strings.MaxRunes(2) & !~"[<>&\"'`]"
+	shape:   "squircle" | "circle" | "square" | "hexagon"
+	fill:    "solid" | "soft" | "outline"
+})
+
+#StackBrandGeneratedMarkV1: close({
+	kind: "generated"
+	// null follows the name.
+	seed:    null | (int & >=0 & <=4294967295)
+	family:  "layers" | "orbit" | "grid" | "facets" | "arcs"
+	density: int & >=1 & <=5
+	air:     int & >=0 & <=100
+	round:   int & >=0 & <=100
+	harmony: "mono" | "analog" | "duo" | "spectrum"
+})
+
+#StackBrandSymbolMarkV1: close({
+	kind:     "symbol"
+	symbol:   #StackBrandSymbolV1
+	form:     "squircle" | "circle" | "tile" | "drop"
+	material: "matte" | "gradient" | "glass" | "chrome"
+	harmony:  "tonal" | "contrast" | "spectrum"
+})
+
+// #StackBrandProjectionV1 is a derived, non-authoritative render input
+// compiled at plan/generate time from the authoritative Stack Identity
+// (kombify Cloud's record when connected, else Homelab's local copy). It is
+// never a name store of its own. source names the record it came from:
+// stack_identity.v2 carries the closed colour and mark; the v1 fallback
+// carries only the name and the normalized 6-digit glow colour (or the
+// default Brand accent).
+#StackBrandProjectionV1: close({
+	source:      "stack_identity.v2" | "stack_identity.v1"
+	displayName: #StackBrandTextV1 & strings.MinRunes(1) & strings.MaxRunes(30)
+	accentHex:   =~"^#[0-9a-f]{6}$"
+	color?:      #StackBrandColorV1
+	mark?:       #StackBrandMarkV1
+	if source == "stack_identity.v2" {
+		color:     #StackBrandColorV1
+		mark:      #StackBrandMarkV1
+		accentHex: _stackBrandAccentHexV1[color]
+	}
+	if source == "stack_identity.v1" {
+		color?: _|_
+		mark?:  _|_
+	}
+})
+
 #StackSpecV2: {
 	#DataProfileRecordV1
 
@@ -1584,6 +1679,9 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 	driftPolicy: #DriftPolicyV1 | *{}
 	notifications?: #NotificationIntentV1
 	observability?: #ModuleOTLPBaselineV1
+	// Derived brand render input (never authoritative); see
+	// #StackBrandProjectionV1.
+	brandProjection?: #StackBrandProjectionV1
 	// A deployment managed by Homelab (Advanced Mode) exports metrics to the
 	// loopback Guard sink unless the spec names its own collector transport.
 	// Standard Mode has no such default: it stays account-free and names its
@@ -2128,6 +2226,8 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 	placement:                         #WorkloadPlacementIntent
 	settings?:                         #PublicSettings
 	secretRefs?: [string]: #SecretReference
+	// Per-workload setup depth; inherits install.bootstrapLevel when omitted.
+	bootstrapLevel?: #BootstrapLevelV2
 }
 
 #KitWorkloadPolicyV2: {
@@ -5329,12 +5429,12 @@ _servicePublicationShape: {
 	install: {
 		mode:    "bootstrapped" | "bare" | "advanced"
 		runtime: "docker" | "native"
+		bootstrapLevel: #BootstrapLevelV2
 		platform: {
 			management:      "selected-provider" | "standalone" | "native"
 			fallbackAllowed: bool
 			setupPolicy: {
-				platform:           "automatic" | "on-demand" | "manual"
-				applicationDefault: "on-demand" | "automatic" | "manual"
+				platform: "automatic" | "on-demand" | "manual"
 			}
 		}
 	}
@@ -8539,6 +8639,10 @@ _otlpTransportPostureV1: {
 	nodeRefs: [...#NodeID] & list.MinItems(1)
 	settings: #PublicSettings | *{}
 	secretRefs: [string]: #SecretReference | *{}
+	// The applied setup depth of this workload: bare clamp, then the
+	// workload's own override, then install.bootstrapLevel.
+	bootstrapLevel:       #BootstrapLevelV2
+	bootstrapLevelSource: #ResolvedBootstrapLevelSourceV2
 
 	_functionalCapabilitiesUnique: list.UniqueItems(functionalCapabilities) & true
 	_dataClassesUnique:            list.UniqueItems(dataClasses) & true
@@ -8692,13 +8796,17 @@ _otlpTransportPostureV1: {
 	mode:         "bootstrapped" | "bare" | "advanced"
 	runtime:      "docker" | "native"
 	computeTier?: #ComputeTierV2
+	// The applied stack-wide setup depth and its provenance. bare clamps the
+	// level to clean.
+	bootstrapLevel:       #BootstrapLevelV2
+	bootstrapLevelSource: #ResolvedBootstrapLevelSourceV2 & !="workload_override"
+	if mode == "bare" {bootstrapLevel: "clean"}
 	platform: {
 		management:      "selected-provider" | "standalone" | "native"
 		providerRef?:    #ContractID
 		fallbackAllowed: bool
 		setupPolicy: {
-			platform:           "automatic" | "on-demand" | "manual"
-			applicationDefault: "automatic" | "on-demand" | "manual"
+			platform: "automatic" | "on-demand" | "manual"
 		}
 	}
 	if runtime == "native" {
@@ -9285,6 +9393,9 @@ _otlpTransportPostureV1: {
 	privilegedInterfaceApprovals: [...#ResolvedPrivilegedInterfaceApprovalV2] | *[]
 	placement: [...#ResolvedPlacementV2] | *[]
 	_workloadIDsUnique: list.UniqueItems([for workload in workloads {workload.id}]) & true
+	if install.mode == "bare" {
+		workloads: [...{bootstrapLevel: "clean", bootstrapLevelSource: "bare_clamp"}]
+	}
 	_applicationLifecycleIDsUnique: list.UniqueItems([for lifecycle in applicationLifecycles {lifecycle.id}]) & true
 	_applicationLifecycleWorkloadsExact: [for lifecycle in applicationLifecycles {
 		lifecycle: lifecycle.id
@@ -9446,6 +9557,7 @@ _otlpTransportPostureV1: {
 	driftPolicy:        #DriftPolicyV1
 	notifications?:     #ResolvedNotificationIntentV1
 	observability?:     #ModuleOTLPBaselineV1
+	brandProjection?:   #StackBrandProjectionV1
 	system:             #ResolvedSystemPlanV2
 	storage:            #StorageIntentV2
 	network:            #ResolvedNetworkPlanV2
@@ -9570,8 +9682,9 @@ _otlpTransportPostureV1: {
 			if inputRef == "hostRuntimePolicy" {
 				value: unit.planInputs.hostRuntimePolicy & {
 					install: {
-						mode:    modulePlanInstall.mode
-						runtime: modulePlanInstall.runtime
+						mode:           modulePlanInstall.mode
+						runtime:        modulePlanInstall.runtime
+						bootstrapLevel: modulePlanInstall.bootstrapLevel
 						platform: {
 							management:      modulePlanInstall.platform.management
 							fallbackAllowed: modulePlanInstall.platform.fallbackAllowed

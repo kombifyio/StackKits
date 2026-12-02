@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
 
@@ -29,20 +28,27 @@ func newRetryAppSetupCommand() *cobra.Command {
 		Short:       "Retry degraded Tier-2 automatic app personalizations",
 		Args:        cobra.MaximumNArgs(1),
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
-		Long: `Retry Tier-2 automatic application personalization for workloads in
-bootstrap_degraded or failed state without re-running Core/OpenTofu apply.
+		Long: `Retry Tier-2 application setup for workloads in bootstrap_degraded or
+failed state without re-running Core/OpenTofu apply.
+
+Every retry runs at the bootstrap level the applied ResolvedPlan resolved for
+the workload; it never overrides clean. A workspace whose applied plan
+predates install.bootstrapLevel fails closed: run ` + "`stackkit migrate --bootstrap-level`" + `,
+then generate and apply first.
 
 Without a workload argument, retries every workload currently recorded as
-bootstrap_degraded (or failed) for the active Plan. Pass a workload name to
-retry one specific application, or pass --all to run Tier-2 personalization
-for every pending application (including those skipped during Clean Rollout).`,
+bootstrap_degraded (or failed) for the applied Plan. Pass a workload name to
+retry one specific application, or pass --all to run Tier-2 setup for every
+pending application up to its applied level. A clean workload is set up by
+its owner with ` + "`stackkit setup <workload> --owner-approve`" + ` or by raising its level
+in the StackSpec.`,
 		Example: `  # Retry every application currently in bootstrap_degraded state
   stackkit retry-appsetup
 
   # Retry one specific application
   stackkit retry-appsetup photos
 
-  # Run Tier-2 personalization for all pending applications (e.g. after a Clean Rollout)
+  # Run Tier-2 setup for every pending application up to its applied level
   stackkit retry-appsetup --all`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			workload := ""
@@ -52,7 +58,7 @@ for every pending application (including those skipped during Clean Rollout).`,
 			return runRetryAppSetup(cmd, workload, *opts)
 		},
 	}
-	cmd.Flags().BoolVar(&opts.all, "all", false, "Retry all workloads declaring a Tier-2 setup action, including those skipped by Clean Rollout")
+	cmd.Flags().BoolVar(&opts.all, "all", false, "Run Tier-2 setup for every workload declaring a setup action, up to its applied bootstrap level (clean workloads stay skipped)")
 	cmd.Flags().BoolVar(&opts.outputJSON, "json", false, "Emit machine-readable secret-free retry outcomes as JSON")
 	return cmd
 }
@@ -79,13 +85,15 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		if !found {
 			return machineAwareCommandError(cmd, fmt.Errorf("workload %q has no declared executable Tier-2 app setup action in the current Plan", workload))
 		}
+		if level := setup.levels.ForWorkload(workload); !level.Level.RunsTier2a() {
+			return machineAwareCommandError(cmd, fmt.Errorf("workload %q is applied at bootstrap level %s (%s); retry-appsetup never overrides it. Run `stackkit setup %s --owner-approve`, or raise its bootstrapLevel in the StackSpec and generate and apply", workload, level.Level, level.Source, workload))
+		}
 	}
 
 	onlyDegraded := workload == "" && !opts.all
 	outcomes := runAutomaticOwnerSetupWithOptions(ctx, wd, automaticOwnerSetupOptions{
-		SetupStyleOverride: stackspecintent.SetupStyleBootstrapped,
-		WorkloadFilter:     workload,
-		OnlyDegraded:       onlyDegraded,
+		WorkloadFilter: workload,
+		OnlyDegraded:   onlyDegraded,
 	})
 	result := retryAppSetupResult{
 		SchemaVersion:  "stackkit.retry-appsetup/v1",

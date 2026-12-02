@@ -1806,12 +1806,6 @@
           "required": false
         },
         {
-          "name": "clean-rollout",
-          "type": "bool",
-          "description": "Shorthand for --setup-style=clean (keeps mandatory Tier-1 safety init; skips Tier-2 automatic app personalization)",
-          "required": false
-        },
-        {
           "name": "expected-plan-hash",
           "type": "string",
           "description": "Require the canonical ResolvedPlan to match this sha256 digest immediately before Apply",
@@ -1869,12 +1863,6 @@
           "name": "resolved-plan",
           "type": "string",
           "description": "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)",
-          "required": false
-        },
-        {
-          "name": "setup-style",
-          "type": "string",
-          "description": "Tier-2 app personalization style for this Apply (bootstrapped or clean; defaults to spec intent)",
           "required": false
         },
         {
@@ -8080,6 +8068,12 @@
           "required": false
         },
         {
+          "name": "bootstrap-level",
+          "type": "string",
+          "description": "Application setup depth persisted as install.bootstrapLevel: clean (Tier-1 safety only), identity (plus declared owner/OIDC setup) or tailored (plus personalization); default tailored",
+          "required": false
+        },
+        {
           "name": "candidate-spec",
           "type": "string",
           "description": "Native v2 only: preserve a complete CUE-valid StackSpec from a file or - for stdin; excludes authoring overrides",
@@ -8089,12 +8083,6 @@
           "name": "catalog-defaults",
           "type": "bool",
           "description": "Accept CUE catalog defaults for omitted native alternatives and compute profiles; persist explicit intent",
-          "required": false
-        },
-        {
-          "name": "clean-rollout",
-          "type": "bool",
-          "description": "Shorthand for --setup-style=clean (runs mandatory Tier-1 safety init only; skips Tier-2 automatic app personalization)",
           "required": false
         },
         {
@@ -8181,6 +8169,12 @@
           "name": "local-name",
           "type": "string",
           "description": "v0.6 compatibility only: local DNS short name for --local-dns",
+          "required": false
+        },
+        {
+          "name": "locale",
+          "type": "string",
+          "description": "Host locale for system.locale (such as de_DE.UTF-8; default en_US.UTF-8)",
           "required": false
         },
         {
@@ -8300,9 +8294,9 @@
           "required": false
         },
         {
-          "name": "setup-style",
+          "name": "timezone",
           "type": "string",
-          "description": "Setup style axis for Tier-2 app personalization (bootstrapped or clean; default bootstrapped)",
+          "description": "Host timezone for system.timezone (IANA name such as Europe/Berlin; default UTC)",
           "required": false
         },
         {
@@ -8962,9 +8956,23 @@
         {
           "command": "stackkit migrate legacy.yaml --output .stackkit/migration-result.json",
           "description": "Write the report to a file beneath the working directory"
+        },
+        {
+          "command": "stackkit migrate stack-spec.yaml --bootstrap-level",
+          "description": "Cut a pre-cutover StackSpec v2 over to install.bootstrapLevel (stdout only)"
+        },
+        {
+          "command": "stackkit migrate stack-spec.yaml --bootstrap-level --in-place",
+          "description": "Replace the spec in place after a backup snapshot, then generate and apply"
         }
       ],
       "flags": [
+        {
+          "name": "bootstrap-level",
+          "type": "bool",
+          "description": "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated)",
+          "required": false
+        },
         {
           "name": "complete-with",
           "type": "string",
@@ -8982,6 +8990,12 @@
           "type": "string",
           "default": "json",
           "description": "Machine-readable output format: json or yaml",
+          "required": false
+        },
+        {
+          "name": "in-place",
+          "type": "bool",
+          "description": "With --bootstrap-level: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock",
           "required": false
         },
         {
@@ -11116,7 +11130,7 @@
       "group": "reference",
       "usage": "stackkit retry-appsetup [workload] [flags]",
       "short": "Retry degraded Tier-2 automatic app personalizations",
-      "description": "Retry Tier-2 automatic application personalization for workloads in\nbootstrap_degraded or failed state without re-running Core/OpenTofu apply.\n\nWithout a workload argument, retries every workload currently recorded as\nbootstrap_degraded (or failed) for the active Plan. Pass a workload name to\nretry one specific application, or pass --all to run Tier-2 personalization\nfor every pending application (including those skipped during Clean Rollout).",
+      "description": "Retry Tier-2 application setup for workloads in bootstrap_degraded or\nfailed state without re-running Core/OpenTofu apply.\n\nEvery retry runs at the bootstrap level the applied ResolvedPlan resolved for\nthe workload; it never overrides clean. A workspace whose applied plan\npredates install.bootstrapLevel fails closed: run `stackkit migrate --bootstrap-level`,\nthen generate and apply first.\n\nWithout a workload argument, retries every workload currently recorded as\nbootstrap_degraded (or failed) for the applied Plan. Pass a workload name to\nretry one specific application, or pass --all to run Tier-2 setup for every\npending application up to its applied level. A clean workload is set up by\nits owner with `stackkit setup <workload> --owner-approve` or by raising its level\nin the StackSpec.",
       "runnable": true,
       "examples": [
         {
@@ -11129,14 +11143,14 @@
         },
         {
           "command": "stackkit retry-appsetup --all",
-          "description": "Run Tier-2 personalization for all pending applications (e.g. after a Clean Rollout)"
+          "description": "Run Tier-2 setup for every pending application up to its applied level"
         }
       ],
       "flags": [
         {
           "name": "all",
           "type": "bool",
-          "description": "Retry all workloads declaring a Tier-2 setup action, including those skipped by Clean Rollout",
+          "description": "Run Tier-2 setup for every workload declaring a setup action, up to its applied bootstrap level (clean workloads stay skipped)",
           "required": false
         },
         {

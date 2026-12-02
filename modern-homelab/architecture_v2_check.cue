@@ -40,7 +40,7 @@ _validModernV2: #ModernHomelabStackV2 & {
 		kind:       "StackSpec"
 		metadata: name: "family-hybrid"
 		kit: slug:      "modern-homelab"
-		install: {platform: {setupPolicy: {}}}
+		install: {bootstrapLevel: "tailored", platform: {setupPolicy: {}}}
 		generation: {strategy: "kit-template", target: "opentofu"}
 		network: {
 			mode: "hybrid"

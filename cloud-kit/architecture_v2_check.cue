@@ -27,7 +27,7 @@ _validCloudV2: #CloudKitStackV2 & {
 		kind:       "StackSpec"
 		metadata: name: "public-edge"
 		kit: slug:      "cloud-kit"
-		install: {platform: {setupPolicy: {}}}
+		install: {bootstrapLevel: "tailored", platform: {setupPolicy: {}}}
 		generation: {strategy: "kit-template", target: "compose"}
 		network: {
 			mode: "public-capable"

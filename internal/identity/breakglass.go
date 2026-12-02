@@ -237,6 +237,9 @@ func SetupRecovery(root string, rotate bool, now time.Time) (RecoverySecrets, er
 		secrets = RecoverySecrets{RecoveryKey: identity.String(), RecoveryCode: code, Recipient: identity.Recipient().String()}
 		state.Recipient, state.ConfiguredAt, state.Code, state.SetAuthKey = secrets.Recipient, now, record, authKey
 		state.DeviceFailures = nil
+		// A set written under the replaced key no longer restores with the
+		// new one: recovery is not ready again until the next written set.
+		state.LastSet = nil
 		if exists {
 			ended := state.Pending
 			state.Pending = nil

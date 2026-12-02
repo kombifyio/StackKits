@@ -75,6 +75,13 @@ type Client struct {
 	BaseURL    string
 	AdminToken string
 	HTTP       *http.Client
+	// AuthorityLock serializes full-document application configuration writes
+	// across distinct Client instances and processes. Without AuthorityLock,
+	// writes are serialized only within a single Client instance; callers that
+	// construct per-operation clients must supply AuthorityLock (or share one
+	// Client) to prevent lost updates on PUT /api/application-configuration.
+	AuthorityLock func(context.Context) (func(), error)
+	writeGate     *configWriteGate
 }
 
 // NewClient creates a PocketID admin client. baseURL must NOT end in a slash;
@@ -85,6 +92,7 @@ func NewClient(baseURL, adminToken string) *Client {
 		BaseURL:    baseURL,
 		AdminToken: adminToken,
 		HTTP:       &http.Client{Timeout: 30 * time.Second},
+		writeGate:  newConfigWriteGate(),
 	}
 }
 
@@ -178,16 +186,18 @@ func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPCo
 	if tls != "starttls" && tls != "tls" {
 		return errors.New("configure email verification: SMTP TLS must be starttls or tls")
 	}
+	unlock, err := c.lockConfiguration(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
 	current, err := c.readApplicationConfiguration(ctx)
 	if err != nil {
 		return err
 	}
-	// v2.16 masks sensitive values as XXXXXXXXXX when UI configuration is
-	// disabled. Its PUT endpoint replaces the whole document; replaying that
-	// marker would destroy unrelated LDAP custody. Refuse before mutation.
-	if current["ldapBindPassword"] == "XXXXXXXXXX" {
-		return errors.New("configure email verification: PocketID masked unrelated secret configuration")
+	if err := refuseMaskedConfiguration(current, "smtpPassword"); err != nil {
+		return fmt.Errorf("configure email verification: %w", err)
 	}
 	current["smtpHost"] = host
 	current["smtpPort"] = strconv.Itoa(smtp.Port)
@@ -954,10 +964,15 @@ func (c *Client) RequireMembershipCAS(ctx context.Context) error {
 	var result struct {
 		Contract string `json:"contract"`
 	}
-	bounded := *c
 	transport := *c.HTTP
 	transport.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	bounded.HTTP = &transport
+	bounded := &Client{
+		BaseURL:       c.BaseURL,
+		AdminToken:    c.AdminToken,
+		HTTP:          &transport,
+		AuthorityLock: c.AuthorityLock,
+		writeGate:     c.writeGate,
+	}
 	if err := bounded.do(ctx, http.MethodGet, "/api/membership-capabilities", nil, &result); err != nil {
 		return err
 	}

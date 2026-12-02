@@ -281,7 +281,7 @@ func writeRecoverySetEverywhere(ctx context.Context, root string, destinations r
 		defer func() { _ = os.Remove(temporary.Name()) }()
 		var manifest identity.RecoverySetManifest
 		pauseErr := withRecoveryRuntimePaused(ctx, volumes, func() error {
-			manifest, err = identity.WriteRecoverySet(root, volumes, temporary, time.Now())
+			manifest, err = identity.StreamRecoverySet(root, volumes, temporary, time.Now())
 			return err
 		})
 		if closeErr := temporary.Close(); pauseErr == nil {
@@ -303,6 +303,9 @@ func writeRecoverySetEverywhere(ctx context.Context, root string, destinations r
 		}
 		set, err := os.ReadFile(written.BundlePath) //nolint:gosec // the set this command just wrote
 		if err != nil {
+			return err
+		}
+		if err := identity.RecordRecoverySetWritten(root, manifest); err != nil {
 			return err
 		}
 		if destinations.target != "" {
@@ -555,8 +558,15 @@ func newBreakGlassStatusCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			readiness, err := identity.LoadRecoverySetReadiness(getWorkDir())
+			if err != nil {
+				return err
+			}
 			if asJSON {
-				return writeCommandResult(cmd, cmd.CommandPath(), status)
+				return writeCommandResult(cmd, cmd.CommandPath(), struct {
+					identity.RecoveryStatus
+					Readiness identity.RecoverySetReadiness `json:"readiness"`
+				}{status, readiness})
 			}
 			if !status.Configured {
 				cmd.Println("Recovery is not set up. Run: stackkit break-glass setup --owner-approve")
@@ -567,6 +577,11 @@ func newBreakGlassStatusCommand() *cobra.Command {
 				cmd.Print(" and used (replace it: stackkit break-glass code --owner-approve)")
 			}
 			cmd.Println(".")
+			if readiness.Ready {
+				cmd.Printf("Recovery set for %s written %s: recovery is ready.\n", status.SetIdentityOrigin, status.SetWrittenAt.Format(time.RFC3339))
+			} else {
+				cmd.Printf("Recovery is NOT ready: no recovery set is written for the current identity origin. Run: %s\n", readiness.Next)
+			}
 			if status.Pending != nil {
 				cmd.Printf("Owner device recovery pending from device %s, eligible %s.\n", status.Pending.Device, status.Pending.EligibleAt.Format(time.RFC3339))
 			}

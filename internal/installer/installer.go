@@ -18,7 +18,9 @@ type Options struct {
 	Kit              string   `json:"kit"`              // basement-kit | cloud-kit | modern-homelab
 	AddressZone      string   `json:"addressZone"`      // custom-domain | kombify-me | local-only
 	Domain           string   `json:"domain,omitempty"` // e.g. example.com, demo.kombify.me, lab.home
-	SetupStyle       string   `json:"setupStyle"`       // bootstrapped | clean
+	BootstrapLevel   string   `json:"bootstrapLevel"`   // clean | identity | tailored; empty = system default tailored
+	Timezone         string   `json:"timezone,omitempty"`
+	Locale           string   `json:"locale,omitempty"`
 	UseCases         []string `json:"useCases,omitempty"`
 	WorkspaceDir     string   `json:"workspaceDir"`
 	OwnerEmail       string   `json:"ownerEmail,omitempty"`
@@ -48,7 +50,8 @@ type Plan struct {
 	Kit              string   `json:"kit"`
 	AddressZone      string   `json:"addressZone"`
 	Domain           string   `json:"domain"`
-	SetupStyle       string   `json:"setupStyle"`
+	BootstrapLevel   string   `json:"bootstrapLevel"`
+	BootstrapSource  string   `json:"bootstrapLevelSource"`
 	Language         string   `json:"language"`
 	WorkspaceDir     string   `json:"workspaceDir"`
 	OS               string   `json:"os"`
@@ -107,14 +110,15 @@ func BuildPlan(opts Options) (Plan, error) {
 		return Plan{}, fmt.Errorf("invalid address zone %q: expected custom-domain, kombify-me, or local-only", zone)
 	}
 
-	style := strings.ToLower(strings.TrimSpace(opts.SetupStyle))
-	if style == "" {
-		style = "bootstrapped"
-	}
-	switch style {
-	case "bootstrapped", "clean":
+	// install always materializes an explicit level through init: the
+	// operator's choice, or the system default tailored.
+	level, source := strings.ToLower(strings.TrimSpace(opts.BootstrapLevel)), "explicit_stack_override"
+	switch level {
+	case "":
+		level, source = "tailored", "system_default"
+	case "clean", "identity", "tailored":
 	default:
-		return Plan{}, fmt.Errorf("invalid setup style %q: expected bootstrapped or clean", style)
+		return Plan{}, fmt.Errorf("invalid bootstrap level %q: expected clean, identity or tailored", opts.BootstrapLevel)
 	}
 
 	ws := strings.TrimSpace(opts.WorkspaceDir)
@@ -158,8 +162,14 @@ func BuildPlan(opts Options) (Plan, error) {
 		if strings.TrimSpace(opts.OwnerEmail) != "" {
 			initCmd = append(initCmd, "--owner-email="+strings.TrimSpace(opts.OwnerEmail))
 		}
-		if style == "clean" {
-			initCmd = append(initCmd, "--clean-rollout")
+		if source == "explicit_stack_override" {
+			initCmd = append(initCmd, "--bootstrap-level="+level)
+		}
+		if timezone := strings.TrimSpace(opts.Timezone); timezone != "" {
+			initCmd = append(initCmd, "--timezone="+timezone)
+		}
+		if locale := strings.TrimSpace(opts.Locale); locale != "" {
+			initCmd = append(initCmd, "--locale="+locale)
 		}
 		if opts.NonInteractive {
 			initCmd = append(initCmd, "--non-interactive")
@@ -167,7 +177,7 @@ func BuildPlan(opts Options) (Plan, error) {
 		steps = append(steps,
 			Step{
 				ID:      "init-workspace",
-				Summary: fmt.Sprintf("Initialize %s workspace (%s, %s, %s)", kit, zone, domain, style),
+				Summary: fmt.Sprintf("Initialize %s workspace (%s, %s, bootstrap level %s)", kit, zone, domain, level),
 				Command: initCmd,
 			},
 			Step{
@@ -183,7 +193,8 @@ func BuildPlan(opts Options) (Plan, error) {
 		Kit:              kit,
 		AddressZone:      zone,
 		Domain:           domain,
-		SetupStyle:       style,
+		BootstrapLevel:   level,
+		BootstrapSource:  source,
 		Language:         lang,
 		WorkspaceDir:     absWS,
 		OS:               runtime.GOOS,

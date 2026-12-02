@@ -3,16 +3,14 @@ package productkits
 import (
 	"fmt"
 	"strings"
-
-	"github.com/kombifyio/stackkits/pkg/models"
 )
 
 // Audience values mirror schemas.#KitAudience. They classify a kit for the
 // consumer/prosumer product line versus the dedicated business product line
 // (D-2026-11-28-07).
 const (
-	AudienceConsumer = models.KitAudienceConsumer
-	AudienceBusiness = models.KitAudienceBusiness
+	AudienceConsumer = "consumer"
+	AudienceBusiness = "business"
 )
 
 // AudienceAll is a listing selector, not a declared audience. It is the
@@ -74,17 +72,6 @@ func SlugsForAudience(audience string) []string {
 	default:
 		return nil
 	}
-}
-
-// MatchesAudience reports whether a discovered kit belongs to the requested
-// audience.
-//
-// The declared metadata audience and the product taxonomy must agree. A kit
-// that contradicts the taxonomy is listed in no audience at all, so a wrong or
-// missing declaration can never widen a listing: consumer listing stays
-// consumer-only even when a business kit sits in the same directory.
-func MatchesAudience(metadata models.KitMetadata, requested string) bool {
-	return MatchesAudienceFor(metadata.Name, metadata.AudienceOrDefault(), requested)
 }
 
 // MatchesAudienceFor reports whether a kit with the given name and declared

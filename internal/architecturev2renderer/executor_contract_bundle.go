@@ -623,8 +623,7 @@ type executorBundleTarget struct {
 }
 
 type executorBundleSetupPolicy struct {
-	Platform           string `json:"platform"`
-	ApplicationDefault string `json:"applicationDefault"`
+	Platform string `json:"platform"`
 }
 
 type executorBundlePlatform struct {
@@ -634,9 +633,10 @@ type executorBundlePlatform struct {
 }
 
 type executorBundleInstallPolicy struct {
-	Mode     string                 `json:"mode"`
-	Runtime  string                 `json:"runtime"`
-	Platform executorBundlePlatform `json:"platform"`
+	Mode           string                 `json:"mode"`
+	Runtime        string                 `json:"runtime"`
+	BootstrapLevel string                 `json:"bootstrapLevel"`
+	Platform       executorBundlePlatform `json:"platform"`
 }
 
 type executorBundleHostPolicy struct {
@@ -896,7 +896,10 @@ func validateHostRuntimePolicy(policy executorBundleHostRuntimePolicy, path stri
 	if !containsExecutorBundleString([]string{"advanced", "bare", "bootstrapped"}, policy.Install.Mode) || !containsExecutorBundleString([]string{"docker", "native"}, policy.Install.Runtime) {
 		return fail(ErrInvalidPlan, path, "host runtime mode or runtime is unsupported")
 	}
-	if !containsExecutorBundleString([]string{"native", "selected-provider", "standalone"}, policy.Install.Platform.Management) || !containsExecutorBundleString([]string{"automatic", "manual", "on-demand"}, policy.Install.Platform.SetupPolicy.Platform) || !containsExecutorBundleString([]string{"automatic", "manual", "on-demand"}, policy.Install.Platform.SetupPolicy.ApplicationDefault) {
+	if !containsExecutorBundleString([]string{"clean", "identity", "tailored"}, policy.Install.BootstrapLevel) || (policy.Install.Mode == "bare" && policy.Install.BootstrapLevel != "clean") {
+		return fail(ErrInvalidPlan, path+".install.bootstrapLevel", "bootstrap level is missing, unsupported or not clamped to clean for bare installs")
+	}
+	if !containsExecutorBundleString([]string{"native", "selected-provider", "standalone"}, policy.Install.Platform.Management) || !containsExecutorBundleString([]string{"automatic", "manual", "on-demand"}, policy.Install.Platform.SetupPolicy.Platform) {
 		return fail(ErrInvalidPlan, path+".install.platform", "platform policy is invalid")
 	}
 	if policy.Install.Runtime == "native" && (policy.Install.Platform.Management != "native" || policy.Container != nil) {

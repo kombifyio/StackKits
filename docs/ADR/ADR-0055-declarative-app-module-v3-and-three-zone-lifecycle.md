@@ -1,15 +1,15 @@
 ---
 adr: ADR-0055
-title: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, two-tier Clean/Bootstrapped lifecycle, and 3-zone address contract
-status: Accepted
+title: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, graded bootstrap lifecycle, and 3-zone address contract
+status: Accepted (amended 2026-12-02 by D-2026-12-02-07)
 date: 2026-11-27
-last_verified: 2026-11-27
+last_verified: 2026-12-02
 ---
 
-# ADR-0055: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, two-tier Clean/Bootstrapped lifecycle, and 3-zone address contract
+# ADR-0055: Declarative 1-folder #AppModuleV3 contract, Core renderer placement, graded bootstrap lifecycle, and 3-zone address contract
 
-**Decision owner:** Marcel (`D-2026-11-27-20`, 5-round Architecture Council Blueprint v5.1).
-**Related:** ADR-0044, ADR-0045, ADR-0051, ADR-0054, `STACKKITS-PRODUCT-BOUNDARY-STANDARD.md`, `STACKKITS-1.0-TARGET.md`.
+**Decision owner:** Marcel (`D-2026-11-27-20`, 5-round Architecture Council Blueprint v5.1; amended by `D-2026-12-02-07`, 9-round Council Platform Primitives v10).
+**Related:** ADR-0044, ADR-0045, ADR-0051, ADR-0054, `STACKKITS-PRODUCT-BOUNDARY-STANDARD.md`, `STACKKITS-1.0-TARGET.md`, `internal/plans/2026-12-02-platform-primitives-bootstrap-profile-mcp.md`.
 
 ## Context
 
@@ -28,7 +28,7 @@ Curated application workloads were split across monolithic `architecture_v2*.cue
   ├── golden/          # Expected rendered compose.yaml snapshot for cutover parity
   └── tests/           # Preserved module journey/fixture tests
   ```
-- **Audited Typed Schema & Strict Go Escape-Hatch Cap:** Every retained container/security field from `workload_compose_model.go` and all 8 specialized trait families (`hostNetwork`/`lanListeners`, `publishedPorts`, `devicePassthrough`, `accelerator`, `sandboxRuntime`/`companionEnv`, `peerNetworks`, `bundledPlugin`, `dockerLifecycleOwner`/`ownHostSSH`) are typed, policy-checked CUE fields. Per-app Go code is restricted to two closed registries (`engine.ConfigRenderer` for <= 4 pure config renderers and `adapters.Registry` for `setup/*`, `hook/*`, `probe/*`).
+- **Audited Typed Schema & Strict Go Escape-Hatch Cap:** Every retained container/security field from `workload_compose_model.go` and all 8 specialized trait families (`hostNetwork`/`lanListeners`, `publishedPorts`, `devicePassthrough`, `accelerator`, `sandboxRuntime`/`companionEnv`, `peerNetworks`, `bundledPlugin`, `dockerLifecycleOwner`/`ownHostSSH`) are typed, policy-checked CUE fields. Per-app Go code is restricted to two closed registries (`engine.ConfigRenderer` for <= 4 pure non-I/O config renderers and `adapters.Registry` for `setup/*`, `hook/*`, `probe/*`, and — per `D-2026-12-02-07` — `personalize/*` via `#AppModuleV3Lifecycle.optionalPersonalizationRef` for post-apply Tier-2b I/O reconcilers; `hook/*` stays backup-only).
 - **Single-Source `go:embed`:** `foundation/` and `modules/` embed directly from repository-root/subtree `embed.go`, retiring the ~147k LOC duplicated `authority_bundle/` and `contract_fixture_bundle/` once parity passes.
 
 ### 2. Three-Axis Onboarding & Zone-Agnostic 3-Zone Address Contract
@@ -38,11 +38,22 @@ User-facing onboarding exposes three equal axes (compiled over internal policy a
    - **Custom Domain (`example.com`):** ACME DNS-01/HTTP-01 directly on Kit-Traefik; PocketID at `id.example.com`, TinyAuth at `auth.example.com` (`Domain=example.com`), zero `kombify.me` dependency.
    - **`kombify.me` (`{base}.kombify.me` or flat `{base}-{app}.kombify.me`):** Zero own domain required; shared-domain TinyAuth SSO on `kombify.me` is gated strictly on effective public-suffix isolation (PSL active or proven equivalent) and defaults to `__Host-` per-host sessions until PSL is active to prevent cross-install cookie shadowing. Tunnel TLS issuance and renewal are probe-first verified before mandating ACM.
    - **Local-Only / Offline (`lab.home`):** Local Owner CA + local resolver; zero internet, cloud, or account dependency.
-3. **Setup Style:** **Bootstrapped / Ready-to-Use** (default) vs. **Clean Rollout**.
+3. **Bootstrap Level (`D-2026-12-02-07`, replacing 2-value Setup Style & `install.platform.setupPolicy.applicationDefault`):** Three cumulative levels — **`clean`**, **`identity`**, and **`tailored`** (default materialized at `init`/`install`/Unifier; required `install.bootstrapLevel` with **no CUE default** and optional per-workload `workloads.<id>.bootstrapLevel` override, clamped to `clean` in `bare` mode and bound strictly to the applied `ResolvedPlan` with no apply-time override).
 
-### 3. Hard Two-Tier Lifecycle (`Clean Rollout` Is Always Secure)
-- **Tier 1 (Mandatory in both Clean and Bootstrapped):** Core rollout + Required Safety Init (digest-pinned images, private networks, Wallet-delivered secret custody, zero default passwords, closed unsafe registration, PocketID + Access Gate, private-by-default routing). Fails closed on error.
-- **Tier 2 (Bootstrapped only — Post-Rollout):** Optional `internal/appsetup/*` personalization (Owner account bootstrap, PocketID OIDC client wiring, household sync, API keys). Skipped in Clean Rollout (app stays behind Access Gate). In Bootstrapped mode, Tier-2 failure never fails Core/OpenTofu apply: it records `bootstrap_degraded`, keeps the app private/setup-pending behind Access Gate, and surfaces `retry-appsetup`.
+#### Binding `bootstrapLevel × dashboard_surface` Interaction Matrix (`D-2026-12-02-03`, `D-2026-12-02-07`)
+
+| `bootstrapLevel` \ `dashboard_surface` | `tool-native` (external deep-links, incl. HA) | `self-hosted-homepage` (Homepage `#AppModuleV3`, `A0.1`/`B5`) | `kombify-native` (Cloud `kombify.dashboard/v1`) |
+| --- | --- | --- | --- |
+| **`clean`** | Deploys workloads behind Tier-1 Access Gate without deploying Homepage; links open native app first-run wizards untouched. | Deploys Homepage behind Access Gate with Tier-1 static core links only; **skips Tier-2a/2b app owner setup, live API widgets, and branding projections** (Wizard displays plain-language notice that Homepage starts unconfigured without branding or app widgets). | Cloud native dashboards (`/dashboard/household`, `/dashboard/media`, `/dashboard/monitoring`) connect only to Tier-1 host/lifecycle telemetry; app-level widgets stay setup-pending until operator completes per-app setup. |
+| **`identity`** | Runs eligible Tier-2a owner/OIDC setup preserving all existing trigger/approval prerequisites without Homepage deployment; native app links land signed-in. | Runs Tier-2a owner/OIDC/Access-Gate wiring + static Use-Case tabs (`A0.1`); skips Tier-2b branding and live API/monitor widgets. | Runs Tier-2a owner/OIDC setup so native Household/Media/Monitoring dashboards receive authenticated service links without Tier-2b local branding rewrites. |
+| **`tailored`** | Runs Tier-2a OIDC wiring + Base Hub/TinyAuth (+ later Pocket ID) `StackIdentityV2` branding (`personalize/*`) without Homepage deployment; never overwrites upstream Home Assistant dashboards (`D-2026-12-02-03`). | Runs Tier-2a + Tier-2b `StackIdentityV2`/`brandProjection`, curated Use-Case tabs (`A0.1`), and least-privilege `HOMEPAGE_FILE_*` live widgets / `init-kuma` monitors (`B5`), preserving `/etc/stackkit/homepage/custom/*.yaml` (`overlay-wins`). | Runs Tier-2a + Base Hub/TinyAuth branding and pre-binds Cloud `kombify.dashboard/v1` presets (`compact`/`focus`, later `view_embed`) to installed use cases and verified service endpoints. |
+
+**Binding Cross-Surface Onboarding Order (`D-2026-12-02-07`, `D-2026-12-02-08`, `KOMBIFY-DESIGN-SYSTEM-STANDARD.md` §12.0, post-`#4301`):** (1) **Homelab Self-Disclosure** (paired two-axis card `tech_affinity` × `setup_autonomy` at creation entry, 1-click skip writes nothing per `D-2026-10-08-06`) proposing the initial `bootstrapLevel` default → (2) **Homelab Creation `Access` step** (`dashboard_surface` selection across `tool-native | self-hosted-homepage | kombify-native`, showing the honest `clean + self-hosted-homepage` notice when applicable) → (3) **`aiUse` stays owned exclusively by Cloud Setup** (connected accounts only, `kombify` preselected | `own` | `none`, plus additive non-provisioning MCP discovery panel; standalone `selfhost-oss` / `full-local` Homelabs have no Cloud `aiUse` step and surface only the additive local MCP panel in Settings / post-creation).
+
+### 3. Hard Three-Tier Lifecycle (`clean` Is Always Secure)
+- **Tier 1 (Mandatory in `clean`, `identity`, and `tailored`):** Core rollout + Required Safety Init (digest-pinned images, private networks, Wallet-delivered secret custody, zero default passwords, closed unsafe registration, PocketID on Authority + Access Gate + joined-node trust bundle, private-by-default routing, host baseline `system.timezone`/`system.locale`, and fail-closed Authority recovery-set readiness reusing `LastSet`/`SetWrittenAt`/`SetIdentityOrigin` cleared by `stackkit break-glass write`). Fails closed on error.
+- **Tier 2a (`identity` and `tailored` — Post-Rollout, fail-isolated per workload):** Eligible declared `internal/appsetup/*` `setup.actionRefs` (Owner account bootstrap, PocketID OIDC client wiring, household sync, API keys) preserving every catalog trigger and approval prerequisite. Skipped in `clean` (app stays private behind Access Gate). Tier-2a failure never fails Core/OpenTofu apply: it records `bootstrap_degraded`, keeps the app private behind Access Gate, and is retryable via `stackkit retry-appsetup` (bound to the applied `ResolvedPlan` alongside `apply`, `advanced change-set apply`, and `drift reconcile --mode advanced`).
+- **Tier 2b (`tailored` only — Post-Rollout, fail-isolated per target):** Optional `personalize/*` adapters (`#AppModuleV3Lifecycle.optionalPersonalizationRef`) with stable IDs, per-target partial-success isolation, verified readback, and ordered cleanup (`StackIdentityV2` branding on Base Hub / TinyAuth, `A0.1`/`B5` Homepage & Uptime Kuma integration, and serialized secret-preserving Pocket ID live branding once pin-proven). Tier-2b failure records `personalization_degraded` without failing Core/OpenTofu apply; downgrading stops future Tier-2b runs without deleting user data or `/etc/stackkit/homepage/custom/*.yaml`.
 
 ## Consequences
 

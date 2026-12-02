@@ -518,20 +518,6 @@ variable "homepage_image" {
   default     = "ghcr.io/gethomepage/homepage:latest"
 }
 
-variable "homepage_immich_api_key" {
-  type        = string
-  description = "Immich API key for the Homepage Immich widget. Empty leaves the widget out and keeps the service health tile."
-  default     = ""
-  sensitive   = true
-}
-
-variable "homepage_jellyfin_api_key" {
-  type        = string
-  description = "Jellyfin API key for the Homepage Jellyfin widget. Empty leaves the widget out and keeps the service health tile."
-  default     = ""
-  sensitive   = true
-}
-
 variable "homepage_overlay_dir" {
   type        = string
   description = "Directory holding the user- or agent-owned Homepage overlay files. IaC never writes into it."
@@ -2546,17 +2532,19 @@ locals {
   # regeneration without drift and without being overwritten.
   # =============================================================================
   homepage_container_names = {
-    auth    = "tinyauth"
-    base    = "dashboard"
-    home    = "homepage"
-    id      = "pocketid"
-    komodo  = "komodo-core"
-    kuma    = "kuma"
-    media   = "jellyfin"
-    photos  = "immich"
-    point   = "kombify-point"
-    vault   = "vaultwarden"
-    whoami  = "whoami"
+    auth       = "tinyauth"
+    base       = "dashboard"
+    files      = "cloudreve"
+    home       = "homepage"
+    id         = "pocketid"
+    komodo     = "komodo-core"
+    kuma       = "kuma"
+    media      = "jellyfin"
+    photos     = "immich"
+    point      = "kombify-point"
+    smart_home = "home-assistant"
+    vault      = "vaultwarden"
+    whoami     = "whoami"
   }
 
   homepage_services_groups = {
@@ -2621,34 +2609,14 @@ locals {
   homepage_overlay_settings  = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_settings_file) == "" ? "{}" : local.homepage_overlay_settings_file)))
   homepage_overlay_widgets   = jsondecode(jsonencode(yamldecode(trimspace(local.homepage_overlay_widgets_file) == "" ? "[]" : local.homepage_overlay_widgets_file)))
 
-  # Live per-app widgets. A credential is never part of the generated YAML: the
-  # widget carries Homepage's native placeholder and the container receives the
-  # value through the container environment (HOMEPAGE_VAR_*) or a secret file
-  # (HOMEPAGE_FILE_*). A widget whose credential is not populated is not
-  # rendered at all, so the service keeps its Docker health tile instead of
-  # showing a broken widget.
-  homepage_immich_api_url   = local.setup_immich_url
-  homepage_jellyfin_api_url = local.is_host ? "http://127.0.0.1:${local.host_ports.jellyfin}" : "http://jellyfin:8096"
-  homepage_traefik_api_url  = local.is_host ? "http://127.0.0.1:8080" : "http://traefik:8080"
+  # Live per-app widgets. Homepage never receives application API keys through
+  # OpenTofu variables or plaintext container environment variables so secrets
+  # never enter OpenTofu state. Only unauthenticated internal widgets (Traefik)
+  # are enabled out of the box; authenticated app widgets require node-local
+  # secret files (HOMEPAGE_FILE_*) provisioned outside OpenTofu state.
+  homepage_traefik_api_url = local.is_host ? "http://127.0.0.1:8080" : "http://traefik:8080"
 
   homepage_service_widget_catalog = {
-    "Immich" = {
-      enabled = var.enable_immich && var.homepage_immich_api_key != ""
-      widget = {
-        type   = "immich"
-        url    = local.homepage_immich_api_url
-        key    = "{{HOMEPAGE_VAR_IMMICH_API_KEY}}"
-        fields = ["photos", "videos", "storage"]
-      }
-    }
-    "Jellyfin" = {
-      enabled = var.enable_jellyfin && var.homepage_jellyfin_api_key != ""
-      widget = {
-        type = "jellyfin"
-        url  = local.homepage_jellyfin_api_url
-        key  = "{{HOMEPAGE_VAR_JELLYFIN_API_KEY}}"
-      }
-    }
     "Traefik" = {
       enabled = local.stackkit_traefik_enabled
       widget = {
@@ -2662,19 +2630,156 @@ locals {
     for sname, sdef in local.homepage_service_widget_catalog : sname => { widget = sdef.widget } if sdef.enabled
   }))
 
+  # Curated Use-Case grouping and Homepage dashboard icons. Catalog services
+  # keep their generated URLs and Docker Socket Proxy health badges while being
+  # organized by household use case rather than raw infrastructure section.
+  homepage_service_use_case_group = {
+    "Home Assistant"    = "Smart Home"
+    "Jellyfin"          = "Media"
+    "Navidrome"         = "Media"
+    "Audiobookshelf"    = "Media"
+    "Immich"            = "Photos"
+    "Files"             = "Files"
+    "Nextcloud"         = "Files"
+    "OpenCloud"         = "Files"
+    "Cloudreve"         = "Files"
+    "Uptime Kuma"       = "Monitoring"
+    "Vaultwarden"       = "Security"
+    "PocketID"          = "Security"
+    "TinyAuth"          = "Security"
+    "Node Hub"          = "Platform"
+    "Homepage"          = "Platform"
+    "Traefik"           = "Platform"
+    "Dokploy"           = "Platform"
+    "Komodo"            = "Platform"
+    "Coolify"           = "Platform"
+    "Dockge"            = "Platform"
+    "kombify Point DNS" = "Platform"
+    "Whoami"            = "Platform"
+  }
+
+  homepage_service_icons = {
+    "Home Assistant"    = "home-assistant.svg"
+    "Jellyfin"          = "jellyfin.svg"
+    "Navidrome"         = "navidrome.svg"
+    "Audiobookshelf"    = "audiobookshelf.svg"
+    "Immich"            = "immich.svg"
+    "Files"             = "mdi-folder-home"
+    "Nextcloud"         = "nextcloud.svg"
+    "OpenCloud"         = "mdi-cloud-outline"
+    "Cloudreve"         = "mdi-folder-home"
+    "Uptime Kuma"       = "uptime-kuma.svg"
+    "Vaultwarden"       = "vaultwarden.svg"
+    "PocketID"          = "pocket-id.svg"
+    "TinyAuth"          = "tinyauth.svg"
+    "Node Hub"          = "mdi-server-network"
+    "Homepage"          = "homepage.svg"
+    "Traefik"           = "traefik.svg"
+    "Dokploy"           = "dokploy.svg"
+    "Komodo"            = "komodo.svg"
+    "Coolify"           = "coolify.svg"
+    "Dockge"            = "dockge.svg"
+    "kombify Point DNS" = "mdi-dns"
+    "Whoami"            = "mdi-console-network"
+  }
+
+  homepage_use_case_group_order = [
+    "Smart Home",
+    "Media",
+    "Photos",
+    "Files",
+    "Monitoring",
+    "Security",
+    "Platform",
+    "Applications",
+  ]
+
+  homepage_catalog_entries = concat(
+    [],
+    [
+      for section_name, entries in local.homepage_services_groups : [
+        for entry in entries : jsondecode(jsonencode({
+          name  = keys(entry)[0]
+          group = lookup(local.homepage_service_use_case_group, keys(entry)[0], section_name)
+          attrs = merge(
+            lookup(local.homepage_service_icons, keys(entry)[0], "") != "" ? { icon = lookup(local.homepage_service_icons, keys(entry)[0], "") } : jsondecode("{}"),
+            entry[keys(entry)[0]]
+          )
+        }))
+      ]
+    ]...
+  )
+
+  homepage_curated_groups_raw = {
+    for gname in distinct(concat(
+      local.homepage_use_case_group_order,
+      [for item in local.homepage_catalog_entries : item.group]
+    )) :
+    gname => [
+      for item in local.homepage_catalog_entries :
+      { (item.name) = item.attrs }
+      if item.group == gname
+    ]
+  }
+
+  homepage_curated_group_names = [
+    for gname in distinct(concat(
+      local.homepage_use_case_group_order,
+      [for item in local.homepage_catalog_entries : item.group]
+    )) :
+    gname
+    if length(lookup(local.homepage_curated_groups_raw, gname, [])) > 0
+  ]
+
   homepage_settings_generated = jsondecode(jsonencode({
-    title       = var.dashboard_title
-    description = "StackKits Homelab"
-    startUrl    = "${local.proto}://${local.domains.home}"
-    theme       = "dark"
-    color       = "slate"
-    target      = "_blank"
+    title           = var.dashboard_title
+    description     = "kombify Homelab"
+    startUrl        = "${local.proto}://${local.domains.home}"
+    theme           = "dark"
+    color           = "zinc"
+    headerStyle     = "clean"
+    statusStyle     = "dot"
+    useEqualHeights = true
+    hideVersion     = true
+    target          = "_blank"
     layout = {
-      Platform = {
+      "Smart Home" = {
+        tab     = "Home"
+        style   = "row"
+        columns = 3
+      }
+      "Media" = {
+        tab     = "Home"
+        style   = "row"
+        columns = 3
+      }
+      "Photos" = {
+        tab     = "Home"
+        style   = "row"
+        columns = 3
+      }
+      "Files" = {
+        tab     = "Home"
+        style   = "row"
+        columns = 3
+      }
+      "Monitoring" = {
+        tab     = "Platform"
+        style   = "row"
+        columns = 3
+      }
+      "Security" = {
+        tab     = "Platform"
+        style   = "row"
+        columns = 3
+      }
+      "Platform" = {
+        tab     = "Platform"
         style   = "row"
         columns = 4
       }
-      Applications = {
+      "Applications" = {
+        tab     = "Platform"
         style   = "row"
         columns = 4
       }
@@ -2704,18 +2809,21 @@ locals {
 
   homepage_settings_yaml = yamlencode(local.homepage_settings_merged)
 
-  # The generated service groups are merged with the overlay service groups.
-  # A generated service keeps its catalog order and gains the overlay
+  # The curated Use-Case service groups are merged with the overlay service
+  # groups. A generated service keeps its catalog order and gains the overlay
   # attributes; an overlay service the catalog does not know is appended to
   # its group; an overlay group the catalog does not know becomes a new group.
-  # The live widget of an app is applied last, so an overlay that redefines a
-  # service cannot drop the widget and a service without a populated widget
-  # credential keeps its plain health tile.
-  homepage_services_groups_merged = jsondecode(jsonencode(local.homepage_services_groups))
+  # Empty generated groups are omitted unless the overlay populates them.
+  # Managed live widgets (Traefik) are applied last so an overlay that
+  # redefines a service cannot drop the managed widget.
+  homepage_services_groups_merged = jsondecode(jsonencode({
+    for gname in local.homepage_curated_group_names :
+    gname => local.homepage_curated_groups_raw[gname]
+  }))
 
   homepage_services = [
     for gname in distinct(concat(
-      keys(local.homepage_services_groups_merged),
+      local.homepage_curated_group_names,
       keys(local.homepage_overlay_services)
     )) : {
       (gname) = concat(
@@ -2796,6 +2904,24 @@ locals {
 
   # Bookmarks are merged per group and per bookmark the same way services are.
   homepage_bookmarks_generated = jsondecode(jsonencode({
+    "kombify" = {
+      "kombify Cloud" = {
+        href = "https://app.kombify.io/dashboard"
+        abbr = "KC"
+      }
+      "Haushalt" = {
+        href = "https://app.kombify.io/dashboard/household"
+        abbr = "HH"
+      }
+      "Medien" = {
+        href = "https://app.kombify.io/dashboard/media"
+        abbr = "MD"
+      }
+      "Monitoring" = {
+        href = "https://app.kombify.io/dashboard/monitoring"
+        abbr = "MN"
+      }
+    }
     "StackKits" = {
       "Node Hub" = {
         href = "${local.proto}://${local.domains.base}"
@@ -6878,18 +7004,14 @@ resource "docker_container" "homepage" {
     file    = "/app/config/bookmarks.yaml"
   }
 
-  # Widget credentials reach the container through the environment only. The
-  # generated YAML carries Homepage's native {{HOMEPAGE_VAR_*}} placeholder and
-  # never the credential itself. An unset credential leaves the variable out
-  # entirely, and the matching widget is not rendered.
-  env = concat(
-    [
-      "HOMEPAGE_ALLOWED_HOSTS=${local.domains.home},localhost,127.0.0.1",
-      "PORT=${local.is_host ? local.host_ports.homepage : 3000}",
-    ],
-    var.homepage_immich_api_key != "" ? ["HOMEPAGE_VAR_IMMICH_API_KEY=${var.homepage_immich_api_key}"] : [],
-    var.homepage_jellyfin_api_key != "" ? ["HOMEPAGE_VAR_JELLYFIN_API_KEY=${var.homepage_jellyfin_api_key}"] : [],
-  )
+  # Homepage never receives application API keys through OpenTofu variables or
+  # container environment variables so no plaintext credentials enter OpenTofu
+  # state. Future authenticated widgets use node-local HOMEPAGE_FILE_* secret
+  # mounts outside OpenTofu state.
+  env = [
+    "HOMEPAGE_ALLOWED_HOSTS=${local.domains.home},localhost,127.0.0.1",
+    "PORT=${local.is_host ? local.host_ports.homepage : 3000}",
+  ]
 
   labels {
     label = "stackkit.layer"

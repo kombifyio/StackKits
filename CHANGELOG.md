@@ -1,5 +1,7 @@
 # Changelog
 
+- Fixed: the architecture-v2 renderer no longer reaches legacy generation models through product-kit audience filtering; catalog and init callers use the taxonomy’s string-based audience API.
+
 - Added: Hub-issued Pocket ID app OIDC sessions (`Stackkit-App-OIDC`, `POST /api/v1/identity/home/app-oidc-sessions`) for native Vault clients and `appAccessAway` user routes (kombify-StackKits-karq). Issuing requires an active enrolled Hub device and a fresh single-use Pocket ID passkey ID token whose nonce binds device, host and `jti`; the host-scoped bearer credential (`skao1_...`, 30 days, not possession-bound per request like DPoP) is shown once, stored only as a SHA-256 hash, stripped by the router before the backend while leaving `Authorization: Bearer` intact, and revoked immediately with its session, enrolled device, or account. Vault keeps its LAN/VPN default, `/admin` exclusion, DPoP precedence, Owner step-up requirements, and fail-closed household group admission (`owners`/`admins`) on both LAN (via a dedicated priority-1500 Access-Gate-only Vault LAN router, including when combined with DPoP) and opted-in remote listeners. Stock Bitwarden Desktop, Mobile, and Extension builds without custom request-header UI have no supported native path today; the Web Vault through the Hub launch remains the supported client route.
 
 - Fixed: the Web Vault opens through the Hub on an enrolled device, using its host-only device-recorded session with existing expiry and revocation. Vault administration remains outside that browser session, and Vault stays LAN/VPN unless the Owner opts in. Native Bitwarden app access is tracked separately (kombify-StackKits-karq).
@@ -510,6 +512,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.11 (2026-12-02)
+
+### Added
+
+* **homepage:** custody-clean bootstrap, Use-Case tabs and kombify theme
+* **pocketid:** add fail-closed serialized live branding safety gate
+* **stackkits:** add StackIdentityV2 bidirectional sync and StackSpec.brandProjection
+* **stackkits:** cut over Native v2 to graded bootstrapLevel, extend stackkit migrate and enforce recovery-set gate
+
+### Fixed
+
+* **ci:** pin secret-holding StackKits delivery workflows to literal runners
+* **homelab:** clear staticcheck findings and load .trivyignore.yaml in security-homelab
+* **stackkits:** decouple productkits audience filter from legacy pkg/models
 
 ## 0.62.10 (2026-12-02)
 

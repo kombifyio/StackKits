@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/fleetlifecycle"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownernotify"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -90,8 +91,11 @@ type architectureV2StatusResult struct {
 	Backup *architectureV2BackupStatus `json:"backup,omitempty"`
 	// Notifications reports whether the owner declared a channel; a
 	// Standard Mode homelab without one is silent, and status says so.
-	Notifications   *ownernotify.Status       `json:"notifications,omitempty"`
-	ActionableError *actionableerror.Contract `json:"actionableError,omitempty"`
+	Notifications *ownernotify.Status `json:"notifications,omitempty"`
+	// Recovery reports Authority recovery readiness: ready only while the
+	// last written recovery set binds the current identity origin.
+	Recovery        *identity.RecoverySetReadiness `json:"recovery,omitempty"`
+	ActionableError *actionableerror.Contract      `json:"actionableError,omitempty"`
 	// StalePlan is set when the saved ResolvedPlan was compiled by another
 	// release than this CLI. Status stays read-only and reports it; Apply and
 	// upgrade keep refusing such a plan.
@@ -328,6 +332,9 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		err = errors.Join(err, fmt.Errorf("verify native application setup evidence: %w", setupErr))
 	}
 	output.Backup = readArchitectureV2BackupStatus(ctx, wd)
+	if readiness, recoveryErr := identity.LoadRecoverySetReadiness(wd); recoveryErr == nil {
+		output.Recovery = &readiness
+	}
 	if intent, notifyErr := ownernotify.PlanIntentFromPlan(plan); notifyErr != nil {
 		err = errors.Join(err, notifyErr)
 	} else {
@@ -376,6 +383,13 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Backup: configuration %s, schedule %s\n", backup.Configuration, backup.Schedule)
 		for _, attention := range backup.Attention {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", attention)
+		}
+	}
+	if recovery := output.Recovery; recovery != nil {
+		if recovery.Ready {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Recovery: ready (recovery set written for %s)\n", recovery.SetIdentityOrigin)
+		} else {
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Recovery: NOT ready; next: %s\n", recovery.Next)
 		}
 	}
 	if notifications := output.Notifications; notifications != nil {

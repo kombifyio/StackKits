@@ -101,12 +101,10 @@ stacks_dir = "/opt/stacks"
 #
 # homepage_overlay_dir = "/etc/stackkit/homepage/custom"
 #
-# Live application widgets (Immich, Jellyfin) read their credential from the
-# container environment. Leave a credential empty to keep the plain health
-# tile instead of a live widget.
-#
-# homepage_immich_api_key   = "…"
-# homepage_jellyfin_api_key = "…"
+# Application widget credentials are never passed through OpenTofu variables or
+# container environment variables so plaintext secrets never enter OpenTofu
+# state. Only the unauthenticated internal Traefik live widget is enabled by
+# default; other services show their Docker health badge.
 #
 # See docs/HOMEPAGE_STARTPAGE.md for the overlay schema and the widget rules.
 

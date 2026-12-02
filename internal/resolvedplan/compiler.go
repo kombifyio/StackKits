@@ -401,6 +401,10 @@ func (c *Compiler) buildPlan(profile *profileView, spec *specView, resolved *res
 	if err != nil {
 		return nil, err
 	}
+	brandProjection, err := buildBrandProjection(spec.originalSpec)
+	if err != nil {
+		return nil, err
+	}
 	localReachability, homeLANDiscovery, err := buildHomeNetworkProjections(spec, deployment.network, topology.sites)
 	if err != nil {
 		return nil, err
@@ -535,6 +539,11 @@ func (c *Compiler) buildPlan(profile *profileView, spec *specView, resolved *res
 	if notifications != nil {
 		plan["notifications"] = notifications
 	}
+	// Derived, non-authoritative render input; omitted while the stack has no
+	// Stack Identity, so plans without one keep their exact hash.
+	if brandProjection != nil {
+		plan["brandProjection"] = brandProjection
+	}
 	// Preserve the canonical profile record without adding defaults to older
 	// Standard specs. These fields participate in the resolved plan hash.
 	for _, key := range []string{"dataProfile", "edition", "loc", "offlineBundle"} {
@@ -666,7 +675,7 @@ func (c *Compiler) buildPlanContracts(spec *specView, resolved *resolution) (pla
 			return contracts, err
 		}
 	}
-	if contracts.workloads, err = c.buildWorkloads(resolved, contracts.modules); err != nil {
+	if contracts.workloads, err = c.buildWorkloads(spec, resolved, contracts.modules); err != nil {
 		return contracts, err
 	}
 	if contracts.applicationLifecycles, err = c.buildApplicationLifecycles(contracts.workloads); err != nil {
@@ -1151,7 +1160,11 @@ func (c *Compiler) attachProviderOwnerGateRefs(providers []any, gates map[string
 	return nil
 }
 
-func (c *Compiler) buildWorkloads(resolved *resolution, modules []any) ([]any, error) {
+func (c *Compiler) buildWorkloads(spec *specView, resolved *resolution, modules []any) ([]any, error) {
+	installBootstrap, err := resolveInstallBootstrapLevel(spec.install)
+	if err != nil {
+		return nil, err
+	}
 	result := make([]any, 0, len(resolved.workloadIDs))
 	moduleByID := make(map[string]map[string]any, len(modules))
 	for _, rawModule := range modules {
@@ -1285,6 +1298,7 @@ func (c *Compiler) buildWorkloads(resolved *resolution, modules []any) ([]any, e
 			"siteRefs":               stringSliceAny(selection.siteRefs), "nodeRefs": stringSliceAny(selection.nodeRefs),
 			"settings": settings, "secretRefs": secretRefs,
 		}
+		resolvedWorkload["bootstrapLevel"], resolvedWorkload["bootstrapLevelSource"] = installBootstrap.workloadBootstrapLevel(selection.bootstrapLevel)
 		if selection.exclusiveNode {
 			resolvedWorkload["exclusiveNode"] = true
 		}

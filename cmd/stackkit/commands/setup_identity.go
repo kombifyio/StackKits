@@ -21,18 +21,21 @@ import (
 // Hub, so later away enrollments and custody changes have an enrolled device
 // to confirm them. Each step is skipped once it is done.
 type identitySetupResult struct {
-	IdentityOrigin   string            `json:"identityOrigin"`
-	OwnerPasskey     string            `json:"ownerPasskey"`
-	Trust            string            `json:"homeTrust"`
-	Recovery         string            `json:"recovery"`
-	RecoveryKey      string            `json:"recoveryKey,omitempty"`
-	RecoveryCode     string            `json:"recoveryCode,omitempty"`
-	RecoverySet      *recoverySetWrite `json:"recoverySet,omitempty"`
-	RecoverySetErr   string            `json:"recoverySetError,omitempty"`
-	HubURL           string            `json:"hubUrl"`
-	FirstOwnerDevice string            `json:"firstOwnerDevice"`
-	NextSteps        []string          `json:"nextSteps"`
-	Error            string            `json:"error,omitempty"`
+	IdentityOrigin string            `json:"identityOrigin"`
+	OwnerPasskey   string            `json:"ownerPasskey"`
+	Trust          string            `json:"homeTrust"`
+	Recovery       string            `json:"recovery"`
+	RecoveryKey    string            `json:"recoveryKey,omitempty"`
+	RecoveryCode   string            `json:"recoveryCode,omitempty"`
+	RecoverySet    *recoverySetWrite `json:"recoverySet,omitempty"`
+	RecoverySetErr string            `json:"recoverySetError,omitempty"`
+	// RecoveryReady is true only while the last written recovery set binds
+	// the current identity origin; nothing reports recovery complete before.
+	RecoveryReady    bool     `json:"recoveryReady"`
+	HubURL           string   `json:"hubUrl"`
+	FirstOwnerDevice string   `json:"firstOwnerDevice"`
+	NextSteps        []string `json:"nextSteps"`
+	Error            string   `json:"error,omitempty"`
 }
 
 func newSetupIdentityCommand() *cobra.Command {
@@ -121,6 +124,21 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 	}
 	if status.Configured {
 		result.Recovery = "configured"
+		if readiness := identity.RecoverySetReadinessFor(status, result.IdentityOrigin); !readiness.Ready {
+			// Recovery was set up but no set of this origin is written (an
+			// earlier write failed, the key was rotated or the origin moved):
+			// write it now, never claim recovery ready before.
+			written, writeErr := writeRecoverySetEverywhere(ctx, root, destinations)
+			if writeErr != nil {
+				result.RecoverySetErr = writeErr.Error()
+				_, _ = fmt.Fprintf(out, "The recovery set was not written: %v\nRetry with: stackkit break-glass write\n", writeErr)
+			} else {
+				result.RecoverySet = &written
+				if !quiet {
+					printRecoverySetWrite(cmd, written)
+				}
+			}
+		}
 	} else {
 		var secrets identity.RecoverySecrets
 		if err := withLifecycleMutation(root, "setup identity", func() error {
@@ -156,6 +174,19 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 	result.NextSteps = []string{
 		"stackkit backup schedule enable --owner-approve (scheduled backups also write the recovery set)",
 		"stackkit user add <name> --owner-approve for each household member; members enroll their own devices in the Hub",
+	}
+	readiness, err := identity.LoadRecoverySetReadiness(root)
+	if err != nil {
+		return result, err
+	}
+	result.RecoveryReady = readiness.Ready
+	if !readiness.Ready {
+		// Fail closed on the claim: the identity steps ran, but recovery is
+		// not ready until a recovery set of this origin is written.
+		result.Recovery = "set-unwritten"
+		result.NextSteps = append([]string{readiness.Next}, result.NextSteps...)
+		_, _ = fmt.Fprintln(out, "Identity bootstrap is NOT complete: no recovery set is written for "+result.IdentityOrigin+". Next: "+readiness.Next)
+		return result, nil
 	}
 	_, _ = fmt.Fprintln(out, "Identity bootstrap complete. Next: "+result.NextSteps[0])
 	return result, nil

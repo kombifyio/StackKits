@@ -1065,11 +1065,21 @@ workload ID, one catalog-owned alternative, typed placement, declared public
 settings, and secret references. Provider, module, runtime, route, health, and
 setup implementation identity remain internal catalog authority.
 
-Legacy bootstrap intent has no separate ResolvedPlan bag. Install-wide defaults
-map only to `install.platform.setupPolicy.platform` and
-`install.platform.setupPolicy.applicationDefault`; the selected workload then
-binds its exact catalog-owned `alternative.setup` mode, owner, and action
-allowlist. Legacy `full_auto`, `guided`, and `minimal` selectors, arbitrary
+Legacy bootstrap intent has no separate ResolvedPlan bag. The L1/L2 platform
+lifecycle maps only to `install.platform.setupPolicy.platform`. Application
+setup depth is the required `install.bootstrapLevel` (`clean`, `identity` or
+`tailored`, no CUE default) with optional provenance
+`install.bootstrapLevelSource`, overridable per workload through
+`workloads.<id>.bootstrapLevel`; `install.mode: bare` clamps every level to
+`clean`. The ResolvedPlan records the applied level and its provenance on
+`install` and on every workload, and that applied plan is the only authority
+automatic setup reads. The selected workload then binds its exact
+catalog-owned `alternative.setup` mode, owner, and action allowlist; the
+catalog mode is a module capability fact, the bootstrap level the execution
+gate. A spec written before this cutover carries the retired
+`install.platform.setupPolicy.applicationDefault` and fails validation until
+`stackkit migrate --bootstrap-level` maps it (`bare`/`manual` to `clean`,
+anything else to `identity`, source `upgrade_migrated`). Legacy `full_auto`, `guided`, and `minimal` selectors, arbitrary
 commands, credential envelopes, and provider bootstrap lifecycle are not
 native-v2 authority.
 
@@ -2599,14 +2609,19 @@ owns live in a separate overlay layer:
   downstream Homelab and agent tooling reads one declaration instead of
   parsing the template.
 
-Live application widgets follow the same rule: the generated widget carries
-Homepage's native `{{HOMEPAGE_VAR_*}}` placeholder and the container receives
-the credential through the environment. A widget whose credential is empty is
-not rendered, and the service keeps its Docker health tile.
+Live application widgets follow the custody boundary: Homepage never receives
+application API keys through OpenTofu variables or plaintext container
+environment variables (`HOMEPAGE_VAR_*`), so secrets never enter OpenTofu
+state. Only unauthenticated internal widgets (Traefik) are rendered by default,
+while all other catalog services show their curated Use-Case tile with its
+Docker Socket Proxy health badge; authenticated per-app widgets require
+node-local `HOMEPAGE_FILE_*` secret files provisioned outside OpenTofu state.
 
 `mise run check:homepage-overlay` evaluates the merge block against fixtures
-and proves that a simulated re-apply keeps the custom tiles, bookmarks and
-live widgets intact. See [Homepage Start Page](HOMEPAGE_STARTPAGE.md).
+and proves that a simulated re-apply keeps the curated Use-Case grouping,
+custom tiles, bookmarks and Traefik live widget intact while asserting zero
+plaintext `HOMEPAGE_VAR_*` credentials in the templates or emitted YAML. See
+[Homepage Start Page](HOMEPAGE_STARTPAGE.md).
 
 ## Core Data Flow
 

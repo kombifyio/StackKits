@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
@@ -117,6 +118,11 @@ func newHouseholdActivateCommand(api householdAPI) *cobra.Command {
 func (h liveHousehold) MigrateBasementDomain(ctx context.Context, specPath, to string, quiesceRuntime bool) (localowner.DomainMigration, error) {
 	var result localowner.DomainMigration
 	err := stackspecintent.WithBasementDomainMigrator(h.workspace, lifecyclemutation.JoinRequest{Command: "user owner migrate-domain"}, func(intent stackspecintent.BasementDomainMigrator) error {
+		// Relocating the identity origin re-binds every Owner passkey; without
+		// a recovery set of the current origin a failed move is unrecoverable.
+		if err := identity.RequireRecoverySetWritten(h.workspace, "user owner migrate-domain"); err != nil {
+			return err
+		}
 		service, err := localowner.NewService(h.workspace)
 		if err != nil {
 			return err

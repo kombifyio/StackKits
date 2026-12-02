@@ -84,14 +84,20 @@ func newOwnerSetupCommand(api householdAPI) *cobra.Command {
 				}
 				// A recovery set binds the identity origin it was written under:
 				// after a move only a set of the current origin counts.
-				recoveryDone, recoveryNext := recovery.Configured, "run stackkit break-glass setup --owner-approve (the key and code are shown once)"
+				// Recovery is done only once a written set binds the current
+				// origin; a configured key without a written set is not ready.
+				readiness := identity.RecoverySetReadinessFor(recovery, origin)
+				recoveryDone, recoveryNext := readiness.Ready, "run stackkit break-glass setup --owner-approve (the key and code are shown once)"
 				recoveryDetail := "recovery key and code set up, code issued " + recovery.CodeIssuedAt.UTC().Format("2006-01-02")
 				if recovery.SetIdentityOrigin != "" {
 					recoveryDetail += "; recovery set for " + recovery.SetIdentityOrigin + " written " + recovery.SetWrittenAt.UTC().Format("2006-01-02")
 				}
-				if recovery.Configured && moved && recovery.SetIdentityOrigin != origin {
-					recoveryDone = false
+				switch {
+				case !recovery.Configured:
+				case moved && recovery.SetIdentityOrigin != origin:
 					recoveryNext = "the identity origin moved to " + origin + " on " + movedAt.UTC().Format("2006-01-02") + ": write a recovery set that binds it (stackkit break-glass write)"
+				case !readiness.Ready:
+					recoveryNext = "no recovery set is written for " + origin + ": run stackkit break-glass write"
 				}
 				mark(&steps[2], recoveryDone, recoveryDetail, recoveryNext)
 				binding, bindingErr := localevidence.LoadOwnerRuntimeBinding(root)

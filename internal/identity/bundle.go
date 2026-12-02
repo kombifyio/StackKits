@@ -144,9 +144,41 @@ func RecoveryBundleName(nodeRef string) string {
 }
 
 // WriteRecoverySet streams the Authority's identity custody and the given
-// runtime volumes as one encrypted set to out. The Pocket ID volume is
-// required; the step-ca database exists on kits that run step-ca.
+// runtime volumes as one encrypted set to out and immediately records the
+// written recovery-set marker. File-writing callers that install the bundle
+// via temp-file rename should use StreamRecoverySet followed by
+// RecordRecoverySetWritten after the rename and readback succeed.
 func WriteRecoverySet(root string, volumes []RecoveryVolumeSource, out io.Writer, now time.Time) (RecoverySetManifest, error) {
+	manifest, err := StreamRecoverySet(root, volumes, out, now)
+	if err != nil {
+		return RecoverySetManifest{}, err
+	}
+	if err := RecordRecoverySetWritten(root, manifest); err != nil {
+		return RecoverySetManifest{}, err
+	}
+	return manifest, nil
+}
+
+// RecordRecoverySetWritten commits LastSet telemetry after the encrypted
+// recovery set has been durably installed and verified by the caller.
+func RecordRecoverySetWritten(root string, manifest RecoverySetManifest) error {
+	if manifest.CreatedAt.IsZero() || strings.TrimSpace(manifest.IdentityOrigin) == "" {
+		return errors.New("identity: recovery set manifest is incomplete")
+	}
+	// The Owner setup re-evaluates the recovery step against the current
+	// identity origin: after a domain move only a set of the new origin counts.
+	if err := updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
+		state.LastSet = &recoverySetRecord{WrittenAt: manifest.CreatedAt, IdentityOrigin: manifest.IdentityOrigin}
+		return nil
+	}); err != nil {
+		return fmt.Errorf("identity: record the written recovery set: %w", err)
+	}
+	return nil
+}
+
+// StreamRecoverySet streams the Authority's identity custody and the given
+// runtime volumes as one encrypted set to out without mutating LastSet state.
+func StreamRecoverySet(root string, volumes []RecoveryVolumeSource, out io.Writer, now time.Time) (RecoverySetManifest, error) {
 	state, err := loadRecoveryState(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return RecoverySetManifest{}, ErrRecoveryNotConfigured
@@ -246,14 +278,6 @@ func WriteRecoverySet(root string, volumes []RecoveryVolumeSource, out io.Writer
 	}
 	if err := encrypted.Close(); err != nil {
 		return RecoverySetManifest{}, err
-	}
-	// The Owner setup re-evaluates the recovery step against the current
-	// identity origin: after a domain move only a set of the new origin counts.
-	if err := updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
-		state.LastSet = &recoverySetRecord{WrittenAt: manifest.CreatedAt, IdentityOrigin: manifest.IdentityOrigin}
-		return nil
-	}); err != nil {
-		return RecoverySetManifest{}, fmt.Errorf("identity: record the written recovery set: %w", err)
 	}
 	return manifest, nil
 }
