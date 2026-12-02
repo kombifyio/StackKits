@@ -511,6 +511,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.62.10 (2026-12-02)
+
+### Added
+
+* **qualify:** add Homelab crypto tests and Standard vault-app-update rack-kvm lane + hosted signer
+
+### Fixed
+
+* **ci:** name the failed step and its error when the pre-merge Go compile is red
+* **ci:** remove standalone pull_request trigger from compatibility-evidence.yml
+* **ci:** the shared internal dependency update is the only updater of the pins
+* **release:** bump render-download-admission pin to dd6ae54d46 (Homelab 0.53.12 recipe)
+* **upgrade:** ignore verify observation timestamps when comparing historical backup authority
+
 ## 0.62.9 (2026-12-02)
 
 ### Added

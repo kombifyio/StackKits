@@ -25,6 +25,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeobservation"
 	"github.com/spf13/cobra"
 )
 
@@ -720,8 +721,48 @@ func sameNativeV2BackupAuthority(left, right nativeV2BackupAuthority) bool {
 		left.Lineage == right.Lineage &&
 		bytes.Equal(left.PolicyArtifact, right.PolicyArtifact) &&
 		reflect.DeepEqual(left.Policy, right.Policy) &&
-		reflect.DeepEqual(left.LegacyBeta4, right.LegacyBeta4) &&
-		reflect.DeepEqual(left.HistoricalStable, right.HistoricalStable)
+		samePublicUpgradeBridge(left.LegacyBeta4, right.LegacyBeta4) &&
+		samePublicUpgradeBridge(left.HistoricalStable, right.HistoricalStable)
+}
+
+// samePublicUpgradeBridge compares two historical upgrade bridges across a lock
+// re-inspection without rejecting fresh wall-clock observation timestamps from
+// repeated `verify --offline` / `verify` calls. Every authoritative plan,
+// owner, apply, runtime, service, health, route, and release field stays exact.
+func samePublicUpgradeBridge(left, right *publicUpgradeBridge) bool {
+	if left == nil || right == nil {
+		return left == right
+	}
+	normalizedLeft := *left
+	normalizedRight := *right
+	normalizedLeft.Verify = normalizeVerifyReportForAuthorityComparison(left.Verify)
+	normalizedRight.Verify = normalizeVerifyReportForAuthorityComparison(right.Verify)
+	normalizedLeft.LiveVerify = normalizeVerifyReportForAuthorityComparison(left.LiveVerify)
+	normalizedRight.LiveVerify = normalizeVerifyReportForAuthorityComparison(right.LiveVerify)
+	return reflect.DeepEqual(normalizedLeft, normalizedRight)
+}
+
+func normalizeVerifyReportForAuthorityComparison(report architectureV2VerifyReport) architectureV2VerifyReport {
+	if len(report.Observations) == 0 {
+		return report
+	}
+	observations := make([]runtimeobservation.Observation, len(report.Observations))
+	for i, observation := range report.Observations {
+		observation.ObservedAt = time.Time{}
+		if len(observation.HTTPProbes) > 0 {
+			probes := make([]runtimeobservation.HTTPProbeEvidence, len(observation.HTTPProbes))
+			for j, probe := range observation.HTTPProbes {
+				probe.ObservedAt = time.Time{}
+				probe.ObservationRef = ""
+				probe.ObservationDigest = ""
+				probes[j] = probe
+			}
+			observation.HTTPProbes = probes
+		}
+		observations[i] = observation
+	}
+	report.Observations = observations
+	return report
 }
 
 func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperation, result any) error {
