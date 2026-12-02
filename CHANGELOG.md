@@ -511,6 +511,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.62.9 (2026-12-02)
+
+### Added
+
+* **releases:** verifiable signed feed generations, Homelab Sigstore/CAS & enrichment containment (, )
+
+### Fixed
+
+* **ci:** compile Go in pre-merge with only go enabled in mise
+* **release:** admit dispatch revisions in prepared source lineage
+* **release:** bump render-download-admission pin to include homelab/app requalification
+
 ## 0.62.8 (2026-12-02)
 
 ### Fixed

@@ -4,6 +4,8 @@ import (
 	"strings"
 )
 
+const keywordAnyOf = "anyOf"
+
 // Keywords whose values are schemas, maps of schemas or arrays of schemas.
 // Everything else is copied verbatim (enum, const, default, examples...).
 var (
@@ -18,7 +20,7 @@ var (
 		"definitions": true, "dependentSchemas": true,
 	}
 	schemaListKeywords = map[string]bool{
-		"allOf": true, "anyOf": true, "oneOf": true, "prefixItems": true,
+		"allOf": true, keywordAnyOf: true, "oneOf": true, "prefixItems": true,
 	}
 	// Non-JSON-Schema keys stripped from emitted schemas; all x-* keys too.
 	strippedKeywords = map[string]bool{
@@ -65,18 +67,18 @@ func (e *schemaEmitter) emit(v any) any {
 		if strings.HasPrefix(k, "x-") || strippedKeywords[k] {
 			continue
 		}
-		out[k] = e.emitKeyword(k, val)
+		out[k] = mapSchemaKeyword(k, val, e.emit)
 	}
 	return out
 }
 
-func (e *schemaEmitter) emitKeyword(k string, val any) any {
+func mapSchemaKeyword(k string, val any, mapSchema func(any) any) any {
 	switch {
 	case schemaKeywords[k]:
 		if list, ok := val.([]any); ok { // legacy tuple items
-			return e.emitList(list)
+			return mapSchemaList(list, mapSchema)
 		}
-		return e.emit(val)
+		return mapSchema(val)
 	case schemaMapKeywords[k]:
 		src, ok := val.(map[string]any)
 		if !ok {
@@ -84,12 +86,12 @@ func (e *schemaEmitter) emitKeyword(k string, val any) any {
 		}
 		dst := make(map[string]any, len(src))
 		for name, sub := range src {
-			dst[name] = e.emit(sub)
+			dst[name] = mapSchema(sub)
 		}
 		return dst
 	case schemaListKeywords[k]:
 		if list, ok := val.([]any); ok {
-			return e.emitList(list)
+			return mapSchemaList(list, mapSchema)
 		}
 		return val
 	default:
@@ -97,10 +99,10 @@ func (e *schemaEmitter) emitKeyword(k string, val any) any {
 	}
 }
 
-func (e *schemaEmitter) emitList(list []any) []any {
+func mapSchemaList(list []any, mapSchema func(any) any) []any {
 	out := make([]any, len(list))
 	for i, sub := range list {
-		out[i] = e.emit(sub)
+		out[i] = mapSchema(sub)
 	}
 	return out
 }

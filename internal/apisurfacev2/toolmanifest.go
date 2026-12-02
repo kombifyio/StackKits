@@ -1,11 +1,15 @@
 package apisurface
 
 import (
+	"slices"
 	"sort"
 	"strings"
 )
 
-const typeObject = "object"
+const (
+	typeObject = "object"
+	typeNull   = "null"
+)
 
 // ToolManifestSchemaVersion identifies the product-native MCP tool manifest.
 const ToolManifestSchemaVersion = "kombify.tool-manifest/v1"
@@ -79,7 +83,9 @@ func (s *Surface) ToolManifest() *ToolManifest {
 			tool.Description = op.Summary
 		}
 		if op.Output != nil {
-			tool.OutputSchema = objectSchema(op.Output.Schema)
+			if schema := objectSchema(op.Output.Schema); schema != nil {
+				tool.OutputSchema = toolSchema(schema).(map[string]any)
+			}
 		}
 		m.Tools = append(m.Tools, tool)
 	}
@@ -123,7 +129,60 @@ func inputSchema(args []Argument) map[string]any {
 	if len(defs) > 0 {
 		schema["$defs"] = defs
 	}
-	return schema
+	return toolSchema(schema).(map[string]any)
+}
+
+func toolSchema(value any) any {
+	schema, ok := value.(map[string]any)
+	if !ok {
+		return value
+	}
+	out := make(map[string]any, len(schema))
+	for key, value := range schema {
+		if key != "nullable" {
+			out[key] = mapSchemaKeyword(key, value, toolSchema)
+		}
+	}
+	if schema["nullable"] != true {
+		return out
+	}
+	if !canRestrictNull(out) {
+		switch types := out["type"].(type) {
+		case string:
+			if types != typeNull {
+				out["type"] = []any{types, typeNull}
+			}
+			return out
+		case []any:
+			if slices.Contains(types, typeNull) {
+				return out
+			}
+		case []string:
+			if slices.Contains(types, typeNull) {
+				return out
+			}
+		}
+	}
+	wrapped := map[string]any{keywordAnyOf: []any{out, map[string]any{"type": typeNull}}}
+	for _, key := range []string{
+		"$schema", "$id", "$anchor", "$dynamicAnchor", "$recursiveAnchor", "$defs", "definitions",
+		"title", "description", "default", "examples", "deprecated", "readOnly", "writeOnly",
+	} {
+		if value, exists := out[key]; exists {
+			wrapped[key] = value
+			delete(out, key)
+		}
+	}
+	return wrapped
+}
+
+func canRestrictNull(schema map[string]any) bool {
+	for _, keyword := range []string{"$ref", "$dynamicRef", "$recursiveRef", "allOf", keywordAnyOf, "oneOf", "not", "if", "enum", "const"} {
+		if _, exists := schema[keyword]; exists {
+			return true
+		}
+	}
+	return false
 }
 
 // objectSchema returns schema when it describes an object, as MCP structured
