@@ -59,10 +59,11 @@ const (
 	DeliveryCompose        = "compose"
 )
 
-// AppModuleV3Lifecycle is the two-tier lifecycle.
+// AppModuleV3Lifecycle is the three-tier lifecycle.
 type AppModuleV3Lifecycle struct {
-	RequiredSafetyInit  []string `json:"requiredSafetyInit"`
-	OptionalAppsetupRef string   `json:"optionalAppsetupRef,omitempty"`
+	RequiredSafetyInit         []string `json:"requiredSafetyInit"`
+	OptionalAppsetupRef        string   `json:"optionalAppsetupRef,omitempty"`
+	OptionalPersonalizationRef string   `json:"optionalPersonalizationRef,omitempty"`
 }
 
 // AppModuleV3Route is the governed service endpoint of the entry component.
@@ -329,6 +330,11 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 	if ref := module.Lifecycle.OptionalAppsetupRef; ref != "" {
 		if _, ok := LookupAdapter(AdapterSetup, ref); !ok {
 			return fail(ErrUnknownAdapter, path+".lifecycle.optionalAppsetupRef", "%q is not a registered setup adapter", ref)
+		}
+	}
+	if ref := module.Lifecycle.OptionalPersonalizationRef; ref != "" {
+		if _, ok := LookupAdapter(AdapterPersonalize, ref); !ok {
+			return fail(ErrUnknownAdapter, path+".lifecycle.optionalPersonalizationRef", "%q is not a registered personalization adapter", ref)
 		}
 	}
 	if module.Backup != nil {

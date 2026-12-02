@@ -779,7 +779,9 @@ func (s *Service) ready(ctx context.Context) (localevidence.OwnerCustody, pocket
 	}
 	client := s.client
 	if client == nil {
-		client = pocketid.NewClient(pocketIDLocalAPI, key)
+		pocketClient := pocketid.NewClient(pocketIDLocalAPI, key)
+		pocketClient.AuthorityLock = localevidence.PocketIDConfigurationLock(s.workspaceRoot)
+		client = pocketClient
 	}
 	return owner, client, nil
 }

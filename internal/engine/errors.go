@@ -20,6 +20,8 @@ const (
 	ErrInvalidModule ErrorCode = "invalid_app_module"
 	// ErrUnknownAdapter rejects a reference outside the closed registries.
 	ErrUnknownAdapter ErrorCode = "unknown_adapter"
+	// ErrInvalidPersonalization rejects malformed personalization batch inputs.
+	ErrInvalidPersonalization ErrorCode = "invalid_personalization"
 )
 
 // Error identifies one fail-closed engine decision.

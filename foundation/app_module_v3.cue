@@ -64,31 +64,34 @@ import "list"
 
 // #AppModuleV3AdapterRef names an entry of the engine's closed adapter
 // registry: a module-owned setup action, a backup hook or a probe.
-#AppModuleV3SetupRef: =~"^setup/[a-z0-9][a-z0-9-]*$"
-#AppModuleV3HookRef:  =~"^hook/[a-z0-9][a-z0-9-]*$"
-#AppModuleV3ProbeRef: =~"^probe/[a-z0-9][a-z0-9-]*$"
+#AppModuleV3SetupRef:           =~"^setup/[a-z0-9][a-z0-9-]*$"
+#AppModuleV3PersonalizationRef: =~"^personalize/[a-z0-9][a-z0-9-]*$"
+#AppModuleV3HookRef:            =~"^hook/[a-z0-9][a-z0-9-]*$"
+#AppModuleV3ProbeRef:           =~"^probe/[a-z0-9][a-z0-9-]*$"
 
 // #AppModuleV3ConfigRendererRef names a pure, non-I/O config renderer of the
 // engine's closed ConfigRenderer registry.
 #AppModuleV3ConfigRendererRef: =~"^config/[a-z0-9][a-z0-9-]*$"
 
-// #AppModuleV3Lifecycle is the two-tier lifecycle. requiredSafetyInit names
+// #AppModuleV3Lifecycle is the three-tier lifecycle. requiredSafetyInit names
 // the one-shot components every apply must complete before the entry starts
 // (schema or database creation); optionalAppsetupRef is the owner-triggered
-// application setup that never blocks an apply.
+// application setup that never blocks an apply. Tier-2b optionalPersonalizationRef
+// is non-blocking and idempotent and runs only under tailored.
 #AppModuleV3Lifecycle: {
 	requiredSafetyInit: [...#AppModuleV3Slug] | *[]
-	optionalAppsetupRef?: #AppModuleV3SetupRef
+	optionalAppsetupRef?:        #AppModuleV3SetupRef
+	optionalPersonalizationRef?: #AppModuleV3PersonalizationRef
 }
 
 // #AppModuleV3Route is the governed service endpoint of the entry component.
 // The concrete route (host, exposure, TLS, core owner) comes from the plan.
 #AppModuleV3Route: {
-	serviceRef:       #AppModuleV3Slug
-	targetPort:       int & >0 & <65536
-	upstreamProtocol: "http" | "https"
-	ingressAuth:      "native" | "forward-auth"
-	healthRef:        #AppModuleV3Slug
+	serviceRef:        #AppModuleV3Slug
+	targetPort:        int & >0 & <65536
+	upstreamProtocol:  "http" | "https"
+	ingressAuth:       "native" | "forward-auth"
+	healthRef:         #AppModuleV3Slug
 	requiredPrivilege: "user" | "admin" | "owner"
 	allowedExposures: [...("local" | "remote-private" | "public")]
 	companionSubdomains?: [...#AppModuleV3Slug]
@@ -118,10 +121,10 @@ import "list"
 
 // #AppModuleV3Volume is one container mount.
 #AppModuleV3Volume: {
-	id:     #AppModuleV3Slug
-	target: #AppModuleV3AbsolutePath
-	class:  "persistent" | "cache" | "ephemeral"
-	backup: bool | *false
+	id:       #AppModuleV3Slug
+	target:   #AppModuleV3AbsolutePath
+	class:    "persistent" | "cache" | "ephemeral"
+	backup:   bool | *false
 	readOnly: bool | *false
 	if class != "persistent" {
 		backup: false
@@ -167,9 +170,9 @@ import "list"
 	securityOpt?: [...string]
 	sysctls?: [string]: string
 	tmpfs?: [...#AppModuleV3AbsolutePath]
-	user?:         =~"^[0-9a-z_][0-9a-z_-]*(:[0-9a-z_][0-9a-z_-]*)?$"
-	readOnly?:     bool
-	shmSize?:      #AppModuleV3ByteSize
+	user?:     =~"^[0-9a-z_][0-9a-z_-]*(:[0-9a-z_][0-9a-z_-]*)?$"
+	readOnly?: bool
+	shmSize?:  #AppModuleV3ByteSize
 	ulimits?: [string]: #AppModuleV3Ulimit
 	pidsLimit?:    int & >0
 	memLimit?:     #AppModuleV3ByteSize
@@ -257,7 +260,7 @@ import "list"
 		caBundleEnvironment: [...#AppModuleV3EnvName]
 	}
 	pocketIDClient?: {
-		publicClient: bool | *false
+		publicClient:  bool | *false
 		callbackPath?: =~"^/"
 		callbackURLs?: [...string]
 		environment: [#AppModuleV3EnvName]: string
@@ -291,7 +294,7 @@ import "list"
 	stopSignal?: "SIGTERM" | "SIGINT" | "SIGQUIT" | "SIGHUP" | "SIGUSR1"
 	dependsOn: [...#AppModuleV3Slug] | *[]
 	dependsOnConditions?: [#AppModuleV3Slug]: "service_started" | "service_healthy" | "service_completed_successfully"
-	environment: [#AppModuleV3EnvName]: string
+	environment: [#AppModuleV3EnvName]:       string
 	// secretEnvironment maps a variable to a declared secret slot.
 	secretEnvironment: [#AppModuleV3EnvName]: #AppModuleV3Slug
 	// environmentFromRoute binds a variable to a value derived from the
@@ -345,7 +348,7 @@ import "list"
 
 	_componentIDs: [for c in components {c.id}]
 	_componentIDsUnique: list.UniqueItems(_componentIDs) & true
-	_entryDeclared: list.Contains(_componentIDs, entryComponent) & true
+	_entryDeclared:      list.Contains(_componentIDs, entryComponent) & true
 	_safetyInitDeclared: [for ref in lifecycle.requiredSafetyInit {list.Contains(_componentIDs, ref) & true}]
 	_dependenciesDeclared: [for c in components for dep in c.dependsOn {list.Contains(_componentIDs, dep) & true}]
 	_networksDeclared: [for c in components for n in c.networks {networks[n] != _|_ & true}]

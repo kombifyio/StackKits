@@ -12,6 +12,8 @@ const (
 	// AdapterSetup is an owner-triggered application setup action (the
 	// optional tier of the two-tier lifecycle).
 	AdapterSetup AdapterKind = "setup"
+	// AdapterPersonalize is a post-apply personalization action.
+	AdapterPersonalize AdapterKind = "personalize"
 	// AdapterHook is a backup or restore hook around a snapshot.
 	AdapterHook AdapterKind = "hook"
 	// AdapterProbe is a readiness or consistency probe.
@@ -28,6 +30,8 @@ type Adapter struct {
 
 // adapters is the closed AdapterRegistry. An #AppModuleV3 may reference only
 // these; a new adapter is added here together with its executing owner.
+// Tier-2b personalize/* adapters register here only when their executing owner
+// ships (fail-closed admission; ADR-0055 / D-2026-12-02-07).
 var adapters = map[string]Adapter{
 	"setup/cloudreve-owner-bootstrap":      {Ref: "setup/cloudreve-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (cloudreve_owner.go)"},
 	"setup/immich-owner-bootstrap":         {Ref: "setup/immich-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (immich_owner.go)"},
