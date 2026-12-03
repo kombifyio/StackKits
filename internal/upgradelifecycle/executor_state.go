@@ -645,6 +645,7 @@ func (store ExecutorStateStore) verifySnapshot(
 		return err
 	}
 	profile, err := currentStateCoreProfileForCapture(ExecutorStateCaptureInput{
+		GenerationTarget:      snapshot.GenerationTarget,
 		CoreModuleRef:         snapshot.CoreModuleRef,
 		CoreComposeArtifactID: snapshot.CoreComposeArtifactID,
 		CorePolicyArtifactID:  snapshot.CorePolicyArtifactID,
@@ -1231,6 +1232,7 @@ func SnapshotInventoryBlobPath(snapshot ExecutorStateSnapshot) (string, error) {
 // before Apply checks whether the old runtime owns its published ports.
 func SnapshotRuntimeComposeBlobPath(snapshot ExecutorStateSnapshot) (string, error) {
 	profile, err := currentStateCoreProfileForCapture(ExecutorStateCaptureInput{
+		GenerationTarget:      snapshot.GenerationTarget,
 		CoreModuleRef:         snapshot.CoreModuleRef,
 		CoreComposeArtifactID: snapshot.CoreComposeArtifactID,
 		CorePolicyArtifactID:  snapshot.CorePolicyArtifactID,

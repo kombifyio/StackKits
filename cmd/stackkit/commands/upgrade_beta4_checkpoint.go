@@ -521,12 +521,21 @@ func withPreparedHistoricalUpgradeCapture(
 	if err != nil {
 		return err
 	}
-	generationTarget, err := historicalStackSpecGenerationTarget(loaded.Document.Raw)
-	if err != nil {
-		return err
-	}
-	if err := requireBeta4CheckpointGenerationTarget(generationTarget); err != nil {
-		return err
+	hasHistoricalPlan := publishedV08 && len(state.authority.HistoricalPlan.Canonical()) > 0
+	var generationTarget string
+	if hasHistoricalPlan {
+		generationTarget, err = upgradelifecycle.GenerationTargetForCanonicalPlan(state.authority.HistoricalPlan.Canonical())
+		if err != nil {
+			return err
+		}
+	} else {
+		generationTarget, err = historicalStackSpecGenerationTarget(loaded.Document.Raw)
+		if err != nil {
+			return err
+		}
+		if err := requireBeta4CheckpointGenerationTarget(generationTarget); err != nil {
+			return err
+		}
 	}
 	specRelative, err := filepath.Rel(workspace, loaded.Path)
 	if err != nil {
@@ -562,26 +571,48 @@ func withPreparedHistoricalUpgradeCapture(
 	}
 
 	artifacts := make([]upgradelifecycle.ExecutorStateBlobInput, 0, len(state.manifest.Artifacts))
-	composeArtifactID := upgradeCheckpointComposeArtifactID
-	if publishedV08 {
-		composeArtifactID, err = historicalBasementComposeArtifactID(state.manifest)
+	var coreProfile upgradelifecycle.CurrentStateCoreProfile
+	if hasHistoricalPlan {
+		owner, ownerErr := localevidence.LoadOwnerCustody(workspace)
+		if ownerErr != nil {
+			return ownerErr
+		}
+		coreProfile, err = upgradelifecycle.CurrentStateCoreProfileForHistoricalPlan(
+			state.authority.HistoricalPlan, owner.Binding.SiteRef, owner.Binding.NodeRef,
+		)
+		if err != nil {
+			return fmt.Errorf("select historical Core recovery profile: %w", err)
+		}
+	} else {
+		composeArtifactID := upgradeCheckpointComposeArtifactID
+		if publishedV08 {
+			composeArtifactID, err = historicalBasementComposeArtifactID(state.manifest)
+			if err != nil {
+				return err
+			}
+		}
+		policyArtifactID, err := historicalKopiaPolicyArtifactID(state.manifest)
 		if err != nil {
 			return err
 		}
+		coreModuleRef := authority.Policy.Source.CoreModuleRef
+		if coreModuleRef == "" {
+			coreModuleRef = "stackkits-basement-core-runtime"
+		}
+		runtimeProfile, ok := nativehost.BasementCoreRuntimeProfileForModule(coreModuleRef)
+		if !ok {
+			return errors.New("historical generation has no supported Basement Core profile")
+		}
+		coreProfile = upgradelifecycle.CurrentStateCoreProfile{
+			ModuleRef:             coreModuleRef,
+			ComposeArtifactID:     composeArtifactID,
+			ComposeOutputRef:      runtimeProfile.OutputRef,
+			CoreArtifactOutputRef: runtimeProfile.OutputRef,
+			PolicyArtifactID:      policyArtifactID,
+			RuntimeComposePath:    upgradeCheckpointRuntimeComposePath,
+		}
 	}
-	policyArtifactID, err := historicalKopiaPolicyArtifactID(state.manifest)
-	if err != nil {
-		return err
-	}
-	coreModuleRef := authority.Policy.Source.CoreModuleRef
-	if coreModuleRef == "" {
-		coreModuleRef = "stackkits-basement-core-runtime"
-	}
-	coreProfile, ok := nativehost.BasementCoreRuntimeProfileForModule(coreModuleRef)
-	if !ok {
-		return errors.New("historical generation has no supported Basement Core profile")
-	}
-	var generatedCompose []byte
+	var coreArtifact []byte
 	for _, artifact := range state.manifest.Artifacts {
 		data, readErr := os.ReadFile(
 			filepath.Join(workspace, filepath.FromSlash(artifact.Path)),
@@ -593,13 +624,20 @@ func withPreparedHistoricalUpgradeCapture(
 			return fmt.Errorf("beta.4 recovery artifact %s changed after proof", artifact.ID)
 		}
 		recoveryPath := artifact.Path
-		if artifact.ID == composeArtifactID {
-			recoveryPath = coreProfile.OutputRef
-			generatedCompose = append([]byte(nil), data...)
+		if artifact.ID == coreProfile.ComposeArtifactID {
+			recoveryPath = coreProfile.CoreArtifactOutputRef
+			if recoveryPath == "" {
+				recoveryPath = coreProfile.ComposeOutputRef
+			}
+			coreArtifact = append([]byte(nil), data...)
 		}
 		artifacts = append(artifacts, upgradelifecycle.ExecutorStateBlobInput{
 			ID: artifact.ID, Path: recoveryPath, Mode: artifact.Mode, Data: data,
 		})
+	}
+	generatedCompose, err := coreProfile.CoreComposePayload(coreArtifact)
+	if err != nil {
+		return err
 	}
 	if err := verifyPublicUpgradeManagedVolumeAuthority(
 		generatedCompose, authority.Policy.SourceProjection(),
@@ -607,14 +645,20 @@ func withPreparedHistoricalUpgradeCapture(
 	); err != nil {
 		return err
 	}
-	runtimeCompose, err := os.ReadFile(filepath.Join(
-		workspace, filepath.FromSlash(upgradeCheckpointRuntimeComposePath),
-	))
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(runtimeCompose, generatedCompose) {
-		return errors.New("beta.4 runtime Compose differs from governed generation artifact")
+	var runtimeCompose []byte
+	var runtimeOpenTofu []upgradelifecycle.ExecutorStateOpenTofuRootInput
+	if generationTarget == "compose" {
+		runtimeCompose, err = os.ReadFile(filepath.Join(
+			workspace, filepath.FromSlash(coreProfile.RuntimeComposePath),
+		))
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(runtimeCompose, generatedCompose) {
+			return errors.New("beta.4 runtime Compose differs from governed generation artifact")
+		}
+	} else if runtimeOpenTofu, err = upgradelifecycle.CollectOpenTofuRootStates(workspace); err != nil {
+		return fmt.Errorf("read current OpenTofu roots: %w", err)
 	}
 
 	return (releaseindex.Installer{
@@ -675,9 +719,9 @@ func withPreparedHistoricalUpgradeCapture(
 		}
 		capture := upgradelifecycle.ExecutorStateCaptureInput{
 			GenerationTarget:      generationTarget,
-			CoreModuleRef:         coreModuleRef,
-			CoreComposeArtifactID: composeArtifactID,
-			CorePolicyArtifactID:  policyArtifactID,
+			CoreModuleRef:         coreProfile.ModuleRef,
+			CoreComposeArtifactID: coreProfile.ComposeArtifactID,
+			CorePolicyArtifactID:  coreProfile.PolicyArtifactID,
 			Release:               proof,
 			Executable: upgradelifecycle.ExecutorStateExecutableInput{
 				Blob: upgradelifecycle.ExecutorStateBlobInput{
@@ -692,12 +736,15 @@ func withPreparedHistoricalUpgradeCapture(
 				ID: "stack-spec", Path: filepath.ToSlash(specRelative),
 				Mode: "0600", Data: append([]byte(nil), loaded.Document.Raw...),
 			},
-			Artifacts: artifacts,
-			RuntimeCompose: upgradelifecycle.ExecutorStateBlobInput{
+			Artifacts:       artifacts,
+			RuntimeOpenTofu: runtimeOpenTofu,
+		}
+		if runtimeOpenTofu == nil {
+			capture.RuntimeCompose = upgradelifecycle.ExecutorStateBlobInput{
 				ID:   "basement-core-runtime-compose",
-				Path: upgradeCheckpointRuntimeComposePath,
+				Path: coreProfile.RuntimeComposePath,
 				Mode: "0600", Data: runtimeCompose,
-			},
+			}
 		}
 		if len(inventoryBytes) > 0 {
 			capture.Inventory = &upgradelifecycle.ExecutorStateBlobInput{

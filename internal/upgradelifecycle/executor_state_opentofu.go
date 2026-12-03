@@ -392,12 +392,18 @@ func restoreExecutorStateOpenTofuRoots(
 // GenerationTargetForPlan returns the generation target a verified plan
 // resolved from its StackSpec.
 func GenerationTargetForPlan(plan generationartifact.VerifiedPlan) (string, error) {
+	return GenerationTargetForCanonicalPlan(plan.Canonical())
+}
+
+// GenerationTargetForCanonicalPlan returns the generation target recorded in
+// canonical resolved-plan bytes (verified or attested historical).
+func GenerationTargetForCanonicalPlan(canonical []byte) (string, error) {
 	var document struct {
 		Generation struct {
 			Target string `json:"target"`
 		} `json:"generation"`
 	}
-	if err := json.Unmarshal(plan.Canonical(), &document); err != nil {
+	if err := json.Unmarshal(canonical, &document); err != nil {
 		return "", fmt.Errorf("read the plan generation target: %w", err)
 	}
 	target := strings.TrimSpace(document.Generation.Target)

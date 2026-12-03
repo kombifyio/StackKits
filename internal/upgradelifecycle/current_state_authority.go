@@ -155,14 +155,32 @@ func CurrentStateCoreProfileForPlan(
 	siteRef string,
 	nodeRef string,
 ) (CurrentStateCoreProfile, error) {
+	return currentStateCoreProfileForCanonicalPlan(plan.Canonical(), plan.ApplyRequirements(), siteRef, nodeRef)
+}
+
+// CurrentStateCoreProfileForHistoricalPlan selects the local Core runtime and
+// its governed Core/source-policy artifacts from an attested historical plan.
+func CurrentStateCoreProfileForHistoricalPlan(
+	plan generationartifact.HistoricalPlan,
+	siteRef string,
+	nodeRef string,
+) (CurrentStateCoreProfile, error) {
+	return currentStateCoreProfileForCanonicalPlan(plan.Canonical(), plan.ApplyRequirements(), siteRef, nodeRef)
+}
+
+func currentStateCoreProfileForCanonicalPlan(
+	canonical []byte,
+	requirements generationartifact.ApplyRequirements,
+	siteRef string,
+	nodeRef string,
+) (CurrentStateCoreProfile, error) {
 	if strings.TrimSpace(siteRef) == "" || strings.TrimSpace(nodeRef) == "" {
 		return CurrentStateCoreProfile{}, errors.New("current state authority: Core profile selection requires an Owner site and node")
 	}
-	target, err := GenerationTargetForPlan(plan)
+	target, err := GenerationTargetForCanonicalPlan(canonical)
 	if err != nil {
 		return CurrentStateCoreProfile{}, fmt.Errorf("current state authority: %w", err)
 	}
-	requirements := plan.ApplyRequirements()
 	var runtime generationartifact.ApplyRuntimeRequirement
 	var runtimeProfile nativehost.LocalCoreRecoveryProfile
 	runtimeMatches := 0
@@ -247,12 +265,17 @@ func currentStateCoreProfileForCapture(
 		(strings.TrimSpace(input.CoreComposeArtifactID) == "" || strings.TrimSpace(input.CorePolicyArtifactID) == "") {
 		return CurrentStateCoreProfile{}, errors.New("current state authority: CoreLite and Cloud executor-state captures require explicit profile artifact identities")
 	}
+	coreArtifactOutputRef := runtimeProfile.OutputRef
+	if executorStateTargetExecutesOpenTofu(strings.TrimSpace(input.GenerationTarget)) {
+		coreArtifactOutputRef = path.Join(path.Dir(runtimeProfile.OutputRef), opentofu.ConfigFile)
+	}
 	return CurrentStateCoreProfile{
-		ModuleRef:          moduleRef,
-		ComposeArtifactID:  strings.TrimSpace(input.CoreComposeArtifactID),
-		ComposeOutputRef:   runtimeProfile.OutputRef,
-		PolicyArtifactID:   strings.TrimSpace(input.CorePolicyArtifactID),
-		RuntimeComposePath: runtimeProfile.RuntimeComposePath,
+		ModuleRef:             moduleRef,
+		ComposeArtifactID:     strings.TrimSpace(input.CoreComposeArtifactID),
+		ComposeOutputRef:      runtimeProfile.OutputRef,
+		CoreArtifactOutputRef: coreArtifactOutputRef,
+		PolicyArtifactID:      strings.TrimSpace(input.CorePolicyArtifactID),
+		RuntimeComposePath:    runtimeProfile.RuntimeComposePath,
 	}, nil
 }
 
