@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 )
 
@@ -44,15 +45,17 @@ func copyWorkspace(source, target string, maxFiles int, maxBytes int64) error {
 			return nil
 		}
 		// Target generation needs the same verified Owner custody to sign its
-		// shadow artifacts. Prior mutation and upgrade journals are bound to the
-		// source workspace and must not be replayed in this disposable root.
+		// shadow artifacts. Prior mutation and upgrade journals, as well as the
+		// live host identity-signer socket, are bound to the source workspace
+		// and must not be replayed in this disposable root.
 		if portable == ".git" || strings.HasPrefix(portable, ".git/") ||
 			portable == ".stackkit/releases" || strings.HasPrefix(portable, ".stackkit/releases/") ||
 			portable == ".stackkit/"+providerMirrorsDir || strings.HasPrefix(portable, ".stackkit/"+providerMirrorsDir+"/") ||
 			portable == ".stackkit/logs" || strings.HasPrefix(portable, ".stackkit/logs/") ||
 			portable == ".stackkit/evidence" || strings.HasPrefix(portable, ".stackkit/evidence/") ||
 			portable == ".stackkit/upgrades" || strings.HasPrefix(portable, ".stackkit/upgrades/") ||
-			portable == ".stackkit/lifecycle-mutations" || strings.HasPrefix(portable, ".stackkit/lifecycle-mutations/") {
+			portable == ".stackkit/lifecycle-mutations" || strings.HasPrefix(portable, ".stackkit/lifecycle-mutations/") ||
+			portable == nativehost.CoreIdentitySignerSocketDir || strings.HasPrefix(portable, nativehost.CoreIdentitySignerSocketDir+"/") {
 			if info.IsDir() {
 				return filepath.SkipDir
 			}
