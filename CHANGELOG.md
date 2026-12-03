@@ -513,6 +513,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.62.15 (2026-12-03)
+
+### Added
+
+* **homelab,stackkit,sbom:** add AutomaticPolicyAuthorized authority, capability fence, migration 217, and SBOM advisories R2 publisher
+* **stackkits:** ship Tier-2b personalize/* adapters and Wizard per-workload bootstrapLevel override
+
+### Fixed
+
+* **ci:** show the failed step's own output in the red Go compile verdict
+* **homelab:** read provisioned prd_techstack secret management config in database identity drift check
+
 ## 0.62.14 (2026-12-03)
 
 ### Fixed

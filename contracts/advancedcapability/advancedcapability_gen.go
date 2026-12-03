@@ -116,6 +116,7 @@ var (
 	useCaseRefPattern                       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	releaseTagPattern                       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	releaseKindPattern                      = regexp.MustCompile(`^(tested|untested)$`)
+	executeBeforePattern                    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
 	applicationReleaseTestFaultStagePattern = regexp.MustCompile(`^(verify|rollback)$`)
 	ownApplicationNamePattern               = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	ownApplicationActionPattern             = regexp.MustCompile(`^(start|stop|restart|update|rollback|discard-checkpoint)$`)
@@ -173,9 +174,17 @@ type Capability struct {
 // StackKits release change, no data deletion, server or provider authority.
 // The consumer reconstructs every field from its own command and catalog.
 type ApplicationRelease struct {
-	ReleaseKind   string `json:"releaseKind"`
-	TargetDigest  string `json:"targetDigest"`
-	TargetRelease string `json:"targetRelease"`
+	// ExecuteBefore is present only on a capability issued under an automatic
+	// update policy claim: the node refuses the update at or after this UTC
+	// instant.
+	ExecuteBefore string `json:"executeBefore,omitempty"`
+	// ExpectedOldPlatformManifestDigest is present only on a capability issued
+	// under an automatic update policy claim: the node refuses the update unless
+	// its installed platform manifest has exactly this digest.
+	ExpectedOldPlatformManifestDigest string `json:"expectedOldPlatformManifestDigest,omitempty"`
+	ReleaseKind                       string `json:"releaseKind"`
+	TargetDigest                      string `json:"targetDigest"`
+	TargetRelease                     string `json:"targetRelease"`
 	// TestFault is present only on a capability Homelab issues for a test
 	// identity in a test tenant. The node runs the real update and then treats
 	// the named stage as failed, so the rollback (verify) or the rollback itself
@@ -358,23 +367,66 @@ func (c Capability) checkFormats() error {
 
 // appendCanonical appends the RFC 8785 bytes of ApplicationRelease.
 func (a ApplicationRelease) appendCanonical(out []byte) []byte {
-	out = append(out, "{\"releaseKind\":"...)
+	out = append(out, '{')
+	comma := false
+	if a.ExecuteBefore != "" {
+		if comma {
+			out = append(out, ',')
+		}
+		comma = true
+		out = append(out, "\"executeBefore\":"...)
+		out = strconv.AppendQuote(out, a.ExecuteBefore)
+	}
+	if a.ExpectedOldPlatformManifestDigest != "" {
+		if comma {
+			out = append(out, ',')
+		}
+		comma = true
+		out = append(out, "\"expectedOldPlatformManifestDigest\":"...)
+		out = strconv.AppendQuote(out, a.ExpectedOldPlatformManifestDigest)
+	}
+	if comma {
+		out = append(out, ',')
+	}
+	comma = true
+	out = append(out, "\"releaseKind\":"...)
 	out = strconv.AppendQuote(out, a.ReleaseKind)
-	out = append(out, ",\"targetDigest\":"...)
+	if comma {
+		out = append(out, ',')
+	}
+	comma = true
+	out = append(out, "\"targetDigest\":"...)
 	out = strconv.AppendQuote(out, a.TargetDigest)
-	out = append(out, ",\"targetRelease\":"...)
+	if comma {
+		out = append(out, ',')
+	}
+	comma = true
+	out = append(out, "\"targetRelease\":"...)
 	out = strconv.AppendQuote(out, a.TargetRelease)
 	if a.TestFault != nil {
-		out = append(out, ",\"testFault\":"...)
+		if comma {
+			out = append(out, ',')
+		}
+		comma = true
+		out = append(out, "\"testFault\":"...)
 		out = a.TestFault.appendCanonical(out)
 	}
-	out = append(out, ",\"useCaseRef\":"...)
+	if comma {
+		out = append(out, ',')
+	}
+	out = append(out, "\"useCaseRef\":"...)
 	out = strconv.AppendQuote(out, a.UseCaseRef)
 	return append(out, '}')
 }
 
 // checkFormats checks the constant and pattern members of ApplicationRelease.
 func (a ApplicationRelease) checkFormats() error {
+	if a.ExecuteBefore != "" && !executeBeforePattern.MatchString(a.ExecuteBefore) {
+		return invalid("executeBefore", "is not canonical")
+	}
+	if a.ExpectedOldPlatformManifestDigest != "" && !sha256DigestPattern.MatchString(a.ExpectedOldPlatformManifestDigest) {
+		return invalid("expectedOldPlatformManifestDigest", "is not canonical")
+	}
 	if !releaseKindPattern.MatchString(a.ReleaseKind) {
 		return invalid("releaseKind", "is not canonical")
 	}

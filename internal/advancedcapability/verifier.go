@@ -91,6 +91,11 @@ func Verify(raw []byte, request Request) (Grant, error) {
 	if request.Operation == OperationApplicationReleaseUpdate && (document.ApplicationRelease == nil || applicationReleaseScope(*document.ApplicationRelease) != applicationReleaseScope(*request.ApplicationRelease)) {
 		return Grant{}, deny(ReasonCapabilityScopeMismatch, "applicationRelease", "does not match the local use case, release, digest and release kind")
 	}
+	if request.Operation == OperationApplicationReleaseUpdate {
+		if err := verifyApplicationReleaseFence(*document.ApplicationRelease, request); err != nil {
+			return Grant{}, err
+		}
+	}
 	if request.Operation == OperationOwnApplicationLifecycle && (document.OwnApplicationLifecycle == nil || *document.OwnApplicationLifecycle != *request.OwnApplicationLifecycle) {
 		return Grant{}, deny(ReasonCapabilityScopeMismatch, "ownApplicationLifecycle", "does not match the application, action, operation ID and review digest of this call")
 	}
@@ -153,6 +158,9 @@ func validateVerificationRequest(request Request) error {
 	}
 	if request.ApplicationRelease != nil && request.ApplicationRelease.TestFault != nil {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease.testFault", "is chosen by the issuer, never by the local caller")
+	}
+	if request.ApplicationRelease != nil && (request.ApplicationRelease.ExecuteBefore != "" || request.ApplicationRelease.ExpectedOldPlatformManifestDigest != "") {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "the automatic update fence is chosen by the issuer, never by the local caller")
 	}
 	if request.Operation == OperationOwnApplicationLifecycle && request.OwnApplicationLifecycle == nil {
 		return deny(ReasonCapabilityScopeMismatch, "ownApplicationLifecycle", "authenticated local scope is required")
@@ -313,8 +321,44 @@ func VerifyTrustedDigest(bundle *TrustBundle, issuerID, keyID string, digest, si
 
 // applicationReleaseScope is the locally reconstructed part of an application
 // release scope: use case, release, digest and kind. The issuer's optional
-// test fault is not part of it; the caller reads it from the verified grant.
+// test fault and automatic update fence are not part of it; the caller reads
+// the fault from the verified grant and verifyApplicationReleaseFence checks
+// the fence.
 func applicationReleaseScope(scope wire.ApplicationRelease) wire.ApplicationRelease {
 	scope.TestFault = nil
+	scope.ExecuteBefore = ""
+	scope.ExpectedOldPlatformManifestDigest = ""
 	return scope
+}
+
+// verifyApplicationReleaseFence enforces the optional automatic update fence
+// of a signed release scope. A capability without a fence (an Owner-approved
+// update) is unchanged. ExecuteBefore refuses the update at or after that
+// instant; ExpectedOldPlatformManifestDigest refuses it unless the node's
+// installed platform manifest digest equals it, and fails closed when the
+// node cannot name its installed digest.
+func verifyApplicationReleaseFence(scope wire.ApplicationRelease, request Request) error {
+	if scope.ExecuteBefore != "" {
+		executeBefore, err := time.Parse(time.RFC3339, scope.ExecuteBefore)
+		if err != nil {
+			return deny(ReasonCapabilityMalformed, "applicationRelease.executeBefore", "is not an RFC 3339 instant")
+		}
+		if !executeBefore.After(request.Now) {
+			return deny(ReasonCapabilityExpired, "applicationRelease.executeBefore", "the automatic update window has passed")
+		}
+	}
+	if scope.ExpectedOldPlatformManifestDigest != "" {
+		installed := request.InstalledPlatformManifestDigest
+		if installed == "" && request.ResolveInstalledPlatformManifestDigest != nil {
+			resolved, err := request.ResolveInstalledPlatformManifestDigest()
+			if err != nil {
+				return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "could not resolve the installed platform manifest digest")
+			}
+			installed = resolved
+		}
+		if installed == "" || installed != scope.ExpectedOldPlatformManifestDigest {
+			return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "does not match the installed platform manifest digest")
+		}
+	}
+	return nil
 }

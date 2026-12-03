@@ -173,6 +173,11 @@ func (c Capability) ValidateClaims() error {
 			validation := err.(*ValidationError)
 			return invalid("applicationRelease."+validation.Field, validation.Detail)
 		}
+		if c.ApplicationRelease.ExecuteBefore != "" {
+			if _, err := time.Parse(time.RFC3339, c.ApplicationRelease.ExecuteBefore); err != nil {
+				return invalid("applicationRelease.executeBefore", "is not a valid UTC instant")
+			}
+		}
 		if c.ApplicationRelease.TestFault != nil {
 			if err := c.ApplicationRelease.TestFault.checkFormats(); err != nil {
 				validation := err.(*ValidationError)

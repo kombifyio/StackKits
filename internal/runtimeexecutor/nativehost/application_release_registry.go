@@ -53,9 +53,52 @@ func ResolveApplicationReleaseDigest(ctx context.Context, ref, digest, os, arch 
 	if err != nil {
 		return fmt.Errorf("%s@%s carries no %s/%s image: %w", ref, digest, os, arch, err)
 	}
-	config, err := image.ConfigFile()
-	if err != nil || config.OS != os || config.Architecture != arch {
+	if config, err := image.ConfigFile(); err != nil || config.OS != os || config.Architecture != arch {
 		return fmt.Errorf("%s@%s carries no %s/%s image", ref, digest, os, arch)
 	}
 	return nil
+}
+
+// ResolvePlatformManifestDigest resolves ref@digest for (os, arch) and returns
+// the per-platform OCI image manifest digest (sha256:...). When digest already
+// names a single-platform manifest matching (os, arch), that exact digest is
+// returned. Reads only manifests and the image configuration; no layer is pulled.
+func ResolvePlatformManifestDigest(ctx context.Context, ref, digest, os, arch string) (string, error) {
+	if ref == "" || digest == "" {
+		return "", errors.New("installed release image reference and digest are required")
+	}
+	parsed, err := name.ParseReference(ref, name.StrictValidation)
+	if err != nil {
+		return "", errors.New("installed release image reference is invalid")
+	}
+	pinned, err := name.NewDigest(parsed.Context().Name()+"@"+digest, name.StrictValidation)
+	if err != nil {
+		return "", errors.New("installed release image digest is invalid")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	transport.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
+	transport.DialContext = dialOwnRegistry
+	defer transport.CloseIdleConnections()
+	options := []remote.Option{
+		remote.WithContext(ctx),
+		remote.WithAuthFromKeychain(authn.DefaultKeychain),
+		remote.WithTransport(ownRegistryTransport{transport}),
+		remote.WithPlatform(v1.Platform{OS: os, Architecture: arch}),
+	}
+	image, err := remote.Image(pinned, options...)
+	if err != nil {
+		return "", fmt.Errorf("resolve platform manifest for %s@%s (%s/%s): %w", ref, digest, os, arch, err)
+	}
+	config, err := image.ConfigFile()
+	if err != nil || config.OS != os || config.Architecture != arch {
+		return "", fmt.Errorf("%s@%s carries no %s/%s image", ref, digest, os, arch)
+	}
+	manifestDigest, err := image.Digest()
+	if err != nil {
+		return "", fmt.Errorf("read platform manifest digest for %s@%s: %w", ref, digest, err)
+	}
+	return manifestDigest.String(), nil
 }

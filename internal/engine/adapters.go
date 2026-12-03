@@ -42,7 +42,19 @@ var adapters = map[string]Adapter{
 	// The route health gate's HTTP status probe through the loopback health
 	// port (internal/runtimeexecutor/nativehost readiness).
 	"probe/http-status": {Ref: "probe/http-status", Kind: AdapterProbe, Owner: "internal/runtimeexecutor/nativehost"},
+	// Tier-2b managed-fragment executors (personalize_adapters.go): atomic,
+	// idempotent writes with verified readback and ordered cleanup; Homepage
+	// never touches the /etc/stackkit/homepage/custom overlay (A0.1, B5).
+	// personalize/pocketid-branding stays unregistered until its serialized,
+	// secret-preserving Authority write path ships.
+	PersonalizeBaseHubBranding:     {Ref: PersonalizeBaseHubBranding, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	PersonalizeTinyAuthBranding:    {Ref: PersonalizeTinyAuthBranding, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	PersonalizeHomepageTailoring:   {Ref: PersonalizeHomepageTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	PersonalizeUptimeKumaTailoring: {Ref: PersonalizeUptimeKumaTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
+	PersonalizeHomarrTailoring:     {Ref: PersonalizeHomarrTailoring, Kind: AdapterPersonalize, Owner: personalizeAdapterOwner},
 }
+
+const personalizeAdapterOwner = "internal/engine (personalize_adapters.go)"
 
 // LookupAdapter returns the registered adapter for ref and verifies its
 // namespace.

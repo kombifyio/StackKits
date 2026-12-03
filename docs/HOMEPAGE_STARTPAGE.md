@@ -128,6 +128,29 @@ widget type only the overlay knows is appended after them:
 - An overlay file that is not valid YAML fails the apply closed, so a broken
   customization never silently disappears from the start page.
 
+## Tailored personalization fragment
+
+Under bootstrap level `tailored`, the Tier-2b adapter
+`personalize/homepage-tailoring` (`internal/engine/personalize_adapters.go`)
+renders two managed fragments from the stack's brand projection into its own
+directory, `/etc/stackkit/homepage/personalize/`:
+
+- `settings.yaml`: the stack's display name as `title` and its Brand color
+  mapped to Homepage's closed `color` palette;
+- `services.yaml`: one group named after the stack with a Docker health tile
+  per tailored workload (workload slug as container, no links).
+
+Every value is escaped for YAML and carries no URL, SVG or CSS. The adapter
+writes each file atomically, verifies it by readback, and on cleanup removes
+only these two files. It refuses a managed directory that overlaps the overlay
+directory, so `/etc/stackkit/homepage/custom/*.yaml` is never written,
+replaced or deleted. The `clean` and `identity` levels skip it; lowering the
+level later stops future runs and leaves app data alone.
+
+Folding these fragments into the generated configuration ahead of the overlay
+(generated, then personalization, then overlay; the overlay still wins) is
+the OpenTofu merge layer's job. That merge is not wired yet.
+
 ## Live widgets & secret custody
 
 Homepage can render a live widget inside a service tile. To prevent plaintext

@@ -279,8 +279,11 @@ func validateSpec(spec contract) error {
 		}
 	}
 	for _, item := range spec.Documents {
-		if len(item.Fields) == 0 || item.Fields[0].Optional || item.Fields[0].Signature {
-			return fmt.Errorf("%s: the first member in canonical order must always be present", item.Go)
+		if len(item.Fields) == 0 || item.Fields[0].Signature {
+			return fmt.Errorf("%s: the first member in canonical order must not be the signature", item.Go)
+		}
+		if item.Fields[0].Optional && item.SigningDomain != "" {
+			return fmt.Errorf("%s: a signed document's first member must always be present", item.Go)
 		}
 		signatures := 0
 		for index, member := range item.Fields {
@@ -307,8 +310,11 @@ func validateSpec(spec contract) error {
 			default:
 				return fmt.Errorf("%s.%s has unsupported type %q", item.Go, member.JSON, member.Type)
 			}
-			if member.Optional && !strings.HasPrefix(member.Type, "object:") {
-				return fmt.Errorf("%s.%s: only object members may be optional", item.Go, member.JSON)
+			if member.Optional && !strings.HasPrefix(member.Type, "object:") && member.Type != "string" {
+				return fmt.Errorf("%s.%s: only object and string members may be optional", item.Go, member.JSON)
+			}
+			if member.Optional && member.Type == "string" && (member.Signature || member.Const != "") {
+				return fmt.Errorf("%s.%s: an optional string cannot be a signature or constant", item.Go, member.JSON)
 			}
 			if member.Signature {
 				signatures++
@@ -452,8 +458,13 @@ func renderGo(spec contract) ([]byte, error) {
 			fmt.Fprintf(&out, "// appendCanonical appends the RFC 8785 bytes of %s.\n", item.Go)
 			fmt.Fprintf(&out, "func (%s %s) appendCanonical(out []byte) []byte {\n", receiver, item.Go)
 		}
-		// validateSpec guarantees the first member is always present, so every
-		// later member carries its leading separator statically.
+		// A document whose first member is optional carries its separators at
+		// run time; every other document's first member is always present, so
+		// each later member carries its leading separator statically.
+		dynamic := item.Fields[0].Optional
+		if dynamic {
+			out.WriteString("\tout = append(out, '{')\n\tcomma := false\n")
+		}
 		for index, member := range item.Fields {
 			value := receiver + "." + member.Go
 			prefix := "{"
@@ -461,14 +472,26 @@ func renderGo(spec contract) ([]byte, error) {
 				prefix = ","
 			}
 			name := strconv.Quote(prefix + strconv.Quote(member.JSON) + ":")
+			if dynamic {
+				name = strconv.Quote(strconv.Quote(member.JSON) + ":")
+			}
 			indent := "\t"
 			switch {
 			case member.Signature:
 				out.WriteString("\tif signed {\n")
 				indent = "\t\t"
+			case member.Optional && member.Type == "string":
+				fmt.Fprintf(&out, "\tif %s != \"\" {\n", value)
+				indent = "\t\t"
 			case member.Optional:
 				fmt.Fprintf(&out, "\tif %s != nil {\n", value)
 				indent = "\t\t"
+			}
+			if dynamic {
+				fmt.Fprintf(&out, "%sif comma {\n%s\tout = append(out, ',')\n%s}\n", indent, indent, indent)
+				if index < len(item.Fields)-1 {
+					fmt.Fprintf(&out, "%scomma = true\n", indent)
+				}
 			}
 			fmt.Fprintf(&out, "%sout = append(out, %s...)\n", indent, name)
 			switch {
@@ -494,6 +517,8 @@ func renderGo(spec contract) ([]byte, error) {
 			switch {
 			case member.Const != "":
 				fmt.Fprintf(&out, "\tif %s != %s {\n\t\treturn invalid(%s, \"must equal \"+strconv.Quote(%s))\n\t}\n", value, member.Const, strconv.Quote(member.JSON), member.Const)
+			case member.Pattern != "" && member.Optional:
+				fmt.Fprintf(&out, "\tif %s != \"\" && !%s.MatchString(%s) {\n\t\treturn invalid(%s, \"is not canonical\")\n\t}\n", value, patternVar(member.Pattern), value, strconv.Quote(member.JSON))
 			case member.Pattern != "":
 				fmt.Fprintf(&out, "\tif !%s.MatchString(%s) {\n\t\treturn invalid(%s, \"is not canonical\")\n\t}\n", patternVar(member.Pattern), value, strconv.Quote(member.JSON))
 			}

@@ -140,6 +140,18 @@
         "useCaseRef"
       ],
       "properties": {
+        "executeBefore": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "format": "date-time",
+          "x-kombify-format": "rfc3339-utc-seconds",
+          "description": "ExecuteBefore is present only on a capability issued under an automatic update policy claim: the node refuses the update at or after this UTC instant."
+        },
+        "expectedOldPlatformManifestDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "ExpectedOldPlatformManifestDigest is present only on a capability issued under an automatic update policy claim: the node refuses the update unless its installed platform manifest has exactly this digest."
+        },
         "releaseKind": {
           "type": "string",
           "pattern": "^(tested|untested)$"

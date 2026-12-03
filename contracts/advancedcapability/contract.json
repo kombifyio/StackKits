@@ -51,6 +51,7 @@
     {"name": "useCaseRef", "regexp": "^[a-z0-9][a-z0-9-]{0,62}$"},
     {"name": "releaseTag", "regexp": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
     {"name": "releaseKind", "regexp": "^(tested|untested)$"},
+    {"name": "executeBefore", "regexp": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"},
     {"name": "applicationReleaseTestFaultStage", "regexp": "^(verify|rollback)$"},
     {"name": "ownApplicationName", "regexp": "^[a-z][a-z0-9-]{0,39}$"},
     {"name": "ownApplicationAction", "regexp": "^(start|stop|restart|update|rollback|discard-checkpoint)$"},
@@ -86,6 +87,8 @@
       "go": "ApplicationRelease",
       "doc": "ApplicationRelease authorizes one scoped release update of the single application a catalog use case selects on a managed node: the node stops it, retains and reads back its data, records the release override in its desired intent and runs generate, apply and verify, rolling back to the prior release and data on failure. It grants no other intent change, no StackKits release change, no data deletion, server or provider authority. The consumer reconstructs every field from its own command and catalog.",
       "fields": [
+        {"json": "executeBefore", "go": "ExecuteBefore", "type": "string", "format": "rfc3339-utc-seconds", "pattern": "executeBefore", "optional": true, "doc": "ExecuteBefore is present only on a capability issued under an automatic update policy claim: the node refuses the update at or after this UTC instant."},
+        {"json": "expectedOldPlatformManifestDigest", "go": "ExpectedOldPlatformManifestDigest", "type": "string", "pattern": "sha256Digest", "optional": true, "doc": "ExpectedOldPlatformManifestDigest is present only on a capability issued under an automatic update policy claim: the node refuses the update unless its installed platform manifest has exactly this digest."},
         {"json": "releaseKind", "go": "ReleaseKind", "type": "string", "pattern": "releaseKind"},
         {"json": "targetDigest", "go": "TargetDigest", "type": "string", "pattern": "sha256Digest"},
         {"json": "targetRelease", "go": "TargetRelease", "type": "string", "pattern": "releaseTag"},

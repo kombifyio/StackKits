@@ -107,14 +107,23 @@ type Request struct {
 	TransferReceive         *wire.TransferReceive
 	OwnApplicationLifecycle *wire.OwnApplicationLifecycle
 	ApplicationRelease      *wire.ApplicationRelease
-	Now                     time.Time
-	TrustBundle             *TrustBundle
-	StackID                 string
-	OwnerRef                string
-	Operation               string
-	IssuerID                string
-	UIManagerRef            string
-	RILRef                  string
+	// InstalledPlatformManifestDigest is the node's own installed per-platform
+	// image manifest digest; a release capability that names an expected old
+	// digest is admitted only when it matches.
+	InstalledPlatformManifestDigest string
+	// ResolveInstalledPlatformManifestDigest optionally resolves the node's
+	// installed per-platform image manifest digest only after signature and
+	// scope verification succeed and only when the verified capability carries
+	// ExpectedOldPlatformManifestDigest (leaving unfenced capabilities offline).
+	ResolveInstalledPlatformManifestDigest func() (string, error)
+	Now                                    time.Time
+	TrustBundle                            *TrustBundle
+	StackID                                string
+	OwnerRef                               string
+	Operation                              string
+	IssuerID                               string
+	UIManagerRef                           string
+	RILRef                                 string
 }
 
 // Grant is the fully verified and locally scoped capability.

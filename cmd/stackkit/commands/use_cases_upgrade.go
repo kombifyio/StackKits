@@ -391,7 +391,7 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if o.expectedHash != "" && o.expectedHash != current.SpecHash {
 		return applicationrelease.Record{}, refuseUpdate(updateRefusedIntent, "expected spec hash does not match current intent; current spec hash: %s", current.SpecHash)
 	}
-	managed, err := admitApplicationReleaseIntent(wd, current.CanonicalStackSpec, applied.Plan, slug, target, o.capability)
+	managed, err := admitApplicationReleaseIntent(ctx, wd, current.CanonicalStackSpec, applied.Plan, selected.current, slug, target, o.capability)
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
@@ -702,7 +702,7 @@ func persistApplicationReleaseIntent(wd string, service *architecturev2.Service,
 // Owner-approved trust, as the managed transfer steps are; the returned
 // authority is kept in the owner-signed record. Both modes run on one node of
 // one site: a multi-node intent changes through Advanced change sets.
-func admitApplicationReleaseIntent(workspace string, canonical []byte, plan generationartifact.VerifiedPlan, slug string, target resolvedplan.ComponentReleaseOverride, capabilityPath string) (*applicationrelease.ManagedAuthority, error) {
+func admitApplicationReleaseIntent(ctx context.Context, workspace string, canonical []byte, plan generationartifact.VerifiedPlan, installed architecturev2renderer.WorkloadRelease, slug string, target resolvedplan.ComponentReleaseOverride, capabilityPath string) (*applicationrelease.ManagedAuthority, error) {
 	var document struct {
 		Nodes []json.RawMessage `json:"nodes"`
 		Sites []json.RawMessage `json:"sites"`
@@ -759,6 +759,9 @@ func admitApplicationReleaseIntent(workspace string, canonical []byte, plan gene
 		Now: time.Now().UTC(), TrustBundle: &trust, StackID: local.StackID, OwnerRef: owner.OwnerRef,
 		Operation:          advancedcapability.OperationApplicationReleaseUpdate,
 		ApplicationRelease: &advancedcapability.ApplicationRelease{ReleaseKind: kind, TargetDigest: target.Digest, TargetRelease: target.Version, UseCaseRef: slug},
+		ResolveInstalledPlatformManifestDigest: func() (string, error) {
+			return nativehost.ResolvePlatformManifestDigest(ctx, installed.Ref, installed.Digest, goruntime.GOOS, goruntime.GOARCH)
+		},
 	})
 	if err != nil {
 		return nil, refuse(err)
