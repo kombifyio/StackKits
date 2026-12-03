@@ -2,7 +2,9 @@ package accessgate
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -60,6 +62,7 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
+	g.logDenial(listener, singleHeader(r.Header, "X-Forwarded-Host"), decision)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(decision.Status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -68,6 +71,22 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"retryable":     decision.Status == http.StatusTooManyRequests,
 		"user_guidance": guidance(decision.Reason),
 	})
+}
+
+// logDenial records one 401 or 403 answer as stable codes only: the listener
+// class, the status, the reason code (always a constant of this package) and
+// the route host when the gate's own table names it. Cookies, credentials,
+// proofs, paths, queries and the request's own host spelling never reach the
+// log, so a routed denial is identifiable without any value in it.
+func (g *Gate) logDenial(listener, rawHost string, decision Decision) {
+	if decision.Status != http.StatusUnauthorized && decision.Status != http.StatusForbidden {
+		return
+	}
+	route := "unknown"
+	if host, ok := canonicalHost(rawHost); ok && slices.ContainsFunc(g.table.Routes, func(r Route) bool { return r.Host == host }) {
+		route = host
+	}
+	slog.Info("access gate denied", "listener", listener, "status", decision.Status, "reason_code", decision.Reason, "route", route)
 }
 
 // singleHeader refuses a repeated routing header instead of picking one.
@@ -97,6 +116,8 @@ func guidance(reason string) string {
 		return "This app OIDC session is not valid for this service. Create a new device-bound session in the Homelab Hub on an enrolled device."
 	case "launch_state_mismatch", "launch_refused", "launch_malformed", "browser_sessions_unavailable":
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
+	case "browser_session_unverified", "browser_session_cross_site":
+		return "Your browser session for this service is no longer valid; open the service again from the Homelab Hub on an enrolled device."
 	case "group_membership_unverified":
 		return "Your household membership could not be checked right now; try again shortly."
 	default:

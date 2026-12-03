@@ -136,6 +136,7 @@ func (g *Gate) hostTakesBrowserSessions(host string, remote bool) bool {
 // for this exact URL, with a fresh launch state cookie on this host. Any other
 // request gets the plain denial.
 func (g *Gate) sendToHub(request Request, host, method, reason string) Decision {
+	reason = refusedSessionReason(request, method, reason)
 	if g.launcher == nil || !isNavigation(request.Header, method) {
 		return deny(http.StatusUnauthorized, reason)
 	}
@@ -150,6 +151,35 @@ func (g *Gate) sendToHub(request Request, host, method, reason string) Decision 
 	}
 	return Decision{Status: http.StatusFound, Reason: "browser_launch_required", Redirect: location,
 		Cookies: []*http.Cookie{hostCookie(LaunchStateCookie, state, launchStateLifetime)}}
+}
+
+// refusedSessionReason names a denied browser request more precisely than the
+// missing-proof reason when the browser did present this gate's session cookie:
+// the session was refused (expired, revoked device, wrong host or key,
+// unbound DBSC key) or a state-changing request came from another origin. The
+// answer stays the same 401; only the stable reason code differs, so a routed
+// denial is never mistaken for a browser that carried no session at all.
+func refusedSessionReason(request Request, method, reason string) string {
+	if !hasCookie(request.Header, SessionCookie) {
+		return reason
+	}
+	switch strings.ToUpper(method) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+	default:
+		if site := request.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			return "browser_session_cross_site"
+		}
+	}
+	return "browser_session_unverified"
+}
+
+func hasCookie(header http.Header, name string) bool {
+	for _, cookie := range (&http.Request{Header: header}).Cookies() {
+		if cookie.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // browserSession returns the principal of this host's session, if any.

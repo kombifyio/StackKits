@@ -101,7 +101,10 @@ type dockerApplicationGraph struct {
 	selectedVolume map[string]map[string]string
 }
 
-const quiesceStopGrace = 20 * time.Second
+const (
+	quiesceStopGrace   = 20 * time.Second
+	quiesceStopTimeout = quiesceStopGrace + 60*time.Second
+)
 
 // NewDockerV2Quiescer returns the rootful, local Docker controller governed by
 // the same source policy as the native Kopia executor.
@@ -400,7 +403,11 @@ func (q *dockerV2Quiescer) StopContainer(ctx context.Context, id string) error {
 		}
 	}
 	if !controlled {
-		if err := client.StopContainerWithTimeout(ctx, container.ID, quiesceStopGrace); err != nil {
+		stopClient, err := q.clientWithCap(ctx, quiesceStopTimeout)
+		if err != nil {
+			return err
+		}
+		if err := stopClient.StopContainerWithTimeout(ctx, container.ID, quiesceStopGrace); err != nil {
 			return fmt.Errorf("stop Docker container %q: %w", container.ID, err)
 		}
 	}
@@ -507,6 +514,10 @@ func IsSuccessfulOneShotCompletion(container QuiesceContainer) bool {
 }
 
 func (q *dockerV2Quiescer) client(ctx context.Context) (dockerQuiesceClient, error) {
+	return q.clientWithCap(ctx, QuickOperationTimeout)
+}
+
+func (q *dockerV2Quiescer) clientWithCap(ctx context.Context, timeoutCap time.Duration) (dockerQuiesceClient, error) {
 	if ctx == nil {
 		return nil, fmt.Errorf("snapshot quiescence context is required")
 	}
@@ -519,7 +530,7 @@ func (q *dockerV2Quiescer) client(ctx context.Context) (dockerQuiesceClient, err
 	if q.initErr != nil {
 		return nil, fmt.Errorf("Docker snapshot quiescer graph is invalid: %w", q.initErr)
 	}
-	return q.newClient(dockerTimeout(ctx, QuickOperationTimeout)), nil
+	return q.newClient(dockerTimeout(ctx, timeoutCap)), nil
 }
 
 func (q *dockerV2Quiescer) inspectWithClient(ctx context.Context, client dockerQuiesceClient, id string) (QuiesceContainer, error) {

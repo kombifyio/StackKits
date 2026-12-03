@@ -537,7 +537,11 @@ func (c *Client) StopContainerWithTimeout(ctx context.Context, nameOrID string, 
 		return fmt.Errorf("container stop grace must be positive")
 	}
 	seconds := (grace + time.Second - 1) / time.Second
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	timeout := c.timeout
+	if minTimeout := grace + 30*time.Second; timeout < minTimeout {
+		timeout = minTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := c.command(ctx, "stop", "--time", strconv.FormatInt(int64(seconds), 10), nameOrID)
 	output, err := cmd.CombinedOutput()

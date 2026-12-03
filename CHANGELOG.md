@@ -1,5 +1,7 @@
 # Changelog
 
+- Added: the Access Gate logs each 401 or 403 answer as stable codes only (listener, status, reason code and the route host the gate's own table names), and a browser that sent a refused `__Host-stackkit-session` cookie is told `browser_session_unverified` (or `browser_session_cross_site` for a cross-origin state change) instead of the missing-proof reason `device_proof_required`. Status, admission and device-proof rules are unchanged; no cookie, credential, proof, path or query is logged (kombify-StackKits-ek42).
+
 - Fixed: the architecture-v2 renderer no longer reaches legacy generation models through product-kit audience filtering; catalog and init callers use the taxonomy’s string-based audience API.
 
 - Added: Hub-issued Pocket ID app OIDC sessions (`Stackkit-App-OIDC`, `POST /api/v1/identity/home/app-oidc-sessions`) for native Vault clients and `appAccessAway` user routes (kombify-StackKits-karq). Issuing requires an active enrolled Hub device and a fresh single-use Pocket ID passkey ID token whose nonce binds device, host and `jti`; the host-scoped bearer credential (`skao1_...`, 30 days, not possession-bound per request like DPoP) is shown once, stored only as a SHA-256 hash, stripped by the router before the backend while leaving `Authorization: Bearer` intact, and revoked immediately with its session, enrolled device, or account. Vault keeps its LAN/VPN default, `/admin` exclusion, DPoP precedence, Owner step-up requirements, and fail-closed household group admission (`owners`/`admins`) on both LAN (via a dedicated priority-1500 Access-Gate-only Vault LAN router, including when combined with DPoP) and opted-in remote listeners. Stock Bitwarden Desktop, Mobile, and Extension builds without custom request-header UI have no supported native path today; the Web Vault through the Hub launch remains the supported client route.
@@ -512,6 +514,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.62.16 (2026-12-03)
+
+### Fixed
+
+* **accessgate:** log stable denial codes and classify refused Vault browser sessions
+* **backup:** give docker stop quiesce sufficient margin beyond grace period
+* **os-compat:** retry transient vault-web-probe Hub launch errors and reserve v0.62.16/v0.62.15
 
 ## 0.62.15 (2026-12-03)
 
