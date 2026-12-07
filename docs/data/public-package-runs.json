@@ -2580,6 +2580,81 @@
         "tagResolution": "unresolved"
       },
       "installation": null
+    },
+    {
+      "runId": 47620300581,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-06T06:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "",
+          "version": ""
+        },
+        "result": "failed",
+        "failure": null,
+        "recordedAt": "2026-12-06T08:35:56.138737+00:00",
+        "phases": [],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": null,
+        "releaseChecksumsSha256": null,
+        "tagResolution": "unresolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 47644965865,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-06T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "",
+          "version": ""
+        },
+        "result": "failed",
+        "failure": null,
+        "recordedAt": "2026-12-06T13:19:49.032222+00:00",
+        "phases": [],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": null,
+        "releaseChecksumsSha256": null,
+        "tagResolution": "unresolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 47688353977,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-06T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "",
+          "version": ""
+        },
+        "result": "failed",
+        "failure": null,
+        "recordedAt": "2026-12-06T20:37:22.246137+00:00",
+        "phases": [],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": null,
+        "releaseChecksumsSha256": null,
+        "tagResolution": "unresolved"
+      },
+      "installation": null
     }
   ]
 }

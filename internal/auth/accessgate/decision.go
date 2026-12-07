@@ -464,9 +464,10 @@ func canonicalHost(raw string) (string, bool) {
 }
 
 // canonicalPath decodes the request URI the way the backend will and refuses
-// any form a router and a backend could read differently.
+// any form a router and a backend could read differently, including leading
+// protocol-relative double slashes, backslashes and control characters.
 func canonicalPath(uri string) (string, bool) {
-	if uri == "" || uri[0] != '/' || strings.ContainsAny(uri, "#\\") {
+	if uri == "" || uri[0] != '/' || (len(uri) > 1 && (uri[1] == '/' || uri[1] == '\\')) || strings.ContainsAny(uri, "#\\\r\n\x00") {
 		return "", false
 	}
 	rawPath, _, _ := strings.Cut(uri, "?")

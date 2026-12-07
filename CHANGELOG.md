@@ -1,5 +1,9 @@
 # Changelog
 
+- Fixed: the LiteLLM model router add-on moves from v1.105.0 to v1.112.2 (digest-pinned), which carries the fix for GHSA-mr5r-2ffj-28wp (SSRF through the `/v1beta/agents` routes, affected 1.87.0 up to 1.108.24 and 1.109.0 up to 1.112.1). Existing installations pick it up with the next application update (platform-uyy4ee).
+
+- Fixed: the one-time homelab activation notice writes its expiry as `YYYY-MM-DD HH:MM UTC` instead of a raw RFC 3339 timestamp, the form Cloud's notices use (platform-m64kcd).
+
 - Added: the Access Gate logs each 401 or 403 answer as stable codes only (listener, status, reason code and the route host the gate's own table names), and a browser that sent a refused `__Host-stackkit-session` cookie is told `browser_session_unverified` (or `browser_session_cross_site` for a cross-origin state change) instead of the missing-proof reason `device_proof_required`. Status, admission and device-proof rules are unchanged; no cookie, credential, proof, path or query is logged (kombify-StackKits-ek42).
 
 - Fixed: the architecture-v2 renderer no longer reaches legacy generation models through product-kit audience filtering; catalog and init callers use the taxonomy’s string-based audience API.
@@ -514,6 +518,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.63.8 (2026-12-07)
+
+### Fixed
+
+* **deps:** update internal products
+* **litellm:** move the add-on pin to v1.112.2 (GHSA-mr5r-2ffj-28wp) and write the activation expiry as a UTC instant (, )
+* **release:** exclude mini-PC installer ISOs from R2 release mirror
+* **security:** diagnostics goroutine dump goes to the log, access gate refuses protocol-relative paths and unsafe launch targets, lab SMTP sink binds its fixture host (code scanning 135, 180, 210-212, 262, 278)
+* **watch:** gate 72h fallback on high advisories, deduplicate and label tool-update PRs
 
 ## 0.63.7 (2026-12-07)
 

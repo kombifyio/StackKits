@@ -96,6 +96,9 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 		}
 		values[name] = query[name][0]
 	}
+	if !validLaunchTarget(values["target"], host) {
+		return deny(http.StatusBadRequest, "launch_malformed")
+	}
 	state, ok := singleCookie(request.Header, LaunchStateCookie)
 	if !ok || subtle.ConstantTimeCompare([]byte(state), []byte(values["state"])) != 1 {
 		return deny(http.StatusForbidden, "launch_state_mismatch")
@@ -116,6 +119,42 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 		}
 	}
 	return decision
+}
+
+// validLaunchTarget admits only an absolute https URL on exactly host with no
+// userinfo, fragment, backslashes, control characters or non-canonical path.
+func validLaunchTarget(target, host string) bool {
+	if target == "" || len(target) > 4<<10 || strings.ContainsAny(target, "#\\\r\n\x00") {
+		return false
+	}
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Scheme != "https" || parsed.Opaque != "" || parsed.User != nil || parsed.Host != host || parsed.Fragment != "" {
+		return false
+	}
+	if rawPath := parsed.EscapedPath(); rawPath != "" {
+		if _, ok := canonicalPath(rawPath); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// validLaunchURL admits only an absolute https URL returned by the configured
+// Hub launcher with no userinfo, fragment, backslashes or control characters.
+func validLaunchURL(location string) bool {
+	if location == "" || len(location) > 8<<10 || strings.ContainsAny(location, "#\\\r\n\x00") {
+		return false
+	}
+	parsed, err := url.Parse(location)
+	if err != nil || parsed.Scheme != "https" || parsed.Opaque != "" || parsed.User != nil || parsed.Host == "" || parsed.Fragment != "" {
+		return false
+	}
+	if rawPath := parsed.EscapedPath(); rawPath != "" {
+		if _, ok := canonicalPath(rawPath); !ok {
+			return false
+		}
+	}
+	return true
 }
 
 // hostTakesBrowserSessions keeps Hub launch on personal user/Vault routes,
@@ -146,7 +185,7 @@ func (g *Gate) sendToHub(request Request, host, method, reason string) Decision 
 	}
 	state := base64.RawURLEncoding.EncodeToString(raw)
 	location, err := g.launcher.LaunchURL("https://"+host+request.URI, state)
-	if err != nil {
+	if err != nil || !validLaunchURL(location) {
 		return deny(http.StatusUnauthorized, reason)
 	}
 	return Decision{Status: http.StatusFound, Reason: "browser_launch_required", Redirect: location,

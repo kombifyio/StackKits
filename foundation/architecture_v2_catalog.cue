@@ -10808,8 +10808,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "litellm", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/berriai/litellm:v1.105.0"
-					digest: "sha256:60947db020b57e204823d3fbc8bb295c85be890d7c9adcc77fb4f5fc2fe410b2"
+					ref:    "ghcr.io/berriai/litellm:v1.112.2"
+					digest: "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f"
 				}
 				dependsOn: []
 				networkRefs: ["litellm-internal"]

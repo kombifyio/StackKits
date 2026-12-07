@@ -234,11 +234,37 @@ func HomeLaunchURL(root, target, state string) (string, error) {
 	return hub + HomeHubPathPrefix + "launch?" + url.Values{"target": {target}, "state": {state}}.Encode(), nil
 }
 
-// homeLaunchTargetOnHost admits an absolute https URL on exactly host.
+// homeLaunchTargetOnHost admits an absolute https URL on exactly host with no
+// userinfo, fragment, backslashes, control characters or non-canonical path.
 func homeLaunchTargetOnHost(target, host string) bool {
+	if target == "" || len(target) > 4<<10 || strings.ContainsAny(target, "#\\\r\n\x00") {
+		return false
+	}
 	parsed, err := url.Parse(target)
-	return err == nil && parsed.Scheme == "https" && parsed.Host == host && parsed.User == nil && parsed.Fragment == "" &&
-		strings.HasPrefix(parsed.EscapedPath()+"/", "/") && len(target) <= 4<<10
+	if err != nil || parsed.Scheme != "https" || parsed.Opaque != "" || parsed.Host != host || parsed.User != nil || parsed.Fragment != "" {
+		return false
+	}
+	rawPath := parsed.EscapedPath()
+	if rawPath == "" {
+		return true
+	}
+	if rawPath[0] != '/' || (len(rawPath) > 1 && (rawPath[1] == '/' || rawPath[1] == '\\')) {
+		return false
+	}
+	lower := strings.ToLower(rawPath)
+	if strings.Contains(lower, "%2f") || strings.Contains(lower, "%5c") || strings.Contains(lower, "%00") || strings.Contains(lower, "%25") {
+		return false
+	}
+	decoded, err := url.PathUnescape(rawPath)
+	if err != nil || strings.ContainsAny(decoded, "\x00\\") {
+		return false
+	}
+	for _, segment := range strings.Split(decoded, "/") {
+		if segment == "." || segment == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 func homeBrowserSessionMAC(key []byte, encoded string) []byte {
