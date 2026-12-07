@@ -49,6 +49,12 @@ func Add(left, right Vector) Vector {
 func Minimum(demand Demand) Vector { return Max(demand.HostFloor, demand.Reservation) }
 
 func uniqueStrings(values []string) []string {
+	if len(values) <= 1 {
+		if values == nil {
+			return nil
+		}
+		return slices.Clone(values)
+	}
 	values = slices.Clone(values)
 	sort.Strings(values)
 	return slices.Compact(values)
@@ -61,7 +67,7 @@ func Aggregate(modules []Module) ([]Demand, error) {
 	slices.SortStableFunc(modules, func(left, right Module) int {
 		return strings.Compare(left.ID, right.ID)
 	})
-	byNode := map[string]*Demand{}
+	byNode := make(map[string]*Demand, len(modules))
 	for _, module := range modules {
 		if module.ID == "" {
 			return nil, fmt.Errorf("module id is required")
@@ -71,25 +77,33 @@ func Aggregate(modules []Module) ([]Demand, error) {
 		default:
 			return nil, fmt.Errorf("module %s has an invalid capacity declaration", module.ID)
 		}
-		for _, budget := range []Vector{module.Compute.HostFloor, module.Compute.Reservation, module.Compute.Recommended, module.Compute.Headroom} {
-			if err := validateVector(budget, false); err != nil {
-				return nil, fmt.Errorf("module %s: %w", module.ID, err)
-			}
+		if err := validateVector(module.Compute.HostFloor, false); err != nil {
+			return nil, fmt.Errorf("module %s: %w", module.ID, err)
+		}
+		if err := validateVector(module.Compute.Reservation, false); err != nil {
+			return nil, fmt.Errorf("module %s: %w", module.ID, err)
+		}
+		if err := validateVector(module.Compute.Recommended, false); err != nil {
+			return nil, fmt.Errorf("module %s: %w", module.ID, err)
+		}
+		if err := validateVector(module.Compute.Headroom, false); err != nil {
+			return nil, fmt.Errorf("module %s: %w", module.ID, err)
 		}
 		reservation := module.Compute.Reservation
 		recommended := Max(module.Compute.Recommended, reservation)
 		minimum := Max(module.Compute.HostFloor, reservation)
-		incomplete := map[Axis]bool{}
-		for _, axis := range axes {
-			incomplete[axis] = minimum.Value(axis) == nil || module.CapacityDeclaration == "not_declared"
+		var incomplete [len(axes)]bool
+		notDeclared := module.CapacityDeclaration == "not_declared"
+		for i, axis := range axes {
+			incomplete[i] = notDeclared || minimum.Value(axis) == nil
 		}
 		for _, orthogonal := range module.OrthogonalReservations {
 			if err := validateVector(orthogonal, false); err != nil {
 				return nil, fmt.Errorf("module %s orthogonal profile: %w", module.ID, err)
 			}
 			reservation, recommended = Add(reservation, orthogonal), Add(recommended, orthogonal)
-			for _, axis := range axes {
-				incomplete[axis] = incomplete[axis] || orthogonal.Value(axis) == nil
+			for i, axis := range axes {
+				incomplete[i] = incomplete[i] || orthogonal.Value(axis) == nil
 			}
 		}
 		for _, nodeRef := range module.NodeRefs {
@@ -103,8 +117,8 @@ func Aggregate(modules []Module) ([]Demand, error) {
 			}
 			entry.ModuleRefs = append(entry.ModuleRefs, module.ID)
 			unverified := false
-			for _, axis := range axes {
-				if incomplete[axis] {
+			for i, axis := range axes {
+				if incomplete[i] {
 					unverified = true
 					if !slices.Contains(entry.UnverifiedAxes, axis) {
 						entry.UnverifiedAxes = append(entry.UnverifiedAxes, axis)
@@ -129,12 +143,22 @@ func Aggregate(modules []Module) ([]Demand, error) {
 	for _, nodeRef := range nodes {
 		entry := byNode[nodeRef]
 		entry.Recommended = Max(Minimum(*entry), Add(entry.Recommended, entry.Headroom))
-		for _, budget := range []Vector{entry.HostFloor, entry.Reservation, entry.Recommended, entry.Headroom} {
-			if err := validateVector(budget, false); err != nil {
-				return nil, fmt.Errorf("node %s aggregate: %w", nodeRef, err)
-			}
+		if err := validateVector(entry.HostFloor, false); err != nil {
+			return nil, fmt.Errorf("node %s aggregate: %w", nodeRef, err)
 		}
-		entry.ModuleRefs, entry.UnverifiedModuleRefs = uniqueStrings(entry.ModuleRefs), uniqueStrings(entry.UnverifiedModuleRefs)
+		if err := validateVector(entry.Reservation, false); err != nil {
+			return nil, fmt.Errorf("node %s aggregate: %w", nodeRef, err)
+		}
+		if err := validateVector(entry.Recommended, false); err != nil {
+			return nil, fmt.Errorf("node %s aggregate: %w", nodeRef, err)
+		}
+		if err := validateVector(entry.Headroom, false); err != nil {
+			return nil, fmt.Errorf("node %s aggregate: %w", nodeRef, err)
+		}
+		// modules was already sorted by module.ID, so ModuleRefs and
+		// UnverifiedModuleRefs are already in sorted order.
+		entry.ModuleRefs = slices.Compact(entry.ModuleRefs)
+		entry.UnverifiedModuleRefs = slices.Compact(entry.UnverifiedModuleRefs)
 		slices.Sort(entry.UnverifiedAxes)
 		result = append(result, *entry)
 	}

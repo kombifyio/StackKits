@@ -314,8 +314,8 @@ func mosquittoEnvironment() map[string]string {
 }
 
 func mosquittoCommandMatches(command []string) bool {
-	var want []string
-	return json.Unmarshal([]byte(mosquittoCommandJSON), &want) == nil && exactStringList(command, want)
+	want, err := pinnedStringListReadOnly(mosquittoCommandJSON)
+	return err == nil && exactStringList(command, want)
 }
 
 func mosquittoProfileCommand(profile json.RawMessage) ([]string, error) {
@@ -323,8 +323,8 @@ func mosquittoProfileCommand(profile json.RawMessage) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var command []string
-	if err := json.Unmarshal([]byte(mosquittoCommandJSON), &command); err != nil || len(command) != 3 {
+	command, err := pinnedStringListClone(mosquittoCommandJSON)
+	if err != nil || len(command) != 3 {
 		return nil, fmt.Errorf("decode pinned Mosquitto command")
 	}
 	// Compute profiles allocate resources; they do not change MQTT delivery semantics.

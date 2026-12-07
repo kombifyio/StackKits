@@ -29,6 +29,33 @@ func DiscoverRepoRoot(start string) (string, error) {
 }
 
 func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
+	// Load ./foundation and all ./use-cases/* packages in one batched
+	// load.Instances call + shared cue.Context so foundation is parsed and
+	// compiled once instead of once per expression and use-case directory.
+	useCasesRoot := filepath.Join(root, "use-cases")
+	var useCaseDirs []string
+	if directories, err := os.ReadDir(useCasesRoot); err == nil {
+		for _, directory := range directories {
+			if directory.IsDir() {
+				useCaseDirs = append(useCaseDirs, directory.Name())
+			}
+		}
+	}
+	args := make([]string, 0, 1+len(useCaseDirs))
+	args = append(args, "./foundation")
+	for _, name := range useCaseDirs {
+		args = append(args, "./"+filepath.ToSlash(filepath.Join("use-cases", name)))
+	}
+	instances := load.Instances(args, &load.Config{Dir: root, ModuleRoot: root})
+	if len(instances) != len(args) {
+		return sourceCatalog{}, fmt.Errorf("load foundation.UseCaseCatalog: got %d instances", len(instances))
+	}
+	if instances[0].Err != nil {
+		return sourceCatalog{}, fmt.Errorf("load foundation.UseCaseCatalog: %w", instances[0].Err)
+	}
+	cueCtx := cuecontext.New()
+	foundationVal := cueCtx.BuildInstance(instances[0])
+
 	var registry struct {
 		Entries map[string]struct {
 			Slug          string               `json:"slug"`
@@ -45,7 +72,7 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 			MainUseCase  MainUseCase  `json:"mainUseCase"`
 		} `json:"entries"`
 	}
-	if err := loadCUE(root, "foundation", "UseCaseCatalog", &registry); err != nil {
+	if err := decodeCUEExpression(foundationVal, "foundation", "UseCaseCatalog", &registry); err != nil {
 		return sourceCatalog{}, err
 	}
 	var architecture struct {
@@ -53,7 +80,7 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		ApplicationLifecycles []map[string]any `json:"applicationLifecycles"`
 		Modules               []map[string]any `json:"modules"`
 	}
-	if err := loadCUE(root, "foundation", "ArchitectureV2Catalog", &architecture); err != nil {
+	if err := decodeCUEExpression(foundationVal, "foundation", "ArchitectureV2Catalog", &architecture); err != nil {
 		return sourceCatalog{}, err
 	}
 	result := sourceCatalog{Packages: map[string]map[string]any{}, Workloads: map[string]map[string]any{}, AddOnWorkloads: map[string][]map[string]any{}, Lifecycles: map[string]map[string]any{}, Modules: map[string]bool{}, NotApplicable: map[string]map[string]string{}, RuntimeEvidence: map[string]string{}}
@@ -135,29 +162,28 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		}
 		result.Lifecycles[ref] = lifecycle
 	}
-	useCasesRoot := filepath.Join(root, "use-cases")
-	if directories, err := os.ReadDir(useCasesRoot); err == nil {
-		for _, directory := range directories {
-			if !directory.IsDir() {
-				continue
-			}
-			var pkg map[string]any
-			if err := loadCUE(root, filepath.ToSlash(filepath.Join("use-cases", directory.Name())), "Package", &pkg); err != nil {
-				return sourceCatalog{}, err
-			}
-			metadata, _ := pkg["metadata"].(map[string]any)
-			ref := stringField(metadata, "useCaseRef")
-			if _, ok := registry.Entries[ref]; !ok {
-				return sourceCatalog{}, fmt.Errorf("package %q references unknown use case %q", directory.Name(), ref)
-			}
-			if ref != stringField(metadata, "category") {
-				return sourceCatalog{}, fmt.Errorf("package %q category/useCaseRef drift", directory.Name())
-			}
-			if _, duplicate := result.Packages[ref]; duplicate {
-				return sourceCatalog{}, fmt.Errorf("multiple packages reference use case %q", ref)
-			}
-			result.Packages[ref] = pkg
+	for i, dirName := range useCaseDirs {
+		directory := filepath.ToSlash(filepath.Join("use-cases", dirName))
+		inst := instances[1+i]
+		if inst.Err != nil {
+			return sourceCatalog{}, fmt.Errorf("load %s.Package: %w", directory, inst.Err)
 		}
+		var pkg map[string]any
+		if err := decodeCUEExpression(cueCtx.BuildInstance(inst), directory, "Package", &pkg); err != nil {
+			return sourceCatalog{}, err
+		}
+		metadata, _ := pkg["metadata"].(map[string]any)
+		ref := stringField(metadata, "useCaseRef")
+		if _, ok := registry.Entries[ref]; !ok {
+			return sourceCatalog{}, fmt.Errorf("package %q references unknown use case %q", dirName, ref)
+		}
+		if ref != stringField(metadata, "category") {
+			return sourceCatalog{}, fmt.Errorf("package %q category/useCaseRef drift", dirName)
+		}
+		if _, duplicate := result.Packages[ref]; duplicate {
+			return sourceCatalog{}, fmt.Errorf("multiple packages reference use case %q", ref)
+		}
+		result.Packages[ref] = pkg
 	}
 	if err := attachPackageComputeTiers(&result); err != nil {
 		return sourceCatalog{}, err
@@ -223,15 +249,8 @@ func loadRuntimeEvidence(path, sourceSHA string, target *sourceCatalog) error {
 	return nil
 }
 
-func loadCUE(root, directory, expression string, target any) error {
-	instances := load.Instances([]string{"./" + filepath.ToSlash(directory)}, &load.Config{Dir: root, ModuleRoot: root})
-	if len(instances) != 1 || instances[0].Err != nil {
-		if len(instances) == 1 {
-			return fmt.Errorf("load %s.%s: %w", directory, expression, instances[0].Err)
-		}
-		return fmt.Errorf("load %s.%s: got %d instances", directory, expression, len(instances))
-	}
-	value := cuecontext.New().BuildInstance(instances[0]).LookupPath(cueapi.ParsePath(expression))
+func decodeCUEExpression(rootVal cueapi.Value, directory, expression string, target any) error {
+	value := rootVal.LookupPath(cueapi.ParsePath(expression))
 	if err := value.Validate(cueapi.Concrete(true)); err != nil {
 		return fmt.Errorf("%s.%s is not concrete: %w", directory, expression, err)
 	}
@@ -243,6 +262,17 @@ func loadCUE(root, directory, expression string, target any) error {
 		return fmt.Errorf("decode %s.%s: %w", directory, expression, err)
 	}
 	return nil
+}
+
+func loadCUE(root, directory, expression string, target any) error {
+	instances := load.Instances([]string{"./" + filepath.ToSlash(directory)}, &load.Config{Dir: root, ModuleRoot: root})
+	if len(instances) != 1 || instances[0].Err != nil {
+		if len(instances) == 1 {
+			return fmt.Errorf("load %s.%s: %w", directory, expression, instances[0].Err)
+		}
+		return fmt.Errorf("load %s.%s: got %d instances", directory, expression, len(instances))
+	}
+	return decodeCUEExpression(cuecontext.New().BuildInstance(instances[0]), directory, expression, target)
 }
 
 func loadOS(path string, release ReleaseIdentity, target *[]OSCompatibility) error {

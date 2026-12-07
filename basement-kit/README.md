@@ -6,7 +6,7 @@
 > **local** product profile derived from the shared `base.#StackBase`
 > library. **Cloud Kit** (`cloud-kit`, installer `cloud.stackkit.cc`) is the sibling cloud
 > profile over the same core. The retired `base-kit` slug is no longer installable;
-> `stackkit init base-kit` is aliased to `basement-kit` with a deprecation warning. A hybrid
+> `stackkit init base-kit` is refused (`unsupported stackkit product`), so use `basement-kit`. A hybrid
 > local+cloud deployment is **Modern Homelab**; redundant control planes are selected through
 > the Basement-specific `addons/ha` realization. Legacy `context: local|pi` is v1 migration
 > input only and does not select Basement Kit identity or canonical Architecture v2 behavior.

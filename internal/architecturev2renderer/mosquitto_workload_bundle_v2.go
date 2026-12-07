@@ -1,7 +1,5 @@
 package architecturev2renderer
 
-import "encoding/json"
-
 // Frozen public0.53.2 v2 recipe: retained applied custody must stay readable
 // after the v3 renderer requires a selected profile. These historical values
 // do not select or configure current compute profiles.
@@ -14,8 +12,8 @@ const (
 )
 
 func validateMosquittoV2RuntimeComponents(components []selectedPaaSRuntimeComponent, path string) ([]selectedPaaSRuntimeComponent, error) {
-	var command []string
-	if err := json.Unmarshal([]byte(mosquittoV2CommandJSON), &command); err != nil {
+	command, err := pinnedStringListReadOnly(mosquittoV2CommandJSON)
+	if err != nil {
 		return nil, err
 	}
 	limits := &selectedPaaSRuntimeLimits{MemoryLimit: "128m", MemoryReservation: "32m"}

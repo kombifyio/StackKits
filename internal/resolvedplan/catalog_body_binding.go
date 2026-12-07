@@ -3,9 +3,9 @@ package resolvedplan
 // Fast Gate may batch this package with ./internal/architecturev2renderer in one go test process.
 
 import (
-	"bytes"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 )
 
@@ -17,24 +17,24 @@ type expectedCatalogBodyBinding struct {
 	catalog *indexedCatalog
 }
 
-func (v *CUEContractValidator) bindExpectedCatalogBodies(catalog Catalog) error {
+func (v *CUEContractValidator) bindExpectedCatalogBodies(catalog Catalog) (*indexedCatalog, error) {
 	if v == nil || !v.initialized {
-		return fmt.Errorf("CUE contract validator is not initialized")
+		return nil, fmt.Errorf("CUE contract validator is not initialized")
 	}
 	frozen, err := freezeCatalog(catalog)
 	if err != nil {
-		return fmt.Errorf("freeze authority catalog bodies: %w", err)
+		return nil, fmt.Errorf("freeze authority catalog bodies: %w", err)
 	}
 	indexed, err := indexCatalog(frozen)
 	if err != nil {
-		return fmt.Errorf("index authority catalog bodies: %w", err)
+		return nil, fmt.Errorf("index authority catalog bodies: %w", err)
 	}
 	binding := &expectedCatalogBodyBinding{catalog: indexed}
 	if v.boundCatalog != nil && !reflect.DeepEqual(v.boundCatalog, binding) {
-		return fmt.Errorf("CUE contract validator is already bound to different catalog bodies")
+		return nil, fmt.Errorf("CUE contract validator is already bound to different catalog bodies")
 	}
 	v.boundCatalog = binding
-	return nil
+	return v.boundCatalog.catalog, nil
 }
 
 func (v *CUEContractValidator) validateBoundCatalogBodies(plan ResolvedPlan) error {
@@ -892,18 +892,6 @@ func indexObjectsByID(values []map[string]any, path string) (map[string]map[stri
 	return result, nil
 }
 
-func canonicalEqual(left, right any) (bool, error) {
-	leftJSON, err := canonicalJSON(left, false)
-	if err != nil {
-		return false, err
-	}
-	rightJSON, err := canonicalJSON(right, false)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(leftJSON, rightJSON), nil
-}
-
 func mapKeys[V any](values map[string]V) []string {
 	result := make([]string, 0, len(values))
 	for key := range values {
@@ -914,5 +902,5 @@ func mapKeys[V any](values map[string]V) []string {
 }
 
 func sameStringSet(left, right []string) bool {
-	return reflect.DeepEqual(sortStringsUnique(left), sortStringsUnique(right))
+	return slices.Equal(sortStringsUnique(left), sortStringsUnique(right))
 }

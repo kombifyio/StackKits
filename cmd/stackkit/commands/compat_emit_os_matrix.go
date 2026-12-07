@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -194,20 +195,36 @@ type osMatrixAppRow struct {
 	osMatrixEvidence
 }
 
+type osMatrixRegexSet struct {
+	forbiddenKeys *regexp.Regexp
+	rfc1918       *regexp.Regexp
+	infraText     *regexp.Regexp
+	providerText  *regexp.Regexp
+	slug          *regexp.Regexp
+	version       *regexp.Regexp
+	release       *regexp.Regexp
+	v2Release     *regexp.Regexp
+	phase         *regexp.Regexp
+}
+
 var (
-	osMatrixForbiddenKeys = regexp.MustCompile(`"(runId|lane|stages|stage|overall|target|arch|architecture|kernel|packageMgr|initSystem|virtType|virtTier|runtime|engine|osReleaseRaw|evidencePath|mdnsHost|host|hostname|provider|device|resourceId|lease|cleanupState|producerCommit|attemptId|imageSha256|configSha256)"\s*:`)
-	osMatrixRFC1918       = regexp.MustCompile(`(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9.]|$)`)
-	// Hypervisor names are public in the virtualization rows only; OS and
-	// application rows stay free of infrastructure vocabulary, and server
-	// providers never appear anywhere.
-	osMatrixInfraText    = regexp.MustCompile(`(?i)\b(docker|container|wsl2?|proxmox|pico\s*kvm|kvm|hypervisor|bare[ -]?metal|virtual(?:ization| machine))\b`)
-	osMatrixProviderText = regexp.MustCompile(`(?i)\b(ionos|centron|hetzner|netcup|contabo|digitalocean|linode|vultr|ovh)\b`)
-	osMatrixSlug         = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`)
-	osMatrixVersion      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
-	osMatrixRelease      = regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	osMatrixV2Release    = regexp.MustCompile(`^(unreleased|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`)
-	osMatrixPhase        = regexp.MustCompile(`^(install|init|generate|apply|verify|backup|restore|lan-access|setup-[a-z0-9-]+)$`)
-	osMatrixKits         = map[string]bool{"basement-kit": true, "cloud-kit": true, "modern-homelab": true}
+	osMatrixRegexes = sync.OnceValue(func() *osMatrixRegexSet {
+		return &osMatrixRegexSet{
+			forbiddenKeys: regexp.MustCompile(`"(runId|lane|stages|stage|overall|target|arch|architecture|kernel|packageMgr|initSystem|virtType|virtTier|runtime|engine|osReleaseRaw|evidencePath|mdnsHost|host|hostname|provider|device|resourceId|lease|cleanupState|producerCommit|attemptId|imageSha256|configSha256)"\s*:`),
+			rfc1918:       regexp.MustCompile(`(^|[^0-9.])(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}|192\.168\.[0-9]{1,3}\.[0-9]{1,3}|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3})([^0-9.]|$)`),
+			// Hypervisor names are public in the virtualization rows only; OS and
+			// application rows stay free of infrastructure vocabulary, and server
+			// providers never appear anywhere.
+			infraText:    regexp.MustCompile(`(?i)\b(docker|container|wsl2?|proxmox|pico\s*kvm|kvm|hypervisor|bare[ -]?metal|virtual(?:ization| machine))\b`),
+			providerText: regexp.MustCompile(`(?i)\b(ionos|centron|hetzner|netcup|contabo|digitalocean|linode|vultr|ovh)\b`),
+			slug:         regexp.MustCompile(`^[a-z0-9][a-z0-9.-]*$`),
+			version:      regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`),
+			release:      regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`),
+			v2Release:    regexp.MustCompile(`^(unreleased|v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$`),
+			phase:        regexp.MustCompile(`^(install|init|generate|apply|verify|backup|restore|lan-access|setup-[a-z0-9-]+)$`),
+		}
+	})
+	osMatrixKits = map[string]bool{"basement-kit": true, "cloud-kit": true, "modern-homelab": true}
 )
 
 // Closed public reason codes. The two v2 codes stay readable for archives.
@@ -277,7 +294,7 @@ func runCompatEmitOSMatrix(cmd *cobra.Command, args []string) error {
 // snapshot, nil when the release has no snapshot or its feed is not sealed yet,
 // and an error when the projection differs from the frozen matrix bytes.
 func frozenOSMatrixFeed(raw []byte, release, archiveDir string) ([]byte, error) {
-	if !osMatrixRelease.MatchString(release) {
+	if !osMatrixRegexes().release.MatchString(release) {
 		return nil, nil
 	}
 	dir := filepath.Join(archiveDir, "snapshots", release)
@@ -302,10 +319,11 @@ func frozenOSMatrixFeed(raw []byte, release, archiveDir string) ([]byte, error) 
 }
 
 func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
-	if osMatrixRFC1918.Match(raw) {
+	re := osMatrixRegexes()
+	if re.rfc1918.Match(raw) {
 		return osMatrixDoc{}, fmt.Errorf("matrix input contains RFC1918 addresses")
 	}
-	if osMatrixProviderText.Match(raw) {
+	if re.providerText.Match(raw) {
 		return osMatrixDoc{}, fmt.Errorf("matrix input names a server provider")
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -331,7 +349,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 	if err != nil {
 		return osMatrixDoc{}, err
 	}
-	if match := osMatrixForbiddenKeys.Find(legacyRaw); match != nil {
+	if match := re.forbiddenKeys.Find(legacyRaw); match != nil {
 		return osMatrixDoc{}, fmt.Errorf("matrix input carries forbidden diagnostic/infrastructure field %s", string(match))
 	}
 	if _, err := time.Parse(time.RFC3339, matrix.GeneratedAt); err != nil {
@@ -342,11 +360,11 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 	}
 	switch matrix.SchemaVersion {
 	case 2:
-		if !osMatrixV2Release.MatchString(matrix.StackKitsVersion) || len(matrix.Virtualization) > 0 || len(matrix.Applications) > 0 {
+		if !re.v2Release.MatchString(matrix.StackKitsVersion) || len(matrix.Virtualization) > 0 || len(matrix.Applications) > 0 {
 			return osMatrixDoc{}, fmt.Errorf("schemaVersion 2 archives carry only OS rows and a version")
 		}
 	case 3:
-		if !osMatrixRelease.MatchString(matrix.StackKitsVersion) {
+		if !re.release.MatchString(matrix.StackKitsVersion) {
 			return osMatrixDoc{}, fmt.Errorf("schemaVersion 3 must be bound to an exact public release tag, got %q", matrix.StackKitsVersion)
 		}
 	default:
@@ -360,7 +378,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 	if err != nil {
 		return osMatrixDoc{}, err
 	}
-	if osMatrixInfraText.Match(infraText) {
+	if re.infraText.Match(infraText) {
 		return osMatrixDoc{}, fmt.Errorf("OS and application rows must not contain infrastructure/runtime terminology")
 	}
 
@@ -373,7 +391,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 		return nil
 	}
 	for i, row := range matrix.Results {
-		if !osMatrixSlug.MatchString(row.OS.Family) || !osMatrixSlug.MatchString(row.OS.Distribution) || !osMatrixVersion.MatchString(row.OS.Version) {
+		if !re.slug.MatchString(row.OS.Family) || !re.slug.MatchString(row.OS.Distribution) || !re.version.MatchString(row.OS.Version) {
 			return osMatrixDoc{}, fmt.Errorf("matrix result %d has an incomplete OS identity", i)
 		}
 		if err := unique("os", osMatrixRowKey(row)); err != nil {
@@ -389,7 +407,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 		}
 	}
 	for i, row := range matrix.Virtualization {
-		if !osMatrixSlug.MatchString(row.ID) || strings.TrimSpace(row.Name) == "" {
+		if !re.slug.MatchString(row.ID) || strings.TrimSpace(row.Name) == "" {
 			return osMatrixDoc{}, fmt.Errorf("virtualization row %d needs an id and a name", i)
 		}
 		// Where a lifecycle guest happened to run is not a hypervisor claim; a row
@@ -405,7 +423,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 		}
 	}
 	for i, row := range matrix.Environments {
-		if matrix.SchemaVersion < 3 || !osMatrixKits[row.Kit] || !osMatrixSlug.MatchString(row.Environment) {
+		if matrix.SchemaVersion < 3 || !osMatrixKits[row.Kit] || !re.slug.MatchString(row.Environment) {
 			return osMatrixDoc{}, fmt.Errorf("environment row %d needs a known kit and an environment id", i)
 		}
 		if strings.TrimSpace(row.Name) == "" || len(row.Name) > 80 || strings.ContainsAny(row.Name, "<>|\n") {
@@ -419,7 +437,7 @@ func decodeOSMatrix(raw []byte) (osMatrixDoc, error) {
 		}
 	}
 	for i, row := range matrix.Applications {
-		if !osMatrixSlug.MatchString(row.UseCase) || !osMatrixSlug.MatchString(row.Adapter) {
+		if !re.slug.MatchString(row.UseCase) || !re.slug.MatchString(row.Adapter) {
 			return osMatrixDoc{}, fmt.Errorf("application row %d needs a use case and an adapter", i)
 		}
 		if err := unique("application", row.UseCase+"/"+row.Adapter); err != nil {
@@ -460,12 +478,13 @@ func validateOSMatrixEvidence(schemaVersion int, label string, evidence osMatrix
 		}
 		seen[code] = struct{}{}
 	}
+	re := osMatrixRegexes()
 	for _, phase := range evidence.VerifiedPhases {
-		if !osMatrixPhase.MatchString(phase) {
+		if !re.phase.MatchString(phase) {
 			return fmt.Errorf("%s has unknown lifecycle phase %q", label, phase)
 		}
 	}
-	if evidence.LastVerifiedRelease != "" && !osMatrixRelease.MatchString(evidence.LastVerifiedRelease) {
+	if evidence.LastVerifiedRelease != "" && !re.release.MatchString(evidence.LastVerifiedRelease) {
 		return fmt.Errorf("%s has an invalid lastVerifiedRelease %q", label, evidence.LastVerifiedRelease)
 	}
 	return nil
@@ -588,8 +607,9 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 		return nil
 	}
 	bad := func() error { return fmt.Errorf("invalid public runtime observation binding") }
+	re := osMatrixRegexes()
 	binding := matrix.ReferenceBinding
-	if matrix.SchemaVersion != 3 || !osMatrixRelease.MatchString(matrix.RequestedStackKitsVersion) || binding == nil ||
+	if matrix.SchemaVersion != 3 || !re.release.MatchString(matrix.RequestedStackKitsVersion) || binding == nil ||
 		binding.RequestedRelease != matrix.RequestedStackKitsVersion || !osMatrixOneOf(binding.Scope, "product-artifact", "test-window-candidate") ||
 		!validOSMatrixRuntime(binding.RuntimeIdentity) || binding.OperationScope != "" && binding.OperationScope != "retained-selective-files-removal" ||
 		matrix.CurrentPassCount == nil || *matrix.CurrentPassCount < 0 {
@@ -600,7 +620,7 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 	}
 	if !bytes.Equal(matrix.TestedStackKitsVersion, []byte("null")) {
 		var tested string
-		if json.Unmarshal(matrix.TestedStackKitsVersion, &tested) != nil || !osMatrixRelease.MatchString(tested) {
+		if json.Unmarshal(matrix.TestedStackKitsVersion, &tested) != nil || !re.release.MatchString(tested) {
 			return bad()
 		}
 	}
@@ -625,7 +645,7 @@ func validateOSMatrixRuntimeObservations(matrix osMatrixDoc) error {
 		if err := validateOSMatrixPublicDigests(observation); err != nil {
 			return err
 		}
-		if observation.TestedRelease != "" && !osMatrixRelease.MatchString(observation.TestedRelease) {
+		if observation.TestedRelease != "" && !re.release.MatchString(observation.TestedRelease) {
 			return bad()
 		}
 		if observation.ObservedAt != "" {

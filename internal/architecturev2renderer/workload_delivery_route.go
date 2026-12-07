@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/kombifyio/stackkits/internal/householdapps"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
@@ -678,6 +681,78 @@ func validateParsedApplicationDeliveryRoute(
 	return nil
 }
 
+var (
+	pinnedStringListCache sync.Map // string -> []string
+	pinnedStringListCount atomic.Int32
+)
+
+const maxPinnedStringListEntries = 64
+
+func pinnedStringListReadOnly(raw string) ([]string, error) {
+	if cached, ok := pinnedStringListCache.Load(raw); ok {
+		return cached.([]string), nil
+	}
+	var parsed []string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		return nil, err
+	}
+	if pinnedStringListCount.Load() < maxPinnedStringListEntries {
+		if _, loaded := pinnedStringListCache.LoadOrStore(raw, parsed); !loaded {
+			pinnedStringListCount.Add(1)
+		}
+	}
+	return parsed, nil
+}
+
+func pinnedStringListClone(raw string) ([]string, error) {
+	list, err := pinnedStringListReadOnly(raw)
+	if err != nil {
+		return nil, err
+	}
+	return slices.Clone(list), nil
+}
+
+var forbiddenApplicationRouteAuthorityKeys = map[string]struct{}{
+	"credential": {}, "credentials": {}, "credentialref": {}, "credentialrefs": {},
+	"secret": {}, "secrets": {}, "secretref": {}, "secretrefs": {},
+	"managementaddress": {}, "managementaddresses": {}, "socketpath": {},
+	"daemonref": {}, "daemoninstanceref": {}, "providerendpoint": {},
+	"providertoken": {}, "accountref": {}, "resourceid": {}, "leaseid": {},
+}
+
+func isForbiddenApplicationRouteAuthorityKey(key string) bool {
+	var stack [32]byte
+	if len(key) <= len(stack) {
+		hasUpper := false
+		for i := 0; i < len(key); i++ {
+			c := key[i]
+			if c >= 0x80 {
+				_, blocked := forbiddenApplicationRouteAuthorityKeys[strings.ToLower(key)]
+				return blocked
+			}
+			if c >= 'A' && c <= 'Z' {
+				hasUpper = true
+			}
+		}
+		if !hasUpper {
+			_, blocked := forbiddenApplicationRouteAuthorityKeys[key]
+			return blocked
+		}
+		buf := stack[:len(key)]
+		for i := 0; i < len(key); i++ {
+			c := key[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		_, blocked := forbiddenApplicationRouteAuthorityKeys[string(buf)]
+		return blocked
+	}
+	_, blocked := forbiddenApplicationRouteAuthorityKeys[strings.ToLower(key)]
+	return blocked
+}
+
 func rejectForbiddenApplicationRouteAuthority(raw []byte, path string) error {
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -685,19 +760,12 @@ func rejectForbiddenApplicationRouteAuthority(raw []byte, path string) error {
 	if err := decoder.Decode(&value); err != nil {
 		return wrap(ErrInvalidPlan, path, "decode route projection", err)
 	}
-	forbidden := map[string]struct{}{
-		"credential": {}, "credentials": {}, "credentialref": {}, "credentialrefs": {},
-		"secret": {}, "secrets": {}, "secretref": {}, "secretrefs": {},
-		"managementaddress": {}, "managementaddresses": {}, "socketpath": {},
-		"daemonref": {}, "daemoninstanceref": {}, "providerendpoint": {},
-		"providertoken": {}, "accountref": {}, "resourceid": {}, "leaseid": {},
-	}
 	var visit func(any) error
 	visit = func(current any) error {
 		switch typed := current.(type) {
 		case map[string]any:
 			for key, child := range typed {
-				if _, blocked := forbidden[strings.ToLower(key)]; blocked {
+				if isForbiddenApplicationRouteAuthorityKey(key) {
 					return fail(ErrInvalidPlan, path+"."+key, "route projection contains forbidden provider, credential, or host authority")
 				}
 				if err := visit(child); err != nil {

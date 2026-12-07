@@ -178,6 +178,12 @@ func requiredStringArray(object map[string]json.RawMessage, name, valuePath stri
 func decodeStrict(data []byte, target any) error { return decodeJSON(data, target, true) }
 
 func decodeJSON(data []byte, target any, strict bool) error {
+	if !strict {
+		switch target.(type) {
+		case *string, *[]string, *bool, *int, *map[string]json.RawMessage, *[]json.RawMessage:
+			return json.Unmarshal(data, target)
+		}
+	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	if strict {

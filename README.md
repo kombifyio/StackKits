@@ -204,7 +204,7 @@ Select the kit with `stackkit init`:
 <!-- kit-support:begin -->
 | Kit | Target | Status |
 | --- | --- | --- |
-| Basement Kit | an existing Linux host at home | Preview (qualification pending) |
+| Basement Kit | an existing Linux host at home | [supported at v0.62.16](https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/window-qualification-runs.json) |
 | Cloud Kit | an existing VPS with your own domain | Preview (not in Beta scope) |
 | Modern Homelab | Home + Cloud, joined by an explicit federation bridge | Preview (not in Beta scope) |
 <!-- kit-support:end -->

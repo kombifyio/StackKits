@@ -228,8 +228,10 @@ func (o *observation) compareHomeRuleset(ctx context.Context) (State, string, st
 	return StateCompliant, "", ""
 }
 
+var nftCounterPattern = regexp.MustCompile(`counter packets [0-9]+ bytes [0-9]+`)
+
 func normalizeRuleset(text string) string {
-	text = regexp.MustCompile(`counter packets [0-9]+ bytes [0-9]+`).ReplaceAllString(text, "counter")
+	text = nftCounterPattern.ReplaceAllString(text, "counter")
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	out := make([]string, 0, len(lines))
 	for _, line := range lines {

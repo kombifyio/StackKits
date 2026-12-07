@@ -111,10 +111,13 @@ type previewCandidateIndex struct {
 	Publication map[string]*bool       `json:"publication"`
 }
 
+var (
+	previewCandidateCommitPattern   = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	previewCandidatePositivePattern = regexp.MustCompile(`^[1-9][0-9]*$`)
+)
+
 func (provenance PreviewCandidateProvenance) Validate() error {
-	commit := regexp.MustCompile(`^[0-9a-f]{40}$`)
-	positive := regexp.MustCompile(`^[1-9][0-9]*$`)
-	if provenance.SchemaVersion != PreviewCandidateProvenanceSchema || provenance.Source.Repository != previewCandidateRepository || !commit.MatchString(provenance.Source.Commit) || !commit.MatchString(provenance.Source.Tree) || !commit.MatchString(provenance.Source.ExportTree) || provenance.Producer.Workflow != previewCandidateWorkflow || provenance.Producer.WorkflowRef != previewCandidateWorkflowRef || provenance.Producer.WorkflowSHA != provenance.Source.Commit || provenance.Producer.Event != "workflow_dispatch" || !positive.MatchString(provenance.Producer.RunID) || !positive.MatchString(provenance.Producer.RunAttempt) || !positive.MatchString(provenance.Artifact.ID) {
+	if provenance.SchemaVersion != PreviewCandidateProvenanceSchema || provenance.Source.Repository != previewCandidateRepository || !previewCandidateCommitPattern.MatchString(provenance.Source.Commit) || !previewCandidateCommitPattern.MatchString(provenance.Source.Tree) || !previewCandidateCommitPattern.MatchString(provenance.Source.ExportTree) || provenance.Producer.Workflow != previewCandidateWorkflow || provenance.Producer.WorkflowRef != previewCandidateWorkflowRef || provenance.Producer.WorkflowSHA != provenance.Source.Commit || provenance.Producer.Event != "workflow_dispatch" || !previewCandidatePositivePattern.MatchString(provenance.Producer.RunID) || !previewCandidatePositivePattern.MatchString(provenance.Producer.RunAttempt) || !previewCandidatePositivePattern.MatchString(provenance.Artifact.ID) {
 		return errors.New("candidate provenance must identify the exact private main workflow dispatch, source and artifact")
 	}
 	for _, digest := range []string{provenance.IndexSHA256, provenance.IndexAttestationSHA256, provenance.PayloadAttestationSHA256, provenance.TrustedRootSHA256, provenance.Artifact.SHA256} {

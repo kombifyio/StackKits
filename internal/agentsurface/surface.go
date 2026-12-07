@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
+	"sync"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 )
@@ -112,18 +114,80 @@ type catalogFile struct {
 	Surfaces      map[string]Surface `json:"surfaces"`
 }
 
+var (
+	embeddedCatalogOnce  sync.Once
+	embeddedCatalogCache map[string]Surface
+	embeddedCatalogErr   error
+)
+
+func loadEmbeddedCatalogReadOnly() (map[string]Surface, error) {
+	embeddedCatalogOnce.Do(func() {
+		var file catalogFile
+		if err := json.Unmarshal(embeddedCatalog, &file); err != nil {
+			embeddedCatalogErr = fmt.Errorf("decode embedded agent-surface catalog: %w", err)
+			return
+		}
+		if file.SchemaVersion != SchemaVersion {
+			embeddedCatalogErr = fmt.Errorf("embedded agent-surface catalog schema %q, want %s", file.SchemaVersion, SchemaVersion)
+			return
+		}
+		if file.Surfaces == nil {
+			file.Surfaces = map[string]Surface{}
+		}
+		embeddedCatalogCache = file.Surfaces
+	})
+	if embeddedCatalogErr != nil {
+		return nil, embeddedCatalogErr
+	}
+	return embeddedCatalogCache, nil
+}
+
+func cloneSurface(src Surface) Surface {
+	dst := src
+	dst.ProductMCPs = slices.Clone(src.ProductMCPs)
+	dst.APIs = slices.Clone(src.APIs)
+	if src.Skills != nil {
+		dst.Skills = make([]Skill, len(src.Skills))
+		for i, sk := range src.Skills {
+			sk.Alternatives = slices.Clone(sk.Alternatives)
+			sk.Operations = slices.Clone(sk.Operations)
+			dst.Skills[i] = sk
+		}
+	}
+	if src.Operations != nil {
+		dst.Operations = make([]Operation, len(src.Operations))
+		for i, op := range src.Operations {
+			op.Alternatives = slices.Clone(op.Alternatives)
+			op.InputSchema = bytes.Clone(op.InputSchema)
+			dst.Operations[i] = op
+		}
+	}
+	if src.Knowledge != nil {
+		k := *src.Knowledge
+		k.Articles = slices.Clone(k.Articles)
+		if k.SecurityNotes != nil {
+			notes := make(map[string]string, len(k.SecurityNotes))
+			for key, val := range k.SecurityNotes {
+				notes[key] = val
+			}
+			k.SecurityNotes = notes
+		}
+		dst.Knowledge = &k
+	}
+	dst.CLIHelpers = slices.Clone(src.CLIHelpers)
+	return dst
+}
+
 func LoadEmbeddedCatalog() (map[string]Surface, error) {
-	var file catalogFile
-	if err := json.Unmarshal(embeddedCatalog, &file); err != nil {
-		return nil, fmt.Errorf("decode embedded agent-surface catalog: %w", err)
+	cached, err := loadEmbeddedCatalogReadOnly()
+	if err != nil {
+		return nil, err
 	}
-	if file.SchemaVersion != SchemaVersion {
-		return nil, fmt.Errorf("embedded agent-surface catalog schema %q, want %s", file.SchemaVersion, SchemaVersion)
+	out := make(map[string]Surface, len(cached))
+	for k, v := range cached {
+		out[k] = cloneSurface(v)
 	}
-	if file.Surfaces == nil {
-		file.Surfaces = map[string]Surface{}
-	}
-	return file.Surfaces, nil
+	return out, nil
 }
 
 func Project(selected []string, catalog map[string]Surface) Document {
@@ -183,11 +247,15 @@ func Encode(doc Document) ([]byte, error) {
 }
 
 func WriteWorkspace(root string, selected []string) error {
-	catalog, err := LoadEmbeddedCatalog()
+	catalog, err := loadEmbeddedCatalogReadOnly()
 	if err != nil {
 		return err
 	}
-	data, err := Encode(Project(selected, catalog))
+	return writeWorkspaceDocument(root, Project(selected, catalog))
+}
+
+func writeWorkspaceDocument(root string, doc Document) error {
+	data, err := Encode(doc)
 	if err != nil {
 		return err
 	}
@@ -215,14 +283,15 @@ func WriteWorkspaceFromSpec(root, specPath string) error {
 	for ref := range workloads {
 		selected = append(selected, ref)
 	}
-	if err := WriteWorkspace(root, selected); err != nil {
-		return err
-	}
-	catalog, err := LoadEmbeddedCatalog()
+	catalog, err := loadEmbeddedCatalogReadOnly()
 	if err != nil {
 		return err
 	}
-	return WriteProductMCPClients(root, spec, Project(selected, catalog))
+	doc := Project(selected, catalog)
+	if err := writeWorkspaceDocument(root, doc); err != nil {
+		return err
+	}
+	return WriteProductMCPClients(root, spec, doc)
 }
 
 func CatalogBytes(surfaces map[string]Surface) ([]byte, error) {

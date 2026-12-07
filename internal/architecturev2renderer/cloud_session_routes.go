@@ -171,6 +171,12 @@ func cloudSessionTopology(unit RenderUnit) (addressplan.SessionTopology, error) 
 	return topology, topology.ValidateTransitionFrom(before)
 }
 
+var (
+	tinyAuthLabelProviderAnchorPattern = regexp.MustCompile(`(?m)^([ ]+)TINYAUTH_LABELPROVIDER: none\n`)
+	cloudTinyAuthRouterHostPattern     = regexp.MustCompile("routers[.]tinyauth[.]rule=Host\\(`([a-z0-9.-]+)`\\)")
+	cloudHubRouterHostPattern          = regexp.MustCompile("routers[.]hub[.]rule=Host\\(`([a-z0-9.-]+)`\\)")
+)
+
 func renderCloudSessionTopology(content []byte, before, after addressplan.SessionTopology) []byte {
 	if before == after {
 		return content
@@ -178,7 +184,7 @@ func renderCloudSessionTopology(content []byte, before, after addressplan.Sessio
 	content = []byte(strings.NewReplacer(before.TinyAuthHost, after.TinyAuthHost, before.HubHost, after.HubHost).Replace(string(content)))
 	// Environment overrides follow both immutable custody env files. Only
 	// public URLs move; client identity, secret and issuer stay in their seals.
-	anchor := regexp.MustCompile(`(?m)^([ ]+)TINYAUTH_LABELPROVIDER: none\n`).FindSubmatchIndex(content)
+	anchor := tinyAuthLabelProviderAnchorPattern.FindSubmatchIndex(content)
 	if len(anchor) != 4 {
 		return nil
 	}
@@ -190,10 +196,10 @@ func renderCloudSessionTopology(content []byte, before, after addressplan.Sessio
 func cloudArtifactSessionTopology(content []byte, before addressplan.SessionTopology) (addressplan.SessionTopology, bool) {
 	topology := before
 	for _, field := range []struct {
-		router string
-		target *string
-	}{{"tinyauth", &topology.TinyAuthHost}, {"hub", &topology.HubHost}} {
-		matches := regexp.MustCompile("routers[.]"+field.router+"[.]rule=Host\\(`([a-z0-9.-]+)`\\)").FindAllSubmatch(content, -1)
+		pattern *regexp.Regexp
+		target  *string
+	}{{cloudTinyAuthRouterHostPattern, &topology.TinyAuthHost}, {cloudHubRouterHostPattern, &topology.HubHost}} {
+		matches := field.pattern.FindAllSubmatch(content, -1)
 		if len(matches) != 1 {
 			return topology, false
 		}

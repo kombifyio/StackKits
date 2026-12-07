@@ -67,8 +67,24 @@ func RestoreExitCode(err error) int {
 	}
 }
 
-var unitExecutable = regexp.MustCompile(`^/[A-Za-z0-9._/+-]{1,1000}$`)
 var systemdVersion = regexp.MustCompile(`^systemd ([0-9]{1,5})\b`)
+
+// isValidUnitExecutable matches `^/[A-Za-z0-9._/+-]{1,1000}$` without
+// expanding a 1000-state NFA during package init.
+func isValidUnitExecutable(s string) bool {
+	if len(s) < 2 || len(s) > 1001 || s[0] != '/' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == '/' || c == '+' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // requireSystemd refuses a host whose systemd would reject or ignore the
 // restore unit's Restart=on-failure on a oneshot service.
@@ -118,7 +134,7 @@ func restoreWantsLink(network string) string {
 // starts the application without its rules. Restart= on a oneshot unit needs
 // systemd 244 or newer (installRestore checks it).
 func RestoreUnitFile(network, executable string) (string, error) {
-	if !unitExecutable.MatchString(executable) || strings.Contains(executable, "//") || filepath.Clean(executable) != executable {
+	if !isValidUnitExecutable(executable) || strings.Contains(executable, "//") || filepath.Clean(executable) != executable {
 		return "", errors.New("own firewall: restore unit requires a plain absolute kit executable path")
 	}
 	return "[Unit]\n" +

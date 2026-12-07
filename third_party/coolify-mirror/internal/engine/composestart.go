@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -50,7 +51,7 @@ func directComposeStart(ctx context.Context, in *coolify.Instance, uuid, commit 
 	if f.Raw {
 		return "", "raw compose deployment"
 	}
-	if !strings.HasPrefix(f.Workdir, "/data/coolify/") || strings.Contains(f.Workdir, "..") {
+	if !strings.HasPrefix(f.Workdir, "/data/coolify/") || strings.Contains(f.Workdir, "..") || deniedHostPath(filepath.Clean(f.Workdir)) {
 		return "", "unexpected configuration directory " + f.Workdir
 	}
 	present := func(s string) bool {
@@ -88,10 +89,10 @@ func directComposeStart(ctx context.Context, in *coolify.Instance, uuid, commit 
 	}
 
 	location := "/" + strings.TrimLeft(f.Location, "/")
-	if err := writeKeepingMode(filepath.Join(f.Workdir, location), []byte(f.Compose)); err != nil {
+	if err := writeKeepingMode(f.Workdir, location, []byte(f.Compose)); err != nil {
 		return "", err.Error()
 	}
-	if err := writeKeepingMode(filepath.Join(f.Workdir, ".env"), []byte(f.Env+"\n")); err != nil {
+	if err := writeKeepingMode(f.Workdir, ".env", []byte(f.Env+"\n")); err != nil {
 		return "", err.Error()
 	}
 	if err := docker.EnsureNetwork(ctx, uuid); err != nil {
@@ -198,26 +199,90 @@ func tail(s string, n int) string {
 	return s[len(s)-n:]
 }
 
-// writeKeepingMode replaces a file, keeping the mode and owner of the
-// previous one (Coolify's files belong to its own user).
-func writeKeepingMode(path string, data []byte) error {
+// writeKeepingMode replaces the file rel below workdir, keeping the mode and
+// owner of the previous one (Coolify's files belong to its own user).
+//
+// kombify: workdir holds restored data, so the write is confined to it
+// through os.Root (a rel or a symlink that leads outside workdir is refused),
+// workdir itself must be a real directory, the previous file only lends its
+// mode and owner when it is a regular file (never a symlink target's), the
+// temporary file is created exclusively and the rename replaces a symlink at
+// rel instead of writing through it.
+func writeKeepingMode(workdir, rel string, data []byte) error {
+	root, err := openRealDir(workdir, true)
+	if err != nil {
+		return fmt.Errorf("configuration directory: %w", err)
+	}
+	defer root.Close()
+	rel = strings.TrimLeft(rel, "/")
 	mode := os.FileMode(0o600)
 	uid, gid := -1, -1
-	if st, err := os.Stat(path); err == nil {
+	if st, err := root.Lstat(rel); err == nil && st.Mode().IsRegular() {
 		mode = st.Mode().Perm()
 		uid, gid = fileOwner(st)
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	if dir := filepath.Dir(rel); dir != "." {
+		if err := root.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+	}
+	tmp := rel + ".cm-tmp"
+	if err := root.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	tmp := path + ".cm-tmp"
-	if err := os.WriteFile(tmp, data, mode); err != nil {
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
 		return err
 	}
-	if uid >= 0 {
-		_ = os.Chown(tmp, uid, gid)
+	_, err = f.Write(data)
+	if uid >= 0 && err == nil {
+		_ = f.Chown(uid, gid)
 	}
-	return os.Rename(tmp, path)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = root.Remove(tmp)
+		return err
+	}
+	return root.Rename(tmp, rel)
+}
+
+// openRealDir opens dir, which must be a real directory and not a symlink, as
+// an os.Root (kombify). The path is cleaned first, because Lstat follows a
+// symlink named with a trailing slash, and the opened directory must be the
+// one Lstat saw, because os.OpenRoot follows a symlink swapped in between.
+// With create, a missing dir is created first.
+func openRealDir(dir string, create bool) (*os.Root, error) {
+	dir = filepath.Clean(dir)
+	if create {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return nil, err
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return nil, fmt.Errorf("%s is not a real directory", dir)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	d, err := root.OpenFile(".", os.O_RDONLY, 0)
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	dfi, err := d.Stat()
+	d.Close()
+	if err != nil || !os.SameFile(fi, dfi) {
+		root.Close()
+		return nil, fmt.Errorf("%s changed while it was opened", dir)
+	}
+	return root, nil
 }
 
 func fileOwner(st os.FileInfo) (int, int) {

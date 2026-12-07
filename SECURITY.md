@@ -15,13 +15,13 @@ if you have one. Never include live credentials or personal data.
 
 These are targets, not contractual promises.
 
-- Acknowledgement: within 48 hours
+- Acknowledgement: we aim to acknowledge reports within 72 hours on a best-effort basis. There is no service-level agreement during the Public Beta.
 - High and critical severity: a fix or mitigation plan within 14 days
 - Lower severity: scheduled into the normal release process
 
 ## Supported versions
 
-Fixes go to the latest stable release; StackKits ships Stable only.
+Fixes go to the latest release.
 
 ## Security baseline
 

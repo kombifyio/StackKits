@@ -130,9 +130,72 @@ var secretPair = regexp.MustCompile(`(?i)("?\b(?:token|password|passwd|secret|ap
 var bearerToken = regexp.MustCompile(`(?i)(bearer\s+)[A-Za-z0-9._~+/-]+=*`)
 
 func Redact(input string) string {
-	out := secretPair.ReplaceAllString(input, `${1}<redacted>`)
-	out = bearerToken.ReplaceAllString(out, `${1}<redacted>`)
+	if input == "" {
+		return input
+	}
+	out := input
+	if (strings.IndexByte(out, ':') >= 0 || strings.IndexByte(out, '=') >= 0) && mayContainRolloutSecretKey(out) {
+		out = secretPair.ReplaceAllString(out, `${1}<redacted>`)
+	}
+	if len(out) >= 8 && containsASCIIFoldBearer(out) {
+		out = bearerToken.ReplaceAllString(out, `${1}<redacted>`)
+	}
 	return out
+}
+
+// containsASCIIFoldBearer reports whether s contains ASCII case-insensitive
+// "bearer". None of 'b', 'e', 'a', 'r' have non-ASCII Unicode simple
+// case-folding equivalents, so this preserves (?i) Unicode parity.
+func containsASCIIFoldBearer(s string) bool {
+	for i := 0; i <= len(s)-6; i++ {
+		if s[i]|0x20 == 'b' &&
+			s[i+1]|0x20 == 'e' &&
+			s[i+2]|0x20 == 'a' &&
+			s[i+3]|0x20 == 'r' &&
+			s[i+4]|0x20 == 'e' &&
+			s[i+5]|0x20 == 'r' {
+			return true
+		}
+	}
+	return false
+}
+
+// mayContainRolloutSecretKey is a zero-alloc ASCII pre-filter for secretPair.
+// Any non-ASCII byte immediately returns true so Unicode simple case-folding
+// (\u017f, \u212a) always falls through to the regex.
+func mayContainRolloutSecretKey(s string) bool {
+	n := len(s)
+	for i := 0; i < n; i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return true
+		}
+		switch c | 0x20 {
+		case 't':
+			if i+5 <= n && s[i+1]|0x20 == 'o' && s[i+2]|0x20 == 'k' && s[i+3]|0x20 == 'e' && s[i+4]|0x20 == 'n' {
+				return true
+			}
+		case 'p':
+			if i+5 <= n && s[i+1]|0x20 == 'a' && s[i+2]|0x20 == 's' && s[i+3]|0x20 == 's' && s[i+4]|0x20 == 'w' {
+				return true
+			}
+			if i+6 <= n && s[i+1]|0x20 == 'r' && s[i+2]|0x20 == 'i' && s[i+3]|0x20 == 'v' && s[i+4]|0x20 == 'a' && s[i+5]|0x20 == 't' {
+				return true
+			}
+		case 'e':
+			if i+5 <= n && s[i+1]|0x20 == 'c' && s[i+2]|0x20 == 'r' && s[i+3]|0x20 == 'e' && s[i+4]|0x20 == 't' {
+				return true
+			}
+			if i+6 <= n && s[i+1]|0x20 == 'n' && s[i+2]|0x20 == 'c' && s[i+3]|0x20 == 'r' && s[i+4]|0x20 == 'y' && s[i+5]|0x20 == 'p' {
+				return true
+			}
+		case 'a':
+			if i+3 <= n && s[i+1]|0x20 == 'p' && s[i+2]|0x20 == 'i' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func ClassifyFailure(input string) string {

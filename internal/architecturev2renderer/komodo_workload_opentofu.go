@@ -1,7 +1,6 @@
 package architecturev2renderer
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -30,19 +29,17 @@ func RenderKomodoWorkloadOpenTofu(spec KomodoWorkloadSpec) ([]byte, error) {
 		!komodoObjectID.MatchString(spec.ServerID) || spec.HeldID != "" && !komodoObjectID.MatchString(spec.HeldID) {
 		return nil, errors.New("Komodo provider root requires an exact host project, server and held stack identity")
 	}
-	ignored := spec.IgnoredServices
-	if ignored == nil {
-		ignored = []string{}
-	}
-	for _, service := range ignored {
+	// Every value is an HCL literal from the HCL writer (HCLQuote), never a
+	// JSON encoding, so the rendered root stays valid native syntax.
+	q := HCLQuote
+	ignored := make([]string, len(spec.IgnoredServices))
+	for i, service := range spec.IgnoredServices {
 		if !composePayloadProjectPattern.MatchString(service) {
 			return nil, errors.New("invalid Komodo ignored service")
 		}
+		ignored[i] = q(service)
 	}
-	q := func(value any) string {
-		raw, _ := json.Marshal(value)
-		return strings.ReplaceAll(strings.ReplaceAll(string(raw), "${", "$${"), "%{", "%%{")
-	}
+	ignoredList := "[" + strings.Join(ignored, ",") + "]"
 	// Lifecycle exists before deployment can start. Destroy reverses that edge:
 	// deploy, then API teardown, then guarded configuration deletion. Updates replace only deploy,
 	// which has no destroy provisioner and cannot interrupt the running stack.
@@ -51,7 +48,7 @@ func RenderKomodoWorkloadOpenTofu(spec KomodoWorkloadSpec) ([]byte, error) {
   required_providers {
     komodo = {
       source = "sebastianfs82/komodo"
-      version = "%s"
+      version = %s
     }
   }
 }
@@ -120,5 +117,5 @@ resource "terraform_data" "komodo_lifecycle" {
     quiet = true
   }
 }
-`, KomodoProviderVersion, q(spec.ProjectName), q(spec.ServerID), q(spec.ProjectName), q(spec.Directory), q(ignored), q(spec.ProjectName), q(spec.ProjectName))), nil
+`, q(KomodoProviderVersion), q(spec.ProjectName), q(spec.ServerID), q(spec.ProjectName), q(spec.Directory), ignoredList, q(spec.ProjectName), q(spec.ProjectName))), nil
 }

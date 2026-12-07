@@ -1,11 +1,18 @@
 package cue
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
+	"hash"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"cuelang.org/go/cue"
+	"cuelang.org/go/cue/build"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
 )
@@ -164,6 +171,185 @@ func (r *ModuleReader) ReadModule(modulePath string) (ModuleContract, error) {
 	return r.readModule(modulePath)
 }
 
+type moduleFoundationCacheEntry struct {
+	ctx         *cue.Context
+	inst        *build.Instance
+	importPath  string
+	fingerprint [sha256.Size]byte
+	builds      int
+}
+
+const (
+	maxCachedModuleFoundationRoots  = 4
+	maxCachedModuleFoundationBuilds = 32
+)
+
+var (
+	moduleFoundationMu    sync.Mutex
+	moduleFoundationCache map[string]*moduleFoundationCacheEntry
+)
+
+func hashCUEFile(h hash.Hash, label, filePath string, buf []byte) error {
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return fmt.Errorf("%s is a directory", filePath)
+	}
+	_, _ = h.Write([]byte(label))
+	_, _ = h.Write([]byte{0})
+	n, err := io.CopyBuffer(h, f, buf)
+	if err != nil {
+		return err
+	}
+	var lenBuf [8]byte
+	binary.LittleEndian.PutUint64(lenBuf[:], uint64(n))
+	_, _ = h.Write(lenBuf[:])
+	return nil
+}
+
+func hashDirCUEFiles(h hash.Hash, prefix, dir string, buf []byte) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".cue") {
+			continue
+		}
+		if err := hashCUEFile(h, prefix+entry.Name(), filepath.Join(dir, entry.Name()), buf); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func moduleFoundationFingerprint(foundationImp *build.Instance, repoRoot string) ([sha256.Size]byte, bool) {
+	if foundationImp == nil || foundationImp.Dir == "" {
+		return [sha256.Size]byte{}, false
+	}
+	absRoot, err := filepath.Abs(repoRoot)
+	if err != nil {
+		absRoot = filepath.Clean(repoRoot)
+	}
+	cleanFoundationDir := filepath.Clean(foundationImp.Dir)
+	for _, bf := range foundationImp.BuildFiles {
+		if bf == nil {
+			continue
+		}
+		if bf.Source != nil {
+			return [sha256.Size]byte{}, false
+		}
+		if bf.Filename != "" {
+			fileDir := filepath.Clean(filepath.Dir(bf.Filename))
+			if fileDir != cleanFoundationDir && fileDir != absRoot {
+				return [sha256.Size]byte{}, false
+			}
+		}
+	}
+
+	h := sha256.New()
+	var copyBuf [32 * 1024]byte
+
+	modCuePath := filepath.Join(absRoot, "cue.mod", "module.cue")
+	if err := hashCUEFile(h, "cue.mod/module.cue", modCuePath, copyBuf[:]); err != nil {
+		if os.IsNotExist(err) {
+			_, _ = h.Write([]byte("cue.mod/module.cue\x00missing\x00"))
+		} else {
+			return [sha256.Size]byte{}, false
+		}
+	}
+	if absRoot != cleanFoundationDir {
+		if !hashDirCUEFiles(h, "root/", absRoot, copyBuf[:]) {
+			return [sha256.Size]byte{}, false
+		}
+	}
+	if !hashDirCUEFiles(h, "foundation/", cleanFoundationDir, copyBuf[:]) {
+		return [sha256.Size]byte{}, false
+	}
+
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum, true
+}
+
+func findDirectModuleFoundationImport(repoRoot string, inst *build.Instance) (int, *build.Instance) {
+	if repoRoot == "" || inst == nil {
+		return -1, nil
+	}
+	absRoot, err := filepath.Abs(repoRoot)
+	if err != nil {
+		absRoot = filepath.Clean(repoRoot)
+	}
+	wantDir := filepath.Join(absRoot, "foundation")
+	for i, imp := range inst.Imports {
+		if imp == nil || imp.Dir == "" || imp.Err != nil {
+			continue
+		}
+		if filepath.Clean(imp.Dir) != wantDir {
+			continue
+		}
+		hasLocalSubImport := false
+		for _, sub := range imp.Imports {
+			if sub != nil && sub.Dir != "" {
+				hasLocalSubImport = true
+				break
+			}
+		}
+		if !hasLocalSubImport {
+			return i, imp
+		}
+	}
+	return -1, nil
+}
+
+// acquireModuleFoundationLocked returns a cached cue.Context and compiled
+// foundation *build.Instance for foundationImp, compiling and caching it on
+// miss, fingerprint change, or when the context's build budget would be
+// exceeded. Calls needing more than half the budget get an uncached private
+// context. Caller must hold moduleFoundationMu.
+func acquireModuleFoundationLocked(foundationImp *build.Instance, fp [sha256.Size]byte, neededBuilds int) (*moduleFoundationCacheEntry, error) {
+	cacheKey := filepath.Clean(foundationImp.Dir)
+	entry := moduleFoundationCache[cacheKey]
+	needsRebuild := entry == nil ||
+		entry.fingerprint != fp ||
+		entry.importPath != foundationImp.ImportPath ||
+		entry.builds >= maxCachedModuleFoundationBuilds ||
+		(entry.builds > 0 && entry.builds+neededBuilds > maxCachedModuleFoundationBuilds)
+	if needsRebuild {
+		ctx := cuecontext.New()
+		if err := ctx.BuildInstance(foundationImp).Err(); err != nil {
+			return nil, fmt.Errorf("failed to build CUE value: %w", err)
+		}
+		entry = &moduleFoundationCacheEntry{
+			ctx:         ctx,
+			inst:        foundationImp,
+			importPath:  foundationImp.ImportPath,
+			fingerprint: fp,
+		}
+		// A call that alone needs more than half the build budget can never be
+		// followed by a reuse inside the budget, so retaining its context would
+		// only pin the compiled foundation (hundreds of MiB) until the next
+		// call. Hand it a private context that the caller drops on return.
+		if neededBuilds > maxCachedModuleFoundationBuilds/2 {
+			return entry, nil
+		}
+		if moduleFoundationCache == nil {
+			moduleFoundationCache = make(map[string]*moduleFoundationCacheEntry, maxCachedModuleFoundationRoots)
+		} else if _, replacing := moduleFoundationCache[cacheKey]; !replacing && len(moduleFoundationCache) >= maxCachedModuleFoundationRoots {
+			clear(moduleFoundationCache)
+		}
+		moduleFoundationCache[cacheKey] = entry
+	}
+	return entry, nil
+}
+
 // ReadAllModules scans the modules directory and extracts all ModuleContracts.
 //
 // All module packages are loaded in one load.Instances call, so they share
@@ -183,13 +369,57 @@ func (r *ModuleReader) ReadAllModules(modulesDir string) ([]ModuleContract, erro
 	for i, mp := range modulePaths {
 		args[i] = "./" + filepath.ToSlash(mp.Name)
 	}
-	instances := load.Instances(args, cueLoadConfig(modulesDir, modulesDir))
+	cfg := cueLoadConfig(modulesDir, modulesDir)
+	instances := load.Instances(args, cfg)
 	if len(instances) != len(modulePaths) {
 		return nil, fmt.Errorf("loaded %d CUE instances for %d modules in %s", len(instances), len(modulePaths), modulesDir)
 	}
 	for i, inst := range instances {
 		if inst.Err != nil {
 			return nil, fmt.Errorf("failed to read module %s: failed to load CUE instance: %w", modulePaths[i].Name, inst.Err)
+		}
+	}
+
+	// Reuse a fingerprint-validated compiled foundation instance across calls
+	// when modules import the repository's local foundation package.
+	if cfg.ModuleRoot != "" {
+		var firstFoundation *build.Instance
+		firstFoundationIdx := -1
+		for i, inst := range instances {
+			if _, imp := findDirectModuleFoundationImport(cfg.ModuleRoot, inst); imp != nil {
+				firstFoundation = imp
+				firstFoundationIdx = i
+				break
+			}
+		}
+		if firstFoundation != nil {
+			if fp, ok := moduleFoundationFingerprint(firstFoundation, cfg.ModuleRoot); ok {
+				moduleFoundationMu.Lock()
+				defer moduleFoundationMu.Unlock()
+
+				entry, err := acquireModuleFoundationLocked(firstFoundation, fp, len(modulePaths))
+				if err != nil {
+					return nil, fmt.Errorf("failed to read module %s: %w", modulePaths[firstFoundationIdx].Name, err)
+				}
+				contracts := make([]ModuleContract, 0, len(modulePaths))
+				for i, mp := range modulePaths {
+					inst := instances[i]
+					if idx, imp := findDirectModuleFoundationImport(cfg.ModuleRoot, inst); idx >= 0 && imp.ImportPath == entry.importPath {
+						inst.Imports[idx] = entry.inst
+					}
+					entry.builds++
+					contract, err := contractFromValue(entry.ctx.BuildInstance(inst), mp.Path)
+					if err != nil {
+						return nil, fmt.Errorf("failed to read module %s: %w", mp.Name, err)
+					}
+					mc, err := r.extractContract(contract)
+					if err != nil {
+						return nil, fmt.Errorf("failed to read module %s: %w", mp.Name, err)
+					}
+					contracts = append(contracts, mc)
+				}
+				return contracts, nil
+			}
 		}
 	}
 
@@ -224,6 +454,25 @@ func (r *ModuleReader) readModule(modulePath string) (ModuleContract, error) {
 	inst := instances[0]
 	if inst.Err != nil {
 		return ModuleContract{}, fmt.Errorf("failed to load CUE instance: %w", inst.Err)
+	}
+
+	if idx, foundationImp := findDirectModuleFoundationImport(cfg.ModuleRoot, inst); idx >= 0 {
+		if fp, ok := moduleFoundationFingerprint(foundationImp, cfg.ModuleRoot); ok {
+			moduleFoundationMu.Lock()
+			defer moduleFoundationMu.Unlock()
+
+			entry, err := acquireModuleFoundationLocked(foundationImp, fp, 1)
+			if err != nil {
+				return ModuleContract{}, err
+			}
+			inst.Imports[idx] = entry.inst
+			entry.builds++
+			contract, err := contractFromValue(entry.ctx.BuildInstance(inst), modulePath)
+			if err != nil {
+				return ModuleContract{}, err
+			}
+			return r.extractContract(contract)
+		}
 	}
 
 	contract, err := contractFromValue(r.ctx.BuildInstance(inst), modulePath)
@@ -552,7 +801,11 @@ func (r *ModuleReader) extractSettings(v cue.Value) *SettingsSpec {
 
 func (r *ModuleReader) extractServiceDef(v cue.Value) (ServiceDef, error) {
 	// Reuse the existing extractService logic from Extractor
-	ext := &Extractor{ctx: r.ctx}
+	ctx := v.Context()
+	if ctx == nil {
+		ctx = r.ctx
+	}
+	ext := &Extractor{ctx: ctx}
 	return ext.extractService(v)
 }
 

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -50,13 +49,53 @@ const (
 	LifetimeOnce = "once"
 )
 
-// The claim shapes the ledger signs, in the ledger's own vocabulary.
-var (
-	decisionIDPattern  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{3,127}$`)
-	surfacePattern     = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
-	intentDigestFormat = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
-	hexDigestFormat    = regexp.MustCompile(`^[a-f0-9]{64}$`)
-)
+// Claim shape validators matching the ledger's own vocabulary without
+// compiling bounded-repetition regexes during package init.
+func isValidDecisionID(s string) bool {
+	if len(s) < 4 || len(s) > 128 || !isASCIIAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if isASCIIAlnum(c) || c == '.' || c == '_' || c == ':' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isValidSurface(s string) bool {
+	if len(s) < 1 || len(s) > 40 || s[0] < 'a' || s[0] > 'z' {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isHexDigest64(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for i := 0; i < 64; i++ {
+		c := s[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isValidIntentDigest(s string) bool {
+	return len(s) == 71 && strings.HasPrefix(s, "sha256:") && isHexDigest64(s[7:])
+}
 
 // Refusal is a named refusal. The name is the contract; the message only
 // explains it.
@@ -292,17 +331,17 @@ func validateClaims(claims receiptClaims) error {
 		{"decisionId", claims.DecisionID},
 		{"operationId", claims.OperationID},
 	} {
-		if !decisionIDPattern.MatchString(member.value) {
+		if !isValidDecisionID(member.value) {
 			return refuse(RefusalInvalid, "the receipt %s is invalid", member.name)
 		}
 	}
-	if !surfacePattern.MatchString(claims.Surface) || claims.Surface == SurfaceEquipment {
+	if !isValidSurface(claims.Surface) || claims.Surface == SurfaceEquipment {
 		return refuse(RefusalInvalid, "the receipt surface is invalid")
 	}
 	if claims.Assurance != "L1" && claims.Assurance != "L2" {
 		return refuse(RefusalInvalid, "the receipt assurance is invalid")
 	}
-	if !intentDigestFormat.MatchString(claims.IntentDigest) {
+	if !isValidIntentDigest(claims.IntentDigest) {
 		return refuse(RefusalInvalid, "the receipt intent digest is invalid")
 	}
 	if claims.AnsweredBy.ID == "" || len(claims.AnsweredBy.ID) > 256 {
@@ -321,4 +360,4 @@ func parseInstant(value string) (time.Time, error) {
 }
 
 // ValidDigest reports whether a value is a hex SHA-256 digest.
-func ValidDigest(value string) bool { return hexDigestFormat.MatchString(value) }
+func ValidDigest(value string) bool { return isHexDigest64(value) }

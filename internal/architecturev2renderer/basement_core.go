@@ -10,8 +10,10 @@ import (
 	"gopkg.in/yaml.v3"
 	"net/netip"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
@@ -619,8 +621,10 @@ func ValidateBasementCoreLiteComposeArtifact(content []byte) bool {
 	return validateBasementCoreComposeArtifact(content, RenderBasementCoreLiteComposeForDomain, basementCoreLiteModuleID)
 }
 
+var basementCoreIDHostPattern = regexp.MustCompile("id\\.([a-z0-9.-]+)`")
+
 func validateBasementCoreComposeArtifact(content []byte, render func(string) []byte, coreModuleRef string) bool {
-	match := regexp.MustCompile("id\\.([a-z0-9.-]+)`").FindSubmatch(content)
+	match := basementCoreIDHostPattern.FindSubmatch(content)
 	if len(match) != 2 {
 		return false
 	}
@@ -686,9 +690,7 @@ type BasementCoreServiceContract struct {
 	HealthRequired bool
 }
 
-// BasementCoreServiceContracts returns the closed service set in stable ID
-// order. The CUE-owned renderer remains the source of this projection.
-func BasementCoreServiceContracts() []BasementCoreServiceContract {
+var basementCoreServiceContractsOnce = sync.OnceValue(func() []BasementCoreServiceContract {
 	var components []struct {
 		ID    string `json:"id"`
 		Image struct {
@@ -711,6 +713,12 @@ func BasementCoreServiceContracts() []BasementCoreServiceContract {
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Ref < result[j].Ref })
 	return result
+})
+
+// BasementCoreServiceContracts returns the closed service set in stable ID
+// order. The CUE-owned renderer remains the source of this projection.
+func BasementCoreServiceContracts() []BasementCoreServiceContract {
+	return slices.Clone(basementCoreServiceContractsOnce())
 }
 
 func basementCoreContract(kind, templateRef, schema string) RendererContract {
@@ -766,11 +774,12 @@ func (r basementCoreRenderer) RenderUnit(ctx context.Context, unit RenderUnit) (
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validateBasementCoreUnit(unit, r.contract, r.unitID, r.outputRef); err != nil {
+	siteBound, err := validateBasementCoreUnit(unit, r.contract, r.unitID, r.outputRef)
+	if err != nil {
 		return nil, err
 	}
-	compose := renderKopiaSourceVolumeBinds(unit, renderSiteListenerBindings(unit, r.render(unit)))
-	compose, err := renderTinyAuthRouteACLs(unit, compose)
+	compose := renderKopiaSourceVolumeBinds(unit, siteBound)
+	compose, err = renderTinyAuthRouteACLs(unit, compose)
 	if err != nil {
 		return nil, err
 	}
@@ -781,30 +790,30 @@ func (r basementCoreRenderer) RenderUnit(ctx context.Context, unit RenderUnit) (
 	return []UnitOutput{{Ref: r.outputRef, Bytes: compose}}, nil
 }
 
-func validateBasementCoreUnit(unit RenderUnit, contract RendererContract, unitID, outputRef string) error {
+func validateBasementCoreUnit(unit RenderUnit, contract RendererContract, unitID, outputRef string) ([]byte, error) {
 	return validateBasementCoreUnitOutputs(unit, contract, unitID, []string{outputRef})
 }
 
-func validateBasementCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string) error {
+func validateBasementCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string) ([]byte, error) {
 	return validateClosedLocalCoreUnitOutputs(unit, contract, unitID, outputRefs, basementClosedLocalCoreProfile())
 }
 
-func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string, profile closedLocalCoreProfile) error {
+func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string, profile closedLocalCoreProfile) ([]byte, error) {
 	path := "resolvedPlan.modules." + profile.moduleID + ".renderUnits." + unitID
 	domain, hasDomain := unit.NetworkDomainBase()
 	if !hasDomain || !basementDomainPattern.MatchString(domain) {
-		return fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.base", "%s requires a canonical resolved network domain", profile.displayName)
+		return nil, fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.base", "%s requires a canonical resolved network domain", profile.displayName)
 	}
 	if unit.ModuleID() != profile.moduleID || unit.ID() != unitID {
-		return fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", profile.moduleID, unitID)
+		return nil, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", profile.moduleID, unitID)
 	}
 	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
 		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
 		unit.ContractHash() != contract.ContractHash {
-		return fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered %s contract", profile.displayName)
+		return nil, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered %s contract", profile.displayName)
 	}
 	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "stackkit" {
-		return fail(ErrInvalidPlan, path+".runtime", "%s requires exact container/stackkit delivery", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".runtime", "%s requires exact container/stackkit delivery", profile.displayName)
 	}
 	engine, hasEngine := unit.RuntimeEngine()
 	imageRef, hasImage := unit.ContainerImageRef()
@@ -812,7 +821,7 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 	entry, hasEntry := unit.RuntimeEntryComponentRef()
 	if !hasEngine || engine != profile.runtimeEngine || !hasImage || imageRef != profile.imageRef ||
 		!hasDigest || imageDigest != profile.imageDigest || !hasEntry || entry != profile.entryComponent {
-		return fail(ErrInvalidPlan, path+".runtime", "runtime identity differs from the governed %s graph", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".runtime", "runtime identity differs from the governed %s graph", profile.displayName)
 	}
 	siteRef, hasSite := unit.SiteRef()
 	nodeRef, hasNode := unit.NodeRef()
@@ -820,14 +829,14 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 		unit.InstanceID() != unitID+"-node-"+nodeRef ||
 		!containsExact(unit.LogicalSiteRefs(), siteRef) ||
 		!containsExact(unit.LogicalNodeRefs(), nodeRef) {
-		return fail(ErrInvalidPlan, path+".instances", "%s requires one exact node-local target", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".instances", "%s requires one exact node-local target", profile.displayName)
 	}
 	if err := validateClosedLocalCoreInputs(unit, path, profile.displayName, profile.moduleID, true); err != nil {
-		return err
+		return nil, err
 	}
 	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
 		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return fail(ErrInvalidPlan, path+".interfaces", "%s renderer receives no provider or privileged host authority", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".interfaces", "%s renderer receives no provider or privileged host authority", profile.displayName)
 	}
 	var placement struct {
 		Scope       string `json:"scope"`
@@ -835,17 +844,17 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 	}
 	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
 		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
+		return nil, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
 	}
 	if outputs := unit.DeclaredOutputs(); !exactStringList(outputs, outputRefs) {
-		return fail(ErrInvalidPlan, path+".outputs", "requires exactly the governed outputs")
+		return nil, fail(ErrInvalidPlan, path+".outputs", "requires exactly the governed outputs")
 	}
 	if err := validateClosedLocalCoreComponents(unit.RuntimeComponentsJSON(), profile.componentsJSON, path+".runtime.components", profile.displayName); err != nil {
-		return err
+		return nil, err
 	}
 	var endpoints []rawModuleServiceEndpoint
 	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != len(profile.serviceEndpoints) {
-		return fail(ErrInvalidPlan, path+".serviceEndpoints", "requires the exact governed %s service endpoints", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires the exact governed %s service endpoints", profile.displayName)
 	}
 	expectedEndpoints := make(map[string]closedLocalCoreEndpoint, len(profile.serviceEndpoints))
 	for ref, endpoint := range profile.serviceEndpoints {
@@ -863,39 +872,80 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 			endpoint.HealthRef != expected.healthRef ||
 			!exactStringList(endpoint.AllowedIngressProtocols, []string{"http", "https"}) ||
 			!exactStringList(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
-			return fail(ErrInvalidPlan, path+".serviceEndpoints", "%s service route differs from the closed local contract", profile.displayName)
+			return nil, fail(ErrInvalidPlan, path+".serviceEndpoints", "%s service route differs from the closed local contract", profile.displayName)
 		}
 		delete(expectedEndpoints, endpoint.ServiceRef)
 	}
 	if len(expectedEndpoints) != 0 {
-		return fail(ErrInvalidPlan, path+".serviceEndpoints", "%s service endpoint set is incomplete", profile.displayName)
+		return nil, fail(ErrInvalidPlan, path+".serviceEndpoints", "%s service endpoint set is incomplete", profile.displayName)
 	}
-	if err := validateRuntimeListenerComposeParity(unit.RuntimeListenersJSON(), renderSiteListenerBindings(unit, profile.renderCompose(domain)), path+".runtimeListeners"); err != nil {
-		return err
+	siteBound := renderSiteListenerBindings(unit, profile.renderCompose(domain))
+	if err := validateRuntimeListenerComposeParity(unit.RuntimeListenersJSON(), siteBound, path+".runtimeListeners"); err != nil {
+		return nil, err
 	}
-	return nil
+	return siteBound, nil
+}
+
+const (
+	maxCachedExpectedCoreComponentEntries = 16
+	maxCachedExpectedCoreComponentKeyLen  = 256 * 1024
+)
+
+var expectedCoreComponentsCache struct {
+	mu      sync.RWMutex
+	entries map[string][]byte
+}
+
+func canonicalExpectedCoreComponents(expectedJSON, path, displayName string) ([]byte, error) {
+	if len(expectedJSON) <= maxCachedExpectedCoreComponentKeyLen {
+		expectedCoreComponentsCache.mu.RLock()
+		cached, ok := expectedCoreComponentsCache.entries[expectedJSON]
+		expectedCoreComponentsCache.mu.RUnlock()
+		if ok {
+			return cached, nil
+		}
+	}
+	var expected []map[string]any
+	if err := json.Unmarshal([]byte(expectedJSON), &expected); err != nil {
+		return nil, wrap(ErrRendererFailure, path, "decode built-in "+displayName+" contract", err)
+	}
+	normalizeBasementCoreComponentSets(expected)
+	sort.Slice(expected, func(i, j int) bool {
+		return componentSortString(expected[i]["id"]) < componentSortString(expected[j]["id"])
+	})
+	expectedCanonical, err := json.Marshal(expected)
+	if err != nil {
+		return nil, wrap(ErrRendererFailure, path, "canonicalize built-in Basement core contract", err)
+	}
+	if len(expectedJSON) <= maxCachedExpectedCoreComponentKeyLen {
+		expectedCoreComponentsCache.mu.Lock()
+		if expectedCoreComponentsCache.entries == nil {
+			expectedCoreComponentsCache.entries = make(map[string][]byte, 4)
+		}
+		if len(expectedCoreComponentsCache.entries) < maxCachedExpectedCoreComponentEntries {
+			expectedCoreComponentsCache.entries[expectedJSON] = expectedCanonical
+		}
+		expectedCoreComponentsCache.mu.Unlock()
+	}
+	return expectedCanonical, nil
 }
 
 func validateClosedLocalCoreComponents(data []byte, expectedJSON, path, displayName string) error {
 	var actual []map[string]any
-	var expected []map[string]any
 	if err := json.Unmarshal(data, &actual); err != nil {
 		return wrap(ErrInvalidPlan, path, "decode Basement core components", err)
 	}
-	if err := json.Unmarshal([]byte(expectedJSON), &expected); err != nil {
-		return wrap(ErrRendererFailure, path, "decode built-in "+displayName+" contract", err)
+	expectedCanonical, err := canonicalExpectedCoreComponents(expectedJSON, path, displayName)
+	if err != nil {
+		return err
 	}
 	normalizeBasementCoreComponentSets(actual)
-	normalizeBasementCoreComponentSets(expected)
-	sort.Slice(actual, func(i, j int) bool { return fmt.Sprint(actual[i]["id"]) < fmt.Sprint(actual[j]["id"]) })
-	sort.Slice(expected, func(i, j int) bool { return fmt.Sprint(expected[i]["id"]) < fmt.Sprint(expected[j]["id"]) })
+	sort.Slice(actual, func(i, j int) bool {
+		return componentSortString(actual[i]["id"]) < componentSortString(actual[j]["id"])
+	})
 	actualCanonical, err := json.Marshal(actual)
 	if err != nil {
 		return wrap(ErrInvalidPlan, path, "canonicalize Basement core components", err)
-	}
-	expectedCanonical, err := json.Marshal(expected)
-	if err != nil {
-		return wrap(ErrRendererFailure, path, "canonicalize built-in Basement core contract", err)
 	}
 	if !bytes.Equal(actualCanonical, expectedCanonical) {
 		actualHash := sha256.Sum256(actualCanonical)
@@ -913,17 +963,24 @@ func validateBasementCoreComponents(data []byte, path string) error {
 	return validateClosedLocalCoreComponents(data, basementCoreComponentsJSON, path, "Basement core")
 }
 
+func componentSortString(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return fmt.Sprint(v)
+}
+
 func normalizeBasementCoreComponentSets(components []map[string]any) {
 	for _, component := range components {
 		for _, field := range []string{"dependsOn", "networkRefs"} {
 			values, _ := component[field].([]any)
-			sort.Slice(values, func(i, j int) bool { return fmt.Sprint(values[i]) < fmt.Sprint(values[j]) })
+			sort.Slice(values, func(i, j int) bool { return componentSortString(values[i]) < componentSortString(values[j]) })
 		}
 		volumes, _ := component["volumes"].([]any)
 		sort.Slice(volumes, func(i, j int) bool {
 			left, _ := volumes[i].(map[string]any)
 			right, _ := volumes[j].(map[string]any)
-			return fmt.Sprint(left["id"]) < fmt.Sprint(right["id"])
+			return componentSortString(left["id"]) < componentSortString(right["id"])
 		})
 	}
 }

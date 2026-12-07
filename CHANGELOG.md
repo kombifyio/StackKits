@@ -515,6 +515,171 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.63.7 (2026-12-07)
+
+### Added
+
+* **homelab:** add Android continuity readiness and watchdog packages
+
+### Fixed
+
+* **ci:** skip known-error runs without actionable findings
+* **delivery:** stackkits-release declares its real CLI and public-source inputs so changed-groups Delivery publishes again; release record accepts a flat single-artifact download
+* **public-package:** take the version floor from the newest published release on the checkout's ancestry
+* **release-path:** print the failing path in the Mini PC installer; accept the checkout's installer as live (, )
+
+### Changed
+
+* **ci:** fold hosted pre-merge checks into one job
+
+## 0.63.6 (2026-12-06)
+
+### Fixed
+
+* **website:** ssh-rollout agent prompt no longer names the nonexistent stackkit compat --host flag
+
+## 0.63.5 (2026-12-05)
+
+### Fixed
+
+* **deps:** update internal products
+
+## 0.63.4 (2026-12-05)
+
+### Fixed
+
+* **compat:** honor declared protocol-3 receipt identity and main-ancestor dispatcher head
+
+### Changed
+
+* **stackkits:** bound CUE foundation cache, optimize canonical JSON, topo sort, and renderer hot paths
+
+## 0.63.3 (2026-12-05)
+
+### Fixed
+
+* **ci:** stop duplicate PR Go-cache writes
+* **deps:** move cross-spawn to 7.1.2 (GHSA-w3gc-668g-rf8f)
+* **deps:** update internal products
+* **security:** confine coolify-mirror archive restores and stop reading request key paths
+* **security:** bootstrap uses inline SSH keys only
+* **security:** resolve StackKits CodeQL high alerts at the root
+
+### Changed
+
+* **stackkits:** cut CLI init -16.9% (-4.79 MB) and speed up redaction, firewall, hooks, renderer & kitio
+* **website:** split secondary routes & FAQ surfaces to cut landing JS by 81%
+
+## 0.63.2 (2026-12-04)
+
+### Changed
+
+* **cli:** cut cold validate 28%, Resolve 35% & speed CUE/canonical/MCP 2-12,000x
+
+## 0.63.1 (2026-12-04)
+
+### Fixed
+
+* **deps:** raise ws to 8.23.1 in four pnpm projects (GHSA-37g9-w4hg-h9qr)
+* **security:** close CRITICAL CodeQL quoting and command-injection alerts
+
+## 0.63.0 (2026-12-04)
+
+### Added
+
+* **contracts:** datasubject reset kind scoped to one product
+* **engine:** add #AppModuleV3Lifecycle.optionalPersonalizationRef, personalize/* namespace and Tier-2b runner
+* **homelab,stackkit,sbom:** add AutomaticPolicyAuthorized authority, capability fence, migration 217, and SBOM advisories R2 publisher
+* **homelab:** add typed managed-service pilot log seed and clear operations
+* **homelab:** backup status names the verified Apply; server-scoped backup read and pinned log reads
+* **homelab:** classify wiki services (app/runtime/os_unit) and enable kit-less core baseline
+* **homelab:** expose creation drafts as native MCP tools (read_creation_draft & put_creation_draft)
+* **homelab:** expose installed use-case configuration as a read
+* **homelab:** issue the update capability's test fault only for a test identity in a test tenant
+* **homepage:** custody-clean bootstrap, Use-Case tabs and kombify theme
+* **identity:** wire shared Pocket ID AuthorityLock and prove multi-server branding isolation
+* **pocketid:** add fail-closed serialized live branding safety gate
+* **qualify:** add Homelab crypto tests and Standard vault-app-update rack-kvm lane + hosted signer
+* record applied release edition and verify use-case changes
+* **releases:** verifiable signed feed generations, Homelab Sigstore/CAS & enrichment containment (, )
+* **stackkits:** add Homarr as an opt-in startpage
+* **stackkits:** add StackIdentityV2 bidirectional sync and StackSpec.brandProjection
+* **stackkits:** add the Business StackKit audience boundary and the business-studio-kit preview scaffold
+* **stackkits:** cut over Native v2 to graded bootstrapLevel, extend stackkit migrate and enforce recovery-set gate
+* **stackkits:** let a fixture capability force an application update failure
+* **stackkits:** ship Tier-2b personalize/* adapters and Wizard per-workload bootstrapLevel override
+* **vault:** add Hub-issued Pocket ID app OIDC sessions for native clients
+* **wiki-baseline:** add curated Homelab Wiki baseline packs, schema, composer and validator (, )
+
+### Fixed
+
+* **accessgate:** log stable denial codes and classify refused Vault browser sessions
+* **apply:** increase standaloneComposeApplyBudget to 20m for cold Photos/Trio image pulls
+* **backup:** give docker stop quiesce sufficient margin beyond grace period
+* **backup:** observe a verified retained generation
+* **ci:** compile Go in pre-merge with only go enabled in mise
+* **ci:** name the failed step and its error when the pre-merge Go compile is red
+* **ci:** pin internal-dependency-update.yml to .github@79a19a2c
+* **ci:** pin secret-holding StackKits delivery workflows to literal runners
+* **ci:** remove standalone pull_request trigger from compatibility-evidence.yml
+* **ci:** retain scoped Go archive checks for archive-only changes
+* **ci:** show the failed step's own output in the red Go compile verdict
+* **ci:** the shared internal dependency update is the only updater of the pins
+* **compat:** refresh the unverified pin and route evidence through the merge batch
+* **deps:** update internal products
+* **evidence:** prove the Basement Hub and retain rack journey receipts
+* **homelab:** align v0.62.3 retention, expand Linux setup details, retry lane watch, and raise Trio/Photos apply budgets
+* **homelab:** check the live database producer policy
+* **homelab:** clear staticcheck findings and load .trivyignore.yaml in security-homelab
+* **homelab:** close an application update by accept, rollback or the next update (, )
+* **homelab:** fail closed on managed private image selection
+* **homelab:** read provisioned prd_techstack secret management config in database identity drift check
+* **homelab:** reconcile schema authority and active identity custody
+* **os-compat:** dismiss Bitwarden VaultWelcomeDialog and align retention to v0.62.7/v0.62.6
+* **os-compat:** retry transient vault-web-probe Hub launch errors and reserve v0.62.16/v0.62.15
+* **release:** admit dispatch revisions in prepared source lineage
+* **release:** adopt admitted B2 preparation readers
+* **release:** adopt durable B2 preparation custody
+* **release:** bump render-download-admission pin to dd6ae54d46 (Homelab 0.53.12 recipe)
+* **release:** bump render-download-admission pin to include homelab/app requalification
+* **security:** pin cross-spawn 7.1.0 in homelab and stackkits-app workspaces (CVE-2026-137199)
+* **security:** remediate 14 critical CodeQL command-injection, SSRF and HCL quoting alerts
+* **security:** remediate all 9 High Dependabot alerts (vite-plus, ws)
+* **stackkits:** close the Homepage overlay review findings from
+* **stackkits:** decouple productkits audience filter from legacy pkg/models
+* **stackkits:** drop the dead HS256 service-token signer and make the Guard qualification Ed25519-aware
+* **stackkits:** explain legacy privileged route refusals
+* **stackkits:** restore Pages delivery and verify the install zone before Init
+* **stackkits:** the owner settles a legacy public admin route through one admitted transition
+* **test-window:** opt test-window-homelab.yml into ancestor main heads and repin test-window.yml to .github
+* **upgrade:** capture OpenTofu roots in historical stable upgrade checkpoints
+* **upgrade:** ignore verify observation timestamps when comparing historical backup authority
+* **upgrade:** skip host identity-signer socket in shadow workspace copy
+* **vault:** open Web Vault through enrolled Hub devices
+
+
+
+## 0.62.19 (2026-12-04)
+
+### Fixed
+
+* **deps:** update internal products
+
+## 0.62.18 (2026-12-04)
+
+### Fixed
+
+* **security:** remediate all 9 High Dependabot alerts (vite-plus, ws)
+
+## 0.62.17 (2026-12-04)
+
+### Fixed
+
+* **ci:** pin internal-dependency-update.yml to .github@79a19a2c
+* **ci:** retain scoped Go archive checks for archive-only changes
+* **security:** pin cross-spawn 7.1.0 in homelab and stackkits-app workspaces (CVE-2026-137199)
+* **security:** remediate 14 critical CodeQL command-injection, SSRF and HCL quoting alerts
+
 ## 0.62.16 (2026-12-03)
 
 ### Fixed

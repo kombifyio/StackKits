@@ -538,12 +538,14 @@ func startRuntimePlatformSSHTunnelDefaultStackAction(ctx context.Context, remote
 	localPort := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
 
-	tunnelCtx, cancel := context.WithCancel(ctx)
-	args := append(runtimeTargetSSHBaseArgsStackAction(remote.target, remote.keyPath),
+	args, err := runtimeTargetSSHArgsStackAction(remote.target, remote.keyPath,
 		"-N",
 		"-L", "127.0.0.1:"+strconv.Itoa(localPort)+":"+remoteHost+":"+remotePort,
-		"--", remote.target.User+"@"+remote.target.Host,
 	)
+	if err != nil {
+		return "", nil, err
+	}
+	tunnelCtx, cancel := context.WithCancel(ctx)
 	cmd := exec.CommandContext(tunnelCtx, "ssh", args...) // #nosec G204 -- SSH args are assembled without shell interpolation.
 	var output strings.Builder
 	cmd.Stdout = &output

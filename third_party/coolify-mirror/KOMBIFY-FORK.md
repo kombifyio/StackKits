@@ -10,9 +10,11 @@ uses it as the relocation engine for Coolify workloads
 | --- | --- |
 | Upstream | https://github.com/mtalavi/coolify-mirror |
 | Upstream commit | `f46fa093644268759fc0802e7d098e9e45dee984` (release 1.9.3, 2026-10-15) |
-| Fork revision | `kombify.5` |
+| Fork revision | `kombify.6` |
 
-Revision `kombify.5` binds relocation backup and restore to the checked plan and
+Revision `kombify.6` hardens restore extraction against symlink and path
+escapes in a backup (`platform-3a34g.12`, see `internal/archive/extract.go`
+below). Revision `kombify.5` binds relocation backup and restore to the checked plan and
 semantic transfer identity, emits a resource verification receipt and supports
 read-only current-runtime observations. The receipt identifies the encrypted
 archive by SHA-256. Applications with automatic deployments enabled or an
@@ -67,6 +69,41 @@ change does not alter the engine pin or fork revision.
   restore therefore needs the share to be up; retrying after the source
   stopped sharing means a new `relocate send`.
 
+- `internal/archive/extract.go` (security, `platform-3a34g.12`, fork
+  revision `kombify.6`): restore never writes or changes metadata through a
+  symlink. The restore root must be a real directory; the extractor holds it
+  as an `os.Root` and performs every operation on directory descriptors
+  opened beneath it component by component with `O_DIRECTORY|O_NOFOLLOW`
+  (`openat`, `mkdirat`, `symlinkat`, `linkat`, `mknodat`, `fchownat`,
+  `utimensat` and `fchmodat` with `AT_SYMLINK_NOFOLLOW`), so a parent swapped
+  during a merge restore into live data cannot redirect a write. An entry may
+  not replace the restore root or any directory this extraction recorded
+  (explicit entries and every parent of an entry); a symlink may not replace
+  an existing directory; a regular file is written to a fresh inode unless
+  the existing one is a singly linked regular file. `Finish` applies
+  directory owner, mode, extended attributes and times through descriptors
+  opened the same way. Docker volume extractors (`VerbatimSymlinks`) restore
+  symlink targets verbatim, because a volume's absolute target resolves
+  inside the container that mounts it; host path extractors skip (with a
+  warning) a symlink whose target is absolute or can leave the restore root,
+  and refuse a hardlink to a symlink (`linkat` would place the symlink inode
+  at another depth, where its target can leave the root). Root paths are
+  cleaned before they are checked, so a trailing slash cannot make `Lstat`
+  follow a symlinked root. `internal/engine/extract.go` refuses a hardlink
+  whose target lies outside its own path or volume prefix (also a sibling
+  sharing the prefix's leading characters) and checks every path target
+  against `deniedHostPath` on its clean form, without an exemption for
+  `/data/coolify/`. `internal/engine/composestart.go`
+  (`writeKeepingMode`) writes the restored compose files confined to the
+  application directory through `os.Root` on a real directory that is
+  checked to be the one opened; `internal/engine/restore_full.go`
+  creates `docker-compose.custom.yml` exclusively without following a link and
+  hands docker compose only regular, non-symlink compose files.
+  Tests: `internal/archive/extract_security_test.go` and
+  `internal/engine/hostfiles_security_test.go`. Keep this when
+  re-syncing: upstream 1.9.3 writes and chmods by path and only tracks
+  symlinks it created itself.
+
 ## Release packaging
 
 `.goreleaser.yaml` builds this module (`dir: third_party/coolify-mirror`,
@@ -86,7 +123,7 @@ LICENSE under `licenses/coolify-mirror/`, and into the Debian package.
 3. Build with `CGO_ENABLED=0 go build -trimpath ./cmd/coolify-mirror` and run
    `stackkit relocate plan` and `check` between two Coolify servers.
 
-The kombify.5 checked-relocation recovery extension uses transfer-keyed source
+The kombify.5 checked-relocation recovery extension (kept in kombify.6) uses transfer-keyed source
 drain journals, durable original Docker restart policies, pre-serve signed
 ciphertext preparation, and a destination no-effects abort marker serialized
 with the existing engine Apply lock. It refuses standalone databases whose

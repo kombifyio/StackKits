@@ -49,7 +49,11 @@ func prepareStackActionRemoteTarget(ctx context.Context, tofuDir string, target 
 		env = append(env, "HOME="+homeDir)
 	}
 	if keyPath != "" {
-		env = append(env, "DOCKER_SSH_COMMAND="+runtimeTargetSSHCommandStackAction(target, keyPath))
+		sshCommand, err := runtimeTargetSSHCommandStackAction(target, keyPath)
+		if err != nil {
+			return nil, cleanup, err
+		}
+		env = append(env, "DOCKER_SSH_COMMAND="+sshCommand)
 	}
 	return &preparedRuntimeTargetStackAction{dockerHost: dockerHost, env: env, target: target, keyPath: keyPath, workspaceRoot: workspaceRoot, hostKey: hostKey}, cleanup, nil
 }
@@ -164,7 +168,10 @@ func bootstrapRuntimeTargetDockerStackAction(ctx context.Context, target *stackA
 	if keyPath == "" {
 		return fmt.Errorf("runtime target SSH key path is required")
 	}
-	args := runtimeTargetSSHArgsStackAction(target, keyPath)
+	args, err := runtimeTargetSSHArgsStackAction(target, keyPath)
+	if err != nil {
+		return err
+	}
 	script := `set -eu
 if command -v sudo >/dev/null 2>&1 && [ "$(id -u)" != "0" ]; then SUDO="sudo -n"; else SUDO=""; fi
 if command -v cloud-init >/dev/null 2>&1; then

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"text/template"
 
 	"cuelang.org/go/cue/format"
@@ -20,52 +21,79 @@ const (
 	scaffoldReferenceTraefikAPI    = "http://localhost:19099"
 )
 
+var scaffoldArtifacts = [...]struct {
+	output   string
+	tmplFile string
+}{
+	{output: "module.cue", tmplFile: "module.cue.tmpl"},
+	{output: "tests/reference-compose.yml", tmplFile: "reference-compose.yml.tmpl"},
+	{output: "tests/integration_test.sh", tmplFile: "integration_test.sh.tmpl"},
+}
+
+var scaffoldTemplateFuncs = template.FuncMap{
+	"quote": func(s string) string { return "\"" + strings.ReplaceAll(s, "\"", "\\\"") + "\"" },
+	// cuestr emits a JSON string literal, which CUE reads unchanged
+	// (backslashes, quotes and control characters escaped).
+	"cuestr": func(s string) (string, error) {
+		b, err := json.Marshal(s)
+		return string(b), err
+	},
+	// yamlq emits a single-quoted YAML scalar with Compose
+	// interpolation disabled ($ doubled).
+	"yamlq": func(s string) string {
+		return "'" + strings.ReplaceAll(strings.ReplaceAll(s, "$", "$$"), "'", "''") + "'"
+	},
+}
+
+var parsedScaffoldTemplates = sync.OnceValues(func() (map[string]*template.Template, error) {
+	parsed := make(map[string]*template.Template, len(scaffoldArtifacts))
+	for _, spec := range scaffoldArtifacts {
+		t, err := template.New(spec.tmplFile).Funcs(scaffoldTemplateFuncs).ParseFS(templatesFS, "templates/"+spec.tmplFile)
+		if err != nil {
+			return nil, err
+		}
+		parsed[spec.tmplFile] = t
+	}
+	return parsed, nil
+})
+
 // Render turns validated facts into the module's artifacts, keyed by path
 // relative to the module directory. Output is deterministic: same facts →
 // byte-identical files (gate G0).
 func Render(f *Facts) (map[string]string, error) {
 	rm := buildRenderModel(f)
-	out := map[string]string{}
-	for name, tmplFile := range map[string]string{
-		"module.cue":                  "module.cue.tmpl",
-		"tests/reference-compose.yml": "reference-compose.yml.tmpl",
-		"tests/integration_test.sh":   "integration_test.sh.tmpl",
-	} {
-		rendered, err := renderTemplate(tmplFile, rm)
+	out := make(map[string]string, len(scaffoldArtifacts))
+	for _, spec := range scaffoldArtifacts {
+		rendered, err := renderTemplate(spec.tmplFile, rm)
 		if err != nil {
-			return nil, fmt.Errorf("render %s: %w", name, err)
+			return nil, fmt.Errorf("render %s: %w", spec.output, err)
 		}
-		if strings.HasSuffix(name, ".cue") {
+		if strings.HasSuffix(spec.output, ".cue") {
 			formatted, ferr := format.Source([]byte(rendered), format.Simplify())
 			if ferr != nil {
-				return nil, fmt.Errorf("format %s (template produced invalid CUE): %w", name, ferr)
+				return nil, fmt.Errorf("format %s (template produced invalid CUE): %w", spec.output, ferr)
 			}
 			rendered = string(formatted)
 		}
-		out[name] = rendered
+		out[spec.output] = rendered
 	}
 	return out, nil
 }
 
 func renderTemplate(file string, rm *renderModel) (string, error) {
-	t, err := template.New(file).Funcs(template.FuncMap{
-		"quote": func(s string) string { return "\"" + strings.ReplaceAll(s, "\"", "\\\"") + "\"" },
-		// cuestr emits a JSON string literal, which CUE reads unchanged
-		// (backslashes, quotes and control characters escaped).
-		"cuestr": func(s string) (string, error) {
-			b, err := json.Marshal(s)
-			return string(b), err
-		},
-		// yamlq emits a single-quoted YAML scalar with Compose
-		// interpolation disabled ($ doubled).
-		"yamlq": func(s string) string {
-			return "'" + strings.ReplaceAll(strings.ReplaceAll(s, "$", "$$"), "'", "''") + "'"
-		},
-	}).ParseFS(templatesFS, "templates/"+file)
+	templates, err := parsedScaffoldTemplates()
 	if err != nil {
 		return "", err
 	}
+	t, ok := templates[file]
+	if !ok {
+		t, err = template.New(file).Funcs(scaffoldTemplateFuncs).ParseFS(templatesFS, "templates/"+file)
+		if err != nil {
+			return "", err
+		}
+	}
 	var buf bytes.Buffer
+	buf.Grow(2048)
 	if err := t.Execute(&buf, rm); err != nil {
 		return "", err
 	}

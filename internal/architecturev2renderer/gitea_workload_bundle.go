@@ -220,8 +220,8 @@ func validateGiteaRuntimeComponents(components []selectedPaaSRuntimeComponent, p
 		return nil, fail(ErrInvalidPlan, path, "requires the single Gitea writer")
 	}
 	c := components[0]
-	var command []string
-	if err := json.Unmarshal([]byte(giteaCommandJSON), &command); err != nil {
+	command, err := pinnedStringListReadOnly(giteaCommandJSON)
+	if err != nil {
 		return nil, err
 	}
 	if c.ID != "gitea" || c.Role != "application" || c.Lifecycle != "daemon" || c.Egress || len(c.DependsOn) != 0 || len(c.Entrypoint) != 0 || !exactStringList(c.NetworkRefs, []string{"gitea-internal"}) || !exactStringList(c.Command, command) || c.Image.Ref != giteaImageRef || c.Image.Digest != giteaImageDigest {

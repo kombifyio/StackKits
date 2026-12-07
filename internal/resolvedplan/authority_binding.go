@@ -1,6 +1,7 @@
 package resolvedplan
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"sort"
@@ -31,10 +32,11 @@ type expectedAuthorityBinding struct {
 }
 
 type authorityDefinitionIdentity struct {
-	version    string
-	hash       string
-	evidence   []string
-	normalized KitDefinition
+	version        string
+	hash           string
+	evidence       []string
+	normalized     KitDefinition
+	definitionJSON string
 }
 
 type authorityContractIdentity struct {
@@ -96,8 +98,12 @@ func (v *CUEContractValidator) bindExpectedAuthority(catalog Catalog, definition
 		if err != nil {
 			return PlanAuthority{}, err
 		}
+		definitionJSON, err := json.Marshal(normalized)
+		if err != nil {
+			return PlanAuthority{}, fmt.Errorf("marshal authority Definition %s: %w", slug, err)
+		}
 		binding.definitions[slug] = authorityDefinitionIdentity{
-			version: version, hash: hash, evidence: sortStringsUnique(evidence), normalized: normalized,
+			version: version, hash: hash, evidence: sortStringsUnique(evidence), normalized: normalized, definitionJSON: string(definitionJSON),
 		}
 	}
 	if authority.Class == "product" && len(v.authoritySource) == 0 {
@@ -203,7 +209,7 @@ func deriveSemanticPlanAuthority(plan ResolvedPlan, catalog *indexedCatalog, bas
 	if err != nil {
 		return PlanAuthority{}, err
 	}
-	if !canonicalSHA256Pattern.MatchString(definitionHash) {
+	if !isCanonicalSHA256(definitionHash) {
 		return PlanAuthority{}, fmt.Errorf("resolvedPlan.kit.definitionHash is not a canonical SHA-256 digest")
 	}
 	closure, err := selectedAuthorityCatalogClosure(plan, catalog)

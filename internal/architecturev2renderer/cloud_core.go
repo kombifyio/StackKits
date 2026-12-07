@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 )
 
 const (
@@ -366,7 +368,7 @@ func ValidateCloudCoreComposeArtifact(content []byte) bool {
 		managedOriginCertificateDomain(domain) && bytes.Equal(stripped, RenderCloudCoreComposeForOriginCertificate(domain, prefix)))
 }
 
-func CloudCoreServiceContracts() []BasementCoreServiceContract {
+var cloudCoreServiceContractsOnce = sync.OnceValue(func() []BasementCoreServiceContract {
 	var components []struct {
 		ID     string                       `json:"id"`
 		Image  struct{ Ref, Digest string } `json:"image"`
@@ -383,6 +385,10 @@ func CloudCoreServiceContracts() []BasementCoreServiceContract {
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Ref < result[j].Ref })
 	return result
+})
+
+func CloudCoreServiceContracts() []BasementCoreServiceContract {
+	return slices.Clone(cloudCoreServiceContractsOnce())
 }
 
 func newCloudCoreComposeRenderer() cloudCoreRenderer {
@@ -396,17 +402,25 @@ func (r cloudCoreRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]U
 	return renderCloudCoreUnit(ctx, unit, r.contract, r.profile)
 }
 
+var cloudCoreExpectedCanonicalOnce = sync.OnceValues(func() ([]byte, error) {
+	var expected []map[string]any
+	if err := json.Unmarshal([]byte(cloudCoreComponentsJSON), &expected); err != nil {
+		return nil, err
+	}
+	normalizeBasementCoreComponentSets(expected)
+	sort.Slice(expected, func(i, j int) bool { return expected[i]["id"].(string) < expected[j]["id"].(string) })
+	return json.Marshal(expected)
+})
+
 func validateCloudCoreComponents(data []byte, path string) error {
-	var actual, expected []map[string]any
-	if json.Unmarshal(data, &actual) != nil || json.Unmarshal([]byte(cloudCoreComponentsJSON), &expected) != nil {
+	var actual []map[string]any
+	expectedCanonical, expectedErr := cloudCoreExpectedCanonicalOnce()
+	if json.Unmarshal(data, &actual) != nil || expectedErr != nil {
 		return fail(ErrInvalidPlan, path, "Cloud core component graph is malformed")
 	}
 	normalizeBasementCoreComponentSets(actual)
-	normalizeBasementCoreComponentSets(expected)
 	sort.Slice(actual, func(i, j int) bool { return actual[i]["id"].(string) < actual[j]["id"].(string) })
-	sort.Slice(expected, func(i, j int) bool { return expected[i]["id"].(string) < expected[j]["id"].(string) })
 	actualCanonical, _ := json.Marshal(actual)
-	expectedCanonical, _ := json.Marshal(expected)
 	if !bytes.Equal(actualCanonical, expectedCanonical) {
 		return fail(ErrInvalidPlan, path, "component graph differs from the governed Cloud core contract")
 	}

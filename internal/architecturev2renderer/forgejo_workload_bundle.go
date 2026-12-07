@@ -220,8 +220,8 @@ func validateForgejoRuntimeComponents(components []selectedPaaSRuntimeComponent,
 		return nil, fail(ErrInvalidPlan, path, "requires the single Forgejo writer")
 	}
 	c := components[0]
-	var command []string
-	if err := json.Unmarshal([]byte(forgejoCommandJSON), &command); err != nil {
+	command, err := pinnedStringListReadOnly(forgejoCommandJSON)
+	if err != nil {
 		return nil, err
 	}
 	if c.ID != "forgejo" || c.Role != "application" || c.Lifecycle != "daemon" || c.Egress || len(c.DependsOn) != 0 || len(c.Entrypoint) != 0 || !exactStringList(c.NetworkRefs, []string{"forgejo-internal"}) || !exactStringList(c.Command, command) || c.Image.Ref != forgejoImageRef || c.Image.Digest != forgejoImageDigest {

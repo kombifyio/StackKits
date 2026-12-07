@@ -1,4 +1,73 @@
 {
   "schemaVersion": "stackkits.window-qualification-runs/v1",
-  "runs": []
+  "runs": [
+    {
+      "windowId": "pb4b-v06216-20261204c",
+      "runId": 47472085890,
+      "release": {
+        "tag": "v0.62.16"
+      },
+      "result": "passed",
+      "closedAt": "2026-12-05T02:57:14.988Z",
+      "archive": {
+        "name": "stackkits-basement-kit_0.62.16_linux_amd64.tar.gz",
+        "sha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff"
+      },
+      "releaseChecksumsSha256": "140db5b101893b78387f78692f729fb19033565477754a5741bb07c6e4f166c9",
+      "matrixSha256": "cd4dff48eb660c16f68bd0dd52fa7d88c8ec37bc8232051859524e174e135f65",
+      "feedSha256": "eb6a6a0618a779a2c96f8fab8414787932cd87c7b676bfc37aa0ca7515231888",
+      "publicPackage": {
+        "runId": 47440288552,
+        "result": "passed",
+        "archive": {
+          "name": "stackkits-basement-kit_0.62.16_linux_amd64.tar.gz",
+          "sha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff"
+        },
+        "releaseChecksumsSha256": "140db5b101893b78387f78692f729fb19033565477754a5741bb07c6e4f166c9"
+      },
+      "baseOsCells": {
+        "runId": 47459621467,
+        "result": "passed",
+        "archive": {
+          "name": "stackkits-basement-kit_0.62.16_linux_amd64.tar.gz",
+          "sha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff"
+        },
+        "releaseChecksumsSha256": "140db5b101893b78387f78692f729fb19033565477754a5741bb07c6e4f166c9",
+        "cells": [
+          {
+            "cell": "ubuntu-26.04-amd64-basement-standalone",
+            "status": "passed"
+          },
+          {
+            "cell": "ubuntu-24.04-amd64-basement-standalone",
+            "status": "passed"
+          },
+          {
+            "cell": "debian-13-amd64-basement-standalone",
+            "status": "passed"
+          },
+          {
+            "cell": "debian-12-amd64-basement-standalone",
+            "status": "passed"
+          }
+        ]
+      },
+      "trioSuites": {
+        "stackkits-standalone-files-restore-ubuntu-24.04": "passed",
+        "stackkits-standalone-photos-restore-ubuntu-24.04": "passed",
+        "stackkits-standalone-vault-restore-ubuntu-24.04": "passed",
+        "strangerBrowser": "passed",
+        "trioTrace": "passed",
+        "trioUpgrade": "passed"
+      },
+      "predecessor": {
+        "tag": "v0.62.15",
+        "archive": {
+          "name": "stackkits-basement-kit_0.62.15_linux_amd64.tar.gz",
+          "sha256": "4bc96277e8c278bdff3336899fa320354350c24c0133118fd15a3185d8bfcdc9"
+        },
+        "releaseChecksumsSha256": "05387c6429620b25419938f725bb2b957984a66974e8aa74a2b46d64e69d6f76"
+      }
+    }
+  ]
 }

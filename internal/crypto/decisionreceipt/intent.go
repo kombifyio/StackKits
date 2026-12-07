@@ -49,7 +49,7 @@ type Target struct {
 // intent.resource: stackkit:<server id> for the installation, and
 // stackkit:<server id>:<kind>:<ref> for everything on it.
 func (t Target) Reference(node NodeIdentity) (string, error) {
-	if !enrolledIDPattern.MatchString(node.ServerID) {
+	if !isValidEnrolledID(node.ServerID) {
 		return "", errors.New("the node identity is unavailable")
 	}
 	if t.Kind == "" {

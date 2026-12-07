@@ -208,7 +208,7 @@ combines atomic modules; executable alternatives and module profiles remain
 owned by the [Architecture v2 catalog](../foundation/architecture_v2_catalog.cue).
 
 1. Define or update the CUE/module contract first under `modules/`, the
-   relevant kit directory, or `base/`.
+   relevant kit directory, or `foundation/`.
 2. Classify the role in kit metadata with `role`, `defaultTool`, and
    `alternatives` where applicable.
 3. Add resolver or generator code only when CUE cannot express the behavior

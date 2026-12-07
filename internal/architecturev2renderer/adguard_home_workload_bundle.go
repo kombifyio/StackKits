@@ -303,8 +303,8 @@ func validAdguardHomeEnvironment(environment map[string]string) bool {
 }
 
 func adguardHomeCommandMatches(command []string) bool {
-	var want []string
-	return json.Unmarshal([]byte(adguardHomeCommandJSON), &want) == nil && exactStringList(command, want)
+	want, err := pinnedStringListReadOnly(adguardHomeCommandJSON)
+	return err == nil && exactStringList(command, want)
 }
 
 // The upstream configuration remains application-owned behavior. StackKits

@@ -8,6 +8,7 @@ package backuphooks
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -74,26 +75,73 @@ type MongodbHook struct {
 	OutDir string `json:"outDir"`
 }
 
-// Build evaluates the embedded db-hooks contract and returns the manifest
-// with the builtin hooks and their defaults concretized.
+var (
+	builtinManifestOnce sync.Once
+	builtinManifest     Manifest
+	builtinManifestErr  error
+)
+
+// Build evaluates the embedded db-hooks contract and returns a deep-cloned
+// manifest with the builtin hooks and their defaults concretized.
 func Build() (Manifest, error) {
-	ctx := cuecontext.New()
-	value := ctx.CompileBytes(dbHooksCUE)
-	if err := value.Err(); err != nil {
-		return Manifest{}, fmt.Errorf("compile db-hooks contract: %w", err)
+	builtinManifestOnce.Do(func() {
+		ctx := cuecontext.New()
+		value := ctx.CompileBytes(dbHooksCUE)
+		if err := value.Err(); err != nil {
+			builtinManifestErr = fmt.Errorf("compile db-hooks contract: %w", err)
+			return
+		}
+		builtin := value.LookupPath(cue.ParsePath("#BuiltinHooks"))
+		if err := builtin.Err(); err != nil {
+			builtinManifestErr = fmt.Errorf("lookup #BuiltinHooks: %w", err)
+			return
+		}
+		var hooks []Hook
+		if err := builtin.Decode(&hooks); err != nil {
+			builtinManifestErr = fmt.Errorf("decode #BuiltinHooks: %w", err)
+			return
+		}
+		if len(hooks) == 0 {
+			builtinManifestErr = fmt.Errorf("db-hooks contract yielded no builtin hooks")
+			return
+		}
+		builtinManifest = Manifest{SchemaVersion: SchemaVersion, Hooks: hooks}
+	})
+	if builtinManifestErr != nil {
+		return Manifest{}, builtinManifestErr
 	}
-	builtin := value.LookupPath(cue.ParsePath("#BuiltinHooks"))
-	if err := builtin.Err(); err != nil {
-		return Manifest{}, fmt.Errorf("lookup #BuiltinHooks: %w", err)
+	return cloneManifest(builtinManifest), nil
+}
+
+func cloneManifest(src Manifest) Manifest {
+	dst := Manifest{SchemaVersion: src.SchemaVersion}
+	if src.Hooks != nil {
+		dst.Hooks = make([]Hook, len(src.Hooks))
+		for i, h := range src.Hooks {
+			if h.Sqlite != nil {
+				cp := *h.Sqlite
+				h.Sqlite = &cp
+			}
+			if h.Postgres != nil {
+				cp := *h.Postgres
+				h.Postgres = &cp
+			}
+			if h.Redis != nil {
+				cp := *h.Redis
+				h.Redis = &cp
+			}
+			if h.Mariadb != nil {
+				cp := *h.Mariadb
+				h.Mariadb = &cp
+			}
+			if h.Mongodb != nil {
+				cp := *h.Mongodb
+				h.Mongodb = &cp
+			}
+			dst.Hooks[i] = h
+		}
 	}
-	var hooks []Hook
-	if err := builtin.Decode(&hooks); err != nil {
-		return Manifest{}, fmt.Errorf("decode #BuiltinHooks: %w", err)
-	}
-	if len(hooks) == 0 {
-		return Manifest{}, fmt.Errorf("db-hooks contract yielded no builtin hooks")
-	}
-	return Manifest{SchemaVersion: SchemaVersion, Hooks: hooks}, nil
+	return dst
 }
 
 // MarshalIndent renders the manifest in the generated-artifact style

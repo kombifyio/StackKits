@@ -467,8 +467,8 @@ func validatePrivateAIConnector(c selectedPaaSRuntimeComponent, path string) err
 // catalog projects as kombifyAIConnectorCommandJSON: the token only from its
 // file and metrics only on loopback.
 func validPrivateAIConnectorCommand(command []string) bool {
-	var catalog []string
-	return json.Unmarshal([]byte(kombifyAIConnectorCommandJSON), &catalog) == nil &&
+	catalog, err := pinnedStringListReadOnly(kombifyAIConnectorCommandJSON)
+	return err == nil &&
 		exactStringList(catalog, privateAIConnectorCommand) && exactStringList(command, privateAIConnectorCommand)
 }
 

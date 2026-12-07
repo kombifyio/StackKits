@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kombifyio/stackkits"
 	"github.com/kombifyio/stackkits/internal/architecturev2/authoritysources"
@@ -86,45 +87,74 @@ var contractFixtureAuthorityRole = embeddedAuthorityRole{
 	fixture:         true,
 }
 
+var (
+	embeddedProductAuthorityOnce sync.Once
+	embeddedProductAuthority     *cueAuthority
+	embeddedProductAuthorityErr  error
+
+	embeddedContractFixtureAuthorityOnce sync.Once
+	embeddedContractFixtureAuthority     *cueAuthority
+	embeddedContractFixtureAuthorityErr  error
+)
+
 func loadEmbeddedAuthority() (*cueAuthority, error) {
-	return loadEmbeddedAuthorityForRole(productAuthorityRole)
+	embeddedProductAuthorityOnce.Do(func() {
+		embeddedProductAuthority, embeddedProductAuthorityErr = loadEmbeddedAuthorityForRole(productAuthorityRole)
+	})
+	return embeddedProductAuthority, embeddedProductAuthorityErr
 }
 
 func loadEmbeddedContractFixtureAuthority() (*cueAuthority, error) {
-	return loadEmbeddedAuthorityForRole(contractFixtureAuthorityRole)
+	embeddedContractFixtureAuthorityOnce.Do(func() {
+		embeddedContractFixtureAuthority, embeddedContractFixtureAuthorityErr = loadEmbeddedAuthorityForRole(contractFixtureAuthorityRole)
+	})
+	return embeddedContractFixtureAuthority, embeddedContractFixtureAuthorityErr
 }
 
 func loadEmbeddedAuthorityForRole(role embeddedAuthorityRole) (*cueAuthority, error) {
-	manifest, err := readEmbeddedManifestForRole(role)
+	manifest, bundleFiles, err := readEmbeddedManifestAndFilesForRole(role)
 	if err != nil {
 		return nil, err
 	}
-	if err := verifyEmbeddedDocumentHashesForRoot(role.root, manifest); err != nil {
+	if err := verifyEmbeddedDocumentHashesFromBytes(role.root, manifest, bundleFiles); err != nil {
 		return nil, err
 	}
 	contractSources, err := verifiedEmbeddedSources(role, manifest)
 	if err != nil {
 		return nil, err
 	}
-	digest, err := embeddedBundleDigest(role, contractSources)
+	digest, err := embeddedBundleDigestFromBytes(role, contractSources, bundleFiles)
 	if err != nil {
 		return nil, err
 	}
 
-	catalogPath := manifest.Documents[role.document]
-	catalogDocument, err := readEmbeddedDocumentForRoot(role.root, catalogPath)
+	catalogPath, err := cleanBundleRelativePath(manifest.Documents[role.document])
 	if err != nil {
 		return nil, fmt.Errorf("read embedded %s catalog: %w", role.name, err)
 	}
-	catalog, err := decodeCatalog(catalogDocument)
+	catalogRaw, ok := bundleFiles[catalogPath]
+	if !ok {
+		return nil, fmt.Errorf("read embedded %s catalog: missing %s", role.name, catalogPath)
+	}
+	catalog, err := decodeCatalogBytes(catalogRaw)
 	if err != nil {
 		return nil, fmt.Errorf("decode embedded %s catalog: %w", role.name, err)
+	}
+	modulesByID, err := indexCatalogModules(catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index embedded %s catalog: %w", role.name, err)
+	}
+	workloadsByID, err := indexCatalogWorkloads(catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index embedded %s catalog: %w", role.name, err)
 	}
 	authority := &cueAuthority{
 		moduleRoot:      embeddedVirtualModuleRoot(role.name, digest),
 		contractSources: contractSources,
 		definitions:     make(map[stackspecmigration.KitProfile]resolvedplan.KitDefinition, len(manifest.Profiles)),
 		catalog:         catalog,
+		modulesByID:     modulesByID,
+		workloadsByID:   workloadsByID,
 		planAuthority:   role.planAuthority,
 		// The product catalog is the manifest-hashed bundlegen export of the
 		// CUE catalog; TestEmbeddedProductCatalogIsItsCUENormalization gates
@@ -132,7 +162,11 @@ func loadEmbeddedAuthorityForRole(role embeddedAuthorityRole) (*cueAuthority, er
 		catalogIsNormalizedExport: !role.fixture,
 	}
 	if path := manifest.Documents["computeTierFits"]; path != "" {
-		authority.useCaseCapabilities, authority.moduleLoads, err = readEmbeddedUseCaseProjection(role.root, path)
+		cleanPath, err := cleanBundleRelativePath(path)
+		if err != nil {
+			return nil, fmt.Errorf("read embedded %s use-case capabilities: %w", role.name, err)
+		}
+		authority.useCaseCapabilities, authority.moduleLoads, err = decodeEmbeddedUseCaseProjection(bundleFiles[cleanPath])
 		if err != nil {
 			return nil, fmt.Errorf("read embedded %s use-case capabilities: %w", role.name, err)
 		}
@@ -144,7 +178,15 @@ func loadEmbeddedAuthorityForRole(role embeddedAuthorityRole) (*cueAuthority, er
 	sort.Strings(profileSlugs)
 	for _, slug := range profileSlugs {
 		profile := stackspecmigration.KitProfile(slug)
-		document, err := readEmbeddedDocumentForRoot(role.root, manifest.Profiles[slug])
+		cleanPath, err := cleanBundleRelativePath(manifest.Profiles[slug])
+		if err != nil {
+			return nil, fmt.Errorf("read embedded %s %s Definition: %w", role.name, profile, err)
+		}
+		rawDef, ok := bundleFiles[cleanPath]
+		if !ok {
+			return nil, fmt.Errorf("read embedded %s %s Definition: missing %s", role.name, profile, cleanPath)
+		}
+		document, err := resolvedplan.DecodeDocument[map[string]any](rawDef)
 		if err != nil {
 			return nil, fmt.Errorf("read embedded %s %s Definition: %w", role.name, profile, err)
 		}
@@ -171,68 +213,81 @@ func bundleDocuments(root string) embed.FS {
 	return embeddedBundleFS
 }
 
-//nolint:gocyclo // Manifest decoding intentionally validates every role-specific allowlist and embedded-file invariant before returning authority data.
 func readEmbeddedManifestForRole(role embeddedAuthorityRole) (authorityBundleManifest, error) {
+	manifest, _, err := readEmbeddedManifestAndFilesForRole(role)
+	return manifest, err
+}
+
+//nolint:gocyclo // Manifest decoding intentionally validates every role-specific allowlist and embedded-file invariant before returning authority data.
+func readEmbeddedManifestAndFilesForRole(role embeddedAuthorityRole) (authorityBundleManifest, map[string][]byte, error) {
 	documents := bundleDocuments(role.root)
 	data, err := documents.ReadFile(role.root + "/manifest.json")
 	if err != nil {
-		return authorityBundleManifest{}, err
+		return authorityBundleManifest{}, nil, err
 	}
 	var manifest authorityBundleManifest
-	decoder := json.NewDecoder(strings.NewReader(string(data)))
+	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&manifest); err != nil {
-		return authorityBundleManifest{}, fmt.Errorf("decode embedded %s authority manifest: %w", role.name, err)
+		return authorityBundleManifest{}, nil, fmt.Errorf("decode embedded %s authority manifest: %w", role.name, err)
 	}
 	var trailing any
 	if err := decoder.Decode(&trailing); err != io.EOF {
 		if err == nil {
-			return authorityBundleManifest{}, fmt.Errorf("embedded %s authority manifest contains multiple JSON values", role.name)
+			return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority manifest contains multiple JSON values", role.name)
 		}
-		return authorityBundleManifest{}, fmt.Errorf("decode trailing embedded %s authority manifest data: %w", role.name, err)
+		return authorityBundleManifest{}, nil, fmt.Errorf("decode trailing embedded %s authority manifest data: %w", role.name, err)
 	}
 	if manifest.SchemaVersion != embeddedBundleSchemaVersion {
-		return authorityBundleManifest{}, fmt.Errorf("unsupported embedded %s authority schema %q", role.name, manifest.SchemaVersion)
+		return authorityBundleManifest{}, nil, fmt.Errorf("unsupported embedded %s authority schema %q", role.name, manifest.SchemaVersion)
 	}
 	if manifest.Module != "github.com/kombifyio/stackkits" {
-		return authorityBundleManifest{}, fmt.Errorf("embedded %s authority module is %q", role.name, manifest.Module)
+		return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority module is %q", role.name, manifest.Module)
 	}
 	for _, required := range role.requiredSources {
 		if manifest.SourceHashes[required] == "" {
-			return authorityBundleManifest{}, fmt.Errorf("embedded %s authority manifest has no hash for %s", role.name, required)
+			return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority manifest has no hash for %s", role.name, required)
 		}
 	}
 	if manifest.Documents[role.document] == "" {
-		return authorityBundleManifest{}, fmt.Errorf("embedded %s authority manifest has no %s document", role.name, role.document)
+		return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority manifest has no %s document", role.name, role.document)
 	}
 	if role.fixture && len(manifest.Documents) != 1 {
-		return authorityBundleManifest{}, fmt.Errorf("embedded %s authority manifest must contain exactly the %s document", role.name, role.document)
+		return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority manifest must contain exactly the %s document", role.name, role.document)
 	}
 	if role.fixture {
 		if manifest.ProfileScope != "" {
-			return authorityBundleManifest{}, fmt.Errorf("embedded contract fixture authority cannot claim a product scope")
+			return authorityBundleManifest{}, nil, fmt.Errorf("embedded contract fixture authority cannot claim a product scope")
 		}
 		if len(manifest.Profiles) != 1 || manifest.Profiles[string(stackspecmigration.KitProfileBasement)] == "" {
-			return authorityBundleManifest{}, fmt.Errorf("embedded contract fixture authority must contain exactly its Basement fixture Definition")
+			return authorityBundleManifest{}, nil, fmt.Errorf("embedded contract fixture authority must contain exactly its Basement fixture Definition")
 		}
 	} else if len(manifest.Profiles) == 0 {
-		return authorityBundleManifest{}, fmt.Errorf("embedded product authority manifest has no profiles")
+		return authorityBundleManifest{}, nil, fmt.Errorf("embedded product authority manifest has no profiles")
 	}
 	for slug, relativePath := range manifest.Profiles {
 		if strings.TrimSpace(slug) == "" || strings.TrimSpace(relativePath) == "" {
-			return authorityBundleManifest{}, fmt.Errorf("embedded %s authority manifest contains an empty profile or definition path", role.name)
+			return authorityBundleManifest{}, nil, fmt.Errorf("embedded %s authority manifest contains an empty profile or definition path", role.name)
 		}
 	}
 	if err := validateAuthorityRoleManifest(role, manifest); err != nil {
-		return authorityBundleManifest{}, err
+		return authorityBundleManifest{}, nil, err
 	}
-	if err := verifyBundleFileSet(documents, role.root, manifest); err != nil {
-		return authorityBundleManifest{}, err
+	bundleFiles, err := readAndVerifyBundleFileSet(documents, role.root, manifest, data)
+	if err != nil {
+		return authorityBundleManifest{}, nil, err
 	}
-	if err := verifyEmbeddedAuthorityRoleContent(role, manifest); err != nil {
-		return authorityBundleManifest{}, err
+	if !role.fixture {
+		for relativePath, fileData := range bundleFiles {
+			if relativePath == "manifest.json" {
+				continue
+			}
+			if err := rejectEmbeddedFixtureNamespace(relativePath, fileData); err != nil {
+				return authorityBundleManifest{}, nil, err
+			}
+		}
 	}
-	return manifest, nil
+	return manifest, bundleFiles, nil
 }
 
 //nolint:gocyclo // Product and fixture roles share this exhaustive fail-closed allowlist validator to prevent namespace or scope drift.
@@ -352,29 +407,6 @@ func isContractFixtureBundlePath(relativePath string) bool {
 		clean == "contract-fixture-catalog.json"
 }
 
-func verifyEmbeddedAuthorityRoleContent(role embeddedAuthorityRole, manifest authorityBundleManifest) error {
-	if role.fixture {
-		return nil
-	}
-	expected, err := expectedBundleFiles(manifest)
-	if err != nil {
-		return err
-	}
-	for relativePath := range expected {
-		if relativePath == "manifest.json" {
-			continue
-		}
-		data, err := bundleDocuments(role.root).ReadFile(role.root + "/" + relativePath)
-		if err != nil {
-			return err
-		}
-		if err := rejectEmbeddedFixtureNamespace(relativePath, data); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func rejectEmbeddedFixtureNamespace(relativePath string, data []byte) error {
 	for _, forbidden := range []string{
 		"stackkits-contract-fixture/",
@@ -389,12 +421,13 @@ func rejectEmbeddedFixtureNamespace(relativePath string, data []byte) error {
 	return nil
 }
 
-func verifyBundleFileSet(bundleFS fs.FS, bundleRoot string, manifest authorityBundleManifest) error {
+func readAndVerifyBundleFileSet(bundleFS fs.ReadFileFS, bundleRoot string, manifest authorityBundleManifest, manifestBytes []byte) (map[string][]byte, error) {
 	expected, err := expectedBundleFiles(manifest)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	seen := make(map[string]struct{}, len(expected))
+	prefix := filepath.ToSlash(bundleRoot) + "/"
+	files := make(map[string][]byte, len(expected))
 	err = fs.WalkDir(bundleFS, bundleRoot, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -402,22 +435,30 @@ func verifyBundleFileSet(bundleFS fs.FS, bundleRoot string, manifest authorityBu
 		if entry.IsDir() {
 			return nil
 		}
-		relativePath := strings.TrimPrefix(filepath.ToSlash(path), filepath.ToSlash(bundleRoot)+"/")
+		relativePath := strings.TrimPrefix(filepath.ToSlash(path), prefix)
 		if _, ok := expected[relativePath]; !ok {
 			return fmt.Errorf("embedded authority %s contains unexpected file %s", bundleRoot, relativePath)
 		}
-		seen[relativePath] = struct{}{}
+		if relativePath == "manifest.json" && manifestBytes != nil {
+			files[relativePath] = manifestBytes
+			return nil
+		}
+		data, readErr := bundleFS.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		files[relativePath] = data
 		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for relativePath := range expected {
-		if _, ok := seen[relativePath]; !ok {
-			return fmt.Errorf("embedded authority %s is missing %s", bundleRoot, relativePath)
+		if _, ok := files[relativePath]; !ok {
+			return nil, fmt.Errorf("embedded authority %s is missing %s", bundleRoot, relativePath)
 		}
 	}
-	return nil
+	return files, nil
 }
 
 func expectedBundleFiles(manifest authorityBundleManifest) (map[string]struct{}, error) {
@@ -447,18 +488,7 @@ func cleanBundleRelativePath(relativePath string) (string, error) {
 	return clean, nil
 }
 
-// readEmbeddedUseCaseProjection reads the capability modules and the per-module
-// declared load from the hash-verified use-case projection that ships in the
-// product bundle.
-func readEmbeddedUseCaseProjection(root, relativePath string) (map[string][]usecasecatalog.Capability, map[string]map[string]usecasecatalog.UseCaseLoad, error) {
-	clean, err := cleanBundleRelativePath(relativePath)
-	if err != nil {
-		return nil, nil, err
-	}
-	data, err := bundleDocuments(root).ReadFile(root + "/" + clean)
-	if err != nil {
-		return nil, nil, err
-	}
+func decodeEmbeddedUseCaseProjection(data []byte) (map[string][]usecasecatalog.Capability, map[string]map[string]usecasecatalog.UseCaseLoad, error) {
 	var document struct {
 		UseCases []usecasecatalog.UseCase `json:"useCases"`
 	}
@@ -474,54 +504,51 @@ func readEmbeddedUseCaseProjection(root, relativePath string) (map[string][]usec
 	return capabilities, usecasecatalog.ModuleLoads(document.UseCases), nil
 }
 
-func readEmbeddedDocumentForRoot(root, relativePath string) (map[string]any, error) {
-	clean, err := cleanBundleRelativePath(relativePath)
-	if err != nil {
-		return nil, err
-	}
-	data, err := bundleDocuments(root).ReadFile(root + "/" + clean)
-	if err != nil {
-		return nil, err
-	}
-	return resolvedplan.DecodeDocument[map[string]any](data)
-}
-
-func embeddedBundleDigest(role embeddedAuthorityRole, sources map[string][]byte) (string, error) {
+func embeddedBundleDigestFromBytes(role embeddedAuthorityRole, sources map[string][]byte, bundleFiles map[string][]byte) (string, error) {
 	root := role.root
-	documents := bundleDocuments(root)
-	paths := make([]string, 0, len(sources))
+	paths := make([]string, 0, len(sources)+len(bundleFiles))
 	for path := range sources {
 		paths = append(paths, root+"/"+path)
 	}
-	err := fs.WalkDir(documents, root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if !entry.IsDir() {
-			paths = append(paths, filepath.ToSlash(path))
-		}
-		return nil
-	})
-	if err != nil {
-		return "", err
+	for relativePath := range bundleFiles {
+		paths = append(paths, root+"/"+relativePath)
 	}
 	sort.Strings(paths)
 	hash := sha256.New()
+	prefix := root + "/"
+	var zero [1]byte
 	for _, path := range paths {
-		data, ok := sources[strings.TrimPrefix(path, root+"/")]
+		rel := strings.TrimPrefix(path, prefix)
+		data, ok := sources[rel]
 		if !ok {
-			var err error
-			data, err = documents.ReadFile(path)
-			if err != nil {
-				return "", err
+			data, ok = bundleFiles[rel]
+			if !ok {
+				return "", fmt.Errorf("embedded authority %s is missing %s", root, rel)
 			}
 		}
 		_, _ = hash.Write([]byte(path))
-		_, _ = hash.Write([]byte{0})
+		_, _ = hash.Write(zero[:])
 		_, _ = hash.Write(data)
-		_, _ = hash.Write([]byte{0})
+		_, _ = hash.Write(zero[:])
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func verifyEmbeddedDocumentHashesFromBytes(root string, manifest authorityBundleManifest, bundleFiles map[string][]byte) error {
+	for relativePath, wantHash := range manifest.DocumentHashes {
+		clean, err := cleanBundleRelativePath(relativePath)
+		if err != nil {
+			return err
+		}
+		data, ok := bundleFiles[clean]
+		if !ok {
+			return fmt.Errorf("read embedded generated document %s/%s: missing from bundle", root, clean)
+		}
+		if gotHash := sha256ContentHash(data); gotHash != wantHash {
+			return fmt.Errorf("embedded generated document %s/%s hash is %s, manifest requires %s", root, clean, gotHash, wantHash)
+		}
+	}
+	return nil
 }
 
 func verifiedEmbeddedSources(role embeddedAuthorityRole, manifest authorityBundleManifest) (map[string][]byte, error) {
@@ -559,26 +586,38 @@ func embeddedVirtualModuleRoot(role, digest string) string {
 	return filepath.Join(string(filepath.Separator), "__stackkits_cue_overlay__", role, digest)
 }
 
-func verifyEmbeddedDocumentHashesForRoot(root string, manifest authorityBundleManifest) error {
-	for relativePath, wantHash := range manifest.DocumentHashes {
-		clean, err := cleanBundleRelativePath(relativePath)
-		if err != nil {
-			return err
-		}
-		data, err := bundleDocuments(root).ReadFile(root + "/" + clean)
-		if err != nil {
-			return fmt.Errorf("read embedded generated document %s/%s: %w", root, clean, err)
-		}
-		if gotHash := sha256ContentHash(data); gotHash != wantHash {
-			return fmt.Errorf("embedded generated document %s/%s hash is %s, manifest requires %s", root, clean, gotHash, wantHash)
-		}
-	}
-	return nil
-}
-
 func sha256ContentHash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+func cloneJSONValue(v any) any {
+	switch typed := v.(type) {
+	case map[string]any:
+		return cloneJSONMap(typed)
+	case []any:
+		if typed == nil {
+			return nil
+		}
+		out := make([]any, len(typed))
+		for i, elem := range typed {
+			out[i] = cloneJSONValue(elem)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func cloneJSONMap(m map[string]any) map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = cloneJSONValue(v)
+	}
+	return out
 }
 
 // EmbeddedKitDefinition returns the decoded KitDefinition one kit declares in
@@ -596,7 +635,7 @@ func EmbeddedKitDefinition(slug string) (resolvedplan.KitDefinition, error) {
 	if !known {
 		return nil, fmt.Errorf("embedded product authority has no kit definition for %q", slug)
 	}
-	return definition, nil
+	return resolvedplan.KitDefinition(cloneJSONMap(map[string]any(definition))), nil
 }
 
 // EmbeddedCatalogModule returns one decoded Architecture v2 module contract of
@@ -607,9 +646,9 @@ func EmbeddedCatalogModule(moduleID string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	module, found := nativeCatalogModule(authority.catalog, moduleID)
+	module, found := authority.modulesByID[moduleID]
 	if !found {
 		return nil, fmt.Errorf("embedded product authority has no module %q", moduleID)
 	}
-	return module, nil
+	return cloneJSONMap(module), nil
 }

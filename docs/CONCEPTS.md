@@ -40,12 +40,12 @@ retains `ownerRef`/step-ca custody. See
 |------|---------|-------|
 | **Foundation Layer** | The OS/host layer — one of the three layers (Application / Platform / **Foundation**). | Canonical per ADR-0015. **Never** "Base Layer" or "OS Layer" in new docs. |
 | **Basement Kit** / **Cloud Kit** | The pure-site-class kits (home / cloud) — formerly "Base Kit" / "Base Homelab". | Distinct KitProfiles over shared contracts per ADR-0029. `base-kit` is retired as a kit and survives only as a migration alias. |
-| **`base/`** | The shared CUE schema package (foundational contracts: stackkit, cluster, placement, context, …). | A code package name. NOT the Foundation layer, NOT a kit. |
+| **`foundation/`** | The shared CUE schema package (foundational contracts: stackkit, cluster, placement, context, …). | The CUE package named `foundation` is a code package name. NOT the Foundation layer, NOT a kit. |
 | **Base Hub** (Node Hub) | The per-node onboarding entrypoint served at `base.<domain>`. | A UX surface. NOT a layer, NOT a kit. |
 
 Rule of thumb: **"Base Kit" / "Base Homelab" are retired kit names** (→ Basement / Cloud);
 **"Base Layer" / "OS Layer" are retired layer names** (→ Foundation). The only legitimate
-remaining uses of "base" are the `base/` package and the `base.<domain>` Hub URL.
+remaining uses of "base" are the `foundation/` package and the `base.<domain>` Hub URL.
 
 ---
 

@@ -241,6 +241,13 @@ func extractArchive(ctx context.Context, f *Fetched, xp extractPlan, pr *Progres
 		return err
 	}
 	defer func() {
+		// kombify: release the restore root of an extraction cut short by an error.
+		if curPath != nil && curPath.ex != nil {
+			_ = curPath.ex.Close()
+		}
+		if curVol != nil && curVol.ex != nil {
+			_ = curVol.ex.Close()
+		}
 		if loader != nil {
 			loader.pw.CloseWithError(errors.New("aborted"))
 			_ = loader.wait()
@@ -294,7 +301,11 @@ func extractArchive(ctx context.Context, f *Fetched, xp extractPlan, pr *Progres
 			}
 			linkRel := ""
 			if h.Typeflag == tar.TypeLink {
-				linkRel = strings.TrimPrefix(strings.TrimPrefix(h.Linkname, ps.prefix), "/")
+				// kombify: a hardlink only ever points inside its own restore root.
+				var ok bool
+				if linkRel, ok = linkWithin(h.Linkname, ps.prefix); !ok || ps.single {
+					return fmt.Errorf("restore %s: hardlink %s points outside its restore root (%s)", ps.target, name, h.Linkname)
+				}
 			}
 			if err := ps.ex.Entry(rel, h, r, linkRel); err != nil {
 				return fmt.Errorf("restore %s: %w", ps.target, err)
@@ -321,7 +332,11 @@ func extractArchive(ctx context.Context, f *Fetched, xp extractPlan, pr *Progres
 			}
 			linkRel := ""
 			if h.Typeflag == tar.TypeLink {
-				linkRel = strings.TrimPrefix(strings.TrimPrefix(h.Linkname, prefixVolumes+"/"+vname), "/")
+				// kombify: a hardlink only ever points inside its own volume.
+				var ok bool
+				if linkRel, ok = linkWithin(h.Linkname, prefixVolumes+"/"+vname); !ok {
+					return fmt.Errorf("restore volume %s: hardlink %s points outside the volume (%s)", vs.entry.Name, name, h.Linkname)
+				}
 			}
 			if err := vs.ex.Entry(rel, h, r, linkRel); err != nil {
 				return fmt.Errorf("restore volume %s: %w", vs.entry.Name, err)
@@ -414,13 +429,27 @@ func extractArchive(ctx context.Context, f *Fetched, xp extractPlan, pr *Progres
 	return nil
 }
 
+// linkWithin returns the hardlink target archived as linkname relative to the
+// restore root whose archive prefix is prefix (kombify). It refuses a target
+// outside that root, including one in a sibling whose name merely starts with
+// the same characters ("paths/app2" for the root "paths/app").
+func linkWithin(linkname, prefix string) (string, bool) {
+	rel, ok := strings.CutPrefix(linkname, prefix+"/")
+	return rel, ok && rel != ""
+}
+
 func preparePath(ps *pathState, xp extractPlan, undo *undoLog, warn func(string)) error {
 	target, mode := xp.PathTarget(ps.entry)
 	if mode == pathSkip || target == "" {
 		ps.skip = true
 		return nil
 	}
-	if deniedHostPath(target) && !strings.HasPrefix(target, "/data/coolify/") {
+	// kombify: checked on the clean path, with no exemption: deniedHostPath
+	// already allows the Coolify directories a backup can hold (backups skip
+	// the same paths), and a raw prefix test let /data/coolify/source and
+	// /data/coolify/../../etc through.
+	target = filepath.Clean(target)
+	if deniedHostPath(target) {
 		warn("refusing to write to protected path " + target)
 		ps.skip = true
 		return nil
@@ -560,6 +589,9 @@ func prepareVolume(ctx context.Context, vs *volState, xp extractPlan, undo *undo
 	if err != nil {
 		return err
 	}
+	// kombify: an absolute or escaping symlink in a volume resolves inside the
+	// container that mounts it; host path extractors skip such links.
+	ex.VerbatimSymlinks = true
 	ex.Warn = warn
 	if vs.step != nil {
 		ex.Progress = vs.step.Advance

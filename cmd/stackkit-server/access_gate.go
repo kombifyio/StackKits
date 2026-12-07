@@ -98,6 +98,10 @@ func newAccessGateServer(baseDir, listen string, table accessgate.Table) (*http.
 	if err != nil {
 		return nil, err
 	}
+	catalogHosts := make(map[string]struct{}, len(table.Routes))
+	for _, route := range table.Routes {
+		catalogHosts[route.Host] = struct{}{}
+	}
 	// Catalog requests never read own custody. File identity, size and mtime
 	// invalidate the own-only cache, including atomic replacement and deletion.
 	var mu sync.Mutex
@@ -106,11 +110,9 @@ func newAccessGateServer(baseDir, listen string, table accessgate.Table) (*http.
 	var gate *accessgate.Gate
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Header.Get("X-Forwarded-Host")
-		for _, route := range table.Routes {
-			if host == route.Host {
-				baseGate.ServeHTTP(w, r)
-				return
-			}
+		if _, known := catalogHosts[host]; known {
+			baseGate.ServeHTTP(w, r)
+			return
 		}
 		mu.Lock()
 		currentInfo := []os.FileInfo{nil, nil}

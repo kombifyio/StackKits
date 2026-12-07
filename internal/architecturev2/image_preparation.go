@@ -1,9 +1,11 @@
 package architecturev2
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sort"
+	"sync"
 
 	cueapi "cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -23,54 +25,128 @@ func (NeutralImageAuthority) ValidateNeutralImageManifest(raw []byte) error {
 	return ValidateNeutralImageManifest(raw)
 }
 
+var (
+	neutralImageProfilesOnce  sync.Once
+	neutralImageProfilesCache map[string][]byte
+	neutralImageProfilesErr   error
+
+	neutralImageManifestOnce   sync.Once
+	neutralImageManifestMu     sync.Mutex
+	neutralImageManifestCtx    *cueapi.Context
+	neutralImageManifestSchema cueapi.Value
+	neutralImageManifestErr    error
+)
+
+func loadCachedNeutralImageProfiles() (map[string][]byte, error) {
+	neutralImageProfilesOnce.Do(func() {
+		manifest, bundleFiles, err := readEmbeddedManifestAndFilesForRole(productAuthorityRole)
+		if err != nil {
+			neutralImageProfilesErr = err
+			return
+		}
+		if _, err = verifiedEmbeddedSources(productAuthorityRole, manifest); err != nil {
+			neutralImageProfilesErr = err
+			return
+		}
+		if err = verifyEmbeddedDocumentHashesFromBytes(embeddedProductBundleRoot, manifest, bundleFiles); err != nil {
+			neutralImageProfilesErr = err
+			return
+		}
+		cleanPath, err := cleanBundleRelativePath(manifest.Documents["neutralImageProfiles"])
+		if err != nil {
+			neutralImageProfilesErr = err
+			return
+		}
+		rawDoc, ok := bundleFiles[cleanPath]
+		if !ok {
+			neutralImageProfilesErr = fmt.Errorf("read embedded generated document %s/%s: missing from bundle", embeddedProductBundleRoot, cleanPath)
+			return
+		}
+		var document map[string]any
+		dec := json.NewDecoder(bytes.NewReader(rawDoc))
+		dec.UseNumber()
+		if err := dec.Decode(&document); err != nil {
+			neutralImageProfilesErr = err
+			return
+		}
+		cache := make(map[string][]byte, len(document))
+		for k, v := range document {
+			encoded, err := json.Marshal(v)
+			if err != nil {
+				neutralImageProfilesErr = err
+				return
+			}
+			cache[k] = encoded
+		}
+		neutralImageProfilesCache = cache
+	})
+	return neutralImageProfilesCache, neutralImageProfilesErr
+}
+
 // NeutralImageProfile returns the CUE-generated core cache projection from the
 // verified embedded authority. The caller never supplies catalog facts.
 func NeutralImageProfile(id string) ([]byte, error) {
-	manifest, err := readEmbeddedManifest()
+	profiles, err := loadCachedNeutralImageProfiles()
 	if err != nil {
 		return nil, err
 	}
-	if _, err = verifiedEmbeddedSources(productAuthorityRole, manifest); err != nil {
-		return nil, err
-	}
-	if err = verifyEmbeddedDocumentHashesForRoot(embeddedProductBundleRoot, manifest); err != nil {
-		return nil, err
-	}
-	document, err := readEmbeddedDocumentForRoot(embeddedProductBundleRoot, manifest.Documents["neutralImageProfiles"])
-	if err != nil {
-		return nil, err
-	}
-	profile, ok := document[id]
+	encoded, ok := profiles[id]
 	if !ok {
 		return nil, fmt.Errorf("unknown neutral image profile %q", id)
 	}
-	return json.Marshal(profile)
+	return bytes.Clone(encoded), nil
 }
 
 // ValidateNeutralImageManifest validates untrusted metadata against the exact
 // schema embedded in this CLI. Admission additionally compares trusted pins.
 func ValidateNeutralImageManifest(raw []byte) error {
-	manifest, err := readEmbeddedManifest()
-	if err != nil {
-		return err
+	neutralImageManifestOnce.Do(func() {
+		manifest, bundleFiles, err := readEmbeddedManifestAndFilesForRole(productAuthorityRole)
+		if err != nil {
+			neutralImageManifestErr = err
+			return
+		}
+		sources, err := verifiedEmbeddedSources(productAuthorityRole, manifest)
+		if err != nil {
+			neutralImageManifestErr = err
+			return
+		}
+		source := sources["foundation/image_preparation.cue"]
+		if source == nil {
+			neutralImageManifestErr = fmt.Errorf("embedded product authority manifest has no hash for foundation/image_preparation.cue")
+			return
+		}
+		// This source also refers to the catalog to build its projection. Supplying
+		// the verified generated catalog keeps both schema and projection closed.
+		catalog, ok := bundleFiles["catalog.json"]
+		if !ok {
+			catalog, err = embeddedBundleFS.ReadFile(embeddedProductBundleRoot + "/catalog.json")
+			if err != nil {
+				neutralImageManifestErr = err
+				return
+			}
+		}
+		combined := make([]byte, 0, len(source)+len("\nArchitectureV2Catalog: ")+len(catalog))
+		combined = append(combined, source...)
+		combined = append(combined, "\nArchitectureV2Catalog: "...)
+		combined = append(combined, catalog...)
+		ctx := cuecontext.New()
+		scope := ctx.CompileBytes(combined)
+		schema := scope.LookupPath(cueapi.ParsePath("#NeutralImageManifest"))
+		if err := schema.Err(); err != nil {
+			neutralImageManifestErr = err
+			return
+		}
+		neutralImageManifestCtx = ctx
+		neutralImageManifestSchema = schema
+	})
+	if neutralImageManifestErr != nil {
+		return neutralImageManifestErr
 	}
-	sources, err := verifiedEmbeddedSources(productAuthorityRole, manifest)
-	if err != nil {
-		return err
-	}
-	source := sources["foundation/image_preparation.cue"]
-	if source == nil {
-		return fmt.Errorf("embedded product authority manifest has no hash for foundation/image_preparation.cue")
-	}
-	// This source also refers to the catalog to build its projection. Supplying
-	// the verified generated catalog keeps both schema and projection closed.
-	catalog, err := embeddedBundleFS.ReadFile(embeddedProductBundleRoot + "/catalog.json")
-	if err != nil {
-		return err
-	}
-	ctx := cuecontext.New()
-	scope := ctx.CompileBytes(append(append(source, []byte("\nArchitectureV2Catalog: ")...), catalog...))
-	return scope.LookupPath(cueapi.ParsePath("#NeutralImageManifest")).Unify(ctx.CompileBytes(raw)).Validate(cueapi.Concrete(true))
+	neutralImageManifestMu.Lock()
+	defer neutralImageManifestMu.Unlock()
+	candidate := neutralImageManifestCtx.CompileBytes(raw)
+	return neutralImageManifestSchema.Unify(candidate).Validate(cueapi.Concrete(true))
 }
 
 // RequireSelectedWorkloadModule binds cache coverage to actual canonical
@@ -186,12 +262,14 @@ func (s *Service) RequireSelectedImageProfile(canonical []byte, profile imagepre
 		if intent.AcceleratorProfile != "" {
 			return fmt.Errorf("preinstalled profile has no accelerator closure for %s", moduleID)
 		}
-		var module map[string]any
-		for _, contract := range s.authority.catalog.Modules {
-			metadata, _ := contract["metadata"].(map[string]any)
-			if metadata["id"] == moduleID {
-				module = contract
-				break
+		module := s.authority.modulesByID[moduleID]
+		if module == nil {
+			for _, contract := range s.authority.catalog.Modules {
+				metadata, _ := contract["metadata"].(map[string]any)
+				if metadata["id"] == moduleID {
+					module = contract
+					break
+				}
 			}
 		}
 		components, err := selectedImageProfileComponents(module, intent.ComputeProfile)

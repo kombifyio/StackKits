@@ -157,7 +157,11 @@ func collectRuntimeHostMetricsStackAction(ctx context.Context, remote *preparedR
 	if remote == nil || remote.target == nil || strings.TrimSpace(remote.keyPath) == "" {
 		return nil, nil
 	}
-	args := append(runtimeTargetSSHArgsStackAction(remote.target, remote.keyPath), "sh", "-s")
+	sshArgs, err := runtimeTargetSSHArgsStackAction(remote.target, remote.keyPath)
+	if err != nil {
+		return nil, err
+	}
+	args := append(sshArgs, "sh", "-s")
 	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, "ssh", args...) // #nosec G204 -- command args are assembled without shell interpolation.

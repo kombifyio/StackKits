@@ -1,6 +1,6 @@
 # StackKit CLI Reference
 
-> Last verified: 2026-09-13
+> Last verified: 2026-12-04
 
 This page summarizes the implemented `stackkit` command surface. Cobra command
 definitions under `cmd/stackkit/commands/` and `cmd/stackkit/user/` are the
@@ -25,12 +25,14 @@ Homelab is a definition archive. The release README gives the generated,
 version-bound public-package support table. The installer also adds a
 short `sk -> stackkit` symlink when the `sk` name is free — it never overwrites
 an existing `sk` (e.g. `skim`). Opt out with `STACKKIT_SKIP_SK_SYMLINK=1`.
-Unpinned installer runs use the GitHub `releases/latest` of
-`kombifyio/stackKits`. To test a prerelease, export the exact candidate tag
-before invoking the installer:
+Unpinned installer runs install the recommended release (the newest one on
+which every declared test lane passed, read from `recommended.json` on the
+`assets.kombify.io` release mirror) and fall back to the newest release when
+none is recommended yet. To install a specific release or test a candidate,
+export its exact tag before invoking the installer:
 
 ```bash
-export STACKKIT_RELEASE_VERSION=v0.17.0-beta.1
+export STACKKIT_RELEASE_VERSION=v0.62.16
 curl -sSL https://base.stackkit.cc | sh
 ```
 
@@ -41,7 +43,7 @@ For a single copy/paste command, pass the pin to the shell that executes the
 installer:
 
 ```bash
-env STACKKIT_RELEASE_VERSION=v0.17.0-beta.1 sh -c 'curl -sSL https://base.stackkit.cc | sh'
+env STACKKIT_RELEASE_VERSION=v0.62.16 sh -c 'curl -sSL https://base.stackkit.cc | sh'
 ```
 
 For local-server beta tests, run the command in the shell of the target server
@@ -79,6 +81,7 @@ go build -o build/stackkit-mcp ./cmd/stackkit-mcp
 | `--no-log` | | `false` | Disable structured deploy logging. |
 | `--progress-jsonl` | | unset | Write redacted machine-readable rollout progress JSONL to a path, or `-` for stdout. |
 | `--correlation-id` | | unset | Bind one validated caller correlation ID to the collision-resistant local rollout run and its events. |
+| `--original-release-cache` | | unset | Absolute retained source cache locator for offline original-program inspection. |
 
 ## Primary Workflow
 
@@ -117,7 +120,6 @@ bounded logs are the first post-install evidence; `status` and HTTP `verify` rem
 | `validate [file]` | Validate stack specs, CUE files, and generated OpenTofu output where present. |
 | `resolve [file]` | Resolve canonical StackSpec v2 through the embedded CUE authority or return a typed v1 migration report. |
 | `migrate [v1-spec-file]` | Classify v1, reconcile one explicit v2 draft, and optionally persist canonical migrated-v1 intent. |
-| `addon` | List add-ons from the embedded CUE catalog (read-only). |
 | `break-glass` | Inspect and rotate break-glass recovery bundles. |
 | `backup` | Configure, inspect, run, verify, restore, and migrate Kopia backups, and on managed nodes move selected native applications to another node: the receiving candidate is authored from the source's portable public settings and module profiles, while secrets travel only inside the sealed transfer custody. |
 | `cluster` | Manage multi-node cluster membership. |
@@ -1255,10 +1257,6 @@ Report and spec paths must differ, remain beneath the working directory, and
 cannot both be stdout aliases. The legacy input remains unchanged.
 
 Native builds reject raw v1 operational commands and have no v1 generator; after migration, retry the native workflow with `--spec <stack-spec.v2.json>`.
-
-### `stackkit addon`
-
-`stackkit addon list` reads only the CUE-bound catalog embedded in the CLI. With a validated canonical v2 StackSpec it is filtered to the spec's `kit.slug` and shows enabled selections; without a spec it shows the product-wide catalog. Catalog presence is not evidence that mutation, planning, generation, apply or runtime execution is ready. `addon add` and `addon remove` fail before reading or writing a spec (the HA add-on needs a coordinated topology and availability transition).
 
 ### `stackkit reach`
 

@@ -1553,7 +1553,7 @@ the retained fallbacks read apart:
 | --- | --- |
 | `internal/runtimeexecutor/opentofu` | Standard executor (ADR-0045): the `opentofu` and `terramate` units, workload roots and contract roots. |
 | `internal/runtimeexecutor/nativehost` | Native host executors: the S-F Compose fallback behind `compose` (native `up` for the Core and standalone workloads), plus the shared halves the standard executor calls (Compose prepare and complete, native Verify, project naming, generation-target reading) and the native host owners that have no OpenTofu counterpart. |
-| `internal/runtimeexecutor/fallback/platformdeploy` | Legacy compatibility adapter package retired by `ADR-0054` (shared deployment custody contracts live in `internal/deploymentcontract`). Curated workloads run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`); Coolify `4.7.5+` is solely an optional Layer-3 Marketplace / Custom-Apps extension. |
+| `internal/runtimeexecutor/fallback/platformdeploy` | Legacy compatibility adapter package scheduled for sequenced retirement by `ADR-0054` after the `rack-kvm` proof; it stays live for the StackAction supplemental-node and platform-app paths, `servicecontrol` and executor callers until each is replaced (shared deployment custody contracts live in `internal/deploymentcontract`). It uses only inline SSH keys from the resolved access profile and never reads a key file. Curated workloads run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`); Coolify `4.7.5+` is solely an optional Layer-3 Marketplace / Custom-Apps extension. |
 
 `nativehost` is not under `fallback/` because the standard executor imports
 its shared halves. Its fallback-only `up` paths are methods on the same OS

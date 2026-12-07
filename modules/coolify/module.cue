@@ -107,7 +107,7 @@ Contract: foundation.#ModuleContract & {
 	}
 
 	presentation: {
-		guideUrl: "https://docs.kombify.io/stackkits/apps/marketplace"
+		guideUrl: "https://docs.kombify.io/stackkits/apps/coolify"
 		vendor: {
 			name:    "Coolify"
 			website: "https://coolify.io"

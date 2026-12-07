@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"text/template"
 )
 
@@ -122,32 +123,44 @@ type cueRenderCtx struct {
 	ApplicationBlocks []string
 }
 
+var (
+	parsedStackfileTmpl = sync.OnceValue(func() *template.Template {
+		return template.Must(template.New("stackfile").Parse(stackfileTmpl))
+	})
+	parsedServicesTmpl = sync.OnceValue(func() *template.Template {
+		return template.Must(template.New("services").Parse(servicesTmpl))
+	})
+)
+
 func renderStackfileCUE(def KitDefinition) ([]byte, error) {
-	ctx := newCueCtx(def)
-	return renderTemplate("stackfile", stackfileTmpl, ctx)
+	ctx := newCueCtx(def, false)
+	return executeTemplate(parsedStackfileTmpl(), ctx)
 }
 
 func renderServicesCUE(def KitDefinition) ([]byte, error) {
-	ctx := newCueCtx(def)
-	return renderTemplate("services", servicesTmpl, ctx)
+	ctx := newCueCtx(def, true)
+	return executeTemplate(parsedServicesTmpl(), ctx)
 }
 
-func newCueCtx(def KitDefinition) cueRenderCtx {
+func newCueCtx(def KitDefinition, withApplicationBlocks bool) cueRenderCtx {
 	pkg := normalizeCUEPackageName(def.Metadata.Name)
-	return cueRenderCtx{
-		Slug:              def.Metadata.Name,
-		PackageName:       pkg,
-		Metadata:          def.Metadata,
-		SupportedOS:       def.SupportedOS,
-		Features:          def.Features,
-		Modes:             def.Modes,
-		ComputeTiers:      def.ComputeTiers,
-		Foundation:        def.Foundation,
-		Platform:          def.Platform,
-		PlatformIsString:  def.Platform.AsString != "",
-		Application:       def.Application,
-		ApplicationBlocks: renderApplicationBlocks(def.Application),
+	ctx := cueRenderCtx{
+		Slug:             def.Metadata.Name,
+		PackageName:      pkg,
+		Metadata:         def.Metadata,
+		SupportedOS:      def.SupportedOS,
+		Features:         def.Features,
+		Modes:            def.Modes,
+		ComputeTiers:     def.ComputeTiers,
+		Foundation:       def.Foundation,
+		Platform:         def.Platform,
+		PlatformIsString: def.Platform.AsString != "",
+		Application:      def.Application,
 	}
+	if withApplicationBlocks {
+		ctx.ApplicationBlocks = renderApplicationBlocks(def.Application)
+	}
+	return ctx
 }
 
 func renderApplicationBlocks(application map[string]ApplicationDef) []string {
@@ -350,12 +363,9 @@ func normalizeCUEPackageName(slug string) string {
 	return string(out)
 }
 
-func renderTemplate(name, tmpl string, data interface{}) ([]byte, error) {
-	t, err := template.New(name).Parse(tmpl)
-	if err != nil {
-		return nil, fmt.Errorf("parse template: %w", err)
-	}
+func executeTemplate(t *template.Template, data interface{}) ([]byte, error) {
 	var buf bytes.Buffer
+	buf.Grow(2048)
 	if err := t.Execute(&buf, data); err != nil {
 		return nil, fmt.Errorf("execute template: %w", err)
 	}

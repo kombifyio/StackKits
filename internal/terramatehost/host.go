@@ -190,7 +190,7 @@ func Plan(graph terramatestackgraph.Graph, artifacts map[string][]byte, siteRef,
 		if !exists || len(stackBytes) == 0 {
 			return Layout{}, fmt.Errorf("stack %s: stack artifact %s was not rendered", stack.ID, stack.Artifacts.Stack)
 		}
-		if !bytes.Contains(stackBytes, []byte(`id          = "`+stack.ID+`"`)) {
+		if !bytes.Contains(stackBytes, []byte("id          = "+architecturev2renderer.HCLQuote(stack.ID))) {
 			return Layout{}, fmt.Errorf("stack %s: rendered %s does not carry the graph stack id", stack.ID, StackFile)
 		}
 		stackPath := path.Join(stack.RuntimeRoot, StackFile)

@@ -243,11 +243,13 @@ type NodeBootstrap struct {
 	SSH                 *SSHBootstrap
 }
 
+// SSHBootstrap carries inline private key material only. It has no key file
+// path on purpose: a path would let the caller make StackKits read a host file
+// and upload it to Coolify or hand it to ssh -i (platform-3a34g.13).
 type SSHBootstrap struct {
 	Host             string
 	User             string
 	Port             int
-	KeyPath          string
 	KeyPEM           string
 	PrivateKey       string
 	ClientPrivateKey string

@@ -1,7 +1,5 @@
 package architecturev2renderer
 
-import "encoding/json"
-
 const workbenchHostWorkloadModuleID = "stackkits-workbench-host-runtime"
 
 // The private Desktop release read credential, read only by the root launcher.
@@ -12,8 +10,8 @@ func init() {
 }
 
 func workbenchHostWorkload() aiAddOnWorkload {
-	var command []string
-	if err := json.Unmarshal([]byte(workbenchHostCommandJSON), &command); err != nil {
+	command, err := pinnedStringListClone(workbenchHostCommandJSON)
+	if err != nil {
 		panic(err)
 	}
 	return aiAddOnWorkload{

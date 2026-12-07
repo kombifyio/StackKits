@@ -32,7 +32,8 @@ func NewCompiler(catalog Catalog, options Options) (*Compiler, error) {
 	if err := validateCatalogModuleProfileComponents(normalizedCatalog); err != nil {
 		return nil, err
 	}
-	if err := options.ContractValidator.bindExpectedCatalogBodies(normalizedCatalog); err != nil {
+	indexed, err := options.ContractValidator.bindExpectedCatalogBodies(normalizedCatalog)
+	if err != nil {
 		return nil, fail(ErrContractValidation, "catalog.authority", "bind compiler to governed catalog bodies: %v", err)
 	}
 	boundAuthority, err := options.ContractValidator.bindExpectedAuthority(normalizedCatalog, options.AuthorityDefinitions, options)
@@ -41,14 +42,6 @@ func NewCompiler(catalog Catalog, options Options) (*Compiler, error) {
 	}
 	options.PlanAuthority = boundAuthority
 	options.AuthorityDefinitions = nil
-	frozen, err := freezeCatalog(normalizedCatalog)
-	if err != nil {
-		return nil, err
-	}
-	indexed, err := indexCatalog(frozen)
-	if err != nil {
-		return nil, err
-	}
 	return &Compiler{catalog: indexed, options: options}, nil
 }
 
@@ -220,12 +213,16 @@ func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
 	if err != nil {
 		return nil, fmt.Errorf("normalized plan hash: %w", err)
 	}
-	normalizedPlan["planHash"] = planHash
-	finalPlan, err := c.options.ContractValidator.normalizePlan(normalizedPlan)
-	if err != nil {
-		return nil, fail(ErrContractValidation, "resolvedPlan", "CUE #ResolvedPlan rejected normalized compiler output: %v", err)
+	if !isCanonicalSHA256(planHash) {
+		return nil, fail(ErrContractValidation, "resolvedPlan.planHash", "computed planHash is not a canonical sha256 digest")
 	}
-	return finalPlan, nil
+	// #ResolvedPlan constrains planHash purely as #ContentHash and no CUE
+	// validation, definition binding, authority binding, or catalog body check
+	// derives any other field from planHash, so setting the canonical digest on
+	// the already-normalized plan preserves exact CUE fixed-point normalization
+	// without running a redundant full second CUE evaluation.
+	normalizedPlan["planHash"] = planHash
+	return normalizedPlan, nil
 }
 
 func freezeCatalog(catalog Catalog) (Catalog, error) {

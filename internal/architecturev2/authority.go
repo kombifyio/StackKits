@@ -6,6 +6,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	cueapi "cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
@@ -25,6 +26,8 @@ type cueAuthority struct {
 	contractSources map[string][]byte
 	definitions     map[stackspecmigration.KitProfile]resolvedplan.KitDefinition
 	catalog         resolvedplan.Catalog
+	modulesByID     map[string]map[string]any
+	workloadsByID   map[string]map[string]any
 	planAuthority   resolvedplan.PlanAuthority
 	// useCaseCapabilities is the embedded product projection of
 	// UseCaseCatalog capability modules, keyed by use case. Filesystem and
@@ -37,6 +40,38 @@ type cueAuthority struct {
 	// catalogIsNormalizedExport marks the embedded product bundle: its catalog
 	// is the hash-verified, CUE-exported document, not a caller value.
 	catalogIsNormalizedExport bool
+
+	moduleProfilesOnce sync.Once
+	moduleProfiles     []ModuleProfileCatalogEntry
+	moduleProfilesErr  error
+}
+
+func indexCatalogModules(catalog resolvedplan.Catalog) (map[string]map[string]any, error) {
+	byID := make(map[string]map[string]any, len(catalog.Modules))
+	for _, module := range catalog.Modules {
+		metadata, _ := module["metadata"].(map[string]any)
+		if id, ok := metadata["id"].(string); ok && id != "" {
+			if _, exists := byID[id]; exists {
+				return nil, fmt.Errorf("duplicate catalog module id %q", id)
+			}
+			byID[id] = module
+		}
+	}
+	return byID, nil
+}
+
+func indexCatalogWorkloads(catalog resolvedplan.Catalog) (map[string]map[string]any, error) {
+	byID := make(map[string]map[string]any, len(catalog.Workloads))
+	for _, workload := range catalog.Workloads {
+		metadata, _ := workload["metadata"].(map[string]any)
+		if id, ok := metadata["id"].(string); ok && id != "" {
+			if _, exists := byID[id]; exists {
+				return nil, fmt.Errorf("duplicate catalog workload id %q", id)
+			}
+			byID[id] = workload
+		}
+	}
+	return byID, nil
 }
 
 func loadCUEAuthority(moduleRoot string) (*cueAuthority, error) {
@@ -48,22 +83,66 @@ func loadCUEAuthority(moduleRoot string) (*cueAuthority, error) {
 		moduleRoot:    filepath.Clean(absoluteRoot),
 		planAuthority: resolvedplan.DevelopmentPlanAuthority(),
 	}
-	profiles, err := authority.loadProfiles()
+	// Load ./foundation once to extract both ArchitectureV2AuthorityProfiles
+	// and ArchitectureV2Catalog from a single CUE evaluation, then batch-load
+	// all profile packages in one load.Instances call sharing one cue.Context.
+	cueCtx := cuecontext.New()
+	foundationVal, err := authority.buildPackage(cueCtx, "foundation")
+	if err != nil {
+		return nil, fmt.Errorf("load base.ArchitectureV2AuthorityProfiles: %w", err)
+	}
+	profilesData, err := exportCUEExpressionJSON(foundationVal, "ArchitectureV2AuthorityProfiles")
+	if err != nil {
+		return nil, fmt.Errorf("load base.ArchitectureV2AuthorityProfiles: %w", err)
+	}
+	profiles, err := decodeAuthorityProfiles(profilesData)
 	if err != nil {
 		return nil, fmt.Errorf("load base.ArchitectureV2AuthorityProfiles: %w", err)
 	}
 	authority.definitions = make(map[stackspecmigration.KitProfile]resolvedplan.KitDefinition, len(profiles))
 
-	catalogDocument, err := authority.loadObject("foundation", "ArchitectureV2Catalog")
+	catalogData, err := exportCUEExpressionJSON(foundationVal, "ArchitectureV2Catalog")
 	if err != nil {
 		return nil, fmt.Errorf("load base.ArchitectureV2Catalog: %w", err)
 	}
-	authority.catalog, err = decodeCatalog(catalogDocument)
+	authority.catalog, err = decodeCatalogBytes(catalogData)
 	if err != nil {
 		return nil, fmt.Errorf("decode base.ArchitectureV2Catalog: %w", err)
 	}
-	for _, profile := range profiles {
-		document, err := authority.loadObject(profile.Package, "Definition")
+	authority.modulesByID, err = indexCatalogModules(authority.catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index base.ArchitectureV2Catalog: %w", err)
+	}
+	authority.workloadsByID, err = indexCatalogWorkloads(authority.catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index base.ArchitectureV2Catalog: %w", err)
+	}
+
+	profileArgs := make([]string, len(profiles))
+	for i, profile := range profiles {
+		profileArgs[i] = "./" + filepath.ToSlash(profile.Package)
+	}
+	profileInstances := load.Instances(profileArgs, &load.Config{
+		Dir:        authority.moduleRoot,
+		ModuleRoot: authority.moduleRoot,
+	})
+	if len(profileInstances) != len(profiles) {
+		return nil, fmt.Errorf("CUE loader returned %d instances, want %d", len(profileInstances), len(profiles))
+	}
+	for i, profile := range profiles {
+		inst := profileInstances[i]
+		if inst.Err != nil {
+			return nil, fmt.Errorf("load %s.Definition: %w", profile.Slug, inst.Err)
+		}
+		root := cueCtx.BuildInstance(inst)
+		if err := root.Err(); err != nil {
+			return nil, fmt.Errorf("load %s.Definition: %w", profile.Slug, err)
+		}
+		data, err := exportCUEExpressionJSON(root, "Definition")
+		if err != nil {
+			return nil, fmt.Errorf("load %s.Definition: %w", profile.Slug, err)
+		}
+		document, err := resolvedplan.DecodeDocument[map[string]any](data)
 		if err != nil {
 			return nil, fmt.Errorf("load %s.Definition: %w", profile.Slug, err)
 		}
@@ -91,7 +170,15 @@ func loadCUEContractFixtureAuthority(moduleRoot string) (*cueAuthority, error) {
 		definitions:   make(map[stackspecmigration.KitProfile]resolvedplan.KitDefinition, 1),
 		planAuthority: resolvedplan.ContractFixturePlanAuthority(),
 	}
-	definitionDocument, err := authority.loadObject("architecture/v2/contractfixture", "ContractFixtureDefinition")
+	fixtureRoot, err := authority.buildPackage(cuecontext.New(), "architecture/v2/contractfixture")
+	if err != nil {
+		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
+	}
+	definitionData, err := exportCUEExpressionJSON(fixtureRoot, "ContractFixtureDefinition")
+	if err != nil {
+		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
+	}
+	definitionDocument, err := resolvedplan.DecodeDocument[map[string]any](definitionData)
 	if err != nil {
 		return nil, fmt.Errorf("load contractfixture.ContractFixtureDefinition: %w", err)
 	}
@@ -99,13 +186,21 @@ func loadCUEContractFixtureAuthority(moduleRoot string) (*cueAuthority, error) {
 		return nil, err
 	}
 	authority.definitions[stackspecmigration.KitProfileBasement] = resolvedplan.KitDefinition(definitionDocument)
-	catalogDocument, err := authority.loadObject("architecture/v2/contractfixture", "ArchitectureV2ContractFixtureCatalog")
+	catalogData, err := exportCUEExpressionJSON(fixtureRoot, "ArchitectureV2ContractFixtureCatalog")
 	if err != nil {
 		return nil, fmt.Errorf("load contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
 	}
-	authority.catalog, err = decodeCatalog(catalogDocument)
+	authority.catalog, err = decodeCatalogBytes(catalogData)
 	if err != nil {
 		return nil, fmt.Errorf("decode contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
+	}
+	authority.modulesByID, err = indexCatalogModules(authority.catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
+	}
+	authority.workloadsByID, err = indexCatalogWorkloads(authority.catalog)
+	if err != nil {
+		return nil, fmt.Errorf("index contractfixture.ArchitectureV2ContractFixtureCatalog: %w", err)
 	}
 	return authority, nil
 }
@@ -122,11 +217,7 @@ func validateContractFixtureDefinition(document map[string]any) error {
 	return nil
 }
 
-func (a *cueAuthority) loadProfiles() ([]authorityProfile, error) {
-	data, err := a.loadJSON("foundation", "ArchitectureV2AuthorityProfiles")
-	if err != nil {
-		return nil, err
-	}
+func decodeAuthorityProfiles(data []byte) ([]authorityProfile, error) {
 	var profiles []authorityProfile
 	decoder := json.NewDecoder(bytesReader(data))
 	decoder.DisallowUnknownFields()
@@ -152,29 +243,25 @@ func (a *cueAuthority) loadProfiles() ([]authorityProfile, error) {
 	return profiles, nil
 }
 
-func (a *cueAuthority) loadObject(directory, expression string) (map[string]any, error) {
-	data, err := a.loadJSON(directory, expression)
-	if err != nil {
-		return nil, err
-	}
-	return resolvedplan.DecodeDocument[map[string]any](data)
-}
-
-func (a *cueAuthority) loadJSON(directory, expression string) ([]byte, error) {
+func (a *cueAuthority) buildPackage(cueCtx *cueapi.Context, directory string) (cueapi.Value, error) {
 	instances := load.Instances([]string{"./" + filepath.ToSlash(directory)}, &load.Config{
 		Dir:        a.moduleRoot,
 		ModuleRoot: a.moduleRoot,
 	})
 	if len(instances) != 1 {
-		return nil, fmt.Errorf("CUE loader returned %d instances, want 1", len(instances))
+		return cueapi.Value{}, fmt.Errorf("CUE loader returned %d instances, want 1", len(instances))
 	}
 	if instances[0].Err != nil {
-		return nil, instances[0].Err
+		return cueapi.Value{}, instances[0].Err
 	}
-	root := cuecontext.New().BuildInstance(instances[0])
+	root := cueCtx.BuildInstance(instances[0])
 	if err := root.Err(); err != nil {
-		return nil, err
+		return cueapi.Value{}, err
 	}
+	return root, nil
+}
+
+func exportCUEExpressionJSON(root cueapi.Value, expression string) ([]byte, error) {
 	value := root.LookupPath(cueapi.ParsePath(expression))
 	if err := value.Validate(cueapi.Concrete(true)); err != nil {
 		return nil, fmt.Errorf("%s is not a concrete contract: %w", expression, err)
@@ -186,11 +273,7 @@ func (a *cueAuthority) loadJSON(directory, expression string) ([]byte, error) {
 	return data, nil
 }
 
-func decodeCatalog(document map[string]any) (resolvedplan.Catalog, error) {
-	data, err := json.Marshal(document)
-	if err != nil {
-		return resolvedplan.Catalog{}, err
-	}
+func decodeCatalogBytes(data []byte) (resolvedplan.Catalog, error) {
 	decoder := json.NewDecoder(bytesReader(data))
 	decoder.UseNumber()
 	var wire struct {

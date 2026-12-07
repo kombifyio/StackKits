@@ -323,7 +323,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		"smart-home": {
 			slug:        "smart-home"
 			displayName: "Smart Home"
-			description: "Home automation centered on Home Assistant, native product interfaces, and optional local device adjacency."
+			description: "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices."
 			owner:       "stackkits"
 			mainUseCase: id: "smart-home"
 			docs: "/guides/stackkits/use-cases/smart-home"
@@ -340,10 +340,10 @@ UseCaseCatalog: #UseCaseCatalog & {
 					kind:  "choice"
 					group: "profile"
 					depth: "summary"
-					help:  "Choose Container or a dedicated Home Assistant OS appliance. OS requires a separately admitted appliance target."
+					help:  "Choose Container, or a dedicated Home Assistant OS appliance. Home Assistant OS only works on a device StackKits has separately approved for it."
 					options: [
-						{id: "container", name: "Container", note: "Home Assistant Core with operator-managed host services; no Supervisor or Apps."},
-						{id: "haos", name: "Home Assistant OS", note: "Dedicated appliance with Supervisor, Apps and native system maintenance."},
+						{id: "container", name: "Container", note: "Home Assistant Core. You manage the host services around it yourself; no Supervisor or Apps."},
+						{id: "haos", name: "Home Assistant OS", note: "Dedicated appliance with Supervisor and Apps. Home Assistant OS handles its own system maintenance."},
 					]
 					default:     "container"
 					realization: "install"
@@ -354,10 +354,10 @@ UseCaseCatalog: #UseCaseCatalog & {
 					kind:  "choice"
 					group: "profile"
 					depth: "summary"
-					help:  "An existing instance is observed without changing accounts, integrations or configuration. Migration is a separate backup-protected operation."
+					help:  "An existing Home Assistant is only looked at; its accounts, integrations and settings stay as they are. Moving it onto this Node is a separate step that takes a backup first."
 					options: [
 						{id: "new", name: "Create new"},
-						{id: "existing", name: "Connect existing", note: "Preserve the original configuration; management requires a separate grant."},
+						{id: "existing", name: "Connect existing", note: "Keeps your current setup as it is. Managing it needs a separate permission."},
 					]
 					default:     "new"
 					realization: "install"
@@ -451,7 +451,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					depth: "advanced"
 					help:  "A dedicated disk keeps a growing library off the system disk."
 					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared data volume of this StackKit"},
+						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
 						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for photos"},
 					]
 					default:     "kit-storage"
@@ -496,7 +496,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		media: {
 			slug:        "media"
 			displayName: "Media Library"
-			description: "Private media library and streaming intent for household media collections."
+			description: "Private media library and streaming for your household's own collection."
 			owner:       "stackkits"
 			mainUseCase: id: "media"
 			docs: "/guides/stackkits/use-cases/media"
@@ -530,7 +530,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					depth: "advanced"
 					help:  "A dedicated disk keeps a large library off the system disk."
 					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared data volume of this StackKit"},
+						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
 						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for media"},
 					]
 					default:     "kit-storage"
@@ -563,7 +563,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		vault: {
 			slug:        "vault"
 			displayName: "Password Vault"
-			description: "Private password and secure-note vault with owner-controlled lifecycle and recovery."
+			description: "Private password and secure-note vault. You stay in control of its updates and recovery."
 			owner:       "stackkits"
 			mainUseCase: id: "vault"
 			docs: "/guides/stackkits/use-cases/vault"
@@ -636,7 +636,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					depth: "advanced"
 					help:  "A dedicated disk keeps your files off the system disk."
 					options: [
-						{id: "kit-storage", name: "Kit storage", note: "Shared data volume of this StackKit"},
+						{id: "kit-storage", name: "Kit storage", note: "Shared storage of this StackKit"},
 						{id: "dedicated-disk", name: "Dedicated disk", note: "An extra disk on the Node, just for files"},
 					]
 					default:     "kit-storage"
@@ -647,7 +647,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		ai: {
 			slug:        "ai"
 			displayName: "Private AI"
-			description: "Private AI workloads, local model serving, and user-facing AI workbench intent."
+			description: "Private AI at home: run language models on your own hardware and use them through chat and other AI tools."
 			owner:       "stackkits"
 			mainUseCase: id: "ai"
 			docs: "/guides/stackkits/use-cases/personal-ai"
@@ -736,7 +736,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					kind:        "toggle"
 					group:       "features"
 					depth:       "advanced"
-					help:        "Download a code model for the agent harness and your editor."
+					help:        "Download a coding model for your editor and for coding agents."
 					default:     false
 					realization: "install"
 				},
@@ -829,7 +829,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 				{
 					id:       "inference"
 					name:     "Inference"
-					help:     "Serves the models you download; every other AI module uses this local endpoint."
+					help:     "Runs the models you download. Every other AI module uses it."
 					required: true
 					default: {id: "ollama", name: "Ollama", realization: "install", workloadRef: "ai", alternativeRef: "private-ai", alternativeRefs: ["private-ai", "anythingllm"]}
 					alternative: {id: "llama-cpp", name: "llama.cpp server", note: "For small or non-NVIDIA nodes", realization: "recorded"}
@@ -841,7 +841,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					enabledByDefault: true
 					requires: ["inference"]
 					default: {id: "open-webui", name: "Open WebUI", realization: "install", workloadRef: "ai", alternativeRef: "private-ai"}
-					alternative: {id: "anythingllm", name: "AnythingLLM", note: "Workspaces with built-in RAG and agents, multi-user mode; parses documents itself, so Tika and Docling are not selectable with it", realization: "install", workloadRef: "ai", alternativeRef: "anythingllm"}
+					alternative: {id: "anythingllm", name: "AnythingLLM", note: "Workspaces with built-in chat over your documents (RAG), agents and a multi-user mode. It reads documents itself, so Tika and Docling are not available with it", realization: "install", workloadRef: "ai", alternativeRef: "anythingllm"}
 				},
 				{
 					id:   "speech"
@@ -853,7 +853,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 				{
 					id:   "web-search"
 					name: "Web search"
-					help: "Private meta search for chat and the assistant."
+					help: "Private web search for chat and the assistant: it asks several search engines on your behalf."
 					requires: ["inference"]
 					default: {id: "searxng", name: "SearXNG", realization: "install", workloadRef: "ai-search", alternativeRef: "searxng"}
 				},
@@ -862,7 +862,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					name: "Document parsing"
 					help: "Reads PDFs and office files so chat can answer from them."
 					requires: ["inference", "chat"]
-					default: {id: "tika", name: "Apache Tika", note: "Text documents; no OCR", realization: "install", workloadRef: "ai-documents", alternativeRef: "tika"}
+					default: {id: "tika", name: "Apache Tika", note: "Text-based documents only; cannot read scans (no OCR)", realization: "install", workloadRef: "ai-documents", alternativeRef: "tika"}
 					alternative: {id: "docling", name: "Docling", note: "For scanned and complex layouts; needs more memory", realization: "install", workloadRef: "ai-documents", alternativeRef: "docling"}
 				},
 				{
@@ -916,7 +916,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 				{
 					id:   "observability"
 					name: "Model router and API access"
-					help: "One OpenAI-compatible endpoint with a token for your apps and devices."
+					help: "One address your apps and devices can use like the OpenAI API, protected by a token."
 					requires: ["inference"]
 					// LiteLLM installs as the add-on workload ai-gateway in front
 					// of the node's Ollama; apps and devices authenticate with
@@ -928,7 +928,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 				{
 					id:   "vectors"
 					name: "Vector store"
-					help: "Keeps the knowledge-base vectors of your chat module in Qdrant instead of its built-in store (Chroma in Open WebUI, LanceDB in AnythingLLM). Off by default."
+					help: "Stores the searchable index of your documents (the embeddings, or vectors) in Qdrant instead of the chat tool's built-in store (Chroma in Open WebUI, LanceDB in AnythingLLM). Off by default."
 					requires: ["inference", "chat"]
 					// Qdrant installs as the add-on workload ai-vectors on the
 					// private AI network. The chat module is wired to it and embeds
@@ -944,7 +944,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		dev: {
 			slug:        "dev"
 			displayName: "Developer Platform"
-			description: "Private source control, developer collaboration, and delivery-platform intent."
+			description: "Private source control and developer collaboration, plus optional agent and build tooling."
 			owner:       "stackkits"
 			mainUseCase: id: "dev"
 			docs: "/guides/stackkits/use-cases/development"
@@ -970,7 +970,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		documents: {
 			slug:        "documents"
 			displayName: "Documents"
-			description: "Private document ingestion, OCR, indexing and search through Paperless-ngx."
+			description: "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them."
 			owner:       "stackkits"
 			mainUseCase: id: "documents-files"
 			docs: "/guides/stackkits/use-cases/documents-and-files"
@@ -979,7 +979,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		mail: {
 			slug:        "mail"
 			displayName: "Private Mail"
-			description: "Private webmail through Roundcube for a mailbox you already have at an external provider. No mail server, DNS or MX record is created."
+			description: "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail)."
 			owner:       "stackkits"
 			mainUseCase: id: "mail"
 			docs: "/guides/stackkits/use-cases/mail"
@@ -998,7 +998,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					depth: "summary"
 					help:  "Keep your mailbox at your current provider, or run your own mail server on a dedicated Cloud node."
 					options: [
-						{id: "existing", name: "Existing provider", note: "No mail server, DNS or MX change"},
+						{id: "existing", name: "Existing provider", note: "No mail server and no DNS or MX changes"},
 						{id: "stalwart", name: "Stalwart", note: "Own mail server: SMTP, IMAP and JMAP in one service"},
 						{id: "mailcow", name: "mailcow", note: "Own mail suite with SOGo webmail, calendar and contacts"},
 					]
@@ -1023,7 +1023,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		"mail-server": {
 			slug:        "mail-server"
 			displayName: "Own Mail Server"
-			description: "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain with SMTP, IMAP and submission. StackKits prints the DNS records you publish; it never changes DNS."
+			description: "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain, with sending (SMTP) and mailbox access (IMAP). StackKits shows you the DNS records to publish; it never changes DNS."
 			owner:       "stackkits"
 			mainUseCase: id: "mail"
 			docs: "/guides/stackkits/use-cases/mail"
@@ -1062,13 +1062,13 @@ UseCaseCatalog: #UseCaseCatalog & {
 			]
 		}
 		network: {
-			slug: "network", displayName: "Network", description: "Filter DNS for selected clients while preserving the existing local resolver and device DNS choices.", owner: "stackkits", mainUseCase: id: "network", docs: "/guides/stackkits/use-cases/network"
+			slug: "network", displayName: "Network", description: "DNS filtering with AdGuard Home (blocks unwanted domains) for the devices you choose. Your existing home DNS setup and each device's own DNS choice stay as they are.", owner: "stackkits", mainUseCase: id: "network", docs: "/guides/stackkits/use-cases/network"
 			components: "adguard-home": {id: "adguard-home", name: "AdGuard Home", role: "primary", kind: "application"}
 		}
 		remote: {
 			slug:        "remote"
 			displayName: "Remote Desktop"
-			description: "Private remote desktop and browser-accessible workspace intent."
+			description: "Private remote desktop you can open in a web browser."
 			owner:       "stackkits"
 			mainUseCase: id: "dev"
 			docs: "/guides/stackkits/use-cases/development"

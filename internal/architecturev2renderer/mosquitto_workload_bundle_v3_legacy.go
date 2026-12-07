@@ -13,8 +13,8 @@ func mosquittoRetainedV3Command(profile json.RawMessage) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var command []string
-	if err := json.Unmarshal([]byte(mosquittoV2CommandJSON), &command); err != nil {
+	command, err := pinnedStringListClone(mosquittoV2CommandJSON)
+	if err != nil {
 		return nil, err
 	}
 	configuration := fmt.Sprintf("max_queued_bytes %d\\nmax_inflight_bytes %d\\nper_listener_settings true", reservedBytes/4, reservedBytes/16)

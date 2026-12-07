@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"regexp"
 	"strings"
 	"time"
 
@@ -29,8 +28,21 @@ const (
 	maxPurposeKeyWindow = 45
 )
 
-// keyIDPattern is the key id shape the ledger publishes.
-var keyIDPattern = regexp.MustCompile(`^[A-Za-z0-9_:-]{1,128}$`)
+// isValidKeyID matches `^[A-Za-z0-9_:-]{1,128}$`, the key id shape the ledger
+// publishes.
+func isValidKeyID(s string) bool {
+	if len(s) < 1 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if isASCIIAlnum(c) || c == '_' || c == ':' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // PurposeKey is one published public key of the decision-receipt purpose.
 type PurposeKey struct {
@@ -114,7 +126,7 @@ func parsePurposeKeys(raw []byte, now time.Time) (*KeySet, error) {
 // validatePurposeKey checks one published key: its id, its use, its shape and
 // that its material is a usable public key.
 func validatePurposeKey(key PurposeKey) error {
-	if !keyIDPattern.MatchString(key.Kid) {
+	if !isValidKeyID(key.Kid) {
 		return errors.New("purpose key snapshot carries an invalid key id")
 	}
 	if key.Use != "" && key.Use != "sig" {
@@ -173,7 +185,7 @@ func verifySignature(token string, keys *KeySet) (signatureHeader, []byte, error
 	if header.Algorithm != "ES256" && header.Algorithm != "EdDSA" {
 		return empty, nil, refuse(RefusalInvalid, "the receipt header names an unsupported algorithm")
 	}
-	if !keyIDPattern.MatchString(header.KeyID) {
+	if !isValidKeyID(header.KeyID) {
 		return empty, nil, refuse(RefusalInvalid, "the receipt header names an invalid key")
 	}
 	canonicalHeader, err := canonicalJSON(map[string]any{

@@ -47,8 +47,8 @@ func AnythingLLMWorkloadBundleRendererContract() RendererContract {
 // wiring and accelerator grants are applied. The Ollama component is the
 // Private AI one: same image, network, volume and health.
 func anythingLLMExpectedComponents() []selectedPaaSRuntimeComponent {
-	var entrypoint []string
-	if err := json.Unmarshal([]byte(anythingLLMEntrypointJSON), &entrypoint); err != nil {
+	entrypoint, err := pinnedStringListClone(anythingLLMEntrypointJSON)
+	if err != nil {
 		panic(err)
 	}
 	return []selectedPaaSRuntimeComponent{{

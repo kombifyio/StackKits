@@ -16,6 +16,8 @@ const HomePing = "/ping"
 const HomeRouters = "/api/http/routers?per_page=1000"
 const HomeMCPRoute = "/api/http/routers/stackkit-mcp@docker"
 
+var homeRouterContainerIDPattern = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
 func ReadHome(ctx context.Context, resource string) ([]byte, error) {
 	switch resource {
 	case HomePing, HomeRouters, HomeMCPRoute:
@@ -32,7 +34,7 @@ func ReadHome(ctx context.Context, resource string) ([]byte, error) {
 		return nil, errors.New("observe the exact Home router for node-local diagnostics")
 	}
 	id := strings.TrimSpace(ids.buffer.String())
-	if !regexp.MustCompile(`^[a-f0-9]{64}$`).MatchString(id) {
+	if !homeRouterContainerIDPattern.MatchString(id) {
 		return nil, errors.New("exactly one running Home router is required")
 	}
 	command := exec.CommandContext(ctx, "docker", "--host", "unix:///var/run/docker.sock", "exec", id, "wget", "-qO-", "-T", "5", "http://127.0.0.1:8080"+resource)

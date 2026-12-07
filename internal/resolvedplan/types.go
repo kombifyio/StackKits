@@ -258,7 +258,7 @@ func VerifyPlanHash(plan ResolvedPlan) (string, error) {
 		return "", fail(ErrInvalidInput, "resolvedPlan.kind", "must be %q", ResolvedPlanKind)
 	}
 	declared, ok := plan["planHash"].(string)
-	if !ok || !canonicalSHA256Pattern.MatchString(declared) {
+	if !ok || !isCanonicalSHA256(declared) {
 		return "", fail(ErrInvalidInput, "resolvedPlan.planHash", "must be a lowercase sha256:<64-hex> digest")
 	}
 	actual, err := CanonicalPlanHash(plan)

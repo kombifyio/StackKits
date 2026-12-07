@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 	"strings"
 )
 
@@ -34,13 +33,41 @@ type nodeIdentityDocument struct {
 	StackID  string `json:"stackId,omitempty"`
 }
 
-// enrolledIDPattern is the stable identifier shape the node proof verifier
-// admits for the same record.
-var enrolledIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,191}$`)
+func isASCIIAlnum(c byte) bool {
+	return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
 
-// enrolledOwnerPattern is the platform subject shape of the enrolled Owner
-// (for example auth0|owner-0001): bounded, printable and without whitespace.
-var enrolledOwnerPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:|@+-]{0,255}$`)
+// isValidEnrolledID matches `^[A-Za-z0-9][A-Za-z0-9._:-]{0,191}$`, the stable
+// identifier shape the node proof verifier admits for the same record.
+func isValidEnrolledID(s string) bool {
+	if len(s) < 1 || len(s) > 192 || !isASCIIAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if isASCIIAlnum(c) || c == '.' || c == '_' || c == ':' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// isValidEnrolledOwner matches `^[A-Za-z0-9][A-Za-z0-9._:|@+-]{0,255}$`, the
+// platform subject shape of the enrolled Owner.
+func isValidEnrolledOwner(s string) bool {
+	if len(s) < 1 || len(s) > 256 || !isASCIIAlnum(s[0]) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if isASCIIAlnum(c) || c == '.' || c == '_' || c == ':' || c == '|' || c == '@' || c == '+' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 // loadNodeIdentity reads the node's enrolled identity from custody.
 func (c custody) loadNodeIdentity() (NodeIdentity, error) {
@@ -57,12 +84,12 @@ func (c custody) loadNodeIdentity() (NodeIdentity, error) {
 	if err := decoder.Decode(&struct{}{}); err != io.EOF {
 		return NodeIdentity{}, errors.New("the enrolled node identity carries trailing data")
 	}
-	if !enrolledIDPattern.MatchString(document.TenantID) || !enrolledIDPattern.MatchString(document.ServerID) {
+	if !isValidEnrolledID(document.TenantID) || !isValidEnrolledID(document.ServerID) {
 		return NodeIdentity{}, errors.New("this node holds no enrolled identity")
 	}
 	owner := ""
 	if document.OwnerID != "" {
-		if !enrolledOwnerPattern.MatchString(document.OwnerID) {
+		if !isValidEnrolledOwner(document.OwnerID) {
 			return NodeIdentity{}, errors.New("the enrolled Owner id is invalid")
 		}
 		owner = document.OwnerID

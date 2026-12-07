@@ -55,12 +55,9 @@ func (s *Service) MaterializeUseCaseChange(raw []byte, slug string, change UseCa
 	// Resolve the selected module before applying its independently chosen profiles.
 	moduleRef := workloadAlternativeModule(s.authority.catalog, slug, change.Alternative)
 	if moduleRef == "" && change.Alternative == "" {
-		for _, contract := range s.authority.catalog.Workloads {
-			metadata, _ := contract["metadata"].(map[string]any)
-			if metadata["id"] == slug {
-				alternative, _ := contract["defaultAlternative"].(string)
-				moduleRef = workloadAlternativeModule(s.authority.catalog, slug, alternative)
-			}
+		if contract := s.authority.workloadsByID[slug]; contract != nil {
+			alternative, _ := contract["defaultAlternative"].(string)
+			moduleRef = workloadAlternativeModule(s.authority.catalog, slug, alternative)
 		}
 	}
 	if moduleRef != "" {

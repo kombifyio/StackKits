@@ -20,7 +20,10 @@ import (
 )
 
 // containerNameRegex validates Docker container/network/volume names
-var containerNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+var (
+	containerNameRegex  = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+	containerHexIDRegex = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
+)
 
 const dockerPSFormat = "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}\t{{.Ports}}"
 
@@ -44,7 +47,7 @@ func validateNameOrID(nameOrID string) error {
 		return fmt.Errorf("name or ID cannot be empty")
 	}
 	// Allow hex container IDs (64 char) or short IDs (12 char)
-	if regexp.MustCompile(`^[a-f0-9]{12,64}$`).MatchString(nameOrID) {
+	if containerHexIDRegex.MatchString(nameOrID) {
 		return nil
 	}
 	return validateName(nameOrID)

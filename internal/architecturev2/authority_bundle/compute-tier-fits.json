@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:06da6652ec24b37d39c37249341e5cc5bebbc29e3aeb7710fad7ac77a5849f88",
+  "contentDigest": "sha256:4e2c172cb26efe143bf997e895553718d52a64a67988783e9ebc41f51a22016e",
   "schemaVersion": "stackkits-webmcp-compute-tier-fits/v1",
   "sourceSchema": "stackkits-use-case-catalog/v1",
   "useCases": [
@@ -1065,7 +1065,7 @@
             "workloadRef": "ai"
           },
           "enabledByDefault": true,
-          "help": "Serves the models you download; every other AI module uses this local endpoint.",
+          "help": "Runs the models you download. Every other AI module uses it.",
           "id": "inference",
           "name": "Inference",
           "required": true,
@@ -1077,7 +1077,7 @@
             "alternativeRef": "anythingllm",
             "id": "anythingllm",
             "name": "AnythingLLM",
-            "note": "Workspaces with built-in RAG and agents, multi-user mode; parses documents itself, so Tika and Docling are not selectable with it",
+            "note": "Workspaces with built-in chat over your documents (RAG), agents and a multi-user mode. It reads documents itself, so Tika and Docling are not available with it",
             "realization": "install",
             "workloadRef": "ai"
           },
@@ -1125,7 +1125,7 @@
             "workloadRef": "ai-search"
           },
           "enabledByDefault": false,
-          "help": "Private meta search for chat and the assistant.",
+          "help": "Private web search for chat and the assistant: it asks several search engines on your behalf.",
           "id": "web-search",
           "name": "Web search",
           "required": false,
@@ -1147,7 +1147,7 @@
             "alternativeRef": "tika",
             "id": "tika",
             "name": "Apache Tika",
-            "note": "Text documents; no OCR",
+            "note": "Text-based documents only; cannot read scans (no OCR)",
             "realization": "install",
             "workloadRef": "ai-documents"
           },
@@ -1278,7 +1278,7 @@
             "workloadRef": "ai-gateway"
           },
           "enabledByDefault": false,
-          "help": "One OpenAI-compatible endpoint with a token for your apps and devices.",
+          "help": "One address your apps and devices can use like the OpenAI API, protected by a token.",
           "id": "observability",
           "name": "Model router and API access",
           "required": false,
@@ -1297,7 +1297,7 @@
             "workloadRef": "ai-vectors"
           },
           "enabledByDefault": false,
-          "help": "Keeps the knowledge-base vectors of your chat module in Qdrant instead of its built-in store (Chroma in Open WebUI, LanceDB in AnythingLLM). Off by default.",
+          "help": "Stores the searchable index of your documents (the embeddings, or vectors) in Qdrant instead of the chat tool's built-in store (Chroma in Open WebUI, LanceDB in AnythingLLM). Off by default.",
           "id": "vectors",
           "name": "Vector store",
           "required": false,
@@ -1412,7 +1412,7 @@
         }
       },
       "defaultAlternative": "private-ai",
-      "description": "Private AI workloads, local model serving, and user-facing AI workbench intent.",
+      "description": "Private AI at home: run language models on your own hardware and use them through chat and other AI tools.",
       "docs": "/guides/stackkits/use-cases/personal-ai",
       "id": "ai",
       "mainUseCase": {
@@ -1516,7 +1516,7 @@
           "default": false,
           "depth": "advanced",
           "group": "features",
-          "help": "Download a code model for the agent harness and your editor.",
+          "help": "Download a coding model for your editor and for coding agents.",
           "id": "model-pack-coding",
           "kind": "toggle",
           "name": "Coding model",
@@ -1869,7 +1869,7 @@
         }
       },
       "defaultAlternative": "gitea",
-      "description": "Private source control, developer collaboration, and delivery-platform intent.",
+      "description": "Private source control and developer collaboration, plus optional agent and build tooling.",
       "docs": "/guides/stackkits/use-cases/development",
       "id": "dev",
       "mainUseCase": {
@@ -2017,7 +2017,7 @@
         }
       },
       "defaultAlternative": "paperless-ngx",
-      "description": "Private document ingestion, OCR, indexing and search through Paperless-ngx.",
+      "description": "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them.",
       "docs": "/guides/stackkits/use-cases/documents-and-files",
       "id": "documents",
       "mainUseCase": {
@@ -2470,7 +2470,7 @@
             {
               "id": "kit-storage",
               "name": "Kit storage",
-              "note": "Shared data volume of this StackKit"
+              "note": "Shared storage of this StackKit"
             },
             {
               "id": "dedicated-disk",
@@ -2922,7 +2922,7 @@
         }
       },
       "defaultAlternative": "roundcube",
-      "description": "Private webmail through Roundcube for a mailbox you already have at an external provider. No mail server, DNS or MX record is created.",
+      "description": "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail).",
       "docs": "/guides/stackkits/use-cases/mail",
       "id": "mail",
       "mainUseCase": {
@@ -2942,7 +2942,7 @@
             {
               "id": "existing",
               "name": "Existing provider",
-              "note": "No mail server, DNS or MX change"
+              "note": "No mail server and no DNS or MX changes"
             },
             {
               "id": "stalwart",
@@ -3132,7 +3132,7 @@
         }
       },
       "defaultAlternative": "stalwart",
-      "description": "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain with SMTP, IMAP and submission. StackKits prints the DNS records you publish; it never changes DNS.",
+      "description": "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain, with sending (SMTP) and mailbox access (IMAP). StackKits shows you the DNS records to publish; it never changes DNS.",
       "docs": "/guides/stackkits/use-cases/mail",
       "id": "mail-server",
       "mainUseCase": {
@@ -3690,7 +3690,7 @@
         }
       },
       "defaultAlternative": "jellyfin",
-      "description": "Private media library and streaming intent for household media collections.",
+      "description": "Private media library and streaming for your household's own collection.",
       "docs": "/guides/stackkits/use-cases/media",
       "id": "media",
       "mainUseCase": {
@@ -3737,7 +3737,7 @@
             {
               "id": "kit-storage",
               "name": "Kit storage",
-              "note": "Shared data volume of this StackKit"
+              "note": "Shared storage of this StackKit"
             },
             {
               "id": "dedicated-disk",
@@ -3971,7 +3971,7 @@
         }
       },
       "defaultAlternative": "adguard-home",
-      "description": "Filter DNS for selected clients while preserving the existing local resolver and device DNS choices.",
+      "description": "DNS filtering with AdGuard Home (blocks unwanted domains) for the devices you choose. Your existing home DNS setup and each device's own DNS choice stay as they are.",
       "docs": "/guides/stackkits/use-cases/network",
       "id": "network",
       "mainUseCase": {
@@ -4552,7 +4552,7 @@
             {
               "id": "kit-storage",
               "name": "Kit storage",
-              "note": "Shared data volume of this StackKit"
+              "note": "Shared storage of this StackKit"
             },
             {
               "id": "dedicated-disk",
@@ -4797,7 +4797,7 @@
         }
       },
       "defaultAlternative": "guacamole",
-      "description": "Private remote desktop and browser-accessible workspace intent.",
+      "description": "Private remote desktop you can open in a web browser.",
       "docs": "/guides/stackkits/use-cases/development",
       "id": "remote",
       "mainUseCase": {
@@ -5311,7 +5311,7 @@
         }
       },
       "defaultAlternative": "home-assistant",
-      "description": "Home automation centered on Home Assistant, native product interfaces, and optional local device adjacency.",
+      "description": "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices.",
       "docs": "/guides/stackkits/use-cases/smart-home",
       "id": "smart-home",
       "mainUseCase": {
@@ -5323,7 +5323,7 @@
           "default": "container",
           "depth": "summary",
           "group": "profile",
-          "help": "Choose Container or a dedicated Home Assistant OS appliance. OS requires a separately admitted appliance target.",
+          "help": "Choose Container, or a dedicated Home Assistant OS appliance. Home Assistant OS only works on a device StackKits has separately approved for it.",
           "id": "operating-form",
           "kind": "choice",
           "name": "Home Assistant installation",
@@ -5331,12 +5331,12 @@
             {
               "id": "container",
               "name": "Container",
-              "note": "Home Assistant Core with operator-managed host services; no Supervisor or Apps."
+              "note": "Home Assistant Core. You manage the host services around it yourself; no Supervisor or Apps."
             },
             {
               "id": "haos",
               "name": "Home Assistant OS",
-              "note": "Dedicated appliance with Supervisor, Apps and native system maintenance."
+              "note": "Dedicated appliance with Supervisor and Apps. Home Assistant OS handles its own system maintenance."
             }
           ],
           "realization": "install"
@@ -5345,7 +5345,7 @@
           "default": "new",
           "depth": "summary",
           "group": "profile",
-          "help": "An existing instance is observed without changing accounts, integrations or configuration. Migration is a separate backup-protected operation.",
+          "help": "An existing Home Assistant is only looked at; its accounts, integrations and settings stay as they are. Moving it onto this Node is a separate step that takes a backup first.",
           "id": "instance-origin",
           "kind": "choice",
           "name": "Existing installation",
@@ -5357,7 +5357,7 @@
             {
               "id": "existing",
               "name": "Connect existing",
-              "note": "Preserve the original configuration; management requires a separate grant."
+              "note": "Keeps your current setup as it is. Managing it needs a separate permission."
             }
           ],
           "realization": "install"
@@ -5661,7 +5661,7 @@
         }
       },
       "defaultAlternative": "vaultwarden",
-      "description": "Private password and secure-note vault with owner-controlled lifecycle and recovery.",
+      "description": "Private password and secure-note vault. You stay in control of its updates and recovery.",
       "docs": "/guides/stackkits/use-cases/vault",
       "id": "vault",
       "mainUseCase": {

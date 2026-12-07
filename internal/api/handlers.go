@@ -135,28 +135,29 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+var retiredV1Capabilities = map[string]bool{
+	"management.verify":                true,
+	"management.doctor":                true,
+	"management.plan":                  true,
+	"runtime.stackkit_rollout":         true,
+	"runtime.verify_rollout":           true,
+	"runtime.restore_drill":            true,
+	"setup.base_hub.protection.status": true,
+	"setup.base_hub.protection.apply":  true,
+	"setup.service.run":                true,
+	"registry.register":                true,
+	"registry.heartbeat":               true,
+	"registry.deregister":              true,
+}
+
 func (s *Server) versionedCapabilities(capabilities []map[string]interface{}) []map[string]interface{} {
 	if !stackspecadmission.RejectOperationalV1(s.config.Version) {
 		return capabilities
 	}
-	retired := map[string]bool{
-		"management.verify":                true,
-		"management.doctor":                true,
-		"management.plan":                  true,
-		"runtime.stackkit_rollout":         true,
-		"runtime.verify_rollout":           true,
-		"runtime.restore_drill":            true,
-		"setup.base_hub.protection.status": true,
-		"setup.base_hub.protection.apply":  true,
-		"setup.service.run":                true,
-		"registry.register":                true,
-		"registry.heartbeat":               true,
-		"registry.deregister":              true,
-	}
-	filtered := make([]map[string]interface{}, 0, len(capabilities)-len(retired))
+	filtered := make([]map[string]interface{}, 0, len(capabilities))
 	for _, capability := range capabilities {
 		name, _ := capability["name"].(string)
-		if retired[name] {
+		if retiredV1Capabilities[name] {
 			continue
 		}
 		filtered = append(filtered, capability)

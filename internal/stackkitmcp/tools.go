@@ -185,7 +185,10 @@ func (a *App) docsSearch(ctx context.Context, req *mcp.CallToolRequest, in query
 	}
 	var hits []hit
 	for path, body := range a.docs {
-		lower := strings.ToLower(body)
+		lower, ok := a.docsLower[path]
+		if !ok {
+			lower = strings.ToLower(body)
+		}
 		if idx := strings.Index(lower, query); idx >= 0 {
 			start := max(0, idx-120)
 			end := min(len(body), idx+240)
@@ -197,7 +200,7 @@ func (a *App) docsSearch(ctx context.Context, req *mcp.CallToolRequest, in query
 }
 
 func (a *App) apiOverview(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-	endpoints := openAPIEndpoints(openAPISpec())
+	endpoints := cachedOpenAPIEndpoints()
 	return JSONResult(endpoints), endpoints, nil
 }
 
@@ -935,7 +938,11 @@ func (a *App) serverRequest(ctx context.Context, method, path string, payload an
 	if strings.TrimSpace(a.opts.APIKey) != "" {
 		httpReq.Header.Set("X-API-Key", strings.TrimSpace(a.opts.APIKey))
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(httpReq)
+	client := a.httpClient
+	if client == nil {
+		client = &http.Client{Timeout: 30 * time.Second}
+	}
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -951,8 +958,7 @@ func (a *App) serverRequest(ctx context.Context, method, path string, payload an
 		return result, out, nil
 	}
 	var structured any
-	if json.Valid(raw) {
-		_ = json.Unmarshal(raw, &structured)
+	if err := json.Unmarshal(raw, &structured); err == nil {
 		structured = logging.RedactValue(structured)
 		return JSONResult(structured), structured, nil
 	}
@@ -1369,7 +1375,7 @@ func errorOutput(tool string, err error) map[string]any {
 
 func decodeStructuredCLIOutput(value string) (any, bool) {
 	value = strings.TrimSpace(value)
-	if value == "" || !json.Valid([]byte(value)) {
+	if value == "" {
 		return nil, false
 	}
 	var structured any

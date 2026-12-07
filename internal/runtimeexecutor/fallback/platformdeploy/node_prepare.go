@@ -37,7 +37,7 @@ func (DefaultSSHRunner) Run(ctx context.Context, target SSHBootstrap, script str
 		return nil, err
 	}
 	if keyPath == "" {
-		return nil, fmt.Errorf("supplemental node SSH key path or private key is required")
+		return nil, fmt.Errorf("supplemental node SSH private key is required")
 	}
 	knownHostsPath, cleanupKnownHosts, err := writeNodeKnownHosts(target)
 	if cleanupKnownHosts != nil {
@@ -46,7 +46,10 @@ func (DefaultSSHRunner) Run(ctx context.Context, target SSHBootstrap, script str
 	if err != nil {
 		return nil, err
 	}
-	args := nodeSSHArgs(target, keyPath, knownHostsPath)
+	args, err := nodeSSHArgs(target, keyPath, knownHostsPath)
+	if err != nil {
+		return nil, err
+	}
 	args = append(args, "sh", "-c", shellQuote(script))
 	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
@@ -150,11 +153,8 @@ func prepareCoolifySupplementalNode(ctx context.Context, node SupplementalNodeTa
 		return result, fmt.Errorf("coolify supplemental node %q SSH bootstrap failed: %w", node.Name, err)
 	}
 
-	keyMaterial, err := coolifyPrivateKeyMaterial(ssh)
-	if err != nil {
-		return result, err
-	}
-	if strings.TrimSpace(keyMaterial) == "" {
+	keyMaterial := coolifyPrivateKeyMaterial(ssh)
+	if keyMaterial == "" {
 		return result, fmt.Errorf("coolify supplemental node %q requires SSH private key material for Coolify server registration", node.Name)
 	}
 	client := apiClient{cfg: cfg, authMode: authBearer}
@@ -205,7 +205,10 @@ func prepareKomodoSupplementalNode(ctx context.Context, node SupplementalNodeTar
 	if ssh.Host == "" {
 		return result, fmt.Errorf("komodo supplemental node %q requires SSH host", node.Name)
 	}
-	script := komodoPeripheryBootstrapScript(coreAddress, firstNonEmptyNodeName(node.Name, node.Host, node.IP), onboardingKey)
+	script, err := komodoPeripheryBootstrapScript(coreAddress, firstNonEmptyNodeName(node.Name, node.Host, node.IP), onboardingKey)
+	if err != nil {
+		return result, fmt.Errorf("komodo supplemental node %q: %w", node.Name, err)
+	}
 	output, err := runner.Run(ctx, ssh, script)
 	if err != nil {
 		detail := strings.TrimSpace(string(output))
@@ -337,18 +340,10 @@ func coolifyDockerBootstrapScript() string {
 		"docker version >/dev/null\n"
 }
 
-func coolifyPrivateKeyMaterial(target SSHBootstrap) (string, error) {
-	if material := firstNonEmptyNodeName(target.ClientPrivateKey, target.PrivateKey, target.KeyPEM); material != "" {
-		return material, nil
-	}
-	if strings.TrimSpace(target.KeyPath) == "" {
-		return "", nil
-	}
-	data, err := os.ReadFile(target.KeyPath)
-	if err != nil {
-		return "", fmt.Errorf("read coolify supplemental node SSH key: %w", err)
-	}
-	return strings.TrimSpace(string(data)), nil
+// coolifyPrivateKeyMaterial returns the inline key from the resolved access
+// profile. It never reads a file: whatever it returns is uploaded to Coolify.
+func coolifyPrivateKeyMaterial(target SSHBootstrap) string {
+	return strings.TrimSpace(firstNonEmptyNodeName(target.ClientPrivateKey, target.PrivateKey, target.KeyPEM))
 }
 
 func createCoolifyPrivateKey(ctx context.Context, client apiClient, nodeName, privateKey string) (string, error) {
@@ -415,18 +410,36 @@ func validateCoolifyServer(ctx context.Context, client apiClient, serverUUID str
 	return nil
 }
 
-func komodoPeripheryBootstrapScript(coreAddress, connectAs, onboardingKey string) string {
+// The periphery setup arguments reach a remote shell script. Each is single
+// quoted there, and each must also match its own shape, which never starts
+// with '-' (so the setup script cannot read it as an option) and carries no
+// quote, whitespace or other shell metacharacter.
+var (
+	komodoCoreAddressPattern   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*://[A-Za-z0-9._~:/\[\]@%=+,-]+$`)
+	komodoConnectAsPattern     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.:-]{0,252}$`)
+	komodoOnboardingKeyPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.~+/=:-]*$`)
+)
+
+func komodoPeripheryBootstrapScript(coreAddress, connectAs, onboardingKey string) (string, error) {
+	if len(coreAddress) > 2048 || !komodoCoreAddressPattern.MatchString(coreAddress) {
+		return "", fmt.Errorf("komodo_core_address must be a plain URL")
+	}
+	if !komodoConnectAsPattern.MatchString(connectAs) {
+		return "", fmt.Errorf("komodo periphery connect-as name %q is invalid", connectAs)
+	}
+	if len(onboardingKey) > 4096 || !komodoOnboardingKeyPattern.MatchString(onboardingKey) {
+		return "", fmt.Errorf("komodo onboarding key has an invalid shape")
+	}
 	return "set -eu\n" +
 		"curl -sSL " + shellQuote(komodoPeripherySetupURL) +
 		" | python3 - --core-address " + shellQuote(coreAddress) +
 		" --connect-as " + shellQuote(connectAs) +
-		" --onboarding-key " + shellQuote(onboardingKey) + "\n"
+		" --onboarding-key " + shellQuote(onboardingKey) + "\n", nil
 }
 
 func normalizeSSHBootstrap(target SSHBootstrap) SSHBootstrap {
 	target.Host = strings.TrimSpace(target.Host)
 	target.User = strings.TrimSpace(target.User)
-	target.KeyPath = strings.TrimSpace(target.KeyPath)
 	target.KeyPEM = strings.TrimSpace(target.KeyPEM)
 	target.PrivateKey = strings.TrimSpace(target.PrivateKey)
 	target.ClientPrivateKey = strings.TrimSpace(target.ClientPrivateKey)
@@ -440,10 +453,9 @@ func normalizeSSHBootstrap(target SSHBootstrap) SSHBootstrap {
 	return target
 }
 
+// materializeNodeSSHKey writes the inline private key to a private temporary
+// file for ssh -i. A caller-supplied key file path is never accepted.
 func materializeNodeSSHKey(target SSHBootstrap) (string, func(), error) {
-	if target.KeyPath != "" {
-		return target.KeyPath, nil, nil
-	}
 	key := strings.TrimSpace(firstNonEmptyNodeName(target.ClientPrivateKey, target.PrivateKey, target.KeyPEM))
 	if key == "" {
 		return "", nil, nil
@@ -486,7 +498,16 @@ func writeNodeKnownHosts(target SSHBootstrap) (string, func(), error) {
 	return path, cleanup, nil
 }
 
-func nodeSSHArgs(target SSHBootstrap, keyPath, knownHostsPath string) []string {
+// nodeSSHArgs builds the ssh(1) argv for a supplemental node. The destination
+// is validated here, at the point of use, so every caller of the runner is
+// covered rather than only the request-intake path.
+func nodeSSHArgs(target SSHBootstrap, keyPath, knownHostsPath string) ([]string, error) {
+	if target.Host == "" {
+		return nil, fmt.Errorf("supplemental node SSH host is required")
+	}
+	if err := validateSSHBootstrapDestination(target); err != nil {
+		return nil, err
+	}
 	args := []string{
 		"-i", keyPath,
 		"-p", strconv.Itoa(target.Port),
@@ -500,7 +521,7 @@ func nodeSSHArgs(target SSHBootstrap, keyPath, knownHostsPath string) []string {
 		args = append(args, "-J", target.ProxyJump)
 	}
 	// "--" ends option parsing so the destination can never become an option.
-	return append(args, "--", target.User+"@"+target.Host)
+	return append(args, "--", target.User+"@"+target.Host), nil
 }
 
 var (

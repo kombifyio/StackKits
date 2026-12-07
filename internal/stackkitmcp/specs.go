@@ -3,31 +3,64 @@ package stackkitmcp
 import (
 	"io/fs"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kombifyio/stackkits/api/openapi"
 	stackkitdocs "github.com/kombifyio/stackkits/docs"
 )
 
-func loadDocs() map[string]string {
-	out := map[string]string{}
-	_ = fs.WalkDir(stackkitdocs.FS, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
+var (
+	openAPIEndpointPattern = regexp.MustCompile(`(?m)^ {2}(/[^:]+):`)
+
+	openAPISpecOnce      sync.Once
+	openAPISpecCache     string
+	openAPIEndpointsOnce sync.Once
+	openAPIEndpointsList []string
+
+	embeddedDocsOnce  sync.Once
+	embeddedDocsMap   map[string]string
+	embeddedDocsLower map[string]string
+)
+
+func loadDocsCached() (map[string]string, map[string]string) {
+	embeddedDocsOnce.Do(func() {
+		docs := map[string]string{}
+		_ = fs.WalkDir(stackkitdocs.FS, ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			raw, readErr := stackkitdocs.FS.ReadFile(path)
+			if readErr == nil {
+				docs["docs/"+path] = string(raw)
+			}
 			return nil
+		})
+		docs["api/openapi.v1.yaml"] = openAPISpec()
+		lower := make(map[string]string, len(docs))
+		for k, v := range docs {
+			lower[k] = strings.ToLower(v)
 		}
-		raw, readErr := stackkitdocs.FS.ReadFile(path)
-		if readErr == nil {
-			out["docs/"+path] = string(raw)
-		}
-		return nil
+		embeddedDocsMap = docs
+		embeddedDocsLower = lower
 	})
-	out["api/openapi.v1.yaml"] = openAPISpec()
-	return out
+	return embeddedDocsMap, embeddedDocsLower
 }
 
 func openAPISpec() string {
-	return string(openapi.Spec)
+	openAPISpecOnce.Do(func() {
+		openAPISpecCache = string(openapi.Spec)
+	})
+	return openAPISpecCache
+}
+
+func cachedOpenAPIEndpoints() []string {
+	openAPIEndpointsOnce.Do(func() {
+		openAPIEndpointsList = openAPIEndpoints(openAPISpec())
+	})
+	return slices.Clone(openAPIEndpointsList)
 }
 
 func endpointSnippet(spec, path string) string {
@@ -52,8 +85,7 @@ func endpointSnippet(spec, path string) string {
 }
 
 func openAPIEndpoints(spec string) []string {
-	re := regexp.MustCompile(`(?m)^ {2}(/[^:]+):`)
-	matches := re.FindAllStringSubmatch(spec, -1)
+	matches := openAPIEndpointPattern.FindAllStringSubmatch(spec, -1)
 	endpoints := make([]string, 0, len(matches))
 	for _, m := range matches {
 		endpoints = append(endpoints, strings.TrimSpace(m[1]))
@@ -115,7 +147,7 @@ func promptText(name string) string {
 }
 
 func embeddedPrompt(path string) string {
-	docs := loadDocs()
+	docs, _ := loadDocsCached()
 	if body := docs[path]; body != "" {
 		return body
 	}

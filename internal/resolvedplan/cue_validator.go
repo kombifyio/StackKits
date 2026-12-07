@@ -406,11 +406,11 @@ func (v *CUEContractValidator) ValidateCanonicalPlan(plan ResolvedPlan) error {
 }
 
 func (v *CUEContractValidator) normalizePlan(plan ResolvedPlan) (ResolvedPlan, error) {
-	normalized, err := v.normalizePlanSchema(plan)
+	normalized, planJSON, err := v.normalizePlanSchemaWithJSON(plan)
 	if err != nil {
 		return nil, err
 	}
-	if err := v.validateBoundDefinition(normalized); err != nil {
+	if err := v.validateBoundDefinitionJSON(normalized, planJSON); err != nil {
 		return nil, fmt.Errorf("ResolvedPlan Definition binding rejected plan: %w", err)
 	}
 	if err := v.validateBoundAuthority(normalized); err != nil {
@@ -426,6 +426,10 @@ func (v *CUEContractValidator) normalizePlan(plan ResolvedPlan) (ResolvedPlan, e
 // service-owned authority binding. The persisted plan never supplies this
 // document, so recomputing planHash cannot replace or weaken its kit semantics.
 func (v *CUEContractValidator) validateBoundDefinition(plan ResolvedPlan) error {
+	return v.validateBoundDefinitionJSON(plan, nil)
+}
+
+func (v *CUEContractValidator) validateBoundDefinitionJSON(plan ResolvedPlan, planJSON []byte) error {
 	if v == nil || v.boundAuthority == nil || len(v.boundAuthority.definitions) == 0 {
 		return nil
 	}
@@ -441,17 +445,23 @@ func (v *CUEContractValidator) validateBoundDefinition(plan ResolvedPlan) error 
 	if !exists {
 		return fmt.Errorf("resolvedPlan.kit.slug %q is not owned by this Definition authority", slug)
 	}
-	planJSON, err := json.Marshal(plan)
-	if err != nil {
-		return fmt.Errorf("marshal ResolvedPlan for Definition binding: %w", err)
+	if len(planJSON) == 0 {
+		planJSON, err = json.Marshal(plan)
+		if err != nil {
+			return fmt.Errorf("marshal ResolvedPlan for Definition binding: %w", err)
+		}
 	}
-	definitionJSON, err := json.Marshal(expected.normalized)
-	if err != nil {
-		return fmt.Errorf("marshal authority KitDefinition %s: %w", slug, err)
+	definitionJSON := expected.definitionJSON
+	if definitionJSON == "" {
+		rawDef, err := json.Marshal(expected.normalized)
+		if err != nil {
+			return fmt.Errorf("marshal authority KitDefinition %s: %w", slug, err)
+		}
+		definitionJSON = string(rawDef)
 	}
 	_, err = v.normalizeContract(
 		"plan-definition-binding", "foundation.#ResolvedPlanDefinitionBinding",
-		"{definition: "+string(definitionJSON)+", plan: "+string(planJSON)+"}",
+		"{definition: "+definitionJSON+", plan: "+string(planJSON)+"}",
 	)
 	return err
 }
@@ -461,31 +471,36 @@ func (v *CUEContractValidator) validateBoundDefinition(plan ResolvedPlan) error 
 // normalizePlan/ValidateCanonicalPlan and therefore still require the bound
 // catalog, Definition, compiler, and renderer authority projection.
 func (v *CUEContractValidator) normalizePlanSchema(plan ResolvedPlan) (ResolvedPlan, error) {
+	normalized, _, err := v.normalizePlanSchemaWithJSON(plan)
+	return normalized, err
+}
+
+func (v *CUEContractValidator) normalizePlanSchemaWithJSON(plan ResolvedPlan) (ResolvedPlan, []byte, error) {
 	planJSON, err := json.Marshal(plan)
 	if err != nil {
-		return nil, fmt.Errorf("marshal ResolvedPlan: %w", err)
+		return nil, nil, fmt.Errorf("marshal ResolvedPlan: %w", err)
 	}
 	authorityJSON, err := json.Marshal(v.planAuthority)
 	if err != nil {
-		return nil, fmt.Errorf("marshal expected plan authority: %w", err)
+		return nil, nil, fmt.Errorf("marshal expected plan authority: %w", err)
 	}
 	value, err := v.normalizeContract("plan", "foundation.#ResolvedPlanValidation", "{plan: "+string(planJSON)+"}", "{plan: {authority: "+string(authorityJSON)+"}}")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	validatedPlan := value.LookupPath(cueapi.ParsePath("plan"))
 	if err := validatedPlan.Err(); err != nil {
-		return nil, fmt.Errorf("select validated ResolvedPlan: %w", err)
+		return nil, nil, fmt.Errorf("select validated ResolvedPlan: %w", err)
 	}
 	data, err := validatedPlan.MarshalJSON()
 	if err != nil {
-		return nil, fmt.Errorf("export normalized ResolvedPlan: %w", err)
+		return nil, nil, fmt.Errorf("export normalized ResolvedPlan: %w", err)
 	}
 	normalized, err := DecodeDocument[ResolvedPlan](data)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return normalized, nil
+	return normalized, data, nil
 }
 
 func (v *CUEContractValidator) validateContract(label, contract string, inputs ...string) error {

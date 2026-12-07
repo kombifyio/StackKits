@@ -2,6 +2,7 @@ package cue
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"cuelang.org/go/cue"
@@ -179,19 +180,47 @@ func NewExtractor(stackkitDir string) *Extractor {
 
 // ExtractServicesFromModules scans the modules directory and extracts services
 // from each module's Contract. This replaces the legacy variant-based extraction.
+//
+// All module packages are loaded in one load.Instances call so they share one
+// build.Instance per imported package and foundation is parsed and compiled
+// once rather than once per module.
 func (e *Extractor) ExtractServicesFromModules(modulesDir string) ([]ServiceDef, error) {
 	modulePaths, err := discoverModulePaths(modulesDir)
 	if err != nil {
 		return nil, err
 	}
+	if len(modulePaths) == 0 {
+		return nil, nil
+	}
+
+	args := make([]string, len(modulePaths))
+	for i, mp := range modulePaths {
+		args[i] = "./" + filepath.ToSlash(mp.Name)
+	}
+	instances := load.Instances(args, cueLoadConfig(modulesDir, modulesDir))
+	if len(instances) != len(modulePaths) {
+		return nil, fmt.Errorf("loaded %d CUE instances for %d modules in %s", len(instances), len(modulePaths), modulesDir)
+	}
 
 	var allServices []ServiceDef
-	for _, mp := range modulePaths {
-		services, err := e.extractModuleServices(mp.Path)
+	for i, mp := range modulePaths {
+		inst := instances[i]
+		if inst.Err != nil {
+			return nil, fmt.Errorf("failed to extract services from module %s: failed to load CUE instance: %w", mp.Name, inst.Err)
+		}
+		value := e.ctx.BuildInstance(inst)
+		if err := value.Err(); err != nil {
+			return nil, fmt.Errorf("failed to extract services from module %s: failed to build CUE value: %w", mp.Name, err)
+		}
+		services := value.LookupPath(cue.ParsePath("Contract.services"))
+		if !services.Exists() {
+			continue
+		}
+		extracted, err := e.extractFromCollection(services)
 		if err != nil {
 			return nil, fmt.Errorf("failed to extract services from module %s: %w", mp.Name, err)
 		}
-		allServices = append(allServices, services...)
+		allServices = append(allServices, extracted...)
 	}
 
 	return allServices, nil

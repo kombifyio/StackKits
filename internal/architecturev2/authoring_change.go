@@ -266,11 +266,7 @@ func (s *Service) MaterializeUseCaseRemoval(raw []byte, slug string) (StackSpecV
 			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q still consumes %q's runtime network; remove the complete use case or retire that consumer first", id, slug), nil)
 		}
 	}
-	for _, contract := range s.authority.catalog.Workloads {
-		metadata, _ := contract["metadata"].(map[string]any)
-		if metadata["id"] != slug {
-			continue
-		}
+	if contract := s.authority.workloadsByID[slug]; contract != nil {
 		alternatives, _ := contract["alternatives"].([]any)
 		for _, raw := range alternatives {
 			selected, _ := raw.(map[string]any)

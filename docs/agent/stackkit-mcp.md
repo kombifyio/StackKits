@@ -309,7 +309,7 @@ Not implemented yet:
 - customer app rollout
 - managed-serverless provisioning
 - SaaS placement orchestration
-- internal Kombify operator MCPs
+- internal kombify operator MCPs
 
 ## Product-Native MCPs
 

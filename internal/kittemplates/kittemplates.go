@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // CanonicalDir is the repo-relative path to the canonical template source.
@@ -45,7 +46,10 @@ const (
 // boxBorder is the vertical bar used by the ASCII architecture-summary boxes in
 // the templates. Banner lines containing a substituted kit name are re-padded so
 // the box border stays aligned regardless of the kit name's length.
-const boxBorder = '║'
+const (
+	boxBorder    = '║'
+	boxBorderStr = string(boxBorder)
+)
 
 // skipFiles are canonical files that document the source itself and must not be
 // materialized into the per-kit trees.
@@ -73,14 +77,28 @@ func DisplayUpper(slug string) string { return strings.ToUpper(DisplayName(slug)
 func RenderBytes(slug string, content []byte) []byte {
 	lines := strings.Split(string(content), "\n")
 	width := dominantBoxWidth(lines)
+	displayName := DisplayName(slug)
+	displayUpper := strings.ToUpper(displayName)
 	for i, line := range lines {
-		changed := strings.Contains(line, sentinelSlug) ||
-			strings.Contains(line, sentinelDisplay) ||
-			strings.Contains(line, sentinelDisplayUpper)
-		line = strings.ReplaceAll(line, sentinelDisplayUpper, DisplayUpper(slug))
-		line = strings.ReplaceAll(line, sentinelDisplay, DisplayName(slug))
-		line = strings.ReplaceAll(line, sentinelSlug, slug)
-		if changed && width > 0 {
+		if !strings.Contains(line, "__KIT_") {
+			continue
+		}
+		hasUpper := strings.Contains(line, sentinelDisplayUpper)
+		hasDisplay := strings.Contains(line, sentinelDisplay)
+		hasSlug := strings.Contains(line, sentinelSlug)
+		if !hasUpper && !hasDisplay && !hasSlug {
+			continue
+		}
+		if hasUpper {
+			line = strings.ReplaceAll(line, sentinelDisplayUpper, displayUpper)
+		}
+		if hasDisplay {
+			line = strings.ReplaceAll(line, sentinelDisplay, displayName)
+		}
+		if hasSlug {
+			line = strings.ReplaceAll(line, sentinelSlug, slug)
+		}
+		if width > 0 {
 			if aligned, ok := realignBoxLine(line, width); ok {
 				line = aligned
 			}
@@ -171,19 +189,22 @@ func FindRepoRoot(start string) (string, error) {
 func dominantBoxWidth(lines []string) int {
 	counts := map[int]int{}
 	for _, line := range lines {
+		if !strings.Contains(line, boxBorderStr) {
+			continue
+		}
 		if strings.Contains(line, "${") {
 			continue
 		}
-		if strings.Contains(line, sentinelSlug) ||
+		if strings.Contains(line, "__KIT_") && (strings.Contains(line, sentinelSlug) ||
 			strings.Contains(line, sentinelDisplay) ||
-			strings.Contains(line, sentinelDisplayUpper) {
+			strings.Contains(line, sentinelDisplayUpper)) {
 			continue
 		}
 		_, inner, trailing, ok := splitBoxLine(line)
 		if !ok || strings.TrimSpace(trailing) != "" {
 			continue
 		}
-		counts[len([]rune(inner))]++
+		counts[utf8.RuneCountInString(inner)]++
 	}
 	best, bestN := 0, 0
 	for w, n := range counts {
@@ -203,40 +224,29 @@ func realignBoxLine(line string, width int) (string, bool) {
 		return "", false
 	}
 	trimmed := strings.TrimRight(inner, " ")
-	pad := width - len([]rune(trimmed))
+	pad := width - utf8.RuneCountInString(trimmed)
 	if pad < 0 {
 		return "", false
 	}
-	return indent + string(boxBorder) + trimmed + strings.Repeat(" ", pad) + string(boxBorder) + trailing, true
+	return indent + boxBorderStr + trimmed + strings.Repeat(" ", pad) + boxBorderStr + trailing, true
 }
 
 // splitBoxLine splits a `<indent>║<inner>║<trailing>` line into its parts. ok is
 // false when the line has no surrounding border (only whitespace may precede the
 // first border).
 func splitBoxLine(line string) (indent, inner, trailing string, ok bool) {
-	r := []rune(line)
-	first := -1
-	for i, c := range r {
-		if c == boxBorder {
-			first = i
-			break
-		}
-		if c != ' ' && c != '\t' {
-			return "", "", "", false
-		}
-	}
+	first := strings.Index(line, boxBorderStr)
 	if first < 0 {
 		return "", "", "", false
 	}
-	last := -1
-	for i := len(r) - 1; i > first; i-- {
-		if r[i] == boxBorder {
-			last = i
-			break
+	for i := 0; i < first; i++ {
+		if line[i] != ' ' && line[i] != '\t' {
+			return "", "", "", false
 		}
 	}
+	last := strings.LastIndex(line, boxBorderStr)
 	if last <= first {
 		return "", "", "", false
 	}
-	return string(r[:first]), string(r[first+1 : last]), string(r[last+1:]), true
+	return line[:first], line[first+len(boxBorderStr) : last], line[last+len(boxBorderStr):], true
 }

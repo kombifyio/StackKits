@@ -321,12 +321,14 @@ type guacamoleConnection struct {
 	HostKey  string `json:"host-key,omitempty"`
 }
 
+var guacamoleHostnamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
+
 func validateGuacamoleConnection(c guacamoleConnection) error {
 	path := "remote-connection"
 	if c.Protocol != "ssh" && c.Protocol != "rdp" && c.Protocol != "vnc" {
 		return fail(ErrInvalidPlan, path, "requires explicit SSH, RDP or VNC protocol")
 	}
-	if len(c.Hostname) > 253 || c.Hostname == "" || (net.ParseIP(c.Hostname) == nil && !regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$`).MatchString(c.Hostname)) || c.Port < 1 || c.Port > 65535 {
+	if len(c.Hostname) > 253 || c.Hostname == "" || (net.ParseIP(c.Hostname) == nil && !guacamoleHostnamePattern.MatchString(c.Hostname)) || c.Port < 1 || c.Port > 65535 {
 		return fail(ErrInvalidPlan, path, "requires an explicit destination hostname and port")
 	}
 	if c.Protocol != "ssh" {

@@ -368,6 +368,20 @@ func (p *FactsPresentation) validate() error {
 	return nil
 }
 
+func isSHA256Digest(s string) bool {
+	if len(s) != 71 || !strings.HasPrefix(s, "sha256:") {
+		return false
+	}
+	for i := 7; i < 71; i++ {
+		c := s[i]
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 func (f *Facts) resolveImages(data []byte) error {
 	var catalog struct {
 		Modules []struct {
@@ -409,7 +423,7 @@ func (f *Facts) resolveImages(data []byte) error {
 				matches++
 				ref := component.Image.Ref
 				colon := strings.LastIndex(ref, ":")
-				if colon <= strings.LastIndex(ref, "/") || colon == len(ref)-1 || strings.Contains(ref, "@") || !regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(component.Image.Digest) {
+				if colon <= strings.LastIndex(ref, "/") || colon == len(ref)-1 || strings.Contains(ref, "@") || !isSHA256Digest(component.Image.Digest) {
 					return fmt.Errorf("service %q: catalog image must have an exact tag and digest", s.Name)
 				}
 				s.Image, s.Tag = ref[:colon], ref[colon+1:]+"@"+component.Image.Digest

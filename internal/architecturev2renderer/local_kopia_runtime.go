@@ -93,7 +93,7 @@ func localKopiaCoreProfile(moduleID string) (closedLocalCoreProfile, bool) {
 		return basementClosedLocalCoreLiteProfile(), true
 	case cloudStandaloneCoreModuleID:
 		p := cloudStandaloneCoreRenderProfile()
-		return closedLocalCoreProfile{displayName: p.displayName, moduleID: p.moduleID, runtimeEngine: p.runtimeEngine, imageRef: p.imageRef, imageDigest: p.imageDigest, entryComponent: p.entryComponent, componentsJSON: p.componentsJSON}, true
+		return closedLocalCoreProfile{displayName: p.displayName, moduleID: p.moduleID, runtimeEngine: p.runtimeEngine, imageRef: p.imageRef, imageDigest: p.imageDigest, entryComponent: p.entryComponent, componentsJSON: p.componentsJSON()}, true
 	default:
 		return closedLocalCoreProfile{}, false
 	}

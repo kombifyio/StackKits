@@ -1,14 +1,14 @@
 {
-  "publicationTag": "v0.62.16",
+  "publicationTag": "v0.63.7",
   "rows": [
     {
       "id": "basement",
       "slug": "basement-kit",
       "name": "Basement Kit",
       "target": "an existing Linux host at home",
-      "grade": "preview",
-      "label": "Preview (qualification pending)",
-      "proofUrl": null
+      "grade": "supported",
+      "label": "supported at v0.62.16",
+      "proofUrl": "https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/window-qualification-runs.json"
     },
     {
       "id": "cloud",

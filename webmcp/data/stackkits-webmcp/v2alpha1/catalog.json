@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "16c2082b04cf07ed79c8d80dea936253dd38dbb7",
-  "authority_bundle_sha256": "8e66d806b9bb23a14080c7d38f4d5c8612d89e665a553838f7ff3cd8f69e3bdf",
+  "source_sha": "d7aa23c6aafa8ee191046638cd4b847e105c77be",
+  "authority_bundle_sha256": "33f6e49b4660c0ec55f2e2279b4c180549feeca365e629052a41d43a9bfc0bf8",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -5007,7 +5007,7 @@
         {
           "use_case_id": "ai",
           "title": "Private AI",
-          "description": "Private AI workloads, local model serving, and user-facing AI workbench intent.",
+          "description": "Private AI at home: run language models on your own hardware and use them through chat and other AI tools.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "private-ai",
@@ -5352,7 +5352,7 @@
         {
           "use_case_id": "dev",
           "title": "Developer Platform",
-          "description": "Private source control, developer collaboration, and delivery-platform intent.",
+          "description": "Private source control and developer collaboration, plus optional agent and build tooling.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "gitea",
@@ -5414,7 +5414,7 @@
         {
           "use_case_id": "documents",
           "title": "Documents",
-          "description": "Private document ingestion, OCR, indexing and search through Paperless-ngx.",
+          "description": "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "paperless-ngx",
@@ -5566,7 +5566,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Private webmail through Roundcube for a mailbox you already have at an external provider. No mail server, DNS or MX record is created.",
+          "description": "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -5626,7 +5626,7 @@
         {
           "use_case_id": "media",
           "title": "Media Library",
-          "description": "Private media library and streaming intent for household media collections.",
+          "description": "Private media library and streaming for your household's own collection.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "jellyfin",
@@ -5710,7 +5710,7 @@
         {
           "use_case_id": "network",
           "title": "Network",
-          "description": "Filter DNS for selected clients while preserving the existing local resolver and device DNS choices.",
+          "description": "DNS filtering with AdGuard Home (blocks unwanted domains) for the devices you choose. Your existing home DNS setup and each device's own DNS choice stay as they are.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "adguard-home",
@@ -5857,7 +5857,7 @@
         {
           "use_case_id": "remote",
           "title": "Remote Desktop",
-          "description": "Private remote desktop and browser-accessible workspace intent.",
+          "description": "Private remote desktop you can open in a web browser.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "guacamole",
@@ -5881,7 +5881,7 @@
         {
           "use_case_id": "smart-home",
           "title": "Smart Home",
-          "description": "Home automation centered on Home Assistant, native product interfaces, and optional local device adjacency.",
+          "description": "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "home-assistant",
@@ -6013,7 +6013,7 @@
         {
           "use_case_id": "vault",
           "title": "Password Vault",
-          "description": "Private password and secure-note vault with owner-controlled lifecycle and recovery.",
+          "description": "Private password and secure-note vault. You stay in control of its updates and recovery.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "vaultwarden",
@@ -10959,7 +10959,7 @@
         {
           "use_case_id": "ai",
           "title": "Private AI",
-          "description": "Private AI workloads, local model serving, and user-facing AI workbench intent.",
+          "description": "Private AI at home: run language models on your own hardware and use them through chat and other AI tools.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "private-ai",
@@ -11285,7 +11285,7 @@
         {
           "use_case_id": "dev",
           "title": "Developer Platform",
-          "description": "Private source control, developer collaboration, and delivery-platform intent.",
+          "description": "Private source control and developer collaboration, plus optional agent and build tooling.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "gitea",
@@ -11347,7 +11347,7 @@
         {
           "use_case_id": "documents",
           "title": "Documents",
-          "description": "Private document ingestion, OCR, indexing and search through Paperless-ngx.",
+          "description": "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "paperless-ngx",
@@ -11499,7 +11499,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Private webmail through Roundcube for a mailbox you already have at an external provider. No mail server, DNS or MX record is created.",
+          "description": "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -11524,7 +11524,7 @@
         {
           "use_case_id": "mail-server",
           "title": "Own Mail Server",
-          "description": "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain with SMTP, IMAP and submission. StackKits prints the DNS records you publish; it never changes DNS.",
+          "description": "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain, with sending (SMTP) and mailbox access (IMAP). StackKits shows you the DNS records to publish; it never changes DNS.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "stalwart",
@@ -11585,7 +11585,7 @@
         {
           "use_case_id": "media",
           "title": "Media Library",
-          "description": "Private media library and streaming intent for household media collections.",
+          "description": "Private media library and streaming for your household's own collection.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "jellyfin",
@@ -11792,7 +11792,7 @@
         {
           "use_case_id": "remote",
           "title": "Remote Desktop",
-          "description": "Private remote desktop and browser-accessible workspace intent.",
+          "description": "Private remote desktop you can open in a web browser.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "guacamole",
@@ -11816,7 +11816,7 @@
         {
           "use_case_id": "smart-home",
           "title": "Smart Home",
-          "description": "Home automation centered on Home Assistant, native product interfaces, and optional local device adjacency.",
+          "description": "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "home-assistant",
@@ -11948,7 +11948,7 @@
         {
           "use_case_id": "vault",
           "title": "Password Vault",
-          "description": "Private password and secure-note vault with owner-controlled lifecycle and recovery.",
+          "description": "Private password and secure-note vault. You stay in control of its updates and recovery.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "vaultwarden",
@@ -16572,7 +16572,7 @@
         {
           "use_case_id": "ai",
           "title": "Private AI",
-          "description": "Private AI workloads, local model serving, and user-facing AI workbench intent.",
+          "description": "Private AI at home: run language models on your own hardware and use them through chat and other AI tools.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "private-ai",
@@ -16894,7 +16894,7 @@
         {
           "use_case_id": "dev",
           "title": "Developer Platform",
-          "description": "Private source control, developer collaboration, and delivery-platform intent.",
+          "description": "Private source control and developer collaboration, plus optional agent and build tooling.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "gitea",
@@ -16956,7 +16956,7 @@
         {
           "use_case_id": "documents",
           "title": "Documents",
-          "description": "Private document ingestion, OCR, indexing and search through Paperless-ngx.",
+          "description": "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "paperless-ngx",
@@ -17108,7 +17108,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Private webmail through Roundcube for a mailbox you already have at an external provider. No mail server, DNS or MX record is created.",
+          "description": "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -17133,7 +17133,7 @@
         {
           "use_case_id": "media",
           "title": "Media Library",
-          "description": "Private media library and streaming intent for household media collections.",
+          "description": "Private media library and streaming for your household's own collection.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "jellyfin",
@@ -17340,7 +17340,7 @@
         {
           "use_case_id": "smart-home",
           "title": "Smart Home",
-          "description": "Home automation centered on Home Assistant, native product interfaces, and optional local device adjacency.",
+          "description": "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "home-assistant",
@@ -17472,7 +17472,7 @@
         {
           "use_case_id": "vault",
           "title": "Password Vault",
-          "description": "Private password and secure-note vault with owner-controlled lifecycle and recovery.",
+          "description": "Private password and secure-note vault. You stay in control of its updates and recovery.",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "vaultwarden",
@@ -19055,5 +19055,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "423584090a7f58a7c01a341bc26c0627dd8cb350558076d5682bd0c46e872c52"
+  "catalog_sha256": "dd1ee2ca17748216f402d846c2cd21e436098ffefb5280d3e9a0be861b142cd0"
 }

@@ -224,6 +224,10 @@ func resolveUseCaseWorkloadSelections(
 	}
 	sort.Strings(declaredIDs)
 
+	workloadsByID, err := indexCatalogWorkloads(catalog)
+	if err != nil {
+		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
+	}
 	selections := make(map[string]useCaseWorkloadSelection, len(useCases))
 	for _, useCase := range useCases {
 		useCase = strings.TrimSpace(useCase)
@@ -233,18 +237,7 @@ func resolveUseCaseWorkloadSelections(
 		if !declared[useCase] {
 			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("use case %q is not declared by %s; declared workloads: %s", useCase, profile, strings.Join(declaredIDs, ", ")), nil)
 		}
-		var contract map[string]any
-		for _, candidate := range catalog.Workloads {
-			object := map[string]any(candidate)
-			metadata, _ := object["metadata"].(map[string]any)
-			if metadata == nil {
-				continue
-			}
-			if id, _ := metadata["id"].(string); id == useCase {
-				contract = object
-				break
-			}
-		}
+		contract := workloadsByID[useCase]
 		alternativeID := ""
 		if contract != nil {
 			fit := resolvedplan.CatalogWorkloadComputeTierFit(contract, computeTier)

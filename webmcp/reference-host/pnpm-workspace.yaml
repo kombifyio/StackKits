@@ -3,8 +3,8 @@
 # `vp build` and `vp check` need every package that imports `vite` to resolve to it.
 # Move both entries together with the other fleet repositories.
 catalog:
-  vite: npm:@voidzero-dev/vite-plus-core@1.4.0
-  vite-plus: 1.4.0
+  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
+  vite-plus: 1.5.1
 # The vite-plus-core alias is version 1.x of the Vite 8 line, so peers that declare
 # `vite ^8` (the Svelte plugin) would otherwise warn.
 peerDependencyRules:
@@ -14,3 +14,5 @@ overrides:
   # A transitive `vite` (the Svelte plugin) must be the instance the build uses.
   vite: "catalog:"
   vite-plus: "catalog:"
+  # GHSA-37g9-w4hg-h9qr / CVE-2026-140009 (ws unbounded pong responses, fixed 8.23.0); @vitest/browser (dev only) pulls ws.
+  ws@>=8 <8.23.0: ">=8.23.1"

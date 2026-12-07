@@ -52,7 +52,44 @@ var floatingTagAliases = map[string]bool{
 	"rolling": true, "canary": true, "current": true, "beta": true,
 }
 
-var digitRe = regexp.MustCompile(`[0-9]`)
+func hasNonASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
+func isFloatingTagAlias(t string) bool {
+	if len(t) > 7 {
+		if hasNonASCII(t) {
+			return floatingTagAliases[strings.ToLower(t)]
+		}
+		return false
+	}
+	var buf [7]byte
+	for i := 0; i < len(t); i++ {
+		c := t[i]
+		if c >= 0x80 {
+			return floatingTagAliases[strings.ToLower(t)]
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	return floatingTagAliases[string(buf[:len(t)])]
+}
+
+func containsASCIIDigit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			return true
+		}
+	}
+	return false
+}
 
 // isFloatingTag reports whether a tag fails the pin rule (ADR-0027 G1: image
 // digest- or semver-pinned, no :latest). A tag is floating when it is empty,
@@ -67,13 +104,13 @@ func isFloatingTag(tag string) bool {
 	if strings.HasPrefix(t, "sha256:") {
 		return false
 	}
-	if floatingTagAliases[strings.ToLower(t)] {
+	if isFloatingTagAlias(t) {
 		return true
 	}
 	// A pinned variant must carry a numeric version component somewhere
 	// ("16-alpine", "v3", "2024.1"). A bare distro word ("alpine", "apache")
 	// still floats within its line.
-	return !digitRe.MatchString(t)
+	return !containsASCIIDigit(t)
 }
 
 // secretishKeyRe matches env var names that carry credential material and
@@ -90,6 +127,122 @@ var nonSecretKeyRe = regexp.MustCompile(`(?i)(url|uri|endpoint|host|name|user|sc
 // flags rather than credentials.
 var numericOrBoolRe = regexp.MustCompile(`(?i)^([0-9]+|true|false|yes|no|on|off)$`)
 
+func isNumericOrBool(v string) bool {
+	if v == "" {
+		return false
+	}
+	allDigits := true
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c >= 0x80 {
+			return numericOrBoolRe.MatchString(v)
+		}
+		if c < '0' || c > '9' {
+			allDigits = false
+		}
+	}
+	if allDigits {
+		return true
+	}
+	if len(v) < 2 || len(v) > 5 {
+		return false
+	}
+	var buf [5]byte
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	switch string(buf[:len(v)]) {
+	case "true", "false", "yes", "no", "on", "off":
+		return true
+	default:
+		return false
+	}
+}
+
+func isSecretEnvKey(k string) bool {
+	var stack [128]byte
+	var lower string
+	if len(k) <= len(stack) {
+		for i := 0; i < len(k); i++ {
+			c := k[i]
+			if c >= 0x80 {
+				return secretishKeyRe.MatchString(k) && !nonSecretKeyRe.MatchString(k)
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			stack[i] = c
+		}
+		lower = string(stack[:len(k)])
+	} else {
+		if hasNonASCII(k) {
+			return secretishKeyRe.MatchString(k) && !nonSecretKeyRe.MatchString(k)
+		}
+		buf := make([]byte, len(k))
+		for i := 0; i < len(k); i++ {
+			c := k[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		lower = string(buf)
+	}
+	if !matchesSecretishASCII(lower) {
+		return false
+	}
+	return !matchesNonSecretASCII(lower)
+}
+
+func matchesSecretishASCII(lower string) bool {
+	if lower == "key" || strings.HasSuffix(lower, "_key") {
+		return true
+	}
+	if strings.Contains(lower, "password") ||
+		strings.Contains(lower, "secret") ||
+		strings.Contains(lower, "token") {
+		return true
+	}
+	if !strings.Contains(lower, "key") {
+		return false
+	}
+	return strings.Contains(lower, "apikey") ||
+		strings.Contains(lower, "api_key") ||
+		strings.Contains(lower, "api-key") ||
+		strings.Contains(lower, "privatekey") ||
+		strings.Contains(lower, "private_key") ||
+		strings.Contains(lower, "private-key") ||
+		strings.Contains(lower, "encryptionkey") ||
+		strings.Contains(lower, "encryption_key") ||
+		strings.Contains(lower, "encryption-key") ||
+		strings.Contains(lower, "accesskey") ||
+		strings.Contains(lower, "access_key") ||
+		strings.Contains(lower, "access-key")
+}
+
+func matchesNonSecretASCII(lower string) bool {
+	return strings.HasSuffix(lower, "_id") ||
+		strings.Contains(lower, "url") ||
+		strings.Contains(lower, "uri") ||
+		strings.Contains(lower, "endpoint") ||
+		strings.Contains(lower, "host") ||
+		strings.Contains(lower, "name") ||
+		strings.Contains(lower, "user") ||
+		strings.Contains(lower, "scope") ||
+		strings.Contains(lower, "path") ||
+		strings.Contains(lower, "dir") ||
+		strings.Contains(lower, "file") ||
+		strings.Contains(lower, "enabled") ||
+		strings.Contains(lower, "mode") ||
+		strings.Contains(lower, "port") ||
+		strings.Contains(lower, "public") ||
+		strings.Contains(lower, "issuer")
+}
+
 // isPlaintextSecret reports whether a value looks like a hardcoded secret
 // rather than a template placeholder ("{{.x}}"), a secret reference
 // ("secret://..."), a URL, or a numeric/boolean flag. Empty values are ignored.
@@ -104,7 +257,7 @@ func isPlaintextSecret(value string) bool {
 	if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
 		return false
 	}
-	if numericOrBoolRe.MatchString(v) {
+	if isNumericOrBool(v) {
 		return false
 	}
 	// Real secrets have length; short literals are almost always flags/labels.
@@ -214,7 +367,7 @@ func plaintextSecretFindings(slug, name string, env map[string]string) []Finding
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		if secretishKeyRe.MatchString(k) && !nonSecretKeyRe.MatchString(k) && isPlaintextSecret(env[k]) {
+		if isSecretEnvKey(k) && isPlaintextSecret(env[k]) {
 			add("plaintext-secret", SeverityError, "environment %q holds a plaintext value — use a {{.template}} or secret:// reference", k)
 		}
 	}

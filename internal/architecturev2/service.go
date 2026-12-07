@@ -284,8 +284,9 @@ var embeddedServices struct {
 
 // sharedEmbeddedService returns the process-wide immutable service core for
 // contract. Construction runs under the lock so concurrent first callers wait
-// for one evaluation instead of each paying for their own; failures are not
-// cached, so a later call retries.
+// for one evaluation instead of each paying for their own; the deterministic
+// embedded authority is loaded once via sync.Once, while per-contract service
+// construction failures are not cached in embeddedServices.byContract.
 func sharedEmbeddedService(contract CompilerContract) (*Service, error) {
 	embeddedServices.mu.Lock()
 	defer embeddedServices.mu.Unlock()
@@ -322,12 +323,48 @@ func NewFilesystemContractFixtureService(moduleRoot string, contract CompilerCon
 // NewEmbeddedContractFixtureService is the checkout-independent counterpart
 // used by committed contract fixtures and the renderer E2E gate. The embedded
 // fixture catalog is isolated from the product catalog by construction.
+//
+// Like NewEmbeddedService, the immutable authority/compiler/validator core is
+// built once per compiler contract in an isolated fixture cache, and every
+// caller receives its own Service copy with an isolated generation coordinator.
 func NewEmbeddedContractFixtureService(contract CompilerContract) (*Service, error) {
+	shared, err := sharedEmbeddedContractFixtureService(contract)
+	if err != nil {
+		return nil, err
+	}
+	service := *shared
+	generation, err := newGenerationCoordinator()
+	if err != nil {
+		return nil, resolveError(ErrAuthorityLoad, "construct Architecture v2 generation coordinator: "+err.Error(), err)
+	}
+	service.generation = generation
+	return &service, nil
+}
+
+var embeddedContractFixtureServices struct {
+	mu         sync.Mutex
+	byContract map[CompilerContract]*Service
+}
+
+func sharedEmbeddedContractFixtureService(contract CompilerContract) (*Service, error) {
+	embeddedContractFixtureServices.mu.Lock()
+	defer embeddedContractFixtureServices.mu.Unlock()
+	if shared := embeddedContractFixtureServices.byContract[contract]; shared != nil {
+		return shared, nil
+	}
 	authority, err := loadEmbeddedContractFixtureAuthority()
 	if err != nil {
 		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
 	}
-	return newContractFixtureServiceWithAuthority(authority, contract)
+	shared, err := newContractFixtureServiceWithAuthority(authority, contract)
+	if err != nil {
+		return nil, err
+	}
+	if embeddedContractFixtureServices.byContract == nil {
+		embeddedContractFixtureServices.byContract = make(map[CompilerContract]*Service)
+	}
+	embeddedContractFixtureServices.byContract[contract] = shared
+	return shared, nil
 }
 
 func newContractFixtureServiceWithAuthority(authority *cueAuthority, contract CompilerContract) (*Service, error) {
@@ -554,10 +591,7 @@ func (s *Service) ValidateStackSpec(raw []byte) (StackSpecValidation, error) {
 	if err != nil {
 		return StackSpecValidation{}, resolveError(ErrResolveFailed, "marshal canonical StackSpec: "+err.Error(), err)
 	}
-	hash, err := resolvedplan.CanonicalSHA256(normalized)
-	if err != nil {
-		return StackSpecValidation{}, resolveError(ErrResolveFailed, "hash canonical StackSpec: "+err.Error(), err)
-	}
+	hash := sha256ContentHash(canonical)
 	return StackSpecValidation{
 		KitProfile:         document.V2.KitProfile,
 		CanonicalStackSpec: canonical,

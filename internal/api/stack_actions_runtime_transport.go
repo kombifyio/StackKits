@@ -167,21 +167,17 @@ func validateRuntimeTargetHostStackAction(value string) (string, error) {
 		return addr.String(), nil
 	}
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
-	if host == "" || len(host) > 253 {
+	if len(host) > 253 || !runtimeTargetDNSHostPattern.MatchString(host) {
 		return "", fmt.Errorf("runtime target host is invalid")
-	}
-	for _, label := range strings.Split(host, ".") {
-		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", fmt.Errorf("runtime target host is invalid")
-		}
-		for _, char := range label {
-			if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-') {
-				return "", fmt.Errorf("runtime target host is invalid")
-			}
-		}
 	}
 	return host, nil
 }
+
+// runtimeTargetDNSHostPattern admits a lower-case DNS name only: dot-separated
+// labels of 1 to 63 letters, digits or '-', none starting or ending with '-'.
+// The value reaches ssh(1) argv and the Docker SSH URL, so it can never be an
+// option, a shell or ssh_config metacharacter, or another destination.
+var runtimeTargetDNSHostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // runtimeTargetSSHUserPattern admits portable POSIX login names only. A
 // leading '-' would let the value reach ssh(1) as an option such as
@@ -208,14 +204,26 @@ func runtimeTargetHostsEqualStackAction(left, right string) bool {
 	return strings.EqualFold(left, right)
 }
 
-func runtimeTargetSSHCommandStackAction(target *stackActionTarget, keyPath string) string {
-	return strings.Join(runtimeTargetSSHBaseArgsStackAction(target, keyPath), " ")
+func runtimeTargetSSHCommandStackAction(target *stackActionTarget, keyPath string) (string, error) {
+	_, _, port, err := validatedRuntimeTargetDockerEndpointStackAction(target)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(runtimeTargetSSHBaseArgsStackAction(port, keyPath), " "), nil
 }
 
-// runtimeTargetSSHArgsStackAction ends option parsing before the destination
-// so a target value can never be read as an ssh(1) option.
-func runtimeTargetSSHArgsStackAction(target *stackActionTarget, keyPath string) []string {
-	return append(runtimeTargetSSHBaseArgsStackAction(target, keyPath), "--", target.User+"@"+target.Host)
+// runtimeTargetSSHArgsStackAction builds the ssh(1) argv for a runtime target.
+// Host, login and port are re-validated here, at the point of use, and only the
+// validated values reach the argv; "--" ends option parsing before the
+// destination so a target value can never be read as an ssh(1) option. Extra
+// options (for example a port forward) are placed before that separator.
+func runtimeTargetSSHArgsStackAction(target *stackActionTarget, keyPath string, extraOptions ...string) ([]string, error) {
+	host, user, port, err := validatedRuntimeTargetDockerEndpointStackAction(target)
+	if err != nil {
+		return nil, err
+	}
+	args := append(runtimeTargetSSHBaseArgsStackAction(port, keyPath), extraOptions...)
+	return append(args, "--", user+"@"+host), nil
 }
 
 func syncRuntimeTargetWorkspaceStackAction(ctx context.Context, remote *preparedRuntimeTargetStackAction, tofuDir string) error {
@@ -241,7 +249,11 @@ func syncRuntimeTargetWorkspaceStackAction(ctx context.Context, remote *prepared
 	}
 
 	script := runtimeTargetWorkspaceSyncScriptStackAction(remote.workspaceRoot)
-	sshArgs := append(runtimeTargetSSHArgsStackAction(remote.target, remote.keyPath), "sh", "-c", shellQuoteStackAction(script))
+	sshBaseArgs, err := runtimeTargetSSHArgsStackAction(remote.target, remote.keyPath)
+	if err != nil {
+		return fmt.Errorf("runtime workspace sync target: %w", err)
+	}
+	sshArgs := append(sshBaseArgs, "sh", "-c", shellQuoteStackAction(script))
 	sshCmd := exec.CommandContext(syncCtx, "ssh", sshArgs...) // #nosec G204 -- command args are assembled without shell interpolation except a quoted constant path.
 	sshCmd.Stdin = pipe
 
@@ -307,10 +319,10 @@ func shellQuoteStackAction(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
-func runtimeTargetSSHBaseArgsStackAction(target *stackActionTarget, keyPath string) []string {
+func runtimeTargetSSHBaseArgsStackAction(port int, keyPath string) []string {
 	return []string{
 		"-i", keyPath,
-		"-p", strconv.Itoa(target.Port),
+		"-p", strconv.Itoa(port),
 		"-o", "IdentitiesOnly=yes",
 		"-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=" + runtimeKnownHostsPathStackAction(keyPath),

@@ -146,13 +146,94 @@ var secretPatterns = []*regexp.Regexp{
 // RedactSecrets scrubs credentials, tokens, PEM private keys, and URL passwords
 // from any diagnostic detail or container log tail before writing the snapshot.
 func RedactSecrets(input string) string {
+	if input == "" {
+		return input
+	}
 	out := input
-	out = secretPatterns[4].ReplaceAllString(out, "[REDACTED_PRIVATE_KEY]")
-	out = secretPatterns[0].ReplaceAllString(out, "[REDACTED_MCP_TOKEN]")
-	out = secretPatterns[1].ReplaceAllString(out, "${1}[REDACTED_TOKEN]")
-	out = secretPatterns[2].ReplaceAllString(out, "${1}[REDACTED]")
-	out = secretPatterns[3].ReplaceAllString(out, "${1}://${2}:[REDACTED]@")
+	if strings.Contains(out, "-----BEGIN ") {
+		out = secretPatterns[4].ReplaceAllString(out, "[REDACTED_PRIVATE_KEY]")
+	}
+	if strings.IndexByte(out, '_') >= 0 {
+		out = secretPatterns[0].ReplaceAllString(out, "[REDACTED_MCP_TOKEN]")
+	}
+	if len(out) >= 15 && containsASCIIFoldBearer(out) {
+		out = secretPatterns[1].ReplaceAllString(out, "${1}[REDACTED_TOKEN]")
+	}
+	if (strings.IndexByte(out, ':') >= 0 || strings.IndexByte(out, '=') >= 0) && mayContainDiagnoseSecretKey(out) {
+		out = secretPatterns[2].ReplaceAllString(out, "${1}[REDACTED]")
+	}
+	if strings.Contains(out, "://") && strings.IndexByte(out, '@') >= 0 {
+		out = secretPatterns[3].ReplaceAllString(out, "${1}://${2}:[REDACTED]@")
+	}
 	return out
+}
+
+// containsASCIIFoldBearer reports whether s contains ASCII case-insensitive
+// "bearer". None of 'b', 'e', 'a', 'r' have non-ASCII Unicode simple
+// case-folding equivalents, so this preserves (?i) Unicode parity.
+func containsASCIIFoldBearer(s string) bool {
+	if len(s) < 6 {
+		return false
+	}
+	for i := 0; i <= len(s)-6; i++ {
+		if s[i]|0x20 == 'b' &&
+			s[i+1]|0x20 == 'e' &&
+			s[i+2]|0x20 == 'a' &&
+			s[i+3]|0x20 == 'r' &&
+			s[i+4]|0x20 == 'e' &&
+			s[i+5]|0x20 == 'r' {
+			return true
+		}
+	}
+	return false
+}
+
+// mayContainDiagnoseSecretKey is a zero-alloc ASCII pre-filter for
+// secretPatterns[2]. Any non-ASCII byte immediately returns true so Unicode
+// simple case-folding (\u017f, \u212a) always falls through to the regex.
+func mayContainDiagnoseSecretKey(s string) bool {
+	n := len(s)
+	for i := 0; i < n; i++ {
+		c := s[i]
+		if c >= 0x80 {
+			return true
+		}
+		lc := c | 0x20
+		switch lc {
+		case 'p':
+			if i+5 <= n && s[i+1]|0x20 == 'a' && s[i+2]|0x20 == 's' && s[i+3]|0x20 == 's' && s[i+4]|0x20 == 'w' {
+				return true
+			}
+			if i+8 <= n && s[i+1]|0x20 == 'r' && s[i+2]|0x20 == 'i' && s[i+3]|0x20 == 'v' &&
+				s[i+4]|0x20 == 'a' && s[i+5]|0x20 == 't' && s[i+6]|0x20 == 'e' && s[i+7] == '_' {
+				return true
+			}
+		case 'd':
+			if i+7 <= n && s[i+1]|0x20 == 'b' && s[i+2] == '_' &&
+				s[i+3]|0x20 == 'p' && s[i+4]|0x20 == 'a' && s[i+5]|0x20 == 's' && s[i+6]|0x20 == 's' {
+				return true
+			}
+		case 'e':
+			if i+5 <= n && s[i+1]|0x20 == 'c' && s[i+2]|0x20 == 'r' && s[i+3]|0x20 == 'e' && s[i+4]|0x20 == 't' {
+				return true
+			}
+		case 't':
+			if i+5 <= n && s[i+1]|0x20 == 'o' && s[i+2]|0x20 == 'k' && s[i+3]|0x20 == 'e' && s[i+4]|0x20 == 'n' {
+				return true
+			}
+		case 'a':
+			if i+3 <= n && s[i+1]|0x20 == 'p' && s[i+2]|0x20 == 'i' {
+				return true
+			}
+			if i+4 <= n && s[i+1]|0x20 == 'p' && s[i+2]|0x20 == 'p' && s[i+3] == '_' {
+				return true
+			}
+			if i+4 <= n && s[i+1]|0x20 == 'c' && s[i+2]|0x20 == 'c' && s[i+3]|0x20 == 'e' {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // RedactLogLines returns a redacted copy of log lines bounded to maxLines.

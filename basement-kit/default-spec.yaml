@@ -3,10 +3,12 @@
 # Single-environment 1..N homelab with a required main node and
 # optional PaaS handoff metadata for user apps.
 #
-# Usage:
-#   1. Copy: cp default-spec.yaml stack-spec.yaml
-#   2. Adjust: IP, SSH user, domain (optional)
-#   3. Deploy: stackkit generate && stackkit apply
+# Status: StackSpec v1 reference input. `stackkit validate` and `stackkit generate`
+# reject a v1 spec (`migration_required`), so this file cannot be copied to
+# stack-spec.yaml and deployed. Start a native install with
+#   stackkit init basement-kit --catalog-defaults --owner-source=local --owner-email you@example.com
+# which writes a StackSpec v2; use this file only to read the former v1 shape or
+# as input to `stackkit migrate`.
 #
 # Architecture:
 #   L1 Foundation  - socket-proxy (Docker API isolation), PocketID + TinyAuth (login gateway)

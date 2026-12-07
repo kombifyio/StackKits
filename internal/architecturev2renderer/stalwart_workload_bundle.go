@@ -220,8 +220,8 @@ func validateStalwartRuntimeComponents(components []selectedPaaSRuntimeComponent
 		return fail(ErrInvalidPlan, path, "requires exactly the Stalwart component")
 	}
 	c := components[0]
-	var entrypoint []string
-	if err := json.Unmarshal([]byte(stalwartEntrypointJSON), &entrypoint); err != nil {
+	entrypoint, err := pinnedStringListReadOnly(stalwartEntrypointJSON)
+	if err != nil {
 		return wrap(ErrInvalidPlan, path, "decode the governed Stalwart entrypoint", err)
 	}
 	if c.ID != stalwartWorkloadUnitID || c.Role != "application" || c.Lifecycle != "daemon" || c.HealthFailure != "" ||

@@ -35,11 +35,11 @@ func (r basementCoreTerramateRenderer) RenderUnit(ctx context.Context, unit Rend
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validateBasementCoreTerramateUnit(unit, r.contract); err != nil {
+	siteBound, err := validateBasementCoreTerramateUnit(unit, r.contract)
+	if err != nil {
 		return nil, err
 	}
-	domain, _ := unit.NetworkDomainBase()
-	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, renderSiteListenerBindings(unit, RenderBasementCoreComposeForDomain(domain))))
+	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, siteBound))
 	if err != nil {
 		return nil, err
 	}
@@ -64,20 +64,17 @@ func (r basementCoreTerramateRenderer) RenderUnit(ctx context.Context, unit Rend
 	}, nil
 }
 
-func validateBasementCoreTerramateUnit(unit RenderUnit, contract RendererContract) error {
+func validateBasementCoreTerramateUnit(unit RenderUnit, contract RendererContract) ([]byte, error) {
 	outputs := []string{
 		basementCoreTerramateOpenTofuOutputRef,
 		basementCoreTerramateStackOutputRef,
 	}
-	if err := validateBasementCoreUnitOutputs(
+	return validateBasementCoreUnitOutputs(
 		unit,
 		contract,
 		basementCoreTerramateUnitID,
 		outputs,
-	); err != nil {
-		return err
-	}
-	return nil
+	)
 }
 
 var _ UnitRenderer = basementCoreTerramateRenderer{}

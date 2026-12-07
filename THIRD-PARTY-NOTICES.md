@@ -75,7 +75,7 @@ not the legacy 4.1.2 pin of the Full core alternatives.
 `third_party/coolify-mirror` is a pinned, modified fork of
 [mtalavi/coolify-mirror](https://github.com/mtalavi/coolify-mirror) at upstream
 commit `f46fa093644268759fc0802e7d098e9e45dee984` (release 1.9.3), fork
-revision `kombify.5`. It is MIT licensed; the upstream
+revision `kombify.6`. It is MIT licensed; the upstream
 [LICENSE](third_party/coolify-mirror/LICENSE) is kept beside the source and
 must accompany every distributed engine binary. The kombify changes are listed
 in [KOMBIFY-FORK.md](third_party/coolify-mirror/KOMBIFY-FORK.md).
@@ -209,3 +209,19 @@ redistribution right. The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
 `sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff`.
 Python and Debian dependency notices remain in the upstream image;
 [Python's license](https://docs.python.org/3.14/license.html) applies.
+
+## Go module linked into the `stackkit` CLI
+
+Facts only: a Go module compiled into the CLI binary (not a separate bundled
+executable), unmodified (`go.mod` has no `replace` directive).
+
+| Module | Version | Licence | Source and upstream license |
+| --- | --- | --- | --- |
+| `github.com/hashicorp/hcl/v2` (packages `hcl/v2`, `hclsyntax`, `hclwrite`) | v2.25.0 (`go.mod`) | MPL-2.0 (`LICENSE` at the tag: "Copyright IBM Corp. 2014, 2026 / Mozilla Public License, version 2.0") | [Source](https://github.com/hashicorp/hcl/tree/v2.25.0), [LICENSE](https://github.com/hashicorp/hcl/blob/v2.25.0/LICENSE) |
+
+The module is imported by `internal/architecturev2renderer`, `internal/engine`,
+`internal/tofu`, `internal/terramatehost` and `internal/restoreactivation`; the
+import chain `cmd/stackkit` -> `cmd/stackkit/commands` ->
+`internal/architecturev2renderer` reaches it (static import check on
+2026-12-04, build tags not evaluated). The complete MPL-2.0 text is in
+[LICENSE-MPL-2.0](LICENSE-MPL-2.0).

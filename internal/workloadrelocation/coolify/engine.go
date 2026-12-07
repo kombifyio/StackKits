@@ -25,7 +25,7 @@ var Pinned = workloadrelocation.Engine{
 	Name:           "coolify-mirror",
 	Version:        "1.9.3",
 	UpstreamCommit: "f46fa093644268759fc0802e7d098e9e45dee984",
-	ForkRevision:   "kombify.5",
+	ForkRevision:   "kombify.6",
 }
 
 // Engine document formats the adapter accepts.

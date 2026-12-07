@@ -6,10 +6,12 @@
 # `context: cloud` field below is retained only for v1 migration compatibility;
 # it must agree with the selected kit but does not distinguish or create it.
 #
-# Usage:
-#   1. Copy: cp default-spec.yaml stack-spec.yaml
-#   2. Adjust: server IP/SSH, domain (required), ACME email
-#   3. Deploy: stackkit generate && stackkit apply
+# Status: StackSpec v1 reference input. `stackkit validate` and `stackkit generate`
+# reject a v1 spec (`migration_required`), so this file cannot be copied to
+# stack-spec.yaml and deployed. Start a native install with
+#   stackkit init cloud-kit --catalog-defaults --owner-source=local --owner-email you@example.com --domain example.com
+# which writes a StackSpec v2; use this file only to read the former v1 shape or
+# as input to `stackkit migrate`.
 #
 # Domain Access Modes (cloud):
 #   1. Own/custom domain: domain: example.com -> Cloud Core + managed TLS (ACME)

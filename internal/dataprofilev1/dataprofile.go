@@ -9,11 +9,13 @@
 package dataprofile
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/denialv1"
@@ -272,48 +274,95 @@ func Meet(profiles ...Profile) (Profile, error) {
 	return out.WithAI(aiOut.Res, aiOut.Ret), nil
 }
 
+// appendCanonical validates p and appends its canonical JSON to dst.
+// Validate guarantees every enum field is an ASCII token needing no JSON escaping.
+func (p Profile) appendCanonical(dst []byte) ([]byte, error) {
+	if err := p.Validate(); err != nil {
+		return nil, err
+	}
+	dst = append(dst, `{"v":`...)
+	dst = strconv.AppendInt(dst, int64(p.V), 10)
+	dst = append(dst, `,"res":"`...)
+	dst = append(dst, p.Res...)
+	dst = append(dst, `","ret":"`...)
+	dst = append(dst, p.Ret...)
+	dst = append(dst, `","loc":"`...)
+	dst = append(dst, p.Loc...)
+	dst = append(dst, `","scope":"`...)
+	dst = append(dst, p.Scope...)
+	dst = append(dst, `","rev":`...)
+	dst = strconv.AppendInt(dst, p.Rev, 10)
+	dst = append(dst, `,"ts":`...)
+	dst = strconv.AppendInt(dst, p.TS, 10)
+	if p.AI != nil {
+		dst = append(dst, `,"ai":{"res":"`...)
+		dst = append(dst, p.AI.Res...)
+		dst = append(dst, `","ret":"`...)
+		dst = append(dst, p.AI.Ret...)
+		dst = append(dst, `"}`...)
+	}
+	dst = append(dst, '}')
+	return dst, nil
+}
+
 // Canonical is the canonical JSON of p with a fixed key order; it is the
 // signed form shared with the TypeScript twin.
 func (p Profile) Canonical() (string, error) {
-	if err := p.Validate(); err != nil {
+	var buf [192]byte
+	out, err := p.appendCanonical(buf[:0])
+	if err != nil {
 		return "", err
 	}
-	out := fmt.Sprintf(`{"v":%d,"res":%q,"ret":%q,"loc":%q,"scope":%q,"rev":%d,"ts":%d`,
-		p.V, p.Res, p.Ret, p.Loc, p.Scope, p.Rev, p.TS)
-	if p.AI != nil {
-		out += fmt.Sprintf(`,"ai":{"res":%q,"ret":%q}`, p.AI.Res, p.AI.Ret)
-	}
-	return out + "}", nil
+	return string(out), nil
 }
 
 // Encode returns the base64url (unpadded) canonical JSON carried in headers
 // and job payloads.
 func (p Profile) Encode() (string, error) {
-	canonical, err := p.Canonical()
+	var buf [192]byte
+	canonical, err := p.appendCanonical(buf[:0])
 	if err != nil {
 		return "", err
 	}
-	return base64.RawURLEncoding.EncodeToString([]byte(canonical)), nil
+	return base64.RawURLEncoding.EncodeToString(canonical), nil
 }
 
 // Decode parses an encoded profile strictly: unknown fields, non-canonical
 // encodings and out-of-vocabulary values fail.
 func Decode(encoded string) (Profile, error) {
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(encoded))
-	if err != nil {
-		return Profile{}, fmt.Errorf("%s: encoding", ReasonUnresolvable)
+	trimmed := strings.TrimSpace(encoded)
+	var raw []byte
+	var rawBuf [256]byte
+	if decLen := base64.RawURLEncoding.DecodedLen(len(trimmed)); decLen <= len(rawBuf) {
+		var encBuf [342]byte
+		if len(trimmed) <= len(encBuf) {
+			copy(encBuf[:], trimmed)
+			n, err := base64.RawURLEncoding.Decode(rawBuf[:], encBuf[:len(trimmed)])
+			if err != nil {
+				return Profile{}, fmt.Errorf("%s: encoding", ReasonUnresolvable)
+			}
+			raw = rawBuf[:n]
+		}
 	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	if raw == nil {
+		var err error
+		raw, err = base64.RawURLEncoding.DecodeString(trimmed)
+		if err != nil {
+			return Profile{}, fmt.Errorf("%s: encoding", ReasonUnresolvable)
+		}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var p Profile
 	if decodeErr := dec.Decode(&p); decodeErr != nil {
 		return Profile{}, fmt.Errorf("%s: payload", ReasonUnresolvable)
 	}
-	canonical, err := p.Canonical()
+	var canonBuf [192]byte
+	canonical, err := p.appendCanonical(canonBuf[:0])
 	if err != nil {
 		return Profile{}, err
 	}
-	if canonical != string(raw) {
+	if !bytes.Equal(canonical, raw) {
 		return Profile{}, fmt.Errorf("%s: payload is not canonical", ReasonUnresolvable)
 	}
 	return p, nil

@@ -14,7 +14,7 @@ changes host paths, imports a database or resets existing credentials.
 After the workload is applied, run:
 
 ```sh
-stackkit setup --workload media-audiobooks
+stackkit setup media-audiobooks --owner-approve --json
 ```
 
 Automatic owner setup uses the existing owner identity and private credential

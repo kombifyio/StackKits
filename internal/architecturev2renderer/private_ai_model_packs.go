@@ -118,8 +118,8 @@ func privateAIModelPackComponent(id string) bool {
 // privateAIModelPullCommand is the governed pull script and its $0, as the
 // catalog declares it; the renderer appends the model tag as $1.
 func privateAIModelPullCommand() ([]string, bool) {
-	var command []string
-	return command, json.Unmarshal([]byte(ollamaModelPullCommandJSON), &command) == nil && len(command) == 2
+	command, err := pinnedStringListClone(ollamaModelPullCommandJSON)
+	return command, err == nil && len(command) == 2
 }
 
 // validPrivateAIModelPull admits only the governed pull: the pinned Ollama

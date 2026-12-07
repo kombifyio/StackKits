@@ -185,7 +185,7 @@ func renderTinyAuthGroupACLs(unit RenderUnit, compose []byte) ([]byte, error) {
 	// The standalone Cloud graph is derived through YAML decoding, which
 	// intentionally drops comments. Its closed label-provider line remains an
 	// exact, unique insertion point.
-	anchors := regexp.MustCompile(`(?m)^([ ]+)TINYAUTH_LABELPROVIDER: none\n`).FindAllSubmatchIndex(compose, -1)
+	anchors := tinyAuthLabelProviderAnchorPattern.FindAllSubmatchIndex(compose, -1)
 	if len(anchors) != 1 {
 		return nil, fail(ErrOutputChanged, "renderer.tinyauth-route-acls", "Compose template lacks the exact TinyAuth ACL insertion point")
 	}

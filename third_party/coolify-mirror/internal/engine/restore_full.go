@@ -267,12 +267,14 @@ func ApplyFull(ctx context.Context, in *coolify.Instance, f *Fetched, pr *Progre
 				if err != nil {
 					return true, err
 				}
-				dst := filepath.Join(coolify.SourceDir, "docker-compose.custom.yml")
-				if _, e := os.Stat(dst); e == nil {
+				// kombify: created exclusively beneath the source directory, so
+				// an existing file or a symlink (restored or not) is kept and
+				// never written through.
+				created, err := createInRealDir(coolify.SourceDir, "docker-compose.custom.yml", b)
+				if err == nil && !created {
 					pr.Warn("kept this server's docker-compose.custom.yml (the source had one too)")
-					return true, nil
 				}
-				return true, os.WriteFile(dst, b, 0o600)
+				return true, err
 			case entryDockerConfig:
 				b, err := io.ReadAll(io.LimitReader(r, 4<<20))
 				if err != nil {
@@ -540,7 +542,7 @@ func restartStack(ctx context.Context, in *coolify.Instance) error {
 	}
 	files := []string{"-f", filepath.Join(coolify.SourceDir, "docker-compose.yml"), "-f", filepath.Join(coolify.SourceDir, "docker-compose.prod.yml")}
 	for _, extra := range []string{"docker-compose.custom.yml", "docker-compose.postgres-upgrade.yml"} {
-		if _, err := os.Stat(filepath.Join(coolify.SourceDir, extra)); err == nil {
+		if hostRegularFile(filepath.Join(coolify.SourceDir, extra)) {
 			files = append(files, "-f", filepath.Join(coolify.SourceDir, extra))
 		}
 	}
@@ -592,7 +594,7 @@ func restartProxy(ctx context.Context, in *coolify.Instance, pr *Progress) {
 		}
 	}
 	composeFile := filepath.Join(coolify.BaseDir, "proxy", "docker-compose.yml")
-	if _, err := os.Stat(composeFile); err == nil {
+	if hostRegularFile(composeFile) {
 		if _, err := run.Output(ctx, "docker", "compose", "-f", composeFile, "up", "-d", "--force-recreate", "--remove-orphans"); err != nil {
 			pr.Warn("could not restart the proxy with the restored configuration: %v", err)
 		}
@@ -639,4 +641,38 @@ ORDER BY application_id, created_at DESC, id DESC`, &deps); err != nil {
 		out = append(out, pl)
 	}
 	return out
+}
+
+// hostRegularFile reports whether p is a regular file in a real directory
+// (kombify): restored data may hold symlinks, and host tools such as docker
+// compose must not be pointed through one at a file elsewhere on the host.
+func hostRegularFile(p string) bool {
+	if fi, err := os.Lstat(filepath.Dir(p)); err != nil || !fi.IsDir() {
+		return false
+	}
+	fi, err := os.Lstat(p)
+	return err == nil && fi.Mode().IsRegular()
+}
+
+// createInRealDir creates name below dir, which must be a real directory,
+// unless something (a file or a symlink) is already there; it reports
+// whether it wrote the file. It never follows a symlink (kombify).
+func createInRealDir(dir, name string, data []byte) (bool, error) {
+	root, err := openRealDir(dir, false)
+	if err != nil {
+		return false, err
+	}
+	defer root.Close()
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if errors.Is(err, os.ErrExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err == nil, err
 }

@@ -463,13 +463,14 @@ func (e *Executor) checkStackDrift(ctx context.Context, stack Stack) (StackDrift
 	return drift, nil
 }
 
+var planChangePattern = regexp.MustCompile(`#\s+(\S+)\.(\S+)\s+will be\s+(\S+)`)
+
 // parsePlanChanges parses the plan output for changes
 func parsePlanChanges(output string) []Change {
 	var changes []Change
 
 	// Match lines like: # docker_container.traefik will be updated in-place
-	re := regexp.MustCompile(`#\s+(\S+)\.(\S+)\s+will be\s+(\S+)`)
-	matches := re.FindAllStringSubmatch(output, -1)
+	matches := planChangePattern.FindAllStringSubmatch(output, -1)
 
 	for _, match := range matches {
 		if len(match) >= 4 {

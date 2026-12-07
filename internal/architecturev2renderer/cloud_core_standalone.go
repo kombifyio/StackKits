@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"gopkg.in/yaml.v3"
@@ -43,7 +45,7 @@ type cloudCoreRenderProfile struct {
 	imageRef          string
 	imageDigest       string
 	entryComponent    string
-	componentsJSON    string
+	componentsJSON    func() string
 	serviceEndpoints  map[string]cloudCoreEndpointProfile
 	allowedExposures  []string
 	componentValidate func([]byte, string) error
@@ -60,7 +62,7 @@ func cloudCoreRenderProfileForCloudCore() cloudCoreRenderProfile {
 		imageRef:         "ghcr.io/coollabsio/coolify:4.1.2",
 		imageDigest:      "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f",
 		entryComponent:   "coolify",
-		componentsJSON:   cloudCoreComponentsJSON,
+		componentsJSON:   func() string { return cloudCoreComponentsJSON },
 		allowedExposures: []string{"public", "remote-private"},
 		serviceEndpoints: map[string]cloudCoreEndpointProfile{
 			"base":    {port: 80, healthRef: "cloud-hub-http", privilege: "admin", ingressAuth: "forward-auth"},
@@ -93,7 +95,7 @@ func cloudStandaloneCoreRenderProfile() cloudCoreRenderProfile {
 			"auth": {port: 3000, healthRef: "cloud-tinyauth-http", privilege: "sign-in", ingressAuth: "none"},
 		},
 		componentValidate: func(data []byte, path string) error {
-			return validateClosedLocalCoreComponents(data, cloudStandaloneCoreComponentsJSON, path, "Cloud standalone core")
+			return validateClosedLocalCoreComponents(data, cloudStandaloneCoreComponentsJSON(), path, "Cloud standalone core")
 		},
 		renderCompose: func(domain, prefix string) []byte {
 			return RenderCloudStandaloneCoreComposeForAddress(domain, prefix)
@@ -195,10 +197,7 @@ func CloudStandaloneCoreComposeRendererContract() RendererContract {
 	}
 }
 
-// CloudStandaloneCoreServiceContracts returns the pinned services in
-// stable ID order. The hub keeps the existing nginx image and digest as the
-// standalone runtime entry component.
-func CloudStandaloneCoreServiceContracts() []BasementCoreServiceContract {
+var cloudStandaloneCoreServiceContracts = sync.OnceValue(func() []BasementCoreServiceContract {
 	var components []struct {
 		ID     string                       `json:"id"`
 		Image  struct{ Ref, Digest string } `json:"image"`
@@ -206,7 +205,7 @@ func CloudStandaloneCoreServiceContracts() []BasementCoreServiceContract {
 			Kind string `json:"kind"`
 		} `json:"health"`
 	}
-	if err := json.Unmarshal([]byte(cloudStandaloneCoreComponentsJSON), &components); err != nil {
+	if err := json.Unmarshal([]byte(cloudStandaloneCoreComponentsJSON()), &components); err != nil {
 		panic("invalid built-in Cloud standalone core component contract: " + err.Error())
 	}
 	result := make([]BasementCoreServiceContract, len(components))
@@ -215,6 +214,13 @@ func CloudStandaloneCoreServiceContracts() []BasementCoreServiceContract {
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Ref < result[j].Ref })
 	return result
+})
+
+// CloudStandaloneCoreServiceContracts returns the pinned services in
+// stable ID order. The hub keeps the existing nginx image and digest as the
+// standalone runtime entry component.
+func CloudStandaloneCoreServiceContracts() []BasementCoreServiceContract {
+	return slices.Clone(cloudStandaloneCoreServiceContracts())
 }
 
 // RenderCloudStandaloneCoreComposeForDomain renders the standalone Cloud
@@ -229,7 +235,7 @@ func RenderCloudStandaloneCoreComposeForAddress(domain, prefix string) []byte {
 	if !basementDomainPattern.MatchString(domain) {
 		return nil
 	}
-	return renderCloudComposeForAddress(cloudStandaloneCoreCompose, domain, prefix, []string{"id", "auth", "base"})
+	return renderCloudComposeForAddress(cloudStandaloneCoreCompose(), domain, prefix, []string{"id", "auth", "base"})
 }
 
 const (
@@ -317,14 +323,16 @@ func renderCloudComposeForAddress(compose, domain, prefix string, serviceRefs []
 	return []byte(strings.ReplaceAll(output, "{{STACKKIT_SERVICE}}", ""))
 }
 
-var cloudStandaloneCoreCompose = buildCloudStandaloneCoreCompose()
+var cloudStandaloneCoreCompose = sync.OnceValue(buildCloudStandaloneCoreCompose)
 
-var cloudStandaloneCoreComponentsJSON = withCloudKopiaComponent(filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
-	"coolify":          {},
-	"coolify-postgres": {},
-	"coolify-redis":    {},
-	"coolify-realtime": {},
-}))
+var cloudStandaloneCoreComponentsJSON = sync.OnceValue(func() string {
+	return withCloudKopiaComponent(filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
+		"coolify":          {},
+		"coolify-postgres": {},
+		"coolify-redis":    {},
+		"coolify-realtime": {},
+	}))
+})
 
 func withCloudKopiaComponent(source string) string {
 	var components, basement []map[string]any
@@ -452,8 +460,10 @@ func filterCloudComposeMapping(compose, section string, removed map[string]struc
 	return output.String()
 }
 
+var cloudPocketIDHostPattern = regexp.MustCompile("routers[.]pocketid[.]rule=Host\\(`([a-z0-9.-]+)`\\)")
+
 func validateCloudComposeArtifact(content []byte, render func(string, string) []byte) bool {
-	match := regexp.MustCompile("routers[.]pocketid[.]rule=Host\\(`([a-z0-9.-]+)`\\)").FindSubmatch(content)
+	match := cloudPocketIDHostPattern.FindSubmatch(content)
 	if len(match) != 2 {
 		return false
 	}

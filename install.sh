@@ -4,7 +4,7 @@
 # =============================================================================
 # Usage (direct):
 #   curl -sSL https://install.stackkit.cc | sh                        # CLI, then ask to install a StackKit
-#   STACKKIT_CLI_ONLY=1 curl -sSL https://install.stackkit.cc | sh    # CLI + public kit catalog only
+#   curl -sSL https://install.stackkit.cc | STACKKIT_CLI_ONLY=1 sh    # CLI + public kit catalog only
 #   curl -sSL https://install.stackkit.cc | sh -s -- basement-kit     # CLI + basement-kit
 #   curl -sSL https://install.stackkit.cc | sh -s -- cloud-kit        # CLI + cloud-kit
 #   curl -sSL https://install.stackkit.cc | sh -s -- modern-homelab   # CLI + Modern Homelab Preview

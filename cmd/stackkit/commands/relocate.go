@@ -463,9 +463,11 @@ func relocationEngineReceiptPath(transferID string) string {
 	return filepath.Join(getWorkDir(), ".stackkit", "relocation", "engine-receipts", transferID+".json")
 }
 
+var relocateTransferIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+
 func addRelocateCommonFlags(command *cobra.Command, options *relocateOptions) {
 	command.PreRunE = func(_ *cobra.Command, _ []string) error {
-		if options.transferID != "" && !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`).MatchString(options.transferID) {
+		if options.transferID != "" && !relocateTransferIDPattern.MatchString(options.transferID) {
 			return errors.New("invalid relocation transfer identity")
 		}
 		return nil

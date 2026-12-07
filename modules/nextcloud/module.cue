@@ -61,7 +61,7 @@ Contract: foundation.#ModuleContract & {
 	}
 
 	presentation: {
-		guideUrl: "https://docs.kombify.io/guides/stackkits/use-cases/files"
+		guideUrl: "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files"
 		clients: [{
 			platform: "android"
 			kind:     "store"

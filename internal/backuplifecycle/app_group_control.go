@@ -175,14 +175,17 @@ func (g AppGroupControl) Current() AppGroupGeneration {
 	}
 	return g.Original
 }
+
+var groupSHA256Digest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
 func ValidateAppGroups(groups []AppGroupControl) error {
 	seen := map[string]bool{}
 	for _, g := range groups {
 		b := g.Binding
-		if !groupSHA.MatchString(b.CustodyDigest) || !regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(b.AppliedRequestDigest) {
+		if !groupSHA.MatchString(b.CustodyDigest) || !groupSHA256Digest.MatchString(b.AppliedRequestDigest) {
 			return errors.New("group lacks exact applied request/custody preimage")
 		}
-		if g.Version != 2 || !groupProjectName.MatchString(b.LogicalProject) || !groupID.MatchString(b.ManagerID) || !groupID.MatchString(b.GroupID) || !ValidateSnapshotOperationID(b.JournalOperationID) || !groupID.MatchString(b.NativeJournalOperationID) || !regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(b.PolicySourceDigest) || !groupSHA.MatchString(b.ManagerContainerID) || !groupPinnedImage.MatchString(b.ManagerImage) || b.OwnerRef == "" || b.SiteRef == "" || b.NodeRef == "" || b.AppID < 1 || b.PhysicalProject != b.LogicalProject+"__user" || b.AppURN != b.LogicalProject+":_user" || seen[b.PhysicalProject] {
+		if g.Version != 2 || !groupProjectName.MatchString(b.LogicalProject) || !groupID.MatchString(b.ManagerID) || !groupID.MatchString(b.GroupID) || !ValidateSnapshotOperationID(b.JournalOperationID) || !groupID.MatchString(b.NativeJournalOperationID) || !groupSHA256Digest.MatchString(b.PolicySourceDigest) || !groupSHA.MatchString(b.ManagerContainerID) || !groupPinnedImage.MatchString(b.ManagerImage) || b.OwnerRef == "" || b.SiteRef == "" || b.NodeRef == "" || b.AppID < 1 || b.PhysicalProject != b.LogicalProject+"__user" || b.AppURN != b.LogicalProject+":_user" || seen[b.PhysicalProject] {
 			return errors.New("invalid or repeated app-group custody")
 		}
 		seen[b.PhysicalProject] = true

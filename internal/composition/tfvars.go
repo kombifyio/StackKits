@@ -164,41 +164,40 @@ func overlayIdentityConfig(tfvars map[string]any, ic *IdentityConfig) error {
 	return nil
 }
 
+var moduleEnableTFVars = map[string]string{
+	"traefik":        "enable_traefik",
+	"tinyauth":       "enable_tinyauth",
+	"pocketid":       "enable_pocketid",
+	"dokploy":        "enable_dokploy",
+	"dockge":         "enable_dockge",
+	"coolify":        "enable_coolify",
+	"komodo":         "enable_komodo",
+	"dashboard":      "enable_dashboard",
+	"homepage":       "enable_homepage",
+	"uptime-kuma":    "enable_uptime_kuma",
+	"whoami":         "enable_whoami",
+	"vaultwarden":    "enable_vaultwarden",
+	"jellyfin":       "enable_jellyfin",
+	"immich":         "enable_immich",
+	"cloudreve":      "enable_cloudreve",
+	"nextcloud":      "enable_nextcloud",
+	"files":          "enable_files",
+	"home-assistant": "enable_home_assistant",
+}
+
 func overlayEnableFlags(tfvars map[string]any, enabledModules []string) {
-	enableMapping := map[string]string{
-		"traefik":        "enable_traefik",
-		"tinyauth":       "enable_tinyauth",
-		"pocketid":       "enable_pocketid",
-		"dokploy":        "enable_dokploy",
-		"dockge":         "enable_dockge",
-		"coolify":        "enable_coolify",
-		"komodo":         "enable_komodo",
-		"dashboard":      "enable_dashboard",
-		"homepage":       "enable_homepage",
-		"uptime-kuma":    "enable_uptime_kuma",
-		"whoami":         "enable_whoami",
-		"vaultwarden":    "enable_vaultwarden",
-		"jellyfin":       "enable_jellyfin",
-		"immich":         "enable_immich",
-		"cloudreve":      "enable_cloudreve",
-		"nextcloud":      "enable_nextcloud",
-		"files":          "enable_files",
-		"home-assistant": "enable_home_assistant",
-	}
-	enabledSet := make(map[string]bool, len(enabledModules))
-	for _, name := range enabledModules {
-		enabledSet[name] = true
-	}
-	for module, tfvarKey := range enableMapping {
-		if enabledSet[module] {
-			if module == "traefik" {
-				backend, _ := tfvars["reverse_proxy_backend"].(string)
-				if backend != "" && backend != models.ReverseProxyStandalone && backend != models.ReverseProxyStackKit {
-					continue
-				}
-			}
-			tfvars[tfvarKey] = true
+	for _, module := range enabledModules {
+		tfvarKey, ok := moduleEnableTFVars[module]
+		if !ok {
+			continue
 		}
+		if module == "traefik" {
+			backend, _ := tfvars["reverse_proxy_backend"].(string)
+			if backend != "" && backend != models.ReverseProxyStandalone && backend != models.ReverseProxyStackKit {
+				continue
+			}
+		}
+		tfvars[tfvarKey] = true
 	}
 }
 

@@ -1,6 +1,6 @@
 # Network DNS policy
 
-After apply, run `stackkit setup network --owner-approved` to observe the
+After apply, run `stackkit setup network --owner-approve` to observe the
 installed policy through the admitted node-local application API. It uses
 existing node password custody; supply no credentials file or onboarding flag.
 The action compares the live version, running protection, local resolver and

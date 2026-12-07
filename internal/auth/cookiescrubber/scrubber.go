@@ -287,27 +287,33 @@ func (s *Scrubber) ScrubRequestCookies(header http.Header) {
 	if len(rawValues) == 0 {
 		return
 	}
-	var kept []string
+	var keptBuf [8]string
+	kept := keptBuf[:0]
 	for _, raw := range rawValues {
-		for _, segment := range strings.Split(raw, ";") {
+		rest := raw
+		for {
+			segment, after, more := strings.Cut(rest, ";")
 			pair := strings.TrimSpace(segment)
-			if pair == "" || hasControlOrNonASCII(pair) {
-				continue
+			if pair != "" && !hasControlOrNonASCII(pair) {
+				if name, _, ok := strings.Cut(pair, "="); ok {
+					name = strings.TrimSpace(name)
+					if isValidHTTPToken(name) && !s.isForbiddenCookieName(name) {
+						kept = append(kept, pair)
+					}
+				}
 			}
-			name, _, ok := strings.Cut(pair, "=")
-			if !ok {
-				// Drop malformed cookie fragments fail-closed.
-				continue
+			if !more {
+				break
 			}
-			name = strings.TrimSpace(name)
-			if !isValidHTTPToken(name) || s.isForbiddenCookieName(name) {
-				continue
-			}
-			kept = append(kept, pair)
+			rest = after
 		}
 	}
 	if len(kept) == 0 {
 		header.Del("Cookie")
+		return
+	}
+	if len(kept) == 1 {
+		header.Set("Cookie", kept[0])
 		return
 	}
 	header.Set("Cookie", strings.Join(kept, "; "))
@@ -324,7 +330,7 @@ func (s *Scrubber) ScrubResponseSetCookies(header http.Header) {
 	if len(rawValues) == 0 {
 		return
 	}
-	var kept []string
+	kept := make([]string, 0, len(rawValues))
 	for _, raw := range rawValues {
 		if s.allowSetCookie(raw) {
 			kept = append(kept, raw)
@@ -352,16 +358,17 @@ func (s *Scrubber) allowSetCookie(raw string) bool {
 		return false
 	}
 
-	parts := strings.Split(raw, ";")
-	if len(parts) == 0 {
-		return false
-	}
-	namePart, _, hasEq := strings.Cut(strings.TrimSpace(parts[0]), "=")
+	first, rest, hasAttrs := strings.Cut(raw, ";")
+	namePart, _, hasEq := strings.Cut(strings.TrimSpace(first), "=")
 	if !hasEq || strings.TrimSpace(namePart) != cookie.Name {
 		return false
 	}
 
-	for _, attr := range parts[1:] {
+	if !hasAttrs {
+		return true
+	}
+	for {
+		attr, after, more := strings.Cut(rest, ";")
 		trimmed := strings.TrimSpace(attr)
 		if trimmed == "" {
 			// Empty attribute segment (e.g. `;;` or trailing `;`) is malformed.
@@ -373,7 +380,20 @@ func (s *Scrubber) allowSetCookie(raw string) bool {
 			return false
 		}
 		valTrimmed := strings.TrimSpace(attrVal)
-		switch strings.ToLower(attrName) {
+		// raw is already verified printable ASCII (hasControlOrNonASCII). All
+		// admitted RFC 6265 attribute names are at most 11 bytes ("partitioned").
+		if len(attrName) > 11 {
+			return false
+		}
+		var attrBuf [11]byte
+		for i := 0; i < len(attrName); i++ {
+			c := attrName[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			attrBuf[i] = c
+		}
+		switch string(attrBuf[:len(attrName)]) {
 		case "domain":
 			// Always reject Domain attribute regardless of value or syntax.
 			return false
@@ -397,33 +417,62 @@ func (s *Scrubber) allowSetCookie(raw string) bool {
 			if !attrHasEq {
 				return false
 			}
-			switch strings.ToLower(valTrimmed) {
-			case "strict", "lax", "none":
-			default:
+			if !strings.EqualFold(valTrimmed, "strict") && !strings.EqualFold(valTrimmed, "lax") && !strings.EqualFold(valTrimmed, "none") {
 				return false
 			}
 		case "priority":
 			if !attrHasEq {
 				return false
 			}
-			switch strings.ToLower(valTrimmed) {
-			case "low", "medium", "high":
-			default:
+			if !strings.EqualFold(valTrimmed, "low") && !strings.EqualFold(valTrimmed, "medium") && !strings.EqualFold(valTrimmed, "high") {
 				return false
 			}
 		default:
 			// Drop unrecognized/malformed Set-Cookie attributes fail-closed.
 			return false
 		}
+		if !more {
+			break
+		}
+		rest = after
 	}
 	return true
 }
 
 func (s *Scrubber) isForbiddenCookieName(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	if lower == "" {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
 		return false
 	}
+	// Fast-path ASCII names on the stack without heap-allocating strings.ToLower.
+	var buf [64]byte
+	if len(trimmed) <= len(buf) {
+		ascii := true
+		for i := 0; i < len(trimmed); i++ {
+			c := trimmed[i]
+			if c >= 0x80 {
+				ascii = false
+				break
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[i] = c
+		}
+		if ascii {
+			lower := buf[:len(trimmed)]
+			if _, blocked := s.forbidden[string(lower)]; blocked {
+				return true
+			}
+			for _, prefix := range s.forbiddenPrefixes {
+				if len(lower) >= len(prefix) && string(lower[:len(prefix)]) == prefix {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	lower := strings.ToLower(trimmed)
 	if _, blocked := s.forbidden[lower]; blocked {
 		return true
 	}

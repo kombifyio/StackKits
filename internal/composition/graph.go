@@ -106,11 +106,15 @@ func (g *DependencyGraph) Validate() []ValidationError {
 // TopologicalSort returns modules in dependency order (dependencies first).
 // Returns an error if the graph contains a cycle.
 func (g *DependencyGraph) TopologicalSort() ([]string, error) {
-	// Kahn's algorithm.
+	if len(g.modules) == 0 {
+		return nil, nil
+	}
+	// Kahn's algorithm with a reverse adjacency list and lexicographical min-heap.
 	// Our edges map: module → [modules it depends on].
 	// For topological sort, "A depends on B" means edge B→A, so
 	// in-degree of A = number of modules A depends on (that exist).
 	inDegree := make(map[string]int, len(g.modules))
+	dependents := make(map[string][]string, len(g.modules))
 	for name := range g.modules {
 		inDegree[name] = 0
 	}
@@ -119,37 +123,30 @@ func (g *DependencyGraph) TopologicalSort() ([]string, error) {
 		for _, dep := range deps {
 			if _, ok := g.modules[dep]; ok {
 				count++
+				dependents[dep] = append(dependents[dep], name)
 			}
 		}
 		inDegree[name] = count
 	}
 
-	// Queue starts with modules that have no dependencies
-	var queue []string
+	// Min-heap starts with modules that have no dependencies.
+	queue := make([]string, 0, len(g.modules))
 	for name, deg := range inDegree {
 		if deg == 0 {
-			queue = append(queue, name)
+			queue = heapPushString(queue, name)
 		}
 	}
-	sort.Strings(queue) // deterministic
 
-	var sorted []string
+	sorted := make([]string, 0, len(g.modules))
 	for len(queue) > 0 {
-		// Pop
-		node := queue[0]
-		queue = queue[1:]
+		var node string
+		queue, node = heapPopString(queue)
 		sorted = append(sorted, node)
 
-		// For all modules that depend on this node, decrease in-degree
-		for name, deps := range g.edges {
-			for _, dep := range deps {
-				if dep == node {
-					inDegree[name]--
-					if inDegree[name] == 0 {
-						queue = append(queue, name)
-						sort.Strings(queue) // keep deterministic
-					}
-				}
+		for _, dependent := range dependents[node] {
+			inDegree[dependent]--
+			if inDegree[dependent] == 0 {
+				queue = heapPushString(queue, dependent)
 			}
 		}
 	}
@@ -159,6 +156,44 @@ func (g *DependencyGraph) TopologicalSort() ([]string, error) {
 	}
 
 	return sorted, nil
+}
+
+func heapPushString(h []string, v string) []string {
+	h = append(h, v)
+	i := len(h) - 1
+	for i > 0 {
+		p := (i - 1) / 2
+		if h[p] <= h[i] {
+			break
+		}
+		h[p], h[i] = h[i], h[p]
+		i = p
+	}
+	return h
+}
+
+func heapPopString(h []string) ([]string, string) {
+	minVal := h[0]
+	last := len(h) - 1
+	h[0] = h[last]
+	h = h[:last]
+	i := 0
+	for {
+		left := 2*i + 1
+		if left >= len(h) {
+			break
+		}
+		smallest := left
+		if right := left + 1; right < len(h) && h[right] < h[left] {
+			smallest = right
+		}
+		if h[i] <= h[smallest] {
+			break
+		}
+		h[i], h[smallest] = h[smallest], h[i]
+		i = smallest
+	}
+	return h, minVal
 }
 
 // DependenciesOf returns the direct dependencies of a module.

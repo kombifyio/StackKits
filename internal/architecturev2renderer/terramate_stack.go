@@ -6,6 +6,9 @@ import (
 	"path"
 	"strings"
 
+	"github.com/hashicorp/hcl/v2/hclwrite"
+	"github.com/zclconf/go-cty/cty"
+
 	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
 )
 
@@ -46,9 +49,9 @@ func RenderTerramateStack(spec TerramateStackSpec) ([]byte, error) {
 	}
 	var out bytes.Buffer
 	out.WriteString("stack {\n")
-	out.WriteString(`  name        = "` + spec.Name + "\"\n")
-	out.WriteString(`  description = "` + spec.Description + "\"\n")
-	out.WriteString(`  id          = "` + spec.ID + "\"\n")
+	out.WriteString("  name        = " + HCLQuote(spec.Name) + "\n")
+	out.WriteString("  description = " + HCLQuote(spec.Description) + "\n")
+	out.WriteString("  id          = " + HCLQuote(spec.ID) + "\n")
 	out.WriteString(`  tags        = ` + terramateStringList(spec.Tags) + "\n")
 	if len(spec.After) > 0 {
 		out.WriteString(`  after       = ` + terramateStringList(spec.After) + "\n")
@@ -61,7 +64,20 @@ func RenderTerramateStack(spec TerramateStackSpec) ([]byte, error) {
 }
 
 func terramateStringList(values []string) string {
-	return `["` + strings.Join(values, `", "`) + `"]`
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = HCLQuote(value)
+	}
+	return "[" + strings.Join(quoted, ", ") + "]"
+}
+
+// HCLQuote renders value as a complete, double-quoted HCL string literal
+// through the HCL writer, the native-syntax encoder. Backslashes, quotes and
+// non-printable characters get HCL escapes only (JSON escapes such as \b are
+// not HCL), and the template introducers "${" and "%{" become "$${" and
+// "%%{", so no input can leave the literal or start an interpolation.
+func HCLQuote(value string) string {
+	return string(hclwrite.TokensForValue(cty.StringVal(value)).Bytes())
 }
 
 func terramateLiteralSafe(value string) bool {

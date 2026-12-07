@@ -235,8 +235,8 @@ func validPaperclipSecretRefs(refs map[string]string) bool {
 // encoded by Node) and hands over to the image entrypoint, which chowns the
 // home volume and drops to the unprivileged node user.
 func paperclipComponents() ([]selectedPaaSRuntimeComponent, error) {
-	var entrypoint []string
-	if err := json.Unmarshal([]byte(paperclipEntrypointJSON), &entrypoint); err != nil {
+	entrypoint, err := pinnedStringListClone(paperclipEntrypointJSON)
+	if err != nil {
 		return nil, err
 	}
 	return []selectedPaaSRuntimeComponent{

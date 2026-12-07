@@ -112,7 +112,7 @@ func ProjectNotificationChannel(channel map[string]any) (map[string]any, error) 
 func collectNotificationSecretRefs(value any, refs *[]string) {
 	switch typed := value.(type) {
 	case string:
-		if secretRefPattern.MatchString(typed) {
+		if isSecretRef(typed) {
 			*refs = append(*refs, typed)
 		}
 	case map[string]any:

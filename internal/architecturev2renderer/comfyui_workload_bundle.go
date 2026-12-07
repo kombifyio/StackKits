@@ -284,8 +284,8 @@ func validateComfyUIWorkloadUnit(unit RenderUnit, contract RendererContract) (se
 // grant. Its volumes follow the catalog's storage allocation: workflows,
 // uploads and outputs are backed up; models are re-downloadable.
 func comfyUIComponent() (selectedPaaSRuntimeComponent, error) {
-	var command []string
-	if err := json.Unmarshal([]byte(comfyuiCommandJSON), &command); err != nil {
+	command, err := pinnedStringListClone(comfyuiCommandJSON)
+	if err != nil {
 		return selectedPaaSRuntimeComponent{}, err
 	}
 	return selectedPaaSRuntimeComponent{

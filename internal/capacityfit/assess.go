@@ -100,7 +100,7 @@ func Assess(input Input) (Assessment, error) {
 	if len(demands) == 0 {
 		return Assessment{}, fmt.Errorf("capacity assessment requires placed resource-bearing modules")
 	}
-	capacities := map[string]NodeCapacity{}
+	capacities := make(map[string]NodeCapacity, len(input.Capacities))
 	for _, capacity := range input.Capacities {
 		if capacity.NodeRef == "" {
 			return Assessment{}, fmt.Errorf("capacity node reference is required")
@@ -113,7 +113,12 @@ func Assess(input Input) (Assessment, error) {
 		}
 		capacities[capacity.NodeRef] = capacity
 	}
-	result := Assessment{SchemaVersion: SchemaVersion, Nodes: []NodeAssessment{}, Overall: Pass}
+	var residentByNode map[string]residentTotals
+	hasResidentPolicy := input.Policy != nil && (input.Policy.HeadroomFactor != nil || input.Policy.MaxAlwaysOnPerCPU != nil)
+	if hasResidentPolicy {
+		residentByNode = aggregateResidentTotals(input.Modules, len(demands))
+	}
+	result := Assessment{SchemaVersion: SchemaVersion, Nodes: make([]NodeAssessment, 0, len(demands)), Overall: Pass}
 	if input.Policy != nil {
 		result.PolicyRef = input.Policy.Ref
 	}
@@ -122,7 +127,15 @@ func Assess(input Input) (Assessment, error) {
 		if !found {
 			capacity = NodeCapacity{NodeRef: demand.NodeRef, Origin: Unavailable}
 		}
-		assessment := NodeAssessment{NodeRef: demand.NodeRef, Origin: capacity.Origin, Demand: demand, Overall: Pass, Checks: []Check{}, ReasonCodes: []string{}, Advice: []string{}}
+		assessment := NodeAssessment{
+			NodeRef:     demand.NodeRef,
+			Origin:      capacity.Origin,
+			Demand:      demand,
+			Overall:     Pass,
+			Checks:      make([]Check, 0, len(axes)),
+			ReasonCodes: []string{},
+			Advice:      []string{},
+		}
 		minimum := Minimum(demand)
 		for _, axis := range axes {
 			check := Check{Axis: axis, Observed: capacity.Values.Value(axis), Minimum: minimum.Value(axis), Recommended: demand.Recommended.Value(axis)}
@@ -144,8 +157,8 @@ func Assess(input Input) (Assessment, error) {
 				assessment.ReasonCodes = append(assessment.ReasonCodes, check.ReasonCode)
 			}
 		}
-		if input.Policy != nil {
-			verdict, reasons := residentAssessment(input.Modules, capacity, *input.Policy)
+		if hasResidentPolicy {
+			verdict, reasons := evaluateResidentTotals(residentByNode[demand.NodeRef], capacity, *input.Policy)
 			assessment.Overall = Overall(assessment.Overall, verdict)
 			assessment.ReasonCodes = append(assessment.ReasonCodes, reasons...)
 		}
@@ -164,62 +177,92 @@ func Assess(input Input) (Assessment, error) {
 	return result, nil
 }
 
+type residentTotals struct {
+	residentRAM float64
+	alwaysOn    int
+	unknownLoad bool
+	unknownRAM  bool
+}
+
+// aggregateResidentTotals computes resident RAM and always-on counts per node
+// in a single pass over input.Modules (preserving exact input module iteration
+// order for floating-point addition and deduplicating duplicate NodeRefs within
+// one module to match slices.Contains(module.NodeRefs, nodeRef)).
+func aggregateResidentTotals(modules []Module, nodeHint int) map[string]residentTotals {
+	byNode := make(map[string]residentTotals, nodeHint)
+	for _, module := range modules {
+		if len(module.NodeRefs) == 0 {
+			continue
+		}
+		var deltaRAM float64
+		var deltaAlwaysOn int
+		var modUnknownLoad, modUnknownRAM bool
+		if module.Load == nil {
+			modUnknownLoad = true
+		} else {
+			switch module.Load.Residency {
+			case "always-on":
+				deltaAlwaysOn = 1
+				switch module.Load.Baseline {
+				case "none", "idle-resident":
+				case "active-resident":
+					ram := 0.0
+					hasRAM := false
+					if module.Compute.Reservation.RAMGB != nil {
+						ram = *module.Compute.Reservation.RAMGB
+						hasRAM = true
+					}
+					for _, orthogonal := range module.OrthogonalReservations {
+						if orthogonal.RAMGB != nil {
+							ram += *orthogonal.RAMGB
+							hasRAM = true
+						}
+					}
+					if !hasRAM {
+						modUnknownRAM = true
+					} else {
+						deltaRAM = ram
+					}
+				default:
+					modUnknownLoad = true
+				}
+			case "on-demand", "scheduled":
+				continue
+			default:
+				modUnknownLoad = true
+			}
+		}
+		for i, nodeRef := range module.NodeRefs {
+			if i > 0 && slices.Contains(module.NodeRefs[:i], nodeRef) {
+				continue
+			}
+			tot := byNode[nodeRef]
+			tot.alwaysOn += deltaAlwaysOn
+			tot.residentRAM += deltaRAM
+			tot.unknownLoad = tot.unknownLoad || modUnknownLoad
+			tot.unknownRAM = tot.unknownRAM || modUnknownRAM
+			byNode[nodeRef] = tot
+		}
+	}
+	return byNode
+}
+
 // Resident limits exist only when supplied by CUE. Missing load or reservation
 // facts remain unknown, but a known lower bound exceeding the host still fails.
-func residentAssessment(modules []Module, capacity NodeCapacity, policy Policy) (Verdict, []string) {
-	if policy.HeadroomFactor == nil && policy.MaxAlwaysOnPerCPU == nil {
-		return Pass, nil
-	}
-	residentRAM, alwaysOn := 0.0, 0
-	unknownLoad, unknownRAM := false, false
-	for _, module := range modules {
-		if !slices.Contains(module.NodeRefs, capacity.NodeRef) {
-			continue
-		}
-		if module.Load == nil {
-			unknownLoad = true
-			continue
-		}
-		switch module.Load.Residency {
-		case "always-on":
-			alwaysOn++
-		case "on-demand", "scheduled":
-			continue
-		default:
-			unknownLoad = true
-			continue
-		}
-		switch module.Load.Baseline {
-		case "none", "idle-resident":
-			continue
-		case "active-resident":
-		default:
-			unknownLoad = true
-			continue
-		}
-		reservation := module.Compute.Reservation
-		for _, orthogonal := range module.OrthogonalReservations {
-			reservation = Add(reservation, orthogonal)
-		}
-		if reservation.RAMGB == nil {
-			unknownRAM = true
-		} else {
-			residentRAM += *reservation.RAMGB
-		}
-	}
+func evaluateResidentTotals(totals residentTotals, capacity NodeCapacity, policy Policy) (Verdict, []string) {
 	result := Pass
 	var reasons []string
 	if policy.HeadroomFactor != nil {
-		if observed := capacity.Values.RAMGB; observed != nil && residentRAM > *observed**policy.HeadroomFactor {
+		if observed := capacity.Values.RAMGB; observed != nil && totals.residentRAM > *observed**policy.HeadroomFactor {
 			return Fail, []string{"RESIDENT_LOAD_EXCEEDS_HOST"}
 		}
-		if capacity.Values.RAMGB == nil || unknownRAM {
+		if capacity.Values.RAMGB == nil || totals.unknownRAM {
 			result = Unverified
 			reasons = append(reasons, "RESIDENT_BUDGET_UNDECLARED")
 		}
 	}
 	if policy.MaxAlwaysOnPerCPU != nil {
-		if observed := capacity.Values.CPUCores; observed != nil && float64(alwaysOn) > *observed**policy.MaxAlwaysOnPerCPU {
+		if observed := capacity.Values.CPUCores; observed != nil && float64(totals.alwaysOn) > *observed**policy.MaxAlwaysOnPerCPU {
 			return Fail, []string{"RESIDENT_LOAD_EXCEEDS_HOST"}
 		}
 		if capacity.Values.CPUCores == nil {
@@ -227,7 +270,7 @@ func residentAssessment(modules []Module, capacity NodeCapacity, policy Policy) 
 			reasons = append(reasons, "CAPACITY_UNDECLARED")
 		}
 	}
-	if unknownLoad {
+	if totals.unknownLoad {
 		result = Unverified
 		reasons = append(reasons, "MODULE_LOAD_UNDECLARED")
 	}

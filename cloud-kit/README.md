@@ -13,7 +13,7 @@
 
 ## What differs from Basement Kit
 
-Cloud Kit shares ~90% of its definition with Basement Kit (the `base/` library). Its explicit
+Cloud Kit shares ~90% of its definition with Basement Kit (the `foundation/` library). Its explicit
 kit definition binds the cloud-specific networking, ingress, DNS, and TLS deltas. The old
 `base/context.cue` path is compatibility input for v1 migration, not the product discriminator:
 
@@ -73,7 +73,8 @@ These values are declared policy and upstream minima, not measurements.
 ## Quick Start
 
 ```bash
-stackkit init cloud-kit --catalog-defaults --owner-source=local --owner-email you@example.com
+stackkit init cloud-kit --catalog-defaults --owner-source=local --owner-email you@example.com \
+  --domain example.com
 stackkit prepare
 stackkit generate
 stackkit plan
@@ -82,6 +83,9 @@ stackkit apply
 
 A public domain (own/custom or `kombify.me`) and DNS access (e.g. a `CLOUDFLARE_API_TOKEN`)
 are required so the generated public HTTPS routes resolve and ACME certificates can be issued.
+`stackkit init cloud-kit` refuses to run without `--domain`: pass your own domain (as above)
+or an allocated install zone such as `--domain <zone>.kombify.me`; the shared `kombify.me`
+parent cannot carry a tenant-isolated login cookie.
 
 ## Status
 

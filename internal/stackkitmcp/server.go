@@ -1,6 +1,7 @@
 package stackkitmcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -22,17 +23,29 @@ const stateConsoleResourceURI = "ui://stackkits/state-console.html"
 type App struct {
 	opts            Options
 	docs            map[string]string
+	docsLower       map[string]string
+	httpClient      *http.Client
 	cliBinding      *cliBinaryBinding
 	cliBindingError error
 
-	discoveryOnce  sync.Once
-	discoveryTools []map[string]any
+	discoveryOnce      sync.Once
+	discoveryTools     []map[string]any
+	openMCPJSONOnce    sync.Once
+	openMCPJSONBytes   []byte
+	openMCPPublicOnce  sync.Once
+	openMCPPublicBytes []byte
 }
 
 // New creates a configured StackKits MCP app.
 func New(opts Options) *App {
 	opts = opts.normalized()
-	app := &App{opts: opts, docs: loadDocs()}
+	docs, docsLower := loadDocsCached()
+	app := &App{
+		opts:       opts,
+		docs:       docs,
+		docsLower:  docsLower,
+		httpClient: &http.Client{Timeout: 30 * time.Second},
+	}
 	if opts.Modes["actions"] && (opts.writeEnabled() || stackspecadmission.RejectOperationalV1(opts.Version)) {
 		app.cliBinding, app.cliBindingError = bindCLIBinary(opts)
 	}
@@ -161,15 +174,24 @@ func (a *App) OpenMCP() map[string]any {
 // connector identity, transport and credential model, never the tool,
 // resource or prompt inventory of an installation.
 func (a *App) OpenMCPPublic() map[string]any {
-	full := a.OpenMCP()
 	return map[string]any{
-		"schemaVersion": full["schemaVersion"],
-		"name":          full["name"],
-		"version":       full["version"],
-		"title":         full["title"],
-		"transport":     full["transport"],
-		"auth":          full["auth"],
-		"detail":        "Present the dedicated MCP token to read the tool, resource and prompt inventory, or call server/discover and tools/list on the endpoint.",
+		"schemaVersion": "2026-06-08",
+		"name":          "stackkit",
+		"version":       a.opts.Version,
+		"title":         "StackKits Native MCP Connector",
+		"transport": map[string]any{
+			"type":      "streamable-http",
+			"endpoint":  "/mcp",
+			"stateless": true,
+		},
+		"auth": map[string]any{
+			"credential":      "dedicated MCP token as Authorization: Bearer or X-StackKit-MCP-Token; the stackkit-server API key is never accepted",
+			"tokenSources":    []string{"--mcp-token", MCPTokenEnv, MCPTokenFileEnv},
+			"serverEndpoint":  "stackkit-server POST /mcp denies every request until an MCP token is configured",
+			"loopbackAdapter": "stackkit-mcp --transport http serves without a token only on a loopback listen address",
+			"writeGate":       "STACKKIT_MCP_ALLOW_WRITE=true for the shared token; a per-agent credential (HTTP bearer, or STACKKIT_MCP_AGENT_CREDENTIAL[_FILE] for a stdio attachment) instead needs the owner to approve each mutating call (stackkit agent approval approve <id>)",
+		},
+		"detail": "Present the dedicated MCP token to read the tool, resource and prompt inventory, or call server/discover and tools/list on the endpoint.",
 	}
 }
 
@@ -177,11 +199,15 @@ func (a *App) OpenMCPPublic() map[string]any {
 // presents the configured MCP token; every other request gets OpenMCPPublic.
 func (a *App) OpenMCPJSONFor(r *http.Request) []byte {
 	if !a.credentialPresented(r) {
-		raw, err := json.MarshalIndent(a.OpenMCPPublic(), "", "  ")
-		if err != nil {
-			return []byte("{}")
-		}
-		return append(raw, '\n')
+		a.openMCPPublicOnce.Do(func() {
+			raw, err := json.MarshalIndent(a.OpenMCPPublic(), "", "  ")
+			if err != nil {
+				a.openMCPPublicBytes = []byte("{}")
+				return
+			}
+			a.openMCPPublicBytes = append(raw, '\n')
+		})
+		return bytes.Clone(a.openMCPPublicBytes)
 	}
 	return a.OpenMCPJSON()
 }
@@ -200,11 +226,15 @@ func (a *App) credentialPresented(r *http.Request) bool {
 
 // OpenMCPJSON returns pretty JSON discovery metadata.
 func (a *App) OpenMCPJSON() []byte {
-	raw, err := json.MarshalIndent(a.OpenMCP(), "", "  ")
-	if err != nil {
-		return []byte("{}")
-	}
-	return append(raw, '\n')
+	a.openMCPJSONOnce.Do(func() {
+		raw, err := json.MarshalIndent(a.OpenMCP(), "", "  ")
+		if err != nil {
+			a.openMCPJSONBytes = []byte("{}")
+			return
+		}
+		a.openMCPJSONBytes = append(raw, '\n')
+	})
+	return bytes.Clone(a.openMCPJSONBytes)
 }
 
 func (a *App) addDocs(server *mcp.Server) {
@@ -239,12 +269,13 @@ func (a *App) addDocs(server *mcp.Server) {
 			return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{URI: req.Params.URI, MIMEType: mimeTypeForResource(uri), Text: body}}}, nil
 		})
 	}
+	consoleHTML := stateConsoleHTML()
 	server.AddResource(&mcp.Resource{
 		Name:        "stackkits-state-console",
 		Title:       "StackKits State Console",
 		URI:         stateConsoleResourceURI,
 		MIMEType:    "text/html;profile=mcp-app",
-		Size:        int64(len(stateConsoleHTML)),
+		Size:        int64(len(consoleHTML)),
 		Description: "MCP App for local state review, plan inspection, operation approval, and Owner evidence.",
 		Meta:        stateConsoleResourceMeta(),
 		Annotations: &mcp.Annotations{Audience: []mcp.Role{mcp.Role("assistant")}, Priority: 1.0},
@@ -252,7 +283,7 @@ func (a *App) addDocs(server *mcp.Server) {
 		return &mcp.ReadResourceResult{Contents: []*mcp.ResourceContents{{
 			URI:      req.Params.URI,
 			MIMEType: "text/html;profile=mcp-app",
-			Text:     stateConsoleHTML,
+			Text:     consoleHTML,
 			Meta:     stateConsoleResourceMeta(),
 		}}}, nil
 	})

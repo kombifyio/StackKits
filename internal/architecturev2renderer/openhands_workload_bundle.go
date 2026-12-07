@@ -228,8 +228,8 @@ func validateOpenHandsWorkloadUnit(unit RenderUnit, contract RendererContract) (
 // image under the gVisor runtime, its two backed-up volumes, egress for the
 // agent's clones and installs, and the private AI network to reach Ollama.
 func openHandsComponent() (selectedPaaSRuntimeComponent, error) {
-	var entrypoint []string
-	if err := json.Unmarshal([]byte(openhandsEntrypointJSON), &entrypoint); err != nil {
+	entrypoint, err := pinnedStringListClone(openhandsEntrypointJSON)
+	if err != nil {
 		return selectedPaaSRuntimeComponent{}, err
 	}
 	return selectedPaaSRuntimeComponent{

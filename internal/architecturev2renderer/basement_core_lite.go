@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
 )
@@ -27,15 +29,16 @@ const basementCoreLiteComposeSchema = `stackkit.basement-core-lite-compose/v1|ar
 const basementCoreLiteOpenTofuSchema = `stackkit.basement-core-lite-opentofu/v1|artifact-revision:26|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-basement-core,local-provider-2.5.3,opentofu-1.12|resolved-network-domain:required|runtime-listeners:catalog-bound,direct-loopback-only-except-router-lan-dns-and-home-enroll|local-file:compose|terraform-data:docker-compose-up-wait|networks:basement-core-host-reachable,basement-control-internal,basement-backup-internal-no-peer|kopia:idle-owner-command,deterministic-source-hostname,read-only-managed-volume-allowlist,owner-local-repository,isolated-restore-staging,internal-no-peer|healthchecks:docker-compose-wait|credentials:service-scoped-owner-signed-runtime-custody|step-ca:owner-rooted-online-intermediate,lan-dns-resolved-acme-challenges|trust:step-ca-root-for-tinyauth|contact:owner-custody-email|ingress:forward-auth-bound,websecure-step-ca|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|listener-site-address:inventory-bound|acme-leaf-duration:24h-renew-before6h-health-grace10m|komodo-control:private8443,tls13,kit-ca|home-device-enroll:lan9443,tls13,step-ca-server-leaf|access-gate:lan-gate-before-tinyauth,remote-router-entrypoint-gate,connector-network-remote-listener-only|identity-workspace:verification-custody,site-network-recorded,core-network-pocketid,hub-device-client-8084|identity-signer:host-unix-socket,peer-uid,listener-csr-own-names,recovery-forward|access-gate-headers:app-pass-stripped,app-oidc-stripped,cf-stripped-remote|remote-listener-alias:stackkit-remote-listener.internal|lan-name-tls:custody-mount-read-only|public-name-tls:custody-mount-read-only,acme-store-after-public-certificate,core-routes-no-step-ca-resolver-while-public-certificate,router-policy-directory-atomic|identity-placement:authority-profile-pocketid,joined-tinyauth-authority-issuer-lan-host,step-ca-ca-host-alias|gate-launch-router:per-host-well-known|access-gate-mcp:agent-class-lan-remote|own-application-custody:read-only-public-key-verified,isolated-router-networks|router-diagnostics:container-loopback-node-exec`
 const basementCoreLiteTerramateSchema = `stackkit.basement-core-lite-terramate/v1|artifact-revision:26|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-basement-core,local-provider-2.5.3,opentofu-1.12|runtime-listeners:catalog-bound,direct-loopback-only-except-router-lan-dns-and-home-enroll|engine:terramate|underlay:opentofu|outputs:main.tf,stack.tm.hcl|stack:terramatestackgraph-core,project-root-per-host|execution-instance:node-local|credentials:none|cloud:none|coolify:omitted|listener-site-address:inventory-bound|acme-leaf-duration:24h-renew-before6h-health-grace10m|komodo-control:private8443,tls13,kit-ca|home-device-enroll:lan9443,tls13,step-ca-server-leaf|access-gate:lan-gate-before-tinyauth,remote-router-entrypoint-gate,connector-network-remote-listener-only|identity-workspace:verification-custody,site-network-recorded,core-network-pocketid,hub-device-client-8084|identity-signer:host-unix-socket,peer-uid,listener-csr-own-names,recovery-forward|access-gate-headers:app-pass-stripped,app-oidc-stripped,cf-stripped-remote|remote-listener-alias:stackkit-remote-listener.internal|lan-name-tls:custody-mount-read-only|public-name-tls:custody-mount-read-only,acme-store-after-public-certificate,core-routes-no-step-ca-resolver-while-public-certificate,router-policy-directory-atomic|identity-placement:authority-profile-pocketid,joined-tinyauth-authority-issuer-lan-host,step-ca-ca-host-alias|gate-launch-router:per-host-well-known|access-gate-mcp:agent-class-lan-remote|own-application-custody:read-only-public-key-verified,isolated-router-networks|router-diagnostics:container-loopback-node-exec`
 
-func basementCoreLiteComponentsJSON() string {
+var basementCoreLiteComponentsJSON = sync.OnceValue(func() string {
 	return filterCoolifyJSONComponents(basementCoreComponentsJSON)
-}
+})
 
-// BasementCoreLiteServiceContracts returns the exact service graph emitted by
-// the Lite renderer. It is projected from the shared component authority so
-// local Apply and Verify cannot grow a second service list.
-func BasementCoreLiteServiceContracts() []BasementCoreServiceContract {
-	services := BasementCoreServiceContracts()
+var basementCoreLiteComposeTemplate = sync.OnceValue(func() string {
+	return string(filterCoolifyComposeYAML([]byte(basementCoreCompose)))
+})
+
+var basementCoreLiteServiceContractsOnce = sync.OnceValue(func() []BasementCoreServiceContract {
+	services := basementCoreServiceContractsOnce()
 	result := make([]BasementCoreServiceContract, 0, len(services))
 	for _, service := range services {
 		if strings.HasPrefix(service.Ref, "coolify") {
@@ -44,6 +47,13 @@ func BasementCoreLiteServiceContracts() []BasementCoreServiceContract {
 		result = append(result, service)
 	}
 	return result
+})
+
+// BasementCoreLiteServiceContracts returns the exact service graph emitted by
+// the Lite renderer. It is projected from the shared component authority so
+// local Apply and Verify cannot grow a second service list.
+func BasementCoreLiteServiceContracts() []BasementCoreServiceContract {
+	return slices.Clone(basementCoreLiteServiceContractsOnce())
 }
 
 func basementClosedLocalCoreLiteProfile() closedLocalCoreProfile {
@@ -74,11 +84,10 @@ func BasementCoreLiteTerramateRendererContract() RendererContract {
 }
 
 func RenderBasementCoreLiteComposeForDomain(domain string) []byte {
-	standard := RenderBasementCoreComposeForDomain(domain)
-	if standard == nil {
+	if !basementDomainPattern.MatchString(domain) {
 		return nil
 	}
-	return filterCoolifyComposeYAML(standard)
+	return []byte(strings.ReplaceAll(basementCoreLiteComposeTemplate(), "{{STACKKIT_DOMAIN}}", domain))
 }
 
 func newBasementCoreLiteComposeRenderer() basementCoreRenderer {
@@ -114,14 +123,14 @@ func (r basementCoreLiteTerramateRenderer) RenderUnit(ctx context.Context, unit 
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validateClosedLocalCoreUnitOutputs(unit, r.contract, basementCoreTerramateUnitID, []string{
+	siteBound, err := validateClosedLocalCoreUnitOutputs(unit, r.contract, basementCoreTerramateUnitID, []string{
 		basementCoreLiteTerramateOpenTofuOutputRef,
 		basementCoreLiteTerramateStackOutputRef,
-	}, basementClosedLocalCoreLiteProfile()); err != nil {
+	}, basementClosedLocalCoreLiteProfile())
+	if err != nil {
 		return nil, err
 	}
-	domain, _ := unit.NetworkDomainBase()
-	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, renderSiteListenerBindings(unit, RenderBasementCoreLiteComposeForDomain(domain))))
+	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, siteBound))
 	if err != nil {
 		return nil, err
 	}
@@ -150,10 +159,11 @@ func (r basementCoreRenderer) renderLiteUnit(ctx context.Context, unit RenderUni
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := validateClosedLocalCoreUnitOutputs(unit, r.contract, r.unitID, []string{r.outputRef}, basementClosedLocalCoreLiteProfile()); err != nil {
+	siteBound, err := validateClosedLocalCoreUnitOutputs(unit, r.contract, r.unitID, []string{r.outputRef}, basementClosedLocalCoreLiteProfile())
+	if err != nil {
 		return nil, err
 	}
-	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, renderSiteListenerBindings(unit, r.render(unit))))
+	compose, err := renderTinyAuthRouteACLs(unit, renderKopiaSourceVolumeBinds(unit, siteBound))
 	if err != nil {
 		return nil, err
 	}

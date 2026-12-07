@@ -19,12 +19,52 @@ import (
 
 const paperworkSignInRef = "secret://stackkit/paperwork/linked-sign-in"
 
-var (
-	paperworkOrigin       = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?-paperwork-[0-9a-f]{4}\.kombify\.me$`)
-	paperworkClientID     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	paperworkClientSecret = regexp.MustCompile(`^[\x21-\x7e]{16,1000}$`)
-	paperworkHostID       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$`)
-)
+var paperworkOrigin = regexp.MustCompile(`^https://[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?-paperwork-[0-9a-f]{4}\.kombify\.me$`)
+
+func isValidPaperworkClientID(s string) bool {
+	if len(s) < 1 || len(s) > 128 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func isValidPaperworkClientSecret(s string) bool {
+	if len(s) < 16 || len(s) > 1000 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x21 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func isValidPaperworkHostID(s string) bool {
+	if len(s) < 1 || len(s) > 128 {
+		return false
+	}
+	c0 := s[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+			c == '.' || c == '_' || c == ':' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
 
 type paperworkSignInCredential struct {
 	Origin          string `json:"origin"`
@@ -54,8 +94,8 @@ func parsePaperworkSignIn(raw []byte, importing bool) (paperworkSignInCredential
 }
 
 func validPaperworkSignIn(credential paperworkSignInCredential, importing bool) bool {
-	return paperworkOrigin.MatchString(credential.Origin) && paperworkClientID.MatchString(credential.ClientID) &&
-		credential.GuardGeneration > 0 && ((importing && paperworkClientSecret.MatchString(credential.ClientSecret)) ||
+	return paperworkOrigin.MatchString(credential.Origin) && isValidPaperworkClientID(credential.ClientID) &&
+		credential.GuardGeneration > 0 && ((importing && isValidPaperworkClientSecret(credential.ClientSecret)) ||
 		(!importing && credential.ClientSecret == ""))
 }
 
@@ -66,8 +106,8 @@ func readPaperworkSignInRecord(workspace string) (paperworkSignInRecord, error) 
 	}
 	defer clear(material)
 	var record paperworkSignInRecord
-	if json.Unmarshal(material, &record) != nil || !paperworkHostID.MatchString(record.Tenant) ||
-		!paperworkHostID.MatchString(record.Server) || record.Revision == 0 || !validPaperworkSignIn(record.Credential, !record.Revoked) {
+	if json.Unmarshal(material, &record) != nil || !isValidPaperworkHostID(record.Tenant) ||
+		!isValidPaperworkHostID(record.Server) || record.Revision == 0 || !validPaperworkSignIn(record.Credential, !record.Revoked) {
 		return paperworkSignInRecord{}, errors.New("linked Paperwork custody record is invalid")
 	}
 	return record, nil
@@ -83,7 +123,7 @@ func newApplyPaperworkSignInCommand() *cobra.Command {
 		Hidden: true,
 		Args:   cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if !approved || !paperworkHostID.MatchString(tenant) || !paperworkHostID.MatchString(server) || generation == 0 {
+			if !approved || !isValidPaperworkHostID(tenant) || !isValidPaperworkHostID(server) || generation == 0 {
 				return errors.New("linked Paperwork custody requires an approved tenant, server and Guard generation")
 			}
 			raw, err := readSealedEnvelope(cmd)

@@ -23,6 +23,7 @@ const (
 	HomeArtifactSession       = "homelab.session"
 	HomeArtifactAppCredential = "homelab.app_credential"
 	HomeArtifactVPNPeer       = "homelab.vpn_peer"
+	HomeArtifactSatellite     = "homelab.satellite"
 )
 
 // Revocation reasons recorded on a registry entry.
@@ -207,7 +208,14 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 		report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactAppCredential, Status: "revoked",
 			Detail: fmt.Sprintf("%d app passes and %d device-bound app OIDC sessions revoked; every check needs an active device (within %s)", passes, oidcSessions, homeRevocationRefresh)})
 	}
+	report.Artifacts = append(report.Artifacts, homeSatelliteRevocation())
 	return report, nil
+}
+
+// Satellite credentials are not yet issued by this authority. Do not claim
+// they were revoked until issuance and open-stream enforcement are wired.
+func homeSatelliteRevocation() HomeRevokedArtifact {
+	return HomeRevokedArtifact{ID: HomeArtifactSatellite, Status: "none-issued", Detail: "satellite credentials are not yet issued by this authority"}
 }
 
 // revokeHomeTrustSubject re-signs the bound Home trust with the account

@@ -44,7 +44,9 @@ func main() {
 				return failure("unknown capacity verdict")
 			}
 		}
-		raw, _ := json.Marshal(map[string]any{"overall": capacityfit.Overall(verdicts...)})
+		raw, _ := json.Marshal(struct {
+			Overall capacityfit.Verdict `json:"overall"`
+		}{Overall: capacityfit.Overall(verdicts...)})
 		return string(raw)
 	})
 	js.Global().Set("__stackkitsCapacityFit", map[string]any{"assess": assess, "overall": overall})
@@ -52,6 +54,8 @@ func main() {
 }
 
 func failure(message string) string {
-	raw, _ := json.Marshal(map[string]string{"error": message})
+	raw, _ := json.Marshal(struct {
+		Error string `json:"error"`
+	}{Error: message})
 	return string(raw)
 }

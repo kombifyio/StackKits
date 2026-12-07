@@ -181,8 +181,8 @@ func (r *Resolver) detectCycles(modules map[string]ModuleContract) error {
 // topologicalSort returns module names in dependency order (dependencies first).
 func (r *Resolver) topologicalSort(modules map[string]ModuleContract) ([]string, error) {
 	// Build adjacency: module -> modules it depends on
-	inDegree := make(map[string]int)
-	dependents := make(map[string][]string) // dep -> modules that depend on it
+	inDegree := make(map[string]int, len(modules))
+	dependents := make(map[string][]string, len(modules)) // dep -> modules that depend on it
 
 	for name := range modules {
 		inDegree[name] = 0
@@ -204,28 +204,24 @@ func (r *Resolver) topologicalSort(modules map[string]ModuleContract) ([]string,
 		}
 	}
 
-	// Kahn's algorithm with sorted queue for determinism
-	var queue []string
+	// Kahn's algorithm with a lexicographical min-heap for determinism.
+	queue := make([]string, 0, len(modules))
 	for name, deg := range inDegree {
 		if deg == 0 {
-			queue = append(queue, name)
+			queue = heapPushString(queue, name)
 		}
 	}
-	sort.Strings(queue)
 
-	var ordered []string
+	ordered := make([]string, 0, len(modules))
 	for len(queue) > 0 {
-		node := queue[0]
-		queue = queue[1:]
+		var node string
+		queue, node = heapPopString(queue)
 		ordered = append(ordered, node)
 
-		deps := dependents[node]
-		sort.Strings(deps)
-		for _, dep := range deps {
+		for _, dep := range dependents[node] {
 			inDegree[dep]--
 			if inDegree[dep] == 0 {
-				queue = append(queue, dep)
-				sort.Strings(queue)
+				queue = heapPushString(queue, dep)
 			}
 		}
 	}
@@ -235,6 +231,44 @@ func (r *Resolver) topologicalSort(modules map[string]ModuleContract) ([]string,
 	}
 
 	return ordered, nil
+}
+
+func heapPushString(h []string, v string) []string {
+	h = append(h, v)
+	i := len(h) - 1
+	for i > 0 {
+		p := (i - 1) / 2
+		if h[p] <= h[i] {
+			break
+		}
+		h[p], h[i] = h[i], h[p]
+		i = p
+	}
+	return h
+}
+
+func heapPopString(h []string) ([]string, string) {
+	minVal := h[0]
+	last := len(h) - 1
+	h[0] = h[last]
+	h = h[:last]
+	i := 0
+	for {
+		left := 2*i + 1
+		if left >= len(h) {
+			break
+		}
+		smallest := left
+		if right := left + 1; right < len(h) && h[right] < h[left] {
+			smallest = right
+		}
+		if h[i] <= h[smallest] {
+			break
+		}
+		h[i], h[smallest] = h[smallest], h[i]
+		i = smallest
+	}
+	return h, minVal
 }
 
 // groupByLayer groups module names by their metadata.layer value.

@@ -40,7 +40,10 @@ func fetchRecommendedRelease(url string) (recommendedRelease, error) {
 	if err != nil {
 		return doc, err
 	}
-	defer response.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		_ = response.Body.Close()
+	}()
 	if response.StatusCode != http.StatusOK {
 		return doc, fmt.Errorf("HTTP %d", response.StatusCode)
 	}

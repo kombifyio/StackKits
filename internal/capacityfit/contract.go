@@ -71,7 +71,11 @@ func validateVector(v Vector, allowZero bool) error {
 			continue
 		}
 		if math.IsNaN(*value) || math.IsInf(*value, 0) || *value < 0 || (!allowZero && *value == 0) {
-			return fmt.Errorf("%s must be finite and %s", axis, map[bool]string{true: "nonnegative", false: "positive"}[allowZero])
+			kind := "positive"
+			if allowZero {
+				kind = "nonnegative"
+			}
+			return fmt.Errorf("%s must be finite and %s", axis, kind)
 		}
 	}
 	return nil

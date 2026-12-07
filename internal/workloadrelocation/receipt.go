@@ -41,8 +41,13 @@ func SignStatus(workspace string, receipt Receipt, observed time.Time) (Status, 
 	return status, err
 }
 
+var (
+	relocationTransferIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	relocationSHA256Pattern     = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+)
+
 func receiptPath(workspace, transfer, phase string) (string, error) {
-	if !regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`).MatchString(transfer) || (phase != "sent" && phase != "received" && phase != "prepared" && phase != "aborted" && phase != "resumed") {
+	if !relocationTransferIDPattern.MatchString(transfer) || (phase != "sent" && phase != "received" && phase != "prepared" && phase != "aborted" && phase != "resumed") {
 		return "", errors.New("invalid relocation receipt identity")
 	}
 	return filepath.Join(workspace, ".stackkit", "relocation", "receipts", transfer+"-"+phase+".json"), nil
@@ -55,7 +60,7 @@ func StoreReceipt(workspace, transfer, phase string, plan, data []byte) (Receipt
 		PlanSHA256    string `json:"plan_sha256"`
 		ArchiveSHA256 string `json:"archive_sha256"`
 	}
-	if json.Unmarshal(data, &payload) != nil || payload.TransferID != transfer || payload.PlanSHA256 != fmt.Sprintf("sha256:%x", sha256.Sum256(plan)) || ((phase != "aborted" && phase != "resumed") && !regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(payload.ArchiveSHA256)) {
+	if json.Unmarshal(data, &payload) != nil || payload.TransferID != transfer || payload.PlanSHA256 != fmt.Sprintf("sha256:%x", sha256.Sum256(plan)) || ((phase != "aborted" && phase != "resumed") && !relocationSHA256Pattern.MatchString(payload.ArchiveSHA256)) {
 		return receipt, errors.New("node result differs from transfer, checked plan or archive")
 	}
 	path, err := receiptPath(workspace, transfer, phase)

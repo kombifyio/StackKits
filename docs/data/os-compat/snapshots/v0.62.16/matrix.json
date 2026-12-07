@@ -1,0 +1,854 @@
+{
+  "schemaVersion": 3,
+  "stackkitsVersion": "v0.62.16",
+  "requestedStackkitsVersion": "v0.62.16",
+  "testedStackkitsVersion": "v0.62.16",
+  "referenceBinding": {
+    "scope": "product-artifact",
+    "requestedRelease": "v0.62.16"
+  },
+  "currentResult": "NOT_RUN",
+  "generatedAt": "2026-12-05T02:57:14Z",
+  "results": [
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "26.04"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "24.04"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "debian",
+        "version": "13"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "debian",
+        "version": "12"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    }
+  ],
+  "virtualization": [
+    {
+      "id": "proxmox-ve",
+      "name": "Proxmox VE",
+      "rollout": "kombify Homelab or the Proxmox VE API creates a guest VM; the StackKit installs inside that guest and is reached from the home network.",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.35.0"
+    }
+  ],
+  "applications": [
+    {
+      "useCase": "files",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-files",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "useCase": "photos",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-photos",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "useCase": "vault",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-vault",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "useCase": "ai",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "dev",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "documents",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "media",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.39.7"
+    },
+    {
+      "useCase": "smart-home",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.39.7"
+    }
+  ],
+  "environments": [
+    {
+      "kit": "basement-kit",
+      "environment": "ci-vm",
+      "name": "Fresh virtual machine in CI",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.62.16"
+    },
+    {
+      "kit": "basement-kit",
+      "environment": "home-lan-vm",
+      "name": "Virtual machine on a home network",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.35.0"
+    },
+    {
+      "kit": "cloud-kit",
+      "environment": "public-vps",
+      "name": "Public VPS with a kombify.me address",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.41.0"
+    },
+    {
+      "kit": "modern-homelab",
+      "environment": "home-and-vps",
+      "name": "Home virtual machine plus public VPS",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ]
+    }
+  ],
+  "runtimeObservations": [
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_0d3a00fd91e92c80b74a5b1f5255ad7b40ff9a0a3a691ab86ec51aff0a356079",
+      "subject": {
+        "kind": "StackKitUseCase",
+        "product": "stackkits",
+        "useCase": "vault"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "0f5cc858fec7129e0309bd770e303992e28936a49a629e375a63d1ef6c308db9",
+      "operations": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "init",
+          "status": "passed"
+        },
+        {
+          "name": "generate",
+          "status": "passed"
+        },
+        {
+          "name": "apply",
+          "status": "passed"
+        },
+        {
+          "name": "setup-vault",
+          "status": "passed"
+        },
+        {
+          "name": "verify",
+          "status": "passed"
+        },
+        {
+          "name": "owner-activation",
+          "status": "passed"
+        },
+        {
+          "name": "vault-email-verification",
+          "status": "passed"
+        },
+        {
+          "name": "vault-restart",
+          "status": "passed"
+        },
+        {
+          "name": "backup",
+          "status": "passed"
+        },
+        {
+          "name": "restore",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff",
+      "indexSha256": "1838e254b00cc6d4980c761ef1c41cb10c324c6629a0f0a7645284ad0627dc0d",
+      "candidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "githubNativeArchiveSha256": "1a235039a0d65045bc6eaf306124e9e4fe4470de2e53fe05150f3395efa2ee2e",
+      "githubSuiteArchiveSha256": "b32876551da2b5c556290e36115d7ab1ed39d5a920e4b44dffe01ff35dceb232",
+      "githubMetadataSha256": "b08efec645ddf201c12eb9ee8ab6c1c798be158f39411ff90a50ce9d83094cab",
+      "windowReportSha256": "bb02f3fc81680b4f9f2a48ae73dd54c810343c5af633ee93eca168bd9efe1999",
+      "producerArtifactSha256": "d4a84728dc078483181ceb1830d0bf24be0ac04b7e35fcf0015f84c5162e4ee0",
+      "suiteBindingSha256": "52f6f6660e4a40bc5a36eea0cf2c6b2847023198087317fda513bfafe2c801a0",
+      "suiteCandidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "sourceCommit": "16c2082b04cf07ed79c8d80dea936253dd38dbb7",
+      "producerCommit": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "consumerSha": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "testedRelease": "v0.62.16",
+      "suiteBindingState": "artifact-verified",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "24.04",
+        "arch": "amd64",
+        "environment": "depot-vm"
+      },
+      "capacity": {
+        "cpus": 8,
+        "memoryMiB": 24576,
+        "diskGiB": 100
+      },
+      "executionState": "passed",
+      "applicability": "unbound",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "exact-bindings-required"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_36d027f1f009fe451a647c158eb15c95a5e85b130b9bb9eb694b405180dfa666",
+      "subject": {
+        "kind": "StackKitUseCase",
+        "product": "stackkits",
+        "useCase": "files"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "61e535c1723d6fb746b2e8022b3c2221bf12b812bd7a9e5e7345c428545b7830",
+      "operations": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "init",
+          "status": "passed"
+        },
+        {
+          "name": "generate",
+          "status": "passed"
+        },
+        {
+          "name": "apply",
+          "status": "passed"
+        },
+        {
+          "name": "setup-files",
+          "status": "passed"
+        },
+        {
+          "name": "verify",
+          "status": "passed"
+        },
+        {
+          "name": "files-restart",
+          "status": "passed"
+        },
+        {
+          "name": "backup",
+          "status": "passed"
+        },
+        {
+          "name": "restore",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "708915d49496770549f6d989c5f97cc74f9904dfef83cfb564ac8f68cdd7906b",
+      "indexSha256": "36f6f0f78057c596464393611a3f23cc4c2c17c7876217b3bf7d4df52f3c6c6e",
+      "candidateDigest": "73e67e9bafa4b2bc4a191c3adcd046b74b6369c3a52e7366df63e61bf35f7424",
+      "githubNativeArchiveSha256": "8b9bdf1f4b61c9d18800f98b407b0f53ea04e29dc1ae20a5bb2a4243ce83ec8a",
+      "githubSuiteArchiveSha256": "609d9b0d5fd225a563c3c058308e153684a5a00dc1890ccc279c2afcd18e5d60",
+      "githubMetadataSha256": "917406948fc730b09f66c3f29f11181c5e2862439a76353bf84f5ad4fdc0a5cb",
+      "windowReportSha256": "833cbdf1a9c32aa84537d483f3b1a85b994d0e15ee79a330e5e5ae1d996ab9dc",
+      "producerArtifactSha256": "957dbbd18bdc757d8175d5bd04ace772f5e53736b42381ea1cec2deb7ef11ce1",
+      "suiteBindingSha256": "ecbc307af4a1d7d6a8947b4d86fd298ba8a40d03db63382e3fb76427da8a6451",
+      "suiteCandidateDigest": "73e67e9bafa4b2bc4a191c3adcd046b74b6369c3a52e7366df63e61bf35f7424",
+      "sourceCommit": "26a64b6a293f934211b7218594193fa7a6cdc773",
+      "producerCommit": "6f2c8ccc79c7cff30c1638de8c6da84357c2239f",
+      "consumerSha": "6f2c8ccc79c7cff30c1638de8c6da84357c2239f",
+      "testedRelease": "v0.54.8",
+      "suiteBindingState": "artifact-verified",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "26.04",
+        "arch": "amd64",
+        "environment": "depot-vm"
+      },
+      "capacity": {
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "diskGiB": 100
+      },
+      "executionState": "passed",
+      "applicability": "historical",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "release-mismatch"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_5f61001fbb5490814aa3c0d965bbe3e1c53e8790f7bcfcd1325841210afbb82d",
+      "subject": {
+        "kind": "StackKitUseCase",
+        "product": "stackkits",
+        "useCase": "files"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "2dd19a77fc61cae0d72a6893eecacd6848e763104a38e0107be0907007276946",
+      "operations": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "init",
+          "status": "passed"
+        },
+        {
+          "name": "generate",
+          "status": "passed"
+        },
+        {
+          "name": "apply",
+          "status": "passed"
+        },
+        {
+          "name": "setup-files",
+          "status": "passed"
+        },
+        {
+          "name": "verify",
+          "status": "passed"
+        },
+        {
+          "name": "files-restart",
+          "status": "passed"
+        },
+        {
+          "name": "backup",
+          "status": "passed"
+        },
+        {
+          "name": "restore",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff",
+      "indexSha256": "1838e254b00cc6d4980c761ef1c41cb10c324c6629a0f0a7645284ad0627dc0d",
+      "candidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "githubNativeArchiveSha256": "93394bd192c92a26b78b5c43a2ba694dbbf76e2aee6d332d215dc5552b664d62",
+      "githubSuiteArchiveSha256": "39541fe41ce1cc41de7ef3c42fb1ea1f408212651826901f5989a80950eefd1d",
+      "githubMetadataSha256": "5a7041cd9b3bfb88081253b0f161bfbe16e84bd0cd972d8ecbfe5fcb5f6b71bc",
+      "windowReportSha256": "bb02f3fc81680b4f9f2a48ae73dd54c810343c5af633ee93eca168bd9efe1999",
+      "producerArtifactSha256": "85ab50a395e5919595f6161917268f4e439e340469deb4b4c1aed455dc61b2f9",
+      "suiteBindingSha256": "ca89e074d3eb0f76a7a50a63af6abe10df1a16f916dad0ebd48d6d711951777d",
+      "suiteCandidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "sourceCommit": "16c2082b04cf07ed79c8d80dea936253dd38dbb7",
+      "producerCommit": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "consumerSha": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "testedRelease": "v0.62.16",
+      "suiteBindingState": "artifact-verified",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "24.04",
+        "arch": "amd64",
+        "environment": "depot-vm"
+      },
+      "capacity": {
+        "cpus": 2,
+        "memoryMiB": 4096,
+        "diskGiB": 100
+      },
+      "executionState": "passed",
+      "applicability": "unbound",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "exact-bindings-required"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_68b4ece6a4236515f03caf22991cf8d1df7b2990e6a3d627e977ed56ec0a7784",
+      "subject": {
+        "kind": "Product",
+        "product": "guard"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "68b4ece6a4236515f03caf22991cf8d1df7b2990e6a3d627e977ed56ec0a7784",
+      "operations": [
+        {
+          "name": "owner-setup",
+          "status": "passed"
+        },
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "enrollment",
+          "status": "passed"
+        },
+        {
+          "name": "connected",
+          "status": "passed"
+        },
+        {
+          "name": "independent-readback",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "34d6afe8884e413ed74d5bd9a1066fc8b7b0af4432e4a671429073f721425527",
+      "evidenceIndexSha256": "68b4ece6a4236515f03caf22991cf8d1df7b2990e6a3d627e977ed56ec0a7784",
+      "controllerSourceCommit": "88409b96792c5f293153e68ed197ffd3af8225ae",
+      "observedAt": "2026-10-24T08:43:44.720Z",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "unknown",
+        "version": "unknown",
+        "arch": "unknown",
+        "environment": "disposable-vm"
+      },
+      "executionState": "passed",
+      "applicability": "unbound",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "exact-bindings-required"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_87da841e074c01ab4c96c54079bce87b70bed5950dca9fdbb187de3c9198d950",
+      "subject": {
+        "kind": "StackKitUseCase",
+        "product": "stackkits",
+        "useCase": "photos"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "373b0a7913d9cea8f1fdc63f518b64e2ac5c90a09e5714d9b8d98f97cceeaa7f",
+      "operations": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "init",
+          "status": "passed"
+        },
+        {
+          "name": "generate",
+          "status": "passed"
+        },
+        {
+          "name": "apply",
+          "status": "passed"
+        },
+        {
+          "name": "setup-photos",
+          "status": "passed"
+        },
+        {
+          "name": "verify",
+          "status": "passed"
+        },
+        {
+          "name": "backup",
+          "status": "passed"
+        },
+        {
+          "name": "restore",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "708915d49496770549f6d989c5f97cc74f9904dfef83cfb564ac8f68cdd7906b",
+      "indexSha256": "36f6f0f78057c596464393611a3f23cc4c2c17c7876217b3bf7d4df52f3c6c6e",
+      "candidateDigest": "73e67e9bafa4b2bc4a191c3adcd046b74b6369c3a52e7366df63e61bf35f7424",
+      "githubNativeArchiveSha256": "f09606af292f904f615b792cd1678e30e5e3944327972b5a4d12e7839d74edbc",
+      "githubSuiteArchiveSha256": "85cbdede068e7b46c9ac35dc50147f81bfe1db086000011c0a5e3f1415119200",
+      "githubMetadataSha256": "917406948fc730b09f66c3f29f11181c5e2862439a76353bf84f5ad4fdc0a5cb",
+      "windowReportSha256": "833cbdf1a9c32aa84537d483f3b1a85b994d0e15ee79a330e5e5ae1d996ab9dc",
+      "producerArtifactSha256": "4b1bc24e32c79f076edbb07664c6ce59f02f12c2b211daf1d90a25a4c69374ca",
+      "suiteBindingSha256": "55343892233ba2025c16b1c7a97dc435a743b622758705c086b060247f34cd24",
+      "suiteCandidateDigest": "73e67e9bafa4b2bc4a191c3adcd046b74b6369c3a52e7366df63e61bf35f7424",
+      "sourceCommit": "26a64b6a293f934211b7218594193fa7a6cdc773",
+      "producerCommit": "6f2c8ccc79c7cff30c1638de8c6da84357c2239f",
+      "consumerSha": "6f2c8ccc79c7cff30c1638de8c6da84357c2239f",
+      "testedRelease": "v0.54.8",
+      "suiteBindingState": "artifact-verified",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "26.04",
+        "arch": "amd64",
+        "environment": "depot-vm"
+      },
+      "capacity": {
+        "cpus": 8,
+        "memoryMiB": 24576,
+        "diskGiB": 100
+      },
+      "executionState": "passed",
+      "applicability": "historical",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "release-mismatch"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_dd0e1062116ce8383dd73078c50064960bea1261bd4002356e0ab9079e9d670f",
+      "subject": {
+        "kind": "StackKitUseCase",
+        "product": "stackkits",
+        "useCase": "photos"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "71f2aa1d3edb691dc5c8d05739c60a2d3129159801d70e79d3b280ece099fd0a",
+      "operations": [
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "init",
+          "status": "passed"
+        },
+        {
+          "name": "generate",
+          "status": "passed"
+        },
+        {
+          "name": "apply",
+          "status": "passed"
+        },
+        {
+          "name": "setup-photos",
+          "status": "passed"
+        },
+        {
+          "name": "verify",
+          "status": "passed"
+        },
+        {
+          "name": "backup",
+          "status": "passed"
+        },
+        {
+          "name": "restore",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "0c1fc754267588519547c994e6de441c7e24708af8165cc6a62e376713873aff",
+      "indexSha256": "1838e254b00cc6d4980c761ef1c41cb10c324c6629a0f0a7645284ad0627dc0d",
+      "candidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "githubNativeArchiveSha256": "3e4847a1bf8b426acc53b3f06ecd6bbe4b17c674f7c64f82644f0f3394a8c9a3",
+      "githubSuiteArchiveSha256": "2fefc3dd24324f42f73cbbd0403d24b4cff997f23471d709acb6eaec64fa1da1",
+      "githubMetadataSha256": "605e52ae295622f149703c6b618993da9597d8578c0a1d8fd077ef407c5239c8",
+      "windowReportSha256": "bb02f3fc81680b4f9f2a48ae73dd54c810343c5af633ee93eca168bd9efe1999",
+      "producerArtifactSha256": "4fd4192f1d24e5d9bcd51e8697a4436f44011c3a317fe7f5f7e3b9682f5e2f25",
+      "suiteBindingSha256": "c2d7af39ef9bce648d6cc14a4c32afeee385ae1bceb20657b6cd182671b081f6",
+      "suiteCandidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+      "sourceCommit": "16c2082b04cf07ed79c8d80dea936253dd38dbb7",
+      "producerCommit": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "consumerSha": "13fd7ca488555adbb0fd27359e189a6fe082eab1",
+      "testedRelease": "v0.62.16",
+      "suiteBindingState": "artifact-verified",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "24.04",
+        "arch": "amd64",
+        "environment": "depot-vm"
+      },
+      "capacity": {
+        "cpus": 8,
+        "memoryMiB": 24576,
+        "diskGiB": 100
+      },
+      "executionState": "passed",
+      "applicability": "unbound",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "exact-bindings-required"
+      ]
+    },
+    {
+      "schemaVersion": "stackkits.runtime-observation/v1",
+      "id": "runtime_e4728958a086ff63712af3108874c44c55d2b6d0f49dbecdcfe4c01ab416cd9b",
+      "subject": {
+        "kind": "Product",
+        "product": "guard"
+      },
+      "originalOutcome": "PASS",
+      "receiptSha256": "e4728958a086ff63712af3108874c44c55d2b6d0f49dbecdcfe4c01ab416cd9b",
+      "operations": [
+        {
+          "name": "owner-setup",
+          "status": "passed"
+        },
+        {
+          "name": "install",
+          "status": "passed"
+        },
+        {
+          "name": "enrollment",
+          "status": "passed"
+        },
+        {
+          "name": "connected",
+          "status": "passed"
+        },
+        {
+          "name": "independent-readback",
+          "status": "passed"
+        },
+        {
+          "name": "cleanup",
+          "status": "passed"
+        }
+      ],
+      "artifactSha256": "34d6afe8884e413ed74d5bd9a1066fc8b7b0af4432e4a671429073f721425527",
+      "evidenceIndexSha256": "e4728958a086ff63712af3108874c44c55d2b6d0f49dbecdcfe4c01ab416cd9b",
+      "controllerSourceCommit": "88409b96792c5f293153e68ed197ffd3af8225ae",
+      "observedAt": "2026-10-24T08:27:01.915Z",
+      "runtimeIdentity": {
+        "family": "linux",
+        "distribution": "unknown",
+        "version": "unknown",
+        "arch": "unknown",
+        "environment": "disposable-vm"
+      },
+      "executionState": "passed",
+      "applicability": "unbound",
+      "currentResult": "NOT_RUN",
+      "reasonCodes": [
+        "exact-bindings-required"
+      ]
+    }
+  ],
+  "windowCoverage": {
+    "reportSha256": "bb02f3fc81680b4f9f2a48ae73dd54c810343c5af633ee93eca168bd9efe1999",
+    "candidateDigest": "bfd68cb12fe8fea7510cb915de7584bf7522a7c39faf4af1e17f4b5d6b47cd7f",
+    "generatedAt": "2026-12-05T02:49:52.362Z",
+    "result": "passed",
+    "declared": 11,
+    "passed": 11,
+    "pending": 0,
+    "failed": 0,
+    "blocked": 0,
+    "notRun": 0,
+    "obligations": [
+      {
+        "suite": "stackkits-beta-trio-upgrade",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-beta-trio-trace",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-beta-public-package",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-files-restore-ubuntu-24.04",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-beta-stranger-browser",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-vault-restore-ubuntu-24.04",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-photos-restore-ubuntu-24.04",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-core-restore",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-core-restore-ubuntu-24.04",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-core-restore-debian-13",
+        "result": "passed"
+      },
+      {
+        "suite": "stackkits-standalone-core-restore-debian-12",
+        "result": "passed"
+      }
+    ]
+  },
+  "currentPassCount": 0
+}

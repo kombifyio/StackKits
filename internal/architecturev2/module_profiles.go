@@ -18,32 +18,64 @@ func (s *Service) ListModuleProfileContracts() ([]ModuleProfileCatalogEntry, err
 	if s == nil || s.authority == nil {
 		return nil, resolveError(ErrAuthorityLoad, "module profile authority is unavailable", nil)
 	}
-	entries := []ModuleProfileCatalogEntry{}
-	for _, module := range s.authority.catalog.Modules {
-		if _, declared := module["computeProfiles"]; !declared {
-			continue
+	s.authority.moduleProfilesOnce.Do(func() {
+		entries := make([]ModuleProfileCatalogEntry, 0, len(s.authority.catalog.Modules))
+		for _, module := range s.authority.catalog.Modules {
+			if _, declared := module["computeProfiles"]; !declared {
+				continue
+			}
+			// Decode an isolated copy; callers cannot modify embedded authority.
+			raw, err := json.Marshal(module)
+			if err != nil {
+				s.authority.moduleProfilesErr = err
+				return
+			}
+			var contract struct {
+				Metadata struct {
+					ID string `json:"id"`
+				} `json:"metadata"`
+				ComputeProfiles     map[string]map[string]any `json:"computeProfiles"`
+				StorageProfiles     map[string]map[string]any `json:"storageProfiles"`
+				AcceleratorProfiles map[string]map[string]any `json:"acceleratorProfiles"`
+			}
+			if err := json.Unmarshal(raw, &contract); err != nil {
+				s.authority.moduleProfilesErr = err
+				return
+			}
+			entries = append(entries, ModuleProfileCatalogEntry{
+				ModuleID: contract.Metadata.ID, ComputeProfiles: contract.ComputeProfiles,
+				StorageProfiles: contract.StorageProfiles, AcceleratorProfiles: contract.AcceleratorProfiles,
+			})
 		}
-		// Decode an isolated copy; callers cannot modify embedded authority.
-		raw, err := json.Marshal(module)
-		if err != nil {
-			return nil, err
-		}
-		var contract struct {
-			Metadata struct {
-				ID string `json:"id"`
-			} `json:"metadata"`
-			ComputeProfiles     map[string]map[string]any `json:"computeProfiles"`
-			StorageProfiles     map[string]map[string]any `json:"storageProfiles"`
-			AcceleratorProfiles map[string]map[string]any `json:"acceleratorProfiles"`
-		}
-		if err := json.Unmarshal(raw, &contract); err != nil {
-			return nil, err
-		}
-		entries = append(entries, ModuleProfileCatalogEntry{
-			ModuleID: contract.Metadata.ID, ComputeProfiles: contract.ComputeProfiles,
-			StorageProfiles: contract.StorageProfiles, AcceleratorProfiles: contract.AcceleratorProfiles,
-		})
+		sort.Slice(entries, func(i, j int) bool { return entries[i].ModuleID < entries[j].ModuleID })
+		s.authority.moduleProfiles = entries
+	})
+	if s.authority.moduleProfilesErr != nil {
+		return nil, s.authority.moduleProfilesErr
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].ModuleID < entries[j].ModuleID })
-	return entries, nil
+	return cloneModuleProfileCatalogEntries(s.authority.moduleProfiles), nil
+}
+
+func cloneProfileMap(src map[string]map[string]any) map[string]map[string]any {
+	if src == nil {
+		return nil
+	}
+	dst := make(map[string]map[string]any, len(src))
+	for k, v := range src {
+		dst[k] = cloneJSONMap(v)
+	}
+	return dst
+}
+
+func cloneModuleProfileCatalogEntries(entries []ModuleProfileCatalogEntry) []ModuleProfileCatalogEntry {
+	out := make([]ModuleProfileCatalogEntry, len(entries))
+	for i, entry := range entries {
+		out[i] = ModuleProfileCatalogEntry{
+			ModuleID:            entry.ModuleID,
+			ComputeProfiles:     cloneProfileMap(entry.ComputeProfiles),
+			StorageProfiles:     cloneProfileMap(entry.StorageProfiles),
+			AcceleratorProfiles: cloneProfileMap(entry.AcceleratorProfiles),
+		}
+	}
+	return out
 }

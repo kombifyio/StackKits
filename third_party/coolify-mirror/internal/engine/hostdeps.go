@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -372,17 +373,32 @@ func restoreBuilders(man *Manifest, undo *undoLog) (notes []string, err error) {
 			continue
 		}
 		dst := filepath.Join(buildxDir, b.Name)
-		if _, e := os.Stat(dst); e == nil {
+		created := topMissing(dst)
+		// openRealDir refuses a symlinked buildx directory; O_EXCL beneath
+		// the opened root never writes through a pre-existing entry.
+		root, err := openRealDir(buildxDir, true)
+		if err != nil {
+			return notes, err
+		}
+		f, err := root.OpenFile(b.Name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if errors.Is(err, os.ErrExist) {
+			_ = root.Close()
 			notes = append(notes, "buildx builder "+b.Name+" already exists here - kept")
 			continue
 		}
-		created := topMissing(dst)
-		if err := os.MkdirAll(buildxDir, 0o700); err != nil {
+		if err != nil {
+			_ = root.Close()
 			return notes, err
 		}
 		undo.created = append(undo.created, created)
-		if err := os.WriteFile(dst, b.Def, 0o600); err != nil {
-			return notes, err
+		_, werr := f.Write(b.Def)
+		cerr := f.Close()
+		_ = root.Close()
+		if werr != nil {
+			return notes, werr
+		}
+		if cerr != nil {
+			return notes, cerr
 		}
 	}
 	return notes, nil

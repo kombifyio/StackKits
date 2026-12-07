@@ -28,7 +28,7 @@ func ParseModuleComputeProfileInput(data []byte, moduleID string) (ModuleCompute
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return input, fmt.Errorf("selected compute profile has trailing data")
 	}
-	if moduleID == "" || input.ModuleRef != moduleID || input.ProfileRef == "" || input.Profile == nil || !canonicalSHA256Pattern.MatchString(input.ProfileHash) {
+	if moduleID == "" || input.ModuleRef != moduleID || input.ProfileRef == "" || input.Profile == nil || !isCanonicalSHA256(input.ProfileHash) {
 		return input, fmt.Errorf("selected compute profile requires exact module, profile identity and body hash")
 	}
 	hash, err := moduleProfileHash(moduleID, input.Profile)

@@ -152,36 +152,45 @@ func (v *Validator) ValidateSpec(spec *models.StackSpec) (*models.ValidationResu
 	}
 
 	// Validate network mode
-	validModes := map[string]bool{"local": true, networkModePublic: true, "hybrid": true}
-	if spec.Network.Mode != "" && !validModes[spec.Network.Mode] {
-		result.Valid = false
-		result.Errors = append(result.Errors, models.ValidationError{
-			Path:    "network.mode",
-			Message: fmt.Sprintf("invalid network mode '%s', must be one of: local, public, hybrid", spec.Network.Mode),
-			Code:    "INVALID_VALUE",
-		})
+	if spec.Network.Mode != "" {
+		switch spec.Network.Mode {
+		case "local", networkModePublic, "hybrid":
+		default:
+			result.Valid = false
+			result.Errors = append(result.Errors, models.ValidationError{
+				Path:    "network.mode",
+				Message: fmt.Sprintf("invalid network mode '%s', must be one of: local, public, hybrid", spec.Network.Mode),
+				Code:    "INVALID_VALUE",
+			})
+		}
 	}
 
 	// Validate context
-	validContexts := map[string]bool{"local": true, "cloud": true, "pi": true}
-	if spec.Context != "" && !validContexts[spec.Context] {
-		result.Valid = false
-		result.Errors = append(result.Errors, models.ValidationError{
-			Path:    "context",
-			Message: fmt.Sprintf("invalid context '%s', must be one of: local, cloud, pi", spec.Context),
-			Code:    "INVALID_VALUE",
-		})
+	if spec.Context != "" {
+		switch spec.Context {
+		case "local", "cloud", "pi":
+		default:
+			result.Valid = false
+			result.Errors = append(result.Errors, models.ValidationError{
+				Path:    "context",
+				Message: fmt.Sprintf("invalid context '%s', must be one of: local, cloud, pi", spec.Context),
+				Code:    "INVALID_VALUE",
+			})
+		}
 	}
 
 	// Validate compute tier
-	validTiers := map[string]bool{"low": true, "standard": true, "high": true}
-	if spec.Compute.Tier != "" && !validTiers[spec.Compute.Tier] {
-		result.Valid = false
-		result.Errors = append(result.Errors, models.ValidationError{
-			Path:    "compute.tier",
-			Message: fmt.Sprintf("invalid compute tier '%s', must be one of: low, standard, high", spec.Compute.Tier),
-			Code:    "INVALID_VALUE",
-		})
+	if spec.Compute.Tier != "" {
+		switch spec.Compute.Tier {
+		case "low", "standard", "high":
+		default:
+			result.Valid = false
+			result.Errors = append(result.Errors, models.ValidationError{
+				Path:    "compute.tier",
+				Message: fmt.Sprintf("invalid compute tier '%s', must be one of: low, standard, high", spec.Compute.Tier),
+				Code:    "INVALID_VALUE",
+			})
+		}
 	}
 
 	if requiresPublicOwnerEmail(spec) && !hasRealOwnerEmail(spec) {

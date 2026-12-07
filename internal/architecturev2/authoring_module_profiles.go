@@ -80,18 +80,20 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
+	workloadsByID, err := indexCatalogWorkloads(catalog)
+	if err != nil {
+		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
+	}
+	modulesByID, err := indexCatalogModules(catalog)
+	if err != nil {
+		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
+	}
 	result := make(map[string]useCaseWorkloadSelection, len(ids))
-	selectedModules := map[string]bool{}
+	selectedModules := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		alternativeID := strings.TrimSpace(overrides.UseCaseAlternatives[id])
-		var contract, alternative map[string]any
-		for _, candidate := range catalog.Workloads {
-			metadata, _ := candidate["metadata"].(map[string]any)
-			if metadata["id"] == id {
-				contract = map[string]any(candidate)
-				break
-			}
-		}
+		contract := workloadsByID[id]
+		var alternative map[string]any
 		if alternativeID == "" && overrides.CatalogDefaults {
 			alternativeID, _ = contract["defaultAlternative"].(string)
 		}
@@ -111,14 +113,7 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 		}
 		moduleID, _ := alternative["moduleRef"].(string)
 		moduleOverride := overrides.ModuleProfiles[moduleID]
-		var module map[string]any
-		for _, candidate := range catalog.Modules {
-			metadata, _ := candidate["metadata"].(map[string]any)
-			if metadata["id"] == moduleID {
-				module = map[string]any(candidate)
-				break
-			}
-		}
+		module := modulesByID[moduleID]
 		if module == nil {
 			return nil, resolveError(ErrAuthorityLoad, fmt.Sprintf("use case %q references undeclared module %q", id, moduleID), nil)
 		}
@@ -185,7 +180,7 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 		if selectedModules[moduleID] {
 			continue
 		}
-		module, exists := nativeCatalogModule(catalog, moduleID)
+		module, exists := modulesByID[moduleID]
 		if !exists {
 			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("module profile %q is not declared by the catalog", moduleID), nil)
 		}

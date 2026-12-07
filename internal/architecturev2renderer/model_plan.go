@@ -53,7 +53,7 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 			return renderPlan{}, wrap(ErrInvalidPath, "resolvedPlan.generation.outputRoot", "invalid managed output root", err)
 		}
 	}
-	networkDomainBase, networkSubdomainPrefix, err := parseOptionalNetworkDomain(top)
+	networkDomainBase, networkSubdomainPrefix, addresses, err := parseOptionalNetworkDomainAndListeners(top)
 	if err != nil {
 		return renderPlan{}, err
 	}
@@ -76,22 +76,6 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 	}
 	if len(rawModules) == 0 {
 		return renderPlan{}, fail(ErrInvalidPlan, "resolvedPlan.modules", "at least one renderable module is required")
-	}
-
-	var network struct {
-		RuntimeListeners []struct {
-			ID          string `json:"id"`
-			BindAddress string `json:"bindAddress"`
-		} `json:"runtimeListeners"`
-	}
-	if raw, ok := top["network"]; ok {
-		if err := json.Unmarshal(raw, &network); err != nil {
-			return renderPlan{}, err
-		}
-	}
-	addresses := map[string]string{}
-	for _, listener := range network.RuntimeListeners {
-		addresses[listener.ID] = listener.BindAddress
 	}
 	result := renderPlan{
 		localNetwork: localNetwork,
@@ -133,34 +117,52 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 	return finalizeRenderPlan(top, result, artifacts, boundArtifacts, runtimeNetworks)
 }
 
-func parseOptionalNetworkDomain(top map[string]json.RawMessage) (string, string, error) {
+var subdomainPrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+
+func parseOptionalNetworkDomainAndListeners(top map[string]json.RawMessage) (string, string, map[string]string, error) {
 	raw, present := top["network"]
 	if !present {
-		return "", "", nil
+		return "", "", map[string]string{}, nil
 	}
 	network, err := decodeRawObject(raw, "resolvedPlan.network")
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	configuration, err := requiredRawObject(network, "configuration", "resolvedPlan.network.configuration")
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	domain, err := requiredRawObject(configuration, "domain", "resolvedPlan.network.configuration.domain")
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	base, err := requiredRawString(domain, "base", "resolvedPlan.network.configuration.domain.base")
 	if err != nil {
-		return "", "", err
+		return "", "", nil, err
 	}
 	prefix := ""
 	if rawPrefix, present := domain["subdomainPrefix"]; present {
-		if err := json.Unmarshal(rawPrefix, &prefix); err != nil || !regexp.MustCompile(`^[a-z][a-z0-9-]*$`).MatchString(prefix) {
-			return "", "", fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.subdomainPrefix", "invalid subdomain prefix")
+		if err := json.Unmarshal(rawPrefix, &prefix); err != nil || !subdomainPrefixPattern.MatchString(prefix) {
+			return "", "", nil, fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.subdomainPrefix", "invalid subdomain prefix")
 		}
 	}
-	return base, prefix, nil
+	addresses := map[string]string{}
+	if rawListeners, ok := network["runtimeListeners"]; ok {
+		var runtimeListeners []struct {
+			ID          string `json:"id"`
+			BindAddress string `json:"bindAddress"`
+		}
+		if err := json.Unmarshal(rawListeners, &runtimeListeners); err != nil {
+			return "", "", nil, err
+		}
+		if len(runtimeListeners) > 0 {
+			addresses = make(map[string]string, len(runtimeListeners))
+			for _, listener := range runtimeListeners {
+				addresses[listener.ID] = listener.BindAddress
+			}
+		}
+	}
+	return base, prefix, addresses, nil
 }
 
 func finalizeRenderPlan(top map[string]json.RawMessage, result renderPlan, artifacts map[string]artifactContract, boundArtifacts map[string]instanceOutputKey, runtimeNetworks []runtimeNetwork) (renderPlan, error) {

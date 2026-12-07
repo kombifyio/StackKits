@@ -25,7 +25,7 @@ rollout matrices graduate.
 | Install path | Published `kombifyio/stackKits` release archives, `https://base.stackkit.cc` (Basement), or `https://cloud.stackkit.cc` (Cloud). |
 | Source surface | Curated public `kombifyio/stackKits` mirror only. A private-source build is not Enterprise release evidence. |
 | Operating system | Fresh Ubuntu target used by the production-style VM gate. |
-| Toolchain | `stackkit`, `stackkit-server`, `stackkit-mcp`, packaged OpenTofu, root `cue.mod`, shared `base/`, the released kit definitions, and required `modules/` from the release archive. |
+| Toolchain | `stackkit`, `stackkit-server`, `stackkit-mcp`, packaged OpenTofu, root `cue.mod`, shared `foundation/`, the released kit definitions, and required `modules/` from the release archive. |
 | Application layer | Platform baseline, protected routes, Node Hub, explicit setup drops, and ready-to-use selected use cases under their native standalone Compose lifecycle. Optional Marketplace installs Coolify outside default core; Komodo is the planned operations platform without a store. |
 
 ## Non-Goals

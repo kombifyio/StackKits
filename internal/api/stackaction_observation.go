@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -180,7 +181,11 @@ func prepareRuntimeObservationTargetStackAction(ctx context.Context, target *sta
 		env = append(env, "HOME="+homeDir)
 	}
 	if keyPath != "" {
-		env = append(env, "DOCKER_SSH_COMMAND="+runtimeTargetSSHCommandStackAction(target, keyPath))
+		sshCommand, err := runtimeTargetSSHCommandStackAction(target, keyPath)
+		if err != nil {
+			return nil, cleanup, err
+		}
+		env = append(env, "DOCKER_SSH_COMMAND="+sshCommand)
 	}
 	return &preparedRuntimeTargetStackAction{
 		dockerHost: dockerHost,
@@ -462,12 +467,16 @@ func probeRuntimeHealthPathStackAction(ctx context.Context, target string) *stac
 	response, err := clientCopy.Do(req)
 	if err != nil {
 		if response != nil && response.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
 			_ = response.Body.Close()
 		}
 		probe.FailureClass = runtimeHealthProbeFailureClassStackAction(err)
 		return probe
 	}
-	defer response.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
+		_ = response.Body.Close()
+	}()
 	probe.StatusCode = response.StatusCode
 	probe.Reached = runtimeHealthProbeReachedStackAction(response.StatusCode)
 	if !probe.Reached {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -69,7 +68,6 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 		return p, nil
 	}
 
-	idPattern := regexp.MustCompile(`^[a-f0-9]{64}$`)
 	peerSet := make(map[string]bool, len(peerIDs))
 	members := make([]observedComposeMember, 0, len(peerIDs))
 	for _, id := range peerIDs {
@@ -86,7 +84,7 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 			if err := json.Unmarshal(raw, &containers); err != nil {
 				return nil, fmt.Errorf("Docker container inspection is not a Docker Engine answer: %w", err)
 			}
-			if len(containers) != 1 || !idPattern.MatchString(containers[0].ID) {
+			if len(containers) != 1 || !imageIdentityHexPattern.MatchString(containers[0].ID) {
 				return nil, fmt.Errorf("Docker inspection did not return exactly one container for %s", id)
 			}
 			c = containers[0]

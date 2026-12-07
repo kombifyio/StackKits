@@ -1,6 +1,6 @@
 # StackKits Configuration
 
-> Last verified: 2026-09-02
+> Last verified: 2026-12-04
 
 This document collects the runtime configuration surfaces for StackKits. CUE remains the technical contract source of truth; `stack-spec.yaml`, CLI flags, environment variables, registry snapshots, and server settings are inputs or mirrors, not replacements for CUE contracts.
 
@@ -8,7 +8,7 @@ This document collects the runtime configuration surfaces for StackKits. CUE rem
 
 | Surface | Owner | Purpose |
 | --- | --- | --- |
-| CUE files under `base/`, `basement-kit/`, `cloud-kit/`, and `modules/` | Developers | Schemas, defaults, constraints, and deployment shape. |
+| CUE files under `foundation/`, `basement-kit/`, `cloud-kit/`, and `modules/` | Developers | Schemas, defaults, constraints, and deployment shape. |
 | `stack-spec.yaml` | Operators or Homelab | User intent and selected defaults for one deployment. |
 | CLI flags | Operators or CI | One-run overrides for init, generate, apply, verify, and registry operations. |
 | `stackkit-server` flags/env | Operators or platform | Local API auth, CORS, rate limits, and log directory. |
@@ -61,7 +61,7 @@ workloads:
     alternative: standalone-lite
 generation:
   strategy: kit-template
-  target: compose
+  target: opentofu
 storage:
   dataRoot: /opt/data
   backupRoot: /opt/backups
@@ -70,7 +70,7 @@ storage:
 network:
   mode: private
   domain:
-    base: home
+    base: lab.home
   tls:
     defaultMode: internal
 sites:
@@ -149,6 +149,9 @@ prints the message without sending it.
 | `--chdir`, `-C` | `.` | Change working directory before running. |
 | `--spec`, `-s` | `stack-spec.yaml` | Spec path; `kombination.yaml` fallback is supported. |
 | `--no-log` | `false` | Disable structured deploy logging. |
+| `--progress-jsonl` | unset | Write redacted machine-readable rollout progress JSONL to a path, or `-` for stdout. |
+| `--correlation-id` | unset | Validated caller correlation ID recorded in local rollout evidence. |
+| `--original-release-cache` | unset | Absolute retained source cache locator for offline original-program inspection. |
 
 ## Init, Prepare, Generate, Apply, Verify
 
@@ -156,12 +159,11 @@ prints the message without sending it.
 | --- | --- | --- |
 | `stackkit init` (native v2: v0.8+) | `--name`, `--domain`, `--hardware-profile`, `--notify-ntfy-topic`, `--notify-ntfy-server`, `--owner-source=local`, `--expected-spec-hash`, `--non-interactive`; explicit module profile flags for v2alpha2 | Materialize the selected product's embedded CUE authoring seed as canonical StackSpec v2. Native v2alpha2 selects module-local compute, storage, and accelerator profiles; it does not infer a global `install.computeTier`. The explicit v2alpha1 compatibility adapter alone accepts `--compute-tier` and its kit-declared graph. `--hardware-profile` writes `nodes[0].hardware.profile` (`standard` \| `pi` \| `gpu` \| `storage`); `pi` is a constrained homelab device class, not Raspberry-only, and is not auto-detected. `--notify-ntfy-topic` declares an ntfy owner channel in `spec.notifications` (interactive init asks once; Enter skips and status then reports owner notifications as not configured). Basement includes concrete absolute local storage roots; `--owner-source=local` establishes standalone owner custody. Create is atomic no-replace; an existing CUE-valid v2 spec changes only when its exact normalized hash is supplied. `--force` is rejected. Cloud Kit and Modern Home Lab require `--domain`. No empty deployment directory is created and no readiness claim is made. |
 | Exact-v0.6 `stackkit init` compatibility | `--compute-tier`, `--domain`, `--local-dns`, `--local-name`, `--mode`, `--output`, `--force`, `--non-interactive`, `--admin-email`, `--service-profile` | Historical authoring compatibility only. On that binary `--compute-tier` still fills legacy `ComputeSpec.Tier`. It cannot restore the current-source v1 generator, which is retired across build identities. |
-| `stackkit init` owner bootstrap | `--owner-source=local`, optional exact `--local-site`, `--local-node`, `--local-execution-channel`; legacy v1 flags remain migration-only | Native v2 creates local ownerRef/Ed25519/step-ca custody and desired PocketID projection outside StackSpec. |
+| `stackkit init` owner bootstrap | `--owner-source=local`, `--owner-email`, `--owner-username`, `--owner-display-name`; legacy v1 flags remain migration-only (`--local-site`, `--local-node` and `--local-execution-channel` belong to `generate`, `apply` and `remove`, not `init`) | Native v2 creates local ownerRef/Ed25519/step-ca custody and desired PocketID projection outside StackSpec. |
 | `stackkit secrets materialize` | global `--spec` / `--chdir` | Explicitly create or reuse owner-bound local custody for every `secret://` reference after a canonical workload change. The command validates intent first, emits no locator/material, and leaves deterministic generation plus Apply free of secret-minting side effects. |
 | `stackkit prepare` (native v2) | `--json`; `STACKKIT_PREFLIGHT` (`strict`, `warn`, or `skip`) | Read-only local host validation through the shared preflight boundary: Docker binary, daemon/user access, Compose, kernel/runtime facts, v2alpha1 kit floor when declared, storage, and required ports. Native v2alpha2 module-local capacity is outside this report and remains unverified here; canonical module admission must use an attested Inventory before Apply. It never installs or configures packages, prepares a remote host, persists inventory, or requires a hosted account. |
 | Exact-v0.6 `stackkit prepare` compatibility | `--host`, `--user`, `--key`, `--port`, `--dry-run`, `--skip-docker`, `--skip-tofu`, `--auto-fix`, `--force`, `--non-interactive` | Historical preparation adapter only; these flags retain their v0.6 behavior on exact-v0.6 artifacts. |
 | `stackkit init` cloud owner handoff (v0.6 compatibility) | `--cloud-oidc-issuer`, `--cloud-oidc-client-id`, `--cloud-oidc-client-secret-ref`, `--cloud-oidc-foreign-subject` | Optional legacy metadata for orchestrator-managed auto owner bootstrap. |
-| `stackkit addon list` | none | On v0.7, list the embedded CUE add-on catalog and, when a canonical v2 spec exists, its validated kit-filtered selection state. This is discovery only. `addon add/remove` remains v0.6 compatibility-only. |
 | `stackkit app add` (v0.6 compatibility) | `<name>`, `--image`, `--kind`, `--port`, `--host`, `--auth`, `--health-path`, repeated `--env`, repeated `--secret` | Add legacy PaaS handoff metadata. Native v2 fails closed: catalog apps remain StackKit-owned, and no Homelab customer-workload desired-state contract exists yet. |
 | `stackkit generate` | `--output`, `--inventory`, `--resolved-plan`, `--local-site`, `--local-node`; deprecated rejection-only `--force`, `--fragments` | Resolve StackSpec v2 and atomically persist the current canonical ResolvedPlan, then render only its governed output. `--local-site`/`--local-node` name the local inventory node on multi-node specs (same binding as Apply). StackSpec v1 returns `migration_required` before output or lifecycle state is written. |
 | `stackkit apply` | `--auto-approve`, `--verify`, `--verify-http`, `--verify-strict` | Apply only local generated infrastructure and optionally verify results. The public command has no Admin or tenant-deployment path. |
@@ -317,4 +319,4 @@ keys are never user-sync fields.
 
 | Variable | Purpose |
 | --- | --- |
-| `STACKKIT_LOCAL_DOMAIN` | Compatibility override when no explicit `--domain` or `domain:` is set. The default is `home`; an explicit custom domain becomes the one canonical URL set. The local default is realized by the StackKits resolver and device-enrollment profile. |
+| `STACKKIT_LOCAL_DOMAIN` | Compatibility override when no explicit `--domain` or `domain:` is set. The default is `lab.home`; an explicit custom domain becomes the one canonical URL set. The local default is realized by the StackKits resolver and device-enrollment profile. |

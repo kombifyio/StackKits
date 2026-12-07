@@ -1,6 +1,7 @@
 package architecturev2renderer
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/netip"
@@ -64,31 +65,41 @@ func composeRuntimeListenerBinding(listener rawModuleRuntimeListener) string {
 
 // bindSiteListeners uses only the verified plan projection, never the rendering host.
 func (u *RenderUnit) bindSiteListeners(addresses map[string]string) error {
-	var listeners []map[string]json.RawMessage
-	if err := json.Unmarshal(u.runtimeListenersJSON, &listeners); err != nil {
+	trimmed := bytes.TrimSpace(u.runtimeListenersJSON)
+	if len(trimmed) == 2 && trimmed[0] == '[' && trimmed[1] == ']' {
+		return nil
+	}
+	var parsed []rawModuleRuntimeListener
+	if err := json.Unmarshal(u.runtimeListenersJSON, &parsed); err != nil {
 		return err
 	}
-	for _, fields := range listeners {
-		var listener rawModuleRuntimeListener
-		raw, err := json.Marshal(fields)
-		if err != nil {
-			return err
-		}
-		if err := json.Unmarshal(raw, &listener); err != nil {
-			return err
-		}
+	hasNodeSite := false
+	for _, listener := range parsed {
 		if listener.BindAddressSource == "" {
 			continue
 		}
 		if listener.BindAddressSource != "node-site" {
 			return fail(ErrInvalidPlan, "runtimeListeners", "unsupported address source")
 		}
-		key := strings.Join([]string{u.moduleID, u.id, u.instanceID, listener.ID}, "/")
+		hasNodeSite = true
+	}
+	if !hasNodeSite {
+		return nil
+	}
+	var listeners []map[string]json.RawMessage
+	if err := json.Unmarshal(u.runtimeListenersJSON, &listeners); err != nil {
+		return err
+	}
+	for index, listener := range parsed {
+		if listener.BindAddressSource == "" {
+			continue
+		}
+		key := u.moduleID + "/" + u.id + "/" + u.instanceID + "/" + listener.ID
 		address, err := netip.ParseAddr(addresses[key])
 		if err != nil || !address.Unmap().IsGlobalUnicast() || address.Unmap().IsLoopback() {
 			return fail(ErrInvalidPlan, "runtimeListeners", "node-site listener requires a concrete target address")
 		}
-		fields["bindAddress"], err = json.Marshal(addresses[key])
+		listeners[index]["bindAddress"], err = json.Marshal(addresses[key])
 		if err != nil {
 			return err
 		}

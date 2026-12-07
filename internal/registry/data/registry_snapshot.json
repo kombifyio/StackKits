@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-03T12:59:57Z",
+  "generated_at": "2026-12-07T02:35:10Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -459,7 +459,7 @@
       "section": "Applications",
       "order": 60,
       "enable_var": "enable_files",
-      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/files",
+      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
       "clients": [
         {
           "platform": "windows",
@@ -633,7 +633,7 @@
       "section": "Applications",
       "order": 60,
       "enable_var": "enable_coolify",
-      "guide_url": "https://docs.kombify.io/stackkits/apps/marketplace",
+      "guide_url": "https://docs.kombify.io/stackkits/apps/coolify",
       "vendor": {
         "name": "Coolify",
         "website": "https://coolify.io",
@@ -973,7 +973,7 @@
       "module_slug": "cloudreve",
       "display_name": "Cloudreve",
       "service_key": "files",
-      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/files",
+      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
       "clients": [
         {
           "platform": "windows",
@@ -1028,7 +1028,7 @@
       "module_slug": "coolify",
       "display_name": "Coolify",
       "service_key": "marketplace",
-      "guide_url": "https://docs.kombify.io/stackkits/apps/marketplace",
+      "guide_url": "https://docs.kombify.io/stackkits/apps/coolify",
       "vendor": {
         "name": "Coolify",
         "website": "https://coolify.io",
@@ -1298,7 +1298,7 @@
       "module_slug": "nextcloud",
       "display_name": "Nextcloud",
       "service_key": "files",
-      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/files",
+      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
       "clients": [
         {
           "platform": "android",
@@ -1354,7 +1354,7 @@
       "module_slug": "opencloud",
       "display_name": "OpenCloud",
       "service_key": "files",
-      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/files",
+      "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
       "clients": [
         {
           "platform": "android",

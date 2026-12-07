@@ -16,6 +16,14 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
+var (
+	hostDeploymentComponentPattern     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	hostDeploymentContainerIDPattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	hostDeploymentProjectPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,125}$`)
+	hostDeploymentLogicalVolumePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+	hostDeploymentHandoverIDPattern    = regexp.MustCompile(`^handover-[0-9a-f]{32}$`)
+)
+
 // HostDeployment is the node's custody of the platform identity for the same
 // generated Compose project. It contains no credential or application data.
 type HostDeployment struct {
@@ -141,20 +149,20 @@ func validateHostDeployment(project string, state HostDeployment) error {
 			return errors.New("activation runtime witness requires unsettled Coolify custody")
 		}
 		for component, id := range state.ActivationSourceIDs {
-			if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`).MatchString(component) || (id != "" && !regexp.MustCompile(`^[0-9a-f]{64}$`).MatchString(id)) {
+			if !hostDeploymentComponentPattern.MatchString(component) || (id != "" && !hostDeploymentContainerIDPattern.MatchString(id)) {
 				return errors.New("activation runtime witness has an invalid component or container identity")
 			}
 		}
 	}
 	if state.Deployment.Platform == "dokploy" && (state.Manager != "dokploy" || !ValidDokployID(state.Deployment.ExternalID) ||
-		!ValidDokployID(state.EnvironmentID) || !regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,125}$`).MatchString(state.RuntimeProject) ||
+		!ValidDokployID(state.EnvironmentID) || !hostDeploymentProjectPattern.MatchString(state.RuntimeProject) ||
 		!ValidArtifactDigest(state.RecipeDigest)) {
 		return errors.New("Dokploy requires explicit signed manager, environment, physical project and recipe custody")
 	}
 	if state.Deployment.Platform == "runtipi" && (state.Manager != "runtipi" || state.Deployment.ExternalID != project+":_user" || !ValidRuntipiAppName(project)) {
 		return errors.New("Runtipi requires its exact custom-app identity and explicit signed workload manager custody")
 	}
-	if state.Deployment.Platform == "coolify" && !regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,125}$`).MatchString(state.Deployment.ExternalID) {
+	if state.Deployment.Platform == "coolify" && !hostDeploymentProjectPattern.MatchString(state.Deployment.ExternalID) {
 		return errors.New("Coolify custody has an invalid physical Compose project")
 	}
 	if b := state.PlanBinding; b != nil {
@@ -164,7 +172,7 @@ func validateHostDeployment(project string, state HostDeployment) error {
 			}
 			for logical, physical := range b.VolumeNames {
 				prefix := project + "_"
-				if !strings.HasPrefix(logical, prefix) || !regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`).MatchString(logical) || (physical != logical && physical != state.Deployment.ExternalID+"_"+strings.TrimPrefix(logical, prefix)) {
+				if !strings.HasPrefix(logical, prefix) || !hostDeploymentLogicalVolumePattern.MatchString(logical) || (physical != logical && physical != state.Deployment.ExternalID+"_"+strings.TrimPrefix(logical, prefix)) {
 					return errors.New("Coolify physical source is outside its exact node project")
 				}
 			}
@@ -190,7 +198,7 @@ func validateHostDeployment(project string, state HostDeployment) error {
 			(h.TargetCreateState == "not-started" || h.TargetCreateState == "creating" || h.TargetCreateState == "restoring-source" || ((h.TargetCreateState == "created" || h.TargetCreateState == "attaching") && h.TargetExternalID != "")) &&
 			(((h.Status == "pending" || (h.Status == "cancelled" && h.TargetCreateState == "restoring-source")) && state.ServerID == h.SourceServerID && state.Deployment.ExternalID == h.SourceExternalID) ||
 				(h.Status == "succeeded" && h.TargetCreateState == "attaching" && state.ServerID == h.TargetServerID && state.Deployment.ExternalID == h.TargetExternalID))
-		if state.Manager == "" || !regexp.MustCompile(`^handover-[0-9a-f]{32}$`).MatchString(h.ID) ||
+		if state.Manager == "" || !hostDeploymentHandoverIDPattern.MatchString(h.ID) ||
 			(h.From != "komodo" && h.From != "standalone-compose") || (h.To != "komodo" && h.To != "standalone-compose") || (h.From == h.To && !coreTransfer) ||
 			(h.Status != "pending" && h.Status != "succeeded" && !(coreTransfer && h.Status == "cancelled")) || !ValidArtifactDigest(h.RecipeDigest) || !ValidArtifactDigest(h.RuntimeDigest) ||
 			((h.Status == "pending" || h.Status == "cancelled") && state.Manager != h.From) || (h.Status == "succeeded" && state.Manager != h.To) {

@@ -423,13 +423,72 @@ func attrsToAny(attrs []slog.Attr) []any {
 	return result
 }
 
-func sensitiveKey(key string) bool {
-	normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(key))
-	for _, marker := range []string{
+var (
+	sensitiveKeyReplacer = strings.NewReplacer("_", "", "-", "", ".", "")
+	sensitiveKeyMarkers  = []string{
 		"password", "passwd", "token", "secret", "credential", "apikey",
 		"authorization", "bearer", "privatekey", "encryptionkey", "signingkey",
-	} {
+	}
+)
+
+func sensitiveKey(key string) bool {
+	var buf [64]byte
+	var normalized string
+	if len(key) <= len(buf) {
+		ascii := true
+		n := 0
+		for i := 0; i < len(key); i++ {
+			c := key[i]
+			if c >= 0x80 {
+				ascii = false
+				break
+			}
+			if c == '_' || c == '-' || c == '.' {
+				continue
+			}
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			buf[n] = c
+			n++
+		}
+		if ascii {
+			for _, marker := range sensitiveKeyMarkers {
+				if bytesContainsASCII(buf[:n], marker) {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	normalized = strings.ToLower(sensitiveKeyReplacer.Replace(key))
+	for _, marker := range sensitiveKeyMarkers {
 		if strings.Contains(normalized, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func bytesContainsASCII(haystack []byte, needle string) bool {
+	n := len(needle)
+	if n > len(haystack) {
+		return false
+	}
+	first := needle[0]
+	limit := len(haystack) - n
+	for i := 0; i <= limit; i++ {
+		if haystack[i] != first {
+			continue
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			if haystack[i+j] != needle[j] {
+				match = false
+				break
+			}
+		}
+		if match {
 			return true
 		}
 	}
