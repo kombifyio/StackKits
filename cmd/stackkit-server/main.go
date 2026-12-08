@@ -333,10 +333,15 @@ func resolveConfig(port int, baseDir, apiKey, corsOrigins string, rateLimit int,
 	}
 
 	// Per-caller Ed25519 service identity; a malformed key stops startup
-	// instead of leaving the shared HS256 secret in charge.
+	// instead of leaving the shared HS256 secret in charge. Requiring Ed25519
+	// without any caller public keys likewise stops startup instead of booting
+	// with an uncallable StackActions auth gate.
 	serviceAuthKeys, serviceAuthRequireEd25519, err := auth.LoadEd25519FromEnv()
 	if err != nil {
 		return api.ServerConfig{}, err
+	}
+	if serviceAuthRequireEd25519 && len(serviceAuthKeys) == 0 {
+		return api.ServerConfig{}, fmt.Errorf("%s=true requires %s", auth.EnvRequireEd25519, auth.EnvEd25519PublicKeys)
 	}
 
 	return api.ServerConfig{

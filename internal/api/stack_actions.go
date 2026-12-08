@@ -87,11 +87,18 @@ func (s *Server) registerStackActionRoutes() {
 func (s *Server) requireStackActionServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		secrets := []string{s.config.ServiceAuthSecret, s.config.ServiceAuthSecretNext}
-		if !hasAnySecretStackAction(secrets) && len(s.config.ServiceAuthCallerKeys) == 0 {
+		ed25519Missing := s.config.ServiceAuthRequireEd25519 && len(s.config.ServiceAuthCallerKeys) == 0
+		if ed25519Missing || (!hasAnySecretStackAction(secrets) && len(s.config.ServiceAuthCallerKeys) == 0) {
+			msg := "service auth is not configured for internal StackActions: set SERVICE_AUTH_ED25519_PUBLIC_KEYS or SERVICE_AUTH_SECRET"
+			suggestion := "Set SERVICE_AUTH_ED25519_PUBLIC_KEYS (with SERVICE_AUTH_REQUIRE_ED25519=true to refuse HS256) or SERVICE_AUTH_SECRET in the StackKits runtime environment"
+			if ed25519Missing {
+				msg = "service auth requires Ed25519 for internal StackActions, but SERVICE_AUTH_ED25519_PUBLIC_KEYS is empty"
+				suggestion = "Set SERVICE_AUTH_ED25519_PUBLIC_KEYS in the StackKits runtime environment when SERVICE_AUTH_REQUIRE_ED25519=true"
+			}
 			writeStructuredError(w, r, http.StatusServiceUnavailable, skerrors.NewAuthError(
 				"service_auth_not_configured",
-				"service auth is not configured for internal StackActions: set SERVICE_AUTH_ED25519_PUBLIC_KEYS or SERVICE_AUTH_SECRET",
-				skerrors.WithSuggestion("Set SERVICE_AUTH_ED25519_PUBLIC_KEYS (with SERVICE_AUTH_REQUIRE_ED25519=true to refuse HS256) or SERVICE_AUTH_SECRET in the StackKits runtime environment"),
+				msg,
+				skerrors.WithSuggestion(suggestion),
 			))
 			return
 		}
