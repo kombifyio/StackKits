@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-08T11:35:42Z",
+  "generated_at": "2026-12-08T15:35:31Z",
   "tools": [
     {
       "slug": "adguard-home",

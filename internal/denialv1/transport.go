@@ -19,7 +19,7 @@ func Parse(data []byte) (Envelope, error) {
 	}
 	if raw, http := fields["error"]; http {
 		aliases := map[string]json.RawMessage{}
-		keys := []string{"error", "resetAt", "alternatives", "topUp"}
+		keys := []string{"error", "resetAt", "alternatives"}
 		if raw = bytes.TrimSpace(raw); len(raw) > 0 && raw[0] == '"' {
 			keys = []string{"error", "reason", "service", "source", "bucket"}
 		}
@@ -98,10 +98,6 @@ type apiHTTPAliases struct {
 		ProviderIDs json.RawMessage `json:"providerIds"`
 		EndpointIDs json.RawMessage `json:"endpointIds"`
 	} `json:"alternatives"`
-	TopUp *struct {
-		AddonID string `json:"addonId"`
-		Route   string `json:"route"`
-	} `json:"topUp"`
 }
 
 func validateAPIHTTP(data []byte, envelope Envelope) error {
@@ -120,9 +116,6 @@ func validateAPIHTTP(data []byte, envelope Envelope) error {
 			}
 		}
 	}
-	if raw, present := fields["topUp"]; present && !objectFieldsOnly(raw, "addonId", "route") {
-		return ErrInvalidEnvelope
-	}
 	var aliases apiHTTPAliases
 	if decodeTransport(data, &aliases) != nil || !codeOK(aliases.Error.Code) || !bounded(aliases.Error.Message, 2000) || !transportResetOK(aliases.ResetAt) || len(aliases.Alternatives) > 2 || aliases.Error.Code != envelope.ErrorCode || !transportResetAgrees(aliases.ResetAt, envelope) {
 		return ErrInvalidEnvelope
@@ -140,12 +133,6 @@ func validateAPIHTTP(data []byte, envelope Envelope) error {
 		default:
 			return ErrInvalidEnvelope
 		}
-	}
-	if aliases.TopUp != nil && (aliases.TopUp.AddonID != "ai_boost" || aliases.TopUp.Route != "https://kombify.io/dashboard/billing#addons") {
-		return ErrInvalidEnvelope
-	}
-	if aliases.TopUp != nil && envelope.Actions != nil && !slices.ContainsFunc(envelope.Actions, func(action Action) bool { return action.Kind == ActionBuyAIBoost }) {
-		return ErrInvalidEnvelope
 	}
 	return nil
 }

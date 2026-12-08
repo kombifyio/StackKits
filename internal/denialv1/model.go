@@ -34,7 +34,6 @@ const (
 	ActionUseProviderKey    ActionKind = "use_provider_key"
 	ActionUseModelEndpoint  ActionKind = "use_model_endpoint"
 	ActionManagePlan        ActionKind = "manage_plan"
-	ActionBuyAIBoost        ActionKind = "buy_ai_boost"
 	ActionContactSupport    ActionKind = "contact_support"
 )
 
@@ -89,7 +88,7 @@ func (a Action) Validate() error {
 		if a.EndpointID == "" {
 			return ErrInvalidEnvelope
 		}
-	case ActionRetry, ActionSignIn, ActionManagePlan, ActionBuyAIBoost, ActionContactSupport:
+	case ActionRetry, ActionSignIn, ActionManagePlan, ActionContactSupport:
 	default:
 		return ErrInvalidEnvelope
 	}
