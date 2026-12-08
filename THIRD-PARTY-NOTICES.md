@@ -84,6 +84,57 @@ in [KOMBIFY-FORK.md](third_party/coolify-mirror/KOMBIFY-FORK.md).
 Copyright (c) 2026 mtalavi
 ```
 
+## fdlibm sine and cosine (Stack Identity logo)
+
+`internal/resolvedplan/brand_logo_math.go` is a Go port of the fdlibm
+`__kernel_sin`, `__kernel_cos` and `__ieee754_rem_pio2` routines as V8 carries
+them in `src/base/ieee754.cc` (BSD-3-Clause), so the node renders the Stack
+Identity logo with the same coordinates as JavaScript's `Math.sin` and
+`Math.cos`. It is compiled into the StackKits binaries; no upstream file is
+bundled.
+
+Upstream: [fdlibm](http://www.netlib.org/fdlibm),
+[V8 ieee754.cc](https://chromium.googlesource.com/v8/v8/+/refs/heads/main/src/base/ieee754.cc),
+[V8 LICENSE](https://chromium.googlesource.com/v8/v8/+/refs/heads/main/LICENSE).
+The V8 terms below are the BSD-3-Clause part of V8's `LICENSE`, which covers
+`ieee754.cc`, with the copyright line of that file.
+
+```text
+fdlibm:
+Copyright (C) 1993-2004 by Sun Microsystems, Inc. All rights reserved.
+Developed at SunSoft, a Sun Microsystems, Inc. business.
+Permission to use, copy, modify, and distribute this software is freely
+granted, provided that this notice is preserved.
+
+V8:
+Copyright 2016 the V8 project authors. All rights reserved.
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+      copyright notice, this list of conditions and the following
+      disclaimer in the documentation and/or other materials provided
+      with the distribution.
+    * Neither the name of Google Inc. nor the names of its
+      contributors may be used to endorse or promote products derived
+      from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ## Go browser capacity runtime
 
 The WebMCP build includes Go's unmodified `lib/wasm/wasm_exec.js` and the

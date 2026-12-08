@@ -5,10 +5,19 @@ package engine
 // Every executor here writes one closed set of managed fragment files into a
 // directory it owns, re-renders the same bytes on VerifyReadback and removes
 // exactly those files (in reverse order) on Cleanup. A fragment carries only
-// values derived from the validated BrandProjection (display name and accent)
-// and, for Homepage, from validated workload slugs; there is no URL, SVG, CSS
+// values derived from the validated BrandProjection (display name, accent and
+// mark) and, for Homepage, from validated workload slugs; there is no URL, CSS
 // or other free-form field, and every text reaches its sink only through the
 // resolvedplan escapers (EscapeHTML, EscapeJSON, EscapeYAML, CSSColor).
+//
+// Base Hub, Homepage and Homarr additionally receive the Stack Identity logo
+// as logo.svg, rendered on the node by resolvedplan (BrandProjection.LogoSVG)
+// from the closed mark selection; no person-authored SVG ever reaches it. A
+// projection without a renderable mark (a stack_identity.v1 fallback, or a
+// monogram without its wordmark) has no logo: the file is then absent, and a
+// logo left by an earlier run is removed on Apply and reported as drift on
+// VerifyReadback. TinyAuth has no logo setting at its pin, and Uptime Kuma
+// takes a raster status-page icon only, so neither receives the file.
 //
 // The executors never write outside their managed directory. The Homepage
 // executor additionally refuses a managed directory that overlaps the
@@ -113,53 +122,64 @@ func NewPersonalizationExecutor(ref string, paths PersonalizationPaths) (Persona
 }
 
 // NewBaseHubBrandingExecutor writes branding.html: an HTML-escaped title meta
-// element and the accent as one CSS custom property.
+// element, the accent as one CSS custom property and, with a logo, a meta
+// element naming logo.svg next to it.
 func NewBaseHubBrandingExecutor(dir string) (PersonalizationExecutor, error) {
-	return newManagedFragmentExecutor(PersonalizeBaseHubBranding, dir, nil, []string{"branding.html"}, renderBaseHubBranding)
+	return newManagedFragmentExecutor(PersonalizeBaseHubBranding, dir, nil, []string{"branding.html"}, brandLogoFiles, renderBaseHubBranding)
 }
 
 // NewTinyAuthBrandingExecutor writes branding.env for the TinyAuth env_file.
 func NewTinyAuthBrandingExecutor(dir string) (PersonalizationExecutor, error) {
-	return newManagedFragmentExecutor(PersonalizeTinyAuthBranding, dir, nil, []string{"branding.env"}, renderTinyAuthBranding)
+	return newManagedFragmentExecutor(PersonalizeTinyAuthBranding, dir, nil, []string{"branding.env"}, nil, renderTinyAuthBranding)
 }
 
-// NewHomepageTailoringExecutor writes settings.yaml and services.yaml into
-// dir. overlayDir is protected: it must not overlap dir and is never touched.
+// NewHomepageTailoringExecutor writes settings.yaml, services.yaml and, with a
+// logo, logo.svg into dir. overlayDir is protected: it must not overlap dir
+// and is never touched.
 func NewHomepageTailoringExecutor(dir, overlayDir string) (PersonalizationExecutor, error) {
 	if strings.TrimSpace(overlayDir) == "" {
 		return nil, fail(ErrInvalidPersonalization, "personalization.homepage.overlayDir", "the Homepage overlay directory is required")
 	}
-	return newManagedFragmentExecutor(PersonalizeHomepageTailoring, dir, []string{overlayDir}, []string{"settings.yaml", "services.yaml"}, renderHomepageTailoring)
+	return newManagedFragmentExecutor(PersonalizeHomepageTailoring, dir, []string{overlayDir}, []string{"settings.yaml", "services.yaml"}, brandLogoFiles, renderHomepageTailoring)
 }
 
 // NewUptimeKumaTailoringExecutor writes status-page.json.
 func NewUptimeKumaTailoringExecutor(dir string) (PersonalizationExecutor, error) {
-	return newManagedFragmentExecutor(PersonalizeUptimeKumaTailoring, dir, nil, []string{"status-page.json"}, renderUptimeKumaTailoring)
+	return newManagedFragmentExecutor(PersonalizeUptimeKumaTailoring, dir, nil, []string{"status-page.json"}, nil, renderUptimeKumaTailoring)
 }
 
-// NewHomarrTailoringExecutor writes branding.json.
+// NewHomarrTailoringExecutor writes branding.json and, with a logo, logo.svg.
 func NewHomarrTailoringExecutor(dir string) (PersonalizationExecutor, error) {
-	return newManagedFragmentExecutor(PersonalizeHomarrTailoring, dir, nil, []string{"branding.json"}, renderHomarrTailoring)
+	return newManagedFragmentExecutor(PersonalizeHomarrTailoring, dir, nil, []string{"branding.json"}, brandLogoFiles, renderHomarrTailoring)
 }
+
+// brandLogoFiles is the optional managed file of the adapters that take the
+// Stack Identity logo.
+var brandLogoFiles = []string{resolvedplan.BrandLogoFileName}
 
 // --- managed fragment executor -----------------------------------------------
 
 type fragmentRenderer func(PersonalizationInput) (map[string][]byte, error)
 
+// managedFragmentExecutor manages files (always rendered) and optional
+// (rendered only when the input has one, such as the logo). Optional files
+// come first, so a logo is in place before the fragment that names it and is
+// removed after it.
 type managedFragmentExecutor struct {
 	ref       string
 	dir       string
 	protected []string
 	files     []string
+	optional  []string
 	render    fragmentRenderer
 }
 
-func newManagedFragmentExecutor(ref, dir string, protected, files []string, render fragmentRenderer) (*managedFragmentExecutor, error) {
+func newManagedFragmentExecutor(ref, dir string, protected, files, optional []string, render fragmentRenderer) (*managedFragmentExecutor, error) {
 	path := "personalization." + ref
 	if !filepath.IsAbs(dir) || filepath.Clean(dir) == string(filepath.Separator) {
 		return nil, fail(ErrInvalidPersonalization, path+".dir", "managed directory %q must be an absolute, non-root path", dir)
 	}
-	executor := &managedFragmentExecutor{ref: ref, dir: filepath.Clean(dir), files: files, render: render}
+	executor := &managedFragmentExecutor{ref: ref, dir: filepath.Clean(dir), files: files, optional: optional, render: render}
 	for _, other := range protected {
 		if !filepath.IsAbs(other) {
 			return nil, fail(ErrInvalidPersonalization, path+".protected", "protected directory %q must be absolute", other)
@@ -233,10 +253,21 @@ func (e *managedFragmentExecutor) rendered(input any) (map[string][]byte, error)
 			return nil, fail(ErrInvalidPersonalization, "personalization."+e.ref, "renderer produced no %s", name)
 		}
 	}
-	if len(files) != len(e.files) {
+	known := len(e.files)
+	for _, name := range e.optional {
+		if _, ok := files[name]; ok {
+			known++
+		}
+	}
+	if len(files) != known {
 		return nil, fail(ErrInvalidPersonalization, "personalization."+e.ref, "renderer produced unmanaged files")
 	}
 	return files, nil
+}
+
+// managedNames lists every file the executor manages, optional files first.
+func (e *managedFragmentExecutor) managedNames() []string {
+	return append(append(make([]string, 0, len(e.optional)+len(e.files)), e.optional...), e.files...)
 }
 
 // openManagedRoot opens a kernel-pinned os.Root handle for e.dir and verifies
@@ -307,7 +338,9 @@ func (e *managedFragmentExecutor) verifyOpenedRoot(root *os.Root) error {
 	return nil
 }
 
-// Apply writes every managed file atomically through a pinned directory handle;
+// Apply writes every rendered file atomically through a pinned directory
+// handle, optional files first, and only then removes an optional file the
+// input no longer renders, so no fragment ever names a missing file;
 // unchanged files are left alone.
 func (e *managedFragmentExecutor) Apply(ctx context.Context, input any) error {
 	files, err := e.rendered(input)
@@ -319,12 +352,27 @@ func (e *managedFragmentExecutor) Apply(ctx context.Context, input any) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	for _, name := range e.files {
+	for _, name := range e.managedNames() {
+		content, ok := files[name]
+		if !ok {
+			continue
+		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if err := writeManagedFileInRoot(root, name, files[name]); err != nil {
+		if err := writeManagedFileInRoot(root, name, content); err != nil {
 			return fmt.Errorf("%s: %w", e.ref, err)
+		}
+	}
+	for _, name := range e.optional {
+		if _, ok := files[name]; ok {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := removeManagedFileInRoot(root, name); err != nil {
+			return fmt.Errorf("%s: remove stale %s: %w", e.ref, name, err)
 		}
 	}
 	return nil
@@ -345,8 +393,18 @@ func (e *managedFragmentExecutor) VerifyReadback(_ context.Context, input any) e
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	for _, name := range e.files {
+	for _, name := range e.managedNames() {
+		expected, rendered := files[name]
 		info, err := root.Lstat(name)
+		if !rendered {
+			if err == nil {
+				return fmt.Errorf("%s: %s is stale: %w", e.ref, name, ErrReadbackMismatch)
+			}
+			if !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("%s: read back %s: %w", e.ref, name, err)
+			}
+			continue
+		}
 		if errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("%s: %s is missing: %w", e.ref, name, ErrReadbackMismatch)
 		}
@@ -360,7 +418,7 @@ func (e *managedFragmentExecutor) VerifyReadback(_ context.Context, input any) e
 		if err != nil {
 			return fmt.Errorf("%s: read back %s: %w", e.ref, name, err)
 		}
-		if !bytes.Equal(actual, files[name]) {
+		if !bytes.Equal(actual, expected) {
 			return fmt.Errorf("%s: %s differs from the managed fragment: %w", e.ref, name, ErrReadbackMismatch)
 		}
 	}
@@ -397,8 +455,9 @@ func (e *managedFragmentExecutor) Cleanup(_ context.Context, _ any) error {
 	}
 	rootInfo, statErr := root.Stat(".")
 	var errs []error
-	for index := len(e.files) - 1; index >= 0; index-- {
-		if err := removeManagedFileInRoot(root, e.files[index]); err != nil {
+	names := e.managedNames()
+	for index := len(names) - 1; index >= 0; index-- {
+		if err := removeManagedFileInRoot(root, names[index]); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -484,6 +543,16 @@ func managedHeader(comment, ref string) string {
 	return fmt.Sprintf("%s Managed by StackKits %s (Tier-2b, tailored). Rewritten on every personalization run; do not edit.\n", comment, ref)
 }
 
+// brandLogo renders the Stack Identity logo, or returns nil when the
+// projection has none (resolvedplan.ErrNoBrandLogo).
+func brandLogo(brand *resolvedplan.BrandProjection) ([]byte, error) {
+	logo, err := brand.LogoSVG()
+	if errors.Is(err, resolvedplan.ErrNoBrandLogo) {
+		return nil, nil
+	}
+	return logo, err
+}
+
 func renderBaseHubBranding(input PersonalizationInput) (map[string][]byte, error) {
 	accent, err := input.Brand.CSSColor()
 	if err != nil {
@@ -493,11 +562,22 @@ func renderBaseHubBranding(input PersonalizationInput) (map[string][]byte, error
 	if err != nil {
 		return nil, err
 	}
+	logo, err := brandLogo(input.Brand)
+	if err != nil {
+		return nil, err
+	}
 	var out strings.Builder
 	out.WriteString("<!-- " + strings.TrimSpace(managedHeader("", PersonalizeBaseHubBranding)) + " -->\n")
 	fmt.Fprintf(&out, "<meta name=\"stackkit-brand-title\" content=\"%s\">\n", title)
+	if logo != nil {
+		fmt.Fprintf(&out, "<meta name=\"stackkit-brand-logo\" content=\"%s\">\n", resolvedplan.BrandLogoFileName)
+	}
 	fmt.Fprintf(&out, "<style>:root{--stackkit-brand-accent:%s}</style>\n", accent)
-	return map[string][]byte{"branding.html": []byte(out.String())}, nil
+	files := map[string][]byte{"branding.html": []byte(out.String())}
+	if logo != nil {
+		files[resolvedplan.BrandLogoFileName] = logo
+	}
+	return files, nil
 }
 
 // renderTinyAuthBranding writes the TinyAuth UI title. The value is
@@ -598,13 +678,21 @@ func renderHomepageTailoring(input PersonalizationInput) (map[string][]byte, err
 			fmt.Fprintf(&services, "  %s:\n    server: stackkit\n    container: %s\n", name, workload.ID)
 		}
 	}
-	return map[string][]byte{
+	logo, err := brandLogo(input.Brand)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{
 		"settings.yaml": []byte(settings.String()),
 		"services.yaml": []byte(services.String()),
-	}, nil
+	}
+	if logo != nil {
+		files[resolvedplan.BrandLogoFileName] = logo
+	}
+	return files, nil
 }
 
-func renderJSONBranding(ref string, input PersonalizationInput, titleKey, colorKey string, palette map[string]string) ([]byte, error) {
+func renderJSONBranding(ref string, input PersonalizationInput, titleKey, colorKey string, palette map[string]string, logo bool) ([]byte, error) {
 	accent, err := input.Brand.CSSColor()
 	if err != nil {
 		return nil, err
@@ -626,6 +714,9 @@ func renderJSONBranding(ref string, input PersonalizationInput, titleKey, colorK
 			fmt.Fprintf(&out, "  %q: %q,\n", colorKey, color)
 		}
 	}
+	if logo {
+		fmt.Fprintf(&out, "  \"logoFile\": %q,\n", resolvedplan.BrandLogoFileName)
+	}
 	fmt.Fprintf(&out, "  \"accentHex\": %q\n", accent)
 	out.WriteString("}\n")
 	return []byte(out.String()), nil
@@ -635,17 +726,27 @@ func renderJSONBranding(ref string, input PersonalizationInput, titleKey, colorK
 // the pinned Kuma 2.x consumes it through its API, AutoKuma or a file is B5's
 // spike; the fragment itself is non-destructive.
 func renderUptimeKumaTailoring(input PersonalizationInput) (map[string][]byte, error) {
-	content, err := renderJSONBranding(PersonalizeUptimeKumaTailoring, input, "statusPageTitle", "", nil)
+	content, err := renderJSONBranding(PersonalizeUptimeKumaTailoring, input, "statusPageTitle", "", nil, false)
 	if err != nil {
 		return nil, err
 	}
 	return map[string][]byte{"status-page.json": content}, nil
 }
 
+// renderHomarrTailoring writes the board title, primary color and, with a
+// logo, logoFile naming logo.svg next to it for the board logo and favicon.
 func renderHomarrTailoring(input PersonalizationInput) (map[string][]byte, error) {
-	content, err := renderJSONBranding(PersonalizeHomarrTailoring, input, "boardTitle", "primaryColor", homarrColors)
+	logo, err := brandLogo(input.Brand)
 	if err != nil {
 		return nil, err
 	}
-	return map[string][]byte{"branding.json": content}, nil
+	content, err := renderJSONBranding(PersonalizeHomarrTailoring, input, "boardTitle", "primaryColor", homarrColors, logo != nil)
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{"branding.json": content}
+	if logo != nil {
+		files[resolvedplan.BrandLogoFileName] = logo
+	}
+	return files, nil
 }

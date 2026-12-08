@@ -66,12 +66,14 @@ var (
 	brandSymbolForms        = []string{"squircle", "circle", "tile", "drop"}
 	brandSymbolMaterials    = []string{"matte", "gradient", "glass", "chrome"}
 	brandSymbolHarmonies    = []string{"tonal", "contrast", "spectrum"}
+	brandWordmarkFaces      = []string{"nunito", "inter"}
+	brandWordmarkCases      = []string{"lower", "as_typed", "upper"}
 	brandMarkKeys           = map[string][]string{
 		brandMarkMonogram:  {"kind", "letters", "shape", "fill"},
 		brandMarkGenerated: {"kind", "seed", "family", "density", "air", "round", "harmony"},
 		brandMarkSymbol:    {"kind", "symbol", "form", "material", "harmony"},
 	}
-	brandProjectionKeys = []string{"source", "displayName", "accentHex", "color", "mark"}
+	brandProjectionKeys = []string{"source", "displayName", "accentHex", "color", "mark", "wordmark"}
 
 	// ErrUnsafeBrandText is returned for text that cannot be made a safe
 	// single-line value (invalid UTF-8 or nothing left after normalization).
@@ -86,6 +88,16 @@ type BrandProjection struct {
 	// Color and Mark are set exactly for a stack_identity.v2 projection.
 	Color string
 	Mark  *BrandMark
+	// Wordmark is the optional typography of a stack_identity.v2
+	// projection; a monogram logo sets its letters in it.
+	Wordmark *BrandWordmark
+}
+
+// BrandWordmark is the closed wordmark typography a logo needs: the face and
+// the letter case. The remaining wordmark fields stay in the authority.
+type BrandWordmark struct {
+	Face string
+	Case string
 }
 
 // BrandMark is one closed StackMark; only the fields of Kind are meaningful.
@@ -134,7 +146,7 @@ func parseBrandProjectionObject(raw map[string]any, path string) (*BrandProjecti
 	if err != nil {
 		return nil, fail(ErrInvalidInput, path, "brand projection is not JSON: %v", err)
 	}
-	object, err := brandObject(encoded, path, []string{"source", "displayName", "accentHex"}, "color", "mark")
+	object, err := brandObject(encoded, path, []string{"source", "displayName", "accentHex"}, "color", "mark", "wordmark")
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +171,7 @@ func parseBrandProjectionObject(raw map[string]any, path string) (*BrandProjecti
 	}
 	_, hasColor := object["color"]
 	_, hasMark := object["mark"]
+	_, hasWordmark := object["wordmark"]
 	switch out.Source {
 	case BrandProjectionSourceV2:
 		if !hasColor || !hasMark {
@@ -173,9 +186,14 @@ func parseBrandProjectionObject(raw map[string]any, path string) (*BrandProjecti
 		if out.Mark, err = parseBrandMark(object["mark"], path+".mark"); err != nil {
 			return nil, err
 		}
+		if hasWordmark {
+			if out.Wordmark, err = parseBrandWordmark(object["wordmark"], path+".wordmark"); err != nil {
+				return nil, err
+			}
+		}
 	case BrandProjectionSourceV1:
-		if hasColor || hasMark {
-			return nil, fail(ErrInvalidInput, path, "a stack_identity.v1 fallback projection carries no color or mark")
+		if hasColor || hasMark || hasWordmark {
+			return nil, fail(ErrInvalidInput, path, "a stack_identity.v1 fallback projection carries no color, mark or wordmark")
 		}
 	}
 	return out, nil
@@ -260,6 +278,21 @@ func parseBrandMark(raw json.RawMessage, path string) (*BrandMark, error) {
 	return mark, nil
 }
 
+func parseBrandWordmark(raw json.RawMessage, path string) (*BrandWordmark, error) {
+	object, err := brandObject(raw, path, []string{"face", "case"})
+	if err != nil {
+		return nil, err
+	}
+	wordmark := &BrandWordmark{}
+	if wordmark.Face, err = object.oneOf(path, "face", brandWordmarkFaces); err != nil {
+		return nil, err
+	}
+	if wordmark.Case, err = object.oneOf(path, "case", brandWordmarkCases); err != nil {
+		return nil, err
+	}
+	return wordmark, nil
+}
+
 // Object is the canonical JSON object of the projection.
 func (p *BrandProjection) Object() map[string]any {
 	object := map[string]any{
@@ -270,6 +303,9 @@ func (p *BrandProjection) Object() map[string]any {
 	if p.Source == BrandProjectionSourceV2 {
 		object["color"] = p.Color
 		object["mark"] = p.Mark.object()
+		if p.Wordmark != nil {
+			object["wordmark"] = map[string]any{"face": p.Wordmark.Face, "case": p.Wordmark.Case}
+		}
 	}
 	return object
 }

@@ -42,13 +42,23 @@ workloads. Homelab owns machine sysprep, VM images and enrollment.`}
 		operation := operation
 		var source neutralSourceFlags
 		child := &cobra.Command{Use: operation, Short: map[string]string{"prepare": "Cache the exact running attested release and pull core images only", "verify": "Re-observe release bytes, empty target, host and exact core image cache"}[operation], Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, args []string) error {
+			emitPhase := func(err error, fallback string) error {
+				phase := imagepreparation.FailurePhase(err)
+				if phase == "" {
+					phase = fallback
+				}
+				if phase != "" {
+					fmt.Fprintf(cmd.ErrOrStderr(), "%s%s\n", imagepreparation.FailurePhaseMarkerPrefix, phase)
+				}
+				return err
+			}
 			options, cleanup, err := neutralImageOptions(root, target)
 			if err != nil {
-				return err
+				return emitPhase(err, "validate_options")
 			}
 			defer cleanup()
 			if err := source.apply(&options); err != nil {
-				return err
+				return emitPhase(err, "validate_options")
 			}
 			var manifest imagepreparation.Manifest
 			if operation == "prepare" {
@@ -57,7 +67,7 @@ workloads. Homelab owns machine sysprep, VM images and enrollment.`}
 				manifest, err = imagepreparation.Verify(cmd.Context(), options, filepath.Join(root, imagepreparation.ManifestName))
 			}
 			if err != nil {
-				return err
+				return emitPhase(err, "")
 			}
 			return json.NewEncoder(cmd.OutOrStdout()).Encode(manifest)
 		}}

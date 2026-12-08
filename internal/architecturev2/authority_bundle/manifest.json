@@ -25,7 +25,7 @@
   "sourceHashes": {
     "cue.mod/module.cue": "sha256:887bfba5db0867aa819b90fb01a39b94b7d3c3f2917a4434e8fe23abccb345ee",
     "foundation/application_lifecycle.cue": "sha256:5b44bd67fa75dc8263b08a554e808368db56f5e4dbbb0e2a80e111bbfc997941",
-    "foundation/architecture_v2.cue": "sha256:a1ccd325e42275257807498f6f97b565f05af7e10406232b3cd58f905e5b6ec3",
+    "foundation/architecture_v2.cue": "sha256:8afcfd85b573fe36115dc60737b81f234c285be73f46de2ef3aedd7e3adc785e",
     "foundation/architecture_v2_adguard_home.cue": "sha256:b50f0c5eb0769992be391a4d91a73af219dd26203e6b502087f20e5cb31c9072",
     "foundation/architecture_v2_backup.cue": "sha256:dd48d8f91768f3aa0d845a1786fba92867e4eb2183a66372462c2bdfce8badab",
     "foundation/architecture_v2_catalog.cue": "sha256:a173f578034b408b18f1781be0ee271dfdfeeafa4771297aeb78358d2bf0431a",

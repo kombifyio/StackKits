@@ -19,6 +19,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/tofu"
@@ -26,8 +27,86 @@ import (
 
 const ManifestName = "neutral-image.json"
 
+// FailurePhaseMarkerPrefix is emitted on stderr by CLI callers on prepare/verify
+// failure so sandboxed guest drivers can surface a bounded, secret-free phase
+// identifier without forwarding raw stderr.
+const FailurePhaseMarkerPrefix = "KOMBIFY_IMAGE_PREPARE_PHASE:"
+
 var ErrAdmissionMismatch = errors.New("neutral image admission mismatch")
 var ErrNotNeutral = errors.New("image roots contain state that cannot be cloned")
+
+// PhaseError tags a preparation or verification error with a bounded,
+// secret-free phase identifier matching [a-z0-9_]{1,32}.
+type PhaseError struct {
+	Phase string
+	Err   error
+}
+
+func (e *PhaseError) Error() string { return e.Err.Error() }
+func (e *PhaseError) Unwrap() error { return e.Err }
+
+func wrapPhase(phase string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var existing *PhaseError
+	if errors.As(err, &existing) {
+		return err
+	}
+	return &PhaseError{Phase: phase, Err: err}
+}
+
+// FailurePhase returns the bounded phase identifier attached to err, or "".
+func FailurePhase(err error) string {
+	var pe *PhaseError
+	if errors.As(err, &pe) {
+		return pe.Phase
+	}
+	return ""
+}
+
+const dockerPullAttempts = 3
+
+var dockerPullBackoffs = []time.Duration{5 * time.Second, 10 * time.Second}
+
+// dockerPullSleep waits for delay or returns ctx.Err() if canceled.
+// Package tests may override this to avoid real wall-clock sleeps.
+var dockerPullSleep = func(ctx context.Context, delay time.Duration) error {
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+func pullImageWithRetry(ctx context.Context, docker ContainerCache, platform Platform, image Image) error {
+	ref := image.Ref + "@" + image.Digest
+	var lastErr error
+	for attempt := 0; attempt < dockerPullAttempts; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		_, err := docker.Run(ctx, "image", "pull", "--platform", platform.OS+"/"+platform.Arch, ref)
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		if ctx.Err() != nil || attempt+1 >= dockerPullAttempts {
+			return lastErr
+		}
+		delay := dockerPullBackoffs[len(dockerPullBackoffs)-1]
+		if attempt < len(dockerPullBackoffs) {
+			delay = dockerPullBackoffs[attempt]
+		}
+		if sleepErr := dockerPullSleep(ctx, delay); sleepErr != nil {
+			return sleepErr
+		}
+	}
+	return lastErr
+}
 
 type Image struct {
 	Component string `json:"component"`
@@ -544,95 +623,105 @@ func neutralContainerCache(ctx context.Context, docker ContainerCache, profile P
 func Prepare(ctx context.Context, options Options, id string) (Manifest, error) {
 	profile, err := Plan(id, options.Authority)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("plan", err)
 	}
-	platform, err := validateOptions(options)
+	if err := CleanTarget(options.Target); err != nil {
+		return Manifest{}, wrapPhase("clean_target", err)
+	}
+	platform, err := validateCacheOptions(options)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("validate_options", err)
 	}
 	manifestPath := filepath.Join(options.CacheRoot, ManifestName)
 	if _, err := os.Lstat(manifestPath); err == nil {
 		manifest, err := Verify(ctx, options, manifestPath)
 		if err == nil && manifest.Profile.ID != id {
-			return Manifest{}, errors.New("existing cache manifest belongs to another profile")
+			return Manifest{}, wrapPhase("verify", errors.New("existing cache manifest belongs to another profile"))
 		}
-		return manifest, err
+		if err != nil {
+			return Manifest{}, &PhaseError{Phase: "verify", Err: err}
+		}
+		return manifest, nil
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	if err := neutralCacheRoot(options.CacheRoot, releaseDirectory(options, profile, platform)); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	if options.candidateSource() {
 		if err := retainCandidate(ctx, options, profile, platform); err != nil {
-			return Manifest{}, err
+			return Manifest{}, wrapPhase("install_release", err)
 		}
 		if _, err := trustedManifest(ctx, options, profile, platform); err != nil {
-			return Manifest{}, err
+			return Manifest{}, wrapPhase("trusted_manifest", err)
 		}
 	}
 	if err := emptyRuntime(ctx, options.Docker, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("empty_runtime", err)
 	}
 	if err := neutralContainerCache(ctx, options.Docker, profile, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	if err := os.MkdirAll(options.CacheRoot, 0755); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	if !options.candidateSource() {
 		if options.Installer.Source == nil {
-			return Manifest{}, errors.New("release source is required for neutral installation")
+			return Manifest{}, wrapPhase("resolve_release", errors.New("release source is required for neutral installation"))
 		}
 		resolution, err := (releaseindex.Resolver{Source: options.Installer.Source, Attestations: options.Installer.Attestations}).Resolve(ctx, releaseindex.ResolveRequest{Kit: profile.Kit, Target: options.Version, OS: platform.OS, Arch: platform.Arch})
 		if err != nil {
-			return Manifest{}, err
+			return Manifest{}, wrapPhase("resolve_release", err)
 		}
 		if _, err = options.Installer.Install(ctx, resolution, options.CacheRoot); err != nil {
-			return Manifest{}, err
+			return Manifest{}, wrapPhase("install_release", err)
 		}
 	}
 	manifest, err := trustedManifest(ctx, options, profile, platform)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("trusted_manifest", err)
 	}
 	for _, image := range profile.Images {
-		if _, err := options.Docker.Run(ctx, "image", "pull", "--platform", platform.OS+"/"+platform.Arch, image.Ref+"@"+image.Digest); err != nil {
-			return Manifest{}, err
+		if err := pullImageWithRetry(ctx, options.Docker, platform, image); err != nil {
+			return Manifest{}, wrapPhase("docker_pull", err)
 		}
 	}
 	if err := inspectImages(ctx, options.Docker, manifest); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("inspect_images", err)
 	}
 	if err := emptyRuntime(ctx, options.Docker, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("empty_runtime", err)
 	}
 	if err := neutralContainerCache(ctx, options.Docker, profile, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	if err := CleanTarget(options.Target); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("clean_target", err)
 	}
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("validate_manifest", err)
 	}
 	if err := options.Authority.ValidateNeutralImageManifest(raw); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("validate_manifest", err)
 	}
 	file, err := os.OpenFile(manifestPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("write_manifest", err)
 	}
 	_, writeErr := file.Write(append(raw, '\n'))
 	closeErr := file.Close()
 	if writeErr != nil {
-		return Manifest{}, writeErr
+		return Manifest{}, wrapPhase("write_manifest", writeErr)
 	}
 	if closeErr != nil {
-		return Manifest{}, closeErr
+		return Manifest{}, wrapPhase("write_manifest", closeErr)
 	}
-	return Verify(ctx, options, manifestPath)
+	verified, err := Verify(ctx, options, manifestPath)
+	if err != nil {
+		return Manifest{}, &PhaseError{Phase: "verify", Err: err}
+	}
+	return verified, nil
 }
 
 func ReadManifest(name string, authority Authority) (Manifest, error) {
@@ -676,14 +765,14 @@ func ReadManifest(name string, authority Authority) (Manifest, error) {
 // asserted digests or its writer's previous host evidence authorize nothing.
 func Verify(ctx context.Context, options Options, manifestPath string) (Manifest, error) {
 	if err := CleanTarget(options.Target); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("clean_target", err)
 	}
 	manifest, err := VerifyCache(ctx, options, manifestPath)
 	if err != nil {
 		return Manifest{}, err
 	}
 	if err := CleanTarget(options.Target); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("clean_target", err)
 	}
 	return manifest, nil
 }
@@ -694,42 +783,42 @@ func Verify(ctx context.Context, options Options, manifestPath string) (Manifest
 func VerifyCache(ctx context.Context, options Options, manifestPath string) (Manifest, error) {
 	platform, err := validateCacheOptions(options)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("validate_options", err)
 	}
 	wantPath, err := filepath.Abs(filepath.Join(options.CacheRoot, ManifestName))
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("read_manifest", err)
 	}
 	actualPath, err := filepath.Abs(manifestPath)
 	if err != nil || actualPath != wantPath {
-		return Manifest{}, errors.New("manifest must be the neutral cache root's neutral-image.json")
+		return Manifest{}, wrapPhase("read_manifest", errors.New("manifest must be the neutral cache root's neutral-image.json"))
 	}
 	manifest, err := ReadManifest(manifestPath, options.Authority)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("read_manifest", err)
 	}
 	profile, err := Plan(manifest.Profile.ID, options.Authority)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("plan", err)
 	}
 	if !reflect.DeepEqual(manifest.Profile, profile) || manifest.Platform != platform || (!options.candidateSource() && (manifest.Release.Version != options.Version || manifest.Release.Kit != profile.Kit)) {
-		return Manifest{}, fmt.Errorf("%w: profile, observed host or running release differs", ErrAdmissionMismatch)
+		return Manifest{}, wrapPhase("validate_manifest", fmt.Errorf("%w: profile, observed host or running release differs", ErrAdmissionMismatch))
 	}
 	expected, err := trustedManifest(ctx, options, profile, platform)
 	if err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("trusted_manifest", err)
 	}
 	if !reflect.DeepEqual(manifest, expected) {
-		return Manifest{}, fmt.Errorf("%w: metadata differs from current trusted release or packaged binaries", ErrAdmissionMismatch)
+		return Manifest{}, wrapPhase("validate_manifest", fmt.Errorf("%w: metadata differs from current trusted release or packaged binaries", ErrAdmissionMismatch))
 	}
 	if err := emptyRuntime(ctx, options.Docker, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("empty_runtime", err)
 	}
 	if err := inspectImages(ctx, options.Docker, expected); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("inspect_images", err)
 	}
 	if err := neutralContainerCache(ctx, options.Docker, profile, platform); err != nil {
-		return Manifest{}, err
+		return Manifest{}, wrapPhase("neutral_cache", err)
 	}
 	return expected, nil
 }

@@ -1599,27 +1599,38 @@ _stackBrandAccentHexV1: {
 	harmony:  "tonal" | "contrast" | "spectrum"
 })
 
+// #StackBrandWordmarkV1 is the closed wordmark typography a logo needs: the
+// face and the letter case a monogram sets its letters in. The other wordmark
+// fields stay in the authoritative record.
+#StackBrandWordmarkV1: close({
+	face: "nunito" | "inter"
+	case: "lower" | "as_typed" | "upper"
+})
+
 // #StackBrandProjectionV1 is a derived, non-authoritative render input
 // compiled at plan/generate time from the authoritative Stack Identity
 // (kombify Cloud's record when connected, else Homelab's local copy). It is
 // never a name store of its own. source names the record it came from:
-// stack_identity.v2 carries the closed colour and mark; the v1 fallback
-// carries only the name and the normalized 6-digit glow colour (or the
-// default Brand accent).
+// stack_identity.v2 carries the closed colour and mark, and optionally the
+// wordmark typography (without it a monogram has no logo file); the v1
+// fallback carries only the name and the normalized 6-digit glow colour (or
+// the default Brand accent).
 #StackBrandProjectionV1: close({
 	source:      "stack_identity.v2" | "stack_identity.v1"
 	displayName: #StackBrandTextV1 & strings.MinRunes(1) & strings.MaxRunes(30)
 	accentHex:   =~"^#[0-9a-f]{6}$"
 	color?:      #StackBrandColorV1
 	mark?:       #StackBrandMarkV1
+	wordmark?:   #StackBrandWordmarkV1
 	if source == "stack_identity.v2" {
 		color:     #StackBrandColorV1
 		mark:      #StackBrandMarkV1
 		accentHex: _stackBrandAccentHexV1[color]
 	}
 	if source == "stack_identity.v1" {
-		color?: _|_
-		mark?:  _|_
+		color?:    _|_
+		mark?:     _|_
+		wordmark?: _|_
 	}
 })
 

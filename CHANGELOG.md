@@ -1,5 +1,7 @@
 # Changelog
 
+- Added: rolled-out apps show the Stack Identity logo a person chose in kombify Cloud. StackKits renders the projection's closed mark (monogram, generated or symbol) on the node as a 512 by 512 SVG, byte for byte the logo Cloud serves (renderer `1`), in pure Go without network, font or person-authored SVG, URL or CSS. Pocket ID receives it as its light and dark login logo and favicon (Authority only, uploaded only on change and read back), and the tailored Base Hub, Homepage and Homarr fragments receive `logo.svg` beside their branding. `StackSpec.brandProjection` gains an optional closed `wordmark` (`face` `nunito` or `inter`, `case` `lower`, `as_typed` or `upper`) for `stack_identity.v2`, which monogram letters need; a projection without a renderable mark has no logo, and Pocket ID then keeps its images. TinyAuth and Uptime Kuma receive no logo (no logo setting at the TinyAuth pin; Kuma takes a raster icon only). No migration.
+
 - Fixed: the LiteLLM model router add-on moves from v1.105.0 to v1.112.2 (digest-pinned), which carries the fix for GHSA-mr5r-2ffj-28wp (SSRF through the `/v1beta/agents` routes, affected 1.87.0 up to 1.108.24 and 1.109.0 up to 1.112.1). Existing installations pick it up with the next application update (platform-uyy4ee).
 
 - Fixed: the one-time homelab activation notice writes its expiry as `YYYY-MM-DD HH:MM UTC` instead of a raw RFC 3339 timestamp, the form Cloud's notices use (platform-m64kcd).
@@ -337,6 +339,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Changed: public Windows CLI archives are Authenticode-signed before publish (platform-03vmev). `publish-oss.yml` signs `stackkit.exe`, `stackkit-server.exe`, `stackkit-mcp.exe` and `stackkit-content-bridge.exe` inside the Windows amd64 zips and refreshes `checksums.txt`. `tofu.exe` and `terramate.exe` stay unsigned.
+
 - Fixed: a StackSpec with a non-local privileged access policy and no owner opt-in is refused with `privileged_route_owner_decision_required` and the affected access policy identifiers. The access requirements are unchanged; a refusal never edits the specification.
 
 - Existing Home Assistant adoption is dispatchable as `application.home-graph.adopt`; confirmed decisions converge before leader changes, populated registries stay observed, and HA-leading synchronization returns a graph mirror.
@@ -518,6 +522,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.63.10 (2026-12-08)
+
+### Added
+
+* **resolvedplan:** render the Stack Identity logo on the node and hand it to Pocket ID and tailored apps
+
+### Fixed
+
+* **ci:** support fail-closed KOMBIFY_PNPM_STORE_DIR and KOMBIFY_PNPM_OFFLINE in ensure-website-deps.mjs
+
+### Changed
+
+* **ci:** cut homelab-windows runner & Go pre-merge cache misses; harden golden-image pulls
+
+## 0.63.9 (2026-12-07)
+
+### Fixed
+
+* **releaseindex,sigstoreverify:** adopt GitHub 2026-12-07 Sigstore trusted-root rotation
 
 ## 0.63.8 (2026-12-07)
 

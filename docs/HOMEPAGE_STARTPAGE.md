@@ -138,18 +138,48 @@ directory, `/etc/stackkit/homepage/personalize/`:
 - `settings.yaml`: the stack's display name as `title` and its Brand color
   mapped to Homepage's closed `color` palette;
 - `services.yaml`: one group named after the stack with a Docker health tile
-  per tailored workload (workload slug as container, no links).
+  per tailored workload (workload slug as container, no links);
+- `logo.svg`: the Stack Identity logo, when the projection has one (see
+  "Stack Identity logo" below).
 
-Every value is escaped for YAML and carries no URL, SVG or CSS. The adapter
+Every value is escaped for YAML and carries no URL or CSS. The adapter
 writes each file atomically, verifies it by readback, and on cleanup removes
-only these two files. It refuses a managed directory that overlaps the overlay
+only these files. It refuses a managed directory that overlaps the overlay
 directory, so `/etc/stackkit/homepage/custom/*.yaml` is never written,
 replaced or deleted. The `clean` and `identity` levels skip it; lowering the
 level later stops future runs and leaves app data alone.
 
 Folding these fragments into the generated configuration ahead of the overlay
 (generated, then personalization, then overlay; the overlay still wins) is
-the OpenTofu merge layer's job. That merge is not wired yet.
+the OpenTofu merge layer's job. That merge is not wired yet; once it is, it
+serves `logo.svg` as Homepage's favicon.
+
+### Stack Identity logo
+
+A `stack_identity.v2` projection carries the closed mark a person chose in
+kombify Cloud (monogram, generated or symbol) and, for monogram letters, the
+wordmark face and case. StackKits renders that mark on the node
+(`resolvedplan.BrandProjection.LogoSVG`, `internal/resolvedplan/brand_logo.go`)
+as a 512 by 512 SVG on a 100 unit view box: the light appearance, without
+shadows, byte for byte the file Cloud serves at
+`/api/v1/stack-identity/logo.svg` (renderer `1`). Pure Go, no network, no
+font and no person-authored SVG, URL or CSS: the only text a person chose is
+the one or two monogram letters, escaped. The same projection always yields
+the same bytes, so readback re-renders and compares.
+
+| Target | Delivery |
+| --- | --- |
+| Pocket ID (`identity.PocketIDBrandingExecutor`, Authority only) | Light and dark login logo and favicon (`PUT /api/application-images/logo` with `light=true` and `light=false`, `PUT /api/application-images/favicon`), uploaded only when the stored bytes differ, each read back with `default=false` |
+| Base Hub (`personalize/base-hub-branding`) | `logo.svg` next to `branding.html`, which names it in `<meta name="stackkit-brand-logo">` |
+| Homepage (`personalize/homepage-tailoring`) | `logo.svg` next to `settings.yaml` and `services.yaml` |
+| Homarr (`personalize/homarr-tailoring`) | `logo.svg` next to `branding.json`, which names it as `logoFile` |
+
+A projection without a renderable mark (a `stack_identity.v1` fallback, or a
+monogram without its wordmark) has no logo. Pocket ID then keeps its current
+images; the managed fragment adapters remove a `logo.svg` an earlier run left
+and report it as drift on readback. TinyAuth has no logo setting at its pin,
+and Uptime Kuma takes only a raster status-page icon, so neither receives the
+file. StackKits produces no PNG.
 
 ## Live widgets & secret custody
 
