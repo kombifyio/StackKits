@@ -1,9 +1,9 @@
 {
   "schemaVersion": "stackkits.apisurface-projection/v1",
   "source": "kombify-go-common/apisurface",
-  "sourceVersion": "v0.12.13",
-  "sourceCommit": "a6844da4abc888df7bf31aaf5112b90bb16fb41c",
-  "sourceSum": "h1:i/6IlFvsosUC5HOMccZQCoSKeocOmpAtcMHYeuwiR9I=",
+  "sourceVersion": "v0.12.15",
+  "sourceCommit": "87d8538df28a1622b68ea5cf9f81419b6d4ac2c3",
+  "sourceSum": "h1:fKvNgXKJEshhUYccJJbzFK+7QX02lwHwrvsi0g5iODY=",
   "sourceFiles": [
     "README.md",
     "catalog.go",
