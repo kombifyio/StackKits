@@ -1,5 +1,7 @@
 # Changelog
 
+- Changed: the Access Gate reports a refusal reason only from a fixed, typed allowlist (`internal/auth/accessgate/reason.go`), so a routed Vault 401 or 403 names why it refused with a stable token and never with a request value. The denial JSON body and the `access gate denied` log line keep exactly their existing fields; a Decision whose reason is empty or outside the allowlist is answered as `unclassified`, and the agent-envelope refusal log no longer carries the request target. Status codes, admission, device proof, step-up and every verifier are unchanged (kombify-StackKits-ek42).
+
 - Added: rolled-out apps show the Stack Identity logo a person chose in kombify Cloud. StackKits renders the projection's closed mark (monogram, generated or symbol) on the node as a 512 by 512 SVG, byte for byte the logo Cloud serves (renderer `1`), in pure Go without network, font or person-authored SVG, URL or CSS. Pocket ID receives it as its light and dark login logo and favicon (Authority only, uploaded only on change and read back), and the tailored Base Hub, Homepage and Homarr fragments receive `logo.svg` beside their branding. `StackSpec.brandProjection` gains an optional closed `wordmark` (`face` `nunito` or `inter`, `case` `lower`, `as_typed` or `upper`) for `stack_identity.v2`, which monogram letters need; a projection without a renderable mark has no logo, and Pocket ID then keeps its images. TinyAuth and Uptime Kuma receive no logo (no logo setting at the TinyAuth pin; Kuma takes a raster icon only). No migration.
 
 - Fixed: the LiteLLM model router add-on moves from v1.105.0 to v1.112.2 (digest-pinned), which carries the fix for GHSA-mr5r-2ffj-28wp (SSRF through the `/v1beta/agents` routes, affected 1.87.0 up to 1.108.24 and 1.109.0 up to 1.112.1). Existing installations pick it up with the next application update (platform-uyy4ee).
@@ -522,6 +524,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.63.18 (2026-12-09)
+
+### Fixed
+
+* **accessgate:** report refusal reasons only from a typed allowlist
+* **ci:** free hosted-runner disk before the image build and fail on a named floor
+* **release:** bind the caller's runner selection in the custody parity guard
 
 ## 0.63.17 (2026-12-09)
 

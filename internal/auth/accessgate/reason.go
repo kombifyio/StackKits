@@ -1,0 +1,143 @@
+package accessgate
+
+// Reason is the stable, value-free classification of one Access Gate decision.
+// It is the only diagnostic the gate reports - in the forward-auth answer body
+// and in the denial log line - and it is always one of the constants below,
+// never a value read from the request (account, subject, device, host, path,
+// query, credential, proof, certificate or header value). A new refusal path
+// names its reason here; nothing formats request data into one.
+type Reason string
+
+// Reasons of an admitted answer.
+const (
+	ReasonDBSCEndpoint          Reason = "dbsc_endpoint"
+	ReasonBrowserLaunchRequired Reason = "browser_launch_required"
+	ReasonBrowserSessionStarted Reason = "browser_session_started"
+)
+
+// Reasons of a refused answer, in the order the decision table reaches them.
+const (
+	ReasonListenerUnknown            Reason = "listener_unknown"
+	ReasonLANListenerAbsent          Reason = "lan_listener_absent"
+	ReasonListenerHeaderPresent      Reason = "listener_header_present"
+	ReasonHeaderAliasRefused         Reason = "header_alias_refused"
+	ReasonForwardedHeaderRefused     Reason = "forwarded_header_refused"
+	ReasonHostInvalid                Reason = "host_invalid"
+	ReasonMethodInvalid              Reason = "method_invalid"
+	ReasonPathNotCanonical           Reason = "path_not_canonical"
+	ReasonLaunchHostRefused          Reason = "launch_host_refused"
+	ReasonRouteUnknown               Reason = "route_unknown"
+	ReasonRouteLocalOnly             Reason = "route_local_only"
+	ReasonPrivilegedRouteLANOnly     Reason = "privileged_route_lan_only"
+	ReasonMethodNotAllowed           Reason = "method_not_allowed"
+	ReasonAnonymousPrivileged        Reason = "anonymous_privileged"
+	ReasonAnonymousRouteClosed       Reason = "anonymous_route_closed"
+	ReasonAnonymousRateLimited       Reason = "anonymous_rate_limited"
+	ReasonWorkloadRouteNotNative     Reason = "workload_route_not_native"
+	ReasonHumanRouteWithoutLogin     Reason = "human_route_without_login"
+	ReasonRemoteProofRequired        Reason = "remote_proof_required"
+	ReasonAppOIDCSessionRefused      Reason = "app_oidc_session_refused"
+	ReasonAppPassRefused             Reason = "app_pass_refused"
+	ReasonDeviceProofRequired        Reason = "device_proof_required"
+	ReasonDeviceVerifierUnavailable  Reason = "device_verifier_unavailable"
+	ReasonDeviceProofUnverified      Reason = "device_proof_unverified"
+	ReasonAgentEnvelopeUnverified    Reason = "agent_envelope_unverified"
+	ReasonPrincipalInvalid           Reason = "principal_invalid"
+	ReasonPrincipalExpired           Reason = "principal_expired"
+	ReasonGroupDenied                Reason = "group_denied"
+	ReasonGroupMembershipUnverified  Reason = "group_membership_unverified"
+	ReasonBrowserSessionsUnavailable Reason = "browser_sessions_unavailable"
+	ReasonLaunchMalformed            Reason = "launch_malformed"
+	ReasonLaunchStateMismatch        Reason = "launch_state_mismatch"
+	ReasonLaunchRefused              Reason = "launch_refused"
+	ReasonBrowserSessionUnverified   Reason = "browser_session_unverified"
+	ReasonBrowserSessionCrossSite    Reason = "browser_session_cross_site"
+	ReasonAuthenticationUnknown      Reason = "authentication_unknown"
+)
+
+// ReasonUnclassified is the token a refusal reports when its Decision carries
+// no allowlisted denial reason. It is deliberately outside the allowlist: a
+// drift in the gate's own vocabulary stays visible as unclassified, and the
+// raw value is never reported.
+const ReasonUnclassified Reason = "unclassified"
+
+var (
+	// allowReasons is the fixed allowlist of admitted-answer reasons.
+	allowReasons = reasonSet(
+		ReasonDBSCEndpoint,
+		ReasonBrowserLaunchRequired,
+		ReasonBrowserSessionStarted,
+	)
+	// denialReasons is the fixed allowlist of refused-answer reasons; the
+	// denial answer body and log line can carry only a member of this set.
+	denialReasons = reasonSet(
+		ReasonListenerUnknown,
+		ReasonLANListenerAbsent,
+		ReasonListenerHeaderPresent,
+		ReasonHeaderAliasRefused,
+		ReasonForwardedHeaderRefused,
+		ReasonHostInvalid,
+		ReasonMethodInvalid,
+		ReasonPathNotCanonical,
+		ReasonLaunchHostRefused,
+		ReasonRouteUnknown,
+		ReasonRouteLocalOnly,
+		ReasonPrivilegedRouteLANOnly,
+		ReasonMethodNotAllowed,
+		ReasonAnonymousPrivileged,
+		ReasonAnonymousRouteClosed,
+		ReasonAnonymousRateLimited,
+		ReasonWorkloadRouteNotNative,
+		ReasonHumanRouteWithoutLogin,
+		ReasonRemoteProofRequired,
+		ReasonAppOIDCSessionRefused,
+		ReasonAppPassRefused,
+		ReasonDeviceProofRequired,
+		ReasonDeviceVerifierUnavailable,
+		ReasonDeviceProofUnverified,
+		ReasonAgentEnvelopeUnverified,
+		ReasonPrincipalInvalid,
+		ReasonPrincipalExpired,
+		ReasonGroupDenied,
+		ReasonGroupMembershipUnverified,
+		ReasonBrowserSessionsUnavailable,
+		ReasonLaunchMalformed,
+		ReasonLaunchStateMismatch,
+		ReasonLaunchRefused,
+		ReasonBrowserSessionUnverified,
+		ReasonBrowserSessionCrossSite,
+		ReasonAuthenticationUnknown,
+	)
+)
+
+func reasonSet(reasons ...Reason) map[Reason]struct{} {
+	set := make(map[Reason]struct{}, len(reasons))
+	for _, reason := range reasons {
+		set[reason] = struct{}{}
+	}
+	return set
+}
+
+// Allowed reports whether r is one of the reasons this package defines.
+func (r Reason) Allowed() bool {
+	if _, ok := allowReasons[r]; ok {
+		return true
+	}
+	_, ok := denialReasons[r]
+	return ok
+}
+
+// Denial reports whether r is one of the refusal reasons.
+func (r Reason) Denial() bool {
+	_, ok := denialReasons[r]
+	return ok
+}
+
+// reportedDenialReason is the only reason a refusal may carry: the decision's
+// own when it is an allowlisted denial reason, ReasonUnclassified otherwise.
+func reportedDenialReason(decision Decision) Reason {
+	if decision.Reason.Denial() {
+		return decision.Reason
+	}
+	return ReasonUnclassified
+}

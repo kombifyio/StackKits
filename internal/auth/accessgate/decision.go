@@ -93,9 +93,11 @@ type Request struct {
 // Decision is the gate's answer. Headers are set only on allow; Redirect and
 // Cookies only on the browser launch answers (a 302 the router relays).
 type Decision struct {
-	Allow    bool
-	Status   int
-	Reason   string
+	Allow  bool
+	Status int
+	// Reason is the decision's stable classification from the allowlist in
+	// reason.go; it never carries a value from the request.
+	Reason   Reason
 	Headers  http.Header
 	Redirect string
 	Cookies  []*http.Cookie
@@ -148,7 +150,9 @@ func New(table Table, options Options) (*Gate, error) {
 	}, nil
 }
 
-func deny(status int, reason string) Decision {
+// deny is the only refusal constructor: a Reason from the allowlist, never a
+// formatted value.
+func deny(status int, reason Reason) Decision {
 	return Decision{Status: status, Reason: reason}
 }
 
@@ -157,22 +161,22 @@ func deny(status int, reason string) Decision {
 //nolint:gocyclo // One ordered decision table; each step is a guard.
 func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	if request.Listener != ListenerLAN && request.Listener != ListenerRemote {
-		return deny(http.StatusForbidden, "listener_unknown")
+		return deny(http.StatusForbidden, ReasonListenerUnknown)
 	}
 	if request.Listener == ListenerLAN && !g.table.LANListener {
-		return deny(http.StatusForbidden, "lan_listener_absent")
+		return deny(http.StatusForbidden, ReasonLANListenerAbsent)
 	}
 	// The listener class is the gate's own answer. A request that already
 	// carries one was either spoofed or passed another gate first.
 	if len(request.Header.Values(HeaderListener)) != 0 {
-		return deny(http.StatusForbidden, "listener_header_present")
+		return deny(http.StatusForbidden, ReasonListenerHeaderPresent)
 	}
 	// The router strips the canonical names only; an underscore spelling
 	// reaches backends that read headers CGI-style as the same variable.
 	for name := range request.Header {
 		alias := http.CanonicalHeaderKey(strings.ReplaceAll(name, "_", "-"))
 		if strings.Contains(name, "_") && slices.ContainsFunc(ResponseHeaders, func(owned string) bool { return http.CanonicalHeaderKey(owned) == alias }) {
-			return deny(http.StatusForbidden, "header_alias_refused")
+			return deny(http.StatusForbidden, ReasonHeaderAliasRefused)
 		}
 	}
 	// On the remote listener the router overwrites the forwarding headers it
@@ -181,19 +185,19 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	// are refused. Cloudflare's own CF-* headers are not forwarding claims the
 	// gate reads: the remote router strips them before any backend.
 	if request.Listener == ListenerRemote && refusedForwardingHeader(request.Header) {
-		return deny(http.StatusForbidden, "forwarded_header_refused")
+		return deny(http.StatusForbidden, ReasonForwardedHeaderRefused)
 	}
 	host, ok := canonicalHost(request.Host)
 	if !ok {
-		return deny(http.StatusForbidden, "host_invalid")
+		return deny(http.StatusForbidden, ReasonHostInvalid)
 	}
 	method := strings.ToUpper(strings.TrimSpace(request.Method))
 	if !slices.Contains(httpMethods, method) {
-		return deny(http.StatusForbidden, "method_invalid")
+		return deny(http.StatusForbidden, ReasonMethodInvalid)
 	}
 	path, ok := canonicalPath(request.URI)
 	if !ok {
-		return deny(http.StatusForbidden, "path_not_canonical")
+		return deny(http.StatusForbidden, ReasonPathNotCanonical)
 	}
 	remote := request.Listener == ListenerRemote
 	// The launch exchange is the gate's own route, decided by the host's
@@ -201,19 +205,19 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	// open on this listener takes one, whatever route covers the path.
 	if (path == DBSCRegisterPath || path == DBSCRefreshPath) && method == http.MethodPost {
 		if !g.hostTakesBrowserSessions(host, remote) {
-			return deny(http.StatusForbidden, "launch_host_refused")
+			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
 		}
-		return Decision{Allow: true, Reason: "dbsc_endpoint", Headers: http.Header{HeaderListener: {request.Listener}}}
+		return Decision{Allow: true, Reason: ReasonDBSCEndpoint, Headers: http.Header{HeaderListener: {request.Listener}}}
 	}
 	if path == LaunchPath && method == http.MethodGet {
 		if !g.hostTakesBrowserSessions(host, remote) {
-			return deny(http.StatusForbidden, "launch_host_refused")
+			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
 		}
 		return g.completeLaunch(ctx, request, host, remote)
 	}
 	route, found := g.table.Lookup(host, path)
 	if !found {
-		return deny(http.StatusForbidden, "route_unknown")
+		return deny(http.StatusForbidden, ReasonRouteUnknown)
 	}
 
 	privilege, optIn := route.Privilege, route.OwnerRemoteOptIn
@@ -227,14 +231,14 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	}
 	if remote {
 		if route.Exposure == ExposureLocalOnly {
-			return deny(http.StatusForbidden, "route_local_only")
+			return deny(http.StatusForbidden, ReasonRouteLocalOnly)
 		}
 		if slices.Contains(LANBoundPrivileges, privilege) && !optIn {
-			return deny(http.StatusForbidden, "privileged_route_lan_only")
+			return deny(http.StatusForbidden, ReasonPrivilegedRouteLANOnly)
 		}
 	}
 	if len(route.AllowedMethods) != 0 && !slices.Contains(route.AllowedMethods, method) {
-		return deny(http.StatusForbidden, "method_not_allowed")
+		return deny(http.StatusForbidden, ReasonMethodNotAllowed)
 	}
 	headers := http.Header{}
 	headers.Set(HeaderListener, request.Listener)
@@ -267,21 +271,21 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	switch authentication {
 	case AuthenticationNone:
 		if privilege != PrivilegeUser {
-			return deny(http.StatusForbidden, "anonymous_privileged")
+			return deny(http.StatusForbidden, ReasonAnonymousPrivileged)
 		}
 		if remote {
 			if route.Exposure != ExposurePublic || !route.AnonymousRateLimit.Valid() {
-				return deny(http.StatusForbidden, "anonymous_route_closed")
+				return deny(http.StatusForbidden, ReasonAnonymousRouteClosed)
 			}
 			if !g.limiter.allow(route.ID, *route.AnonymousRateLimit, g.now()) {
-				return deny(http.StatusTooManyRequests, "anonymous_rate_limited")
+				return deny(http.StatusTooManyRequests, ReasonAnonymousRateLimited)
 			}
 		}
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 	case AuthenticationWorkload:
 		// The endpoint verifies its machine credential natively.
 		if route.IngressAuth != IngressNative {
-			return deny(http.StatusForbidden, "workload_route_not_native")
+			return deny(http.StatusForbidden, ReasonWorkloadRouteNotNative)
 		}
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 	case AuthenticationAgent:
@@ -294,10 +298,10 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 			if route.IngressAuth == IngressForwardAuth || route.IngressAuth == IngressNative {
 				return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 			}
-			return deny(http.StatusForbidden, "human_route_without_login")
+			return deny(http.StatusForbidden, ReasonHumanRouteWithoutLogin)
 		}
 		principal, reason := g.remoteHuman(ctx, route, host, path, method, routeOrigin, request)
-		if reason == "remote_proof_required" {
+		if reason == ReasonRemoteProofRequired {
 			return g.sendToHub(request, host, method, reason)
 		}
 		if reason != "" {
@@ -311,11 +315,11 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// stands for the device proof on admitted personal routes (such as
 		// personal Vault), never administration (/admin) and never masking a
 		// present DPoP proof.
-		if reason == "device_proof_required" && !hasDPoPAuthorization(request.Header) {
+		if reason == ReasonDeviceProofRequired && !hasDPoPAuthorization(request.Header) {
 			if hasAppOIDCHeader {
 				session, ok := g.appOIDCSession(ctx, route, host, path, request.Header)
 				if !ok {
-					return deny(http.StatusUnauthorized, "app_oidc_session_refused")
+					return deny(http.StatusUnauthorized, ReasonAppOIDCSessionRefused)
 				}
 				principal, reason = session, ""
 			} else if route.BrowserSessionAllowed(path) {
@@ -330,7 +334,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 			return deny(http.StatusUnauthorized, reason)
 		}
 		if principal.Device == "" {
-			return deny(http.StatusUnauthorized, "device_proof_required")
+			return deny(http.StatusUnauthorized, ReasonDeviceProofRequired)
 		}
 		// On the LAN listener TinyAuth checks the route's groups next for
 		// forward-auth traffic, except when Stackkit-App-OIDC is present: the
@@ -340,7 +344,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header is present.
 		return g.admit(route, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth)
 	}
-	return deny(http.StatusForbidden, "authentication_unknown")
+	return deny(http.StatusForbidden, ReasonAuthenticationUnknown)
 }
 
 // agent decides an agent route (homelab identity target §7). The envelope
@@ -357,11 +361,11 @@ func (g *Gate) agent(ctx context.Context, route Route, method, target string, re
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 	}
 	if len(envelopes) != 1 {
-		return deny(http.StatusUnauthorized, "agent_envelope_unverified")
+		return deny(http.StatusUnauthorized, ReasonAgentEnvelopeUnverified)
 	}
 	principal, err := g.agents.VerifyAgentEnvelope(ctx, AgentRequest{Method: method, Target: target, Envelope: envelopes[0]})
 	if err != nil || principal.Device != "" {
-		return deny(http.StatusUnauthorized, "agent_envelope_unverified")
+		return deny(http.StatusUnauthorized, ReasonAgentEnvelopeUnverified)
 	}
 	decision := g.admit(route, principal, headers, false)
 	if decision.Allow {
@@ -374,7 +378,7 @@ func (g *Gate) agent(ctx context.Context, route Route, method, target string, re
 // session or an app pass on a route the Owner opened to apps away, or the
 // gate's own per-host browser session; TinyAuth's parent-domain cookie is not a
 // remote credential.
-func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method, routeOrigin string, request Request) (Principal, string) {
+func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method, routeOrigin string, request Request) (Principal, Reason) {
 	if hasDPoPAuthorization(request.Header) {
 		return g.deviceProof(ctx, method, routeOrigin, request)
 	}
@@ -382,31 +386,31 @@ func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method,
 		if principal, ok := g.appOIDCSession(ctx, route, host, path, request.Header); ok {
 			return principal, ""
 		}
-		return Principal{}, "app_oidc_session_refused"
+		return Principal{}, ReasonAppOIDCSessionRefused
 	}
 	if len(request.Header.Values(HeaderAppPass)) != 0 {
 		if principal, ok := g.appPass(ctx, route, host, request.Header); ok {
 			return principal, ""
 		}
-		return Principal{}, "app_pass_refused"
+		return Principal{}, ReasonAppPassRefused
 	}
 	if principal, ok := g.browserSession(ctx, host, request); ok {
 		return principal, ""
 	}
-	return Principal{}, "remote_proof_required"
+	return Principal{}, ReasonRemoteProofRequired
 }
 
-func (g *Gate) deviceProof(ctx context.Context, method, routeOrigin string, request Request) (Principal, string) {
+func (g *Gate) deviceProof(ctx context.Context, method, routeOrigin string, request Request) (Principal, Reason) {
 	header := request.Header
 	if !hasDPoPAuthorization(header) || len(header.Values(HeaderAuthorization)) != 1 || len(header.Values(HeaderDPoP)) != 1 {
-		return Principal{}, "device_proof_required"
+		return Principal{}, ReasonDeviceProofRequired
 	}
 	if g.devices == nil {
-		return Principal{}, "device_verifier_unavailable"
+		return Principal{}, ReasonDeviceVerifierUnavailable
 	}
 	principal, err := g.devices.VerifyDeviceProof(ctx, DeviceProof{Method: method, RouteOrigin: routeOrigin, Path: request.URI, Header: header.Clone()})
 	if err != nil || principal.Subject == "" {
-		return Principal{}, "device_proof_unverified"
+		return Principal{}, ReasonDeviceProofUnverified
 	}
 	return principal, ""
 }
@@ -425,20 +429,20 @@ func hasDPoPAuthorization(header http.Header) bool {
 // else unknown membership is refused.
 func (g *Gate) admit(route Route, principal Principal, headers http.Header, groupsCheckedNext bool) Decision {
 	if principal.Subject == "" || strings.ContainsAny(principal.Subject, "\r\n") || strings.ContainsAny(principal.Device, "\r\n") {
-		return deny(http.StatusUnauthorized, "principal_invalid")
+		return deny(http.StatusUnauthorized, ReasonPrincipalInvalid)
 	}
 	if !principal.ExpiresAt.IsZero() && !g.now().Before(principal.ExpiresAt) {
-		return deny(http.StatusUnauthorized, "principal_expired")
+		return deny(http.StatusUnauthorized, ReasonPrincipalExpired)
 	}
 	if len(route.Groups) != 0 {
 		switch {
 		case principal.GroupsKnown:
 			if !slices.ContainsFunc(principal.Groups, func(group string) bool { return slices.Contains(route.Groups, group) }) {
-				return deny(http.StatusForbidden, "group_denied")
+				return deny(http.StatusForbidden, ReasonGroupDenied)
 			}
 		case groupsCheckedNext:
 		default:
-			return deny(http.StatusForbidden, "group_membership_unverified")
+			return deny(http.StatusForbidden, ReasonGroupMembershipUnverified)
 		}
 	}
 	headers.Set(HeaderSubject, principal.Subject)

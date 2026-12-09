@@ -62,14 +62,15 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusFound)
 		return
 	}
-	g.logDenial(listener, singleHeader(r.Header, "X-Forwarded-Host"), decision)
+	reason := reportedDenialReason(decision)
+	g.logDenial(listener, singleHeader(r.Header, "X-Forwarded-Host"), decision.Status, reason)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(decision.Status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"error_code":    "access_gate_denied",
-		"reason_code":   decision.Reason,
+		"reason_code":   string(reason),
 		"retryable":     decision.Status == http.StatusTooManyRequests,
-		"user_guidance": guidance(decision.Reason),
+		"user_guidance": guidance(reason),
 	})
 }
 
@@ -78,15 +79,15 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the route host when the gate's own table names it. Cookies, credentials,
 // proofs, paths, queries and the request's own host spelling never reach the
 // log, so a routed denial is identifiable without any value in it.
-func (g *Gate) logDenial(listener, rawHost string, decision Decision) {
-	if decision.Status != http.StatusUnauthorized && decision.Status != http.StatusForbidden {
+func (g *Gate) logDenial(listener, rawHost string, status int, reason Reason) {
+	if status != http.StatusUnauthorized && status != http.StatusForbidden {
 		return
 	}
 	route := "unknown"
 	if host, ok := canonicalHost(rawHost); ok && slices.ContainsFunc(g.table.Routes, func(r Route) bool { return r.Host == host }) {
 		route = host
 	}
-	slog.Info("access gate denied", "listener", listener, "status", decision.Status, "reason_code", decision.Reason, "route", route)
+	slog.Info("access gate denied", "listener", listener, "status", status, "reason_code", string(reason), "route", route)
 }
 
 // singleHeader refuses a repeated routing header instead of picking one.
@@ -98,27 +99,27 @@ func singleHeader(header http.Header, name string) string {
 	return values[0]
 }
 
-func guidance(reason string) string {
+func guidance(reason Reason) string {
 	switch reason {
-	case "route_local_only", "privileged_route_lan_only":
+	case ReasonRouteLocalOnly, ReasonPrivilegedRouteLANOnly:
 		return "This service is reachable only from your home network or the VPN add-on."
-	case "remote_proof_required", "device_proof_required", "device_proof_unverified", "device_verifier_unavailable":
+	case ReasonRemoteProofRequired, ReasonDeviceProofRequired, ReasonDeviceProofUnverified, ReasonDeviceVerifierUnavailable:
 		return "Open this service from the Homelab Hub or a kombify app on a device enrolled to your Homelab account."
-	case "group_denied":
+	case ReasonGroupDenied:
 		return "Your Homelab account has no access to this service; ask the Owner to grant it."
-	case "agent_envelope_unverified":
+	case ReasonAgentEnvelopeUnverified:
 		return "Agent access needs this homelab linked to your kombify account."
-	case "anonymous_rate_limited":
+	case ReasonAnonymousRateLimited:
 		return "Too many requests; try again shortly."
-	case "app_pass_refused":
+	case ReasonAppPassRefused:
 		return "This app pass is not valid for this service. Create a new one in the Homelab Hub on an enrolled device."
-	case "app_oidc_session_refused":
+	case ReasonAppOIDCSessionRefused:
 		return "This app OIDC session is not valid for this service. Create a new device-bound session in the Homelab Hub on an enrolled device."
-	case "launch_state_mismatch", "launch_refused", "launch_malformed", "browser_sessions_unavailable":
+	case ReasonLaunchStateMismatch, ReasonLaunchRefused, ReasonLaunchMalformed, ReasonBrowserSessionsUnavailable:
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
-	case "browser_session_unverified", "browser_session_cross_site":
+	case ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite:
 		return "Your browser session for this service is no longer valid; open the service again from the Homelab Hub on an enrolled device."
-	case "group_membership_unverified":
+	case ReasonGroupMembershipUnverified:
 		return "Your household membership could not be checked right now; try again shortly."
 	default:
 		return "Access to this route is denied."

@@ -317,7 +317,7 @@ func (a identityAgentEnvelopes) VerifyAgentEnvelope(_ context.Context, request a
 		Method: request.Method, Target: request.Target, Envelope: request.Envelope,
 	}, time.Now())
 	if err != nil {
-		slog.Info("agent envelope refused", "target", request.Target)
+		slog.Info("agent envelope refused", "reason_code", string(accessgate.ReasonAgentEnvelopeUnverified))
 		return accessgate.Principal{}, err
 	}
 	slog.Info("agent envelope admitted", "sub", principal.CloudSubject, "act", principal.AgentInstance, "lid", principal.LeaseID,

@@ -82,34 +82,34 @@ type AppOIDCSessionVerifier interface {
 // query's state must equal this browser's launch cookie on this host.
 func (g *Gate) completeLaunch(ctx context.Context, request Request, host string, remote bool) Decision {
 	if g.launcher == nil {
-		return deny(http.StatusForbidden, "browser_sessions_unavailable")
+		return deny(http.StatusForbidden, ReasonBrowserSessionsUnavailable)
 	}
 	_, rawQuery, _ := strings.Cut(request.URI, "?")
 	query, err := url.ParseQuery(rawQuery)
 	if err != nil {
-		return deny(http.StatusBadRequest, "launch_malformed")
+		return deny(http.StatusBadRequest, ReasonLaunchMalformed)
 	}
 	values := map[string]string{}
 	for _, name := range []string{"state", "credential", "proof", "target"} {
 		if len(query[name]) != 1 || query[name][0] == "" {
-			return deny(http.StatusBadRequest, "launch_malformed")
+			return deny(http.StatusBadRequest, ReasonLaunchMalformed)
 		}
 		values[name] = query[name][0]
 	}
 	if !validLaunchTarget(values["target"], host) {
-		return deny(http.StatusBadRequest, "launch_malformed")
+		return deny(http.StatusBadRequest, ReasonLaunchMalformed)
 	}
 	state, ok := singleCookie(request.Header, LaunchStateCookie)
 	if !ok || subtle.ConstantTimeCompare([]byte(state), []byte(values["state"])) != 1 {
-		return deny(http.StatusForbidden, "launch_state_mismatch")
+		return deny(http.StatusForbidden, ReasonLaunchStateMismatch)
 	}
 	session, lifetime, err := g.launcher.CompleteLaunch(ctx, LaunchRequest{
 		Host: host, Credential: values["credential"], Proof: values["proof"], State: values["state"], Target: values["target"], Home: !remote,
 	})
 	if err != nil || session == "" || lifetime <= 0 {
-		return deny(http.StatusUnauthorized, "launch_refused")
+		return deny(http.StatusUnauthorized, ReasonLaunchRefused)
 	}
-	decision := Decision{Status: http.StatusFound, Reason: "browser_session_started", Redirect: values["target"], Cookies: []*http.Cookie{
+	decision := Decision{Status: http.StatusFound, Reason: ReasonBrowserSessionStarted, Redirect: values["target"], Cookies: []*http.Cookie{
 		hostCookie(SessionCookie, session, lifetime),
 		hostCookie(LaunchStateCookie, "", -1),
 	}}
@@ -174,7 +174,7 @@ func (g *Gate) hostTakesBrowserSessions(host string, remote bool) bool {
 // sendToHub answers a navigation without a session: to the Hub's launch page
 // for this exact URL, with a fresh launch state cookie on this host. Any other
 // request gets the plain denial.
-func (g *Gate) sendToHub(request Request, host, method, reason string) Decision {
+func (g *Gate) sendToHub(request Request, host, method string, reason Reason) Decision {
 	reason = refusedSessionReason(request, method, reason)
 	if g.launcher == nil || !isNavigation(request.Header, method) {
 		return deny(http.StatusUnauthorized, reason)
@@ -188,7 +188,7 @@ func (g *Gate) sendToHub(request Request, host, method, reason string) Decision 
 	if err != nil || !validLaunchURL(location) {
 		return deny(http.StatusUnauthorized, reason)
 	}
-	return Decision{Status: http.StatusFound, Reason: "browser_launch_required", Redirect: location,
+	return Decision{Status: http.StatusFound, Reason: ReasonBrowserLaunchRequired, Redirect: location,
 		Cookies: []*http.Cookie{hostCookie(LaunchStateCookie, state, launchStateLifetime)}}
 }
 
@@ -198,7 +198,7 @@ func (g *Gate) sendToHub(request Request, host, method, reason string) Decision 
 // unbound DBSC key) or a state-changing request came from another origin. The
 // answer stays the same 401; only the stable reason code differs, so a routed
 // denial is never mistaken for a browser that carried no session at all.
-func refusedSessionReason(request Request, method, reason string) string {
+func refusedSessionReason(request Request, method string, reason Reason) Reason {
 	if !hasCookie(request.Header, SessionCookie) {
 		return reason
 	}
@@ -206,10 +206,10 @@ func refusedSessionReason(request Request, method, reason string) string {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
 		if site := request.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-			return "browser_session_cross_site"
+			return ReasonBrowserSessionCrossSite
 		}
 	}
-	return "browser_session_unverified"
+	return ReasonBrowserSessionUnverified
 }
 
 func hasCookie(header http.Header, name string) bool {
