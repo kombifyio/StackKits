@@ -1,11 +1,11 @@
-# Contributing to kombify StackKits
+# Contributing to StackKits
 
 Thanks for helping. This page says how a contribution reaches a release and
 what to expect from us.
 
 ## How this repository works
 
-`kombifyio/stackKits` is the public release mirror of kombify StackKits. Its source of
+`kombifyio/stackKits` is the public release mirror of StackKits. Its source of
 truth is a private repository, and each release replaces the tree here with a
 curated export. Your pull request is still the way in:
 

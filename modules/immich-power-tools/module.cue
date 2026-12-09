@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "immich-power-tools"
 		type:     "application"
 		image:    "ghcr.io/immich-power-tools/immich-power-tools"
-		tag:      "0.24.0"
+		tag:      "0.26.0@sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"
 		required: false
 		status:   "implemented"
 
@@ -118,7 +118,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for immich-power-tools"
-		"immich-api-key": purpose: "Custody secret slot immich-api-key for immich-power-tools"
+		"immich-api-key": purpose:    "Custody secret slot immich-api-key for immich-power-tools"
 	}
 	backup: {
 		volumes: [
@@ -138,13 +138,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["immich-power-tools"]
 			environment: {
 				DB_DATABASE_NAME: "immich"
-				DB_HOST: "immich-postgres"
-				DB_PORT: "5432"
-				DB_USERNAME: "immich"
-				IMMICH_URL: "http://immich-server:2283"
+				DB_HOST:          "immich-postgres"
+				DB_PORT:          "5432"
+				DB_USERNAME:      "immich"
+				IMMICH_URL:       "http://immich-server:2283"
 			}
 			secretEnvironment: {
-				DB_PASSWORD: "database-password"
+				DB_PASSWORD:    "database-password"
 				IMMICH_API_KEY: "immich-api-key"
 			}
 			volumes: [

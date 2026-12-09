@@ -1,4 +1,4 @@
-# Support for kombify StackKits
+# Support for StackKits
 
 | Need | Where |
 | --- | --- |

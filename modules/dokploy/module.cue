@@ -86,7 +86,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "dokploy"
 			type:     "paas"
 			image:    "dokploy/dokploy"
-			tag:      "latest"
+			tag:      "0.31.7@sha256:cd2e8d22176185e1e81919a691b5c2284986c77722eb14cda9fffe558f25e009"
 			required: true
 			status:   "implemented"
 			needs: ["traefik"]

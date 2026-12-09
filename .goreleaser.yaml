@@ -534,7 +534,7 @@ nfpms:
     vendor: kombify
     homepage: https://github.com/kombifyio/stackKits
     maintainer: kombify <admin@kombify.io>
-    description: "kombify StackKits CLI — infrastructure deployment from declarative blueprints"
+    description: "StackKits CLI — infrastructure deployment from declarative blueprints"
     license: "Apache-2.0 OR GPL-3.0-or-later"
     formats:
       - deb

@@ -19,9 +19,16 @@ curl -sSL https://install.stackkit.cc | sh
 <!-- public-path:end install -->
 
 On Proxmox VE, create an Ubuntu 24.04 or 26.04 guest VM first and run the same
-command inside it. StackKits never installs on the Proxmox host itself. The
-installer asks for your email address, shows the use-case selection and starts
-the services.
+command inside it. StackKits never installs on the Proxmox host itself.
+[Compatibility](https://stackkit.cc/compatibility) grades the Proxmox guest
+rollout on its own row, separately from the operating systems, so read that row
+before you plan the host. The installer asks for your email address, shows the
+use-case selection and starts the services.
+
+**The result:** services running on your hardware and a Hub you sign in to with
+a passkey you create yourself. The installer prints a **Second device** address
+for a phone or laptop on the same network; the walkthrough below takes you from
+that page to the signed-in Hub.
 
 ![Photos running in the homelab after setup](https://docs.kombify.io/images/guides/photos/immich/web-01-photo.webp)
 
@@ -35,7 +42,7 @@ VPS the full installer stops unless you provide an explicit domain,
 | --- | --- | --- |
 | Local only | `*.lab.home` | Home/LAN default. Uses a local owner CA and resolver; needs neither a domain nor a kombify account. |
 | Custom domain (Preview) | `*.example.com` | Pass `DOMAIN=example.com` with your own domain and DNS. Kit-Traefik requests public ACME certificates. |
-| kombify.me (opt-in) | `*.kombify.me` | Pass `DOMAIN=kombify.me` or supply an existing `kbi_` key. Use `stackkit connect` with a kombify account and enable a reach path for the services you want to expose. `STACKKIT_PLACEMENT=cloud` explicitly selects Cloud Kit Preview; it uses `kombify.me` if no domain is given. |
+| kombify.me (opt-in) | `<service>.<zone>.kombify.me` | Pass `DOMAIN=<zone>.kombify.me` for an install zone allocated to you, or the `kbi_` key that matched it. The shared `kombify.me` parent is not an allocated name: init refuses it, because one login cookie cannot be isolated across tenants. Use `stackkit connect` with a kombify account and enable a reach path for the services you want to expose. `STACKKIT_PLACEMENT=cloud` explicitly selects Cloud Kit Preview. |
 
 Three use cases are selected by default:
 
@@ -101,10 +108,12 @@ packages, all three `stackkit-*.sh` installers and `checksums.txt`.
 Public Beta startet im Heimnetz mit Basement Kit und `*.lab.home`, ohne eigene
 Domain oder kombify-Konto. Auf einem erkannten öffentlichen VPS (Preview) stoppt
 die Installation ohne ausdrückliche Auswahl. Setze `DOMAIN=example.com` für
-deine eigene Domain (ACME Preview). Alternativ kannst du mit `DOMAIN=kombify.me`,
-einem vorhandenen `kbi_`-Schlüssel oder `STACKKIT_PLACEMENT=cloud` Cloud-Zugriff
-wählen. Für `kombify.me` brauchst du ein kombify-Konto und `stackkit connect`.
-Cloud Kit ist Preview und wird nicht automatisch gewählt.
+deine eigene Domain (ACME Preview). Alternativ kannst du mit
+`DOMAIN=<zone>.kombify.me` für eine dir zugewiesene Install-Zone, mit dem dazu
+passenden `kbi_`-Schlüssel oder mit `STACKKIT_PLACEMENT=cloud` Cloud-Zugriff
+wählen. Die gemeinsame Elternzone `kombify.me` ist kein zugewiesener Name;
+`stackkit init` lehnt sie ab. Für `kombify.me` brauchst du ein kombify-Konto und
+`stackkit connect`. Cloud Kit ist Preview und wird nicht automatisch gewählt.
 
 Die Basis ohne Apps wird auf Linux-amd64-KVM-Gästen geprüft: Ubuntu 26.04 LTS,
 Ubuntu 24.04 LTS, Debian 13 und Debian 12. Der vollständige Ablauf für Dateien
@@ -159,7 +168,7 @@ history. Never put it in a command argument. The setup shows when it expires
 and **Get a new pairing** replaces it when needed.
 
 The public command downloads the Homelab installer and runs it as root to
-install the kombify Guard service:
+install the Guard service:
 
 <!-- public-path:begin connect -->
 ```sh
@@ -176,13 +185,16 @@ pinned install command, which also asks for the pairing without echo.
 For automation, keep a root-owned pairing file with mode `0600` and pass
 `--token-file /root/kombify-pairing` instead of using the terminal prompt.
 
-A free account is enough: the server then shows its state in kombify Cloud and
+A free account is enough: the server then shows its state in Cloud and
 kombify AI supports it. Changes that kombify AI makes for you come with the paid
 plans.
 
 ## The step-by-step path
 
-Prefer to see each step? Install only the CLI, then run the same steps by hand:
+Prefer to see each step? Install only the CLI, then run the same steps by hand.
+The CLI-only install does not prepare Docker: on a fresh target use the
+preparation command above first, or `stackkit apply` stops at the missing
+container runtime.
 
 <!-- public-path:begin step-by-step -->
 ```sh

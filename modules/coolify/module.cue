@@ -118,10 +118,10 @@ Contract: foundation.#ModuleContract & {
 
 	services: {
 		coolify: foundation.#ServiceDefinition & {
-			name:     "coolify"
-			type:     "application"
-			image:    "coollabsio/coolify"
-			tag:      "4.7.5"
+			name:  "coolify"
+			type:  "application"
+			image: "coollabsio/coolify"
+			tag:   "4.7.10@sha256:3fa2d560cb41a1761c1dc3ad2ef83f0171993041e3609a9369dda9bc381094f0"
 			upstream: {
 				github: {repo: "coollabsio/coolify"}
 			}
@@ -195,15 +195,15 @@ Contract: foundation.#ModuleContract & {
 			]
 
 			environment: {
-				APP_NAME:     "Marketplace"
-				APP_ENV:      "production"
-				APP_URL:      "https://marketplace.{{.domain}}"
-				AUTOUPDATE:   "false"
-				DB_HOST:      "coolify-postgres"
-				DB_PORT:      "5432"
-				DB_DATABASE:  "coolify"
-				DB_USERNAME:  "coolify"
-				REDIS_HOST:   "coolify-redis"
+				APP_NAME:    "Marketplace"
+				APP_ENV:     "production"
+				APP_URL:     "https://marketplace.{{.domain}}"
+				AUTOUPDATE:  "false"
+				DB_HOST:     "coolify-postgres"
+				DB_PORT:     "5432"
+				DB_DATABASE: "coolify"
+				DB_USERNAME: "coolify"
+				REDIS_HOST:  "coolify-redis"
 			}
 
 			healthCheck: {

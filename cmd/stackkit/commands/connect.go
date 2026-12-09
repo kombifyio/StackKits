@@ -80,7 +80,7 @@ func runConnect(ctx context.Context, out, errOut io.Writer, server, tokenFile st
 		return err
 	}
 	if os.Geteuid() != 0 {
-		return errors.New("stackkit connect installs the kombify Guard service and needs root; run it with sudo")
+		return errors.New("stackkit connect installs the Guard service and needs root; run it with sudo")
 	}
 	// The capability reaches the installer through its environment only, as the
 	// setup's own command does, so it never appears in an argument list.
@@ -92,7 +92,7 @@ func runConnect(ctx context.Context, out, errOut io.Writer, server, tokenFile st
 		return fmt.Errorf("the kombify installer did not finish: %w", err)
 	}
 	if bound, err := guardenrollment.Read(); err == nil {
-		_, _ = fmt.Fprintf(out, "This server is bound to kombify as %s. Its state shows in kombify Cloud.\n", bound.Identity())
+		_, _ = fmt.Fprintf(out, "This server is bound to kombify as %s. Its state shows in Cloud.\n", bound.Identity())
 		return nil
 	}
 	return errors.New("the installer finished but this server shows no binding; run stackkit connect again with a new pairing")

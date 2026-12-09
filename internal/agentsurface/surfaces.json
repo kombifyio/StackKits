@@ -142,7 +142,42 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."
-      }
+      },
+      "uiModules": [
+        {
+          "id": "documents-household-inbox",
+          "surface": "dashboard",
+          "moduleType": "paperwork.household",
+          "targetDashboard": "household",
+          "autoPlace": "auto_with_undo",
+          "primary": true,
+          "titleKey": "stackkit.documents.household.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "paperwork.household"
+          }
+        },
+        {
+          "id": "documents-archive-artifact",
+          "surface": "a2ui_card",
+          "moduleType": "a2ui.artifact",
+          "autoPlace": "picker_only",
+          "primary": false,
+          "titleKey": "stackkit.documents.archive_artifact.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "connector.resource",
+            "mcpResourceUri": "mcp://paperless/documents",
+            "slots": [
+              {
+                "slot": "document_title",
+                "fieldPath": "document.title",
+                "valueType": "string"
+              }
+            ]
+          }
+        }
+      ]
     },
     "files": {
       "ref": "files",
@@ -488,7 +523,55 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "Jellyfin runtime is the digest-pinned selected-PaaS bundle. Library volume is owner-custodied. StackKits does not author a separate Jellyfin configuration file."
-      }
+      },
+      "uiModules": [
+        {
+          "id": "media-stage",
+          "surface": "dashboard",
+          "moduleType": "media.stage",
+          "targetDashboard": "media",
+          "autoPlace": "auto_with_undo",
+          "primary": true,
+          "titleKey": "stackkit.media.stage.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "media.space",
+            "slots": [
+              {
+                "slot": "now_playing",
+                "fieldPath": "playback.title",
+                "valueType": "string"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "actionType": "media.play_pause",
+              "labelSource": "renderer_derived",
+              "targetId": "media.player"
+            }
+          ]
+        },
+        {
+          "id": "media-live-card",
+          "surface": "a2ui_card",
+          "moduleType": "a2ui.media_card",
+          "autoPlace": "picker_only",
+          "primary": false,
+          "titleKey": "stackkit.media.card.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "media.space",
+            "slots": [
+              {
+                "slot": "track",
+                "fieldPath": "playback.title",
+                "valueType": "string"
+              }
+            ]
+          }
+        }
+      ]
     },
     "network": {
       "ref": "network",
@@ -670,7 +753,29 @@
       "configBaseline": {
         "status": "omitted",
         "reason": "Immich runtime is the digest-pinned selected-PaaS bundle. StackKits does not author a separate Immich configuration file."
-      }
+      },
+      "uiModules": [
+        {
+          "id": "photos-album-artifact",
+          "surface": "a2ui_card",
+          "moduleType": "a2ui.artifact",
+          "autoPlace": "picker_only",
+          "primary": false,
+          "titleKey": "stackkit.photos.album_artifact.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "connector.resource",
+            "mcpResourceUri": "mcp://immich/albums",
+            "slots": [
+              {
+                "slot": "album_name",
+                "fieldPath": "album.name",
+                "valueType": "string"
+              }
+            ]
+          }
+        }
+      ]
     },
     "remote": {
       "ref": "remote",
@@ -780,7 +885,72 @@
       "configBaseline": {
         "status": "declared",
         "moduleInputRef": "stackkits-home-assistant-runtime"
-      }
+      },
+      "uiModules": [
+        {
+          "id": "smart-home-household-room",
+          "surface": "dashboard",
+          "moduleType": "smart_home.room",
+          "targetDashboard": "household",
+          "autoPlace": "auto_with_undo",
+          "primary": true,
+          "titleKey": "stackkit.smart_home.room.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "home.state",
+            "slots": [
+              {
+                "slot": "temperature",
+                "fieldPath": "climate.temperature_c",
+                "valueType": "number"
+              },
+              {
+                "slot": "front_door_lock_state",
+                "fieldPath": "security.front_door_locked",
+                "valueType": "status_badge"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "actionType": "light.toggle",
+              "labelSource": "renderer_derived",
+              "targetId": "light.living_room_main"
+            },
+            {
+              "actionType": "scene.activate",
+              "labelSource": "renderer_derived",
+              "targetId": "scene.evening_relax"
+            }
+          ]
+        },
+        {
+          "id": "smart-home-device-card",
+          "surface": "a2ui_card",
+          "moduleType": "a2ui.device_card",
+          "autoPlace": "picker_only",
+          "primary": false,
+          "titleKey": "stackkit.smart_home.device_card.title",
+          "dataBinding": {
+            "mode": "model_free",
+            "source": "home.state",
+            "slots": [
+              {
+                "slot": "device_state",
+                "fieldPath": "device.state",
+                "valueType": "status_badge"
+              }
+            ]
+          },
+          "actions": [
+            {
+              "actionType": "light.brightness",
+              "labelSource": "renderer_derived",
+              "targetId": "light.living_room_main"
+            }
+          ]
+        }
+      ]
     },
     "vault": {
       "ref": "vault",

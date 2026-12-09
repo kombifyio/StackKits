@@ -335,5 +335,23 @@ Package: foundation.#UseCasePackage & {
 			status: "omitted"
 			reason: "Immich runtime is the digest-pinned selected-PaaS bundle. StackKits does not author a separate Immich configuration file."
 		}
+		uiModules: [{
+			id:              "photos-album-artifact"
+			surface:         "a2ui_card"
+			moduleType:      "a2ui.artifact"
+			autoPlace:       "picker_only"
+			primary:         false
+			titleKey: "stackkit.photos.album_artifact.title"
+			dataBinding: {
+				mode:           "model_free"
+				source:         "connector.resource"
+				mcpResourceUri: "mcp://immich/albums"
+				slots: [{
+					slot:      "album_name"
+					fieldPath: "album.name"
+					valueType: "string"
+				}]
+			}
+		}]
 	}
 }

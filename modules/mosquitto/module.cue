@@ -36,14 +36,14 @@ Contract: foundation.#ModuleContract & {
 		name:     "mosquitto"
 		type:     "application"
 		image:    "docker.io/library/eclipse-mosquitto"
-		tag:      "2.0.22"
+		tag:      "2.1.4-alpine@sha256:fa12172a051310efe5bcb7a6a11b77bd5faacb82cbacd7742aa758bf024fd8e4"
 		required: false
 		status:   "implemented"
 
 		network: networks: ["smart-home-internal"]
 
 		upstream: {
-			github: repo: "eclipse-mosquitto/mosquitto"
+			github: repo:    "eclipse-mosquitto/mosquitto"
 			registry: image: "eclipse-mosquitto"
 			track: "minor"
 		}

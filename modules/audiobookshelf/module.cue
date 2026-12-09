@@ -51,7 +51,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "audiobookshelf"
 		type:     "application"
 		image:    "ghcr.io/advplyr/audiobookshelf"
-		tag:      "2.36.1"
+		tag:      "2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3"
 		required: false
 		status:   "implemented"
 

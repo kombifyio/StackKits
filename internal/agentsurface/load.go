@@ -39,6 +39,9 @@ func LoadPackageSurfaces(repoRoot string) (map[string]Surface, error) {
 		if ref == "" {
 			return nil, fmt.Errorf("package %s omits metadata.useCaseRef", entry.Name())
 		}
+		if err := ValidateUIModules(pkg.AgentSurface.UIModules); err != nil {
+			return nil, fmt.Errorf("package %s agentSurface.uiModules: %w", entry.Name(), err)
+		}
 		pkg.AgentSurface.Ref = ref
 		surfaces[ref] = *pkg.AgentSurface
 	}

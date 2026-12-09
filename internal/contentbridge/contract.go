@@ -3,7 +3,7 @@
 // counts from the self-hosted apps of one server, strictly read-only, and
 // answers them as a `homelab-content/v1` document.
 //
-// The bridge is a separate component. It is not kombify Guard and never
+// The bridge is a separate component. It is not Guard and never
 // travels in Guard's channel. It answers only the consent tier its caller
 // is granted, caches for at most one minute, stores nothing and never logs a
 // payload.

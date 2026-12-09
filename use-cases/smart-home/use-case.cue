@@ -273,6 +273,58 @@ Package: foundation.#UseCasePackage & {
 			status:         "declared"
 			moduleInputRef: "stackkits-home-assistant-runtime"
 		}
+		uiModules: [{
+			id:              "smart-home-household-room"
+			surface:         "dashboard"
+			moduleType:      "smart_home.room"
+			targetDashboard: "household"
+			autoPlace:       "auto_with_undo"
+			primary:         true
+			titleKey: "stackkit.smart_home.room.title"
+			dataBinding: {
+				mode:   "model_free"
+				source: "home.state"
+				slots: [{
+					slot:      "temperature"
+					fieldPath: "climate.temperature_c"
+					valueType: "number"
+				}, {
+					slot:      "front_door_lock_state"
+					fieldPath: "security.front_door_locked"
+					valueType: "status_badge"
+				}]
+			}
+			actions: [{
+				actionType:  "light.toggle"
+				labelSource: "renderer_derived"
+				targetId:    "light.living_room_main"
+			}, {
+				actionType:  "scene.activate"
+				labelSource: "renderer_derived"
+				targetId:    "scene.evening_relax"
+			}]
+		}, {
+			id:              "smart-home-device-card"
+			surface:         "a2ui_card"
+			moduleType:      "a2ui.device_card"
+			autoPlace:       "picker_only"
+			primary:         false
+			titleKey: "stackkit.smart_home.device_card.title"
+			dataBinding: {
+				mode:   "model_free"
+				source: "home.state"
+				slots: [{
+					slot:      "device_state"
+					fieldPath: "device.state"
+					valueType: "status_badge"
+				}]
+			}
+			actions: [{
+				actionType:  "light.brightness"
+				labelSource: "renderer_derived"
+				targetId:    "light.living_room_main"
+			}]
+		}]
 	}
 
 	lifecycle: foundation.#StandardUseCaseLifecycle & {

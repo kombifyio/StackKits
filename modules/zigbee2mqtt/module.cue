@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "zigbee2mqtt"
 		type:     "application"
 		image:    "ghcr.io/koenkk/zigbee2mqtt"
-		tag:      "2.14.1"
+		tag:      "2.14.4@sha256:c8148d9f81561af71078b4d74515911748366c32ca6e8a722923b6d2e53ec76a"
 		required: false
 		status:   "implemented"
 		needs: ["mosquitto"]
@@ -57,7 +57,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo: "Koenkk/zigbee2mqtt"
+			github: repo:    "Koenkk/zigbee2mqtt"
 			registry: image: "ghcr.io/koenkk/zigbee2mqtt"
 			track: "minor"
 		}
@@ -137,13 +137,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["zigbee2mqtt"]
 			environment: {
-				Z2M_ONBOARD_NO_SERVER: "1"
-				ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"
-				ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080"
+				Z2M_ONBOARD_NO_SERVER:                    "1"
+				ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED:      "true"
+				ZIGBEE2MQTT_CONFIG_FRONTEND_PORT:         "8080"
 				ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
-				ZIGBEE2MQTT_CONFIG_MQTT_USER: "stackkit"
-				ZIGBEE2MQTT_CONFIG_SERIAL_PORT: "/dev/zigbee"
-				ZIGBEE2MQTT_DATA: "/app/data"
+				ZIGBEE2MQTT_CONFIG_MQTT_USER:             "stackkit"
+				ZIGBEE2MQTT_CONFIG_SERIAL_PORT:           "/dev/zigbee"
+				ZIGBEE2MQTT_DATA:                         "/app/data"
 			}
 			secretEnvironment: {
 				ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: "mqtt-password"

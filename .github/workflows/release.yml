@@ -626,7 +626,7 @@ jobs:
           path: artifacts/standalone-runtime
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
       - name: Retain exact stable Day-2 evidence
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -635,7 +635,7 @@ jobs:
           path: artifacts/standalone-runtime/stable-day2-live-evidence.json
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
       - name: Retain stable evidence for the terminal release gate
         shell: bash
@@ -794,7 +794,7 @@ jobs:
           path: artifacts/standalone-restore
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
   modern-runtime-e2e:
     name: Modern exact-archive runtime and partition proof
@@ -849,7 +849,7 @@ jobs:
           path: artifacts/modern-runtime
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
   modern-ha-e2e:
     name: Modern measured warm-standby proof
@@ -904,7 +904,7 @@ jobs:
           path: artifacts/modern-ha
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
   modern-terminal-receipt:
     name: Compose exact Modern terminal receipt
@@ -939,7 +939,7 @@ jobs:
           path: artifacts/modern-terminal
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 3
 
   finalize-stable-release:
     name: Publish stable from exact Basement and Modern receipts
@@ -1272,4 +1272,4 @@ jobs:
           path: artifacts/standalone-runtime
           if-no-files-found: error
           compression-level: 0
-          retention-days: 90
+          retention-days: 7

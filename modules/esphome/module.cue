@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "esphome"
 		type:     "application"
 		image:    "ghcr.io/esphome/esphome"
-		tag:      "2026.9.0"
+		tag:      "2026.11.2@sha256:1898bdecfa289519a5a345178f33a10b9d90fee0600d85349660733098bd1e70"
 		required: false
 		status:   "implemented"
 
@@ -56,7 +56,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		upstream: {
-			github: repo: "esphome/esphome"
+			github: repo:    "esphome/esphome"
 			registry: image: "ghcr.io/esphome/esphome"
 			track: "minor"
 		}

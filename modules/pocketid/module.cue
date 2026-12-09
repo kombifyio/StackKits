@@ -89,7 +89,7 @@ Contract: foundation.#ModuleContract & {
 		// integration test (tests/integration/pocketid_e2e_test.go) docker-runs
 		// v2 directly, so this pin keeps the rendered TF and the integration
 		// harness on the same image.
-		tag: "v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+		tag: "2.19.3@sha256:189e03bb73bb86d7108fe81cbe2237c408cff2176b14cd7a39cc12a2ee8b2762"
 		upstream: {
 			github: {repo: "pocket-id/pocket-id"}
 		}

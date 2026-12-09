@@ -101,7 +101,7 @@ Contract: foundation.#ModuleContract & {
 		description: "Document management and file sharing backed by Nextcloud"
 		type:        "storage"
 		image:       "nextcloud"
-		tag:         "30-apache"
+		tag:         "35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
 		upstream: {
 			github: {repo: "nextcloud/server"}
 			pinLine: "30-apache"
@@ -226,7 +226,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for nextcloud"
-		"owner-password": purpose: "Custody secret slot owner-password for nextcloud"
+		"owner-password": purpose:    "Custody secret slot owner-password for nextcloud"
 	}
 	backup: {
 		volumes: [
@@ -248,16 +248,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			dependsOn: ["nextcloud-postgres", "nextcloud-valkey"]
 			environment: {
 				NEXTCLOUD_ADMIN_USER: "owner"
-				OVERWRITEPROTOCOL: "https"
-				POSTGRES_DB: "nextcloud"
-				POSTGRES_HOST: "nextcloud-postgres"
-				POSTGRES_USER: "nextcloud"
-				REDIS_HOST: "nextcloud-valkey"
-				TRUSTED_PROXIES: "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+				OVERWRITEPROTOCOL:    "https"
+				POSTGRES_DB:          "nextcloud"
+				POSTGRES_HOST:        "nextcloud-postgres"
+				POSTGRES_USER:        "nextcloud"
+				REDIS_HOST:           "nextcloud-valkey"
+				TRUSTED_PROXIES:      "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
 			}
 			secretEnvironment: {
 				NEXTCLOUD_ADMIN_PASSWORD: "owner-password"
-				POSTGRES_PASSWORD: "database-password"
+				POSTGRES_PASSWORD:        "database-password"
 			}
 			volumes: [
 				{id: "html", target: "/var/www/html", class: "persistent", backup: true},
@@ -274,7 +274,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["nextcloud-postgres"]
 			environment: {
-				POSTGRES_DB: "nextcloud"
+				POSTGRES_DB:   "nextcloud"
 				POSTGRES_USER: "nextcloud"
 			}
 			secretEnvironment: {

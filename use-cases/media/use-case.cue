@@ -16,7 +16,7 @@ Package: foundation.#UseCasePackage & {
 		version:     "0.1.0"
 		layer:       "application"
 		category:    "media"
-		lifecycle:   "experimental"
+		lifecycle:   "beta"
 		description: "Private household media library and streaming intent centered on the existing opt-in Jellyfin module."
 	}
 
@@ -43,6 +43,17 @@ Package: foundation.#UseCasePackage & {
 		requiresLocalBridge:       false
 		notes: ["Media storage is Owner-custodied; this package does not claim the removed add-on's Sonarr, Radarr, Prowlarr, or Bazarr services."]
 	}
+
+	committed: [
+		{kit: "basement-kit", alternative: "jellyfin", adapter: "standalone-compose", tier: "standard"},
+		{kit: "cloud-kit", alternative: "jellyfin", adapter: "standalone-compose", tier: "standard"},
+	]
+	journey: {
+		outcome: "Open Jellyfin and play an item from the owner-custodied library in a browser or client."
+		invariantData: ["Jellyfin configuration and library metadata"]
+	}
+	recovery: sequence: ["jellyfin/config"]
+	scenarios: [{id: "SK-S1", role: "optional"}]
 
 	computeTiers: {
 		low: {
@@ -137,5 +148,44 @@ Package: foundation.#UseCasePackage & {
 			status: "omitted"
 			reason: "Jellyfin runtime is the digest-pinned selected-PaaS bundle. Library volume is owner-custodied. StackKits does not author a separate Jellyfin configuration file."
 		}
+		uiModules: [{
+			id:              "media-stage"
+			surface:         "dashboard"
+			moduleType:      "media.stage"
+			targetDashboard: "media"
+			autoPlace:       "auto_with_undo"
+			primary:         true
+			titleKey: "stackkit.media.stage.title"
+			dataBinding: {
+				mode:   "model_free"
+				source: "media.space"
+				slots: [{
+					slot:      "now_playing"
+					fieldPath: "playback.title"
+					valueType: "string"
+				}]
+			}
+			actions: [{
+				actionType:  "media.play_pause"
+				labelSource: "renderer_derived"
+				targetId:    "media.player"
+			}]
+		}, {
+			id:              "media-live-card"
+			surface:         "a2ui_card"
+			moduleType:      "a2ui.media_card"
+			autoPlace:       "picker_only"
+			primary:         false
+			titleKey: "stackkit.media.card.title"
+			dataBinding: {
+				mode:   "model_free"
+				source: "media.space"
+				slots: [{
+					slot:      "track"
+					fieldPath: "playback.title"
+					valueType: "string"
+				}]
+			}
+		}]
 	}
 }

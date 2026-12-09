@@ -134,7 +134,7 @@ jobs:
             ${{ runner.temp }}/pocketid-native-${{ matrix.arch }}/builder-cleanup.json
             ${{ runner.temp }}/pocketid-native-${{ matrix.arch }}/builder-daemon.log
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 3
 
   pocketid-index:
     name: Publish qualified PocketID CAS index
@@ -171,4 +171,4 @@ jobs:
           name: pocketid-publication-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pocketid-publication.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7

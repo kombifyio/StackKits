@@ -101,6 +101,7 @@ type Surface struct {
 	Knowledge      *Knowledge     `json:"knowledge,omitempty"`
 	CLIHelpers     []CLIHelper    `json:"cliHelpers"`
 	ConfigBaseline ConfigBaseline `json:"configBaseline"`
+	UIModules      []UIModule     `json:"uiModules,omitempty"`
 }
 
 type Document struct {
@@ -175,6 +176,17 @@ func cloneSurface(src Surface) Surface {
 		dst.Knowledge = &k
 	}
 	dst.CLIHelpers = slices.Clone(src.CLIHelpers)
+	if src.UIModules != nil {
+		dst.UIModules = make([]UIModule, len(src.UIModules))
+		for i, module := range src.UIModules {
+			module.DataBinding.ResourceIDs = slices.Clone(module.DataBinding.ResourceIDs)
+			module.DataBinding.Slots = slices.Clone(module.DataBinding.Slots)
+			module.Surfaces = slices.Clone(module.Surfaces)
+			module.Actions = slices.Clone(module.Actions)
+			module.StatusOnlyActuators = slices.Clone(module.StatusOnlyActuators)
+			dst.UIModules[i] = module
+		}
+	}
 	return dst
 }
 
@@ -295,6 +307,11 @@ func WriteWorkspaceFromSpec(root, specPath string) error {
 }
 
 func CatalogBytes(surfaces map[string]Surface) ([]byte, error) {
+	for ref, surface := range surfaces {
+		if err := ValidateUIModules(surface.UIModules); err != nil {
+			return nil, fmt.Errorf("%s agentSurface.uiModules: %w", ref, err)
+		}
+	}
 	file := catalogFile{SchemaVersion: SchemaVersion, Surfaces: surfaces}
 	if file.Surfaces == nil {
 		file.Surfaces = map[string]Surface{}

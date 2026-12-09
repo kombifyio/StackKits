@@ -81,11 +81,12 @@ stackkit plan
 stackkit apply
 ```
 
-A public domain (own/custom or `kombify.me`) and DNS access (e.g. a `CLOUDFLARE_API_TOKEN`)
-are required so the generated public HTTPS routes resolve and ACME certificates can be issued.
-`stackkit init cloud-kit` refuses to run without `--domain`: pass your own domain (as above)
-or an allocated install zone such as `--domain <zone>.kombify.me`; the shared `kombify.me`
-parent cannot carry a tenant-isolated login cookie.
+A public domain (your own, or an allocated `<zone>.kombify.me`) and DNS access
+(e.g. a `CLOUDFLARE_API_TOKEN`) are required so the generated public HTTPS routes
+resolve and ACME certificates can be issued.
+The Cloud Kit refuses to initialize without `--domain`: pass your own domain (as
+above) or an allocated install zone such as `--domain <zone>.kombify.me`; the
+shared `kombify.me` parent cannot carry a tenant-isolated login cookie.
 
 ## Status
 

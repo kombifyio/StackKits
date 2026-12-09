@@ -68,9 +68,9 @@ Photos:
   Immich:
     description: My photos
 Platform:
-  "kombify Sites":
+  "Sites":
     href: https://sites.example.com
-    description: Personal kombify Sites apps
+    description: Personal Sites apps
 Personal:
   "My Wiki":
     href: https://wiki.example.com
@@ -84,7 +84,7 @@ as the catalog produced them.
 
 ```yaml
 Personal:
-  "kombify Sites":
+  "Sites":
     href: https://sites.example.com
     abbr: KS
 ```
@@ -157,7 +157,7 @@ serves `logo.svg` as Homepage's favicon.
 ### Stack Identity logo
 
 A `stack_identity.v2` projection carries the closed mark a person chose in
-kombify Cloud (monogram, generated or symbol) and, for monogram letters, the
+Cloud (monogram, generated or symbol) and, for monogram letters, the
 wordmark face and case. StackKits renders that mark on the node
 (`resolvedplan.BrandProjection.LogoSVG`, `internal/resolvedplan/brand_logo.go`)
 as a 512 by 512 SVG on a 100 unit view box: the light appearance, without

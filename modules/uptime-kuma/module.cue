@@ -85,7 +85,7 @@ Contract: foundation.#ModuleContract & {
 		type: "monitoring"
 		// Pin matches the release pre-pull list (cmd/stackkit/commands/prepare_docker.go).
 		image: "ghcr.io/louislam/uptime-kuma"
-		tag:   "2.0.2"
+		tag:   "2.5.13@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e"
 		upstream: {
 			github: {repo: "louislam/uptime-kuma"}
 		}

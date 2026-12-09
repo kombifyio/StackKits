@@ -2,8 +2,8 @@
 // Bridge (STACKKITS-PRODUCT-BOUNDARY-STANDARD.md §11, docs/ADR/ADR-0047).
 //
 // The bridge answers consented, read-only counts of the self-hosted apps of
-// one server (Photos from Immich first) to kombify Cloud and the Companion.
-// It is a separate component: not kombify Guard, never in Guard's channel,
+// one server (Photos from Immich first) to Cloud and the Companion.
+// It is a separate component: not Guard, never in Guard's channel,
 // never behind the StackKit identity gateway. It is opt-in and off by
 // default; nothing is read before the owner turns a use case on in Cloud or
 // the Companion.

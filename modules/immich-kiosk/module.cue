@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "immich-kiosk"
 		type:     "application"
 		image:    "ghcr.io/damongolding/immich-kiosk"
-		tag:      "0.44.1"
+		tag:      "0.48.1@sha256:1ab6dde5900d73a71e5385f1d9b970d77dd3e96015d0a22ddd078b4b292122a1"
 		required: false
 		status:   "implemented"
 

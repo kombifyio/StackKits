@@ -523,6 +523,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.63.17 (2026-12-09)
+
+### Fixed
+
+* **delivery:** admit the hosted runner the StackKits lane selects while build service is off
+* **delivery:** bind the publish runner allowlist to the runner_custody declaration
+* **delivery:** update homelab render admission pin
+
+## 0.63.16 (2026-12-09)
+
+### Added
+
+* **agentsurface:** add canonical capability-ui-modules.v1 uiModules contract
+* **media:** promote media use-case to beta for A4 auto-wiring
+
+### Fixed
+
+* **ci:** cap artifact retention at &lt;=7d in public workflow copies
+* **ci:** retry pinned osv-scanner go install on transient proxy resets
+* **release:** harden StackKits publish and module-release reliability
+
+## 0.63.15 (2026-12-08)
+
+### Fixed
+
+* **ci:** resolve GitHub App bot identity via app-slug in terramate-dependency-update
+
 ## 0.63.14 (2026-12-08)
 
 ### Fixed

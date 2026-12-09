@@ -5,7 +5,10 @@
 // atomic; packages compose those modules plus managed/control-plane handoffs.
 package foundation
 
-import "list"
+import (
+	"list"
+	"strings"
+)
 
 #UseCaseLayer: "application" | "platform" | "foundation"
 
@@ -304,6 +307,11 @@ import "list"
 	clientPlugins: [...#UseCaseClientPlugin] | *[]
 	cliHelpers: [...#UseCaseCLIHelper] | *[]
 	configBaseline: #UseCaseConfigBaseline
+	// uiModules is additive: a use case without it keeps the same surface.
+	// Each entry binds a first-party kombify UI module that is unlocked with
+	// the agent surface; it grants no app operations or access.
+	uiModules?: [...#UseCaseUiModuleV1] | *[]
+	_uiModuleIDsUnique: list.UniqueItems([for module in uiModules {module.id}]) & true
 
 	if len(operations) > 0 || knowledge != _|_ || len([for skill in skills if skill.surface == "hosted" {skill.id}]) > 0 {
 		version!: string
@@ -405,6 +413,165 @@ import "list"
 	if status == "omitted" {
 		reason: string
 	}
+}
+
+// #UseCaseUiModuleV1 is the StackKit profile of kombify.capability-ui-modules.v1
+// (public StackKits standards/capability-ui-modules.v1.md). Every module is a first-party
+// kombify declarative UI module: plugins never ship executable UI.
+#UseCaseUiModuleSurface: "dashboard" | "a2ui_card"
+
+#UseCaseUiModuleDashboardType: "smart_home.room" | "media.stage" | "feed.alerts" | "monitoring.status" | "paperwork.household" | "ai.budgets" | "companion.omnibar" | "primitive.value" | "primitive.list" | "primitive.toggle_group" | "primitive.note" | "primitive.app_link"
+
+#UseCaseUiModuleA2UIType: "a2ui.summary" | "a2ui.artifact" | "a2ui.status_card" | "a2ui.metric_card" | "a2ui.list_card" | "a2ui.action_card" | "a2ui.media_card" | "a2ui.device_card"
+
+#UseCaseUiModuleType: #UseCaseUiModuleDashboardType | #UseCaseUiModuleA2UIType
+
+#UseCaseUiModuleDashboard: "household" | "media" | "monitoring"
+
+#UseCaseUiModuleAutoPlace: "auto_with_undo" | "picker_only"
+
+#UseCaseUiModuleChatSurface: "companion_studio" | "floating_panel" | "mobile_companion"
+
+#UseCaseUiModuleStatusOnlyActuator: "lock" | "alarm_control_panel" | "gate" | "garage" | "siren" | "security_panel"
+
+#UseCaseUiModuleDefaultSize: "S" | "M" | "L" | "compact" | "wide" | "large"
+
+#UseCaseUiModuleDataSource: "home.state" | "media.space" | "notifications.feed" | "monitoring.fleet" | "paperwork.household" | "paperwork.lists" | "ai.budgets" | "static.note" | "internal.route" | "connector.resource" | "connector.tool_read"
+
+#UseCaseUiModuleValueType: "string" | "number" | "boolean" | "enum" | "timestamp" | "duration" | "list_item" | "status_badge"
+
+#UseCaseUiModuleActionType: "light.toggle" | "light.brightness" | "switch.toggle" | "scene.activate" | "climate.set_temperature" | "media.play_pause" | "media.volume" | "media.announce" | "toggle.set"
+
+// #UseCaseUiModuleReadOnlyTypes accept no actions[]: the renderer has nothing
+// reversible to bind, and high-risk actuators stay status-only.
+#UseCaseUiModuleReadOnlyTypes: ["primitive.value", "primitive.list", "primitive.note", "primitive.app_link", "monitoring.status", "feed.alerts", "paperwork.household", "ai.budgets", "a2ui.summary", "a2ui.artifact", "a2ui.status_card", "a2ui.metric_card", "a2ui.list_card"]
+
+#UseCaseUiModuleID: =~"^[a-z0-9][a-z0-9._:-]{0,127}$"
+
+#UseCaseUiModuleMessageKey: =~"^[a-z][a-z0-9._-]{1,127}$"
+
+#UseCaseUiModuleOperationID: =~"^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
+
+// Internal kombify routes only; a protocol-relative path is never internal.
+#UseCaseUiModuleInternalPath: =~"^/[a-zA-Z0-9/_-]{1,200}$" & !~"^//"
+
+#UseCaseUiModuleFieldPath: =~"^[a-zA-Z_][a-zA-Z0-9_]*(\\.[a-zA-Z_][a-zA-Z0-9_]*){0,7}$"
+
+#UseCaseUiModuleResourceID: string & =~"^[^\\s]{1,160}$" & !="*" & !="**" & !="all" & !="ALL"
+
+// mcpResourceUri never targets javascript:, data:, file:, or a Render/Cloud
+// media-proxy path (D-2026-10-25-03).
+#UseCaseUiModuleMCPResourceURI: =~"^[a-z][a-z0-9+.-]{1,31}://[^\\s<>\"{}|\\\\^`]{1,256}$" & !~"^(javascript|data|file):" & !~"(onrender\\.com|/api/media/proxy|media[-_]proxy)"
+
+// High-risk actuators (lock, alarm, gate, garage, siren, disarm, security
+// panel, door lock) are strictly status-only and never an action target.
+#UseCaseUiModuleTargetID: strings.MinRunes(1) & strings.MaxRunes(160) & !~"^(lock|alarm_control_panel|alarm|cover\\.gate|gate|garage|siren|disarm|security_panel|door_lock)(\\.|:|_|-|$)"
+
+#UseCaseUiModuleDataBinding: {
+	mode:   "model_free"
+	source: #UseCaseUiModuleDataSource
+
+	// Empty binds zero resources and is never a wildcard.
+	resourceIds?: [...#UseCaseUiModuleResourceID] | *[]
+	resourceIds:  list.MaxItems(64)
+	_resourceIDsUnique: list.UniqueItems(resourceIds) & true
+
+	internalPath?:  #UseCaseUiModuleInternalPath
+	mediaDelivery?: "none" | "direct_origin_or_signed_edge"
+	mcpResourceUri?: #UseCaseUiModuleMCPResourceURI
+	readOperationId?: #UseCaseUiModuleOperationID
+	refreshIntervalSeconds?: int & >=15 & <=86400
+
+	// Typed read-only mappings from the model-free payload into module slots.
+	slots?: [...#UseCaseUiModuleSlotMapping] | *[]
+	slots:  list.MaxItems(32)
+
+	if source == "internal.route" {
+		internalPath!: #UseCaseUiModuleInternalPath
+	}
+	if source == "connector.resource" || source == "connector.tool_read" {
+		// A connector binding is meaningless without at least one slot.
+		slots: list.MinItems(1)
+	}
+	if source == "connector.resource" {
+		mcpResourceUri!: #UseCaseUiModuleMCPResourceURI
+	}
+	if source == "connector.tool_read" {
+		readOperationId!: #UseCaseUiModuleOperationID
+	}
+}
+
+#UseCaseUiModuleSlotMapping: {
+	slot:      =~"^[a-z][a-z0-9_.-]{0,63}$"
+	fieldPath: #UseCaseUiModuleFieldPath
+	valueType: #UseCaseUiModuleValueType
+	unit?:     =~"^[A-Za-z0-9%°/._-]{1,24}$"
+	labelKey?: #UseCaseUiModuleMessageKey
+	emptyBehavior?: "hide" | "dash" | "zero"
+}
+
+// Exactly one of targetId or targetFieldPath binds the reversible target.
+#UseCaseUiModuleAction: {
+	actionType:  #UseCaseUiModuleActionType
+	labelSource: "renderer_derived"
+	operationId?: #UseCaseUiModuleOperationID
+} & ({
+	targetId: #UseCaseUiModuleTargetID
+	targetFieldPath?: _|_
+} | {
+	targetFieldPath: #UseCaseUiModuleFieldPath
+	targetId?: _|_
+})
+
+#UseCaseUiModuleV1: {
+	id:              #UseCaseUiModuleID
+	surface:         #UseCaseUiModuleSurface
+	moduleType:      #UseCaseUiModuleType
+	targetDashboard?: #UseCaseUiModuleDashboard
+	autoPlace:       #UseCaseUiModuleAutoPlace
+	primary:         bool | *false
+	defaultSize?:    #UseCaseUiModuleDefaultSize
+	titleKey?:       #UseCaseUiModuleMessageKey
+	dataBinding:     #UseCaseUiModuleDataBinding
+
+	// Chat surfaces apply only to A2UI live cards; Dashboard modules are
+	// placed on an operational dashboard instead.
+	surfaces?: [...#UseCaseUiModuleChatSurface] & list.MinItems(1) & list.MaxItems(3)
+	_duplicateSurfaces: [for i, chatSurface in surfaces if list.Contains(surfaces[:i], chatSurface) {chatSurface}] & list.MaxItems(0)
+
+	// High-risk actuator classes declared status-only on this module.
+	statusOnlyActuators?: [...#UseCaseUiModuleStatusOnlyActuator] & list.MaxItems(6)
+	_duplicateActuators: [for i, actuator in statusOnlyActuators if list.Contains(statusOnlyActuators[:i], actuator) {actuator}] & list.MaxItems(0)
+
+	actions?: [...#UseCaseUiModuleAction] | *[]
+	actions:  list.MaxItems(16)
+
+	if surface == "dashboard" {
+		targetDashboard!: #UseCaseUiModuleDashboard
+		moduleType:       #UseCaseUiModuleDashboardType
+		surfaces?: _|_
+	}
+	if surface == "a2ui_card" {
+		// A2UI live cards never own a dashboard slot.
+		targetDashboard?: _|_
+		moduleType:       #UseCaseUiModuleA2UIType
+		autoPlace:        "picker_only"
+		primary:          false
+	}
+	if primary {
+		surface:   "dashboard"
+		autoPlace: "auto_with_undo"
+	}
+	if moduleType == "primitive.app_link" {
+		dataBinding: {
+			source:       "internal.route"
+			internalPath: #UseCaseUiModuleInternalPath
+		}
+	}
+	if len([for readOnly in #UseCaseUiModuleReadOnlyTypes if readOnly == moduleType {readOnly}]) > 0 {
+		actions: list.MaxItems(0)
+	}
+	_noWildcardResourceIDs: [for resourceID in dataBinding.resourceIds if resourceID == "*" || resourceID == "**" || resourceID == "all" || resourceID == "ALL" {resourceID}] & list.MaxItems(0)
 }
 
 #UseCaseCommittedCell: {

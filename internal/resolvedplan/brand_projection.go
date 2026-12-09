@@ -3,7 +3,7 @@ package resolvedplan
 // Brand projection (StackSpec.brandProjection, #StackBrandProjectionV1).
 //
 // The projection is a derived, non-authoritative render input compiled from
-// the authoritative Stack Identity (kombify Cloud's record when connected,
+// the authoritative Stack Identity (Cloud's record when connected,
 // else Homelab's local copy). It is never a name store of its own. Every value
 // is a closed set, a bounded number or a bounded single-line text; there is no
 // URL, raw SVG, CSS or upload field anywhere. The compiler re-validates it

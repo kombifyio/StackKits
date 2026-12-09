@@ -11,7 +11,7 @@ import (
 const KombifyLinkClientID = "stackkit-kombify-link"
 
 // kombifyLinkCallbackURLs are the exact portal callbacks of the production and
-// preview channels (kombify Cloud /household/homelab-link/callback).
+// preview channels (Cloud /household/homelab-link/callback).
 var kombifyLinkCallbackURLs = []string{
 	"https://kombify.io/household/homelab-link/callback",
 	"https://preview.kombify.io/household/homelab-link/callback",

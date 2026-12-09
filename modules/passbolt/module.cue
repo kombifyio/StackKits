@@ -60,7 +60,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "passbolt"
 			type:     "application"
 			image:    "docker.io/passbolt/passbolt"
-			tag:      "5.16.0-1-ce"
+			tag:      "5.18.0-3-ce-non-root@sha256:d52df134903c91008c17248ef4639e54de664d7ed84e0f2e581435f01f26b34a"
 			required: false
 			status:   "implemented"
 
@@ -193,7 +193,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"database-password": purpose: "Custody secret slot database-password for passbolt"
+		"database-password": purpose:      "Custody secret slot database-password for passbolt"
 		"database-root-password": purpose: "Custody secret slot database-root-password for passbolt"
 	}
 	backup: {
@@ -218,10 +218,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			dependsOn: ["passbolt-mariadb"]
 			environment: {
 				DATASOURCES_DEFAULT_DATABASE: "passbolt"
-				DATASOURCES_DEFAULT_HOST: "passbolt-mariadb"
+				DATASOURCES_DEFAULT_HOST:     "passbolt-mariadb"
 				DATASOURCES_DEFAULT_USERNAME: "passbolt"
 				PASSBOLT_REGISTRATION_PUBLIC: "false"
-				PASSBOLT_SSL_FORCE: "false"
+				PASSBOLT_SSL_FORCE:           "false"
 			}
 			secretEnvironment: {
 				DATASOURCES_DEFAULT_PASSWORD: "database-password"
@@ -243,10 +243,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["passbolt-mariadb"]
 			environment: {
 				MARIADB_DATABASE: "passbolt"
-				MARIADB_USER: "passbolt"
+				MARIADB_USER:     "passbolt"
 			}
 			secretEnvironment: {
-				MARIADB_PASSWORD: "database-password"
+				MARIADB_PASSWORD:      "database-password"
 				MARIADB_ROOT_PASSWORD: "database-root-password"
 			}
 			volumes: [

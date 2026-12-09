@@ -183,7 +183,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "postgres"
 			type:     "database"
 			image:    "docker.io/library/postgres"
-			tag:      "17.6-alpine"
+			tag:      "17.12-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73"
 			required: false
 			status:   "implemented"
 
@@ -304,14 +304,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			command: ["export ENTE_DB_PASSWORD=\"$(cat \"$STACKKIT_DB_PASSWORD_FILE\")\"; export ENTE_KEY_ENCRYPTION=\"$(cat \"$STACKKIT_ENCRYPTION_KEY_FILE\")\"; export ENTE_KEY_HASH=\"$(cat \"$STACKKIT_HASH_KEY_FILE\")\"; export ENTE_JWT_SECRET=\"$(cat \"$STACKKIT_JWT_SECRET_FILE\")\"; export ENTE_S3_B2_EU_CEN_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ENTE_S3_B2_EU_CEN_SECRET=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec ./museum"]
 			dependsOn: ["ente-postgres", "ente-s3"]
 			environment: {
-				ENTE_DB_HOST: "ente-postgres"
-				ENTE_DB_NAME: "ente_db"
-				ENTE_DB_PORT: "5432"
-				ENTE_DB_SSLMODE: "disable"
-				ENTE_DB_USER: "pguser"
-				ENTE_S3_ARE_LOCAL_BUCKETS: "false"
-				ENTE_S3_B2_EU_CEN_BUCKET: "ente-photos"
-				ENTE_S3_B2_EU_CEN_REGION: "eu-central-1"
+				ENTE_DB_HOST:                "ente-postgres"
+				ENTE_DB_NAME:                "ente_db"
+				ENTE_DB_PORT:                "5432"
+				ENTE_DB_SSLMODE:             "disable"
+				ENTE_DB_USER:                "pguser"
+				ENTE_S3_ARE_LOCAL_BUCKETS:   "false"
+				ENTE_S3_B2_EU_CEN_BUCKET:    "ente-photos"
+				ENTE_S3_B2_EU_CEN_REGION:    "eu-central-1"
 				ENTE_S3_USE_PATH_STYLE_URLS: "true"
 			}
 			secretEnvironment: {}
@@ -331,7 +331,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["ente-postgres"]
 			environment: {
-				POSTGRES_DB: "ente_db"
+				POSTGRES_DB:   "ente_db"
 				POSTGRES_USER: "pguser"
 			}
 			secretEnvironment: {

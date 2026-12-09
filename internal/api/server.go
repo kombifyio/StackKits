@@ -1,4 +1,4 @@
-// Package api provides the HTTP API server for kombify StackKits.
+// Package api provides the HTTP API server for StackKits.
 package api
 
 import (

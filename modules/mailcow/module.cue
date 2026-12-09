@@ -37,7 +37,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "nginx-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/nginx"
-			tag:      "1.30.4-1"
+			tag:      "1.30.7-1@sha256:755ea9e05e616c5d6759950eda32f247d661e2c720b319003a36b236ca86a5f1"
 			required: false
 			status:   "implemented"
 
@@ -57,7 +57,7 @@ Contract: foundation.#ModuleContract & {
 			}
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/nginx"
 				track: "minor"
 			}
@@ -90,14 +90,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "postfix-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/postfix"
-			tag:      "3.10.12-1"
+			tag:      "3.10.13-1@sha256:15030eb0806ffddbafb0085b77892c565b7260b8208c7f11c2bccf94cdded072"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/postfix"
 				track: "minor"
 			}
@@ -135,14 +135,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "dovecot-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/dovecot"
-			tag:      "2.3.21.1-2"
+			tag:      "2.3.21.1-5@sha256:aaebfecec9b3b5e5dd517c50c8b15abde043e11ad406ee3213dc592b29b6c698"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/dovecot"
 				track: "minor"
 			}
@@ -186,14 +186,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "rspamd-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/rspamd"
-			tag:      "4.1.4-1"
+			tag:      "4.2.3-2@sha256:11c3c1c7290f6946781cf65185340ecb088e4aa01107a526a4f5955839d5d67e"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/rspamd"
 				track: "minor"
 			}
@@ -235,14 +235,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "sogo-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/sogo"
-			tag:      "5.12.11-1"
+			tag:      "5.12.13-1@sha256:f6b085494f4582ec069f529d9dd367c0d61134576bbf6bfe4103a5f97671901f"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/sogo"
 				track: "minor"
 			}
@@ -275,14 +275,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "php-fpm-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/phpfpm"
-			tag:      "8.2.29-3"
+			tag:      "8.5.13-1@sha256:3df21d841215b3f2838ac77534e1f61a2e5eafd3ecf7f2a615cf547ad8228bfc"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "mailcow/mailcow-dockerized"
+				github: repo:    "mailcow/mailcow-dockerized"
 				registry: image: "ghcr.io/mailcow/phpfpm"
 				track: "minor"
 			}
@@ -318,7 +318,7 @@ Contract: foundation.#ModuleContract & {
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "MariaDB/server"
+				github: repo:    "MariaDB/server"
 				registry: image: "mariadb"
 				track: "minor"
 			}
@@ -356,14 +356,14 @@ Contract: foundation.#ModuleContract & {
 			name:     "redis-mailcow"
 			type:     "database"
 			image:    "docker.io/library/redis"
-			tag:      "7.4.11-alpine"
+			tag:      "7.4.12-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
 			required: false
 			status:   "implemented"
 
 			network: networks: ["mailcow-internal"]
 
 			upstream: {
-				github: repo: "redis/redis"
+				github: repo:    "redis/redis"
 				registry: image: "redis"
 				track: "minor"
 			}

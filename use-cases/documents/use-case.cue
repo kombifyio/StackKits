@@ -87,6 +87,36 @@ Package: foundation.#UseCasePackage & {
 			status: "omitted"
 			reason: "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."
 		}
+		uiModules: [{
+			id:              "documents-household-inbox"
+			surface:         "dashboard"
+			moduleType:      "paperwork.household"
+			targetDashboard: "household"
+			autoPlace:       "auto_with_undo"
+			primary:         true
+			titleKey: "stackkit.documents.household.title"
+			dataBinding: {
+				mode:   "model_free"
+				source: "paperwork.household"
+			}
+		}, {
+			id:              "documents-archive-artifact"
+			surface:         "a2ui_card"
+			moduleType:      "a2ui.artifact"
+			autoPlace:       "picker_only"
+			primary:         false
+			titleKey: "stackkit.documents.archive_artifact.title"
+			dataBinding: {
+				mode:           "model_free"
+				source:         "connector.resource"
+				mcpResourceUri: "mcp://paperless/documents"
+				slots: [{
+					slot:      "document_title"
+					fieldPath: "document.title"
+					valueType: "string"
+				}]
+			}
+		}]
 	}
 
 }

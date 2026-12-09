@@ -73,7 +73,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "kombify-point"
 		type:  "dns"
 		image: "coredns/coredns"
-		tag:   "1.11.3"
+		tag:   "1.15.0@sha256:0a9d8c8ddf34347eb59aad9a8784f0710de88d6d112726d11d271f9bc6daca26"
 		upstream: {
 			github: {repo: "coredns/coredns"}
 		}

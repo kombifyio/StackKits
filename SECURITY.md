@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Report suspected vulnerabilities in kombify StackKits privately through
+Report suspected vulnerabilities in StackKits privately through
 [GitHub private vulnerability reporting](https://github.com/kombifyio/stackKits/security/advisories/new) or by e-mail to [info@kombify.io](mailto:info@kombify.io) (contact file:
 https://kombify.io/.well-known/security.txt, policy: https://kombify.io/security).
 Never open a public issue, pull request or discussion for a security problem.

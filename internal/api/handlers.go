@@ -83,7 +83,7 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	writeSuccess(w, r, http.StatusOK, map[string]interface{}{
 		"service":     "kombify-stackkits",
 		"version":     s.config.Version,
-		"description": "kombify StackKits — pre-packaged homelab infrastructure templates with CUE validation and OpenTofu generation",
+		"description": "StackKits — pre-packaged homelab infrastructure templates with CUE validation and OpenTofu generation",
 		"openapi":     "/api/v1/openapi.yaml",
 		"capabilities": s.versionedCapabilities([]map[string]interface{}{
 			// Architecture v2

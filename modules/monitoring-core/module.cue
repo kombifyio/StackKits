@@ -90,7 +90,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "otel-gateway"
 		type:  "observability"
 		image: "otel/opentelemetry-collector-contrib"
-		tag:   "0.114.0"
+		tag:   "0.166.0@sha256:3e18fe04181de50bdd72e23ad4a4d6214b54351e63d496f1c58127cc4541ad7f"
 		upstream: {
 			github: {repo: "open-telemetry/opentelemetry-collector-contrib"}
 		}
@@ -158,7 +158,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "victoriametrics"
 		type:  "database"
 		image: "victoriametrics/victoria-metrics"
-		tag:   "v1.139.0"
+		tag:   "1.157.0@sha256:322a7a92fdcc269280e9c38af94c83bc76827a31b792acbc60e44394e7f29c20"
 		upstream: {
 			github: {repo: "VictoriaMetrics/VictoriaMetrics"}
 		}

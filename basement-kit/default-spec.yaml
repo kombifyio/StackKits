@@ -24,7 +24,7 @@
 #      - current resolver output: Coolify + PocketID + TinyAuth + standard apps
 #   2. Public server with custom domain: domain: example.com → Coolify + managed TLS
 #      - network.mode: public
-#      - recommended for kombify Cloud / VPS with your own domain
+#      - recommended for Cloud / VPS with your own domain
 #   3. Public server with kombify.me: domain: kombify.me → Coolify + kombify.me subdomains
 #      - network.mode: public
 #      - requires KOMBIFY_API_KEY during generate/apply

@@ -627,7 +627,7 @@ type AppHealthSpec struct {
 // OwnerConfig holds the owner-provisioning fields that `stackkit init` captures
 // and Homelab may pass through stack-spec handoff. `bootstrapMode` is the
 // current lane selector:
-//   - auto: owner identity is resolved by kombify Cloud/Homelab. StackKits
+//   - auto: owner identity is resolved by Cloud/Homelab. StackKits
 //     must not require or invent owner.email/owner.username in the public spec.
 //   - custom: explicit self-hosted/local Owner. Email and username are required.
 //   - none: no Owner bootstrap for OSS/BYOS or legacy/manual setups.
@@ -1009,7 +1009,7 @@ type NodeContext string
 const (
 	// ContextLocal means a local/private target (behind NAT, no public IP).
 	ContextLocal NodeContext = "local"
-	// ContextCloud means a VPS, dedicated server, or kombify Cloud instance (public IP).
+	// ContextCloud means a VPS, dedicated server, or Cloud instance (public IP).
 	ContextCloud NodeContext = "cloud"
 	// ContextPi means a low-resource ARM64 device (Raspberry Pi, etc.).
 	ContextPi NodeContext = "pi"
@@ -1024,7 +1024,7 @@ const (
 	NetEnvHome NetworkEnvironment = "home"
 	// NetEnvVPS means the server is a VPS/dedicated server with a public IP.
 	NetEnvVPS NetworkEnvironment = "vps"
-	// NetEnvCloud means the server was provisioned via kombify Cloud (SaaS).
+	// NetEnvCloud means the server was provisioned via Cloud (SaaS).
 	NetEnvCloud NetworkEnvironment = "cloud"
 	// NetEnvUnknown means the environment could not be determined.
 	NetEnvUnknown NetworkEnvironment = "unknown"
