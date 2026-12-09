@@ -120,7 +120,7 @@ func RestoreEmergency(ctx context.Context, input EmergencyRestoreInput) (Emergen
 			if metadata && (header.Typeflag == tar.TypeDir || header.Size > maxEmergencyManifestBytes) {
 				return errors.New("invalid emergency archive metadata")
 			}
-			item := EmergencyEntry{Path: name, Directory: header.Typeflag == tar.TypeDir, Bytes: header.Size, Mode: uint32(header.Mode) & 0o777}
+			item := EmergencyEntry{Path: name, Directory: header.Typeflag == tar.TypeDir, Bytes: header.Size, Mode: uint32(header.Mode & 0o777)} // #nosec G115 -- header.Mode is masked to 0o777 before the conversion
 			item.UID, item.GID = header.Uid, header.Gid
 			if item.Directory && item.Bytes != 0 {
 				return errors.New("emergency directory contains file data")

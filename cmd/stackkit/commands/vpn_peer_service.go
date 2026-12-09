@@ -485,7 +485,7 @@ func serveVPNPeerService(ctx context.Context, h vpnHost, driver vpnDriver) error
 			}
 		}
 	}()
-	go func() {
+	go func() { // #nosec G118 -- ctx is already cancelled when this runs; the graceful shutdown needs a fresh, 5 s bounded context
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

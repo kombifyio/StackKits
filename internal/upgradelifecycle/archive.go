@@ -83,7 +83,7 @@ func extractArchive(archivePath, name, root string, maxFiles int, maxBytes int64
 			if header.Size < 0 || total > maxBytes {
 				return fmt.Errorf("archive exceeds %d extracted bytes", maxBytes)
 			}
-			if err := writeExtracted(target, os.FileMode(header.Mode), io.LimitReader(reader, header.Size), header.Size); err != nil {
+			if err := writeExtracted(target, os.FileMode(header.Mode&0o777), io.LimitReader(reader, header.Size), header.Size); err != nil { // #nosec G115 -- header.Mode is masked to 0o777 before the conversion
 				return err
 			}
 		default:
@@ -116,16 +116,16 @@ func extractEntry(root, name string, mode os.FileMode, size uint64, total *int64
 	if mode.IsDir() {
 		return os.MkdirAll(target, 0o700)
 	}
-	if size > uint64(maxBytes) || *total > maxBytes-int64(size) {
+	if maxBytes < 0 || size > uint64(maxBytes) || *total > maxBytes-int64(size) { // #nosec G115 -- maxBytes >= 0 is checked first, and size <= maxBytes <= math.MaxInt64 by the second operand, so both conversions are exact
 		return fmt.Errorf("archive exceeds %d extracted bytes", maxBytes)
 	}
-	*total += int64(size)
+	*total += int64(size) // #nosec G115 -- size <= maxBytes (an int64) was checked above
 	reader, err := open()
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
-	return writeExtracted(target, mode, io.LimitReader(reader, int64(size)), int64(size))
+	return writeExtracted(target, mode, io.LimitReader(reader, int64(size)), int64(size)) // #nosec G115 -- size <= maxBytes (an int64) was checked above
 }
 
 func writeExtracted(target string, mode os.FileMode, reader io.Reader, size int64) error {

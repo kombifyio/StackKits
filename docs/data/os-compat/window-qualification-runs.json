@@ -68,6 +68,30 @@
         },
         "releaseChecksumsSha256": "05387c6429620b25419938f725bb2b957984a66974e8aa74a2b46d64e69d6f76"
       }
+    },
+    {
+      "windowId": "tw-rackday-beta-trio-trace-20261209-c346cb4101d7d7f8",
+      "runId": 48283205283,
+      "release": {
+        "tag": "v0.63.17"
+      },
+      "result": "failed",
+      "closedAt": "2026-12-09T10:37:52.882Z",
+      "archive": null,
+      "releaseChecksumsSha256": null,
+      "matrixSha256": null,
+      "feedSha256": null,
+      "publicPackage": null,
+      "baseOsCells": null,
+      "trioSuites": {
+        "stackkits-standalone-files-restore-ubuntu-24.04": "missing",
+        "stackkits-standalone-photos-restore-ubuntu-24.04": "missing",
+        "stackkits-standalone-vault-restore-ubuntu-24.04": "missing",
+        "strangerBrowser": "missing",
+        "trioTrace": "passed",
+        "trioUpgrade": "missing"
+      },
+      "predecessor": null
     }
   ]
 }

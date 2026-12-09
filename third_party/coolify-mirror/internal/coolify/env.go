@@ -154,7 +154,7 @@ func (e *EnvFile) Save() (string, error) {
 		return "", err
 	}
 	backup := e.Path + ".coolify-mirror-" + time.Now().Format("20060102-150405")
-	if err := os.WriteFile(backup, old, 0o600); err != nil {
+	if err := os.WriteFile(backup, old, 0o600); err != nil { // #nosec G703 -- e.Path is the Coolify .env path read two lines above (coolify.EnvPath in this tool); the backup only appends a timestamp suffix
 		return "", err
 	}
 	tmp := filepath.Join(filepath.Dir(e.Path), ".env.coolify-mirror.tmp")

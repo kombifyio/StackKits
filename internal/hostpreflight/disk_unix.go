@@ -12,5 +12,8 @@ func freeBytes(path string) (uint64, bool) {
 	if err := syscall.Statfs(path, &stat); err != nil {
 		return 0, false
 	}
-	return stat.Bavail * uint64(stat.Bsize), true
+	if stat.Bsize <= 0 {
+		return 0, false
+	}
+	return stat.Bavail * uint64(stat.Bsize), true // #nosec G115 -- stat.Bsize > 0 is checked above
 }

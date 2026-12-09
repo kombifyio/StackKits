@@ -123,7 +123,7 @@ func checkContractSources(root, mainModule string) error {
 			if entry.IsDir() {
 				return nil
 			}
-			content, err := os.ReadFile(path)
+			content, err := os.ReadFile(path) // #nosec G122 -- the contract-check tool reads the reviewed contracts packages of the repository checkout it runs in; no directory in that tree is writable by another principal
 			if err != nil {
 				return err
 			}

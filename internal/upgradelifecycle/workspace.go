@@ -76,9 +76,13 @@ func copyWorkspace(source, target string, maxFiles int, maxBytes int64) error {
 		if count > maxFiles || info.Size() < 0 || total > maxBytes {
 			return fmt.Errorf("workspace exceeds inspection limits (%d files, %d bytes)", maxFiles, maxBytes)
 		}
-		input, err := os.Open(current)
+		input, err := os.Open(current) // #nosec G122 -- the opened file is compared with the Lstat result of this walk entry (os.SameFile) before any byte is copied
 		if err != nil {
 			return err
+		}
+		if opened, statErr := input.Stat(); statErr != nil || !os.SameFile(info, opened) {
+			_ = input.Close()
+			return fmt.Errorf("workspace path %q changed while it was copied", portable)
 		}
 		output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
 		if err != nil {

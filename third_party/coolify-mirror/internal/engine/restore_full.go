@@ -158,7 +158,7 @@ func ApplyFull(ctx context.Context, in *coolify.Instance, f *Fetched, pr *Progre
 		stSafety.Fail(err)
 		return nil, err
 	}
-	_ = os.WriteFile(filepath.Join(safety, "env"), oldEnv, 0o600)
+	_ = os.WriteFile(filepath.Join(safety, "env"), oldEnv, 0o600) // #nosec G703 -- safety is HomeDir/pre-restore-<timestamp> built at line 99; the file name is the constant env
 	stSafety.Finish(safety)
 
 	// 2. Stop the Coolify application (database and redis keep running) and
@@ -211,7 +211,7 @@ func ApplyFull(ctx context.Context, in *coolify.Instance, f *Fetched, pr *Progre
 			}
 		}
 		if envWritten {
-			_ = os.WriteFile(coolify.EnvPath, oldEnv, 0o600)
+			_ = os.WriteFile(coolify.EnvPath, oldEnv, 0o600) // #nosec G703 -- coolify.EnvPath is the constant /data/coolify/source/.env
 		}
 		// The coolify container may already run with the new .env: recreate it.
 		if stackRestarted {

@@ -72,7 +72,7 @@ func ObserveEntrypoint(args []string) (int, bool) {
 }
 
 func readObserveFile(path string, limit int64) string {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G703 -- every caller passes a fixed constant path or SSH_USER_AUTH, which the caller admits only when it starts with /tmp/sshauth. and has no further slash
 	if err != nil {
 		return ""
 	}
@@ -126,7 +126,8 @@ func observeCertificateOK(key ssh.PublicKey, principal string, now time.Time) bo
 			return false
 		}
 	}
-	return cert.ValidAfter <= uint64(now.Unix()) && uint64(now.Unix()) < cert.ValidBefore
+	seconds := now.Unix()
+	return seconds >= 0 && cert.ValidAfter <= uint64(seconds) && uint64(seconds) < cert.ValidBefore // #nosec G115 -- seconds >= 0 is checked first in the same expression
 }
 
 const observeProbe = `

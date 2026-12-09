@@ -119,7 +119,7 @@ func killKomodoOwnedChildren() {
 			if err != nil {
 				continue
 			}
-			stat, err := os.ReadFile("/proc/" + field + "/stat")
+			stat, err := os.ReadFile("/proc/" + field + "/stat") // #nosec G703 -- field is a decimal pid parsed by strconv.Atoi and opened as a pidfd just above; the path stays /proc/<pid>/stat
 			valid := false
 			if err == nil {
 				end := strings.LastIndex(string(stat), ")")

@@ -187,7 +187,10 @@ func (p *TCPProber) Probe(ctx context.Context, address netip.Addr, port int) (Re
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	conn, err := p.dial(ctx, network, netip.AddrPortFrom(address, uint16(port)).String())
+	if port < 1 || port > 65535 {
+		return ResultError, "out_of_scope"
+	}
+	conn, err := p.dial(ctx, network, netip.AddrPortFrom(address, uint16(port)).String()) // #nosec G115 -- port is within 1..65535 (checked above)
 	if err == nil {
 		_ = conn.Close()
 		return ResultReachable, "handshake_completed"

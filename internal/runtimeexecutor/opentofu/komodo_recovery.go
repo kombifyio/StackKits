@@ -202,7 +202,7 @@ func (o *KomodoWorkloadOperations) recoverKomodoOwnership(ctx context.Context, d
 	}
 	journalFile := "komodo-recovery-" + previousID + "-" + targetID + ".json"
 	journalPath := filepath.Join(root, journalFile)
-	if raw, err := os.ReadFile(journalPath); err == nil {
+	if raw, err := os.ReadFile(journalPath); err == nil { // #nosec G703 -- previousID and targetID passed komodoStackIDPattern (24 hex characters) or the literal none at the top of the function, so the journal name has no separator
 		if len(raw) > 65536 || json.Unmarshal(raw, &journal) != nil || journal.Version != "stackkit.komodo-provider-recovery/v1" || localevidence.VerifyOwnerPolicyState(workspace, journal.signingBytes(), journal.Signature) != nil || journal.PreviousID != previousID || journal.TargetID != targetID || journal.ArtifactDigest != i.ArtifactDigest || journal.ComposeDigest != intent.ComposeDigest || journal.EnvDigest != intent.EnvDigest || (journal.DataDigest != dataDigest && (prior == nil || prior.Deployment.ExternalID != targetID)) || journal.Target.ServerID != cfg.ServerID || journal.Target.Deployment.AppName != project {
 			return errors.New("Komodo recovery must resume its original signed exact-ID/data admission")
 		}

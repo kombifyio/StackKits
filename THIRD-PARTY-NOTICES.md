@@ -261,6 +261,31 @@ redistribution right. The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
 Python and Debian dependency notices remain in the upstream image;
 [Python's license](https://docs.python.org/3.14/license.html) applies.
 
+## Windows client Home Node root filesystem
+
+The signed Homelab Windows client (MSI, Burn setup and zip, built by
+`homelab/scripts/package-windows-client.ps1`) carries one unmodified
+Canonical file, `ubuntu-26.04.1-wsl-amd64.wsl` (Ubuntu 26.04.1 LTS WSL root
+filesystem, a gzip tar of the Ubuntu filesystem, 418495746 bytes), SHA256
+`48d56724b5c8e60f24893e83e73bbb58c60b3ca22fba3da977075420acd54104`, from
+[releases.ubuntu.com/26.04.1](https://releases.ubuntu.com/26.04.1/)
+(checked against that directory's `SHA256SUMS` before every use by
+`homelab/scripts/read-home-node-rootfs.ps1`). It is staged as
+`home-node\ubuntu-base-amd64.tar.gz` beside a generated
+`home-node-rootfs-carry.json` and is imported into a dedicated `kombify-home-node`
+WSL2 distribution on the person's own PC only when they choose "Set up Home
+Node". It is not linked into any kombify binary.
+
+The image is a collection of Ubuntu packages, each under its own free-software
+license (GPL-2.0, GPL-3.0, LGPL, BSD, MIT, Apache-2.0 and others); the
+copyright and license text of every package stays in the image under
+`/usr/share/doc/<package>/copyright`, `/usr/share/common-licenses` and
+`/usr/share/doc/base-files/copyright`. The corresponding source of each package
+is available from the Ubuntu archive (`apt source <package>` inside the
+distribution, or [archive.ubuntu.com](https://archive.ubuntu.com/ubuntu/)).
+"Ubuntu" is a trademark of Canonical Ltd.; the file is redistributed
+unmodified under [Canonical's intellectual property policy](https://ubuntu.com/legal/intellectual-property-policy).
+
 ## Go module linked into the `stackkit` CLI
 
 Facts only: a Go module compiled into the CLI binary (not a separate bundled

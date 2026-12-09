@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -73,7 +75,10 @@ func (s *Server) runServiceStackAction(ctx context.Context, resp stackActionResp
 	}
 	serviceResult.DesiredState = result.DesiredState
 	serviceResult.ObservedState = result.ObservedState
-	serviceResult.Revision = int64(result.Revision)
+	if result.Revision > math.MaxInt64 {
+		return serviceStackActionError(resp, fmt.Errorf("service revision %d exceeds the supported range", result.Revision))
+	}
+	serviceResult.Revision = int64(result.Revision) // #nosec G115 -- result.Revision <= math.MaxInt64 is checked just above
 	serviceResult.ReasonCode = result.ReasonCode
 	serviceResult.Retryable = result.Retryable
 	serviceResult.EvidenceRef = result.EvidenceRef

@@ -691,7 +691,7 @@ func cmdServe(ctx context.Context, args []string) error {
 		*key = os.Getenv(engine.KeyEnv)
 	}
 	if *key == "" {
-		if b, err := os.ReadFile(file + ".key"); err == nil {
+		if b, err := os.ReadFile(file + ".key"); err == nil { // #nosec G703 -- file is the operator-supplied FILE argument of the serve command
 			*key = strings.TrimSpace(string(b))
 		}
 	}
@@ -1056,7 +1056,7 @@ func cmdRestore(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		archive, err := os.Open(f.Path)
+		archive, err := os.Open(f.Path) // #nosec G703 -- f.Path is the archive named by the operator on this CLI invocation or the file this run downloaded itself
 		if err != nil {
 			return err
 		}
@@ -1098,7 +1098,7 @@ func cmdRestore(ctx context.Context, args []string) error {
 		redeployed = len(checks) > 0
 	}
 	if f.Downloaded && !*keepDownload {
-		if err := os.Remove(f.Path); err == nil {
+		if err := os.Remove(f.Path); err == nil { // #nosec G703 -- removes only the file this run downloaded (f.Downloaded) unless --keep-download
 			fmt.Println("  note: the downloaded backup copy was deleted (the source server still has it)")
 		}
 	}

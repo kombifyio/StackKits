@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"regexp"
 	"slices"
@@ -583,6 +584,16 @@ func (e Engine) hostKeyFor(ctx context.Context, cert *ssh.Certificate) (string, 
 	return "", errors.New("the host certificate certifies a key this server does not hold as a host key")
 }
 
+// certificateTime converts an SSH certificate validity bound. A bound above the
+// signed range (CertTimeInfinity is 2^64-1) saturates instead of wrapping into
+// the past.
+func certificateTime(seconds uint64) time.Time {
+	if seconds > math.MaxInt64 {
+		seconds = math.MaxInt64
+	}
+	return time.Unix(int64(seconds), 0).UTC() // #nosec G115 -- seconds is clamped to math.MaxInt64 above
+}
+
 // ValidateHostCertificate checks one host certificate for this server: an
 // OpenSSH host certificate, signed, currently valid, with a finite lifetime,
 // naming every host name as a principal and certifying one of sshd's
@@ -849,7 +860,7 @@ func (o *observation) sshHostCertificate(ctx context.Context, state SSHAccessSta
 		return o.finish(c, StateDrifted, "the recorded host certificate is invalid", err.Error()), true
 	}
 	now := o.now()
-	validAfter, validBefore := time.Unix(int64(cert.ValidAfter), 0).UTC(), time.Unix(int64(cert.ValidBefore), 0).UTC()
+	validAfter, validBefore := certificateTime(cert.ValidAfter), certificateTime(cert.ValidBefore)
 	switch {
 	case !now.Before(validBefore):
 		c.Remediation, c.ReasonCode = renew, ReasonHostCertificateExpired

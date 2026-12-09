@@ -259,7 +259,7 @@ func javaJoinCheck(host string, port int, _ string) (string, error) {
 	handshake := append(minecraftVarint(0), minecraftVarint(protocol)...)
 	handshake = append(handshake, minecraftVarint(len(host))...)
 	handshake = append(handshake, host...)
-	handshake = binary.BigEndian.AppendUint16(handshake, uint16(port))
+	handshake = binary.BigEndian.AppendUint16(handshake, uint16(port)) // #nosec G115 -- net.DialTimeout with this port succeeded above, and it rejects a port outside 0-65535
 	handshake = append(handshake, minecraftVarint(2)...)
 	name := "StackKitsProbe"
 	login := append(minecraftVarint(0), minecraftVarint(len(name))...)
@@ -327,7 +327,7 @@ func javaServerListPing(host string, port int) (string, int, error) {
 	handshake := append(varint(0), varint(767)...)
 	handshake = append(handshake, varint(len(host))...)
 	handshake = append(handshake, host...)
-	handshake = binary.BigEndian.AppendUint16(handshake, uint16(port))
+	handshake = binary.BigEndian.AppendUint16(handshake, uint16(port)) // #nosec G115 -- net.DialTimeout with this port succeeded above, and it rejects a port outside 0-65535
 	handshake = append(handshake, varint(1)...)
 	packet := append(varint(len(handshake)), handshake...)
 	packet = append(packet, varint(1)...)
@@ -448,9 +448,9 @@ func terrariaHandshake(host string, port int, password string) (string, error) {
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	version := "Terraria326" // 1.4.5 protocol
-	payload := append([]byte{1, byte(len(version))}, version...)
-	packet := binary.LittleEndian.AppendUint16(nil, uint16(len(payload)+2))
+	version := "Terraria326"                                                // 1.4.5 protocol
+	payload := append([]byte{1, byte(len(version))}, version...)            // #nosec G115 -- version is the constant 11-byte string above
+	packet := binary.LittleEndian.AppendUint16(nil, uint16(len(payload)+2)) // #nosec G115 -- payload is 13 bytes (two header bytes and the constant version string)
 	packet = append(packet, payload...)
 	if _, err := conn.Write(packet); err != nil {
 		return "", err
@@ -480,8 +480,8 @@ func terrariaHandshake(host string, port int, password string) (string, error) {
 	if len(password) > 127 {
 		return "", errors.New("join password is too long")
 	}
-	answer := append([]byte{38, byte(len(password))}, password...)
-	if _, err := conn.Write(append(binary.LittleEndian.AppendUint16(nil, uint16(len(answer)+2)), answer...)); err != nil {
+	answer := append([]byte{38, byte(len(password))}, password...)                                                         // #nosec G115 -- len(password) <= 127 is checked just above
+	if _, err := conn.Write(append(binary.LittleEndian.AppendUint16(nil, uint16(len(answer)+2)), answer...)); err != nil { // #nosec G115 -- answer is at most 129 bytes (len(password) <= 127 is checked above)
 		return "", err
 	}
 	if _, err := io.ReadFull(conn, header); err != nil {
@@ -511,7 +511,7 @@ func steamNetworkingChallenge(host string, port int, _ string) (string, error) {
 	message := append([]byte{0x0d}, connectionID...)
 	message = binary.LittleEndian.AppendUint64(append(message, 0x19), uint64(time.Now().UnixMicro()))
 	message = append(message, 0x20, 11)
-	packet := binary.LittleEndian.AppendUint16([]byte{32}, uint16(len(message)))
+	packet := binary.LittleEndian.AppendUint16([]byte{32}, uint16(len(message))) // #nosec G115 -- message is the 16-byte challenge request assembled above
 	packet = append(packet, message...)
 	packet = append(packet, make([]byte, 512-len(packet))...)
 	if _, err := conn.Write(packet); err != nil {

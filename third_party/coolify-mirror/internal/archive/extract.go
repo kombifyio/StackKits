@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -354,8 +355,14 @@ func (x *Extractor) Entry(rel string, hdr *tar.Header, r io.Reader, linkRel stri
 		case tar.TypeBlock:
 			want = unix.S_IFBLK
 		}
-		dev := unix.Mkdev(uint32(hdr.Devmajor), uint32(hdr.Devminor))
-		if err := unix.Mknodat(pfd, base, mode|want, int(dev)); err != nil {
+		// The archive is input: a device number outside uint32 is refused rather
+		// than truncated into a different device.
+		if hdr.Devmajor < 0 || hdr.Devmajor > math.MaxUint32 || hdr.Devminor < 0 || hdr.Devminor > math.MaxUint32 {
+			x.warn("mknod %s: device %d:%d out of range", target, hdr.Devmajor, hdr.Devminor)
+			return nil
+		}
+		dev := unix.Mkdev(uint32(hdr.Devmajor), uint32(hdr.Devminor))        // #nosec G115 -- both numbers are checked to lie in 0..math.MaxUint32 just above
+		if err := unix.Mknodat(pfd, base, mode|want, int(dev)); err != nil { // #nosec G115 -- unix.Mknodat takes the device number as int and hands the same 64 bits to the kernel, so a value above math.MaxInt carries the identical bit pattern
 			x.warn("mknod %s: %v", target, err)
 			return nil
 		}

@@ -73,7 +73,7 @@ func FreeSpace(path string) int64 {
 	var st unix.Statfs_t
 	for p := path; ; p = filepath.Dir(p) {
 		if err := unix.Statfs(p, &st); err == nil {
-			return int64(st.Bavail) * int64(st.Bsize)
+			return int64(st.Bavail) * int64(st.Bsize) // #nosec G115 -- statfs block counts and sizes of one filesystem; the byte total stays below 2^63 (8 EiB)
 		}
 		if p == "/" || p == "." {
 			return -1

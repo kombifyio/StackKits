@@ -391,7 +391,7 @@ func encryptHomeWebPush(subscription homePushSubscription, payload []byte) ([]by
 	header := make([]byte, 0, 16+4+1+len(senderRaw))
 	header = append(header, salt...)
 	header = binary.BigEndian.AppendUint32(header, homePushRecordSize)
-	header = append(header, byte(len(senderRaw)))
+	header = append(header, byte(len(senderRaw))) // #nosec G115 -- senderRaw is the 65-byte uncompressed P-256 public key of sender.PublicKey().Bytes()
 	header = append(header, senderRaw...)
 	return append(header, ciphertext...), nil
 }

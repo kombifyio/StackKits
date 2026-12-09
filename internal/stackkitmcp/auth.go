@@ -38,7 +38,7 @@ func ResolveAgentCredential() (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G703 -- path is the operator-set STACKKIT_MCP_AGENT_CREDENTIAL_FILE environment value of the MCP process
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", AgentCredentialFileEnv, err)
 	}
@@ -61,7 +61,7 @@ func ResolveMCPToken(flagValue string) (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G703 -- path is the operator-set MCP token file environment value of the MCP process
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", MCPTokenFileEnv, err)
 	}

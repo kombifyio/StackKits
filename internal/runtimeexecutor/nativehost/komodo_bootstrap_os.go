@@ -635,7 +635,7 @@ func (o *osKomodoBootstrapOperations) verifyControlTLS(ctx context.Context, doma
 		return errors.New("Komodo control listener did not prove Kit-rooted TLS 1.3")
 	}
 	connection.Close()
-	tls12 := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{RootCAs: roots, ServerName: "komodo-control." + domain, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}}
+	tls12 := &tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{RootCAs: roots, ServerName: "komodo-control." + domain, MinVersion: tls.VersionTLS12, MaxVersion: tls.VersionTLS12}} // #nosec G402 -- deliberate probe: capping the dial at TLS 1.2 proves the control listener refuses it (the next lines fail the step unless the handshake errors with a protocol-version error)
 	connection, err = tls12.DialContext(ctx, "tcp", net.JoinHostPort(address, "8443"))
 	if connection != nil {
 		connection.Close()

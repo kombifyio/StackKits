@@ -34,5 +34,5 @@ func effectiveUser() (uint32, bool) {
 	if uid < 0 {
 		return 0, false
 	}
-	return uint32(uid), true
+	return uint32(uid), true // #nosec G115 -- uid >= 0 is checked above and a uid is a 32-bit value
 }

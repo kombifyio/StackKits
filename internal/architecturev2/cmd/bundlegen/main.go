@@ -1158,7 +1158,7 @@ func writeProjectedSource(repoRoot, relativePath string, data []byte) error {
 	if err := ensureProjectedDirectory(repoRoot, filepath.Dir(path)); err != nil {
 		return err
 	}
-	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 { // #nosec G703 -- path came from guardedRepositoryPath, which refuses any path outside the repository root; this generator runs on the developer or CI checkout
 		return fmt.Errorf("refusing to replace symlinked projected source %s", relativePath)
 	} else if statErr != nil && !os.IsNotExist(statErr) {
 		return statErr
@@ -1172,7 +1172,7 @@ func writeProjectedSource(repoRoot, relativePath string, data []byte) error {
 	defer func() {
 		_ = temporary.Close()
 		if !installed {
-			_ = os.Remove(temporaryPath)
+			_ = os.Remove(temporaryPath) // #nosec G703 -- temporaryPath is the name of the temp file os.CreateTemp created beside the guarded target a few lines above
 		}
 	}()
 	if err := temporary.Chmod(0o644); err != nil {

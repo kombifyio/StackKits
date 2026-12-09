@@ -266,7 +266,7 @@ func handOverCustody(workspace string, uid, gid int) error {
 		if err != nil {
 			return err
 		}
-		return os.Lchown(path, uid, gid)
+		return os.Lchown(path, uid, gid) // #nosec G122 -- Lchown never follows a symlink, so a path swapped for a link after the walk changes the link itself, not its target
 	})
 }
 

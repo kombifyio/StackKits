@@ -446,7 +446,7 @@ func withPreparedPublicUpgradeCapture(
 		workspace, filepath.FromSlash(architectureV2ApplyEvidenceRoot), "receipts",
 		strings.TrimPrefix(applyResult.ResultHash(), "sha256:")+".json",
 	)
-	applyReceipt, err := os.ReadFile(applyReceiptPath)
+	applyReceipt, err := os.ReadFile(applyReceiptPath) // #nosec G703 -- workspace is the CLI workspace; the file name is sha256:<hex> of the verified apply result (ResultHash) below the fixed receipts directory
 	if err != nil {
 		return fmt.Errorf("read current Apply receipt: %w", err)
 	}

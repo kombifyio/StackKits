@@ -211,13 +211,13 @@ func promptConnectToken(errOut io.Writer) (string, error) {
 func fetchConnectInstaller(ctx context.Context, origin string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, connectInstallerWindow)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/install.sh", nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/install.sh", nil) // #nosec G704 -- origin is the output of connectOrigin (scheme://host of the operator-chosen --server/env value or the public default; https, or http only for loopback) and the path is the constant /install.sh
 	if err != nil {
 		return nil, err
 	}
 	// A redirect could leave the validated origin, so none is followed.
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request) //nolint:gosec // origin validated by connectOrigin
+	response, err := client.Do(request) // #nosec G704 -- origin validated by connectOrigin; same operator-chosen origin as the request built above (connectOrigin)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach the Homelab installer at %s: %w; check this server’s network access and copy the --server origin from the Homelab own-server setup (public default %s)", origin, err, defaultConnectOrigin)
 	}

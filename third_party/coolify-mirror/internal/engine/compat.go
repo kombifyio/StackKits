@@ -214,12 +214,12 @@ func lookupCompat(ctx context.Context, version string) (CompatEntry, bool) {
 func getJSON(ctx context.Context, url string, dst any) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil) // #nosec G704 -- url is the CompatURL package constant (the project's own compat.json) or the operator-set COOLIFY_MIRROR_COMPAT_URL environment value
 	if err != nil {
 		return err
 	}
 	req.Header.Set("User-Agent", "coolify-mirror/"+Version)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- same url as the request built above
 	if err != nil {
 		return err
 	}

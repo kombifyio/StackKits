@@ -144,7 +144,7 @@ func applyFileChange(change FileChange) (StepRecord, error) {
 	}
 	if change.Backup && readErr == nil {
 		backup := change.Path + ".stackkit-backup"
-		if err := os.WriteFile(backup, existing, mode); err != nil {
+		if err := os.WriteFile(backup, existing, mode); err != nil { // #nosec G703 -- change.Path comes from the fixed remediation catalogue in resolutions.go (/etc/docker/daemon.json, /etc/fstab, apt source lists); the backup only appends a suffix
 			step.Status, step.Detail = "failed", boundedRemediationDetail(err.Error())
 			return step, fmt.Errorf("back up %s: %w", change.Path, err)
 		}
@@ -154,7 +154,7 @@ func applyFileChange(change FileChange) (StepRecord, error) {
 		step.Status, step.Detail = "failed", boundedRemediationDetail(err.Error())
 		return step, fmt.Errorf("create directory for %s: %w", change.Path, err)
 	}
-	if err := os.WriteFile(change.Path, next, mode); err != nil {
+	if err := os.WriteFile(change.Path, next, mode); err != nil { // #nosec G703 -- change.Path comes from the fixed remediation catalogue in resolutions.go
 		step.Status, step.Detail = "failed", boundedRemediationDetail(err.Error())
 		return step, fmt.Errorf("write %s: %w", change.Path, err)
 	}

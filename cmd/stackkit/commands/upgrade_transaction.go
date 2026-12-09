@@ -1317,7 +1317,7 @@ func writePrivateInventoryDocument(document []byte) (path string, cleanup func()
 	}
 	cleanup = func() { _ = os.RemoveAll(directory) }
 	path = filepath.Join(directory, "inventory.json")
-	if err := os.WriteFile(path, document, 0o600); err != nil {
+	if err := os.WriteFile(path, document, 0o600); err != nil { // #nosec G703 -- path is inventory.json inside the private directory os.MkdirTemp created a few lines above
 		cleanup()
 		return "", nil, err
 	}

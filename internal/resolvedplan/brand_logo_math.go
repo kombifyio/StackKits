@@ -95,8 +95,8 @@ func fdlibmKernelCos(x, y float64) float64 {
 
 // fdlibmRemPio2 handles |x| <= 2^19*pi/2; ok is false beyond.
 func fdlibmRemPio2(x float64) (n int, y0, y1 float64, ok bool) {
-	hx := int32(fdlibmHigh(x))
-	ix := uint32(hx) & 0x7fffffff
+	hx := int32(fdlibmHigh(x))    // #nosec G115 -- fdlibm reinterprets the high word of the IEEE-754 bits as signed; the wrap is the specified behaviour
+	ix := uint32(hx) & 0x7fffffff // #nosec G115 -- bit reinterpretation of the signed high word, masked to 31 bits
 	if ix <= 0x3fe921fb {
 		return 0, x, 0, true
 	}

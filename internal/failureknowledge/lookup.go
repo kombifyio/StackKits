@@ -114,7 +114,7 @@ func DefaultSnapshotPath() (string, bool) {
 }
 
 func fileExists(path string) bool {
-	info, err := os.Stat(path)
+	info, err := os.Stat(path) // #nosec G703 -- path is the operator's STACKKIT_FAILURE_SNAPSHOT override, the stackkit CLI's own --snapshot flag (OpenSnapshot via cmd/stackkit/commands/failures.go), or one of three fixed snapshot names beside the running executable; it is only stat'ed as the invoking user, no network or request input reaches it
 	return err == nil && info.Mode().IsRegular()
 }
 

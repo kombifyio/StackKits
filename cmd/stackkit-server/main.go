@@ -463,7 +463,7 @@ func resolveAPIKey(flagVal string, allowUnauthenticated bool, productionGuards b
 	// A file keeps the key out of the process environment, which container
 	// inspection and the Docker socket proxy would otherwise expose.
 	if path := strings.TrimSpace(os.Getenv("STACKKITS_API_KEY_FILE")); key == "" && path != "" {
-		raw, err := os.ReadFile(path) //nolint:gosec // operator-configured credential file
+		raw, err := os.ReadFile(path) // #nosec G703 -- operator-configured credential file: path is the operator-set STACKKITS_API_KEY_FILE environment value of the server process; no request input reaches it
 		if err != nil {
 			return "", fmt.Errorf("STACKKITS_API_KEY_FILE: %w", err)
 		}

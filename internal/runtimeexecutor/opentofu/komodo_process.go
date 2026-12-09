@@ -124,9 +124,9 @@ func RunKomodoTofuOwner(ctx context.Context) (int, error) {
 		// remain after the application parent dies; never recursively remove it.
 		directory := filepath.Dir(endpoint)
 		if filepath.Dir(directory) == "/tmp" && strings.HasPrefix(filepath.Base(directory), "stackkit-lease-") && filepath.Base(endpoint) == "lease.sock" {
-			if info, err := os.Lstat(directory); err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm() == 0700 {
-				os.Remove(endpoint)
-				os.Remove(directory)
+			if info, err := os.Lstat(directory); err == nil && info.IsDir() && info.Mode()&os.ModeSymlink == 0 && info.Mode().Perm() == 0700 { // #nosec G703 -- directory is checked just above to be /tmp/stackkit-lease-* holding lease.sock; the removal below happens only for a private (0700) real directory
+				os.Remove(endpoint)  // #nosec G703 -- endpoint is lease.sock inside the verified /tmp/stackkit-lease-* directory (condition above)
+				os.Remove(directory) // #nosec G703 -- non-recursive removal of the verified private /tmp/stackkit-lease-* directory (condition above)
 			}
 		}
 	}()

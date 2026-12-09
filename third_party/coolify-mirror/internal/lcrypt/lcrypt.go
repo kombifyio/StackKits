@@ -187,7 +187,7 @@ func pkcs7Pad(b []byte, size int) []byte {
 	out := make([]byte, len(b)+n)
 	copy(out, b)
 	for i := len(b); i < len(out); i++ {
-		out[i] = byte(n)
+		out[i] = byte(n) // #nosec G115 -- PKCS#7 padding length n = size - len(b)%size is at most the AES block size (16)
 	}
 	return out
 }

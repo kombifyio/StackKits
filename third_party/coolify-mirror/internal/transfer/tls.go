@@ -108,7 +108,10 @@ func pinnedConfig(pin, sni string) (*tls.Config, error) {
 		MinVersion: tls.VersionTLS12,
 		ServerName: sni,
 		// Chain/name checks are replaced by the exact public-key pin below.
-		InsecureSkipVerify: true, //nolint:gosec
+		InsecureSkipVerify: true, // #nosec G402 -- chain and name checks are replaced by the exact public-key pin in VerifyPeerCertificate, which rejects every certificate that is not the pinned key
+		// No resumed session can skip the pin: tickets are off and the client
+		// has no session cache.
+		SessionTicketsDisabled: true,
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
 			if len(raw) == 0 {
 				return errors.New("the source server sent no certificate")

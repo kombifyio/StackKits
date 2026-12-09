@@ -460,6 +460,6 @@ func missingProviderMirrorError() error {
 }
 
 func directoryExists(path string) bool {
-	info, err := os.Stat(path)
+	info, err := os.Stat(path) // #nosec G703 -- callers pass the operator-set provider directory environment value or fixed candidate directories beside the executable
 	return err == nil && info.IsDir()
 }

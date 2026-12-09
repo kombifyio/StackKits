@@ -600,11 +600,11 @@ func readOptionalFile(path string) []byte {
 	if strings.TrimSpace(path) == "" {
 		return nil
 	}
-	info, err := os.Lstat(path)
+	info, err := os.Lstat(path) // #nosec G703 -- every caller passes a workspace-derived custody path or a fixed /home/<user>/.ssh path; the file is read only when it is a regular, non-symlink file
 	if err != nil || info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
 		return nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G703 -- same path as the Lstat above, accepted only as a regular non-symlink file
 	if err != nil {
 		return nil
 	}

@@ -81,7 +81,7 @@ func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peer
 		Handler: homeSignerHandler(absolute), ReadHeaderTimeout: homeSignerReadHeaderTimeout,
 		ReadTimeout: homeSignerRequestTimeout, WriteTimeout: homeSignerRequestTimeout, MaxHeaderBytes: 16 << 10,
 	}
-	go func() {
+	go func() { // #nosec G118 -- ctx is already cancelled when this runs; the graceful shutdown needs a fresh, 5 s bounded context
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -248,7 +248,7 @@ func (c *homeSignerClient) RecoveryHandler() http.Handler {
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_recovery_request", false)
 			return
 		}
-		forward, err := http.NewRequestWithContext(r.Context(), r.Method, "http://identity-signer"+r.URL.Path, bytes.NewReader(body))
+		forward, err := http.NewRequestWithContext(r.Context(), r.Method, "http://identity-signer"+r.URL.Path, bytes.NewReader(body)) // #nosec G704 -- the transport dials only the fixed signer unix socket whatever the URL host says; r.URL.Path can only be one of the recovery routes registered as exact ServeMux patterns in home_hub.go
 		if err != nil {
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_recovery_request", false)
 			return
@@ -259,7 +259,7 @@ func (c *homeSignerClient) RecoveryHandler() http.Handler {
 		if contentType := r.Header.Get("Content-Type"); contentType != "" {
 			forward.Header.Set("Content-Type", contentType)
 		}
-		response, err := c.client.Do(forward)
+		response, err := c.client.Do(forward) // #nosec G704 -- c.client dials only the fixed signer unix socket and never follows redirects (CheckRedirect returns ErrUseLastResponse in NewHomeAuthoritySignerClient)
 		if err != nil {
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "recovery_unavailable", true)
 			return

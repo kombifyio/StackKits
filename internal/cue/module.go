@@ -209,7 +209,7 @@ func hashCUEFile(h hash.Hash, label, filePath string, buf []byte) error {
 		return err
 	}
 	var lenBuf [8]byte
-	binary.LittleEndian.PutUint64(lenBuf[:], uint64(n))
+	binary.LittleEndian.PutUint64(lenBuf[:], uint64(n)) // #nosec G115 -- n is the byte count of a successful io.CopyBuffer, never negative
 	_, _ = h.Write(lenBuf[:])
 	return nil
 }

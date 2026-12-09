@@ -236,7 +236,7 @@ func validateArchitectureAuthorityRoot(root string) error {
 		filepath.Join("foundation", "architecture_v2_catalog.cue"),
 	}
 	for _, relativePath := range required {
-		info, err := os.Stat(filepath.Join(root, relativePath))
+		info, err := os.Stat(filepath.Join(root, relativePath)) // #nosec G703 -- relativePath ranges over the fixed required list above; root is the operator-selected StackKits root of this CLI run
 		if err != nil {
 			return fmt.Errorf("missing %s: %w", filepath.ToSlash(relativePath), err)
 		}

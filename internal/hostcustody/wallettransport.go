@@ -272,7 +272,7 @@ func publicP256(jwk WalletTransportJWK) (*ecdh.PublicKey, error) {
 
 func lengthPrefixed(data []byte) []byte {
 	out := make([]byte, 4+len(data))
-	out[0], out[1], out[2], out[3] = byte(len(data)>>24), byte(len(data)>>16), byte(len(data)>>8), byte(len(data))
+	out[0], out[1], out[2], out[3] = byte(len(data)>>24), byte(len(data)>>16), byte(len(data)>>8), byte(len(data)) // #nosec G115 -- the only callers (ConcatKDF inputs, line 211) pass the constant walletTransportAlg and nil, so len(data) is tiny; the bytes are an explicit big-endian split
 	copy(out[4:], data)
 	return out
 }

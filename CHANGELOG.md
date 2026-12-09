@@ -525,6 +525,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.63.19 (2026-12-09)
+
+### Fixed
+
+* **deps:** update internal products
+* **homelab:** carry the pinned Ubuntu WSL rootfs in the signed Windows client for the Home Node
+* **homelab:** make the gosec scan honest: pin v2.30.0 for Go 1.27 and triage its 110 findings
+* **security:** every gosec scan analyses the code and fails on loader errors; root security.yml off blind v2.29.0 with no exclusions (, )
+* **stackkit:** drop a matching tested release when a Foundation image bump adopts it
+
 ## 0.63.18 (2026-12-09)
 
 ### Fixed

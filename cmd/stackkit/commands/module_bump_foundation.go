@@ -3,6 +3,7 @@
 package commands
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
 	"cuelang.org/go/cue/cuecontext"
+	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/literal"
 	"cuelang.org/go/cue/load"
 	"cuelang.org/go/cue/parser"
@@ -302,6 +304,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 		return nil, err
 	}
 	var images []*ast.StructLit
+	var components []*ast.StructLit
 	astutil.Apply(file, func(c astutil.Cursor) bool {
 		module, ok := c.Node().(*ast.StructLit)
 		if !ok {
@@ -332,6 +335,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 				if name, _ := bumpString(id.Value); name == owner.component {
 					if value, ok := image.Value.(*ast.StructLit); ok {
 						images = append(images, value)
+						components = append(components, component)
 					}
 				}
 			}
@@ -339,7 +343,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 		}, nil)
 		return false
 	}, nil)
-	if len(images) != 1 {
+	if len(images) != 1 || len(components) != 1 {
 		return nil, fmt.Errorf("Foundation owner %s/%s must select exactly one concrete image", owner.module, owner.component)
 	}
 	type replacement struct {
@@ -357,10 +361,94 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 		}
 		changes = append(changes, replacement{field.Value.Pos().Offset(), field.Value.End().Offset(), strconv.Quote(item.next)})
 	}
+	// A release admitted for the bumped version becomes the default; keep the
+	// releases list valid by removing that now-duplicate entry.
+	if releases := bumpField(components[0].Elts, "releases"); releases != nil {
+		if list, ok := releases.Value.(*ast.ListLit); ok {
+			var kept []ast.Expr
+			removed := false
+			for _, element := range list.Elts {
+				entry, ok := element.(*ast.StructLit)
+				if !ok {
+					kept = append(kept, element)
+					continue
+				}
+				imageField := bumpField(entry.Elts, "image")
+				imageStruct, _ := imageFieldValue(imageField)
+				refField := (*ast.Field)(nil)
+				digestField := (*ast.Field)(nil)
+				if imageStruct != nil {
+					refField = bumpField(imageStruct.Elts, "ref")
+					digestField = bumpField(imageStruct.Elts, "digest")
+				}
+				ref, _ := bumpStringValue(refField)
+				digest, _ := bumpStringValue(digestField)
+				if ref == newRef && (digest == "" || digest == newDigest) {
+					removed = true
+					continue
+				}
+				kept = append(kept, element)
+			}
+			if removed {
+				if len(kept) == 0 {
+					// Remove the whole releases field; an empty list violates the schema.
+					start := releases.Pos().Offset()
+					// Also consume leading horizontal whitespace on the field's line.
+					for start > 0 && (source[start-1] == ' ' || source[start-1] == '\t') {
+						start--
+					}
+					end := releases.End().Offset()
+					// Consume trailing comma/space and the line break so we don't leave a blank line.
+					for end < len(source) && (source[end] == ',' || source[end] == ' ' || source[end] == '\t') {
+						end++
+					}
+					if end < len(source) && source[end] == '\r' {
+						end++
+					}
+					if end < len(source) && source[end] == '\n' {
+						end++
+					}
+					changes = append(changes, replacement{start: start, end: end, value: ""})
+				} else {
+					start := list.Lbrack.Offset()
+					end := list.Rbrack.Offset() + 1
+					var buf bytes.Buffer
+					buf.WriteString("[")
+					for i, element := range kept {
+						if i > 0 {
+							buf.WriteString(", ")
+						}
+						formatted, err := format.Node(element)
+						if err != nil {
+							return nil, fmt.Errorf("format release entry: %w", err)
+						}
+						buf.Write(formatted)
+					}
+					buf.WriteString("]")
+					changes = append(changes, replacement{start: start, end: end, value: buf.String()})
+				}
+			}
+		}
+	}
 	sort.Slice(changes, func(i, j int) bool { return changes[i].start > changes[j].start })
 	rewritten := append([]byte(nil), source...)
 	for _, change := range changes {
 		rewritten = append(append(append([]byte(nil), rewritten[:change.start]...), change.value...), rewritten[change.end:]...)
 	}
 	return rewritten, nil
+}
+
+func imageFieldValue(field *ast.Field) (*ast.StructLit, bool) {
+	if field == nil {
+		return nil, false
+	}
+	value, ok := field.Value.(*ast.StructLit)
+	return value, ok
+}
+
+func bumpStringValue(field *ast.Field) (string, bool) {
+	if field == nil {
+		return "", false
+	}
+	return bumpString(field.Value)
 }
