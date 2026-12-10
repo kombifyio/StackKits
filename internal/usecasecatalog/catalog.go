@@ -140,6 +140,42 @@ type Bundle struct {
 	RequiresSandbox       bool     `json:"requiresSandbox"`
 }
 
+// Copy is customer copy in both product languages; the projection of
+// foundation.#UseCaseCopy. Consumers show the page locale's text and fall
+// back to En.
+type Copy struct {
+	De string `json:"de"`
+	En string `json:"en"`
+}
+
+// Template is a ready-made start for one use case; the projection of
+// foundation.#UseCaseTemplate. It only sets start values: the backend
+// alternative, some declared settings and the preselected first steps.
+type Template struct {
+	ID          string         `json:"id"`
+	Label       Copy           `json:"label"`
+	Summary     Copy           `json:"summary"`
+	Alternative string         `json:"alternative"`
+	Settings    map[string]any `json:"settings,omitempty"`
+	FirstSteps  []string       `json:"firstSteps,omitempty"`
+	Recommended bool           `json:"recommended,omitempty"`
+}
+
+// FirstStep is one task right after the rollout that gets a use case into
+// real use; the projection of foundation.#UseCaseFirstStep. Kind is a closed
+// vocabulary, Completion names the derived predicate that ticks it off.
+type FirstStep struct {
+	ID           string   `json:"id"`
+	Kind         string   `json:"kind"`
+	Label        Copy     `json:"label"`
+	Summary      Copy     `json:"summary"`
+	Alternatives []string `json:"alternatives"`
+	Agent        bool     `json:"agent"`
+	Optional     bool     `json:"optional"`
+	Completion   string   `json:"completion"`
+	Source       string   `json:"source,omitempty"`
+}
+
 // MainUseCase is the owner-accepted main use case a catalog entry is grouped
 // under; CUE constrains the id and derives the title.
 type MainUseCase struct {
@@ -242,7 +278,11 @@ type UseCase struct {
 	// this use case (`stackkit init --use-case-capability`).
 	Capabilities []Capability `json:"capabilities,omitempty"`
 	// Bundles group the capability modules for consumer surfaces.
-	Bundles            []Bundle               `json:"bundles,omitempty"`
+	Bundles []Bundle `json:"bundles,omitempty"`
+	// Templates are ready-made starts; FirstSteps get the use case into real
+	// use after the rollout.
+	Templates          []Template             `json:"templates,omitempty"`
+	FirstSteps         []FirstStep            `json:"firstSteps,omitempty"`
 	Docs               string                 `json:"docs,omitempty"`
 	DefaultAlternative string                 `json:"defaultAlternative,omitempty"`
 	Alternatives       []AuthoringAlternative `json:"alternatives,omitempty"`

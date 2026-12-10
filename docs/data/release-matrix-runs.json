@@ -4318,6 +4318,267 @@
         }
       ],
       "releaseChecksumsSha256": "574e948c7c17d15b98b93ca62796371d2bac0e75f38fb5e9ef1f5998ae1441e6"
+    },
+    {
+      "runId": 48247100240,
+      "release": {
+        "tag": "v0.63.14"
+      },
+      "result": "passed",
+      "finishedAt": "2026-12-09T07:20:28.074345+00:00",
+      "archive": {
+        "name": "stackkits-basement-kit_0.63.14_linux_amd64.tar.gz",
+        "sha256": "689ff8f199fb3f701ac5f31ad1c13db5fe6d1d8912c502778744933bb5621218"
+      },
+      "cells": [
+        {
+          "cell": "ubuntu-24.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "24.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "ubuntu-26.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "26.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-13-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "13",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-12-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "12",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        }
+      ],
+      "releaseChecksumsSha256": "574e948c7c17d15b98b93ca62796371d2bac0e75f38fb5e9ef1f5998ae1441e6"
+    },
+    {
+      "runId": 48292505105,
+      "release": {
+        "tag": "v0.63.18"
+      },
+      "result": "passed",
+      "finishedAt": "2026-12-09T12:35:52.208955+00:00",
+      "archive": {
+        "name": "stackkits-basement-kit_0.63.18_linux_amd64.tar.gz",
+        "sha256": "411e277dd0fbc5c5b9ca248130b2ef696015be50a62ff3f780f26ce58e5e73e9"
+      },
+      "cells": [
+        {
+          "cell": "ubuntu-24.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "24.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "ubuntu-26.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "26.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-13-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "13",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-12-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "12",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        }
+      ],
+      "releaseChecksumsSha256": "f2f8843d2728a6541625e9725ed5e5590db9b558efd47d5365e1ab0e427828ed"
+    },
+    {
+      "runId": 48378904092,
+      "release": {
+        "tag": "v0.63.19"
+      },
+      "result": "passed",
+      "finishedAt": "2026-12-09T19:50:44.777637+00:00",
+      "archive": {
+        "name": "stackkits-basement-kit_0.63.19_linux_amd64.tar.gz",
+        "sha256": "b8e8c87b0146e4b494c1c42f474212e26b742f97865fb757d45d0a503df3e280"
+      },
+      "cells": [
+        {
+          "cell": "ubuntu-24.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "24.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "ubuntu-26.04-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "ubuntu",
+          "osVersion": "26.04",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-13-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "13",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        },
+        {
+          "cell": "debian-12-amd64-basement-standalone",
+          "status": "passed",
+          "osId": "debian",
+          "osVersion": "12",
+          "arch": "amd64",
+          "failure": null,
+          "phases": {
+            "install": "passed",
+            "init": "passed",
+            "generate": "passed",
+            "apply": "passed",
+            "verify": "passed",
+            "backup": "passed",
+            "restore": "passed"
+          },
+          "cleanup": "passed"
+        }
+      ],
+      "releaseChecksumsSha256": "7d4116d3f46222afed2128535ff88ee9a8131fa9991769174908e1469aea1db6"
     }
   ]
 }

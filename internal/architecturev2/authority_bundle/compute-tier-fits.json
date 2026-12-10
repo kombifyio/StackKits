@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:4e2c172cb26efe143bf997e895553718d52a64a67988783e9ebc41f51a22016e",
+  "contentDigest": "sha256:73e506d801c2fdc39df54b0147f723c6743a53211a0c676e8aceef5cf2638ed1",
   "schemaVersion": "stackkits-webmcp-compute-tier-fits/v1",
   "sourceSchema": "stackkits-use-case-catalog/v1",
   "useCases": [
@@ -4524,6 +4524,82 @@
       "defaultAlternative": "immich",
       "description": "Family photo and video vault with mobile backup, search, and shared memories.",
       "docs": "/guides/stackkits/use-cases/photos",
+      "firstSteps": [
+        {
+          "agent": false,
+          "alternatives": [
+            "immich",
+            "ente-photos"
+          ],
+          "completion": "first-phone-upload",
+          "id": "phone-backup",
+          "kind": "connect_backup",
+          "label": {
+            "de": "Handy-Backup einrichten",
+            "en": "Set up phone backup"
+          },
+          "optional": true,
+          "summary": {
+            "de": "App per QR-Code aufs Handy, dann Backup an. Abgehakt, sobald das erste Foto ankommt.",
+            "en": "Get the app with a QR code, then turn on backup. Done once the first photo arrives."
+          }
+        },
+        {
+          "agent": true,
+          "alternatives": [
+            "immich"
+          ],
+          "completion": "import-finished",
+          "id": "google-import",
+          "kind": "import_from",
+          "label": {
+            "de": "Google Fotos übernehmen",
+            "en": "Bring over Google Photos"
+          },
+          "optional": true,
+          "source": "google-photos",
+          "summary": {
+            "de": "Mit Alben, Datum und Ort. Zwei Tipps bei Google, den Rest macht Kubi.",
+            "en": "With albums, dates and places. Two taps at Google, Kubi does the rest."
+          }
+        },
+        {
+          "agent": true,
+          "alternatives": [
+            "immich"
+          ],
+          "completion": "household-member-joined",
+          "id": "invite-household",
+          "kind": "invite_household",
+          "label": {
+            "de": "Haushalt einladen",
+            "en": "Invite your household"
+          },
+          "optional": true,
+          "summary": {
+            "de": "Alle aus deinem Haushalt bekommen Zugang und ein gemeinsames Album.",
+            "en": "Everyone in your household gets access and a shared album."
+          }
+        },
+        {
+          "agent": true,
+          "alternatives": [
+            "immich"
+          ],
+          "completion": "album-shown-on-screen",
+          "id": "first-album-on-tv",
+          "kind": "show_on_screen",
+          "label": {
+            "de": "Erstes Album am Fernseher",
+            "en": "First album on the TV"
+          },
+          "optional": true,
+          "summary": {
+            "de": "Kubi zeigt dein neuestes Album auf dem Bildschirm, den du wählst.",
+            "en": "Kubi shows your newest album on the screen you pick."
+          }
+        }
+      ],
       "id": "photos",
       "mainUseCase": {
         "id": "photos",
@@ -4594,6 +4670,86 @@
           "name": "Library power tools",
           "realization": "install",
           "workloadRef": "photos-tools"
+        }
+      ],
+      "templates": [
+        {
+          "alternative": "immich",
+          "firstSteps": [
+            "phone-backup",
+            "google-import",
+            "invite-household",
+            "first-album-on-tv"
+          ],
+          "id": "family",
+          "label": {
+            "de": "Familie",
+            "en": "Family"
+          },
+          "recommended": true,
+          "settings": {
+            "kiosk": true,
+            "library-volume": "kit-storage",
+            "machine-learning": true
+          },
+          "summary": {
+            "de": "Fotos von allen Handys im Haushalt, gemeinsame Alben, Bilder auf den Fernseher.",
+            "en": "Photos from every phone in the household, shared albums, pictures on the TV."
+          }
+        },
+        {
+          "alternative": "immich",
+          "firstSteps": [
+            "phone-backup",
+            "google-import"
+          ],
+          "id": "just-me",
+          "label": {
+            "de": "Nur für mich",
+            "en": "Just me"
+          },
+          "settings": {
+            "machine-learning": true
+          },
+          "summary": {
+            "de": "Deine eigenen Fotos sichern und wiederfinden.",
+            "en": "Back up and find your own photos."
+          }
+        },
+        {
+          "alternative": "immich",
+          "firstSteps": [
+            "phone-backup",
+            "google-import"
+          ],
+          "id": "big-library",
+          "label": {
+            "de": "Große Sammlung",
+            "en": "Big library"
+          },
+          "settings": {
+            "library-volume": "dedicated-disk",
+            "power-tools": true
+          },
+          "summary": {
+            "de": "Eigene Festplatte und Werkzeuge für viele Fotos.",
+            "en": "Its own disk and tools for a large library."
+          }
+        },
+        {
+          "alternative": "ente-photos",
+          "firstSteps": [
+            "phone-backup"
+          ],
+          "id": "private-encrypted",
+          "label": {
+            "de": "Privat verschlüsselt",
+            "en": "Private and encrypted"
+          },
+          "summary": {
+            "de": "Mit Ente statt Immich, Ende-zu-Ende verschlüsselt.",
+            "en": "Ente instead of Immich, end-to-end encrypted."
+          }
         }
       ],
       "title": "Photos and Memories",

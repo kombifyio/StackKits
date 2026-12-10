@@ -8,6 +8,7 @@ before:
   hooks:
     - sh scripts/release/fetch-opentofu.sh
     - sh scripts/release/fetch-terramate.sh
+    - sh scripts/release/fetch-immich-go.sh
     - sh scripts/release/fetch-opentofu-providers.sh
     - sh scripts/release/build-failure-snapshot.sh
 
@@ -153,6 +154,16 @@ archives:
         strip_parent: true
         info:
           mode: 0755
+      # immich-go, the Photos import's Takeout importer (AGPL-3.0, its own
+      # process; scripts/release/fetch-immich-go.sh pins version and SHA-256).
+      # The installer puts it at ../lib/stackkit/immich-go beside the CLI.
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/immich-go*"
+        dst: .
+        strip_parent: true
+        info:
+          mode: 0755
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/LICENSE"
+        dst: licenses/immich-go/LICENSE
       # Offline OpenTofu provider mirror (internal/tofu.PackagedProvidersDir).
       # The fetch script's providers/MIRROR.txt keeps the tree below dst.
       - src: ".dist-tools/opentofu-providers/{{ .Os }}_{{ .Arch }}/providers/**"
@@ -256,6 +267,16 @@ archives:
         strip_parent: true
         info:
           mode: 0755
+      # immich-go, the Photos import's Takeout importer (AGPL-3.0, its own
+      # process; scripts/release/fetch-immich-go.sh pins version and SHA-256).
+      # The installer puts it at ../lib/stackkit/immich-go beside the CLI.
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/immich-go*"
+        dst: .
+        strip_parent: true
+        info:
+          mode: 0755
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/LICENSE"
+        dst: licenses/immich-go/LICENSE
       # Offline OpenTofu provider mirror (internal/tofu.PackagedProvidersDir).
       # The fetch script's providers/MIRROR.txt keeps the tree below dst.
       - src: ".dist-tools/opentofu-providers/{{ .Os }}_{{ .Arch }}/providers/**"
@@ -356,6 +377,16 @@ archives:
         strip_parent: true
         info:
           mode: 0755
+      # immich-go, the Photos import's Takeout importer (AGPL-3.0, its own
+      # process; scripts/release/fetch-immich-go.sh pins version and SHA-256).
+      # The installer puts it at ../lib/stackkit/immich-go beside the CLI.
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/immich-go*"
+        dst: .
+        strip_parent: true
+        info:
+          mode: 0755
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/LICENSE"
+        dst: licenses/immich-go/LICENSE
       # Offline OpenTofu provider mirror (internal/tofu.PackagedProvidersDir).
       # The fetch script's providers/MIRROR.txt keeps the tree below dst.
       - src: ".dist-tools/opentofu-providers/{{ .Os }}_{{ .Arch }}/providers/**"
@@ -456,6 +487,16 @@ archives:
         strip_parent: true
         info:
           mode: 0755
+      # immich-go, the Photos import's Takeout importer (AGPL-3.0, its own
+      # process; scripts/release/fetch-immich-go.sh pins version and SHA-256).
+      # The installer puts it at ../lib/stackkit/immich-go beside the CLI.
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/immich-go*"
+        dst: .
+        strip_parent: true
+        info:
+          mode: 0755
+      - src: ".dist-tools/immich-go/{{ .Os }}_{{ .Arch }}/LICENSE"
+        dst: licenses/immich-go/LICENSE
       # Offline OpenTofu provider mirror (internal/tofu.PackagedProvidersDir).
       # The fetch script's providers/MIRROR.txt keeps the tree below dst.
       - src: ".dist-tools/opentofu-providers/{{ .Os }}_{{ .Arch }}/providers/**"
@@ -574,6 +615,14 @@ nfpms:
         dst: /usr/local/bin/terramate
         file_info:
           mode: 0755
+      - src: ".dist-tools/immich-go/linux_{{ .Arch }}/immich-go"
+        dst: /usr/local/lib/stackkit/immich-go
+        file_info:
+          mode: 0755
+      - src: ".dist-tools/immich-go/linux_{{ .Arch }}/LICENSE"
+        dst: /usr/share/doc/kombify-stackkits/licenses/immich-go/LICENSE
+        file_info:
+          mode: 0644
       - src: .dist-tools/failure-knowledge/failure-resolutions.sqlite
         dst: /usr/local/lib/stackkit/failure-resolutions.sqlite
         file_info:

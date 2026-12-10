@@ -123,6 +123,10 @@ for package in "${deb_packages[@]}"; do
     cmp -s "$source_dir/$entry" "${package_root}/usr/share/doc/kombify-stackkits/${entry}" ||
       fail "missing or changed ${entry} in ${package}"
   done
+  [ -x "${package_root}/usr/local/lib/stackkit/immich-go" ] ||
+    fail "missing the Photos importer /usr/local/lib/stackkit/immich-go in ${package}"
+  [ -f "${package_root}/usr/share/doc/kombify-stackkits/licenses/immich-go/LICENSE" ] ||
+    fail "missing the immich-go license in ${package}"
 done
 
 # Required entries inside an archive: the common toolchain/contract files plus
@@ -140,6 +144,8 @@ check_archive_contents() {
     stackkit-content-bridge \
     coolify-mirror \
     licenses/coolify-mirror/LICENSE \
+    immich-go \
+    licenses/immich-go/LICENSE \
     tofu \
     terramate \
     providers/stackkit-provider-manifest.json \
@@ -243,6 +249,9 @@ validate_public_archive_executables() {
   "$extract_dir/stackkit-content-bridge" -version >/dev/null
   # The relocation engine must be the exact build this release pins.
   "$extract_dir/coolify-mirror" version --json >/dev/null
+  # The Photos importer must be the exact upstream release this one pins.
+  "$extract_dir/immich-go" --version | grep -qx 'immich-go version 0.32.0' ||
+    fail "the packaged immich-go is not v0.32.0"
   node "$extract_dir/scripts/release/validate-architecture-contract-fixture.mjs" \
     --repo-root "$extract_dir" --proof-only
 }

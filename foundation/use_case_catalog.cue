@@ -237,6 +237,80 @@ import "list"
 	_defaultsInBundle: [for ref in defaults {list.Contains(capabilities, ref) & true}]
 }
 
+// Customer copy a template or a first step carries in both product
+// languages. Consumers show the page locale's text and fall back to `en`, so
+// Homelab, Cloud and the agents say the same words without a message catalog
+// of their own.
+#UseCaseCopy: {
+	de: string & =~"^.+$"
+	en: string & =~"^.+$"
+}
+
+// A ready-made start for one use case: the backend, fixed values for some of
+// its declared settings and the first steps it preselects (owner-approved
+// concept "Anwendungsfall-Onboarding", 2026-12-09). Choosing a template only
+// sets start values; every decision stays editable afterwards. A value the
+// catalog declares no setting for (for example who may open the app, which the
+// Homelab creation asks in its own access step) is not part of a template.
+#UseCaseTemplate: {
+	id:      =~"^[a-z][a-z0-9-]+$"
+	label:   #UseCaseCopy
+	summary: #UseCaseCopy
+	// The component id of the primary or an alternative the template starts
+	// with.
+	alternative: =~"^[a-z][a-z0-9-]+$"
+	// Start values of declared settings, keyed by setting id: a bool for a
+	// toggle, an option id for a choice. Every other setting keeps its catalog
+	// default. The catalog generator checks each value against its setting.
+	settings: [=~"^[a-z][a-z0-9-]+$"]: bool | string
+	// The first steps the template preselects, by id. Each must apply to the
+	// template's alternative.
+	firstSteps: [...=~"^[a-z][a-z0-9-]+$"]
+	// Exactly one template of a use case is the recommended one.
+	recommended:       bool | *false
+	_firstStepsUnique: list.UniqueItems(firstSteps) & true
+}
+
+// What a first step asks of the person, from a closed vocabulary every
+// consumer can render: put the app on a device, turn on its backup, bring an
+// existing library over, invite the household, or show something on a screen.
+#UseCaseFirstStepKind: "install_client" | "connect_backup" | "import_from" | "invite_household" | "show_on_screen"
+
+// Where an import_from step brings an existing library from.
+#UseCaseImportSource: "google-photos"
+
+// One task right after the rollout that gets a use case into real use. Kubi
+// offers it once the use case is ready; Homelab, Cloud and Kubi share one
+// state per household, ticked off by the derived completion predicate.
+#UseCaseFirstStep: {
+	id:      =~"^[a-z][a-z0-9-]+$"
+	kind:    #UseCaseFirstStepKind
+	label:   #UseCaseCopy
+	summary: #UseCaseCopy
+	// The component ids of the primary or alternatives the step applies to.
+	// A step that names no alternative of the installed backend is not
+	// offered. install_client and connect_backup steps point at the official
+	// clients the release lists for that application (module
+	// presentation.clients).
+	alternatives: [...=~"^[a-z][a-z0-9-]+$"] & list.MinItems(1)
+	// Kubi can do the step itself through the use case's admitted operations.
+	// Without it Kubi guides and the person does the step.
+	agent: bool
+	// The person may leave the step out.
+	optional: bool | *true
+	// The derived predicate that ticks the step off by itself, for example
+	// the first photo arriving from a phone. Never a manual checkbox.
+	completion: =~"^[a-z][a-z0-9-]+$"
+	source?:    #UseCaseImportSource
+	if kind == "import_from" {
+		source: #UseCaseImportSource
+	}
+	if kind != "import_from" {
+		_sourceOnlyForImport: [if source != _|_ {source}] & []
+	}
+	_alternativesUnique: list.UniqueItems(alternatives) & true
+}
+
 // The owner-accepted main use cases, including Marketplace (2026-10-10),
 // keyed by id. Several catalog slugs share one main use case
 // until their compatibility migrations merge them (files + documents, dev +
@@ -303,6 +377,39 @@ import "list"
 		// it; the generator checks that every required or default module is
 		// in a bundle.
 		_bundledCapabilitiesKnown: [for ref in _bundledCapabilities {list.Contains([for capability in capabilities {capability.id}], ref) & true}]
+	}
+
+	// Ready-made starts for this use case; see #UseCaseTemplate. A template
+	// row holds at most four.
+	templates?: [...#UseCaseTemplate] & list.MinItems(2) & list.MaxItems(4)
+	if templates != _|_ {
+		_templateIDsUnique:      list.UniqueItems([for template in templates {template.id}]) & true
+		_oneRecommendedTemplate: len([for template in templates if template.recommended {template.id}]) & 1
+		_templateAlternativesAreBackends: [for template in templates {
+			matches: [for componentID, component in components if componentID == template.alternative && (component.role == "primary" || component.role == "alternative") {componentID}] & list.MinItems(1)
+		}]
+		// D4: a template never turns on a setting that widens exposure.
+		if settings != _|_ {
+			_templatesNeverWiden: [for template in templates for setting in settings if setting.widens != _|_ && template.settings[setting.id] != _|_ if template.settings[setting.id] == true {setting.id}] & []
+		}
+		if firstSteps == _|_ {
+			_templatesWithoutFirstSteps: [for template in templates for ref in template.firstSteps {ref}] & []
+		}
+		if firstSteps != _|_ {
+			_templateFirstStepsApply: [for template in templates for ref in template.firstSteps {
+				matches: [for step in firstSteps if step.id == ref && list.Contains(step.alternatives, template.alternative) {ref}] & list.MinItems(1)
+			}]
+		}
+	}
+
+	// What gets the use case into real use right after the rollout; see
+	// #UseCaseFirstStep. Simplicity over completeness: at most four.
+	firstSteps?: [...#UseCaseFirstStep] & list.MinItems(1) & list.MaxItems(4)
+	if firstSteps != _|_ {
+		_firstStepIDsUnique: list.UniqueItems([for step in firstSteps {step.id}]) & true
+		_firstStepAlternativesAreBackends: [for step in firstSteps for ref in step.alternatives {
+			matches: [for componentID, component in components if componentID == ref && (component.role == "primary" || component.role == "alternative") {componentID}] & list.MinItems(1)
+		}]
 	}
 
 	// Path of this use case's guide on docs.kombify.io. Entries sharing a main
@@ -490,6 +597,114 @@ UseCaseCatalog: #UseCaseCatalog & {
 					default:     false
 					realization: "install"
 					workloadRef: "photos-tools"
+				},
+			]
+			// Who may open the library is the Homelab creation's access step,
+			// not a catalog setting, so no template sets it.
+			templates: [
+				{
+					id: "family"
+					label: {de: "Familie", en: "Family"}
+					summary: {
+						de: "Fotos von allen Handys im Haushalt, gemeinsame Alben, Bilder auf den Fernseher."
+						en: "Photos from every phone in the household, shared albums, pictures on the TV."
+					}
+					alternative: "immich"
+					settings: {
+						"machine-learning": true
+						"library-volume":   "kit-storage"
+						kiosk:              true
+					}
+					firstSteps: ["phone-backup", "google-import", "invite-household", "first-album-on-tv"]
+					recommended: true
+				},
+				{
+					id: "just-me"
+					label: {de: "Nur für mich", en: "Just me"}
+					summary: {
+						de: "Deine eigenen Fotos sichern und wiederfinden."
+						en: "Back up and find your own photos."
+					}
+					alternative: "immich"
+					settings: "machine-learning": true
+					firstSteps: ["phone-backup", "google-import"]
+				},
+				{
+					id: "big-library"
+					label: {de: "Große Sammlung", en: "Big library"}
+					summary: {
+						de: "Eigene Festplatte und Werkzeuge für viele Fotos."
+						en: "Its own disk and tools for a large library."
+					}
+					alternative: "immich"
+					settings: {
+						"library-volume": "dedicated-disk"
+						"power-tools":    true
+					}
+					firstSteps: ["phone-backup", "google-import"]
+				},
+				{
+					id: "private-encrypted"
+					label: {de: "Privat verschlüsselt", en: "Private and encrypted"}
+					summary: {
+						de: "Mit Ente statt Immich, Ende-zu-Ende verschlüsselt."
+						en: "Ente instead of Immich, end-to-end encrypted."
+					}
+					alternative: "ente-photos"
+					firstSteps: ["phone-backup"]
+				},
+			]
+			// Kubi's Photos operations admit Immich only, so every step Kubi
+			// does names Immich alone. Immich Lite has no client listing.
+			firstSteps: [
+				{
+					id:   "phone-backup"
+					kind: "connect_backup"
+					label: {de: "Handy-Backup einrichten", en: "Set up phone backup"}
+					summary: {
+						de: "App per QR-Code aufs Handy, dann Backup an. Abgehakt, sobald das erste Foto ankommt."
+						en: "Get the app with a QR code, then turn on backup. Done once the first photo arrives."
+					}
+					alternatives: ["immich", "ente-photos"]
+					agent:      false
+					completion: "first-phone-upload"
+				},
+				{
+					id:     "google-import"
+					kind:   "import_from"
+					source: "google-photos"
+					label: {de: "Google Fotos übernehmen", en: "Bring over Google Photos"}
+					summary: {
+						de: "Mit Alben, Datum und Ort. Zwei Tipps bei Google, den Rest macht Kubi."
+						en: "With albums, dates and places. Two taps at Google, Kubi does the rest."
+					}
+					alternatives: ["immich"]
+					agent:      true
+					completion: "import-finished"
+				},
+				{
+					id:   "invite-household"
+					kind: "invite_household"
+					label: {de: "Haushalt einladen", en: "Invite your household"}
+					summary: {
+						de: "Alle aus deinem Haushalt bekommen Zugang und ein gemeinsames Album."
+						en: "Everyone in your household gets access and a shared album."
+					}
+					alternatives: ["immich"]
+					agent:      true
+					completion: "household-member-joined"
+				},
+				{
+					id:   "first-album-on-tv"
+					kind: "show_on_screen"
+					label: {de: "Erstes Album am Fernseher", en: "First album on the TV"}
+					summary: {
+						de: "Kubi zeigt dein neuestes Album auf dem Bildschirm, den du wählst."
+						en: "Kubi shows your newest album on the screen you pick."
+					}
+					alternatives: ["immich"]
+					agent:      true
+					completion: "album-shown-on-screen"
 				},
 			]
 		}

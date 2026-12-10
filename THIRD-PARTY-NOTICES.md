@@ -14,6 +14,7 @@ code. Their upstream licenses do not change the StackKits license choice in
 | OpenTofu `sebastianfs82/komodo` provider | 0.12.0 | MPL-2.0 | [Source](https://github.com/sebastianfs82/terraform-provider-komodo/tree/v0.12.0), [LICENSE](https://github.com/sebastianfs82/terraform-provider-komodo/blob/v0.12.0/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | OpenTofu `coolify-terraform/coolify` provider | 0.1.27 | MPL-2.0 | [Source](https://github.com/coolify-terraform/terraform-provider-coolify/tree/v0.1.27), [LICENSE](https://github.com/coolify-terraform/terraform-provider-coolify/blob/v0.1.27/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | OpenTofu `vanillauys/dokploy` provider | 1.10.0 | MIT | [Source](https://github.com/vanillauys/terraform-provider-dokploy/tree/v1.10.0), [LICENSE](https://github.com/vanillauys/terraform-provider-dokploy/blob/v1.10.0/LICENSE); upstream LICENSE and its copyright notice are present beside each bundled provider binary |
+| immich-go (Photos import, Google Photos Takeout importer) | 0.32.0 | AGPL-3.0 | [Source](https://github.com/simulot/immich-go/tree/v0.32.0), [LICENSE](https://github.com/simulot/immich-go/blob/v0.32.0/LICENSE); the upstream LICENSE travels as `licenses/immich-go/LICENSE` in every archive and package. Unmodified upstream release executable, run as its own process, never linked (see the section below) |
 
 The pinned upstream LICENSE files carry these copyright notices:
 
@@ -30,8 +31,9 @@ Copyright (c) 2021 HashiCorp, Inc.
 ```
 
 The component versions match `scripts/release/fetch-terramate.sh`,
-`scripts/release/fetch-opentofu.sh`, and
-`scripts/release/fetch-opentofu-providers.sh`. The release archive check
+`scripts/release/fetch-opentofu.sh`,
+`scripts/release/fetch-opentofu-providers.sh`, and
+`scripts/release/fetch-immich-go.sh`. The release archive check
 requires one provider row per entry in `internal/tofu/provider_manifest.json`.
 Source remains available at the pinned upstream tags above. Terramate's
 upstream third-party notice follows verbatim.
@@ -260,6 +262,26 @@ redistribution right. The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
 `sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff`.
 Python and Debian dependency notices remain in the upstream image;
 [Python's license](https://docs.python.org/3.14/license.html) applies.
+
+## immich-go Photos importer
+
+Every release archive and the Debian package carry the unmodified
+[immich-go](https://github.com/simulot/immich-go) v0.32.0 executable of the
+upstream GitHub release (`immich-go_<OS>_<arch>.tar.gz`, Windows `.zip`).
+`scripts/release/fetch-immich-go.sh` pins the version and the SHA-256 of each
+archive (the values of that release's `checksums.txt`; Linux x86_64
+`6e2ad86bafdadb9466d6515de7cb882726c0aea1a21d51164dff361d7d480a97`, Linux
+arm64 `2c35d9284baae407ef9540bdac5f488971b0bdc7be758a4d7c05ab270af09fdb`) and
+fails the release on any other bytes. `install.sh` and the package place it at
+`lib/stackkit/immich-go` beside the CLI (`/usr/local/lib/stackkit/immich-go`
+by default) with the upstream license at `lib/stackkit/licenses/immich-go/LICENSE`.
+
+immich-go is licensed under the GNU Affero General Public License v3.0. It is
+a separate program: kombify-connect runs it as its own process for a Photos
+import (`apps.photos.importer`), passing the Immich address and key, and reads
+its output; no kombify code links it or is linked into it, and StackKits does
+not modify it. Its complete corresponding source is the upstream tag
+[v0.32.0](https://github.com/simulot/immich-go/tree/v0.32.0).
 
 ## Windows client Home Node root filesystem
 

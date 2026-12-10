@@ -12,6 +12,16 @@ package photos
 
 import "github.com/kombifyio/stackkits/foundation"
 
+// Shared parameter schemas of the Photos pack's import and first-step
+// operations (see agentSurface.operations).
+_photosUUIDv4: "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+_photosTotalBytes: {type: "integer", minimum: 1, maximum: 9007199254740991}
+_photosNoParameters: {
+	type:                 "object"
+	additionalProperties: false
+	properties: {}
+}
+
 Package: foundation.#UseCasePackage & {
 	metadata: {
 		name:        "photos"
@@ -251,7 +261,7 @@ Package: foundation.#UseCasePackage & {
 	// pack only while its applied state names this version and `immich`.
 	// `ente-photos` and `immich-lite` have no operation, skill or note here.
 	agentSurface: {
-		version:     "0.1.0"
+		version:     "0.2.0"
 		equipPolicy: "on-generate"
 		lifecycleMcp: {}
 		productMcps: []
@@ -319,6 +329,83 @@ Package: foundation.#UseCasePackage & {
 				required: ["name"]
 				properties: name: {type: "string", minLength: 1, maxLength: 120, pattern: "^[^\\x00-\\x1F\\x7F]*[^\\s\\x00-\\x1F\\x7F][^\\x00-\\x1F\\x7F]*$"}
 			}
+			effect: "external_write"
+			via: kind: "adapter"
+		}, {
+			// First steps and the Google Photos import (concept
+			// "Anwendungsfall-Onboarding"). Ids, effects and parameter schemas
+			// are the host contract of kombify-connect (AI Platform
+			// kombify-connect README, "Google Photos import and first steps")
+			// and the Gateway catalogue rows (PHOTOS_OPERATIONS); a schema
+			// changed on one side alone changes its digest and the Gateway
+			// refuses the call. The parameterless operations share one schema.
+			id: "photos.steps"
+			alternatives: ["immich"]
+			inputSchema: _photosNoParameters
+			effect: "read"
+			via: kind: "adapter"
+		}, {
+			id: "photos.import.plan"
+			alternatives: ["immich"]
+			inputSchema: {
+				type:                 "object"
+				additionalProperties: false
+				properties: {
+					totalBytes: _photosTotalBytes
+					challenge: {type: "string", pattern: _photosUUIDv4}
+				}
+			}
+			effect: "read"
+			via: kind: "adapter"
+		}, {
+			// The Google access never travels as a parameter: accessRef names
+			// the Wallet reservation the Gateway relays.
+			id: "photos.import.start"
+			alternatives: ["immich"]
+			inputSchema: {
+				type:                 "object"
+				additionalProperties: false
+				required: ["fileIds", "accessRef"]
+				properties: {
+					fileIds: {
+						type:        "array"
+						minItems:    1
+						maxItems:    100
+						uniqueItems: true
+						items: {type: "string", pattern: "^[A-Za-z0-9_-]{10,200}$"}
+					}
+					accessRef: {type: "string", pattern: _photosUUIDv4}
+					totalBytes: _photosTotalBytes
+				}
+			}
+			effect: "external_write"
+			via: kind: "adapter"
+		}, {
+			id: "photos.import.status"
+			alternatives: ["immich"]
+			inputSchema: _photosNoParameters
+			effect: "read"
+			via: kind: "adapter"
+		}, {
+			id: "photos.import.pause"
+			alternatives: ["immich"]
+			inputSchema: _photosNoParameters
+			effect: "external_write"
+			via: kind: "adapter"
+		}, {
+			id: "photos.import.resume"
+			alternatives: ["immich"]
+			inputSchema: {
+				type:                 "object"
+				additionalProperties: false
+				properties: accessRef: {type: "string", pattern: _photosUUIDv4}
+			}
+			effect: "external_write"
+			via: kind: "adapter"
+		}, {
+			id: "photos.import.cancel"
+			alternatives: ["immich"]
+			inputSchema: _photosNoParameters
 			effect: "external_write"
 			via: kind: "adapter"
 		}]

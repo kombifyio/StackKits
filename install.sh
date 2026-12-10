@@ -530,6 +530,22 @@ if [ -f "$TMP/coolify-mirror" ]; then
   echo "  -> Installed the Coolify relocation engine to $ENGINE_PATH"
 fi
 
+# immich-go, the Takeout importer of the Photos import (AGPL-3.0, run as its own
+# process by kombify-connect, never linked). It lives beside the relocation
+# engine with its upstream license; kombify-connect takes this path as
+# `apps.photos.importer` (/usr/local/lib/stackkit/immich-go by default).
+if [ -f "$TMP/immich-go" ]; then
+  as_root=""
+  [ "$(id -u)" -eq 0 ] || as_root="sudo"
+  $as_root mkdir -p "$INSTALL_DIR/../lib/stackkit/licenses/immich-go"
+  IMPORTER_PATH="$(cd "$INSTALL_DIR/../lib/stackkit" && pwd)/immich-go"
+  $as_root install -m 755 "$TMP/immich-go" "$IMPORTER_PATH"
+  if [ -f "$TMP/licenses/immich-go/LICENSE" ]; then
+    $as_root install -m 644 "$TMP/licenses/immich-go/LICENSE" "$INSTALL_DIR/../lib/stackkit/licenses/immich-go/LICENSE"
+  fi
+  echo "  -> Installed the Photos importer (immich-go) to $IMPORTER_PATH"
+fi
+
 # The offline failure resolution snapshot (`stackkit failures lookup`); the CLI
 # resolves ../lib/stackkit/failure-resolutions.sqlite beside its binary.
 if [ -f "$TMP/failure-resolutions.sqlite" ]; then

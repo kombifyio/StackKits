@@ -172,6 +172,55 @@
         "requiresSandbox": { "type": "boolean" }
       }
     },
+    "useCaseCopy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["de", "en"],
+      "description": "Customer copy in both product languages; consumers fall back to en.",
+      "properties": {
+        "de": { "type": "string", "minLength": 1 },
+        "en": { "type": "string", "minLength": 1 }
+      }
+    },
+    "useCaseTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "summary", "alternative"],
+      "description": "A ready-made start: the backend alternative, fixed values of declared settings and the preselected first steps. It only sets start values.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "label": { "$ref": "#/$defs/useCaseCopy" },
+        "summary": { "$ref": "#/$defs/useCaseCopy" },
+        "alternative": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "settings": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9-]+$" },
+          "additionalProperties": { "type": ["boolean", "string"] }
+        },
+        "firstSteps": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" } },
+        "recommended": { "const": true }
+      }
+    },
+    "useCaseFirstStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "label", "summary", "alternatives", "agent", "optional", "completion"],
+      "description": "One task after the rollout that gets the use case into real use, ticked off by its derived completion predicate.",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "kind": { "enum": ["install_client", "connect_backup", "import_from", "invite_household", "show_on_screen"] },
+        "label": { "$ref": "#/$defs/useCaseCopy" },
+        "summary": { "$ref": "#/$defs/useCaseCopy" },
+        "alternatives": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" } },
+        "agent": { "type": "boolean" },
+        "optional": { "type": "boolean" },
+        "completion": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "source": { "enum": ["google-photos"] }
+      },
+      "if": { "properties": { "kind": { "const": "import_from" } } },
+      "then": { "required": ["source"] },
+      "else": { "not": { "required": ["source"] } }
+    },
     "mainUseCase": {
       "type": "object",
       "additionalProperties": false,
@@ -204,6 +253,8 @@
         "settings": { "type": "array", "items": { "$ref": "#/$defs/useCaseSetting" } },
         "capabilities": { "type": "array", "items": { "$ref": "#/$defs/useCaseCapability" } },
         "bundles": { "type": "array", "minItems": 2, "items": { "$ref": "#/$defs/useCaseBundle" } },
+        "templates": { "type": "array", "minItems": 2, "maxItems": 4, "items": { "$ref": "#/$defs/useCaseTemplate" } },
+        "firstSteps": { "type": "array", "minItems": 1, "maxItems": 4, "items": { "$ref": "#/$defs/useCaseFirstStep" } },
         "docs": { "type": "string", "pattern": "^/[a-z0-9/-]+$" },
         "workloadRef": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "defaultAlternative": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },

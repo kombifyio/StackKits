@@ -68,6 +68,8 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 			Settings     []Setting    `json:"settings"`
 			Capabilities []Capability `json:"capabilities"`
 			Bundles      []Bundle     `json:"bundles"`
+			Templates    []Template   `json:"templates"`
+			FirstSteps   []FirstStep  `json:"firstSteps"`
 			Docs         string       `json:"docs"`
 			MainUseCase  MainUseCase  `json:"mainUseCase"`
 		} `json:"entries"`
@@ -107,7 +109,10 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		if err := validateBundles(key, entry.Capabilities, entry.Bundles); err != nil {
 			return sourceCatalog{}, err
 		}
-		result.UseCases = append(result.UseCases, UseCase{ID: key, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Docs: entry.Docs})
+		if err := validateOnboarding(key, components, settings, entry.Templates, entry.FirstSteps); err != nil {
+			return sourceCatalog{}, err
+		}
+		result.UseCases = append(result.UseCases, UseCase{ID: key, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Templates: entry.Templates, FirstSteps: entry.FirstSteps, Docs: entry.Docs})
 		if len(entry.NotApplicable) > 0 {
 			result.NotApplicable[key] = map[string]string{}
 			for gateID, exception := range entry.NotApplicable {

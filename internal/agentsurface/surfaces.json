@@ -613,7 +613,7 @@
     },
     "photos": {
       "ref": "photos",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
         "ref": "stackkit",
@@ -728,6 +728,150 @@
                 "pattern": "^[^\\x00-\\x1F\\x7F]*[^\\s\\x00-\\x1F\\x7F][^\\x00-\\x1F\\x7F]*$"
               }
             }
+          },
+          "effect": "external_write",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.steps",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "effect": "read",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.plan",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "totalBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "challenge": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          "effect": "read",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.start",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "fileIds",
+              "accessRef"
+            ],
+            "properties": {
+              "fileIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{10,200}$"
+                }
+              },
+              "accessRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              },
+              "totalBytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            }
+          },
+          "effect": "external_write",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.status",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "effect": "read",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.pause",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+          },
+          "effect": "external_write",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.resume",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "accessRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          "effect": "external_write",
+          "via": {
+            "kind": "adapter"
+          }
+        },
+        {
+          "id": "photos.import.cancel",
+          "alternatives": [
+            "immich"
+          ],
+          "inputSchema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
           },
           "effect": "external_write",
           "via": {

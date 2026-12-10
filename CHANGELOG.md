@@ -1,5 +1,10 @@
 # Changelog
 
+- Added: the Photos use-case pack `0.2.0` declares the seven first-step and Google Photos import operations of kombify-connect: `photos.steps`, `photos.import.plan` and `photos.import.status` (read) and `photos.import.start`, `photos.import.pause`, `photos.import.resume` and `photos.import.cancel` (`external_write`), all for `immich`, with the parameter schemas whose digests the Gateway's catalogue rows expect. Until a release declares them the Gateway refuses each call (`pack_version_mismatch`).
+- Added: the release archives and the Debian package carry immich-go v0.32.0 (AGPL-3.0, unmodified upstream executable, run as its own process and never linked), pinned by version and archive SHA-256 in `scripts/release/fetch-immich-go.sh`, with its license in `licenses/immich-go/LICENSE` and a THIRD-PARTY-NOTICES entry. `install.sh` and the package place it at `lib/stackkit/immich-go` beside the CLI (`/usr/local/lib/stackkit/immich-go` by default), the path kombify-connect takes as `apps.photos.importer`. The release archive check requires and runs it.
+
+- Added: use cases can carry `templates` and `firstSteps` in the release use-case catalog (`stackkits-use-case-catalog/v1`, additive). A template is a ready-made start: the backend alternative, fixed values of the use case's own settings, the first steps it preselects and one `recommended` template; it only sets start values. A first step is one task after the rollout from the closed kinds `install_client`, `connect_backup`, `import_from`, `invite_household` and `show_on_screen`, with the alternatives it applies to, whether Kubi can do it (`agent`), whether it may be left out (`optional`) and the derived predicate that ticks it off (`completion`); at most four per use case. Copy is `{de, en}`. Photos is first: templates Familie, Nur für mich, Große Sammlung and Privat verschlüsselt (Ente), first steps phone backup, Google Photos import, household invite and first album on the TV. CUE and the catalog generator refuse unknown settings, values a setting does not accept, widening values, first steps that do not apply to a template's backend and more than one recommended template.
+
 - Changed: the Access Gate reports a refusal reason only from a fixed, typed allowlist (`internal/auth/accessgate/reason.go`), so a routed Vault 401 or 403 names why it refused with a stable token and never with a request value. The denial JSON body and the `access gate denied` log line keep exactly their existing fields; a Decision whose reason is empty or outside the allowlist is answered as `unclassified`, and the agent-envelope refusal log no longer carries the request target. Status codes, admission, device proof, step-up and every verifier are unchanged (kombify-StackKits-ek42).
 
 - Added: rolled-out apps show the Stack Identity logo a person chose in kombify Cloud. StackKits renders the projection's closed mark (monogram, generated or symbol) on the node as a 512 by 512 SVG, byte for byte the logo Cloud serves (renderer `1`), in pure Go without network, font or person-authored SVG, URL or CSS. Pocket ID receives it as its light and dark login logo and favicon (Authority only, uploaded only on change and read back), and the tailored Base Hub, Homepage and Homarr fragments receive `logo.svg` beside their branding. `StackSpec.brandProjection` gains an optional closed `wordmark` (`face` `nunito` or `inter`, `case` `lower`, `as_typed` or `upper`) for `stack_identity.v2`, which monogram letters need; a projection without a renderable mark has no logo, and Pocket ID then keeps its images. TinyAuth and Uptime Kuma receive no logo (no logo setting at the TinyAuth pin; Kuma takes a raster icon only). No migration.
@@ -524,6 +529,84 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.64.1 (2026-12-10)
+
+### Fixed
+
+* **ci:** pin mise, Docker in dev images and the selfhost base instead of latest installs
+* **homelab:** Windows setups install again (Burn detach/reattach signing, install check) and install per user by default
+* **release:** export scripts/release/fetch-immich-go.sh to the OSS mirror so cli-release builds
+
+## 0.64.0 (2026-12-10)
+
+### Added
+
+* **agentsurface:** add canonical capability-ui-modules.v1 uiModules contract
+* **homelab,stackkit-server:** align Ed25519 readiness, wallet boot, and SERVICE_AUTH_* scrub
+* **homelab:** add Android continuity readiness and watchdog packages
+* **homelab:** deliver the signed Connected (Cloud) Windows edition with the Local one
+* **media:** promote media use-case to beta for A4 auto-wiring
+* **photos:** declare the import and first-step operations in the Photos pack, ship immich-go v0.32.0
+* **resolvedplan:** render the Stack Identity logo on the node and hand it to Pocket ID and tailored apps
+* **use-cases:** templates and first steps in the use-case catalog, Photos first
+
+### Fixed
+
+* **accessgate:** report refusal reasons only from a typed allowlist
+* **ci:** cap artifact retention at &lt;=7d in public workflow copies
+* **ci:** free hosted-runner disk before the image build and fail on a named floor
+* **ci:** resolve GitHub App bot identity via app-slug in terramate-dependency-update
+* **ci:** retry pinned osv-scanner go install on transient proxy resets
+* **ci:** skip known-error runs without actionable findings
+* **ci:** stop duplicate PR Go-cache writes
+* **ci:** support fail-closed KOMBIFY_PNPM_STORE_DIR and KOMBIFY_PNPM_OFFLINE in ensure-website-deps.mjs
+* **compat:** honor declared protocol-3 receipt identity and main-ancestor dispatcher head
+* **delivery:** admit the hosted runner the StackKits lane selects while build service is off
+* **delivery:** bind the publish runner allowlist to the runner_custody declaration
+* **delivery:** stackkits-release declares its real CLI and public-source inputs so changed-groups Delivery publishes again; release record accepts a flat single-artifact download
+* **delivery:** update homelab render admission pin
+* **deps:** move cross-spawn to 7.1.2 (GHSA-w3gc-668g-rf8f)
+* **deps:** raise ws to 8.23.1 in four pnpm projects (GHSA-37g9-w4hg-h9qr)
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **homelab:** carry the pinned Ubuntu WSL rootfs in the signed Windows client for the Home Node
+* **homelab:** make the gosec scan honest: pin v2.30.0 for Go 1.27 and triage its 110 findings
+* **litellm:** move the add-on pin to v1.112.2 (GHSA-mr5r-2ffj-28wp) and write the activation expiry as a UTC instant (, )
+* **os-compat:** reserve v0.63.11/v0.63.10 release pair for PB-4b window
+* **public-package:** take the version floor from the newest published release on the checkout's ancestry
+* **release-path:** print the failing path in the Mini PC installer; accept the checkout's installer as live (, )
+* **release:** add bounded Rekor retry around cosign sign-blob in guard-release workflows
+* **release:** bind the caller's runner selection in the custody parity guard
+* **release:** exclude mini-PC installer ISOs from R2 release mirror
+* **release:** harden StackKits publish and module-release reliability
+* **releaseindex,sigstoreverify:** adopt GitHub 2026-12-07 Sigstore trusted-root rotation
+* **security:** close CRITICAL CodeQL quoting and command-injection alerts
+* **security:** confine coolify-mirror archive restores and stop reading request key paths
+* **security:** diagnostics goroutine dump goes to the log, access gate refuses protocol-relative paths and unsafe launch targets, lab SMTP sink binds its fixture host (code scanning 135, 180, 210-212, 262, 278)
+* **security:** every gosec scan analyses the code and fails on loader errors; root security.yml off blind v2.29.0 with no exclusions (, )
+* **security:** bootstrap uses inline SSH keys only
+* **security:** resolve StackKits CodeQL high alerts at the root
+* **stackkit:** drop a matching tested release when a Foundation image bump adopts it
+* **watch:** gate 72h fallback on high advisories, deduplicate and label tool-update PRs
+* **website:** ssh-rollout agent prompt no longer names the nonexistent stackkit compat --host flag
+
+### Changed
+
+* **ci:** cut homelab-windows runner & Go pre-merge cache misses; harden golden-image pulls
+* **ci:** fold hosted pre-merge checks into one job
+* **ci:** gate fleet-ci types on hosted node_touched in pre-merge
+* **cli:** cut cold validate 28%, Resolve 35% & speed CUE/canonical/MCP 2-12,000x
+* **stackkits:** bound CUE foundation cache, optimize canonical JSON, topo sort, and renderer hot paths
+* **stackkits:** cut CLI init -16.9% (-4.79 MB) and speed up redaction, firewall, hooks, renderer & kitio
+* **website:** split secondary routes & FAQ surfaces to cut landing JS by 81%
+
+
 
 ## 0.63.19 (2026-12-09)
 
