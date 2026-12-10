@@ -1,5 +1,7 @@
 # Changelog
 
+- Added: the node hands its active Home Assistant connector credential to kombify-connect, the kombify host connector on the same node, in `/var/lib/stackkit/handover/kombify-connect/home-assistant.json` (`stackkit.home-assistant-connector-handover/v1`, file 0600 in a 0700 directory, Linux only). It is written when the first credential is active, replaced after every rotation before the retired token is deleted, written again whenever the credential is ensured or opened (`setup connector --verify-only`, the home graph commands), and removed by `revoke` while it holds that connector's credential. Nothing leaves the node and no receipt, result, log or command carries the token; a node that cannot write the file keeps custody and receipts unchanged. The owner no longer writes kombify-connect's Home Assistant file by hand for a Home Assistant StackKits runs (docs/HOME_ASSISTANT_SSO.md "Handover to kombify-connect on the same node").
+
 - Added: `presentation.embed` (`allowed` or `blocked`, absent means blocked) on `#ApplicationPresentation` says whether kombify dashboards may show an application in a window. The registry projects it into `applications[].embed`, and the standalone Compose route of an allowed application answers `Content-Security-Policy: frame-ancestors 'self' https://kombify.io https://*.kombify.io` without `X-Frame-Options`; every other route keeps its headers. No application is allowed yet: the Access Gate's browser session cookie is `SameSite=Lax` and the kit configures no cross-site cookie mode for TinyAuth, so a gated application cannot sign in inside a frame on kombify.io.
 - Added: official client and vendor facts for the Photos, Media and Home apps: Immich and Jellyfin on F-Droid, Jellyfin desktop clients for macOS and Linux, the Audiobookshelf Android APK releases, the Home Assistant minimal app on F-Droid, Bitwarden desktop for macOS and Linux (Vaultwarden), the Paperless-ngx project website, and where to support Navidrome, Audiobookshelf and Home Assistant.
 
@@ -534,6 +536,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.64.5 (2026-12-10)
+
+### Added
+
+* **home-assistant:** hand the node's connector credential to kombify-connect on the same node
+* **ssh:** bind observe sessions to host evidence and durable receipts
+
+### Fixed
+
+* **delivery:** consume the registered Homelab checks reader
+* **homelab:** admit the qualified 0.56.9 Render build inputs
 
 ## 0.64.4 (2026-12-10)
 

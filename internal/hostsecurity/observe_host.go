@@ -19,6 +19,8 @@ const ControlSSHObserve = "ssh.observe_isolation"
 const SSHObserveUser = observeUser
 
 type ObserveSSH struct {
+	CAItemID           string `json:"ca_item_id"`
+	CAItemVersion      string `json:"ca_item_version"`
 	Profile            string `json:"profile"`
 	Principal          string `json:"principal"`
 	ConfiguredPort     int    `json:"configured_port"`
@@ -333,6 +335,10 @@ func (o *observation) sshObserve(ctx context.Context) (Control, *ObserveSSH) {
 	if err != nil {
 		return o.finish(c, StateDrifted, "observe profile is not proven", err.Error()), nil
 	}
+	if state.CAItemID == "" || state.CAItemVersion == "" {
+		return o.unknown(c, "re-deliver SSH CA trust with its inventory reference"), nil
+	}
+	endpoint.CAItemID, endpoint.CAItemVersion = state.CAItemID, state.CAItemVersion
 	return o.finish(c, StateCompliant, "write, protected read and onward connection refused", ""), endpoint
 }
 

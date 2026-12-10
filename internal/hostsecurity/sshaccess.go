@@ -68,7 +68,9 @@ type SSHAccess struct {
 // SSHAccessState is what node custody records for SSH access. Verify judges
 // the host against it and repair reinstalls it.
 type SSHAccessState struct {
-	Desired SSHAccess
+	CAItemID      string
+	CAItemVersion string
+	Desired       SSHAccess
 	// Recorded is false when custody never received SSH access; then the
 	// controls still report managed files or effective foreign user-CA trust.
 	Recorded bool

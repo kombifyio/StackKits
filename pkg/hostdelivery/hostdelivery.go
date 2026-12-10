@@ -131,8 +131,10 @@ func Operations() []string {
 // authorized-key lines of the owner's user CA (several during a CA rotation);
 // Principals maps each local user to the certificate principals it accepts.
 type SSHCATrust struct {
-	CAKeys     []string            `json:"caKeys"`
-	Principals map[string][]string `json:"principals"`
+	CAItemID      string              `json:"caItemId"`
+	CAItemVersion string              `json:"caItemVersion"`
+	CAKeys        []string            `json:"caKeys"`
+	Principals    map[string][]string `json:"principals"`
 }
 
 // SSHCARevoke is the plaintext of OperationSSHCARevoke, encoded as {}.

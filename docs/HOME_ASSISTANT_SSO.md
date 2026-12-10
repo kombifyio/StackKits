@@ -308,8 +308,7 @@ setup; `stackkit.home-assistant-connector-result/v1` adds `currentIssuer`,
 Owner-signed issuer evidence of the generation the node holds now (Homelab
 takes the current expiry from it only when owner, user, version, binding,
 Guard identity and secret reference equal the receipt's). Verification
-(`--verify-only`) rotates too and is the periodic driver until the local
-consumer exists: it issues no first credential, revokes nothing and changes
+(`--verify-only`) rotates too and is the periodic driver of the rotation: it issues no first credential, revokes nothing and changes
 no binding, owner or state, and its read-only HTTP session means no Compose
 identity mutation of the application. A record of the retired v1 schema
 (caller-chosen lifespan of up to 365 days) is opened only by `revoke`, which
@@ -317,6 +316,38 @@ deletes its token and keeps a v2 tombstone; `ensure` and verification refuse
 it with `home_assistant_connector_legacy_record`. When the current token has
 disappeared, the whole record is revoked, its pending and retired tokens
 included.
+
+**Handover to kombify-connect on the same node.** The connector credential
+is issued for the kombify host connector (kombify-connect) that runs on this
+node and relays Home Assistant to kombify: the native MCP relay, smart-home
+state and commands, media, and the dashboard camera picture it serves on the
+home network. The credential is born in node custody, so it needs no Wallet
+host delivery (that path brings a secret from the Wallet to a node) and never
+leaves the node. The node hands the current generation to kombify-connect in
+`/var/lib/stackkit/handover/kombify-connect/home-assistant.json` (Linux only;
+file 0600, directory 0700, written under a temporary name and renamed, every
+name resolved inside the directory so a symlink cannot redirect it;
+`internal/hostcustody/handover.go`):
+
+```json
+{"schema":"stackkit.home-assistant-connector-handover/v1","ref":"secret:local/home-assistant-connector/<id>","origin":"http://127.0.0.1:<port>","token":"<credential>","expiresAt":"<RFC 3339>"}
+```
+
+It is written when the first credential is active, replaced after every
+rotation before the retired token is deleted, and written again whenever the
+active credential is ensured or opened (`setup connector --verify-only`, the
+home graph commands), which repairs a removed file. `revoke` removes it before
+the tokens are deleted, but only while it holds that connector's credential
+(`ref`). The handover is best effort: a node that cannot write it (not root)
+keeps custody, receipts and results unchanged, and kombify-connect keeps the
+owner-written file it falls back to. No receipt, result, log or command
+carries the token, and the signed receipts do not mention the handover.
+kombify-connect reads the file by default (`--home-assistant-handover-file`
+names another path) and uses it only while it is a private regular file of
+this schema with a loopback or private origin and an unexpired `expiresAt`.
+The file holds the token in plaintext for the node's root user, the same
+user that can open the encrypted custody with the node's Owner key; keep
+`/var/lib/stackkit/handover` out of copies that leave the node.
 
 Credential lifecycle uses the existing `secret://` local issued-secret store.
 The additive encrypted record kind uses the established Owner key, a distinct

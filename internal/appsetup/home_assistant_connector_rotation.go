@@ -215,7 +215,11 @@ func (s *haConnectorSession) issueFirst(ctx context.Context, client *http.Client
 		return err
 	}
 	s.record.haConnectorGeneration, s.record.State = issued, "active"
-	return s.save()
+	if err := s.save(); err != nil {
+		return err
+	}
+	s.handOver()
+	return nil
 }
 
 // maintain settles and rotates the active credential over a session of its
@@ -277,6 +281,9 @@ func (s *haConnectorSession) maintainWith(ctx context.Context, client *http.Clie
 	if err := s.save(); err != nil {
 		return err
 	}
+	// The local consumer moves to the new token before the retired one is
+	// deleted.
+	s.handOver()
 	fresh, err := dialHomeAssistantConnector(ctx, client, s.record.Origin, s.record.Version, issued.Token)
 	if err != nil {
 		return nil // the retired token is deleted on the next call

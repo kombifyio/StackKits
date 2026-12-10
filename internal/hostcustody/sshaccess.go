@@ -20,8 +20,10 @@ type SSHAccess struct {
 	CAKeys     []string            `json:"caKeys"`
 	Principals map[string][]string `json:"principals"`
 	// TrustRef and TrustVersion name the delivery the trust came from.
-	TrustRef     string `json:"trustRef,omitempty"`
-	TrustVersion uint64 `json:"trustVersion,omitempty"`
+	CAItemID      string `json:"caItemId,omitempty"`
+	CAItemVersion string `json:"caItemVersion,omitempty"`
+	TrustRef      string `json:"trustRef,omitempty"`
+	TrustVersion  uint64 `json:"trustVersion,omitempty"`
 	// HostCertificate is one OpenSSH host certificate line.
 	HostCertificate        string `json:"hostCertificate,omitempty"`
 	HostCertificateRef     string `json:"hostCertificateRef,omitempty"`

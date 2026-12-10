@@ -456,6 +456,10 @@ func applySSHDelivery(cmd *cobra.Command, workspace string, raw []byte, tenantRe
 		if err := decodeDeliveryPayload(delivery.Plaintext, &payload); err != nil {
 			return sshApplyResult{}, err
 		}
+		if payload.CAItemID != context.DeliveryRef || payload.CAItemVersion == "" {
+			return sshApplyResult{}, errors.New("SSH CA inventory reference missing or mismatched")
+		}
+		next.CAItemID, next.CAItemVersion = payload.CAItemID, payload.CAItemVersion
 		keys, principals = payload.CAKeys, payload.Principals
 	} else if err := decodeDeliveryPayload(delivery.Plaintext, &hostdelivery.SSHCARevoke{}); err != nil {
 		return sshApplyResult{}, err
@@ -539,6 +543,7 @@ func sshAccessState(workspace string, hostNames []string) *hostsecurity.SSHAcces
 		state.Failure = err.Error()
 	default:
 		state.Recorded = true
+		state.CAItemID, state.CAItemVersion = record.CAItemID, record.CAItemVersion
 		state.Desired = hostsecurity.SSHAccess{CAKeys: record.CAKeys, Principals: record.Principals, HostCertificate: record.HostCertificate}
 		state.CleanupPending = record.CleanupPending
 	}

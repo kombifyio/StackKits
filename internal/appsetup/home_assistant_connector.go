@@ -280,6 +280,7 @@ func (s *haConnectorSession) apply(ctx context.Context, client *http.Client, own
 	if err != nil || !haConnectorOwnerMatches(observed, user) || version != s.record.Version {
 		return nil, errors.New("home_assistant_connector_credential_no_longer_valid")
 	}
+	s.handOver()
 	return s.evidence()
 }
 
@@ -293,6 +294,8 @@ func (s *haConnectorSession) revoke(ws *haConnectorSocket, matched *haConnectorT
 	if err := s.save(); err != nil {
 		return nil, err
 	}
+	// The local consumer stops using the credential before it is deleted.
+	s.withdrawHandover()
 	for _, generation := range []*haConnectorGeneration{&s.record.haConnectorGeneration, s.record.Next, s.record.Retired} {
 		if generation == nil {
 			continue
@@ -314,8 +317,9 @@ func (s *haConnectorSession) revoke(ws *haConnectorSocket, matched *haConnectorT
 // WithHomeAssistantConnectorCredential opens an active node credential only
 // for a local consumer on the Guard identity it is bound to, under the same
 // lifecycle lock and exact original binding, and rotates it at half-life
-// first. `setup connector --verify-only` calls it too, and is the periodic
-// driver of the rotation until the local consumer exists: verification still
+// first, then refreshes the handover to kombify-connect, the node's own
+// connector process (home_assistant_connector_handover.go). `setup connector
+// --verify-only` calls it too, and is the periodic driver of the rotation: verification still
 // issues no first credential, revokes nothing, changes no binding, owner or
 // state, and rotation moves only the expiry later under the same durable
 // intent rules, so the retained receipt stays current. The "read-only" HTTP
@@ -346,6 +350,9 @@ func WithHomeAssistantConnectorCredential(ctx context.Context, client *http.Clie
 	if err != nil || !haConnectorOwnerMatches(observed, s.record.User) || observedVersion != version {
 		return errors.New("home_assistant_connector_credential_no_longer_valid")
 	}
+	// Every opening keeps the local consumer's handover current
+	// (home_assistant_connector_handover.go).
+	s.handOver()
 	return use(s.record.Token)
 }
 
