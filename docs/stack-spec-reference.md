@@ -305,7 +305,7 @@ stackkit init --catalog-defaults --owner-source=local --owner-email you@example.
 This establishes the local `ownerRef`, Ed25519/step-ca custody, PocketID Owner
 projection, and deterministic execution binding. The first Apply realizes the
 PocketID Owner and exact TinyAuth OIDC client; Verify checks their signed
-binding. Homelab and Cloud can optionally supply a user-approved
+binding. Homelab and kombify Cloud can optionally supply a user-approved
 identity projection, but cannot supply or replace the local custody key.
 
 The table below is retained solely for v1 compatibility/migration. Stack specs
@@ -313,7 +313,7 @@ must never contain a plaintext recovery passphrase.
 
 | Mode | Lane | Required fields | Behavior |
 | --- | --- | --- | --- |
-| `auto` | Homelab SaaS / Cloud | `source: cloud` or `source: first-run` | The owner comes from an external orchestrator; `stackkit apply` rejects this mode. `owner.email` and `owner.username` are not required or invented in the public spec. |
+| `auto` | Homelab SaaS / kombify Cloud | `source: cloud` or `source: first-run` | The owner comes from an external orchestrator; `stackkit apply` rejects this mode. `owner.email` and `owner.username` are not required or invented in the public spec. |
 | `custom` | Self-hosted / explicit local Owner | `source: local`, `email`, `username`, `recoveryPassphraseHash` | StackKits provisions the PocketID `owners` user locally and emits the one-time passkey setup URL. |
 | `none` | OSS/BYOS or manual identity | no owner identity or recovery fields | StackKits skips owner bootstrap. Use this only when another accepted process owns first-user setup. |
 

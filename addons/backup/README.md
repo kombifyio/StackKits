@@ -108,7 +108,7 @@ boot from them. An abandonment receipt proves only the terminal Owner decision.
 
 StackKits remains the standalone lifecycle authority. Homelab can provide an
 optional Orchestrator UI/RIL over the exact published binary and versioned
-results. Cloud can provide user-approved identity sync convenience for
+results. kombify Cloud can provide user-approved identity sync convenience for
 the local PocketID/TinyAuth plane, but neither service is required for backup or
 restore authorization.
 

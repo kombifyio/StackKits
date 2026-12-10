@@ -1,4 +1,4 @@
-// Package openapi provides embedded access to the StackKits OpenAPI specification.
+// Package openapi provides embedded access to the kombify StackKits OpenAPI specification.
 package openapi
 
 import _ "embed"

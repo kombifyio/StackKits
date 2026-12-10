@@ -33,7 +33,7 @@ const (
 //     (hostsecurity.EnforcedControls) decide: patch lag, a pending reboot,
 //     exposure and certificate expiry are continuous evidence that no apply or
 //     repair can make true, so they are recorded in the evidence and left to
-//     Guard's continuous supervision instead of failing the stack.
+//     kombify Guard's continuous supervision instead of failing the stack.
 //   - repair is the reconcile: `host security repair --apply --mode advanced`
 //     restores drifted controls and still refuses a change that would cut the
 //     SSH management channel (exit 3, reported as failed).

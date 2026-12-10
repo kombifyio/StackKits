@@ -168,7 +168,7 @@ history. Never put it in a command argument. The setup shows when it expires
 and **Get a new pairing** replaces it when needed.
 
 The public command downloads the Homelab installer and runs it as root to
-install the Guard service:
+install the kombify Guard service:
 
 <!-- public-path:begin connect -->
 ```sh
@@ -185,7 +185,7 @@ pinned install command, which also asks for the pairing without echo.
 For automation, keep a root-owned pairing file with mode `0600` and pass
 `--token-file /root/kombify-pairing` instead of using the terminal prompt.
 
-A free account is enough: the server then shows its state in Cloud and
+A free account is enough: the server then shows its state in kombify Cloud and
 kombify AI supports it. Changes that kombify AI makes for you come with the paid
 plans.
 

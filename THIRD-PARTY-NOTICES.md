@@ -212,7 +212,7 @@ by StackKits; the upstream image retains its bundled dependency notices.
 
 The optional `modules/pocketid/compat` source recipe builds PocketID 2.16.0, upstream commit `bb05e6922444c33eec87466919f1bcf105967825`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `2.16.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The official module pin remains unchanged until authenticated native publication and both platform qualifications permit adoption.
 
-## SpeechKit voice server (Private AI speech)
+## kombify SpeechKit voice server (Private AI speech)
 
 The optional Private AI speech module runs the unmodified public image
 `ghcr.io/kombifyio/speechkit-server:v0.78.12` (Apache-2.0), pinned to its

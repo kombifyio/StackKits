@@ -1,7 +1,7 @@
-// Package sites_framework -- Optional Sites Framework self-hosting add-on (Blueprint §5.3).
+// Package sites_framework -- Optional kombify Sites Framework self-hosting add-on (Blueprint §5.3).
 //
-// Boundary (D-2026-11-24-04): Sites (hosted builder) stays SaaS;
-// self-hosting a site built with the open Sites Framework (kombifyio/Sites)
+// Boundary (D-2026-11-24-04): kombify Sites (hosted builder) stays SaaS;
+// self-hosting a site built with the open kombify Sites Framework (kombifyio/Sites)
 // is an optional user workload under dev (`dev-sites`), matching
 // kombify-Sites/docs/HOSTING.md profiles:
 //   1. `deck` / `topic-artifact`: pinned Node 24 + sqlite-vec + Companion endpoint

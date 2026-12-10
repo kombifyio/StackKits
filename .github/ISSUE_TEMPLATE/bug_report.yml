@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in a released StackKits version does not behave as documented.
+description: Something in a released kombify StackKits version does not behave as documented.
 type: Bug
 labels: ["triage/needs"]
 body:
@@ -13,7 +13,7 @@ body:
     attributes:
       label: Product
       options:
-        - "StackKits"
+        - "kombify StackKits"
     validations:
       required: true
   - type: input

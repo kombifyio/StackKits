@@ -1,4 +1,4 @@
-# Architecture — StackKits
+# Architecture — kombify StackKits
 
 > Last verified: 2026-07-29
 
@@ -12,7 +12,7 @@ Current implementation overview. Normative product and module rules are summariz
 - The State Console is the MCP App for local state review, plan inspection, Owner evidence and operation-approval requests. It invokes only registered MCP operations and owns no lifecycle implementation.
 - The Easy/Techie Wizard, Finder, operator-capability scoring, recommendation, guidance and intent drafts belong exclusively to Homelab.
 
-Standard Mode requires no Homelab, Cloud, account, provider credentials or hosted state. Advanced Mode is the only sanctioned Homelab dependency and still leaves final validation and execution with the pinned StackKits CLI. Every Homelab-managed deployment runs Advanced Mode from its first rollout (ADR-0031 amendment 2026-09-24); Standard Mode is the standalone one-shot configuration without Terramate, and Homelab never operates a StackKit in Standard Mode.
+Standard Mode requires no Homelab, kombify Cloud, account, provider credentials or hosted state. Advanced Mode is the only sanctioned Homelab dependency and still leaves final validation and execution with the pinned StackKits CLI. Every Homelab-managed deployment runs Advanced Mode from its first rollout (ADR-0031 amendment 2026-09-24); Standard Mode is the standalone one-shot configuration without Terramate, and Homelab never operates a StackKit in Standard Mode.
 
 StackKits turns CUE-defined contracts into deployable homelab environments. [Neutral image preparation](GOLDEN_IMAGE_PREPARATION.md) may cache the attested release, its provider closure and CUE-pinned core images before per-clone init; the cache holds no Owner, runtime custody, journal or service volumes, and first boot reuses the normal init/apply lifecycle after fresh local admission.
 
@@ -46,7 +46,7 @@ Target boundary (v0.9; executable Agent admission is Slice 2, so the channel is 
 
 The Config Unifier emits a review proposal, not a ResolvedPlan; the local Owner approves it and the pinned CLI performs final CUE validation and generation. Advanced Terramate change sets, Advanced reconcile, coordinated rollback and restore drills require a short-lived offline-valid capability before rendering or side effects. Standard CLI apply, verify, upgrade, backup, restore and read-only drift detection need neither Homelab nor that capability (under Homelab management they run in Advanced Mode).
 
-The Owner is local: PocketID holds the human directory, TinyAuth is the local protected-service login and policy broker, and StackKits binds the PocketID subject to `ownerRef` plus the local Ed25519 key and its step-ca certificate. Cloud may offer only a signed, time-bounded desired identity projection for explicit local approval; outage, unlink, expiry, staleness or failed verification withdraws future Cloud mutation authority without deleting or disabling an approved local identity. Passwords, passkeys, sessions, private keys, CA material and recovery secrets never cross this boundary.
+The Owner is local: PocketID holds the human directory, TinyAuth is the local protected-service login and policy broker, and StackKits binds the PocketID subject to `ownerRef` plus the local Ed25519 key and its step-ca certificate. kombify Cloud may offer only a signed, time-bounded desired identity projection for explicit local approval; outage, unlink, expiry, staleness or failed verification withdraws future Cloud mutation authority without deleting or disabling an approved local identity. Passwords, passkeys, sessions, private keys, CA material and recovery secrets never cross this boundary.
 
 ## Architecture v2 Keystone
 
@@ -1614,7 +1614,7 @@ both use it, so the files and the graph cannot disagree.
   --drift-scope enforced` is the drift signal (exit 5 drifted, 6 unknown) and
   judges only the controls the baseline enforces, so patch lag, a pending
   reboot and exposure never drift the stack (they stay in the recorded
-  evidence and under Guard's continuous supervision), `host security repair
+  evidence and under kombify Guard's continuous supervision), `host security repair
   --apply --mode advanced` is the reconcile and the rollback restore, and
   repair keeps refusing a change that would cut the SSH management channel.
   A change that touches the host bootstrap or security baseline module affects
@@ -2583,7 +2583,7 @@ by StackKits are projected from the exact pinned module during OSS export.
 | --- | --- | --- |
 | CLI | `cmd/stackkit`, `internal/*` | Standalone operator workflow: init, validate, generate, plan, apply, verify, upgrade, drift, registry inspection, logs, and recovery commands. |
 | API server | `cmd/stackkit-server`, `internal/api` | HTTP surface for catalog, canonical `stackfile.cue` schemas, versioned validation, logs, capabilities, and OpenAPI, plus the StackKits MCP at `POST /mcp`. Every v2 Core runs it as a component and routes only `/mcp` (see [StackKits MCP on every Core](#stackkits-mcp-on-every-core)). Legacy generation/setup/registry operations are exact-v0.6 compatibility surfaces and are absent from native-v0.7 capability discovery. |
-| Content Bridge | `cmd/stackkit-content-bridge`, `internal/contentbridge`, `modules/content-bridge` | Opt-in, read-only node component that answers consented `homelab-content/v1` counts (Photos from Immich first) to the Gateway. Separate from Guard; no internet egress; answers only the granted consent tier (decision record: [ADR-0050](ADR/ADR-0050-content-bridge-node.md)). |
+| Content Bridge | `cmd/stackkit-content-bridge`, `internal/contentbridge`, `modules/content-bridge` | Opt-in, read-only node component that answers consented `homelab-content/v1` counts (Photos from Immich first) to the Gateway. Separate from kombify Guard; no internet egress; answers only the granted consent tier (decision record: [ADR-0050](ADR/ADR-0050-content-bridge-node.md)). |
 | CUE contracts | `foundation/`, `basement-kit/`, `cloud-kit/`, `modern-homelab/`, `modules/`, `use-cases/` | Schemas, defaults, constraints, module and use-case contracts, and deployment shape. |
 | Composition/generation | `internal/cue`, `internal/composition`, `internal/iac`, `internal/tofu`, `internal/terramate` | Bind CUE/spec data into generated deployment artifacts and execution adapters. |
 | Public docs | `README.md`, `docs/` | Homelab/BaseKit OSS documentation and CLI install contract. |

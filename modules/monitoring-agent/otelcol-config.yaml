@@ -9,7 +9,7 @@
 #   OTEL_ENDPOINT   — OTLP/gRPC target (default: homelab:4317). Configurable so
 #                     the local telemetry sink (127.0.0.1:4317) can replace it.
 #                     A host managed by Homelab (Advanced Mode) exports to the
-#                     Guard sink instead: OTEL_ENDPOINT=127.0.0.1:14317 with
+#                     kombify Guard sink instead: OTEL_ENDPOINT=127.0.0.1:14317 with
 #                     KOMBIFY_OTEL_TLS_INSECURE=true. The sink accepts metrics only
 #                     and keeps only the Guard telemetry contract's metrics; the
 #                     collector must share the host network namespace to reach it.

@@ -156,7 +156,7 @@ create an empty deployment directory, and they make no generation/apply
 readiness claim. Topology belongs to the KitDefinition and observed host facts
 to Inventory. The local PocketID Owner projection and `ownerRef`/step-ca
 lifecycle authority are initialized as local custody outside StackSpec; an
-optional Homelab or Cloud projection may propose user-approved
+optional Homelab or kombify Cloud projection may propose user-approved
 identity data but cannot replace that authority.
 
 For a published build, `init` first resolves its exact embedded SemVer through
@@ -1105,7 +1105,7 @@ they cannot mutate a Kopia repository or activate restored services. See
 [Backup resilience](BACKUP-RESILIENCE.md) for their coverage and consistency
 limits. Homelab may dispatch this exact
 published CLI and consume its versioned result; it does not replace local
-authority. Cloud identity sync is an optional, user-approved
+authority. kombify Cloud identity sync is an optional, user-approved
 convenience for the local PocketID/TinyAuth identity plane and is never required
 to authorize or execute a restore.
 
@@ -1285,7 +1285,7 @@ in an argument. Origin precedence is `--server`, `KOMBI_SERVER`, then
 Private LAN uses that setup’s pinned installer instead.
 
 The command fetches `/install.sh` over HTTPS (loopback HTTP is allowed, redirects
-are refused), installs and enrolls Guard, and reports the binding.
+are refused), installs and enrolls kombify Guard, and reports the binding.
 Only the origin, pairing and service switch reach the installer; other caller
 `KOMBI_*` and `HOMELAB_*` variables are removed. An already bound server reports
 its binding and changes nothing. A free account can connect and show state;

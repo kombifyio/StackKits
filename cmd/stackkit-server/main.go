@@ -1,8 +1,8 @@
-// Package main provides the HTTP API server for StackKits.
+// Package main provides the HTTP API server for kombify StackKits.
 //
 // This is a lightweight REST API that wraps the existing CLI logic,
 // making StackKits functionality available to:
-//   - Homelab Runtime (via internal calls or Cloudflare Edge)
+//   - kombify Stack (via internal calls or Cloudflare Edge)
 //   - kombify Gateway (Cloudflare Edge) for external consumers
 //   - AI agents and native client apps
 //
@@ -112,7 +112,7 @@ func main() {
 			slog.Error("cookie-scrubber configuration rejected", "error", err)
 			os.Exit(1)
 		}
-		slog.Info("starting StackKits zero-custody cookie-scrubber",
+		slog.Info("starting kombify StackKits zero-custody cookie-scrubber",
 			"version", Version,
 			"listen", listen,
 			"upstream", parsedUpstream.String(),
@@ -131,7 +131,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	slog.Info("starting StackKits API server",
+	slog.Info("starting kombify StackKits API server",
 		"version", Version,
 		"port", cfg.Port,
 		"base_dir", cfg.BaseDir,

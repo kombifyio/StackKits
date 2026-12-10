@@ -21,7 +21,7 @@ const (
 // TrustedIssuerID is the only issuer identity whose Advanced capabilities and
 // execution-channel digests the standalone CLI accepts: Homelab is the
 // Advanced control plane. A trust bundle can hold other issuer bindings (for
-// example the Cloud issuer of desired identity projections), but none
+// example the kombify Cloud issuer of desired identity projections), but none
 // of them is ever consulted for a capability or an execution channel.
 const TrustedIssuerID = "homelab"
 

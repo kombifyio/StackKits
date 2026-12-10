@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-10T06:50:15Z",
+  "generated_at": "2026-12-10T11:35:24Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -2623,7 +2623,7 @@
           "kind": "default",
           "is_default": true,
           "spec_hash": "23424987f6fd7dc188d7f5e8e834b4ffe3c8d05751b72b8fecd4ee2cce1a79c6",
-          "kit_definition_hash": "982bcf99bb0ba55f0ba2bd335efef228db5f694b30dcde14f412c4a88291a541",
+          "kit_definition_hash": "d87f7602823818f4a7457eac6cbbea210210a920747504e70b767692ac8b8865",
           "module_contract_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         }
       ]
@@ -2640,7 +2640,7 @@
           "slug": "default",
           "kind": "default",
           "is_default": true,
-          "kit_definition_hash": "ea78600ed007b2d3daef7b5bd71d5f8ae780fcf4b639874f78a85b54a091e0a4"
+          "kit_definition_hash": "ffb7fce233adb5af742c8e29bbf6180f0a76d9c10b509f8788ad0e1797ed0ecc"
         }
       ]
     },

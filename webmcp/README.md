@@ -63,7 +63,7 @@ The build copies the exported `../data/stackkits-webmcp/v2alpha1/catalog.json`
 to its same-origin public path and injects that catalog's exact `source_sha`. In a
 full private checkout it can materialize a missing local v2 catalog from the OSS
 authority bundle first. It does not fetch private website source or depend on
-Sites or Sites Framework.
+kombify Sites or kombify Sites Framework.
 
 ## Browser integration
 

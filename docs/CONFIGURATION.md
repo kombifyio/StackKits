@@ -264,8 +264,8 @@ Native v2 uses local Owner custody. `stackkit init --owner-source=local`
 creates the stable `ownerRef`, Ed25519 evidence key, step-ca certificate, and
 desired PocketID projection outside StackSpec. The first Apply realizes the
 PocketID Owner plus TinyAuth OIDC client and signs their binding. Public Apply
-accepts only this local custody; Homelab or Cloud may propose a
-user-approved profile projection, and Cloud may synchronize approved
+accepts only this local custody; Homelab or kombify Cloud may propose a
+user-approved profile projection, and kombify Cloud may synchronize approved
 user fields as a convenience, but neither can replace local authority or sync
 passwords, passkeys, private keys, or Cloud sessions.
 
