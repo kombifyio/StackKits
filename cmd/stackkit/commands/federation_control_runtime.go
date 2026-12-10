@@ -12,7 +12,7 @@ import (
 )
 
 func readControlInput(path string, out any) error {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the local control input document.
 	if err != nil {
 		return err
 	}

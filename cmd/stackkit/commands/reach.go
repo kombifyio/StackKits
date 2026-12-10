@@ -49,7 +49,7 @@ func newReachRegistrationCommand() *cobra.Command {
 			"custody. The base is the label of this homelab's name <base>.kombify.me.",
 		Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			raw, err := os.ReadFile(keyFile)
+			raw, err := os.ReadFile(keyFile) // #nosec G304 -- The operator explicitly selects the local Origin CA key file.
 			if err != nil {
 				return fmt.Errorf("reach: read the registration key file: %w", err)
 			}

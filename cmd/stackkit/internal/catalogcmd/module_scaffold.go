@@ -1,4 +1,4 @@
-package commands
+package catalogcmd
 
 // module_scaffold.go implements `stackkit module scaffold` (ADR-0027 Decision 1).
 // It renders a module's artifacts deterministically from a schema-validated
@@ -48,13 +48,13 @@ func runModuleScaffold(cmd *cobra.Command, args []string) error {
 	if moduleScaffoldFacts == "" {
 		return fmt.Errorf("--facts is required")
 	}
-	data, err := os.ReadFile(moduleScaffoldFacts)
+	data, err := os.ReadFile(moduleScaffoldFacts) // #nosec G304 -- The operator explicitly selects local module facts and catalog files for authoring.
 	if err != nil {
 		return fmt.Errorf("read facts: %w", err)
 	}
 	var catalog []byte
 	if moduleScaffoldCatalog != "" {
-		catalog, err = os.ReadFile(moduleScaffoldCatalog)
+		catalog, err = os.ReadFile(moduleScaffoldCatalog) // #nosec G304 -- The operator explicitly selects local module facts and catalog files for authoring.
 		if err != nil {
 			return fmt.Errorf("read catalog: %w", err)
 		}
@@ -106,7 +106,7 @@ func runModuleScaffold(cmd *cobra.Command, args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { // #nosec G703 -- p is constrained to a rendered artifact path under outDir.
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { // #nosec G301 G703 -- p is constrained to a rendered artifact below outDir; these public source directories must be traversable.
 			return fmt.Errorf("mkdir %s: %w", filepath.Dir(p), err)
 		}
 		mode := os.FileMode(0o644)
@@ -116,8 +116,8 @@ func runModuleScaffold(cmd *cobra.Command, args []string) error {
 		if err := os.WriteFile(p, []byte(artifacts[n]), mode); err != nil { // #nosec G703 -- p is constrained to a rendered artifact path under outDir.
 			return fmt.Errorf("write %s: %w", p, err)
 		}
-		printSuccess("wrote %s", p)
+		output.Success("wrote %s", p)
 	}
-	printInfo("scaffolded module %q (%d file(s)) — run `stackkit module lint --module %s` to gate it", facts.Slug, len(names), outDir)
+	output.Info("scaffolded module %q (%d file(s)) — run `stackkit module lint --module %s` to gate it", facts.Slug, len(names), outDir)
 	return nil
 }

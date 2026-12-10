@@ -167,7 +167,7 @@ func planSelectsWorkload(authority nativeV2AppliedAuthority, workload string) bo
 
 func readGameServerHold(path string) []string {
 	var record gameServerHoldRecord
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- This reads the local lifecycle hold record whose path the hold workflow constructed.
 	if err != nil || json.Unmarshal(raw, &record) != nil {
 		return nil
 	}

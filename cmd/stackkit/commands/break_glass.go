@@ -385,7 +385,7 @@ or standard input, never from an argument.`,
 			root := getWorkDir()
 			var manifest identity.RecoverySetManifest
 			err = withLifecycleMutation(root, "break-glass restore", func() error {
-				file, err := os.Open(from) //nolint:gosec // the Owner names the set to restore
+				file, err := os.Open(from) // #nosec G304 -- The operator explicitly selects the local recovery set or private credential file.
 				if err != nil {
 					return err
 				}
@@ -652,7 +652,7 @@ func readRecoverySecret(cmd *cobra.Command, path, prompt string) (string, error)
 	switch {
 	case path != "" && path != "-":
 		var file *os.File
-		file, err = os.Open(path) //nolint:gosec // the Owner names the private file
+		file, err = os.Open(path) // #nosec G304 -- The operator explicitly selects the local recovery set or private credential file.
 		if err != nil {
 			return "", err
 		}

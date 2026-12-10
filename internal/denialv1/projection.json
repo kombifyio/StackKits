@@ -1,9 +1,9 @@
 {
   "schemaVersion": "stackkits.denial-projection/v1",
   "source": "kombify-go-common/denial",
-  "sourceVersion": "v0.12.18",
-  "sourceCommit": "ba2fe8766f14ba7eefbaa04f77e24dab8c52809a",
-  "sourceSum": "h1:94kpRgHjo6CN/qC1CTEB0YG1rOKAZp+IyN2F2YleGbQ=",
+  "sourceVersion": "v0.12.19",
+  "sourceCommit": "06b77b164caa03f163b09372a2e0927f2ebff3ab",
+  "sourceSum": "h1:+adiw8hCMlV+8DUn7ywkyyxxeJg3PiYSTyonNBrU65A=",
   "sourceFiles": [
     "envelope.go",
     "envelope_test.go",

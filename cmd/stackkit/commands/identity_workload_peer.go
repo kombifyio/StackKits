@@ -109,7 +109,7 @@ func runIdentityWorkloadPeer(cmd *cobra.Command, _ []string) error {
 
 func readWorkloadPeerInput(cmd *cobra.Command, value any) error {
 	path, _ := cmd.Flags().GetString("file")
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the local peer claim file.
 	if err != nil {
 		return err
 	}

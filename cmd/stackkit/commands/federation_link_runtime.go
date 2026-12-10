@@ -14,7 +14,7 @@ func init() {
 	link := &cobra.Command{Use: "link", Short: "Bind and stop the local portion of an external Federation fabric"}
 	var file, fabric string
 	bind := &cobra.Command{Use: "bind", Short: "Adopt external WireGuard handles into local Owner custody", Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
-		input, err := os.Open(file)
+		input, err := os.Open(file) // #nosec G304 -- The operator explicitly selects the local WireGuard binding file.
 		if err != nil {
 			return err
 		}

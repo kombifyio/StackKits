@@ -87,7 +87,7 @@ func init() {
 
 func readDokployDeployment(path string) (nativehost.SelectedPaaSWorkloadDeployment, error) {
 	var d nativehost.SelectedPaaSWorkloadDeployment
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- This reads the deployment path returned by the local workspace authority inspector.
 	if err != nil {
 		return d, errors.New("Dokploy requires the exact generated deployment file")
 	}

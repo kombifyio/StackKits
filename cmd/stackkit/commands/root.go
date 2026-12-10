@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/fatih/color"
+	"github.com/kombifyio/stackkits/cmd/stackkit/internal/catalogcmd"
 	"github.com/kombifyio/stackkits/cmd/stackkit/user"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/publicpath"
@@ -195,6 +196,10 @@ func init() {
 	_ = rootCmd.PersistentFlags().MarkHidden("internal-lifecycle-operation")
 	_ = rootCmd.PersistentFlags().MarkHidden("internal-lifecycle-phase")
 	_ = rootCmd.PersistentFlags().MarkHidden("internal-lifecycle-nonce")
+
+	catalogcmd.Register(rootCmd, catalogcmd.Output{
+		Success: printSuccess, Warning: printWarning, Error: printError, Info: printInfo,
+	})
 
 	// Add subcommands
 	rootCmd.AddCommand(initCmd)

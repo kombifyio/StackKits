@@ -250,7 +250,7 @@ func materializeAttestedSourceInventory(
 		if !legacyInventoryProjectionNeeded(sourceVersion) {
 			return path, cleanup, nil
 		}
-		inventory, err = os.ReadFile(path)
+		inventory, err = os.ReadFile(path) // #nosec G304 -- This reads the inventory retained by the admitted local generation.
 		if err != nil {
 			cleanup()
 			return "", nil, fmt.Errorf("read historical source Inventory: %w", err)

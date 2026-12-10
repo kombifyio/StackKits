@@ -188,7 +188,7 @@ func installPaperworkBundle(ctx context.Context, workspace string, pin hostdeliv
 	project := "stackkit-paperwork-" + hex.EncodeToString(projectHash[:8])
 	command := exec.CommandContext(ctx, docker, "--host", dockerEndpoint, "--config", configDir, "compose",
 		"--project-name", project, "--project-directory", installDir, "--env-file", "/dev/null", "-f", "-",
-		"up", "-d", "--wait", "--wait-timeout", "180", "--no-build", "--pull", "missing")
+		"up", "-d", "--wait", "--wait-timeout", "180", "--no-build", "--pull", "missing") // #nosec G204 -- The local Docker executable and validated pinned Compose project supply the argv without a shell.
 	command.Env = environment
 	command.Stdin = bytes.NewReader(bundle.Compose)
 	if err := command.Run(); err != nil {
@@ -365,7 +365,7 @@ func pullPaperworkImage(ctx context.Context, docker, endpoint, configDir, regist
 	if err := os.WriteFile(config, encoded, 0o600); err != nil {
 		return errors.New("could not store temporary Paperwork pull authority")
 	}
-	command := exec.CommandContext(ctx, docker, "--host", endpoint, "--config", configDir, "image", "pull", image)
+	command := exec.CommandContext(ctx, docker, "--host", endpoint, "--config", configDir, "image", "pull", image) // #nosec G204 -- The local Docker executable, endpoint and digest-pinned image are admitted before invocation.
 	command.Env = []string{"LANG=C", "LC_ALL=C"}
 	pullErr := command.Run()
 	if err := os.Remove(config); err != nil {

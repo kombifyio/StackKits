@@ -263,7 +263,7 @@ func parseReleaseAuthorityPlatform(value string) (releaseindex.Platform, error) 
 }
 
 func streamFileSHA256(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- This hashes a local release executable selected by the release authority workflow.
 	if err != nil {
 		return "", err
 	}

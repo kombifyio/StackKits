@@ -1,4 +1,4 @@
-package commands
+package catalogcmd
 
 import skcue "github.com/kombifyio/stackkits/internal/cue"
 

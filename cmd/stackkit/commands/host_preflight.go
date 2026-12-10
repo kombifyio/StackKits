@@ -445,7 +445,7 @@ func workspaceKitSlug(workspace string) string {
 	if err != nil {
 		return ""
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- This reads the local workspace StackSpec selected by the shared loader for preflight.
 	if err != nil {
 		return ""
 	}

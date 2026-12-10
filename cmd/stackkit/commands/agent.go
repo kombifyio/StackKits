@@ -334,7 +334,7 @@ func buildRemoteMCPEndpoint(rawURL, credentialEnv string) (*remoteMCPEndpoint, e
 	}
 	credentialEnv = strings.TrimSpace(credentialEnv)
 	if credentialEnv == "" {
-		credentialEnv = "STACKKIT_MCP_TOKEN"
+		credentialEnv = "STACKKIT_MCP_TOKEN" // #nosec G101 -- This is an environment variable name, not a credential.
 	}
 	if !agentEnvNamePattern.MatchString(credentialEnv) {
 		return nil, fmt.Errorf("--credential-env must be an environment variable name, not a value")

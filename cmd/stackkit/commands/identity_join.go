@@ -334,7 +334,7 @@ func restartBasementLANDNS(ctx context.Context, root string) bool {
 	if err != nil {
 		return false
 	}
-	restart := exec.CommandContext(ctx, "docker", "compose", "--project-name", "stackkit-basement-core", "-f", compose, "restart", "lan-dns") //nolint:gosec // fixed arguments
+	restart := exec.CommandContext(ctx, "docker", "compose", "--project-name", "stackkit-basement-core", "-f", compose, "restart", "lan-dns") // #nosec G204 -- Docker receives the fixed restart action and the admitted local Compose path as separate arguments.
 	restart.Dir, restart.Env = filepath.Dir(compose), append(os.Environ(), environment...)
 	return restart.Run() == nil
 }
@@ -359,7 +359,7 @@ func awaitIdentityOwnerStepUp(ctx context.Context, cmd *cobra.Command, root stri
 }
 
 func readIdentityJoinFile(path string) ([]byte, error) {
-	file, err := os.Open(path) //nolint:gosec // an operator-named public document
+	file, err := os.Open(path) // #nosec G304 -- The operator explicitly selects local public identity documents for import or export.
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +375,7 @@ func writeIdentityJoinDocument(cmd *cobra.Command, out string, document any) err
 	if out == "" {
 		return writeDeviceJSON(cmd.OutOrStdout(), document)
 	}
-	file, err := os.OpenFile(out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) //nolint:gosec // an operator-named public document
+	file, err := os.OpenFile(out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644) // #nosec G302 G304 -- The operator explicitly selects local public identity documents for import or export. This is an explicitly exported public identity document, not secret custody.
 	if err != nil {
 		return err
 	}

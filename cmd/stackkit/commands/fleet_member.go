@@ -548,7 +548,7 @@ func readFleetStackSpec(workspace string) ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	spec, err := os.ReadFile(specPath) //nolint:gosec // workspace StackSpec selected by the shared loader
+	spec, err := os.ReadFile(specPath) // #nosec G304 -- The operator selects the local admission document and StackSpec; reads are local and validated below.
 	if err != nil {
 		return nil, "", fmt.Errorf("read StackSpec %s: %w", specPath, err)
 	}
@@ -560,7 +560,7 @@ func readFleetAdmission(workspace, candidate string) ([]byte, error) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(workspace, path)
 	}
-	file, err := os.Open(path) //nolint:gosec // operator-selected admission, read only and bounded
+	file, err := os.Open(path) // #nosec G304 -- The operator selects the local admission document and StackSpec; reads are local and validated below.
 	if err != nil {
 		return nil, fmt.Errorf("open member admission: %w", err)
 	}

@@ -616,7 +616,7 @@ func currentPlanInventoryDocument(workspace, outputRoot string) ([]byte, error) 
 	if root == "" {
 		root = "."
 	}
-	raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(root), ".stackkit", "resolved-plan.json"))
+	raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(root), ".stackkit", "resolved-plan.json")) // #nosec G304 -- This reads the admitted generation output root in the local CLI workspace.
 	if err != nil {
 		return nil, fmt.Errorf("read the current persisted plan for the pinned upgrade Inventory: %w", err)
 	}

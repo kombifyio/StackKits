@@ -432,7 +432,7 @@ func persistApplicationRecoveryReceipt(workspace, drillID string, receipt applic
 	if err := os.MkdirAll(drillsDir, 0o700); err != nil {
 		return err
 	}
-	if err := os.Chmod(drillsDir, 0o700); err != nil {
+	if err := os.Chmod(drillsDir, 0o700); err != nil { // #nosec G302 -- Mode 0700 gives access only to the owner; directories and verified binaries require execute permission.
 		return err
 	}
 	root, err := confinedfs.Open(drillsDir)

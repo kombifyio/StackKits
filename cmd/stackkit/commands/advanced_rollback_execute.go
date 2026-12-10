@@ -704,7 +704,7 @@ func currentAdvancedRollbackLayout(workspace, siteRef, nodeRef string) (terramat
 	}
 	artifacts := make(map[string][]byte, len(manifest.Artifacts))
 	for _, artifact := range manifest.Artifacts {
-		data, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(artifact.Path)))
+		data, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(artifact.Path))) // #nosec G304 -- The local generation gate has already admitted the manifest artifact paths.
 		if err != nil {
 			return terramatehost.Layout{}, fmt.Errorf("read generated artifact %s: %w", artifact.ID, err)
 		}

@@ -70,7 +70,7 @@ var docsEmitTroubleshootingCmd = &cobra.Command{
 		out.WriteString(troubleshootingRouterDiagnostics)
 		path := resolvePathFromWorkDir(getWorkDir(), troubleshootingOutput)
 		if troubleshootingCheck {
-			current, err := os.ReadFile(path)
+			current, err := os.ReadFile(path) // #nosec G304 -- The operator selects the local documentation output to compare with generated content.
 			if err != nil {
 				return err
 			}
@@ -79,10 +79,10 @@ var docsEmitTroubleshootingCmd = &cobra.Command{
 			}
 			return nil
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 			return err
 		}
-		return os.WriteFile(path, out.Bytes(), 0644)
+		return os.WriteFile(path, out.Bytes(), 0644) // #nosec G306 -- Generated documentation and source catalogs contain no credentials and are intentionally readable.
 	},
 }
 

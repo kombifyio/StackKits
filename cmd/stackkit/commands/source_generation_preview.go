@@ -227,11 +227,11 @@ func withPreviewSourceExecutable(ctx context.Context, cache, workspace string, s
 			serverName += ".exe"
 		}
 		path := filepath.Join(temporary, name)
-		if err = os.WriteFile(path, cli, 0700); err != nil {
+		if err = os.WriteFile(path, cli, 0700); err != nil { // #nosec G306 -- These digest-verified release binaries require owner execute permission and grant no group/world access.
 			return err
 		}
 		if len(server) > 0 {
-			if err = os.WriteFile(filepath.Join(temporary, serverName), server, 0700); err != nil {
+			if err = os.WriteFile(filepath.Join(temporary, serverName), server, 0700); err != nil { // #nosec G306 -- These digest-verified release binaries require owner execute permission and grant no group/world access.
 				return err
 			}
 		}

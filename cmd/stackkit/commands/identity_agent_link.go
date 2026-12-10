@@ -89,7 +89,7 @@ func runIdentityAgentLinkInstall(cmd *cobra.Command, _ []string) error {
 	if !filepath.IsLocal(file) {
 		return errors.New("--file must be workspace-relative")
 	}
-	raw, err := os.ReadFile(filepath.Join(root, file)) //nolint:gosec // workspace-relative, checked above
+	raw, err := os.ReadFile(filepath.Join(root, file)) // #nosec G304 -- The workspace-relative identity file path is checked for traversal immediately above.
 	if err != nil {
 		return err
 	}

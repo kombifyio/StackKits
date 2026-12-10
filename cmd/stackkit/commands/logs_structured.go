@@ -137,7 +137,7 @@ func readStructuredLogRun(logDir, requested string, options logReadOptions) (str
 	if filepath.Dir(path) != cleanLogDir {
 		return structuredLogRun{}, errors.New("log run ID escaped the local log directory")
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- This reads or hashes a log artifact selected by the local CLI log export workflow.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return structuredLogRun{}, fmt.Errorf("rollout log %q was not found", runID)
@@ -336,7 +336,7 @@ func logEvidenceRef(runID string) string {
 }
 
 func fileSHA256(path string) (string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- This reads or hashes a log artifact selected by the local CLI log export workflow.
 	if err != nil {
 		return "", fmt.Errorf("content-address rollout log: %w", err)
 	}

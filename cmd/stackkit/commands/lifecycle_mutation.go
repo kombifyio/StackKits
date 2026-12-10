@@ -120,7 +120,7 @@ func lifecycleChildFlags(operationID, phase, nonce string) []string {
 }
 
 func executableFileSHA256(path string) (string, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- This hashes the current or verified local lifecycle executable.
 	if err != nil {
 		return "", err
 	}

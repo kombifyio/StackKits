@@ -74,7 +74,7 @@ func runUseCaseGroupRemoval(cmd *cobra.Command, slug string) error {
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return err
 	}

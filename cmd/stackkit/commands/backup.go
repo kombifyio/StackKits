@@ -68,7 +68,7 @@ var backupEngine = func() backupexec.Engine {
 }
 
 var runResticImporter = func(ctx context.Context, args []string) error {
-	cmdLine := exec.CommandContext(ctx, "docker", args...)
+	cmdLine := exec.CommandContext(ctx, "docker", args...) // #nosec G204 -- The local restic import workflow constructs Docker argv from the admitted backup configuration.
 	cmdLine.Stdout = os.Stdout
 	cmdLine.Stderr = os.Stderr
 	cmdLine.Stdin = os.Stdin

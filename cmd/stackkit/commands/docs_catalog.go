@@ -94,10 +94,10 @@ var docsEmitUseCaseOverviewCmd = &cobra.Command{
 				if target.path == "" {
 					continue
 				}
-				if err := os.MkdirAll(filepath.Dir(target.path), 0o755); err != nil {
+				if err := os.MkdirAll(filepath.Dir(target.path), 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 					return err
 				}
-				if err := os.WriteFile(target.path, []byte(usecasecatalog.RenderTruthTableMarkdown(table, target.public)), 0o644); err != nil {
+				if err := os.WriteFile(target.path, []byte(usecasecatalog.RenderTruthTableMarkdown(table, target.public)), 0o644); err != nil { // #nosec G306 -- Generated documentation and source catalogs contain no credentials and are intentionally readable.
 					return err
 				}
 				if _, err := fmt.Fprintln(cmd.OutOrStdout(), target.path); err != nil {
@@ -112,7 +112,7 @@ var docsEmitUseCaseOverviewCmd = &cobra.Command{
 		release := usecasecatalog.ReleaseIdentity{Tag: "v0.0.0", Version: "0.0.0", SourceSHA: docsSourceSHA, PublicSourceSHA: docsSourceSHA, ReleaseURL: "https://github.com/kombifyio/StackKits/releases/tag/v0.0.0"}
 		var receipt *usecasecatalog.TestReceipt
 		if docsTestReceipt != "" {
-			data, readErr := os.ReadFile(docsTestReceipt)
+			data, readErr := os.ReadFile(docsTestReceipt) // #nosec G304 -- The operator explicitly selects the local source-bound test receipt.
 			if readErr != nil {
 				return readErr
 			}
@@ -135,10 +135,10 @@ var docsEmitUseCaseOverviewCmd = &cobra.Command{
 		if output == "" {
 			output = filepath.Join(root, "docs", "USE_CASE_DEVELOPMENT_OVERVIEW.md")
 		}
-		if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 			return err
 		}
-		if err := os.WriteFile(output, []byte(usecasecatalog.RenderInternalMarkdown(entries)), 0o644); err != nil {
+		if err := os.WriteFile(output, []byte(usecasecatalog.RenderInternalMarkdown(entries)), 0o644); err != nil { // #nosec G306 -- Generated documentation and source catalogs contain no credentials and are intentionally readable.
 			return err
 		}
 		evidenceOutput := docsEvidenceOutput

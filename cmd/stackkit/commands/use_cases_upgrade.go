@@ -380,7 +380,7 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
@@ -463,7 +463,7 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 // requireApplicationReleaseSpecHash refuses when the StackSpec no longer has
 // the canonical hash a release change was admitted on.
 func requireApplicationReleaseSpecHash(service *architecturev2.Service, specPath, hash string) error {
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return err
 	}
@@ -672,7 +672,7 @@ func marketplaceReleaseRuntimeFiles() []string {
 // persistApplicationReleaseIntent switches the StackSpec from one exact
 // release intent to the other; an already switched spec is left as it is.
 func persistApplicationReleaseIntent(wd string, service *architecturev2.Service, specPath, fromHash string, to []byte) error {
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return err
 	}

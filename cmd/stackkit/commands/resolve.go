@@ -86,7 +86,7 @@ func runResolveLocked(cmd *cobra.Command, args []string, options *resolveCLIOpti
 	var inventoryData []byte
 	if strings.TrimSpace(options.inventoryPath) != "" {
 		inventoryPath := resolvePathFromWorkDir(wd, options.inventoryPath)
-		inventoryData, err = os.ReadFile(inventoryPath)
+		inventoryData, err = os.ReadFile(inventoryPath) // #nosec G304 -- The operator explicitly selects the local inventory file.
 		if err != nil {
 			return fmt.Errorf("read Inventory %s: %w", inventoryPath, err)
 		}

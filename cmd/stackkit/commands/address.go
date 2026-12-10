@@ -106,7 +106,7 @@ func newAddressBindCommand() *cobra.Command {
 
 func validateAddressStackSpec(wd, requestedPath string) ([]byte, error) {
 	path := resolvePathFromWorkDir(wd, requestedPath)
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the local input document, parsed and validated below.
 	if err != nil {
 		return nil, fmt.Errorf("read StackSpec %s: %w", path, err)
 	}

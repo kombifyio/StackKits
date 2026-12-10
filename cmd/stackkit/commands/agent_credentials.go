@@ -156,7 +156,7 @@ func emitCredential(cmd *cobra.Command, agent mcpagents.Agent, token string) err
 		if err != nil {
 			return err
 		}
-		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- The operator explicitly names a new token file, created exclusively with mode 0600.
 		if err != nil {
 			_ = mcpagents.Open(getWorkDir()).Revoke(agent.ID)
 			return fmt.Errorf("token file: %w (the new credential %s was revoked)", err, agent.ID)

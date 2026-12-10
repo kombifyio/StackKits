@@ -64,7 +64,7 @@ func newReachPublicCertificateCommand() *cobra.Command {
 			}
 			var token publiccert.DNSToken
 			if tokenFile != "" {
-				if token.Token, err = os.ReadFile(tokenFile); err != nil {
+				if token.Token, err = os.ReadFile(tokenFile); err != nil { // #nosec G304 -- The operator explicitly selects local DNS token and ACME account files.
 					return fmt.Errorf("reach: read the DNS token file: %w", err)
 				}
 			}
@@ -89,7 +89,7 @@ func newReachPublicCertificateCommand() *cobra.Command {
 			}
 			var eab *acme.ExternalAccountBinding
 			if eabKID != "" || eabHMACFile != "" {
-				raw, err := os.ReadFile(eabHMACFile)
+				raw, err := os.ReadFile(eabHMACFile) // #nosec G304 -- The operator explicitly selects local DNS token and ACME account files.
 				if err != nil {
 					return fmt.Errorf("reach: read the EAB HMAC key file: %w", err)
 				}

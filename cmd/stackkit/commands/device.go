@@ -193,7 +193,7 @@ func newDeviceOverlayCommand() *cobra.Command {
 				_, err = cmd.OutOrStdout().Write(config)
 				return err
 			}
-			if err := os.WriteFile(outFile, config, 0o640); err != nil {
+			if err := os.WriteFile(outFile, config, 0o640); err != nil { // #nosec G306 -- RenderHomeOverlayConfig contains only public peer keys; the private node key stays in custody.
 				return fmt.Errorf("device overlay render: write config: %w", err)
 			}
 			return writeDeviceJSON(cmd.OutOrStdout(), map[string]any{"configFile": outFile})

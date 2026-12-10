@@ -157,8 +157,8 @@ func applyVPNGuard(ctx context.Context, root string, spec vpnGuardSpec) error {
 		"Wants=network-pre.target\n\n[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=" + nft + " -f " + vpnGuardFile + "\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
 	path := filepath.Join(vpnSystemdDir, vpnGuardUnit)
-	if current, readErr := os.ReadFile(path); readErr != nil || string(current) != unit {
-		if err := os.WriteFile(path, []byte(unit), 0o644); err != nil {
+	if current, readErr := os.ReadFile(path); readErr != nil || string(current) != unit { // #nosec G304 -- This is the fixed StackKits VPN systemd unit under /etc/systemd/system.
+		if err := os.WriteFile(path, []byte(unit), 0o644); err != nil { // #nosec G306 -- This systemd unit contains paths and commands only; credentials stay in separate private files.
 			return fmt.Errorf("VPN add-on: write %s: %w", path, err)
 		}
 		if _, err := homeOverlayRun(ctx, "systemctl", "daemon-reload"); err != nil {

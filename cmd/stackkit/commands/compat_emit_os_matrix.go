@@ -256,7 +256,7 @@ var osMatrixGradeMeaning = map[string]string{
 const osMatrixBestCellNote = "Operating-system and hypervisor rows show the best result across the environments tested on this release; Kits by environment lists each environment on its own."
 
 func runCompatEmitOSMatrix(cmd *cobra.Command, args []string) error {
-	raw, err := os.ReadFile(emitOSMatrixInput)
+	raw, err := os.ReadFile(emitOSMatrixInput) // #nosec G304 -- The operator selects the local compatibility input and evidence archive for publication.
 	if err != nil {
 		return fmt.Errorf("read matrix input: %w", err)
 	}
@@ -298,7 +298,7 @@ func frozenOSMatrixFeed(raw []byte, release, archiveDir string) ([]byte, error) 
 		return nil, nil
 	}
 	dir := filepath.Join(archiveDir, "snapshots", release)
-	frozen, err := os.ReadFile(filepath.Join(dir, "matrix.json"))
+	frozen, err := os.ReadFile(filepath.Join(dir, "matrix.json")) // #nosec G304 -- The operator selects the local compatibility input and evidence archive for publication.
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -308,7 +308,7 @@ func frozenOSMatrixFeed(raw []byte, release, archiveDir string) ([]byte, error) 
 	if !bytes.Equal(frozen, raw) {
 		return nil, fmt.Errorf("matrix input differs from the frozen %s snapshot; a frozen snapshot is never rewritten", release)
 	}
-	feed, err := os.ReadFile(filepath.Join(dir, "os-compat.json"))
+	feed, err := os.ReadFile(filepath.Join(dir, "os-compat.json")) // #nosec G304 -- The operator selects the local compatibility input and evidence archive for publication.
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -925,7 +925,7 @@ func renderOSMatrixFeed(latest osMatrixDoc, archiveDir string) ([]byte, error) {
 		if entry.IsDir() || !strings.HasPrefix(name, "v") || !strings.HasSuffix(name, ".json") {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(archiveDir, name))
+		raw, err := os.ReadFile(filepath.Join(archiveDir, name)) // #nosec G304 -- The operator selects the local compatibility input and evidence archive for publication.
 		if err != nil {
 			return nil, fmt.Errorf("read archive %s: %w", name, err)
 		}
@@ -953,10 +953,10 @@ func renderOSMatrixFeed(latest osMatrixDoc, archiveDir string) ([]byte, error) {
 }
 
 func writeGenerated(path string, content []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 		return err
 	}
-	return os.WriteFile(path, content, 0o644)
+	return os.WriteFile(path, content, 0o644) // #nosec G306 -- Generated documentation and source catalogs contain no credentials and are intentionally readable.
 }
 
 // osMatrixTestedRelease is the newest release with a lifecycle run, when the

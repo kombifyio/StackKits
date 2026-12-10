@@ -680,7 +680,7 @@ func candidateSpecKit() string {
 	if path == "" || path == "-" {
 		return ""
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the local candidate StackSpec, which is bounded and compiled below.
 	if err != nil || len(raw) == 0 || len(raw) > maxInitCandidateBytes {
 		return ""
 	}

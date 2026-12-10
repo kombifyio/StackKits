@@ -1,9 +1,10 @@
 //go:build publisher
 
-package commands
+package catalogcmd
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -60,6 +61,7 @@ func prepareJourneyImageUpdate(moduleDir, service, oldImage, newImage string) (*
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("custom journey compose is not a regular file: %s", path)
 	}
+	// #nosec G304 -- This is the regular reference-compose.yml file checked immediately above in the selected module.
 	source, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -117,12 +119,10 @@ func writeJourneyImage(update *journeyImageUpdate) error {
 	}
 	defer os.Remove(file.Name())
 	if err := file.Chmod(update.mode); err != nil {
-		file.Close()
-		return err
+		return errors.Join(err, file.Close())
 	}
 	if _, err := file.Write(update.after); err != nil {
-		file.Close()
-		return err
+		return errors.Join(err, file.Close())
 	}
 	if err := file.Close(); err != nil {
 		return err

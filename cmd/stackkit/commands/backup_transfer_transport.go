@@ -92,7 +92,7 @@ type verifiedTransferExport struct {
 }
 
 func verifyLocalApplicationTransferExport(target string) (verifiedTransferExport, error) {
-	raw, err := os.ReadFile(filepath.Join(target, "application-transfer-receipt.json"))
+	raw, err := os.ReadFile(filepath.Join(target, "application-transfer-receipt.json")) // #nosec G304 -- The operator selects local transfer custody files; archive bytes are checked against signed digests.
 	if err != nil {
 		return verifiedTransferExport{}, err
 	}
@@ -182,7 +182,7 @@ func resolveApplicationTransferBearerToken(tokenFile, bearerEnv string) (string,
 		if info.IsDir() || info.Size() > applicationTransferMaxTokenFileBytes {
 			return "", errors.New("bearer token file is invalid or exceeds maximum size")
 		}
-		raw, err := os.ReadFile(tokenFile)
+		raw, err := os.ReadFile(tokenFile) // #nosec G304 -- The operator selects local transfer custody files; archive bytes are checked against signed digests.
 		if err != nil {
 			return "", fmt.Errorf("read bearer token file: %w", err)
 		}
@@ -243,7 +243,7 @@ func runApplicationTransferServe(cmd *cobra.Command, _ []string) error {
 			http.NotFound(w, r)
 			return
 		}
-		file, openErr := os.Open(archive)
+		file, openErr := os.Open(archive) // #nosec G304 -- The operator selects local transfer custody files; archive bytes are checked against signed digests.
 		if openErr != nil {
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
@@ -415,7 +415,9 @@ func runApplicationTransferFetch(cmd *cobra.Command, _ []string) error {
 			return errDo
 		}
 		if response.StatusCode != http.StatusOK {
-			response.Body.Close()
+			if err := response.Body.Close(); err != nil {
+				return fmt.Errorf("source share answered HTTP %d; close response: %w", response.StatusCode, err)
+			}
 			return fmt.Errorf("source share answered HTTP %d", response.StatusCode)
 		}
 	} else {
@@ -451,7 +453,9 @@ func runApplicationTransferFetch(cmd *cobra.Command, _ []string) error {
 				break
 			}
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
-			resp.Body.Close()
+			if err := resp.Body.Close(); err != nil {
+				return fmt.Errorf("relay download answered HTTP %d; close response: %w", resp.StatusCode, err)
+			}
 			if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusServiceUnavailable {
 				if time.Now().After(deadline) {
 					return fmt.Errorf("relay ciphertext was not ready within %s (last HTTP %d)", wait, resp.StatusCode)
@@ -535,7 +539,7 @@ func applicationTransferArchiveFile(workspace, explicit, digest string) (string,
 }
 
 func applicationTransferFileDigest(path string) (int64, string, error) {
-	file, err := os.Open(path)
+	file, err := os.Open(path) // #nosec G304 -- The operator selects local transfer custody files; archive bytes are checked against signed digests.
 	if err != nil {
 		return 0, "", err
 	}
@@ -558,6 +562,7 @@ func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int,
 		family = "ip6"
 	}
 	if exec.CommandContext(ctx, "nft", "list", "chain", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain).Run() == nil {
+		// #nosec G204 -- The family is closed, peer is a parsed IP, port is numeric and comment derives from the digest.
 		if out, err := exec.CommandContext(ctx, "nft", "insert", "rule", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain,
 			family, "saddr", peer.String(), "tcp", "dport", strconv.Itoa(port), "accept", "comment", `"`+comment+`"`).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("admit the receiving node in the host firewall: %v: %s", err, strings.TrimSpace(string(out)))
@@ -576,7 +581,7 @@ func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int,
 					continue
 				}
 				handle := strings.TrimSpace(line[index+len("# handle "):])
-				if e := exec.Command("nft", "delete", "rule", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain, "handle", handle).Run(); e != nil {
+				if e := exec.Command("nft", "delete", "rule", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain, "handle", handle).Run(); e != nil { // #nosec G204 -- The rule handle comes from nft output for this transfer comment and is passed as one argument.
 					return e
 				}
 			}
@@ -585,7 +590,7 @@ func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int,
 	}
 	if out, err := exec.CommandContext(ctx, "ufw", "status").Output(); err == nil && strings.Contains(strings.ToLower(string(out)), "status: active") {
 		rule := []string{"allow", "from", peer.String(), "to", "any", "port", strconv.Itoa(port), "proto", "tcp", "comment", comment}
-		if out, err := exec.CommandContext(ctx, "ufw", rule...).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(ctx, "ufw", rule...).CombinedOutput(); err != nil { // #nosec G204 -- The peer is a parsed IP and the port is numeric; the transfer digest supplies the fixed comment.
 			return nil, fmt.Errorf("admit the receiving node in ufw: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		// Remove only the numbered rules that carry this share's comment, never

@@ -561,7 +561,7 @@ func withPreparedHistoricalUpgradeCapture(
 		if frozenPath == "" {
 			return errors.New("attested source plan has no sealed Inventory for recovery")
 		}
-		inventoryBytes, err = os.ReadFile(frozenPath)
+		inventoryBytes, err = os.ReadFile(frozenPath) // #nosec G304 -- This reads frozen local generation inventory and artifacts admitted by the generation gate.
 		if err != nil {
 			return err
 		}
@@ -616,7 +616,7 @@ func withPreparedHistoricalUpgradeCapture(
 	for _, artifact := range state.manifest.Artifacts {
 		data, readErr := os.ReadFile(
 			filepath.Join(workspace, filepath.FromSlash(artifact.Path)),
-		)
+		) // #nosec G304 -- This reads frozen local generation inventory and artifacts admitted by the generation gate.
 		if readErr != nil {
 			return fmt.Errorf("read beta.4 recovery artifact %s: %w", artifact.ID, readErr)
 		}
@@ -650,7 +650,7 @@ func withPreparedHistoricalUpgradeCapture(
 	if generationTarget == "compose" {
 		runtimeCompose, err = os.ReadFile(filepath.Join(
 			workspace, filepath.FromSlash(coreProfile.RuntimeComposePath),
-		))
+		)) // #nosec G304 -- This reads frozen local generation inventory and artifacts admitted by the generation gate.
 		if err != nil {
 			return err
 		}

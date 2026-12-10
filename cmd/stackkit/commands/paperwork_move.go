@@ -229,7 +229,7 @@ func executePaperworkMove(cmd *cobra.Command, workspace, tenant, item string, jo
 		"--network", "stackkit-paperwork-"+hex.EncodeToString(project[:8])+"_default",
 		"--mount", "type=bind,src="+configFile+",dst=/run/paperwork-move/config.json,readonly",
 		"--mount", "type=bind,src="+cache+",dst=/run/paperwork-move/cache",
-		"--env", "PAPERWORK_MOVE_RUNTIME_CONFIG=/run/paperwork-move/config.json", "--entrypoint", "/app/paperwork-move-runtime", topology.Services["paperwork"].Image, "pull-import")
+		"--env", "PAPERWORK_MOVE_RUNTIME_CONFIG=/run/paperwork-move/config.json", "--entrypoint", "/app/paperwork-move-runtime", topology.Services["paperwork"].Image, "pull-import") // #nosec G204 -- Docker and the admitted pinned topology supply the argv; bind paths are private local job custody.
 	process.Env = []string{"PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C"}
 	process.Stderr = io.Discard
 	in, err := process.StdinPipe()
@@ -335,7 +335,7 @@ func validPaperworkMoveResult(event paperworkMoveEvent, job paperworkMoveJob) bo
 // name with another pin or image belongs to somebody else and is never removed.
 func removeOwnedPaperworkMoveContainer(ctx context.Context, docker, name, pin, image string) error {
 	run := func(args ...string) ([]byte, error) {
-		command := exec.CommandContext(ctx, docker, append([]string{"--host", "unix:///var/run/docker.sock"}, args...)...)
+		command := exec.CommandContext(ctx, docker, append([]string{"--host", "unix:///var/run/docker.sock"}, args...)...) // #nosec G204 -- The Docker executable and argv are constructed by the local pinned Paperwork move workflow.
 		command.Env = []string{"PATH=/usr/bin:/bin", "LANG=C", "LC_ALL=C"}
 		command.Stderr = io.Discard
 		return command.Output()

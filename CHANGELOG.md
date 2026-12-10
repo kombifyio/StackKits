@@ -1,5 +1,7 @@
 # Changelog
 
+- Fixed: stored plans with a compatible schema remain readable and executable across compiler releases (D-2026-12-10-02). Release provenance no longer forces regeneration; semantic authority, original plan hashes and Owner approvals remain verified.
+
 - Added: the Photos use-case pack `0.2.0` declares the seven first-step and Google Photos import operations of kombify-connect: `photos.steps`, `photos.import.plan` and `photos.import.status` (read) and `photos.import.start`, `photos.import.pause`, `photos.import.resume` and `photos.import.cancel` (`external_write`), all for `immich`, with the parameter schemas whose digests the Gateway's catalogue rows expect. Until a release declares them the Gateway refuses each call (`pack_version_mismatch`).
 - Added: the release archives and the Debian package carry immich-go v0.32.0 (AGPL-3.0, unmodified upstream executable, run as its own process and never linked), pinned by version and archive SHA-256 in `scripts/release/fetch-immich-go.sh`, with its license in `licenses/immich-go/LICENSE` and a THIRD-PARTY-NOTICES entry. `install.sh` and the package place it at `lib/stackkit/immich-go` beside the CLI (`/usr/local/lib/stackkit/immich-go` by default), the path kombify-connect takes as `apps.photos.importer`. The release archive check requires and runs it.
 
@@ -529,6 +531,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.64.3 (2026-12-10)
+
+### Added
+
+* **homegraph:** admit smartthings as an external system
+* **homelab:** read and sign the Journey D step receipts of a fresh paid customer
+
+### Fixed
+
+* **deps:** update internal products
+* **releases:** enforce Guard and StackKits version windows
+* **security:** split catalog authoring commands and drop the gosec rule exclusions
 
 ## 0.64.2 (2026-12-10)
 

@@ -63,7 +63,7 @@ func runApplicationTransferCandidate(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	baselineRaw, err := os.ReadFile(specPath)
+	baselineRaw, err := os.ReadFile(specPath) // #nosec G304 -- The operator selects the baseline StackSpec and explicitly names the new private candidate file.
 	if err != nil {
 		return err
 	}
@@ -97,7 +97,7 @@ func runApplicationTransferCandidate(cmd *cobra.Command, _ []string) error {
 	if !slices.Equal(added, workloads) {
 		return errors.New("the receiving candidate must add exactly the source applications; the destination already selects one of them")
 	}
-	file, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	file, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- The operator selects the baseline StackSpec and explicitly names the new private candidate file.
 	if err != nil {
 		return fmt.Errorf("create new receiving candidate: %w", err)
 	}

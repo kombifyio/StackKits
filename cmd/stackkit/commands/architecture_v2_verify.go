@@ -757,7 +757,7 @@ func verifyBasementCoreWorkspace(
 	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() <= 0 || info.Size() > int64(coreArtifact.maxBytes) {
 		return nativehost.BasementCoreVerifyObservation{}, errors.New("Basement Compose artifact is not a bounded plain file")
 	}
-	content, err := os.ReadFile(artifactPath) //nolint:gosec // exact manifest path was already verified by the generation gate
+	content, err := os.ReadFile(artifactPath) // #nosec G304 -- The generation gate has already verified these exact workspace artifact paths.
 	if err != nil {
 		return nativehost.BasementCoreVerifyObservation{}, fmt.Errorf("read Basement Compose artifact: %w", err)
 	}
@@ -868,7 +868,7 @@ func verifyArchitectureV2CoreOpenTofuRoot(workspaceRoot, moduleRef string, mainT
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("%s is not a plain file", filepath.Base(name))
 		}
-		return os.ReadFile(name) //nolint:gosec // fixed runtime paths below the workspace root
+		return os.ReadFile(name) // #nosec G304 -- The generation gate has already verified these exact workspace artifact paths.
 	}
 	config, err := readPlain(filepath.Join(root, opentofu.ConfigFile))
 	if err != nil {

@@ -1,6 +1,6 @@
 //go:build publisher
 
-package commands
+package catalogcmd
 
 import (
 	"bytes"
@@ -136,6 +136,7 @@ func factsImageOwner(moduleDirectory, service string) (*foundationOwnedImage, er
 	if err != nil {
 		return nil, err
 	}
+	// #nosec G304 -- ResolveModuleArtifactPath confines these fixed artifacts to the selected module or Foundation root.
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -221,6 +222,7 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 	if err != nil {
 		return err
 	}
+	// #nosec G304 -- ResolveModuleArtifactPath confines these fixed artifacts to the selected module or Foundation root.
 	source, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -237,7 +239,7 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 		}
 	}
 	if service.Tag == newTag {
-		printInfo("%s/%s already at image %s:%s", before.Metadata.Name, moduleBumpService, service.Image, newTag)
+		output.Info("%s/%s already at image %s:%s", before.Metadata.Name, moduleBumpService, service.Image, newTag)
 		return nil
 	}
 	journey, err := prepareJourneyImageUpdate(moduleDirectory, moduleBumpService, service.Image+":"+service.Tag, service.Image+":"+newTag)
@@ -256,10 +258,12 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 	if err != nil {
 		return err
 	}
+	// #nosec G703 -- ResolveModuleArtifactPath confines this fixed Foundation catalog artifact to the selected local root.
 	if err := os.WriteFile(path, rewritten, info.Mode().Perm()); err != nil {
 		return err
 	}
 	restore := func(cause error) error {
+		// #nosec G703 -- ResolveModuleArtifactPath confines this fixed Foundation catalog artifact to the selected local root.
 		if err := os.WriteFile(path, source, info.Mode().Perm()); err != nil {
 			return fmt.Errorf("%v; restore Foundation authority: %w", cause, err)
 		}
@@ -294,7 +298,7 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 			return restore(fmt.Errorf("write custom journey: %w", err))
 		}
 	}
-	printSuccess("bumped Foundation %s/%s to %s:%s; regenerate with mise run generate:architecture-v2", owner.module, owner.component, service.Image, newTag)
+	output.Success("bumped Foundation %s/%s to %s:%s; regenerate with mise run generate:architecture-v2", owner.module, owner.component, service.Image, newTag)
 	return nil
 }
 

@@ -48,21 +48,6 @@ linters:
     goconst:
       min-len: 3
       min-occurrences: 3
-    gosec:
-      excludes:
-        - G101 # Potential hardcoded credentials — false positive on header name constants
-        - G104 # Unhandled errors — fire-and-forget syscalls (modprobe, systemctl) are intentional
-        - G106 # SSH InsecureIgnoreHostKey — audited, fallback when no known_hosts exists
-        - G115 # Integer overflow conversion — false positives in time conversion
-        - G122 # Filepath.Walk TOCTOU — test helpers walking test-owned trees only
-        - G204 # Subprocess with variable — validated inputs, binary paths set at construction
-        - G301 # Directory permissions — CLI creates working dirs, 0755 is standard
-        - G304 # File path from taint input — expected in config/cert loading
-        - G306 # File permissions — CLI writes config files, 0644 is appropriate
-        - G703 # Path traversal via taint — CLI tool, paths come from user's own spec files
-        - G704 # SSRF via taint — CLI tool calls user-configured kombify/stackkit endpoints
-        - G705 # XSS via taint — CLI tool serving local API, not public-facing
-        - G706 # Log injection via taint — structured logging with slog, not format strings
     staticcheck:
       # Disable "quickfix" suggestions — these are stylistic refactors
       # (tagged switch, fmt.Fprintf vs WriteString+Sprintf) rather than

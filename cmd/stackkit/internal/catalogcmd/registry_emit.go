@@ -1,4 +1,4 @@
-package commands
+package catalogcmd
 
 // registry_emit.go implements `stackkit registry emit-cue`: it renders the
 // committed foundation/generated CUE artifacts from the registry snapshot
@@ -87,15 +87,15 @@ func runRegistryEmitCUE(_ *cobra.Command, _ []string) error {
 
 	content := renderToolCatalogCUE(snap, services)
 	outPath := filepath.Join(registryEmitOutputDir, "tool_catalog.cue")
-	if err := os.MkdirAll(registryEmitOutputDir, 0o755); err != nil {
+	if err := os.MkdirAll(registryEmitOutputDir, 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 		return fmt.Errorf("mkdir %s: %w", registryEmitOutputDir, err)
 	}
 	if err := os.WriteFile(outPath, content, 0o644); err != nil { // #nosec G306 -- generated source artifact
 		return fmt.Errorf("write %s: %w", outPath, err)
 	}
 
-	printSuccess("Wrote %s", outPath)
-	printInfo("tools=%d services=%d snapshot_source=%s content_hash=%s",
+	output.Success("Wrote %s", outPath)
+	output.Info("tools=%d services=%d snapshot_source=%s content_hash=%s",
 		len(snap.Tools), len(services), snap.Source, orNone(snap.ContentHash))
 	return nil
 }

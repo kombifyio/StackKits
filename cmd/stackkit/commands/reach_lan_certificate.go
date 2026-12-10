@@ -64,7 +64,7 @@ func newReachLANCertificateCommand() *cobra.Command {
 			}
 			var eab *acme.ExternalAccountBinding
 			if eabKID != "" || eabHMACFile != "" {
-				raw, err := os.ReadFile(eabHMACFile)
+				raw, err := os.ReadFile(eabHMACFile) // #nosec G304 -- The operator explicitly selects the local ACME EAB key file.
 				if err != nil {
 					return fmt.Errorf("reach: read the EAB HMAC key file: %w", err)
 				}

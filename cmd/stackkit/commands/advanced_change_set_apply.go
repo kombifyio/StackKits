@@ -960,7 +960,7 @@ func renderAdvancedAdmission(
 		return baseline, candidate, fmt.Errorf("create bounded Advanced render workspace: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tempRoot) }()
-	if err := os.Chmod(tempRoot, 0o700); err != nil {
+	if err := os.Chmod(tempRoot, 0o700); err != nil { // #nosec G302 -- Mode 0700 gives access only to the owner; directories and verified binaries require execute permission.
 		return baseline, candidate, fmt.Errorf("protect Advanced render workspace: %w", err)
 	}
 	if err := backupcustody.ProtectPrivatePath(tempRoot, true); err != nil {

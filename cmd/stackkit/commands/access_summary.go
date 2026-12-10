@@ -143,7 +143,7 @@ func buildAccessSummary(wd string, spec *models.StackSpec) (*accessSummary, erro
 
 func loadGeneratedTFVars(wd string) (map[string]any, error) {
 	path := filepath.Join(wd, config.GetDeployDir(), "terraform.tfvars.json")
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 -- This reads terraform.tfvars.json in the configured local deployment directory.
 	if err != nil {
 		if os.IsNotExist(err) {
 			return map[string]any{}, nil

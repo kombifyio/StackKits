@@ -121,7 +121,7 @@ func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
 			if e != nil {
 				return e
 			}
-			raw, e := os.ReadFile(specPath)
+			raw, e := os.ReadFile(specPath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 			if e != nil {
 				return e
 			}
@@ -288,7 +288,7 @@ func retireAbortedApplicationTransferTarget(ctx context.Context, cmd *cobra.Comm
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}
@@ -368,7 +368,7 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	if !approved || sourcePath == "" || outcomePath == "" || fingerprint == "" {
 		return errors.New("source resume requires source receipt, independently pinned signed stopped-target outcome and --owner-approve")
 	}
-	raw, err := os.ReadFile(sourcePath)
+	raw, err := os.ReadFile(sourcePath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}
@@ -387,7 +387,7 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	raw, err = os.ReadFile(outcomePath)
+	raw, err = os.ReadFile(outcomePath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}
@@ -627,7 +627,7 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	if sourcePath == "" || outcomePath == "" || targetFingerprint == "" || !approved {
 		return errors.New("transfer finish requires source receipt, target outcome, independently pinned target fingerprint and --owner-approve")
 	}
-	raw, err := os.ReadFile(sourcePath)
+	raw, err := os.ReadFile(sourcePath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}
@@ -649,7 +649,7 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	if t.Mode != "migrate" {
 		return errors.New("copy exports do not authorize source retirement")
 	}
-	raw, err = os.ReadFile(outcomePath)
+	raw, err = os.ReadFile(outcomePath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}
@@ -681,7 +681,7 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	specBytes, err := os.ReadFile(specPath)
+	specBytes, err := os.ReadFile(specPath) // #nosec G304 -- The local transfer workflow selects the StackSpec and its own generated intent/outcome files.
 	if err != nil {
 		return err
 	}

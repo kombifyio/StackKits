@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	loxoneImportCredentialSchema = "stackkit.loxone-credential/v1"
+	loxoneImportCredentialSchema = "stackkit.loxone-credential/v1" // #nosec G101 -- This is a credential document schema identifier, not a credential.
 	loxoneImportResultSchema     = "stackkit.loxone-import-result/v1"
 
 	loxoneUnavailable = "loxone_miniserver_unavailable"

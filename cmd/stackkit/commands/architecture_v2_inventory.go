@@ -59,7 +59,7 @@ type inventorySpecNode struct {
 func locateArchitectureV2Inventory(wd, explicit string) (data []byte, path string, err error) {
 	if strings.TrimSpace(explicit) != "" {
 		path = resolvePathFromWorkDir(wd, explicit)
-		data, err = os.ReadFile(path)
+		data, err = os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the local inventory file.
 		if err != nil {
 			return nil, "", fmt.Errorf("read architecture v2 Inventory %s: %w", path, err)
 		}
@@ -199,7 +199,7 @@ func materializePlanInventory(canonicalPlan []byte) (path string, cleanup func()
 	}
 	cleanup = func() { _ = os.RemoveAll(directory) }
 	path = filepath.Join(directory, "inventory.json")
-	if err := os.Chmod(directory, 0o700); err != nil {
+	if err := os.Chmod(directory, 0o700); err != nil { // #nosec G302 -- Mode 0700 gives access only to the owner; directories and verified binaries require execute permission.
 		cleanup()
 		return "", nil, err
 	}

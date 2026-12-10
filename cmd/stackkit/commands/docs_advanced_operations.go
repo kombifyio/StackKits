@@ -51,7 +51,7 @@ func runDocsEmitAdvancedOperations(cmd *cobra.Command, _ []string) error {
 		output = filepath.Join(getWorkDir(), output)
 	}
 	if docsAdvancedOperationsCheck {
-		current, readErr := os.ReadFile(output)
+		current, readErr := os.ReadFile(output) // #nosec G304 -- The operator selects the local operations reference to compare with generated content.
 		if readErr != nil && !errors.Is(readErr, os.ErrNotExist) {
 			return readErr
 		}
@@ -61,10 +61,10 @@ func runDocsEmitAdvancedOperations(cmd *cobra.Command, _ []string) error {
 		}
 		return fmt.Errorf("%s is missing or stale: regenerate it with `mise run docs:advanced-ops:generate` and commit the result", docsAdvancedOperationsOutput)
 	}
-	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 		return err
 	}
-	if err := os.WriteFile(output, data, 0o644); err != nil {
+	if err := os.WriteFile(output, data, 0o644); err != nil { // #nosec G306 -- Generated documentation and source catalogs contain no credentials and are intentionally readable.
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "wrote %s\n", docsAdvancedOperationsOutput)

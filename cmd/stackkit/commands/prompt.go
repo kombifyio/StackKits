@@ -66,7 +66,7 @@ func (p *prompter) selectOne(heading string, choices []choice) (string, error) {
 
 	// Empty input → default
 	if input == "" && defaultIdx >= 0 {
-		return choices[defaultIdx].Key, nil
+		return choices[defaultIdx].Key, nil // #nosec G602 -- defaultIdx is assigned only from the range index of this unchanged choices slice.
 	}
 
 	// Try numeric selection

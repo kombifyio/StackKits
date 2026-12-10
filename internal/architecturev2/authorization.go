@@ -128,7 +128,8 @@ type GenerationAuthorization struct {
 
 // AuthorizeGeneration binds generation to a fresh resolver result issued by
 // this service authority's exact generation coordinator. The persisted plan
-// must match that result byte for byte before compatibility and readiness run.
+// must match that result semantically before compatibility and readiness run;
+// compatible compiler and renderer release provenance may differ.
 func (s *Service) AuthorizeGeneration(input GenerationAuthorizationInput) (GenerationAuthorization, error) {
 	if s == nil || s.validator == nil {
 		return GenerationAuthorization{}, resolveError(ErrAuthorityLoad, "Architecture v2 plan contract validator is not initialized", nil)
@@ -164,7 +165,7 @@ func (s *Service) AuthorizeGeneration(input GenerationAuthorizationInput) (Gener
 		return GenerationAuthorization{}, err
 	}
 	if err := current.plan.VerifyCurrentResolution(persistedPlan.Canonical()); err != nil {
-		return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "persisted plan does not exactly match the current resolver result", err)
+		return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "persisted plan does not semantically match the current resolver result", err)
 	}
 	if err := current.plan.VerifyCompatibility(input.Versions); err != nil {
 		return GenerationAuthorization{}, resolveError(ErrGenerationAuthorization, "current plan is incompatible with the participating components", err)

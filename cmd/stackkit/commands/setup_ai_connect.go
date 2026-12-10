@@ -105,7 +105,7 @@ func runSetupAIConnect(cmd *cobra.Command, options aiConnectOptions) error {
 // argument, so it stays out of shell history and process lists.
 func readAIConnectorToken(cmd *cobra.Command, path string) ([]byte, error) {
 	if path != "" && path != "-" {
-		file, err := os.Open(path) //nolint:gosec // the owner names the private token file
+		file, err := os.Open(path) // #nosec G304 -- The operator explicitly selects the local private token file.
 		if err != nil {
 			return nil, fmt.Errorf("open the connector token file: %w", err)
 		}

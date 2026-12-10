@@ -152,7 +152,7 @@ func authorRetainedIntent(cmd *cobra.Command, o intentChangeOptions, author func
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- The local CLI selects the StackSpec and explicitly names new candidate output files.
 	if err != nil {
 		return err
 	}
@@ -207,7 +207,7 @@ func authorRetainedIntent(cmd *cobra.Command, o intentChangeOptions, author func
 		if strings.EqualFold(active, output) {
 			return errors.New("--output must not replace the active baseline StackSpec")
 		}
-		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600) // #nosec G304 -- The local CLI selects the StackSpec and explicitly names new candidate output files.
 		if err != nil {
 			return fmt.Errorf("create new candidate: %w", err)
 		}

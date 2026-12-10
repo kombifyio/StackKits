@@ -59,7 +59,7 @@ func readRuntipiAPIDeployment(path string) (nativehost.SelectedPaaSWorkloadDeplo
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > 4<<20 {
 		return d, errors.New("Runtipi API bridge requires a private bounded generated deployment file")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- This reads the deployment path returned by the local workspace authority inspector.
 	if err != nil {
 		return d, err
 	}

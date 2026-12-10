@@ -546,7 +546,7 @@ func executeRoundcubeMailboxSetup(ctx context.Context, client *http.Client, base
 
 // immichAddOnAPIKeyAction issues the Immich API key of an Immich add-on
 // (kiosk, power tools). Its HTTP target is the applied photos workload.
-const immichAddOnAPIKeyAction = "immich-add-on-api-key"
+const immichAddOnAPIKeyAction = "immich-add-on-api-key" // #nosec G101 -- This is an action identifier, not an API key.
 
 // immichAddOnAPIKeyRef returns the custody ref of the add-on's API key slot
 // after validating that the deployment is a governed Immich add-on.

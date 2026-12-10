@@ -787,7 +787,7 @@ func unavailableArchitectureV2ProcessRuntime() *architectureV2RuntimeVerifySumma
 
 func readArchitectureV2AccessSummary(workspaceRoot string, plan generationartifact.VerifiedPlan, apply architecturev2.ApplyResultSummary) (*accessSummary, error) {
 	path := filepath.Join(workspaceRoot, ".stackkit", "access.json")
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- This reads the fixed .stackkit/access.json file in the local CLI workspace.
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

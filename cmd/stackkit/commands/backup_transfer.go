@@ -125,7 +125,7 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 	if destinationPath == "" || target == "" || expected == "" || (len(workloads) == 0 && useCase == "") || (len(workloads) > 0 && useCase != "") {
 		return errors.New("transfer export requires --workload, --destination, --target and --expected-plan-hash")
 	}
-	raw, err := os.ReadFile(destinationPath)
+	raw, err := os.ReadFile(destinationPath) // #nosec G304 -- The operator selects local transfer exports and destination documents, validated before use.
 	if err != nil {
 		return err
 	}
@@ -643,7 +643,7 @@ func readStoredApplicationTransferOutcome(workspace string, t backuplifecycle.Ap
 // The signed existing journal, manifest and actual ciphertext must all agree.
 func recoverApplicationTransferSourceReceipt(authority nativeV2BackupAuthority, operation, target, mode string, destination backuplifecycle.ApplicationTransferDestination, workloads []string) (backuplifecycle.ApplicationTransferExportReceipt, bool, error) {
 	var zero backuplifecycle.ApplicationTransferExportReceipt
-	raw, err := os.ReadFile(filepath.Join(target, backuplifecycle.EmergencyManifestName))
+	raw, err := os.ReadFile(filepath.Join(target, backuplifecycle.EmergencyManifestName)) // #nosec G304 -- The operator selects local transfer exports and destination documents, validated before use.
 	if errors.Is(err, os.ErrNotExist) {
 		return zero, false, nil
 	}
@@ -675,7 +675,7 @@ func recoverApplicationTransferSourceReceipt(authority nativeV2BackupAuthority, 
 	if t.Lineage != authority.Lineage || t.Mode != mode || t.Destination != destination || !slices.Equal(refs, want) {
 		return zero, false, errors.New("existing transfer archive differs from requested source/destination/scope")
 	}
-	f, err := os.Open(filepath.Join(target, backuplifecycle.EmergencyArchive))
+	f, err := os.Open(filepath.Join(target, backuplifecycle.EmergencyArchive)) // #nosec G304 -- The operator selects local transfer exports and destination documents, validated before use.
 	if err != nil {
 		return zero, false, err
 	}
@@ -713,7 +713,7 @@ func recoverApplicationTransferSourceReceipt(authority nativeV2BackupAuthority, 
 		return zero, false, errors.New("copy source has not completed resume")
 	}
 	receiptPath := filepath.Join(target, "application-transfer-receipt.json")
-	raw, err = os.ReadFile(receiptPath)
+	raw, err = os.ReadFile(receiptPath) // #nosec G304 -- The operator selects local transfer exports and destination documents, validated before use.
 	if err == nil {
 		var receipt backuplifecycle.ApplicationTransferExportReceipt
 		if err = json.Unmarshal(raw, &receipt); err != nil {

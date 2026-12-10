@@ -1,4 +1,4 @@
-package commands
+package catalogcmd
 
 // module_lint.go implements `stackkit module lint` (ADR-0027 Decision 3, gates
 // G1+G3). It extracts each target module's contract from CUE and runs the
@@ -91,16 +91,16 @@ func runModuleLint(cmd *cobra.Command, args []string) error {
 		for _, f := range all {
 			switch f.Severity {
 			case lint.SeverityError:
-				printError("%s", f.String())
+				output.Error("%s", f.String())
 			default:
-				printWarning("%s", f.String())
+				output.Warning("%s", f.String())
 			}
 		}
 	}
 
 	errCount, warnCount := lint.CountBySeverity(all)
 	if !moduleLintJSON {
-		printInfo("lint: %d module(s), %d error(s), %d warning(s)", len(paths), errCount, warnCount)
+		output.Info("lint: %d module(s), %d error(s), %d warning(s)", len(paths), errCount, warnCount)
 	}
 
 	// Single --module is always strict; --all needs --strict to gate.

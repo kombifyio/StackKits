@@ -2582,6 +2582,7 @@ by StackKits are projected from the exact pinned module during OSS export.
 | Container | Location | Responsibility |
 | --- | --- | --- |
 | CLI | `cmd/stackkit`, `internal/*` | Standalone operator workflow: init, validate, generate, plan, apply, verify, upgrade, drift, registry inspection, logs, and recovery commands. |
+| Catalog CLI | `cmd/stackkit/internal/catalogcmd` | Module authoring and embedded registry inspection; registered by the CLI with its existing output policy. Publisher-only operations keep their build tags. |
 | API server | `cmd/stackkit-server`, `internal/api` | HTTP surface for catalog, canonical `stackfile.cue` schemas, versioned validation, logs, capabilities, and OpenAPI, plus the StackKits MCP at `POST /mcp`. Every v2 Core runs it as a component and routes only `/mcp` (see [StackKits MCP on every Core](#stackkits-mcp-on-every-core)). Legacy generation/setup/registry operations are exact-v0.6 compatibility surfaces and are absent from native-v0.7 capability discovery. |
 | Content Bridge | `cmd/stackkit-content-bridge`, `internal/contentbridge`, `modules/content-bridge` | Opt-in, read-only node component that answers consented `homelab-content/v1` counts (Photos from Immich first) to the Gateway. Separate from kombify Guard; no internet egress; answers only the granted consent tier (decision record: [ADR-0050](ADR/ADR-0050-content-bridge-node.md)). |
 | CUE contracts | `foundation/`, `basement-kit/`, `cloud-kit/`, `modern-homelab/`, `modules/`, `use-cases/` | Schemas, defaults, constraints, module and use-case contracts, and deployment shape. |
@@ -2782,3 +2783,19 @@ It does not assert OS trust-store installation, remote-node distribution or trus
 on a second LAN client. Remote trust targets remain unsupported by this local
 adapter. Catalog `native-local` describes this implementation boundary; it is not
 live acceptance evidence.
+
+### Stored plans across installed CLI releases
+
+D-2026-12-10-02 supports installed clients across the last ten published releases
+of a channel or ninety days, whichever admits more. Stored plans do not carry
+publication dates or channel history, so the CLI uses mechanical schema
+compatibility: it accepts plans from other releases in the same compiler
+namespace if the complete CUE schema, Definition and selected catalog bodies
+still validate. This also admits compatible plans beyond the minimum window.
+Renderer provenance must agree with the producing compiler, rather than equal
+the installed CLI's release. Comparison with a fresh resolution ignores only
+the compiler/renderer release labels and their derived plan hash. Execution,
+generated artifacts and Owner approval remain bound to the original stored
+plan and its exact hash; semantic changes still require regeneration. Unknown
+schemas, compiler namespaces and changed semantic contracts retain actionable
+diagnostics.

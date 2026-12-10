@@ -241,7 +241,7 @@ func expectApplicationReleaseUseCase(wd, operation, slug string) (applicationrel
 // requireApplicationReleaseIntent refuses before any runtime change when the
 // StackSpec names neither side of the release operation.
 func requireApplicationReleaseIntent(service *architecturev2.Service, specPath string, record applicationrelease.Record) error {
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return err
 	}

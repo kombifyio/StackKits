@@ -60,7 +60,7 @@ Connect enrollment and installed-provider authentication are separate setup.`,
 				if info, err := os.Lstat(tokenFile); err != nil || !info.Mode().IsRegular() {
 					return errors.New("release credential must be a private regular file (mode 0600 or stricter)")
 				}
-				file, err := os.Open(tokenFile) //nolint:gosec // Explicit owner-selected custody file, never an argument value.
+				file, err := os.Open(tokenFile) // #nosec G304 -- The operator explicitly selects the local credential custody file.
 				if err != nil {
 					return errors.New("cannot open private release credential file")
 				}

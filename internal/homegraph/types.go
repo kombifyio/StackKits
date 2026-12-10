@@ -22,6 +22,7 @@ const (
 const (
 	SystemHomeAssistant = "home_assistant"
 	SystemLoxone        = "loxone"
+	SystemSmartThings   = "smartthings"
 )
 
 // Device classes.
@@ -148,7 +149,7 @@ var (
 		ClassSpeaker, ClassIntercom, ClassDisplay, ClassCamera, ClassLock, ClassAlarm, ClassSensor, ClassActuator, ClassOther)
 	roles      = setOf(RoleAudioIn, RoleAudioOut, RoleAnnounce, RoleDisplay, RoleCompute, RoleControl)
 	identKinds = setOf(IdentityEdge, IdentityConnect, IdentityNode, IdentityExt)
-	extSystems = setOf(SystemHomeAssistant, SystemLoxone)
+	extSystems = setOf(SystemHomeAssistant, SystemLoxone, SystemSmartThings)
 )
 
 func setOf(v ...string) map[string]bool {

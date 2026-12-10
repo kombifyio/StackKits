@@ -72,7 +72,7 @@ as root so the kernel log can be read.`,
 }
 
 func hostGPUCheckCommandOutput(ctx context.Context, argv []string) ([]byte, error) {
-	return exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
+	return exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput() // #nosec G204 -- hostpreflight constructs the fixed GPU diagnostic commands and explicit argv; no shell is used.
 }
 
 func printGPUCheck(check hostpreflight.Check, evidence hostpreflight.GPULoadEvidence) {

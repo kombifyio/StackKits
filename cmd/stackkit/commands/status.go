@@ -251,7 +251,7 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		planPath = filepath.Join(outputRoot, ".stackkit", "resolved-plan.json")
 	}
 	planPath = resolvePathFromWorkDir(wd, planPath)
-	raw, err := os.ReadFile(planPath)
+	raw, err := os.ReadFile(planPath) // #nosec G304 -- The operator explicitly selects the local resolved plan to inspect.
 	if err != nil {
 		return fmt.Errorf("status: read canonical ResolvedPlan %s: %w", planPath, err)
 	}

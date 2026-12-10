@@ -21,7 +21,7 @@ func newAddressCookiePolicyCommand() *cobra.Command {
 		}
 		headers := []string{}
 		for _, name := range []string{"__Host-stackkit-session", "__Host-stackkit-launch", contract.CookiePrefix + "stackkit-sso"} {
-			cookie := http.Cookie{Name: name, Value: "example", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
+			cookie := http.Cookie{Name: name, Value: "example", Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode} // #nosec G124 -- This prints example cookie policy, not Set-Cookie; Lax is required for top-level SSO redirects.
 			if name == "__Secure-stackkit-sso" && contract.CookieMode == stackspecintent.CookieScopeZoneParent {
 				cookie.Domain = contract.Zone
 			}

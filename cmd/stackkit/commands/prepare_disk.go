@@ -16,7 +16,7 @@ import (
 // Checks /var/lib/docker first (may be a separate mount), falls back to /.
 func getDiskSpace() (availGB float64, totalGB float64, mount string) {
 	for _, path := range []string{"/var/lib/docker", "/"} {
-		cmd := exec.Command("df", "-B1", "--output=avail,size,target", path)
+		cmd := exec.Command("df", "-B1", "--output=avail,size,target", path) // #nosec G204 -- path ranges over the two literal filesystem probe paths; no shell is used.
 		out, err := cmd.Output()
 		if err != nil {
 			continue
@@ -100,14 +100,14 @@ func tryAutoExtendLVM() bool {
 	printInfo("LVM detected with %.1f GB free — auto-extending %s...", vgFreeGB, lvPath)
 
 	// Extend the LV
-	extCmd := exec.Command("lvextend", "-l", "+100%FREE", lvPath)
+	extCmd := exec.Command("lvextend", "-l", "+100%FREE", lvPath) // #nosec G204 -- lvPath is the local root device returned by df and is passed as one argument without a shell.
 	if out, err := extCmd.CombinedOutput(); err != nil {
 		printWarning("LVM extend failed: %s", strings.TrimSpace(string(out)))
 		return false
 	}
 
 	// Resize the filesystem (try resize2fs for ext4, then xfs_growfs for XFS)
-	resizeCmd := exec.Command("resize2fs", lvPath)
+	resizeCmd := exec.Command("resize2fs", lvPath) // #nosec G204 -- lvPath is the local root device returned by df and is passed as one argument without a shell.
 	if out, err := resizeCmd.CombinedOutput(); err != nil {
 		// Try XFS
 		xfsCmd := exec.Command("xfs_growfs", "/")

@@ -361,7 +361,7 @@ func withPreparedPublicUpgradeCapture(
 		return err
 	}
 	planPath := filepath.Join(workspace, filepath.FromSlash(authority.OutputRoot), ".stackkit", "resolved-plan.json")
-	planBytes, err := os.ReadFile(planPath)
+	planBytes, err := os.ReadFile(planPath) // #nosec G304 -- The local workspace and generation gate select the verified plan, receipt and artifact paths.
 	if err != nil {
 		return fmt.Errorf("read current ResolvedPlan: %w", err)
 	}
@@ -446,7 +446,7 @@ func withPreparedPublicUpgradeCapture(
 		workspace, filepath.FromSlash(architectureV2ApplyEvidenceRoot), "receipts",
 		strings.TrimPrefix(applyResult.ResultHash(), "sha256:")+".json",
 	)
-	applyReceipt, err := os.ReadFile(applyReceiptPath) // #nosec G703 -- workspace is the CLI workspace; the file name is sha256:<hex> of the verified apply result (ResultHash) below the fixed receipts directory
+	applyReceipt, err := os.ReadFile(applyReceiptPath) // #nosec G304 G703 -- The path is the local workspace plus the verified ResultHash below the fixed apply receipts directory.
 	if err != nil {
 		return fmt.Errorf("read current Apply receipt: %w", err)
 	}
@@ -465,7 +465,7 @@ func withPreparedPublicUpgradeCapture(
 	artifacts := make([]upgradelifecycle.ExecutorStateBlobInput, 0, len(manifest.Artifacts))
 	var coreArtifact []byte
 	for _, artifact := range manifest.Artifacts {
-		data, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(artifact.Path)))
+		data, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(artifact.Path))) // #nosec G304 -- The local workspace and generation gate select the verified plan, receipt and artifact paths.
 		if err != nil {
 			return fmt.Errorf("read recovery artifact %s: %w", artifact.ID, err)
 		}
@@ -496,7 +496,7 @@ func withPreparedPublicUpgradeCapture(
 	var runtimeCompose []byte
 	var runtimeOpenTofu []upgradelifecycle.ExecutorStateOpenTofuRootInput
 	if generationTarget == "compose" {
-		runtimeCompose, err = os.ReadFile(filepath.Join(workspace, filepath.FromSlash(coreProfile.RuntimeComposePath)))
+		runtimeCompose, err = os.ReadFile(filepath.Join(workspace, filepath.FromSlash(coreProfile.RuntimeComposePath))) // #nosec G304 -- The local workspace and generation gate select the verified plan, receipt and artifact paths.
 		if err != nil {
 			return fmt.Errorf("read current runtime Compose: %w", err)
 		}
@@ -651,7 +651,7 @@ func publicUpgradeApplicationComposeReader(workspace string) func(string) ([]byt
 		if !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("applied workload Compose %s is not a regular file", project)
 		}
-		return os.ReadFile(path) //nolint:gosec // fixed workspace runtime path of a validated project name
+		return os.ReadFile(path) // #nosec G304 -- The local workspace and generation gate select the verified plan, receipt and artifact paths.
 	}
 }
 

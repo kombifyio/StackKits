@@ -181,10 +181,21 @@ func (p VerifiedPlan) MetadataPaths(workspaceRoot string) (planPath, manifestPat
 }
 
 // VerifyCurrentResolution rejects even a valid old plan when it is not the
-// exact canonical output of the current StackSpec, Inventory, authority, and
-// compiler contract.
+// semantic output of the current StackSpec, Inventory and authority. Release
+// provenance may differ when the full plan contract remains compatible.
 func (p VerifiedPlan) VerifyCurrentResolution(canonical []byte) error {
-	if !bytes.Equal(p.canonical, canonical) {
+	if bytes.Equal(p.canonical, canonical) {
+		return nil
+	}
+	left, err := executionResolution(p.canonical, p.binding.CompilerVersion)
+	if err != nil {
+		return err
+	}
+	right, err := executionResolution(canonical, p.binding.CompilerVersion)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(left, right) {
 		return fail(ErrBindingMismatch, "resolvedPlan", "persisted plan does not equal the current canonical resolution")
 	}
 	return nil
@@ -769,4 +780,32 @@ func validateBindingAuthority(authority resolvedplan.PlanAuthority, valuePath st
 		return fail(ErrInvalidContract, valuePath+".class", "unsupported authority class %q", authority.Class)
 	}
 	return nil
+}
+
+// Both inputs must already be verified plans; do not use this as a parser or
+// replace their original hashes. Generated artifacts and Owner approvals remain
+// bound to the exact persisted plan, including its producing release identity.
+func executionResolution(raw []byte, authorityCompiler string) ([]byte, error) {
+	plan, err := resolvedplan.DecodeCanonicalPlan(raw)
+	if err != nil {
+		return nil, err
+	}
+	binding, err := bindingFromPlan(plan)
+	if err != nil {
+		return nil, err
+	}
+	namespace, _, ok := strings.Cut(binding.CompilerVersion, "/")
+	if !ok || namespace == "" {
+		return nil, &resolvedplan.CompilerVersionMismatchError{
+			PlanCompiler: binding.CompilerVersion, AuthorityCompiler: authorityCompiler,
+		}
+	}
+	delete(plan, "planHash")
+	plan["compilerVersion"] = namespace
+	if generation, ok := plan["generation"].(map[string]any); ok {
+		if renderer, ok := generation["renderer"].(map[string]any); ok {
+			delete(renderer, "version")
+		}
+	}
+	return plan.MarshalCanonical()
 }

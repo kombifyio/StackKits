@@ -28,7 +28,7 @@ var (
 	homeOverlayLookPath = exec.LookPath
 	homeOverlayRun      = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		var stderr bytes.Buffer
-		command := exec.CommandContext(ctx, name, args...)
+		command := exec.CommandContext(ctx, name, args...) // #nosec G204 -- Only internal WireGuard/systemd operations call this runner with explicit argv; no shell is used.
 		command.Stderr = &stderr
 		out, err := command.Output()
 		if err != nil {
@@ -45,7 +45,7 @@ var (
 // never appears in an argument or a temporary file.
 var homeOverlayRunInput = func(ctx context.Context, input []byte, name string, args ...string) ([]byte, error) {
 	var stderr bytes.Buffer
-	command := exec.CommandContext(ctx, name, args...)
+	command := exec.CommandContext(ctx, name, args...) // #nosec G204 -- Only internal WireGuard key operations call this runner with explicit argv; secrets use stdin.
 	command.Stdin = bytes.NewReader(input)
 	command.Stderr = &stderr
 	out, err := command.Output()
@@ -114,7 +114,7 @@ func requireHomeOverlayKernelSupport(ctx context.Context) error {
 
 func writeHomeOverlaySystemConfig(config []byte) (bool, error) {
 	path := homeOverlayConfigFile()
-	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, config) {
+	if current, err := os.ReadFile(path); err == nil && bytes.Equal(current, config) { // #nosec G304 -- These are fixed StackKits WireGuard configuration and systemd unit paths.
 		return false, nil
 	}
 	if err := os.MkdirAll(homeOverlaySystemConfigDir, 0o700); err != nil {
@@ -452,7 +452,7 @@ func writeHomeOverlayAppArmorBlock(ctx context.Context, rules string) error {
 	if next == string(current) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(homeOverlayAppArmorLocal), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(homeOverlayAppArmorLocal), 0o755); err != nil { // #nosec G301 -- This is the system AppArmor policy directory; its policy contains no credentials.
 		return fmt.Errorf("VPN add-on: %w", err)
 	}
 	temp, err := os.CreateTemp(filepath.Dir(homeOverlayAppArmorLocal), ".wg-stackkit-*")
@@ -522,10 +522,10 @@ func installHomeOverlayResync(ctx context.Context, root string) error {
 	changed := false
 	for name, content := range map[string]string{homeOverlayResyncUnit + ".service": service, homeOverlayResyncUnit + ".path": path} {
 		file := filepath.Join(homeOverlaySystemdDir, name)
-		if current, readErr := os.ReadFile(file); readErr == nil && string(current) == content {
+		if current, readErr := os.ReadFile(file); readErr == nil && string(current) == content { // #nosec G304 -- These are fixed StackKits WireGuard configuration and systemd unit paths.
 			continue
 		}
-		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
+		if err := os.WriteFile(file, []byte(content), 0o644); err != nil { // #nosec G306 -- This systemd unit contains paths and commands only; credentials stay in separate private files.
 			return fmt.Errorf("device overlay up: write %s: %w", file, err)
 		}
 		changed = true

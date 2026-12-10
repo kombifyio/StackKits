@@ -159,7 +159,7 @@ func runVPNEnable(ctx context.Context, cmd *cobra.Command, root string, options 
 			}
 			return fmt.Errorf("vpn: the %s tool needs its secret file for %s", tool, name)
 		}
-		raw, readErr := os.ReadFile(file) //nolint:gosec // the Owner names the file
+		raw, readErr := os.ReadFile(file) // #nosec G304 -- The operator selects the local VPN credential file; unit reads use the fixed systemd directory.
 		if readErr != nil {
 			return fmt.Errorf("vpn: read %s: %w", file, readErr)
 		}
@@ -452,8 +452,8 @@ func installVPNService(ctx context.Context, root string) error {
 		"[Service]\nType=simple\nWorkingDirectory=" + absolute + "\nExecStart=" + binary + " --chdir " + absolute + " vpn serve\n" +
 		"Restart=always\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n"
 	file := filepath.Join(vpnSystemdDir, vpnServiceUnit)
-	if current, readErr := os.ReadFile(file); readErr != nil || string(current) != unit {
-		if err := os.WriteFile(file, []byte(unit), 0o644); err != nil {
+	if current, readErr := os.ReadFile(file); readErr != nil || string(current) != unit { // #nosec G304 -- The operator selects the local VPN credential file; unit reads use the fixed systemd directory.
+		if err := os.WriteFile(file, []byte(unit), 0o644); err != nil { // #nosec G306 -- This systemd unit contains paths and commands only; credentials stay in separate private files.
 			return fmt.Errorf("vpn: write %s: %w", file, err)
 		}
 		if _, err := homeOverlayRun(ctx, "systemctl", "daemon-reload"); err != nil {

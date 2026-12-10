@@ -849,11 +849,11 @@ func withVerifiedPublicUpgradeExecutable(
 			return err
 		}
 		binary := filepath.Join(tempRoot, executorRecoveryBinaryPath(receipt.Platform))
-		if err := os.WriteFile(binary, executable, 0o700); err != nil {
+		if err := os.WriteFile(binary, executable, 0o700); err != nil { // #nosec G306 -- These digest-verified release binaries require owner execute permission and grant no group/world access.
 			return fmt.Errorf("materialize exact verified target executable: %w", err)
 		}
 		if runtime.GOOS != "windows" {
-			if err := os.Chmod(binary, 0o700); err != nil {
+			if err := os.Chmod(binary, 0o700); err != nil { // #nosec G302 -- Mode 0700 gives access only to the owner; directories and verified binaries require execute permission.
 				return fmt.Errorf("make exact verified target executable private: %w", err)
 			}
 		}
@@ -865,7 +865,7 @@ func withVerifiedPublicUpgradeExecutable(
 			if receipt.Platform.OS == "windows" {
 				serverName += ".exe"
 			}
-			if err := os.WriteFile(filepath.Join(tempRoot, serverName), server, 0o700); err != nil { //nolint:gosec // verified release executable
+			if err := os.WriteFile(filepath.Join(tempRoot, serverName), server, 0o700); err != nil { // #nosec G306 -- These digest-verified release binaries require owner execute permission and grant no group/world access.
 				return fmt.Errorf("materialize the verified target stackkit-server: %w", err)
 			}
 		}

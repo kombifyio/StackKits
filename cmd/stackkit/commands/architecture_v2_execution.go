@@ -344,7 +344,7 @@ func classifyArchitectureV2ExecutionSpec(wd, requestedSpecPath string) ([]byte, 
 	if err != nil {
 		return nil, "", false, nil // Preserve the legacy loader's existing diagnostic.
 	}
-	rawSpec, err := os.ReadFile(specPath)
+	rawSpec, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return nil, "", false, nil // Preserve the legacy loader's existing diagnostic.
 	}
@@ -506,6 +506,8 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		persisted, err := authority.ReadCanonicalPlan(planPath)
 		if err != nil {
 			var planError *generationartifact.Error
+			// Compatible compiler releases pass ReadCanonicalPlan. Only an
+			// unsupported compiler namespace reaches this actionable path.
 			var stale *resolvedplan.CompilerVersionMismatchError
 			if errors.As(err, &stale) {
 				if older, comparable := stale.PlanCompilerOlder(); older && comparable {

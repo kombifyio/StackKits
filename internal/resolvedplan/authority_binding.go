@@ -550,8 +550,8 @@ func (v *CUEContractValidator) validateBoundAuthority(plan ResolvedPlan) error {
 	if err != nil {
 		return err
 	}
-	if compiler != expected.compiler {
-		return &CompilerVersionMismatchError{PlanCompiler: compiler, AuthorityCompiler: expected.compiler}
+	if err := v.requireBoundCompiler(plan); err != nil {
+		return err
 	}
 	compatibility, err := objectField(map[string]any(plan), "resolvedPlan", "compatibility")
 	if err != nil {
@@ -597,7 +597,8 @@ func (v *CUEContractValidator) validateBoundAuthority(plan ResolvedPlan) error {
 	if err != nil {
 		return err
 	}
-	if rendererID != expected.rendererID || rendererVersion != expected.rendererVer {
+	_, compilerRelease, hasCompilerRelease := strings.Cut(compiler, "/")
+	if rendererID != expected.rendererID || !hasCompilerRelease || rendererVersion != compilerRelease {
 		return fmt.Errorf("resolvedPlan renderer %s/%s does not match authority renderer %s/%s", rendererID, rendererVersion, expected.rendererID, expected.rendererVer)
 	}
 	selectedKit := ""
@@ -878,8 +879,8 @@ func validateResolvedApprovals(plan ResolvedPlan, expected map[string]map[string
 }
 
 // CompilerVersionMismatchError reports a plan that a different compiler
-// release produced. Read-only callers (status) detect it with errors.As to
-// describe the plan as stale; Apply and upgrade keep refusing it.
+// namespace produced. Compatible release changes pass full schema/semantic
+// validation; callers reserve the actionable error for incompatible compilers.
 type CompilerVersionMismatchError struct {
 	PlanCompiler      string
 	AuthorityCompiler string

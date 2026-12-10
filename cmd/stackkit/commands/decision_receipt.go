@@ -111,7 +111,7 @@ func decisionReceiptToken(value string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxDecisionReceiptFileBytes {
 		return "", fmt.Errorf("%s: the receipt file is not a plain readable file", decisionreceipt.RefusalInvalid)
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the local decision receipt file.
 	if err != nil {
 		return "", fmt.Errorf("%s: the receipt file is not a plain readable file", decisionreceipt.RefusalInvalid)
 	}
@@ -147,7 +147,7 @@ func decisionReceiptRevision(workspace string) (string, error) {
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxDecisionReceiptFileBytes {
 		return "", errors.New("the workspace revision could not be read")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G304 -- The operator explicitly selects the local decision receipt file.
 	if err != nil {
 		return "", fmt.Errorf("the workspace revision could not be read: %w", err)
 	}

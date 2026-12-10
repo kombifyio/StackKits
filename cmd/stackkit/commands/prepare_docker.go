@@ -25,7 +25,9 @@ func startDockerDaemon(ctx context.Context) (*models.DockerCapabilities, error) 
 	}
 
 	// Phase 1: Clean up stale state
-	os.Remove("/var/run/docker.pid") //nolint:errcheck
+	if err := os.Remove("/var/run/docker.pid"); err != nil && !os.IsNotExist(err) {
+		printWarning("Could not remove stale Docker PID file: %v", err)
+	}
 
 	// Phase 2: Load required kernel modules
 	loadDockerKernelModules()
@@ -40,15 +42,21 @@ func startDockerDaemon(ctx context.Context) (*models.DockerCapabilities, error) 
 	bridgeAvailable := detectBridgeSupport()
 
 	// Phase 6: Write adaptive daemon.json based on system capabilities
-	ensureDaemonConfig(iptablesAvailable, storageDriver, bridgeAvailable)
+	if err := ensureDaemonConfig(iptablesAvailable, storageDriver, bridgeAvailable); err != nil {
+		return nil, err
+	}
 
 	// Phase 7: Ensure containerd is ready (Docker depends on it)
 	ensureContainerd(isSystemd)
 
 	// Phase 8: Enable Docker service
 	if isSystemd {
-		exec.Command("systemctl", "enable", "docker").Run()        //nolint:errcheck
-		exec.Command("systemctl", "enable", "docker.socket").Run() //nolint:errcheck
+		if err := exec.Command("systemctl", "enable", "docker").Run(); err != nil {
+			printWarning("Could not enable Docker at boot: %v", err)
+		}
+		if err := exec.Command("systemctl", "enable", "docker.socket").Run(); err != nil {
+			printWarning("Could not enable the Docker socket at boot: %v", err)
+		}
 	}
 
 	virtType := detectVirtualization()
@@ -106,15 +114,20 @@ func startDockerDaemon(ctx context.Context) (*models.DockerCapabilities, error) 
 			printWarning("Storage driver %q failed — switching to %q...", storageDriver, fallbackDriver)
 			storageDriver = fallbackDriver
 			caps.StorageDriver = storageDriver
-			os.RemoveAll("/var/lib/docker/overlay2") //nolint:errcheck
-			os.RemoveAll("/var/lib/docker/network")  //nolint:errcheck
+			for _, path := range []string{"/var/lib/docker/overlay2", "/var/lib/docker/network"} {
+				if err := os.RemoveAll(path); err != nil {
+					return nil, fmt.Errorf("clear failed Docker storage state: %w", err)
+				}
+			}
 			needsRestart = true
 		}
 	}
 
 	// Apply fixes and retry
 	if needsRestart {
-		writeDaemonJSON(iptablesAvailable, storageDriver, bridgeAvailable)
+		if err := writeDaemonJSON(iptablesAvailable, storageDriver, bridgeAvailable); err != nil {
+			return nil, err
+		}
 		stopDocker(isSystemd)
 		if err := tryStartDocker(ctx, isSystemd); err == nil {
 			printSuccess("Docker started after auto-fix")
@@ -172,13 +185,18 @@ func writeDockerCapabilities(caps *models.DockerCapabilities) {
 		return
 	}
 	dir := filepath.Join(home, ".stackkits")
-	os.MkdirAll(dir, 0755) //nolint:errcheck
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		printWarning("Could not create Docker capabilities cache: %v", err)
+		return
+	}
 
 	data, err := json.MarshalIndent(caps, "", "  ")
 	if err != nil {
 		return
 	}
-	os.WriteFile(filepath.Join(dir, "capabilities.json"), data, 0644) //nolint:errcheck
+	if err := os.WriteFile(filepath.Join(dir, "capabilities.json"), data, 0600); err != nil { // #nosec G304 -- This is the fixed capabilities cache file below the current user home.
+		printWarning("Could not save Docker capabilities: %v", err)
+	}
 }
 
 // testDockerRuntime verifies Docker can actually create and run containers.
@@ -348,7 +366,9 @@ func applyDNSToDaemonJSON() {
 	if err != nil {
 		return
 	}
-	os.WriteFile("/etc/docker/daemon.json", data, 0644) //nolint:errcheck
+	if err := os.WriteFile("/etc/docker/daemon.json", data, 0600); err != nil {
+		printWarning("Could not save Docker DNS configuration: %v", err)
+	}
 }
 
 // restartDockerForDNS restarts Docker daemon to apply DNS config changes.
@@ -358,7 +378,9 @@ func restartDockerForDNS(ctx context.Context) {
 		isSystemd = true
 	}
 	stopDocker(isSystemd)
-	tryStartDocker(ctx, isSystemd) //nolint:errcheck
+	if err := tryStartDocker(ctx, isSystemd); err != nil {
+		printWarning("Docker restart after DNS configuration failed: %v", err)
+	}
 }
 
 // baseKitImages returns the Docker images used by the basement-kit for a given compute tier.
@@ -939,13 +961,13 @@ func loadDockerKernelModules() {
 		"bridge",         // bridge networking
 	}
 	for _, mod := range modules {
-		if err := exec.Command("modprobe", mod).Run(); err != nil {
+		if err := exec.Command("modprobe", mod).Run(); err != nil { // #nosec G204 -- mod ranges over the literal Docker kernel module list; no shell is used.
 			printWarning("modprobe %s failed: %v (non-fatal, may be built-in)", mod, err)
 		}
 	}
 
 	// Enable IPv4 forwarding (required for container networking)
-	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0644); err != nil { //nolint:gosec
+	if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0600); err != nil {
 		printWarning("failed to enable IPv4 forwarding: %v", err)
 	}
 }
@@ -988,7 +1010,7 @@ func switchToIptablesLegacy() bool {
 	success := false
 	for _, c := range cmds {
 		if _, err := os.Stat(c.link); err == nil {
-			cmd := exec.Command("update-alternatives", "--set", c.name, c.link)
+			cmd := exec.Command("update-alternatives", "--set", c.name, c.link) // #nosec G204 -- The alternatives names and paths come from the literal iptables backend list.
 			if err := cmd.Run(); err == nil {
 				success = true
 			}
@@ -1000,19 +1022,38 @@ func switchToIptablesLegacy() bool {
 // detectStorageDriver tests which Docker storage driver the system supports.
 func detectStorageDriver() string {
 	// Test overlay2: try mounting an overlay filesystem
-	testDir := "/tmp/stackkit-overlay-test"
-	os.MkdirAll(testDir+"/lower", 0755)  //nolint:errcheck
-	os.MkdirAll(testDir+"/upper", 0755)  //nolint:errcheck
-	os.MkdirAll(testDir+"/work", 0755)   //nolint:errcheck
-	os.MkdirAll(testDir+"/merged", 0755) //nolint:errcheck
-	defer os.RemoveAll(testDir)          //nolint:errcheck
-
-	mountCmd := exec.Command("mount", "-t", "overlay", "overlay",
-		"-o", fmt.Sprintf("lowerdir=%s/lower,upperdir=%s/upper,workdir=%s/work", testDir, testDir, testDir),
-		testDir+"/merged")
-	if mountCmd.Run() == nil {
-		exec.Command("umount", testDir+"/merged").Run() //nolint:errcheck
-		return models.StorageOverlay2
+	testDir, err := os.MkdirTemp("", "stackkit-overlay-test-")
+	if err != nil {
+		printWarning("Could not create private overlay probe directory: %v", err)
+	} else {
+		cleanup := true
+		defer func() {
+			if cleanup {
+				if err := os.RemoveAll(testDir); err != nil {
+					printWarning("Could not remove overlay probe directory: %v", err)
+				}
+			}
+		}()
+		prepared := true
+		for _, name := range []string{"lower", "upper", "work", "merged"} {
+			if err := os.Mkdir(filepath.Join(testDir, name), 0700); err != nil {
+				printWarning("Could not prepare overlay probe: %v", err)
+				prepared = false
+				break
+			}
+		}
+		if prepared {
+			mountCmd := exec.Command("mount", "-t", "overlay", "overlay",
+				"-o", fmt.Sprintf("lowerdir=%s/lower,upperdir=%s/upper,workdir=%s/work", testDir, testDir, testDir),
+				testDir+"/merged") // #nosec G204 -- Only this process-owned private probe directory supplies the mount paths; no shell is used.
+			if mountCmd.Run() == nil {
+				if err := exec.Command("umount", testDir+"/merged").Run(); err != nil { // #nosec G204 -- This unmounts only the process-owned probe mount without a shell.
+					cleanup = false
+					printWarning("Could not unmount overlay probe; retained %s: %v", testDir, err)
+				}
+				return models.StorageOverlay2
+			}
+		}
 	}
 
 	// overlay2 not supported — try fuse-overlayfs
@@ -1034,26 +1075,30 @@ func detectBridgeSupport() bool {
 		printWarning("Bridge networking not available — Docker will use host networking")
 		return false
 	}
-	exec.Command("ip", "link", "delete", testBridge).Run() //nolint:errcheck
+	if err := exec.Command("ip", "link", "delete", testBridge).Run(); err != nil {
+		printWarning("Could not remove bridge probe %s: %v", testBridge, err)
+	}
 	return true
 }
 
 // ensureDaemonConfig writes /etc/docker/daemon.json adapted to system capabilities.
-func ensureDaemonConfig(iptablesAvailable bool, storageDriver string, bridgeAvailable bool) {
+func ensureDaemonConfig(iptablesAvailable bool, storageDriver string, bridgeAvailable bool) error {
 	// Only preserve existing config if it wasn't written by stackkit
 	if _, err := os.Stat("/etc/docker/daemon.json"); err == nil {
 		existing, readErr := os.ReadFile("/etc/docker/daemon.json")
 		if readErr == nil && len(existing) > 5 && !strings.Contains(string(existing), "max-concurrent-downloads") {
 			// User has a custom config (not ours) — respect it
-			return
+			return nil
 		}
 	}
-	writeDaemonJSON(iptablesAvailable, storageDriver, bridgeAvailable)
+	return writeDaemonJSON(iptablesAvailable, storageDriver, bridgeAvailable)
 }
 
 // writeDaemonJSON writes an adaptive daemon.json based on system capabilities.
-func writeDaemonJSON(iptablesAvailable bool, storageDriver string, bridgeAvailable bool) {
-	os.MkdirAll("/etc/docker", 0755) //nolint:errcheck
+func writeDaemonJSON(iptablesAvailable bool, storageDriver string, bridgeAvailable bool) error {
+	if err := os.MkdirAll("/etc/docker", 0700); err != nil {
+		return fmt.Errorf("create Docker configuration directory: %w", err)
+	}
 
 	iptablesStr := "true"
 	ip6tablesStr := "true"
@@ -1089,22 +1134,31 @@ func writeDaemonJSON(iptablesAvailable bool, storageDriver string, bridgeAvailab
   "max-concurrent-downloads": 3
 }`, storageDriver, iptablesStr, ip6tablesStr, bridgeLine, dnsLine)
 
-	os.WriteFile("/etc/docker/daemon.json", []byte(config), 0644) //nolint:errcheck
+	if err := os.WriteFile("/etc/docker/daemon.json", []byte(config), 0600); err != nil {
+		return fmt.Errorf("write Docker daemon configuration: %w", err)
+	}
 
 	details := fmt.Sprintf("storage=%s, iptables=%s", storageDriver, iptablesStr)
 	if !bridgeAvailable {
 		details += ", bridge=none"
 	}
 	printInfo("Configured /etc/docker/daemon.json (%s)", details)
+	return nil
 }
 
 // ensureContainerd starts containerd and waits for its socket to be ready.
 func ensureContainerd(isSystemd bool) {
 	if isSystemd {
-		exec.Command("systemctl", "enable", "containerd").Run() //nolint:errcheck
-		exec.Command("systemctl", "start", "containerd").Run()  //nolint:errcheck
+		if err := exec.Command("systemctl", "enable", "containerd").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
+		if err := exec.Command("systemctl", "start", "containerd").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
 	} else {
-		exec.Command("service", "containerd", "start").Run() //nolint:errcheck
+		if err := exec.Command("service", "containerd", "start").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
 	}
 
 	// Wait for containerd socket (up to 10s)
@@ -1118,7 +1172,9 @@ func ensureContainerd(isSystemd bool) {
 
 // tryStartDocker starts the Docker service and waits up to 30s for it to respond.
 func tryStartDocker(ctx context.Context, isSystemd bool) error {
-	os.Remove("/var/run/docker.pid") //nolint:errcheck
+	if err := os.Remove("/var/run/docker.pid"); err != nil && !os.IsNotExist(err) {
+		printWarning("Could not remove stale Docker PID file: %v", err)
+	}
 
 	if isSystemd {
 		cmd := exec.Command("systemctl", "start", "docker")
@@ -1149,12 +1205,20 @@ func tryStartDocker(ctx context.Context, isSystemd bool) error {
 // stopDocker stops the Docker daemon for a clean restart.
 func stopDocker(isSystemd bool) {
 	if isSystemd {
-		exec.Command("systemctl", "stop", "docker").Run()        //nolint:errcheck
-		exec.Command("systemctl", "stop", "docker.socket").Run() //nolint:errcheck
+		if err := exec.Command("systemctl", "stop", "docker").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
+		if err := exec.Command("systemctl", "stop", "docker.socket").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
 	} else {
-		exec.Command("service", "docker", "stop").Run() //nolint:errcheck
+		if err := exec.Command("service", "docker", "stop").Run(); err != nil {
+			printWarning("Service operation failed: %v", err)
+		}
 	}
-	os.Remove("/var/run/docker.pid") //nolint:errcheck
+	if err := os.Remove("/var/run/docker.pid"); err != nil && !os.IsNotExist(err) {
+		printWarning("Could not remove stale Docker PID file: %v", err)
+	}
 	time.Sleep(2 * time.Second)
 }
 
@@ -1167,7 +1231,7 @@ func getDockerLogs(isSystemd bool) string {
 	}
 	for _, logFile := range []string{"/var/log/docker.log", "/var/log/syslog"} {
 		if _, err := os.Stat(logFile); err == nil {
-			cmd := exec.Command("tail", "-30", logFile)
+			cmd := exec.Command("tail", "-30", logFile) // #nosec G204 -- The executable is fixed and logFile ranges over two literal local log paths; no shell is used.
 			output, _ := cmd.CombinedOutput()
 			return string(output)
 		}

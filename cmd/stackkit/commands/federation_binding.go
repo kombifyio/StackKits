@@ -608,7 +608,7 @@ func federationSpecOutputRoot(workspace string) string {
 	if !filepath.IsAbs(specPath) {
 		specPath = filepath.Join(workspace, specPath)
 	}
-	raw, err := os.ReadFile(specPath)
+	raw, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
 		return fallback
 	}

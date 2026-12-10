@@ -18,7 +18,7 @@ func loadDockerCapabilities() *models.DockerCapabilities {
 	if err != nil {
 		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(home, ".stackkits", "capabilities.json"))
+	data, err := os.ReadFile(filepath.Join(home, ".stackkits", "capabilities.json")) // #nosec G304 -- This reads the fixed .stackkits/capabilities.json file in the current user home.
 	if err != nil {
 		return nil
 	}

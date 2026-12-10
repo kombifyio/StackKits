@@ -25,7 +25,7 @@ import (
 const (
 	connectServerEnv       = "KOMBI_SERVER"
 	defaultConnectOrigin   = "https://homelab.kombify.io"
-	connectTokenEnv        = "KOMBI_TOKEN" //nolint:gosec // environment variable name, not a credential
+	connectTokenEnv        = "KOMBI_TOKEN" // #nosec G101 -- This is an environment variable name, not a credential.
 	connectInstallerLimit  = 4 << 20
 	connectInstallerWindow = 30 * time.Second
 )
@@ -148,7 +148,7 @@ func connectOrigin(raw string) (string, error) {
 func connectToken(tokenFile string, errOut io.Writer) (string, error) {
 	var raw string
 	if tokenFile != "" {
-		content, err := os.ReadFile(tokenFile) //nolint:gosec // operator-named capability file
+		content, err := os.ReadFile(tokenFile) // #nosec G304 -- The operator explicitly selects the local private capability token file.
 		if err != nil {
 			return "", fmt.Errorf("read the pairing capability: %w", err)
 		}

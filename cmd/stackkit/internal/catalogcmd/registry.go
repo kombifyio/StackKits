@@ -1,4 +1,4 @@
-package commands
+package catalogcmd
 
 // registry.go implements public `stackkit registry` subcommands that inspect
 // and reproduce the embedded OSS-safe snapshot under internal/registry/data/.
@@ -80,7 +80,6 @@ func init() {
 
 	registryCmd.AddCommand(registryBakeCmd)
 	registryCmd.AddCommand(registryInfoCmd)
-	rootCmd.AddCommand(registryCmd)
 }
 
 // defaultSnapshotPath resolves to internal/registry/data/registry_snapshot.json
@@ -155,8 +154,8 @@ func runRegistryBakeFromCUE(_ *cobra.Command, _ []string) error {
 		return err
 	}
 
-	printSuccess("Wrote registry snapshot to %s", registryBakeOutput)
-	printInfo("source=cue services=%d modules=%d stackkits=%d", len(snap.Services), len(snap.Modules), len(snap.StackKits))
+	output.Success("Wrote registry snapshot to %s", registryBakeOutput)
+	output.Info("source=cue services=%d modules=%d stackkits=%d", len(snap.Services), len(snap.Modules), len(snap.StackKits))
 	return nil
 }
 
@@ -179,7 +178,7 @@ func registryStackKitsFromGit(embedded []registry.StackKit) ([]registry.StackKit
 	stackKits := make([]registry.StackKit, 0, len(productkits.Slugs()))
 	for _, slug := range productkits.Slugs() {
 		path := filepath.Join(slug, "stackkit.yaml")
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) // #nosec G304 -- Product slugs come from the closed productkits.Slugs list; this reads their local definitions.
 		if err != nil {
 			return nil, fmt.Errorf("read product definition %s: %w", path, err)
 		}
@@ -326,10 +325,10 @@ func writeSnapshot(path string, snap registry.Snapshot) error {
 	// Trailing newline for POSIX friendliness + git hygiene.
 	data = append(data, '\n')
 
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- Generated documentation and source catalogs are public artifacts; their directories must be traversable.
 		return fmt.Errorf("mkdir %s: %w", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil { // #nosec G304 G703 -- path is constructed by the registry-cache layer from operator-controlled CLI inputs.
+	if err := os.WriteFile(path, data, 0o644); err != nil { // #nosec G304 G306 G703 -- The operator selects this public registry snapshot output; it contains no credentials and is intentionally readable.
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
