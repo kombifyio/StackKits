@@ -92,6 +92,10 @@ Contract: foundation.#ModuleContract & {
 			kind:     "store"
 			url:      "https://play.google.com/store/apps/details?id=io.homeassistant.companion.android"
 		}, {
+			platform: "android"
+			kind:     "store"
+			url:      "https://f-droid.org/packages/io.homeassistant.companion.android.minimal/"
+		}, {
 			platform: "ios"
 			kind:     "store"
 			url:      "https://apps.apple.com/app/id1099568401"
@@ -101,6 +105,10 @@ Contract: foundation.#ModuleContract & {
 			website: "https://www.home-assistant.io"
 			docs:    "https://www.home-assistant.io/docs/"
 			license: "Apache-2.0"
+			support: [{
+				kind: "purchase"
+				url:  "https://www.nabucasa.com/"
+			}]
 		}
 	}
 

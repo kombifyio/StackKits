@@ -36,6 +36,7 @@ Contract: foundation.#ModuleContract & {
 		guideUrl: "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files"
 		vendor: {
 			name:    "Paperless-ngx"
+			website: "https://github.com/paperless-ngx/paperless-ngx"
 			docs:    "https://docs.paperless-ngx.com"
 			license: "GPL-3.0"
 		}

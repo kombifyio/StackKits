@@ -80,6 +80,10 @@ Contract: foundation.#ModuleContract & {
 			kind:     "store"
 			url:      "https://play.google.com/store/apps/details?id=org.jellyfin.mobile"
 		}, {
+			platform: "android"
+			kind:     "store"
+			url:      "https://f-droid.org/packages/org.jellyfin.mobile/"
+		}, {
 			platform: "ios"
 			kind:     "store"
 			url:      "https://apps.apple.com/us/app/jellyfin-mobile/id1480192618"
@@ -87,6 +91,14 @@ Contract: foundation.#ModuleContract & {
 			platform: "windows"
 			kind:     "download"
 			url:      "https://github.com/jellyfin/jellyfin-media-player/releases"
+		}, {
+			platform: "macos"
+			kind:     "download"
+			url:      "https://jellyfin.org/downloads/clients/"
+		}, {
+			platform: "linux"
+			kind:     "download"
+			url:      "https://jellyfin.org/downloads/clients/"
 		}]
 		vendor: {
 			name:    "Jellyfin"

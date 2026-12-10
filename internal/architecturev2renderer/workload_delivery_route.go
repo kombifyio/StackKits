@@ -106,6 +106,10 @@ type ApplicationDeliveryRouteDescriptor struct {
 	TLSOwnerCapabilityRef string
 	IngressAuth           string
 	Audience              *householdapps.Audience `json:"audience,omitempty"`
+	// Embed is true when the application's catalog presentation allows a
+	// kombify.io frame (`embed: "allowed"`). Omitted while false, so every
+	// other route renders the bytes it rendered before.
+	Embed bool `json:"embed,omitempty"`
 }
 
 // ApplicationDeliveryComponentDescriptor is the complete non-secret
@@ -574,6 +578,7 @@ func (route applicationDeliveryRoute) descriptor() ApplicationDeliveryRouteDescr
 		TLSProfileRef: route.TLS.ProfileRef, TLSIssuerRef: route.TLS.IssuerRef,
 		TLSOwnerCapabilityRef: route.TLS.OwnerCapabilityRef,
 		IngressAuth:           ingressAuth,
+		Embed:                 applicationEmbedAllowed(route.ModuleRef),
 	}
 }
 

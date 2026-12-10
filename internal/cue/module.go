@@ -638,10 +638,11 @@ func (r *ModuleReader) extractPlacementSupport(v cue.Value) *PlacementSupport {
 }
 
 // extractPresentation decodes a #ApplicationPresentation value: guide URL,
-// official clients and the upstream vendor.
+// official clients, the upstream vendor and the embed decision.
 func extractPresentation(v cue.Value) *ApplicationPresentation {
 	p := &ApplicationPresentation{
 		GuideURL: stringField(v, "guideUrl"),
+		Embed:    stringField(v, "embed"),
 	}
 	if list, err := v.LookupPath(cue.ParsePath("clients")).List(); err == nil {
 		for list.Next() {

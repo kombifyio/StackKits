@@ -39,6 +39,10 @@ Contract: foundation.#ModuleContract & {
 			website: "https://www.navidrome.org"
 			docs:    "https://www.navidrome.org/docs"
 			license: "GPL-3.0"
+			support: [{
+				kind: "sponsor"
+				url:  "https://github.com/sponsors/deluan"
+			}]
 		}
 	}
 

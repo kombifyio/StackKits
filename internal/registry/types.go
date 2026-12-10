@@ -146,7 +146,8 @@ type Service struct {
 
 // Application is the presentation projection of one application: its tool
 // identity, the module that ships it, the URL slot it fills (if any) and its
-// declared guide, clients and vendor. Only CUE dashboard metadata feeds it.
+// declared guide, clients, vendor and embed decision. Only CUE dashboard
+// metadata feeds it.
 type Application struct {
 	ToolName    string      `json:"tool_name"`
 	ModuleSlug  string      `json:"module_slug"`
@@ -155,7 +156,13 @@ type Application struct {
 	GuideURL    string      `json:"guide_url,omitempty"`
 	Clients     []AppClient `json:"clients,omitempty"`
 	Vendor      *AppVendor  `json:"vendor,omitempty"`
+	// Embed is "allowed" when kombify dashboards may frame the application;
+	// absent (or "blocked") keeps it out of any cross-site frame.
+	Embed string `json:"embed,omitempty"`
 }
+
+// EmbedAllowed is the application embed value that admits a kombify.io frame.
+const EmbedAllowed = "allowed"
 
 // AppClient is one official end-user client of an application: a store entry or
 // an installer download for one platform (android, ios, windows, macos, linux).

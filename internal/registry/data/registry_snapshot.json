@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-10T18:49:57Z",
+  "generated_at": "2026-12-10T19:49:13Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -672,6 +672,11 @@
           "url": "https://play.google.com/store/apps/details?id=org.jellyfin.mobile"
         },
         {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/org.jellyfin.mobile/"
+        },
+        {
           "platform": "ios",
           "kind": "store",
           "url": "https://apps.apple.com/us/app/jellyfin-mobile/id1480192618"
@@ -680,6 +685,16 @@
           "platform": "windows",
           "kind": "download",
           "url": "https://github.com/jellyfin/jellyfin-media-player/releases"
+        },
+        {
+          "platform": "macos",
+          "kind": "download",
+          "url": "https://jellyfin.org/downloads/clients/"
+        },
+        {
+          "platform": "linux",
+          "kind": "download",
+          "url": "https://jellyfin.org/downloads/clients/"
         }
       ],
       "vendor": {
@@ -729,6 +744,11 @@
           "platform": "android",
           "kind": "download",
           "url": "https://github.com/immich-app/immich/releases/latest/download/app-release.apk"
+        },
+        {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/app.alextran.immich/"
         },
         {
           "platform": "ios",
@@ -799,6 +819,11 @@
           "url": "https://play.google.com/store/apps/details?id=io.homeassistant.companion.android"
         },
         {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/io.homeassistant.companion.android.minimal/"
+        },
+        {
           "platform": "ios",
           "kind": "store",
           "url": "https://apps.apple.com/app/id1099568401"
@@ -808,7 +833,13 @@
         "name": "Home Assistant",
         "website": "https://www.home-assistant.io",
         "docs": "https://www.home-assistant.io/docs/",
-        "license": "Apache-2.0"
+        "license": "Apache-2.0",
+        "support": [
+          {
+            "kind": "purchase",
+            "url": "https://www.nabucasa.com/"
+          }
+        ]
       },
       "setup_policy": "manual",
       "delivery": {},
@@ -872,6 +903,16 @@
           "platform": "windows",
           "kind": "download",
           "url": "https://bitwarden.com/download/?app=desktop\u0026platform=windows\u0026variant=exe"
+        },
+        {
+          "platform": "macos",
+          "kind": "download",
+          "url": "https://bitwarden.com/download/?app=desktop\u0026platform=macos\u0026variant=dmg"
+        },
+        {
+          "platform": "linux",
+          "kind": "download",
+          "url": "https://bitwarden.com/download/?app=desktop\u0026platform=linux\u0026variant=appimage"
         }
       ],
       "vendor": {
@@ -959,13 +1000,24 @@
           "platform": "android",
           "kind": "store",
           "url": "https://play.google.com/store/apps/details?id=com.audiobookshelf.app"
+        },
+        {
+          "platform": "android",
+          "kind": "download",
+          "url": "https://github.com/advplyr/audiobookshelf-app/releases"
         }
       ],
       "vendor": {
         "name": "Audiobookshelf",
         "website": "https://www.audiobookshelf.org",
         "docs": "https://www.audiobookshelf.org/docs/documentation/introduction",
-        "license": "GPL-3.0"
+        "license": "GPL-3.0",
+        "support": [
+          {
+            "kind": "sponsor",
+            "url": "https://github.com/sponsors/advplyr"
+          }
+        ]
       }
     },
     {
@@ -1183,6 +1235,11 @@
           "url": "https://play.google.com/store/apps/details?id=io.homeassistant.companion.android"
         },
         {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/io.homeassistant.companion.android.minimal/"
+        },
+        {
           "platform": "ios",
           "kind": "store",
           "url": "https://apps.apple.com/app/id1099568401"
@@ -1192,7 +1249,13 @@
         "name": "Home Assistant",
         "website": "https://www.home-assistant.io",
         "docs": "https://www.home-assistant.io/docs/",
-        "license": "Apache-2.0"
+        "license": "Apache-2.0",
+        "support": [
+          {
+            "kind": "purchase",
+            "url": "https://www.nabucasa.com/"
+          }
+        ]
       }
     },
     {
@@ -1218,6 +1281,11 @@
           "platform": "android",
           "kind": "download",
           "url": "https://github.com/immich-app/immich/releases/latest/download/app-release.apk"
+        },
+        {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/app.alextran.immich/"
         },
         {
           "platform": "ios",
@@ -1251,6 +1319,11 @@
           "url": "https://play.google.com/store/apps/details?id=org.jellyfin.mobile"
         },
         {
+          "platform": "android",
+          "kind": "store",
+          "url": "https://f-droid.org/packages/org.jellyfin.mobile/"
+        },
+        {
           "platform": "ios",
           "kind": "store",
           "url": "https://apps.apple.com/us/app/jellyfin-mobile/id1480192618"
@@ -1259,6 +1332,16 @@
           "platform": "windows",
           "kind": "download",
           "url": "https://github.com/jellyfin/jellyfin-media-player/releases"
+        },
+        {
+          "platform": "macos",
+          "kind": "download",
+          "url": "https://jellyfin.org/downloads/clients/"
+        },
+        {
+          "platform": "linux",
+          "kind": "download",
+          "url": "https://jellyfin.org/downloads/clients/"
         }
       ],
       "vendor": {
@@ -1290,7 +1373,13 @@
         "name": "Navidrome",
         "website": "https://www.navidrome.org",
         "docs": "https://www.navidrome.org/docs",
-        "license": "GPL-3.0"
+        "license": "GPL-3.0",
+        "support": [
+          {
+            "kind": "sponsor",
+            "url": "https://github.com/sponsors/deluan"
+          }
+        ]
       }
     },
     {
@@ -1401,6 +1490,7 @@
       "guide_url": "https://docs.kombify.io/guides/stackkits/use-cases/documents-and-files",
       "vendor": {
         "name": "Paperless-ngx",
+        "website": "https://github.com/paperless-ngx/paperless-ngx",
         "docs": "https://docs.paperless-ngx.com",
         "license": "GPL-3.0"
       }
@@ -1531,6 +1621,16 @@
           "platform": "windows",
           "kind": "download",
           "url": "https://bitwarden.com/download/?app=desktop\u0026platform=windows\u0026variant=exe"
+        },
+        {
+          "platform": "macos",
+          "kind": "download",
+          "url": "https://bitwarden.com/download/?app=desktop\u0026platform=macos\u0026variant=dmg"
+        },
+        {
+          "platform": "linux",
+          "kind": "download",
+          "url": "https://bitwarden.com/download/?app=desktop\u0026platform=linux\u0026variant=appimage"
         }
       ],
       "vendor": {

@@ -1513,7 +1513,39 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			}
 		}
 	}
+	if route.Embed {
+		standaloneComposeEmbedLabels(labels, router)
+	}
 	return labels
+}
+
+// standaloneComposeEmbedLabels lets kombify.io dashboards frame an application
+// whose catalog presentation allows it: every router of the route answers with
+// a frame-ancestors policy for the application itself and kombify.io, and the
+// application's own X-Frame-Options (an empty custom header value removes it)
+// no longer refuses the frame. The headers middleware runs after the Access
+// Gate and TinyAuth, so it changes no admission decision. Every other route
+// keeps its headers untouched.
+func standaloneComposeEmbedLabels(labels map[string]string, router string) {
+	middleware := router + "-embed"
+	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.Content-Security-Policy"] = architecturev2renderer.ApplicationEmbedFrameAncestors
+	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.X-Frame-Options"] = ""
+	routers := make([]string, 0, 4)
+	for key := range labels {
+		if name, found := strings.CutPrefix(key, "traefik.http.routers."); found {
+			if name, found = strings.CutSuffix(name, ".rule"); found {
+				routers = append(routers, name)
+			}
+		}
+	}
+	for _, name := range routers {
+		key := "traefik.http.routers." + name + ".middlewares"
+		if chain := labels[key]; chain != "" {
+			labels[key] = chain + "," + middleware + "@docker"
+		} else {
+			labels[key] = middleware + "@docker"
+		}
+	}
 }
 
 func normalizeApplicationDeliveryRoute(route architecturev2renderer.ApplicationDeliveryRouteDescriptor) architecturev2renderer.ApplicationDeliveryRouteDescriptor {

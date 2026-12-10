@@ -86,6 +86,14 @@ Contract: foundation.#ModuleContract & {
 			platform: "windows"
 			kind:     "download"
 			url:      "https://bitwarden.com/download/?app=desktop&platform=windows&variant=exe"
+		}, {
+			platform: "macos"
+			kind:     "download"
+			url:      "https://bitwarden.com/download/?app=desktop&platform=macos&variant=dmg"
+		}, {
+			platform: "linux"
+			kind:     "download"
+			url:      "https://bitwarden.com/download/?app=desktop&platform=linux&variant=appimage"
 		}]
 		vendor: {
 			name:    "Vaultwarden"

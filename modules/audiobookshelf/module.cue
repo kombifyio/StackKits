@@ -38,12 +38,20 @@ Contract: foundation.#ModuleContract & {
 			platform: "android"
 			kind:     "store"
 			url:      "https://play.google.com/store/apps/details?id=com.audiobookshelf.app"
+		}, {
+			platform: "android"
+			kind:     "download"
+			url:      "https://github.com/advplyr/audiobookshelf-app/releases"
 		}]
 		vendor: {
 			name:    "Audiobookshelf"
 			website: "https://www.audiobookshelf.org"
 			docs:    "https://www.audiobookshelf.org/docs/documentation/introduction"
 			license: "GPL-3.0"
+			support: [{
+				kind: "sponsor"
+				url:  "https://github.com/sponsors/advplyr"
+			}]
 		}
 	}
 

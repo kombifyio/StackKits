@@ -66,6 +66,8 @@ type ApplicationPresentation struct {
 	GuideURL string
 	Clients  []ServiceClient
 	Vendor   *ServiceVendor
+	// Embed is "allowed" or "blocked" as declared; empty means blocked.
+	Embed string
 }
 
 // ServiceVendor mirrors #ServiceVendor: the upstream project of an application.

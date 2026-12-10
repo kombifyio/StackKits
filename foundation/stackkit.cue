@@ -320,6 +320,13 @@ package foundation
 	// own documentation and website live, its license, and where users can
 	// support its developers.
 	vendor?: #ServiceVendor
+	// Whether kombify dashboards may show the application inside a window
+	// (a cross-site frame on kombify.io). Absent means "blocked". "allowed"
+	// only for an application that works framed: no frame-busting, and a
+	// sign-in that completes inside a cross-site frame. Its route then
+	// answers `Content-Security-Policy: frame-ancestors 'self'
+	// https://kombify.io https://*.kombify.io` without `X-Frame-Options`.
+	embed?: "allowed" | "blocked"
 }
 
 // #ServiceVendor describes the upstream project of an application.

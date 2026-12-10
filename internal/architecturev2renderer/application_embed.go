@@ -1,0 +1,47 @@
+package architecturev2renderer
+
+import (
+	"strings"
+	"sync"
+
+	"github.com/kombifyio/stackkits/internal/registry"
+)
+
+// ApplicationEmbedFrameAncestors is the Content-Security-Policy a route of an
+// embeddable application answers with: only the application itself and
+// kombify.io dashboards may frame it.
+const ApplicationEmbedFrameAncestors = "frame-ancestors 'self' https://kombify.io https://*.kombify.io"
+
+// embedAllowedModules holds the catalog application ids whose CUE
+// presentation declares `embed: "allowed"` (#ApplicationPresentation), read
+// once from the embedded CUE-generated registry snapshot. An unreadable
+// snapshot embeds nothing.
+var embedAllowedModules = sync.OnceValue(func() map[string]bool {
+	allowed := map[string]bool{}
+	snapshot, err := registry.EmbeddedSnapshot()
+	if err != nil {
+		return allowed
+	}
+	for _, application := range snapshot.Applications {
+		if application.Embed == registry.EmbedAllowed && application.ModuleSlug != "" {
+			allowed[application.ModuleSlug] = true
+		}
+	}
+	return allowed
+})
+
+// applicationEmbedAllowed reports whether the application a workload module
+// delivers may be framed by kombify dashboards. A workload module ref names
+// its catalog application as stackkits-<application>-runtime; a module whose
+// ref does not follow that shape is never embedded (fail closed).
+func applicationEmbedAllowed(moduleRef string) bool {
+	application, ok := strings.CutPrefix(moduleRef, "stackkits-")
+	if !ok {
+		return false
+	}
+	application, ok = strings.CutSuffix(application, "-runtime")
+	if !ok || application == "" {
+		return false
+	}
+	return embedAllowedModules()[application]
+}

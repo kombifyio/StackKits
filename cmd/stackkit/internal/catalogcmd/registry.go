@@ -391,7 +391,7 @@ func registryApplicationsFromContracts(contracts []skcue.ModuleContract) ([]regi
 	var applications []registry.Application
 	for _, contract := range contracts {
 		pres := contract.Presentation
-		if pres == nil || (pres.GuideURL == "" && len(pres.Clients) == 0 && pres.Vendor == nil) {
+		if pres == nil || (pres.GuideURL == "" && len(pres.Clients) == 0 && pres.Vendor == nil && pres.Embed == "") {
 			continue
 		}
 		id := contract.Metadata.Name
@@ -412,6 +412,7 @@ func registryApplicationsFromContracts(contracts []skcue.ModuleContract) ([]regi
 			DisplayName: contract.Metadata.DisplayName,
 			ServiceKey:  serviceKey,
 			GuideURL:    pres.GuideURL,
+			Embed:       pres.Embed,
 		}
 		for _, client := range pres.Clients {
 			app.Clients = append(app.Clients, registry.AppClient{Platform: client.Platform, Kind: client.Kind, URL: client.URL})

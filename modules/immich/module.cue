@@ -86,6 +86,10 @@ Contract: foundation.#ModuleContract & {
 			kind:     "download"
 			url:      "https://github.com/immich-app/immich/releases/latest/download/app-release.apk"
 		}, {
+			platform: "android"
+			kind:     "store"
+			url:      "https://f-droid.org/packages/app.alextran.immich/"
+		}, {
 			platform: "ios"
 			kind:     "store"
 			url:      "https://apps.apple.com/us/app/immich/id1613945652"
