@@ -537,6 +537,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.64.6 (2026-12-11)
+
+### Fixed
+
+* **deps:** update internal products
+* **homelab:** preserve the established Guard security floor
+* **security:** align every release Syft install with the patched version
+
 ## 0.64.5 (2026-12-10)
 
 ### Added

@@ -116,6 +116,30 @@
         "trioUpgrade": "missing"
       },
       "predecessor": null
+    },
+    {
+      "windowId": "tw-rackday-beta-trio-trace-20261210-075ddea8484c298a",
+      "runId": 48510735401,
+      "release": {
+        "tag": "v0.64.1"
+      },
+      "result": "failed",
+      "closedAt": "2026-12-10T09:03:40.281Z",
+      "archive": null,
+      "releaseChecksumsSha256": null,
+      "matrixSha256": null,
+      "feedSha256": null,
+      "publicPackage": null,
+      "baseOsCells": null,
+      "trioSuites": {
+        "stackkits-standalone-files-restore-ubuntu-24.04": "missing",
+        "stackkits-standalone-photos-restore-ubuntu-24.04": "missing",
+        "stackkits-standalone-vault-restore-ubuntu-24.04": "missing",
+        "strangerBrowser": "missing",
+        "trioTrace": "passed",
+        "trioUpgrade": "missing"
+      },
+      "predecessor": null
     }
   ]
 }
