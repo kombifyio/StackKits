@@ -387,7 +387,16 @@ func (k HomeAgentKey) publicKey() (ed25519.PublicKey, bool) {
 }
 
 func validateHomeAgentLink(serverID, tenantID string, key HomeAgentKey, subjects []HomeAgentSubject) error {
-	if !homeAgentRef.MatchString(serverID) || !homeAgentRef.MatchString(tenantID) {
+	if !homeAgentRef.MatchString(serverID) {
+		return ErrHomeAgentLinkRefused
+	}
+	// Personal Connect tenants contain the full Auth0 subject, including
+	// its provider separator. Only the linked owner can name that tenant.
+	if subject, personal := strings.CutPrefix(tenantID, "usr:"); personal {
+		if len(subjects) == 0 || subject != subjects[0].CloudSubject {
+			return ErrHomeAgentLinkRefused
+		}
+	} else if !homeAgentRef.MatchString(tenantID) {
 		return ErrHomeAgentLinkRefused
 	}
 	if key.Alg != "EdDSA" || key.Typ != HomeAgentEnvelopeType || key.Iss != HomeAgentEnvelopeIssuer || !homeAgentNodeID.MatchString(key.Aud) ||

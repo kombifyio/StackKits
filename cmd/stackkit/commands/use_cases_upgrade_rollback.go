@@ -25,10 +25,11 @@ import (
 func runApplicationReleaseRollback(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
 	defer cancel()
-	if _, err := expectApplicationReleaseUseCase(getWorkDir(), strings.TrimSpace(o.rollback), slug); err != nil {
+	expected, err := expectApplicationReleaseUseCase(getWorkDir(), strings.TrimSpace(o.rollback), slug)
+	if err != nil {
 		return err
 	}
-	record, abandoned, err := rollbackApplicationRelease(ctx, getWorkDir(), strings.TrimSpace(o.rollback))
+	record, abandoned, err := rollbackApplicationRelease(ctx, getWorkDir(), expected.OperationID, expected.State, false)
 	if err != nil {
 		return err
 	}
@@ -41,7 +42,7 @@ func runApplicationReleaseRollback(cmd *cobra.Command, slug string, o useCaseUpg
 
 // rollbackApplicationRelease runs the rollback of one operation and reports
 // whether it only released an incomplete checkpoint.
-func rollbackApplicationRelease(ctx context.Context, wd, operation string) (applicationrelease.Record, bool, error) {
+func rollbackApplicationRelease(ctx context.Context, wd, operation string, expected applicationrelease.State, interrupted bool) (applicationrelease.Record, bool, error) {
 	var record applicationrelease.Record
 	service, specPath, err := applicationReleaseIntentAuthority(wd)
 	if err != nil {
@@ -57,12 +58,22 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string) (appl
 		if record, err = applicationrelease.Read(wd, operation); err != nil {
 			return err
 		}
+		// Releasing an interrupted checkpoint must never turn into a restore
+		// if another process completed it before we took the lifecycle lock.
+		if record.State != expected {
+			return fmt.Errorf("release operation %s changed from %s to %s, check --status before continuing", operation, expected, record.State)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := requireApplicationReleaseIntent(service, specPath, record); err != nil {
 			return err
 		}
 		authority := applicationReleaseAuthority(record)
 		switch record.State {
 		case applicationrelease.StateCheckpointStarted:
+			// Cancellation only restarts the existing project. It restores no
+			// volumes and does not stage Core from the CLI package.
 			abandoned = true
 			if err := restoreactivation.HoldApplicationProject(ctx, wd, authority, record.ComposeProject); err != nil {
 				return err
@@ -78,6 +89,11 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string) (appl
 		default:
 			return fmt.Errorf("release operation %s is %s and has nothing to roll back", record.OperationID, record.State)
 		}
+		// Check the package of this process before archiving or retiring
+		// progress, changing release state, stopping the project or restoring data.
+		if err := checkApplicationReleasePackage(ctx, wd, record); err != nil {
+			return err
+		}
 		for index, volume := range authority.VolumeDetails {
 			retained, err := restoreactivation.DigestRetainedVolume(ctx, wd, authority, volume)
 			if err != nil {
@@ -92,11 +108,20 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string) (appl
 		if err := applicationrelease.VerifyRetainedRuntimeFiles(wd, record); err != nil {
 			return err
 		}
+		if err := prepareFailedReleaseApply(ctx, wd, service, specPath, record, interrupted); err != nil {
+			return fmt.Errorf("%w %s: %w", errReleaseRecoveryHeld, record.OperationID, err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if record.State == applicationrelease.StateCheckpointed {
 			record.State = applicationrelease.StateRollbackStarted
 			if record, err = applicationrelease.Persist(wd, record); err != nil {
 				return err
 			}
+		}
+		if err := retireFailedReleaseApply(wd, record); err != nil {
+			return err
 		}
 		if err := restoreactivation.HoldApplicationProject(ctx, wd, authority, record.ComposeProject); err != nil {
 			return err
@@ -147,73 +172,88 @@ func runApplicationReleaseFinalize(cmd *cobra.Command, slug string, o useCaseUpg
 	if _, err := expectApplicationReleaseUseCase(getWorkDir(), strings.TrimSpace(o.finalize), slug); err != nil {
 		return err
 	}
-	record, err := finalizeApplicationRelease(ctx, getWorkDir(), strings.TrimSpace(o.finalize))
+	record, _, err := finalizeApplicationRelease(ctx, getWorkDir(), strings.TrimSpace(o.finalize))
 	if err != nil {
 		return err
 	}
 	return writeApplicationReleaseResult(cmd, o, record, "Removed the retained data of "+record.OperationID, nil)
 }
 
-func finalizeApplicationRelease(ctx context.Context, wd, operation string) (applicationrelease.Record, error) {
+func finalizeApplicationRelease(ctx context.Context, wd, operation string) (applicationrelease.Record, *verifiedApplicationRuntime, error) {
 	var record applicationrelease.Record
+	var proof *verifiedApplicationRuntime
 	runtime, err := restoreactivation.NewDockerRuntime(wd)
 	if err != nil {
-		return record, err
+		return record, nil, err
 	}
 	err = withLifecycleMutation(wd, "use-cases upgrade", func() error {
 		var err error
-		record, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, operation)
+		record, proof, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, operation)
 		return err
 	})
-	return record, err
+	return record, proof, err
 }
 
 // finalizeApplicationReleaseLocked removes the retained data of one completed
 // checkpoint or applied rollback; the caller holds the lifecycle lock.
-func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime restoreactivation.Runtime, operation string) (applicationrelease.Record, error) {
+func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime restoreactivation.Runtime, operation string) (applicationrelease.Record, *verifiedApplicationRuntime, error) {
 	record, err := applicationrelease.Read(wd, operation)
 	if err != nil {
-		return record, err
+		return record, nil, err
 	}
 	if record.State == applicationrelease.StateFinalized {
 		// A repeated finalize (a lost answer) reads back the closed record
 		// and changes nothing.
-		return record, nil
+		return record, nil, nil
 	}
 	if record.State != applicationrelease.StateCheckpointed && record.State != applicationrelease.StateRolledBack {
-		return record, fmt.Errorf("release operation %s is %s; only a completed checkpoint or rollback is finalized", record.OperationID, record.State)
+		return record, nil, fmt.Errorf("release operation %s is %s; only a completed checkpoint or rollback is finalized", record.OperationID, record.State)
 	}
 	if record.State == applicationrelease.StateCheckpointed {
 		// Accepting a change removes the only way back to the prior data, so
 		// the target release must be the one the node's runtime starts.
 		applied, err := applicationReleaseTargetApplied(wd, record)
 		if err != nil {
-			return record, err
+			return record, nil, err
 		}
 		if !applied {
-			return record, fmt.Errorf("apply %s %s before accepting it; the retained data of %s stays", record.WorkloadRef, record.TargetRelease, record.PriorRelease)
+			return record, nil, fmt.Errorf("apply %s %s before accepting it; the retained data of %s stays", record.WorkloadRef, record.TargetRelease, record.PriorRelease)
 		}
 	}
 	if record.State == applicationrelease.StateRolledBack {
 		image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
 		if err != nil {
-			return record, err
+			return record, nil, err
 		}
 		if !applied || image != record.PriorImage.Ref+"@"+record.PriorImage.Digest {
-			return record, fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
+			return record, nil, fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
 		}
+	}
+	// Never discard recovery data after an automatic release until the
+	// expected healthy platform image is actually running under this lock.
+	image := record.TargetImage
+	if record.State == applicationrelease.StateRolledBack {
+		image = record.PriorImage
+	}
+	proof, err := verifyAutomaticRuntimeLocked(ctx, wd, record, image)
+	if err != nil {
+		return record, nil, err
 	}
 	authority := applicationReleaseAuthority(record)
 	for _, volume := range authority.VolumeDetails {
 		if err := runtime.CleanupRollback(ctx, authority, volume); err != nil {
-			return record, err
+			return record, nil, err
 		}
 	}
 	if err := applicationrelease.RemoveRetainedRuntimeFiles(wd, record); err != nil {
-		return record, err
+		return record, nil, err
 	}
 	record.State = applicationrelease.StateFinalized
-	return applicationrelease.Persist(wd, record)
+	record, err = applicationrelease.Persist(wd, record)
+	if err == nil && record.TargetImage.PlatformManifestDigest != "" {
+		pruneFailedReleaseApplies(wd, record)
+	}
+	return record, proof, err
 }
 
 // optionalUseCaseSlug is the use case slug --rollback and --finalize may name.

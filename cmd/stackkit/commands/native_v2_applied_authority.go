@@ -28,21 +28,31 @@ type nativeV2AppliedAuthority struct {
 	AppliedRequestDigest                              string
 }
 
+type nativeV2InspectionOptions struct {
+	requireApply bool
+	readOnly     bool
+}
+
 func inspectNativeV2AppliedAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2AppliedAuthority, error) {
-	return inspectNativeV2Authority(ctx, workspace, requestedSpec, true)
+	return inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{requireApply: true})
 }
 
 func inspectNativeV2GeneratedAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2AppliedAuthority, error) {
-	return inspectNativeV2Authority(ctx, workspace, requestedSpec, false)
+	return inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{})
 }
 
-func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec string, requireApply bool) (nativeV2AppliedAuthority, error) {
+func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec string, options nativeV2InspectionOptions) (nativeV2AppliedAuthority, error) {
 	heldRoot, err := confinedfs.Open(workspace)
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
 	}
 	defer func() { _ = heldRoot.Close() }()
 	workspace = heldRoot.Name()
+	if options.readOnly {
+		if err := localevidence.RequireCurrentOwnerKey(workspace); err != nil {
+			return nativeV2AppliedAuthority{}, err
+		}
+	}
 	transaction, err := heldRoot.BeginTransaction()
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
@@ -52,7 +62,8 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	var inspection generationartifact.PlanInspection
 	gate := newArchitectureV2ExecutionGate()
 	handled, err := gate.preflight(workspace, requestedSpec, architectureV2Plan, architectureV2ExecutionCLIOptions{
-		context: ctx,
+		context:           ctx,
+		inventoryReadOnly: options.readOnly,
 		inspectionSink: func(value generationartifact.PlanInspection) error {
 			inspection = value
 			return nil
@@ -65,9 +76,9 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 		inspection.Kind != generationartifact.PlanInspectionKind ||
 		inspection.VerifiedPhase != generationartifact.ExecutionPhaseGeneration ||
 		inspection.Readiness.Generation.Status != "ready" ||
-		(requireApply && inspection.Readiness.Apply.Status != "ready") ||
+		(options.requireApply && inspection.Readiness.Apply.Status != "ready") ||
 		len(inspection.Readiness.Generation.Blockers) != 0 ||
-		(requireApply && len(inspection.Readiness.Apply.Blockers) != 0) ||
+		(options.requireApply && len(inspection.Readiness.Apply.Blockers) != 0) ||
 		inspection.ExecutorInvoked {
 		return nativeV2AppliedAuthority{}, errors.New("native v2 local lifecycle requires the exact generation- and Apply-ready Architecture v2 closure")
 	}
@@ -125,7 +136,7 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	if err != nil {
 		return nativeV2AppliedAuthority{}, fmt.Errorf("verify local owner custody: %w", err)
 	}
-	if !requireApply {
+	if !options.requireApply {
 		return nativeV2AppliedAuthority{OwnerRef: owner.OwnerRef, AuthorityRef: owner.Trust.HumanAuthorityRef, WorkspaceRoot: workspace, OutputRoot: inspection.OutputRoot, Plan: plan, Manifest: manifest, Receipt: receipt, Owner: owner, Lineage: backuplifecycle.AuthorityLineage{Binding: inspection.Binding, ManifestHash: manifestHash, GenerationReceiptHash: generationReceiptHash}}, nil
 	}
 	verifyRaw, err := newArchitectureV2ProductVerifyAuthority(workspace, architectureV2ExecutionCLIOptions{})

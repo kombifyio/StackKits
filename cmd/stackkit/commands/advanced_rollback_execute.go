@@ -23,6 +23,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/terramatehost"
 	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
@@ -471,6 +472,11 @@ func executeAdvancedRollback(
 	}
 	if !equalAdvancedRollbackAdmission(request.admission, revalidated) {
 		return rollback.report, errors.New("advanced rollback authority changed after admission")
+	}
+	// Resumed and stranded operations reopen a prior mutation without
+	// running the fresh checkpoint admission.
+	if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
+		return rollback.report, err
 	}
 	operationCtx, cancel := lifecyclemutation.RecoveryContext(ctx)
 	defer cancel()

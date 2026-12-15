@@ -19,6 +19,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/managedentitlement"
 	"github.com/kombifyio/stackkits/internal/restoreactivation"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
 )
 
@@ -178,6 +179,15 @@ func writeMachineCommandFailure(cmd *cobra.Command, err error, guidance ...strin
 
 // One projection serves both JSON output and the human terminal diagnosis.
 func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (string, actionableerror.Contract) {
+	if errors.Is(err, errConnectorBeforeChange) {
+		return "denied", actionableerror.New("stackkit_command_failed", "home_assistant_connector_not_started",
+			"Home Assistant access was not changed.", []string{"Check the installed home, its owner sign-in and the paired server, then review the connection again."}, false)
+	}
+	var serviceErr *servicecontrol.Error
+	if errors.As(err, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
+		return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
+			"This operation could start a service the owner stopped.", []string{"Leave it stopped until the owner explicitly requests a start."}, false)
+	}
 	var memberDenial *localevidence.MemberSigningDenial
 	if errors.As(err, &memberDenial) {
 		detail := actionableerror.New(

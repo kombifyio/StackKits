@@ -24,9 +24,16 @@ const (
 	RepairRetryAppSetup         RepairAction = "retry-appsetup"
 	RepairReconcileCoolifyProxy RepairAction = "reconcile-coolify-proxy"
 
-	// Explicitly EXCLUDED from open default — require fresh human approval
-	// (D-2026-11-20-06, ADR-0051).
-	RepairGCDanglingImages   RepairAction = "gc-dangling-images"
+	// gc-dangling-images reclaims dangling/unreferenced images and build cache
+	// from disk pressure without deleting volumes, running containers, or user
+	// data. Promoted into open default by D-2026-12-11-02 Rule 7: a host that is
+	// out of disk space is a server error, so agents self-heal it instead of
+	// asking the owner to free space by hand. It stays bounded by
+	// CircuitBreakerMaxPerHour and owner narrowing.
+	RepairGCDanglingImages RepairAction = "gc-dangling-images"
+
+	// Explicitly EXCLUDED from open default — destructive or security-boundary
+	// effects that require fresh human approval (D-2026-11-20-06, ADR-0051).
 	RepairWipeVolume         RepairAction = "wipe-volume"
 	RepairClearActiveLease   RepairAction = "clear-active-lease"
 	RepairRotateAppKey       RepairAction = "rotate-app-key"
@@ -47,7 +54,8 @@ const (
 
 var (
 	// ErrRepairRequiresHumanApproval signals an operation guarded by
-	// D-2026-11-20-06 (including gc-dangling-images and owner-narrowed actions).
+	// D-2026-11-20-06 (destructive/security-boundary effects and
+	// owner-narrowed actions).
 	ErrRepairRequiresHumanApproval = errors.New("repair action requires explicit human owner approval (D-2026-11-20-06)")
 	// ErrRepairActionUnknown rejects unrecognized repair effects fail-closed.
 	ErrRepairActionUnknown = errors.New("unknown repair action")
@@ -75,6 +83,8 @@ type RepairDecision struct {
 
 // OpenDefaultRepairActions returns the closed allowlist of reversible,
 // non-destructive repairs permitted without per-call approval by default.
+// D-2026-12-11-02 Rule 7 puts disk-pressure garbage collection here: an agent
+// self-heals a full host instead of asking the owner to do it.
 func OpenDefaultRepairActions() []RepairAction {
 	return []RepairAction{
 		RepairRestartService,
@@ -83,6 +93,7 @@ func OpenDefaultRepairActions() []RepairAction {
 		RepairRenewTLS,
 		RepairRetryAppSetup,
 		RepairReconcileCoolifyProxy,
+		RepairGCDanglingImages,
 	}
 }
 
@@ -93,11 +104,12 @@ func IsOpenDefaultRepair(action RepairAction) bool {
 }
 
 // IsGuardedHumanApprovalAction reports whether action is strictly excluded
-// from open default and requires fresh D-2026-11-20-06 owner approval.
+// from open default and requires fresh D-2026-11-20-06 owner approval. Every
+// entry here destroys data, crosses a custody/security boundary, or widens
+// ingress; gc-dangling-images is not one of them (D-2026-12-11-02 Rule 7).
 func IsGuardedHumanApprovalAction(action RepairAction) bool {
 	switch action {
-	case RepairGCDanglingImages,
-		RepairWipeVolume,
+	case RepairWipeVolume,
 		RepairClearActiveLease,
 		RepairRotateAppKey,
 		RepairRestoreOverLive,
@@ -111,14 +123,12 @@ func IsGuardedHumanApprovalAction(action RepairAction) bool {
 }
 
 // EvaluateRepairAuthorization classifies a repair request under ADR-0051,
-// D-2026-11-20-06, D-2026-11-26-08, D-2026-11-27-09, and any owner narrowing.
+// D-2026-11-20-06, D-2026-11-26-08, D-2026-11-27-09, D-2026-12-11-02, and any
+// owner narrowing.
 func EvaluateRepairAuthorization(action RepairAction, policy RepairPolicy, hasVerifiedOwnerApproval bool) (RepairDecision, error) {
 	action = RepairAction(strings.TrimSpace(string(action)))
 	if IsGuardedHumanApprovalAction(action) {
 		reason := fmt.Sprintf("%s is guarded by D-2026-11-20-06 human-approval policy", action)
-		if action == RepairGCDanglingImages {
-			reason = "gc-dangling-images is excluded from open default (irreversible on offline nodes and prunes build cache); requires explicit owner approval"
-		}
 		if hasVerifiedOwnerApproval {
 			return RepairDecision{Action: action, AllowedWithoutApprove: false, RequiresHumanApproval: true, Reason: reason + " (verified owner approval supplied)"}, nil
 		}
@@ -134,11 +144,15 @@ func EvaluateRepairAuthorization(action RepairAction, policy RepairPolicy, hasVe
 		}
 		return RepairDecision{Action: action, AllowedWithoutApprove: false, RequiresHumanApproval: true, Reason: reason}, fmt.Errorf("%w: %s", ErrRepairRequiresHumanApproval, reason)
 	}
+	reason := "reversible non-destructive repair admitted under ADR-0051 open default"
+	if action == RepairGCDanglingImages {
+		reason = "disk-pressure gc-dangling-images admitted under ADR-0051 open default (D-2026-12-11-02 Rule 7); bounded by the 2/signature/hour circuit breaker"
+	}
 	return RepairDecision{
 		Action:                action,
 		AllowedWithoutApprove: true,
 		RequiresHumanApproval: false,
-		Reason:                "reversible non-destructive repair admitted under ADR-0051 open default",
+		Reason:                reason,
 	}, nil
 }
 

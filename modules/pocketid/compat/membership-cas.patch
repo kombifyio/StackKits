@@ -1,186 +1,47 @@
-diff --git a/backend/internal/controller/membership.go b/backend/internal/controller/membership.go
---- a/backend/internal/controller/membership.go
-+++ b/backend/internal/controller/membership.go
-@@ -0,0 +1,63 @@
-+package controller
+diff --git a/backend/internal/apperror/error.go b/backend/internal/apperror/error.go
+index 3a6dc66..a9766d7 100644
+--- a/backend/internal/apperror/error.go
++++ b/backend/internal/apperror/error.go
+@@ -89,6 +89,9 @@ const (
+ 	CodeDocsUnavailable                   Code = "docs_unavailable"
+ 	CodeClientDisabled                    Code = "client_disabled"
+ 	CodeShuttingDown                      Code = "shutting_down"
 +
-+import (
-+	"github.com/gin-gonic/gin"
-+	"github.com/pocket-id/pocket-id/backend/internal/dto"
-+	"github.com/pocket-id/pocket-id/backend/internal/membership"
-+	"net/http"
-+	"strconv"
-+)
-+
-+func membershipCondition(c *gin.Context, target string) (*membership.Condition, error) {
-+	if err := membership.ValidateHeader(c.Request.Header); err != nil {
-+		return nil, err
-+	}
-+	mode := c.Request.Header.Values("X-PocketID-Membership-Mode")
-+	if len(mode) > 1 || (len(mode) == 1 && mode[0] != "required") {
-+		return nil, membership.Fail(400)
-+	}
-+	ctx, condition := membership.WithCondition(c.Request.Context(), target, c.GetHeader("If-Match"))
-+	condition.Require = len(mode) == 1
-+	if condition.Require && condition.ETag == "" {
-+		return nil, membership.Fail(428)
-+	}
-+	c.Request = c.Request.WithContext(ctx)
-+	return condition, nil
-+}
-+func membershipHeaders(c *gin.Context, tag string) {
-+	c.Header(membership.Header, membership.Contract)
-+	c.Header("ETag", tag)
-+	c.Header("Cache-Control", "no-store")
-+}
-+func (uc *UserController) membershipSnapshot(c *gin.Context) error {
-+	u, tag, required, err := uc.userService.MembershipSnapshot(c.Request.Context(), c.Param("id"))
-+	if err != nil {
-+		return err
-+	}
-+	var out dto.UserDto
-+	if err = dto.MapStruct(u, &out); err != nil {
-+		return err
-+	}
-+	membershipHeaders(c, tag)
-+	c.Header("X-PocketID-Membership-Required", strconv.FormatBool(required))
-+	c.JSON(http.StatusOK, out)
-+	return nil
-+}
-+func (uc *UserController) membershipCapability(c *gin.Context) error {
-+	c.Header("Cache-Control", "no-store")
-+	c.JSON(http.StatusOK, gin.H{"contract": membership.Contract})
-+	return nil
-+}
-+func (gc *UserGroupController) membershipSnapshot(c *gin.Context) error {
-+	g, tag, err := gc.UserGroupService.MembershipSnapshot(c.Request.Context(), c.Param("id"))
-+	if err != nil {
-+		return err
-+	}
-+	var out dto.UserGroupDto
-+	if err = dto.MapStruct(g, &out); err != nil {
-+		return err
-+	}
-+	membershipHeaders(c, tag)
-+	c.JSON(http.StatusOK, out)
-+	return nil
-+}
-diff --git a/backend/internal/controller/user_controller.go b/backend/internal/controller/user_controller.go
---- a/backend/internal/controller/user_controller.go
-+++ b/backend/internal/controller/user_controller.go
-@@ -27,6 +27,8 @@
- 		webAuthnService:  webAuthnService,
- 	}
++	// CodeMembershipPrecondition reports a membership write the pocketid-membership-cas-v1 contract refused
++	CodeMembershipPrecondition Code = "membership_precondition"
+ )
  
-+	group.GET("/membership-capabilities", authMiddleware.Add(), httpserver.Handle(uc.membershipCapability))
-+	group.GET("/users/:id/membership", authMiddleware.Add(), httpserver.Handle(uc.membershipSnapshot))
- 	group.GET("/users", authMiddleware.Add(), httpserver.Handle(uc.listUsersHandler))
- 	group.GET("/users/me", authMiddleware.WithAdminNotRequired().Add(), httpserver.Handle(uc.getCurrentUserHandler))
- 	group.GET("/users/:id", authMiddleware.Add(), httpserver.Handle(uc.getUserHandler))
-@@ -195,6 +197,9 @@
- // @Failure default {object} dto.ErrorDto "Error"
- // @Router /api/users/{id} [delete]
- func (uc *UserController) deleteUserHandler(c *gin.Context) error {
-+	if _, err := membershipCondition(c, "user:"+c.Param("id")); err != nil {
-+		return err
-+	}
- 	dbConfig, err := uc.appConfigService.GetConfig(c.Request.Context())
- 	if err != nil {
- 		return fmt.Errorf("error loading app configuration: %w", err)
-@@ -389,6 +394,10 @@
- // @Failure default {object} dto.ErrorDto "Error"
- // @Router /api/users/{id}/user-groups [put]
- func (uc *UserController) updateUserGroups(c *gin.Context) error {
-+	cond, err := membershipCondition(c, "user:"+c.Param("id"))
-+	if err != nil {
-+		return err
-+	}
- 	var input dto.UserUpdateUserGroupDto
- 	if err := httpserver.BindJSON(c, &input); err != nil {
- 		return err
-@@ -404,6 +413,7 @@
- 		return err
- 	}
- 
-+	membershipHeaders(c, cond.Result)
- 	c.JSON(http.StatusOK, userDto)
- 	return nil
- }
-diff --git a/backend/internal/controller/user_group_controller.go b/backend/internal/controller/user_group_controller.go
---- a/backend/internal/controller/user_group_controller.go
-+++ b/backend/internal/controller/user_group_controller.go
-@@ -27,6 +27,7 @@
- 	userGroupsGroup.Use(authMiddleware.Add())
- 	{
- 		userGroupsGroup.GET("", httpserver.Handle(ugc.list))
-+		userGroupsGroup.GET("/:id/membership", httpserver.Handle(ugc.membershipSnapshot))
- 		userGroupsGroup.GET("/:id", httpserver.Handle(ugc.get))
- 		userGroupsGroup.POST("", httpserver.Handle(ugc.create))
- 		userGroupsGroup.PUT("/:id", httpserver.Handle(ugc.update))
-@@ -185,6 +186,9 @@
- // @Failure default {object} dto.ErrorDto "Error"
- // @Router /api/user-groups/{id} [delete]
- func (ugc *UserGroupController) delete(c *gin.Context) error {
-+	if _, err := membershipCondition(c, "group:"+c.Param("id")); err != nil {
-+		return err
-+	}
- 	dbConfig, err := ugc.appConfigService.GetConfig(c.Request.Context())
- 	if err != nil {
- 		return fmt.Errorf("error loading app configuration: %w", err)
-@@ -210,6 +214,10 @@
- // @Failure default {object} dto.ErrorDto "Error"
- // @Router /api/user-groups/{id}/users [put]
- func (ugc *UserGroupController) updateUsers(c *gin.Context) error {
-+	cond, err := membershipCondition(c, "group:"+c.Param("id"))
-+	if err != nil {
-+		return err
-+	}
- 	var input dto.UserGroupUpdateUsersDto
- 	if err := httpserver.BindJSON(c, &input); err != nil {
- 		return err
-@@ -225,6 +233,7 @@
- 		return err
- 	}
- 
-+	membershipHeaders(c, cond.Result)
- 	c.JSON(http.StatusOK, groupDto)
- 	return nil
- }
+ // FieldError describes one safe, client-actionable validation failure
 diff --git a/backend/internal/ldapsync/service.go b/backend/internal/ldapsync/service.go
+index de863fe..073c1a6 100644
 --- a/backend/internal/ldapsync/service.go
 +++ b/backend/internal/ldapsync/service.go
-@@ -6,6 +6,7 @@
- 	"crypto/tls"
- 	"encoding/base64"
- 	"fmt"
+@@ -28,6 +28,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/apperror"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
+ 	"github.com/pocket-id/pocket-id/backend/internal/i18n"
 +	"github.com/pocket-id/pocket-id/backend/internal/membership"
- 	"io"
- 	"log/slog"
- 	"net/http"
-@@ -127,6 +128,9 @@
- 		return fmt.Errorf("failed to begin database transaction: %w", tx.Error)
+ 	"github.com/pocket-id/pocket-id/backend/internal/model"
+ 	"github.com/pocket-id/pocket-id/backend/internal/storage"
+ 	"github.com/pocket-id/pocket-id/backend/internal/utils"
+@@ -141,6 +142,11 @@ func (s *Service) SyncAll(ctx context.Context, dbConfig *appconfig.AppConfigMode
  	}
  	defer tx.Rollback()
+ 
++	// The directory is not a second writer authority: the sync takes the membership fence before it reconciles anything
 +	if err := membership.Lock(ctx, tx); err != nil {
 +		return err
 +	}
- 
++
  	// Reconcile users
- 	savePictures, deleteFiles, err := s.reconcileUsers(ctx, tx, desiredState.users, desiredState.userIDs, dbConfig)
-@@ -483,6 +487,9 @@
- 			continue
- 		}
- 
-+		if err = membership.DeleteGroup(ctx, tx, group.ID); err != nil {
-+			return err
-+		}
- 		err = tx.
- 			WithContext(ctx).
- 			Delete(&model.UserGroup{}, "ldap_id = ?", *group.LdapID).
+ 	savePictures, deleteFiles, notifyLogout, err := s.reconcileUsers(ctx, tx, desiredState.users, desiredState.userIDs, dbConfig)
+ 	if err != nil {
 diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/fence.go
---- a/backend/internal/membership/fence.go
+new file mode 100644
+index 0000000..76e82da
+--- /dev/null
 +++ b/backend/internal/membership/fence.go
-@@ -0,0 +1,171 @@
+@@ -0,0 +1,201 @@
 +// Package membership implements the downstream pocketid-membership-cas-v1 contract.
 +// All callers use the provider's existing transaction and admin authorization.
 +package membership
@@ -188,29 +49,50 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +import (
 +	"context"
 +	"fmt"
-+	"github.com/pocket-id/pocket-id/backend/internal/apperror"
-+	"github.com/pocket-id/pocket-id/backend/internal/common"
-+	"gorm.io/gorm"
 +	"math"
 +	"net/http"
 +	"slices"
++
++	"gorm.io/gorm"
++
++	"github.com/pocket-id/pocket-id/backend/internal/apperror"
 +)
 +
++// Contract is the name every response of this extension carries
 +const Contract = "pocketid-membership-cas-v1"
++
++// Header is the response header that announces the contract
 +const Header = "X-PocketID-Membership-Contract"
 +
++// RequiredHeader tells a client whether the target already requires a conditional write
++const RequiredHeader = "X-PocketID-Membership-Required"
++
++// ModeHeader lets a client ask for a target to become managed, so a delayed write can no longer win
++const ModeHeader = "X-PocketID-Membership-Mode"
++
++// ETagHeader carries the strong condition of a snapshot and of an accepted write in a response
++const ETagHeader = "ETag"
++
++// IfMatchHeader carries the strong condition of the snapshot a caller writes over
++const IfMatchHeader = "If-Match"
++
 +type requestKey struct{}
++
++// Condition is the write condition of one request: the target it names, the version the caller saw, and the version an accepted write produced
 +type Condition struct {
 +	Target, ETag, Result string
 +	Require              bool
 +}
 +
++// WithCondition stores the condition of a membership write in the request context
 +func WithCondition(ctx context.Context, target, etag string) (context.Context, *Condition) {
 +	c := &Condition{Target: target, ETag: etag}
 +	return context.WithValue(ctx, requestKey{}, c), c
 +}
++
++// Fail returns the error a refused membership write answers with
 +func Fail(status int) error {
-+	return apperror.New("membership_precondition", status, "Membership changed or requires a conditional write; reload and retry")
++	return apperror.New(apperror.CodeMembershipPrecondition, status, "Membership changed or requires a conditional write; reload and retry")
 +}
 +
 +// Lock serializes membership effects across processes, on PostgreSQL AND SQLite.
@@ -221,22 +103,27 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +		return q.Error
 +	}
 +	if q.RowsAffected != 1 {
-+		return Fail(503)
++		return Fail(http.StatusServiceUnavailable)
 +	}
 +	return nil
 +}
++
 +func epoch(ctx context.Context, tx *gorm.DB) (int64, error) {
 +	var n int64
 +	err := tx.WithContext(ctx).Raw("SELECT revision FROM membership_clock WHERE id = 1").Scan(&n).Error
 +	return n, err
 +}
++
++// Tag is the strong validator of a target at a version
 +func Tag(target string, n int64) string { return fmt.Sprintf("\"pid-membership-v1:%s:%d\"", target, n) }
 +
++// State is the fencing state of one user
 +type State struct {
 +	Revision            int64
 +	ConditionalRequired bool
 +}
 +
++// Read returns the fencing state of a user that exists
 +func Read(ctx context.Context, tx *gorm.DB, id string) (State, error) {
 +	var n int64
 +	if err := tx.WithContext(ctx).Table("users").Where("id = ?", id).Count(&n).Error; err != nil {
@@ -249,6 +136,8 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +	err := tx.WithContext(ctx).Table("membership_versions").Where("user_id = ?", id).Scan(&s).Error
 +	return s, err
 +}
++
++// GroupTag is the strong validator of a group at the current version
 +func GroupTag(ctx context.Context, tx *gorm.DB, id string) (string, error) {
 +	n, e := epoch(ctx, tx)
 +	return Tag("group:"+id, n), e
@@ -265,13 +154,13 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +		return err
 +	}
 +	if n == math.MaxInt64 {
-+		return Fail(503)
++		return Fail(http.StatusServiceUnavailable)
 +	}
 +	c, _ := ctx.Value(requestKey{}).(*Condition)
 +	matched := false
 +	if group != "" && c != nil && c.ETag != "" {
 +		if c.Target != "group:"+group || c.ETag != Tag(c.Target, n) {
-+			return Fail(412)
++			return Fail(http.StatusPreconditionFailed)
 +		}
 +		matched = true
 +	}
@@ -283,28 +172,25 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +		conditional := matched
 +		if group == "" && c != nil && c.ETag != "" {
 +			if len(ids) != 1 || c.Target != "user:"+id || c.ETag != Tag(c.Target, s.Revision) {
-+				return Fail(412)
++				return Fail(http.StatusPreconditionFailed)
 +			}
 +			conditional = true
 +		}
 +		if s.ConditionalRequired && !conditional {
-+			return Fail(428)
++			return Fail(http.StatusPreconditionRequired)
 +		}
 +		if s.Revision == math.MaxInt64 {
-+			return Fail(503)
++			return Fail(http.StatusServiceUnavailable)
 +		}
 +		// A managed user must remain local. LDAP is not a second writer authority.
 +		activate := conditional && group == "" && c != nil && c.Require
 +		if activate {
-+			if id == common.StaticApiKeyUserID {
-+				return Fail(409)
-+			}
 +			var ldap int64
 +			if e = tx.WithContext(ctx).Table("users").Where("id = ? AND ldap_id IS NOT NULL", id).Count(&ldap).Error; e != nil {
 +				return e
 +			}
 +			if ldap != 0 {
-+				return Fail(409)
++				return Fail(http.StatusConflict)
 +			}
 +		}
 +		e = tx.WithContext(ctx).Exec(`INSERT INTO membership_versions (user_id, revision, conditional_required) VALUES (?, ?, ?)
@@ -324,11 +210,15 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +	}
 +	return nil
 +}
++
++// GroupMembers returns the users that are members of a group
 +func GroupMembers(ctx context.Context, tx *gorm.DB, group string) ([]string, error) {
 +	var ids []string
 +	err := tx.WithContext(ctx).Table("user_groups_users").Where("user_group_id = ?", group).Pluck("user_id", &ids).Error
 +	return ids, err
 +}
++
++// DeleteGroup fences a group deletion and the membership effects it has on former members
 +func DeleteGroup(ctx context.Context, tx *gorm.DB, group string) error {
 +	if err := Lock(ctx, tx); err != nil {
 +		return err
@@ -340,224 +230,876 @@ diff --git a/backend/internal/membership/fence.go b/backend/internal/membership/
 +	return Change(ctx, tx, ids, group)
 +}
 +
-+// ValidateHeader refuses duplicate, weak and wildcard conditions. Equality to
-+// the exact target/version is checked under the database lock, not here.
++// ValidateHeader refuses duplicate, weak and wildcard conditions of an incoming request.
++// It reads If-Match, which is what a caller sends, and never ETag, which is a response validator.
++// Equality to the exact target/version is checked under the database lock, not here.
 +func ValidateHeader(h http.Header) error {
-+	v := h.Values("If-Match")
++	v := h.Values(IfMatchHeader)
 +	if len(v) > 1 {
-+		return Fail(400)
++		return Fail(http.StatusBadRequest)
 +	}
 +	if len(v) == 1 && (len(v[0]) > 180 || len(v[0]) < 2 || v[0][0] != '"' || v[0][len(v[0])-1] != '"') {
-+		return Fail(400)
++		return Fail(http.StatusBadRequest)
 +	}
 +	return nil
 +}
-diff --git a/backend/internal/service/membership_protocol_test.go b/backend/internal/service/membership_protocol_test.go
---- a/backend/internal/service/membership_protocol_test.go
-+++ b/backend/internal/service/membership_protocol_test.go
-@@ -0,0 +1,188 @@
-+//go:build unit
+diff --git a/backend/internal/membership/http.go b/backend/internal/membership/http.go
+new file mode 100644
+index 0000000..1f1db29
+--- /dev/null
++++ b/backend/internal/membership/http.go
+@@ -0,0 +1,38 @@
++package membership
 +
-+package service
++import (
++	"net/http"
++
++	"github.com/gin-gonic/gin"
++)
++
++// Capability is the body of the discovery route
++type Capability struct {
++	Contract string `json:"contract"`
++}
++
++// RequestCondition validates the condition headers of a membership write and stores the condition in the request context.
++// The condition is read from If-Match, the header a caller sends; ETag is only ever written on a response.
++func RequestCondition(c *gin.Context, target string) (*Condition, error) {
++	if err := ValidateHeader(c.Request.Header); err != nil {
++		return nil, err
++	}
++	mode := c.Request.Header.Values(ModeHeader)
++	if len(mode) > 1 || (len(mode) == 1 && mode[0] != "required") {
++		return nil, Fail(http.StatusBadRequest)
++	}
++	ctx, condition := WithCondition(c.Request.Context(), target, c.GetHeader(IfMatchHeader))
++	condition.Require = len(mode) == 1
++	if condition.Require && condition.ETag == "" {
++		return nil, Fail(http.StatusPreconditionRequired)
++	}
++	c.Request = c.Request.WithContext(ctx)
++	return condition, nil
++}
++
++// SetResponseHeaders announces the contract and the condition a snapshot or an accepted write reports
++func SetResponseHeaders(c *gin.Context, tag string) {
++	c.Header(Header, Contract)
++	c.Header(ETagHeader, tag)
++	c.Header("Cache-Control", "no-store")
++}
+diff --git a/backend/internal/usergroups/handler.go b/backend/internal/usergroups/handler.go
+index 08c6257..93e6b21 100644
+--- a/backend/internal/usergroups/handler.go
++++ b/backend/internal/usergroups/handler.go
+@@ -9,6 +9,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
+ 	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
+ 	"github.com/pocket-id/pocket-id/backend/internal/utils"
+ )
+ 
+@@ -95,6 +96,11 @@ func (h *handler) update(c *gin.Context, update dto.Update[dto.UserGroupCreateDt
+ }
+ 
+ func (h *handler) delete(c *gin.Context) error {
++	// The delete shares the membership fence of the group and of its members
++	if _, err := membership.RequestCondition(c, "group:"+c.Param("id")); err != nil {
++		return err
++	}
++
+ 	dbConfig, err := h.appConfig.GetConfig(c.Request.Context())
+ 	if err != nil {
+ 		return fmt.Errorf("error loading app configuration: %w", err)
+@@ -103,7 +109,27 @@ func (h *handler) delete(c *gin.Context) error {
+ 	return h.service.Delete(c.Request.Context(), dbConfig, c.Param("id"), auditlogs.OriginFrom(c))
+ }
+ 
++// membershipSnapshot serves a group together with the strong condition of its memberships
++func (h *handler) membershipSnapshot(c *gin.Context) (dto.UserGroupDto, error) {
++	group, tag, err := h.service.MembershipSnapshot(c.Request.Context(), c.Param("id"))
++	if err != nil {
++		return dto.UserGroupDto{}, err
++	}
++
++	var groupDto dto.UserGroupDto
++	if err := dto.MapStruct(group, &groupDto); err != nil {
++		return dto.UserGroupDto{}, err
++	}
++	membership.SetResponseHeaders(c, tag)
++	return groupDto, nil
++}
++
+ func (h *handler) updateUsers(c *gin.Context, input dto.UserGroupUpdateUsersDto) (dto.UserGroupDto, error) {
++	condition, err := membership.RequestCondition(c, "group:"+c.Param("id"))
++	if err != nil {
++		return dto.UserGroupDto{}, err
++	}
++
+ 	group, err := h.service.UpdateUsers(c.Request.Context(), c.Param("id"), input.UserIDs, auditlogs.OriginFrom(c))
+ 	if err != nil {
+ 		return dto.UserGroupDto{}, err
+@@ -114,6 +140,7 @@ func (h *handler) updateUsers(c *gin.Context, input dto.UserGroupUpdateUsersDto)
+ 		return dto.UserGroupDto{}, err
+ 	}
+ 
++	membership.SetResponseHeaders(c, condition.Result)
+ 	return groupDto, nil
+ }
+ 
+diff --git a/backend/internal/usergroups/membership_protocol_test.go b/backend/internal/usergroups/membership_protocol_test.go
+new file mode 100644
+index 0000000..8c2ed84
+--- /dev/null
++++ b/backend/internal/usergroups/membership_protocol_test.go
+@@ -0,0 +1,128 @@
++package usergroups
 +
 +import (
 +	"context"
 +	"errors"
-+	sqlitekit "github.com/italypaleale/go-sql-utils/sqlite"
-+	"github.com/libtnb/sqlite"
++	"net/http"
++	"testing"
++
++	"github.com/stretchr/testify/require"
++	"gorm.io/gorm"
++
 +	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
 +	"github.com/pocket-id/pocket-id/backend/internal/apperror"
++	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
++	"github.com/pocket-id/pocket-id/backend/internal/dto"
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
++	"github.com/pocket-id/pocket-id/backend/internal/model"
++	testutils "github.com/pocket-id/pocket-id/backend/internal/utils/testing"
++)
++
++// The group side of the membership CAS extension: the inverse path a group's members are changed by.
++// It is the same fence and the same migrations the admin routes use, on both engines.
++func TestMembershipCASProtocolOnGroups(t *testing.T) {
++	testutils.ForEachDatabase(t, func(t *testing.T, db *gorm.DB) {
++		ctx := t.Context()
++		gs := newService(db, nil, nil, &fakeAuditLogger{}, noPocketIDClients{})
++		member := model.User{Username: "cas-member", FirstName: "Member"}
++		require.NoError(t, db.Create(&member).Error)
++		outsider := model.User{Username: "cas-outsider", FirstName: "Outsider"}
++		require.NoError(t, db.Create(&outsider).Error)
++		group, err := gs.Create(ctx, dto.UserGroupCreateDto{Name: "cas-group", FriendlyName: "CAS group"}, auditlogs.Origin{})
++		require.NoError(t, err)
++
++		// The member goes through the same conditional write an admin form performs, which makes them managed
++		manage(t, db, member.ID)
++
++		groupTag := func() string {
++			t.Helper()
++			_, tag, snapshotErr := gs.MembershipSnapshot(ctx, group.ID)
++			require.NoError(t, snapshotErr)
++			return tag
++		}
++		updateUsers := func(tag string, userIDs []string) error {
++			requestCtx := ctx
++			if tag != "" {
++				requestCtx, _ = membership.WithCondition(ctx, "group:"+group.ID, tag)
++			}
++			_, err := gs.UpdateUsers(requestCtx, group.ID, userIDs, auditlogs.Origin{})
++			return err
++		}
++
++		tag := groupTag()
++		require.Regexp(t, `^"pid-membership-v1:group:`+group.ID+`:\d+"$`, tag)
++		require.Equal(t, tag, groupTag(), "a snapshot is not a write")
++
++		// A managed member cannot be moved by an unconditional write, in either direction
++		requireStatus(t, updateUsers("", []string{member.ID}), http.StatusPreconditionRequired)
++
++		// The inverse path accepts the fresh condition and reports the next one
++		require.NoError(t, updateUsers(tag, []string{member.ID}))
++		next := groupTag()
++		require.NotEqual(t, tag, next)
++		requireStatus(t, updateUsers(tag, []string{}), http.StatusPreconditionFailed)
++
++		// The accepted change advanced the member's own version, so their stale condition is now refused
++		var revisions []int64
++		require.NoError(t, db.Table("membership_versions").Where("user_id = ?", member.ID).Pluck("revision", &revisions).Error)
++		require.Len(t, revisions, 1, "the change did not fence the member")
++		require.Equal(t, int64(2), revisions[0])
++
++		// Former members are fenced by the change that removes them as well
++		require.NoError(t, updateUsers(next, []string{outsider.ID}))
++		revisions = nil
++		require.NoError(t, db.Table("membership_versions").Where("user_id = ?", member.ID).Pluck("revision", &revisions).Error)
++		require.Equal(t, int64(3), revisions[0])
++
++		// A group that holds a managed member cannot be deleted without its condition
++		require.NoError(t, updateUsers(groupTag(), []string{member.ID, outsider.ID}))
++		requireStatus(t, gs.Delete(ctx, &appconfig.AppConfigModel{}, group.ID, auditlogs.Origin{}), http.StatusPreconditionRequired)
++		deleteCtx, _ := membership.WithCondition(ctx, "group:"+group.ID, groupTag())
++		require.NoError(t, gs.Delete(deleteCtx, &appconfig.AppConfigModel{}, group.ID, auditlogs.Origin{}))
++		_, err = gs.Get(ctx, group.ID)
++		require.True(t, apperror.IsCode(err, apperror.CodeNotFound))
++
++		// A profile writer that lost the race against the delete answers 404 and never recreates the UUID
++		profile, err := gs.Create(ctx, dto.UserGroupCreateDto{Name: "cas-profile", FriendlyName: "Original"}, auditlogs.Origin{})
++		require.NoError(t, err)
++		armed := true
++		require.NoError(t, db.Callback().Update().Before("gorm:update").Register("protocol:remove-before-profile-write", func(tx *gorm.DB) {
++			if armed && tx.Statement.Table == "user_groups" {
++				armed = false
++				tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Exec("DELETE FROM user_groups WHERE id = ?", profile.ID).Error)
++			}
++		}))
++		_, err = gs.Update(ctx, &appconfig.AppConfigModel{}, profile.ID,
++			dto.Replace(dto.UserGroupCreateDto{Name: profile.Name, FriendlyName: "Delayed"}), auditlogs.Origin{})
++		requireStatus(t, err, http.StatusNotFound)
++		require.False(t, armed, "the zero-row update seam was not exercised")
++		require.NoError(t, db.Callback().Update().Remove("protocol:remove-before-profile-write"))
++
++		// The failed transaction rolled back, so the group is still there and still editable
++		edited, err := gs.Update(ctx, &appconfig.AppConfigModel{}, profile.ID,
++			dto.Replace(dto.UserGroupCreateDto{Name: profile.Name, FriendlyName: "Accepted"}), auditlogs.Origin{})
++		require.NoError(t, err)
++		require.Equal(t, "Accepted", edited.FriendlyName)
++	})
++}
++
++// manage makes a user managed through the same conditional user write the admin form performs
++func manage(t *testing.T, db *gorm.DB, userID string) {
++	t.Helper()
++	ctx, condition := membership.WithCondition(context.Background(), "user:"+userID, membership.Tag("user:"+userID, 0))
++	condition.Require = true
++	require.NoError(t, db.Transaction(func(tx *gorm.DB) error {
++		if err := membership.Lock(ctx, tx); err != nil {
++			return err
++		}
++		return membership.Change(ctx, tx, []string{userID}, "")
++	}))
++}
++
++func requireStatus(t *testing.T, err error, status int) {
++	t.Helper()
++	require.Error(t, err)
++	var appErr *apperror.Error
++	require.True(t, errors.As(err, &appErr), "wanted a membership error, got %v", err)
++	require.Equal(t, status, appErr.HTTPStatus(), "%v", err)
++}
+diff --git a/backend/internal/usergroups/membership_snapshot.go b/backend/internal/usergroups/membership_snapshot.go
+new file mode 100644
+index 0000000..ccb3a32
+--- /dev/null
++++ b/backend/internal/usergroups/membership_snapshot.go
+@@ -0,0 +1,27 @@
++package usergroups
++
++import (
++	"context"
++
++	"gorm.io/gorm"
++
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
++	"github.com/pocket-id/pocket-id/backend/internal/model"
++)
++
++// MembershipSnapshot returns a group together with the strong condition of its memberships
++func (s *Service) MembershipSnapshot(ctx context.Context, id string) (g model.UserGroup, tag string, err error) {
++	err = s.db.Transaction(func(tx *gorm.DB) error {
++		if e := membership.Lock(ctx, tx); e != nil {
++			return e
++		}
++		var e error
++		g, e = s.getInternal(ctx, id, tx)
++		if e != nil {
++			return e
++		}
++		tag, e = membership.GroupTag(ctx, tx, id)
++		return e
++	})
++	return
++}
+diff --git a/backend/internal/usergroups/module.go b/backend/internal/usergroups/module.go
+index 30c5570..8bd1762 100644
+--- a/backend/internal/usergroups/module.go
++++ b/backend/internal/usergroups/module.go
+@@ -62,6 +62,12 @@ func (m *Module) RegisterRoutes(r *authz.Router) {
+ 		option.Query("search", "Search term to filter user groups by name"),
+ 		openapi.List[model.UserGroup]("userCount"),
+ 	)
++	group.GET("/:id/membership", authz.GroupsRead, httpserver.JSON(http.StatusOK, m.handler.membershipSnapshot),
++		option.Summary("Get user group membership"),
++		option.Description("Retrieve a user group with the strong condition of its memberships"),
++		option.Tags("User Groups"),
++		option.Path("id", "User Group ID"),
++	)
+ 	group.GET("/:id", authz.GroupsRead, httpserver.JSON(http.StatusOK, m.handler.get),
+ 		option.Summary("Get user group by ID"),
+ 		option.Description("Retrieve detailed information about a specific user group including its users"),
+diff --git a/backend/internal/usergroups/service.go b/backend/internal/usergroups/service.go
+index 7933318..c35625a 100644
+--- a/backend/internal/usergroups/service.go
++++ b/backend/internal/usergroups/service.go
+@@ -17,6 +17,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
+ 	"github.com/pocket-id/pocket-id/backend/internal/backchannellogout"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
+ 	"github.com/pocket-id/pocket-id/backend/internal/model"
+ 	datatype "github.com/pocket-id/pocket-id/backend/internal/model/types"
+ 	"github.com/pocket-id/pocket-id/backend/internal/utils"
+@@ -82,6 +83,11 @@ func (s *Service) Delete(ctx context.Context, cfg *appconfig.AppConfigModel, id
+ 		tx.Rollback()
+ 	}()
+ 
++	// The fence is taken before the group is read, so a refusal never depends on what the row says
++	if err := membership.Lock(ctx, tx); err != nil {
++		return err
++	}
++
+ 	var group model.UserGroup
+ 	err := tx.
+ 		WithContext(ctx).
+@@ -134,6 +140,12 @@ func (s *Service) Delete(ctx context.Context, cfg *appconfig.AppConfigModel, id
+ 
+ // deleteInternal deletes a user group within an existing transaction
+ func (s *Service) deleteInternal(ctx context.Context, group model.UserGroup, origin auditlogs.Origin, tx *gorm.DB) error {
++	// The deletion is a membership effect for every member, and it is fenced here so the LDAP sync,
++	// which enters below the HTTP service, cannot delete a group without it
++	if err := membership.DeleteGroup(ctx, tx, group.ID); err != nil {
++		return err
++	}
++
+ 	err := tx.WithContext(ctx).Delete(&group).Error
+ 	if err != nil {
+ 		return err
+@@ -217,6 +229,11 @@ func (s *Service) Update(ctx context.Context, cfg *appconfig.AppConfigModel, id
+ 		tx.Rollback()
+ 	}()
+ 
++	// The fence is taken before the row lock, so every membership writer acquires the two in the same order
++	if err = membership.Lock(ctx, tx); err != nil {
++		return model.UserGroup{}, err
++	}
++
+ 	// Lock the group and compute the update from it, so a PATCH merges onto the state it saves over
+ 	err = tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", id).First(&group).Error
+ 	if errors.Is(err, gorm.ErrRecordNotFound) {
+@@ -246,6 +263,9 @@ func (s *Service) Update(ctx context.Context, cfg *appconfig.AppConfigModel, id
+ }
+ 
+ func (s *Service) updateInternal(ctx context.Context, id string, input dto.UserGroupCreateDto, isLdapSync bool, origin auditlogs.Origin, tx *gorm.DB, cfg *appconfig.AppConfigModel) (group model.UserGroup, err error) {
++	if err = membership.Lock(ctx, tx); err != nil {
++		return model.UserGroup{}, err
++	}
+ 	group, err = s.getInternal(ctx, id, tx)
+ 	if err != nil {
+ 		return model.UserGroup{}, err
+@@ -276,11 +296,21 @@ func (s *Service) updateInternal(ctx context.Context, id string, input dto.UserG
+ 	}
+ 	group.UpdatedAt = new(datatype.DateTime(time.Now()))
+ 
+-	err = tx.
++	// UPDATE only: a deleted UUID must never be recreated by GORM Save
++	result := tx.
+ 		WithContext(ctx).
+-		Omit(clause.Associations).
+-		Save(&group).
+-		Error
++		Model(&model.UserGroup{}).
++		Where("id = ?", id).
++		Updates(map[string]any{
++			"name":          group.Name,
++			"friendly_name": group.FriendlyName,
++			"notes":         group.Notes,
++			"updated_at":    group.UpdatedAt,
++		})
++	err = result.Error
++	if err == nil && result.RowsAffected != 1 {
++		return model.UserGroup{}, apperror.NotFound("User group")
++	}
+ 	if errors.Is(err, gorm.ErrDuplicatedKey) {
+ 		return model.UserGroup{}, apperror.AlreadyInUse("name")
+ 	} else if err != nil {
+@@ -304,6 +334,11 @@ func (s *Service) ChangeUsers(ctx context.Context, id string, change func(member
+ 		tx.Rollback()
+ 	}()
+ 
++	// The fence is taken before the row lock, so every membership writer acquires the two in the same order
++	if err = membership.Lock(ctx, tx); err != nil {
++		return model.UserGroup{}, err
++	}
++
+ 	// Lock the group so concurrent member changes on Postgres wait for each other instead of starting from the same members
+ 	// SQLite needs no lock, because its transactions start as immediate and already run one after the other
+ 	err = tx.
+@@ -361,6 +396,18 @@ func (s *Service) ChangeUsers(ctx context.Context, id string, change func(member
+ 
+ // updateUsersInternal replaces the members of a user group within an existing transaction
+ func (s *Service) updateUsersInternal(ctx context.Context, id string, userIds []string, origin auditlogs.Origin, tx *gorm.DB) (model.UserGroup, error) {
++	if err := membership.Lock(ctx, tx); err != nil {
++		return model.UserGroup{}, err
++	}
++	// Former members are fenced too, so a delayed write that still names them cannot put back what this change removed
++	old, err := membership.GroupMembers(ctx, tx, id)
++	if err != nil {
++		return model.UserGroup{}, err
++	}
++	if err := membership.Change(ctx, tx, append(old, userIds...), id); err != nil {
++		return model.UserGroup{}, err
++	}
++
+ 	group, err := s.getInternal(ctx, id, tx)
+ 	if err != nil {
+ 		return model.UserGroup{}, err
+diff --git a/backend/internal/users/handler.go b/backend/internal/users/handler.go
+index dd41963..70a85d2 100644
+--- a/backend/internal/users/handler.go
++++ b/backend/internal/users/handler.go
+@@ -4,6 +4,7 @@ import (
+ 	"context"
+ 	"fmt"
+ 	"net/http"
++	"strconv"
+ 	"time"
+ 
+ 	"github.com/gin-gonic/gin"
+@@ -14,6 +15,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/authz"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
+ 	"github.com/pocket-id/pocket-id/backend/internal/httpserver"
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
+ 	"github.com/pocket-id/pocket-id/backend/internal/model"
+ 	"github.com/pocket-id/pocket-id/backend/internal/utils"
+ 	"github.com/pocket-id/pocket-id/backend/internal/webauthn"
+@@ -143,6 +145,11 @@ func (h *handler) updateCurrentUserPreferencesHandler(c *gin.Context, update dto
+ }
+ 
+ func (h *handler) deleteUserHandler(c *gin.Context) error {
++	// The delete shares the membership fence of the user it removes
++	if _, err := membership.RequestCondition(c, "user:"+c.Param("id")); err != nil {
++		return err
++	}
++
+ 	dbConfig, err := h.appConfig.GetConfig(c.Request.Context())
+ 	if err != nil {
+ 		return fmt.Errorf("error loading app configuration: %w", err)
+@@ -244,14 +251,42 @@ func (h *handler) updateCurrentUserProfilePictureHandler(c *gin.Context) error {
+ }
+ 
+ func (h *handler) updateUserGroups(c *gin.Context, input dto.UserUpdateUserGroupDto) (dto.UserDto, error) {
++	condition, err := membership.RequestCondition(c, "user:"+c.Param("id"))
++	if err != nil {
++		return dto.UserDto{}, err
++	}
++
+ 	user, err := h.service.UpdateUserGroups(c.Request.Context(), c.Param("id"), input.UserGroupIds, auditlogs.OriginFrom(c))
+ 	if err != nil {
+ 		return dto.UserDto{}, err
+ 	}
+ 
++	membership.SetResponseHeaders(c, condition.Result)
+ 	return h.toUserDtoWithGroupMemberCounts(c.Request.Context(), user)
+ }
+ 
++// membershipSnapshotHandler serves a user together with the strong condition of their memberships
++func (h *handler) membershipSnapshotHandler(c *gin.Context) (dto.UserDto, error) {
++	user, tag, required, err := h.service.MembershipSnapshot(c.Request.Context(), c.Param("id"))
++	if err != nil {
++		return dto.UserDto{}, err
++	}
++
++	var userDto dto.UserDto
++	if err = dto.MapStruct(user, &userDto); err != nil {
++		return dto.UserDto{}, err
++	}
++	membership.SetResponseHeaders(c, tag)
++	c.Header(membership.RequiredHeader, strconv.FormatBool(required))
++	return userDto, nil
++}
++
++// membershipCapabilityHandler announces the membership contract this instance implements
++func (h *handler) membershipCapabilityHandler(c *gin.Context) (membership.Capability, error) {
++	c.Header("Cache-Control", "no-store")
++	return membership.Capability{Contract: membership.Contract}, nil
++}
++
+ // updateUser is an internal helper method, not exposed as an API endpoint
+ func (h *handler) updateUser(c *gin.Context, update dto.Update[dto.UserCreateDto], updateOwnUser bool) (dto.UserDto, error) {
+ 	dbConfig, err := h.appConfig.GetConfig(c.Request.Context())
+diff --git a/backend/internal/users/membership_protocol_test.go b/backend/internal/users/membership_protocol_test.go
+new file mode 100644
+index 0000000..83d69af
+--- /dev/null
++++ b/backend/internal/users/membership_protocol_test.go
+@@ -0,0 +1,353 @@
++package users
++
++import (
++	"context"
++	"errors"
++	"log/slog"
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"slices"
++	"strings"
++	"sync"
++	"testing"
++
++	"github.com/gin-gonic/gin"
++	sqlitekit "github.com/italypaleale/go-sql-utils/sqlite"
++	"github.com/libtnb/sqlite"
++	"github.com/stretchr/testify/assert"
++	"github.com/stretchr/testify/require"
++	"gorm.io/gorm"
++
++	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
++	"github.com/pocket-id/pocket-id/backend/internal/apperror"
++	"github.com/pocket-id/pocket-id/backend/internal/auditlogs"
++	"github.com/pocket-id/pocket-id/backend/internal/common"
 +	"github.com/pocket-id/pocket-id/backend/internal/dto"
 +	"github.com/pocket-id/pocket-id/backend/internal/membership"
 +	"github.com/pocket-id/pocket-id/backend/internal/model"
 +	"github.com/pocket-id/pocket-id/backend/internal/utils"
-+	"gorm.io/gorm"
-+	"log/slog"
-+	"path/filepath"
-+	"testing"
++	testutils "github.com/pocket-id/pocket-id/backend/internal/utils/testing"
 +)
 +
-+// Sensitive authorization/migration protocol boundary. Uses PocketID's real
-+// file-backed SQLite configuration and embedded production migrations. No HTTP
-+// provider mock, in-memory DB, business-flow unit suite or standing server.
-+func TestMembershipCASProtocol(t *testing.T) {
-+	ctx := context.Background()
-+	dsn, _, _, _, err := sqlitekit.ParseConnectionString(filepath.Join(t.TempDir(), "pocketid.db"), slog.Default())
-+	must := func(e error) {
-+		t.Helper()
-+		if e != nil {
-+			t.Fatal(e)
++// The membership CAS extension is an authorization and migration boundary, not a business flow.
++// These tests exercise it against the provider's real migrations on both engines. No HTTP mock,
++// no in-memory schema and no standing server stand in for the provider.
++func TestMembershipCASProtocolRequiresStrongConditions(t *testing.T) {
++	testutils.ForEachDatabase(t, func(t *testing.T, db *gorm.DB) {
++		ctx := t.Context()
++		us := newService(Dependencies{DB: db, AuditLog: &fakeAuditLogger{}})
++		user := model.User{Username: "cas-protocol", FirstName: "CAS"}
++		require.NoError(t, db.Create(&user).Error)
++		group := model.UserGroup{Name: "cas-group", FriendlyName: "CAS group"}
++		require.NoError(t, db.Create(&group).Error)
++
++		put := func(tag string, groupIDs []string) error {
++			c, condition := membership.WithCondition(ctx, "user:"+user.ID, tag)
++			condition.Require = true
++			_, err := us.UpdateUserGroups(c, user.ID, groupIDs, auditlogs.Origin{})
++			return err
 +		}
-+	}
-+	must(err)
-+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-+	must(err)
-+	sqlDB, err := db.DB()
-+	must(err)
-+	defer sqlDB.Close()
-+	must(utils.MigrateDatabase(ctx, sqlDB))
-+	// A second independent connection pool exercises the database fence.
-+	db2, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
-+	must(err)
-+	sql2, err := db2.DB()
-+	must(err)
-+	defer sql2.Close()
-+	u := model.User{Username: "cas-protocol", FirstName: "CAS"}
-+	must(db.Create(&u).Error)
-+	group := model.UserGroup{Name: "cas-group", FriendlyName: "CAS group"}
-+	must(db.Create(&group).Error)
-+	us := &UserService{db: db}
-+	other := &UserService{db: db2}
-+	gs := &UserGroupService{db: db}
-+	status := func(e error, n int) {
-+		t.Helper()
-+		var app *apperror.Error
-+		if !errors.As(e, &app) || app.HTTPStatus() != n {
-+			t.Fatalf("wanted %d, got %v", n, e)
-+		}
-+	}
-+	put := func(s *UserService, tag string, groups []string) error {
-+		c, condition := membership.WithCondition(ctx, "user:"+u.ID, tag)
++
++		_, old, required, err := us.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		require.False(t, required)
++		require.Equal(t, membership.Tag("user:"+user.ID, 0), old)
++
++		// Reading a snapshot is not a write: the same version is reported every time
++		_, again, _, err := us.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		require.Equal(t, old, again)
++
++		// A newer no-op revoke must still fence the delayed old grant
++		require.NoError(t, put(old, []string{}))
++		requireStatus(t, put(old, []string{group.ID}), http.StatusPreconditionFailed)
++
++		current, tag, required, err := us.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		require.Empty(t, current.UserGroups)
++		require.True(t, required, "a no-op did not establish the sticky fence")
++		require.NotEqual(t, old, tag)
++
++		// From now on the user is managed: no write without a condition can reach them
++		_, err = us.UpdateUserGroups(ctx, user.ID, []string{group.ID}, auditlogs.Origin{})
++		requireStatus(t, err, http.StatusPreconditionRequired)
++
++		// Lost successful response, then a new service instance continues from the committed condition
++		require.NoError(t, put(tag, []string{group.ID}))
++		other := newService(Dependencies{DB: db, AuditLog: &fakeAuditLogger{}})
++		_, next, _, err := other.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		c, condition := membership.WithCondition(ctx, "user:"+user.ID, next)
 +		condition.Require = true
-+		_, e := s.UpdateUserGroups(c, u.ID, groups)
-+		return e
-+	}
-+	_, old, _, err := us.MembershipSnapshot(ctx, u.ID)
-+	must(err)
-+	// Newer no-op revoke must still fence the delayed old grant.
-+	must(put(other, old, []string{}))
-+	status(put(us, old, []string{group.ID}), 412)
-+	current, tag, required, err := us.MembershipSnapshot(ctx, u.ID)
-+	must(err)
-+	if len(current.UserGroups) != 0 || !required || tag == old {
-+		t.Fatal("no-op did not establish sticky fence")
-+	}
-+	_, err = us.UpdateUserGroups(ctx, u.ID, []string{group.ID})
-+	status(err, 428)
-+	// Lost successful grant response, new service instance, then latest revoke.
-+	must(put(us, tag, []string{group.ID}))
-+	_, next, _, err := other.MembershipSnapshot(ctx, u.ID)
-+	must(err)
-+	must(put(other, next, []string{}))
-+	status(put(us, tag, []string{group.ID}), 412)
-+	// Inverse path cannot bypass a managed user's fence. Existing owner operation
-+	// remains available with a coherent group snapshot and the same admin authority.
-+	_, err = gs.UpdateUsers(ctx, group.ID, []string{u.ID})
-+	status(err, 428)
-+	_, groupTag, err := gs.MembershipSnapshot(ctx, group.ID)
-+	must(err)
-+	c, _ := membership.WithCondition(ctx, "group:"+group.ID, groupTag)
-+	_, err = gs.UpdateUsers(c, group.ID, []string{u.ID})
-+	must(err)
-+	status(put(us, next, []string{}), 412)
-+	status(gs.Delete(ctx, &appconfig.AppConfigModel{}, group.ID), 428)
-+	_, groupTag, err = gs.MembershipSnapshot(ctx, group.ID)
-+	must(err)
-+	c, _ = membership.WithCondition(ctx, "group:"+group.ID, groupTag)
-+	must(gs.Delete(c, &appconfig.AppConfigModel{}, group.ID))
-+	current, tag, _, err = us.MembershipSnapshot(ctx, u.ID)
-+	must(err)
-+	if len(current.UserGroups) != 0 {
-+		t.Fatal("group delete did not remove membership")
-+	}
-+	// Delete shares the fence; old user Save cannot resurrect this incarnation.
-+	c, _ = membership.WithCondition(ctx, "user:"+u.ID, tag)
-+	must(db.Transaction(func(tx *gorm.DB) error { return us.DeleteUserInternal(c, &appconfig.AppConfigModel{}, tx, u.ID, false) }))
-+	status(put(other, tag, []string{}), 404)
-+	var n int64
-+	must(db.Model(&model.User{}).Where("id = ?", u.ID).Count(&n).Error)
-+	if n != 0 {
-+		t.Fatal("deleted UUID resurrected")
-+	}
-+	// Unmanaged compatibility still accepts legacy writes.
-+	legacy := model.User{Username: "cas-legacy", FirstName: "Legacy"}
-+	must(db.Create(&legacy).Error)
-+	_, err = us.UpdateUserGroups(ctx, legacy.ID, []string{})
-+	must(err)
-+	_, _, required, err = us.MembershipSnapshot(ctx, legacy.ID)
-+	must(err)
-+	if required {
-+		t.Fatal("legacy call activated managed mode")
-+	}
-+	// Both owner form directions retain their original snapshot condition.
-+	// A newer revoke must reject the old full-set selection, including no-op saves.
-+	_, userFormTag, _, err := us.MembershipSnapshot(ctx, legacy.ID)
-+	must(err)
-+	formGroup := model.UserGroup{Name: "form-group", FriendlyName: "Form"}
-+	must(db.Create(&formGroup).Error)
-+	_, groupFormTag, err := gs.MembershipSnapshot(ctx, formGroup.ID)
-+	must(err)
-+	uc, _ := membership.WithCondition(ctx, "user:"+legacy.ID, userFormTag)
-+	_, err = us.UpdateUserGroups(uc, legacy.ID, []string{})
-+	must(err)
-+	uc, _ = membership.WithCondition(ctx, "user:"+legacy.ID, userFormTag)
-+	_, err = us.UpdateUserGroups(uc, legacy.ID, []string{formGroup.ID})
-+	status(err, 412)
-+	gc, _ := membership.WithCondition(ctx, "group:"+formGroup.ID, groupFormTag)
-+	_, err = gs.UpdateUsers(gc, formGroup.ID, []string{legacy.ID})
-+	status(err, 412)
-+	_, groupFormTag, err = gs.MembershipSnapshot(ctx, formGroup.ID)
-+	must(err)
-+	gc, accepted := membership.WithCondition(ctx, "group:"+formGroup.ID, groupFormTag)
-+	_, err = gs.UpdateUsers(gc, formGroup.ID, []string{legacy.ID})
-+	must(err)
-+	if accepted.Result == "" || accepted.Result == groupFormTag {
-+		t.Fatal("accepted group write did not yield the next form condition")
-+	}
-+	gc, _ = membership.WithCondition(ctx, "group:"+formGroup.ID, accepted.Result)
-+	_, err = gs.UpdateUsers(gc, formGroup.ID, []string{})
-+	must(err)
++		_, err = other.UpdateUserGroups(c, user.ID, []string{}, auditlogs.Origin{})
++		require.NoError(t, err)
++		requireStatus(t, put(tag, []string{group.ID}), http.StatusPreconditionFailed)
 +
-+	// Exercise the real GORM zero-row UPDATE seam deterministically. This local
-+	// DB callback removes the row after the service read, immediately before SQL
-+	// UPDATE. Old Save resurrects it; update-only must return 404 and never INSERT.
-+	profile := model.UserGroup{Name: "profile-delete-race", FriendlyName: "Original"}
-+	must(db.Create(&profile).Error)
-+	armed := true
-+	must(db.Callback().Update().Before("gorm:update").Register("protocol:remove-before-profile-write", func(tx *gorm.DB) {
-+		if armed && tx.Statement.Table == "user_groups" {
-+			armed = false
-+			tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Exec("DELETE FROM user_groups WHERE id = ?", profile.ID).Error)
-+		}
-+	}))
-+	_, err = gs.Update(ctx, &appconfig.AppConfigModel{}, profile.ID, dto.UserGroupCreateDto{Name: profile.Name, FriendlyName: "Delayed"})
-+	status(err, 404)
-+	if armed {
-+		t.Fatal("profile zero-row update seam was not exercised")
-+	}
-+	must(db.Callback().Update().Remove("protocol:remove-before-profile-write"))
-+	// The failed transaction rolled back; a normal profile edit remains usable.
-+	updatedProfile, err := gs.Update(ctx, &appconfig.AppConfigModel{}, profile.ID, dto.UserGroupCreateDto{Name: profile.Name, FriendlyName: "Accepted"})
-+	must(err)
-+	if updatedProfile.FriendlyName != "Accepted" {
-+		t.Fatal("profile edit lost")
-+	}
-+	_, profileTag, err := gs.MembershipSnapshot(ctx, profile.ID)
-+	must(err)
-+	gc, _ = membership.WithCondition(ctx, "group:"+profile.ID, profileTag)
-+	must(gs.Delete(gc, &appconfig.AppConfigModel{}, profile.ID))
-+	_, err = gs.Update(ctx, &appconfig.AppConfigModel{}, profile.ID, dto.UserGroupCreateDto{Name: profile.Name, FriendlyName: "Late"})
-+	status(err, 404)
-+	must(db.Model(&model.UserGroup{}).Where("id = ?", profile.ID).Count(&n).Error)
-+	if n != 0 {
-+		t.Fatal("profile writer resurrected deleted group UUID")
-+	}
++		// A request that names a group twice cannot be represented by the fence and is refused
++		_, tag, _, err = us.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		requireStatus(t, put(tag, []string{group.ID, group.ID}), http.StatusBadRequest)
 +
++		// Unmanaged compatibility: a user that never wrote conditionally keeps accepting legacy writes
++		legacy := model.User{Username: "cas-legacy", FirstName: "Legacy"}
++		require.NoError(t, db.Create(&legacy).Error)
++		_, err = us.UpdateUserGroups(ctx, legacy.ID, []string{group.ID}, auditlogs.Origin{})
++		require.NoError(t, err)
++		_, _, required, err = us.MembershipSnapshot(ctx, legacy.ID)
++		require.NoError(t, err)
++		require.False(t, required, "a legacy write activated managed mode")
++
++		// LDAP is not a second writer authority: a directory-managed user can never become managed
++		ldapID := "uid=cas,dc=example,dc=invalid"
++		directoryUser := model.User{Username: "cas-ldap", FirstName: "LDAP", LdapID: &ldapID}
++		require.NoError(t, db.Create(&directoryUser).Error)
++		_, directoryTag, _, err := us.MembershipSnapshot(ctx, directoryUser.ID)
++		require.NoError(t, err)
++		c, condition = membership.WithCondition(ctx, "user:"+directoryUser.ID, directoryTag)
++		condition.Require = true
++		_, err = us.UpdateUserGroups(c, directoryUser.ID, []string{group.ID}, auditlogs.Origin{})
++		requireStatus(t, err, http.StatusConflict)
++
++		// Delete shares the fence: without a condition it is refused, and a stale condition is refused too
++		requireStatus(t, deleteWithCondition(t, us, db, user.ID, ""), http.StatusPreconditionRequired)
++		_, tag, _, err = us.MembershipSnapshot(ctx, user.ID)
++		require.NoError(t, err)
++		require.NoError(t, deleteWithCondition(t, us, db, user.ID, tag))
++		requireStatus(t, put(tag, []string{}), http.StatusNotFound)
++
++		var n int64
++		require.NoError(t, db.Model(&model.User{}).Where("id = ?", user.ID).Count(&n).Error)
++		require.Zero(t, n, "a deleted UUID was resurrected")
++	})
 +}
-diff --git a/backend/internal/service/membership_snapshot.go b/backend/internal/service/membership_snapshot.go
---- a/backend/internal/service/membership_snapshot.go
-+++ b/backend/internal/service/membership_snapshot.go
-@@ -0,0 +1,40 @@
-+package service
++
++// TestMembershipCASProtocolFencesAllProcesses proves the fence lives in the database, not in the
++// process: two independent pools race on the same condition and exactly one write is accepted.
++func TestMembershipCASProtocolFencesAllProcesses(t *testing.T) {
++	pools := newFencedDatabase(t)
++	ctx := context.Background()
++	first := newService(Dependencies{DB: pools.first, AuditLog: &fakeAuditLogger{}})
++	second := newService(Dependencies{DB: pools.second, AuditLog: &fakeAuditLogger{}})
++
++	user := model.User{Username: "cas-race", FirstName: "Race"}
++	require.NoError(t, pools.first.Create(&user).Error)
++	group := model.UserGroup{Name: "cas-race-group", FriendlyName: "Race group"}
++	require.NoError(t, pools.first.Create(&group).Error)
++
++	_, tag, _, err := first.MembershipSnapshot(ctx, user.ID)
++	require.NoError(t, err)
++
++	statuses := make([]int, 2)
++	var wg sync.WaitGroup
++	for i, service := range []*Service{first, second} {
++		wg.Go(func() {
++			c, condition := membership.WithCondition(ctx, "user:"+user.ID, tag)
++			condition.Require = true
++			groupIDs := []string{}
++			if i == 0 {
++				groupIDs = []string{group.ID}
++			}
++			_, err := service.UpdateUserGroups(c, user.ID, groupIDs, auditlogs.Origin{})
++			statuses[i] = statusOf(err)
++		})
++	}
++	wg.Wait()
++
++	sorted := slices.Clone(statuses)
++	slices.Sort(sorted)
++	assert.Equal(t, []int{http.StatusOK, http.StatusPreconditionFailed}, sorted, "exactly one conditional writer must be accepted")
++
++	current, _, required, err := first.MembershipSnapshot(ctx, user.ID)
++	require.NoError(t, err)
++	require.True(t, required)
++	require.Equal(t, statuses[0] == http.StatusOK, len(current.UserGroups) == 1)
++}
++
++// TestMembershipConditionHeaderIsStrict covers the condition parsing the handlers rely on.
++// The condition of a request is If-Match; an ETag request header is a response validator and is ignored.
++func TestMembershipConditionHeaderIsStrict(t *testing.T) {
++	strong := membership.Tag("user:abc", 3)
++	for _, testCase := range []struct {
++		name    string
++		values  []string
++		allowed bool
++	}{
++		{name: "absent", allowed: true},
++		{name: "strong", values: []string{strong}, allowed: true},
++		{name: "weak", values: []string{"W/" + strong}},
++		{name: "wildcard", values: []string{"*"}},
++		{name: "empty", values: []string{""}},
++		{name: "duplicate", values: []string{strong, strong}},
++		{name: "unquoted", values: []string{"pid-membership-v1:user:abc:3"}},
++		{name: "oversized", values: []string{"\"" + string(make([]byte, 200)) + "\""}},
++	} {
++		t.Run(testCase.name, func(t *testing.T) {
++			header := http.Header{}
++			for _, value := range testCase.values {
++				header.Add(membership.IfMatchHeader, value)
++			}
++			err := membership.ValidateHeader(header)
++			if testCase.allowed {
++				require.NoError(t, err)
++				return
++			}
++			requireStatus(t, err, http.StatusBadRequest)
++		})
++	}
++
++	// An ETag request header is not the condition of a request, so even a malformed one is ignored
++	header := http.Header{}
++	header.Add(membership.ETagHeader, "*")
++	require.NoError(t, membership.ValidateHeader(header))
++}
++
++// TestMembershipRequestReadsIfMatch proves the handlers read the condition of an incoming write from
++// If-Match: a managed user refuses an unconditional write, a stale condition is refused, a fresh one is
++// accepted, and an ETag request header alone never stands in for If-Match.
++func TestMembershipRequestReadsIfMatch(t *testing.T) {
++	testutils.ForEachDatabase(t, func(t *testing.T, db *gorm.DB) {
++		us := newService(Dependencies{DB: db, AuditLog: &fakeAuditLogger{}})
++		user := model.User{Username: "cas-if-match", FirstName: "If-Match"}
++		require.NoError(t, db.Create(&user).Error)
++		group := model.UserGroup{Name: "cas-if-match-group", FriendlyName: "If-Match group"}
++		require.NoError(t, db.Create(&group).Error)
++
++		// The route mirrors what the admin handler does: read the condition, then write
++		router := gin.New()
++		router.PUT("/admin/users/:id/user-groups", func(c *gin.Context) {
++			var input dto.UserUpdateUserGroupDto
++			if err := c.ShouldBindJSON(&input); err != nil {
++				c.Status(http.StatusBadRequest)
++				return
++			}
++			condition, err := membership.RequestCondition(c, "user:"+c.Param("id"))
++			if err != nil {
++				writeMembershipStatus(c, err)
++				return
++			}
++			_, err = us.UpdateUserGroups(c.Request.Context(), c.Param("id"), input.UserGroupIds, auditlogs.Origin{})
++			if err != nil {
++				writeMembershipStatus(c, err)
++				return
++			}
++			membership.SetResponseHeaders(c, condition.Result)
++			c.Status(http.StatusOK)
++		})
++
++		put := func(headers map[string]string) *httptest.ResponseRecorder {
++			t.Helper()
++			request := httptest.NewRequest(http.MethodPut, "/admin/users/"+user.ID+"/user-groups",
++				strings.NewReader(`{"userGroupIds":["`+group.ID+`"]}`))
++			request.Header.Set("Content-Type", "application/json")
++			for name, value := range headers {
++				request.Header.Set(name, value)
++			}
++			recorder := httptest.NewRecorder()
++			router.ServeHTTP(recorder, request)
++			return recorder
++		}
++
++		// The admin form makes the target managed by writing against the condition it read, so the
++		// request condition alone decides what the handler then acts on
++		initial := membership.Tag("user:"+user.ID, 0)
++		managed := put(map[string]string{membership.IfMatchHeader: initial, membership.ModeHeader: "required"})
++		require.Equal(t, http.StatusOK, managed.Code)
++		_, tag, required, err := us.MembershipSnapshot(t.Context(), user.ID)
++		require.NoError(t, err)
++		require.True(t, required, "the conditional write did not make the user managed")
++		require.Equal(t, managed.Header().Get(membership.ETagHeader), tag,
++			"the accepted write reported a condition the snapshot does not have")
++
++		// From now on an unconditional request is refused, whatever ETag it carries
++		require.Equal(t, http.StatusPreconditionRequired, put(nil).Code)
++		require.Equal(t, http.StatusPreconditionRequired, put(map[string]string{membership.ETagHeader: tag}).Code)
++
++		// A stale If-Match is refused and a fresh one is accepted, and the accepted write advances the condition
++		require.Equal(t, http.StatusPreconditionFailed,
++			put(map[string]string{membership.IfMatchHeader: initial}).Code)
++		accepted := put(map[string]string{membership.IfMatchHeader: tag})
++		require.Equal(t, http.StatusOK, accepted.Code)
++		committed := accepted.Header().Get(membership.ETagHeader)
++		require.NotEmpty(t, committed, "the accepted write did not report its condition")
++		require.NotEqual(t, tag, committed)
++
++		// Replaying the condition the write consumed is refused, and the condition it reported wins
++		require.Equal(t, http.StatusPreconditionFailed, put(map[string]string{membership.IfMatchHeader: tag}).Code)
++		require.Equal(t, http.StatusOK, put(map[string]string{membership.IfMatchHeader: committed}).Code)
++
++		// Asking for a managed target without a condition is refused before anything is written
++		require.Equal(t, http.StatusPreconditionRequired,
++			put(map[string]string{membership.ModeHeader: "required"}).Code)
++	})
++}
++
++// writeMembershipStatus answers a refused membership write with the status its error carries
++func writeMembershipStatus(c *gin.Context, err error) {
++	var appErr *apperror.Error
++	if errors.As(err, &appErr) {
++		c.Status(appErr.HTTPStatus())
++		return
++	}
++	c.Status(http.StatusInternalServerError)
++}
++
++// deleteWithCondition deletes a user through the same transaction boundary the admin route uses
++func deleteWithCondition(t *testing.T, s *Service, db *gorm.DB, userID, tag string) error {
++	t.Helper()
++	ctx := context.Background()
++	if tag != "" {
++		c, condition := membership.WithCondition(ctx, "user:"+userID, tag)
++		ctx = c
++		condition.Require = true
++	}
++	return db.Transaction(func(tx *gorm.DB) error {
++		return s.deleteUserInternal(ctx, &appconfig.AppConfigModel{}, tx, userID, false, auditlogs.Origin{})
++	})
++}
++
++func requireStatus(t *testing.T, err error, status int) {
++	t.Helper()
++	require.Error(t, err)
++	var appErr *apperror.Error
++	require.True(t, errors.As(err, &appErr), "wanted a membership error, got %v", err)
++	require.Equal(t, status, appErr.HTTPStatus(), "%v", err)
++}
++
++func statusOf(err error) int {
++	if err == nil {
++		return http.StatusOK
++	}
++	var appErr *apperror.Error
++	if errors.As(err, &appErr) {
++		return appErr.HTTPStatus()
++	}
++	return -1
++}
++
++// fencedPools holds two independent pools over one migrated database file
++type fencedPools struct {
++	first  *gorm.DB
++	second *gorm.DB
++}
++
++func newFencedDatabase(t *testing.T) fencedPools {
++	t.Helper()
++	dsn, _, _, _, err := sqlitekit.ParseConnectionString(filepath.Join(t.TempDir(), "pocketid.db"), slog.Default())
++	require.NoError(t, err)
++	open := func() *gorm.DB {
++		db, openErr := gorm.Open(sqlite.Open(dsn), &gorm.Config{TranslateError: true})
++		require.NoError(t, openErr)
++		sqlDB, dbErr := db.DB()
++		require.NoError(t, dbErr)
++		t.Cleanup(func() {
++			require.NoError(t, sqlDB.Close())
++		})
++		return db
++	}
++	first := open()
++	sqlDB, err := first.DB()
++	require.NoError(t, err)
++	require.NoError(t, utils.MigrateDatabase(context.Background(), sqlDB, common.DbProviderSqlite))
++	return fencedPools{first: first, second: open()}
++}
+diff --git a/backend/internal/users/membership_snapshot.go b/backend/internal/users/membership_snapshot.go
+new file mode 100644
+index 0000000..da18c97
+--- /dev/null
++++ b/backend/internal/users/membership_snapshot.go
+@@ -0,0 +1,28 @@
++package users
 +
 +import (
 +	"context"
++
++	"gorm.io/gorm"
++
 +	"github.com/pocket-id/pocket-id/backend/internal/membership"
 +	"github.com/pocket-id/pocket-id/backend/internal/model"
-+	"gorm.io/gorm"
 +)
 +
-+func (s *UserService) MembershipSnapshot(ctx context.Context, id string) (u model.User, tag string, required bool, err error) {
++// MembershipSnapshot returns a user together with the strong condition of their memberships and whether they are managed
++func (s *Service) MembershipSnapshot(ctx context.Context, id string) (u model.User, tag string, required bool, err error) {
 +	err = s.db.Transaction(func(tx *gorm.DB) error {
 +		if e := membership.Lock(ctx, tx); e != nil {
 +			return e
@@ -573,249 +1115,200 @@ diff --git a/backend/internal/service/membership_snapshot.go b/backend/internal/
 +	})
 +	return
 +}
-+func (s *UserGroupService) MembershipSnapshot(ctx context.Context, id string) (g model.UserGroup, tag string, err error) {
-+	err = s.db.Transaction(func(tx *gorm.DB) error {
-+		if e := membership.Lock(ctx, tx); e != nil {
-+			return e
-+		}
-+		var e error
-+		g, e = s.getInternal(ctx, id, tx)
-+		if e != nil {
-+			return e
-+		}
-+		tag, e = membership.GroupTag(ctx, tx, id)
-+		return e
-+	})
-+	return
-+}
-diff --git a/backend/internal/service/user_group_service.go b/backend/internal/service/user_group_service.go
---- a/backend/internal/service/user_group_service.go
-+++ b/backend/internal/service/user_group_service.go
-@@ -3,6 +3,7 @@
- import (
- 	"context"
- 	"errors"
-+	"github.com/pocket-id/pocket-id/backend/internal/membership"
- 	"time"
- 
- 	"github.com/pocket-id/pocket-id/backend/internal/appconfig"
-@@ -71,6 +72,9 @@
- 		tx.Rollback()
- 	}()
- 
-+	if err := membership.DeleteGroup(ctx, tx, id); err != nil {
-+		return err
-+	}
- 	var group model.UserGroup
- 	err := tx.
- 		WithContext(ctx).
-@@ -176,6 +180,9 @@
- }
- 
- func (s *UserGroupService) updateInternal(ctx context.Context, id string, input dto.UserGroupCreateDto, isLdapSync bool, tx *gorm.DB, cfg *appconfig.AppConfigModel) (group model.UserGroup, err error) {
-+	if err = membership.Lock(ctx, tx); err != nil {
-+		return model.UserGroup{}, err
-+	}
- 	group, err = s.getInternal(ctx, id, tx)
- 	if err != nil {
- 		return model.UserGroup{}, err
-@@ -192,11 +199,13 @@
- 	group.FriendlyName = input.FriendlyName
- 	group.UpdatedAt = new(datatype.DateTime(time.Now()))
- 
--	err = tx.
--		WithContext(ctx).
--		Preload("Users").
--		Save(&group).
--		Error
-+	// UPDATE only: a deleted UUID must never be recreated by GORM Save.
-+	result := tx.WithContext(ctx).Model(&model.UserGroup{}).Where("id = ?", id).
-+		Updates(map[string]any{"name": group.Name, "friendly_name": group.FriendlyName, "updated_at": group.UpdatedAt})
-+	err = result.Error
-+	if err == nil && result.RowsAffected != 1 {
-+		return model.UserGroup{}, apperror.NotFound("User group")
-+	}
- 	if errors.Is(err, gorm.ErrDuplicatedKey) {
- 		return model.UserGroup{}, apperror.AlreadyInUse("name")
- 	} else if err != nil {
-@@ -231,6 +240,16 @@
- // UpdateUsersInternal replaces the members of a user group within an existing transaction
- // It's exported for the LDAP sync, which reconciles users and groups in a single transaction of its own
- func (s *UserGroupService) UpdateUsersInternal(ctx context.Context, id string, userIds []string, tx *gorm.DB) (model.UserGroup, error) {
-+	if err := membership.Lock(ctx, tx); err != nil {
-+		return model.UserGroup{}, err
-+	}
-+	old, err := membership.GroupMembers(ctx, tx, id)
-+	if err != nil {
-+		return model.UserGroup{}, err
-+	}
-+	if err = membership.Change(ctx, tx, append(old, userIds...), id); err != nil {
-+		return model.UserGroup{}, err
-+	}
- 	group, err := s.getInternal(ctx, id, tx)
- 	if err != nil {
- 		return model.UserGroup{}, err
-@@ -264,7 +283,7 @@
- 
- 	err = tx.
- 		WithContext(ctx).
--		Save(&group).
-+		Omit("Users").Save(&group).
- 		Error
- 	if err != nil {
- 		return model.UserGroup{}, err
-@@ -338,7 +357,7 @@
- 	// Save the updated group
- 	err = tx.
- 		WithContext(ctx).
--		Save(&group).
-+		Omit("Users").Save(&group).
- 		Error
- 	if err != nil {
- 		return model.UserGroup{}, err
-diff --git a/backend/internal/service/user_service.go b/backend/internal/service/user_service.go
---- a/backend/internal/service/user_service.go
-+++ b/backend/internal/service/user_service.go
-@@ -6,10 +6,12 @@
- 	"encoding/json"
- 	"errors"
- 	"fmt"
-+	"github.com/pocket-id/pocket-id/backend/internal/membership"
+diff --git a/backend/internal/users/module.go b/backend/internal/users/module.go
+index cf4c427..3f855ee 100644
+--- a/backend/internal/users/module.go
++++ b/backend/internal/users/module.go
+@@ -106,11 +106,22 @@ func (m *Module) RegisterRoutes(r *authz.Router, profilePictureSizeLimit gin.Han
+ 		option.Query("search", "Search term to filter users"),
+ 		openapi.List[model.User](),
+ 	)
++	r.GET("/membership-capabilities", authz.Authenticated, httpserver.JSON(http.StatusOK, m.handler.membershipCapabilityHandler),
++		option.Summary("Get membership capabilities"),
++		option.Description("Report the membership contract this instance implements"),
++		option.Tags("Users", "User Groups"),
++	)
+ 	r.GET("/users/me", authz.AccountRead, httpserver.JSON(http.StatusOK, m.handler.getCurrentUserHandler),
+ 		option.Summary("Get current user"),
+ 		option.Description("Retrieve information about the currently authenticated user"),
+ 		option.Tags("Users"),
+ 	)
++	admin.GET("/users/:id/membership", authz.UsersRead, httpserver.JSON(http.StatusOK, m.handler.membershipSnapshotHandler),
++		option.Summary("Get user membership"),
++		option.Description("Retrieve a user with the strong condition of their group memberships"),
++		option.Tags("Users", "User Groups"),
++		option.Path("id", "User ID"),
++	)
+ 	admin.GET("/users/:id", authz.UsersRead, httpserver.JSON(http.StatusOK, m.handler.getUserHandler),
+ 		option.Summary("Get user by ID"),
+ 		option.Description("Retrieve detailed information about a specific user"),
+diff --git a/backend/internal/users/service.go b/backend/internal/users/service.go
+index b68e850..05d8c44 100644
+--- a/backend/internal/users/service.go
++++ b/backend/internal/users/service.go
+@@ -9,6 +9,7 @@ import (
  	"io"
  	"io/fs"
  	"log/slog"
++	"net/http"
  	"path"
-+	"slices"
+ 	"slices"
  	"time"
- 	"uuid"
- 
-@@ -220,6 +222,12 @@
- // It's exported for the LDAP sync, which deletes users that are no longer in the directory
+@@ -26,6 +27,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/customclaims"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
+ 	"github.com/pocket-id/pocket-id/backend/internal/emailverification"
++	"github.com/pocket-id/pocket-id/backend/internal/membership"
+ 	"github.com/pocket-id/pocket-id/backend/internal/model"
+ 	datatype "github.com/pocket-id/pocket-id/backend/internal/model/types"
+ 	"github.com/pocket-id/pocket-id/backend/internal/storage"
+@@ -265,6 +267,13 @@ func (s *Service) DeleteUser(ctx context.Context, dbConfig *appconfig.AppConfigM
+ // deleteUserInternal deletes a user within an existing transaction
  // Note that the caller is responsible for removing the user's profile picture from the storage layer, which must happen outside of the transaction
- func (s *UserService) DeleteUserInternal(ctx context.Context, cfg *appconfig.AppConfigModel, tx *gorm.DB, userID string, allowLdapDelete bool) error {
+ func (s *Service) deleteUserInternal(ctx context.Context, cfg *appconfig.AppConfigModel, tx *gorm.DB, userID string, allowLdapDelete bool, origin auditlogs.Origin) error {
 +	if err := membership.Lock(ctx, tx); err != nil {
 +		return err
 +	}
 +	if err := membership.Change(ctx, tx, []string{userID}, ""); err != nil {
 +		return err
 +	}
++
  	var user model.User
  	err := tx.
  		WithContext(ctx).
-@@ -276,6 +284,12 @@
+@@ -331,6 +340,13 @@ func (s *Service) CreateUser(ctx context.Context, dbConfig *appconfig.AppConfigM
  }
  
- func (s *UserService) createUserInternal(ctx context.Context, input dto.UserCreateDto, isLdapSync bool, tx *gorm.DB, cfg *appconfig.AppConfigModel) (model.User, error) {
+ func (s *Service) createUserInternal(ctx context.Context, input dto.UserCreateDto, isLdapSync bool, tx *gorm.DB, cfg *appconfig.AppConfigModel) (model.User, error) {
 +	if err := membership.Lock(ctx, tx); err != nil {
 +		return model.User{}, err
 +	}
 +	if err := membership.Change(ctx, tx, nil, ""); err != nil {
 +		return model.User{}, err
 +	}
++
  	if cfg.RequireUserEmail.IsTrue() && input.Email == nil {
  		return model.User{}, apperror.MissingField("email")
  	}
-@@ -524,7 +538,7 @@
+@@ -737,8 +753,10 @@ func (s *Service) updateUserInternal(ctx context.Context, cfg *appconfig.AppConf
  
+ 	user.UpdatedAt = new(datatype.DateTime(time.Now()))
+ 
++	// Save the profile fields only: a managed user's memberships are written by the membership fence alone
  	err = tx.
  		WithContext(ctx).
--		Save(&user).
-+		Omit("UserGroups").Save(&user).
++		Omit("UserGroups").
+ 		Save(&user).
  		Error
  	if errors.Is(err, gorm.ErrDuplicatedKey) {
- 		// Do not follow this path if we're using LDAP, as we don't want to roll-back the transaction here
-@@ -550,6 +564,12 @@
+@@ -820,6 +838,15 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
  		tx.Rollback()
  	}()
  
++	// The fence is taken before any group or user row is locked, so every membership writer acquires the
++	// two in the same order: a direct write and an inverse one can no longer deadlock on Postgres
 +	if err = membership.Lock(ctx, tx); err != nil {
 +		return model.User{}, err
 +	}
 +	if err = membership.Change(ctx, tx, []string{id}, ""); err != nil {
 +		return model.User{}, err
 +	}
- 	user, err = s.getUserInternal(ctx, id, tx)
++
+ 	// Lock the groups the user leaves or joins, like a change of a group's members does, so neither change puts back a membership the other one removed
+ 	err = lockGroupsOfUser(ctx, tx, id, userGroupIds)
  	if err != nil {
- 		return model.User{}, err
-@@ -568,6 +588,9 @@
- 		}
+@@ -848,6 +875,10 @@ func (s *Service) UpdateUserGroups(ctx context.Context, id string, userGroupIds
  	}
  
-+	if len(groups) != len(slices.Compact(slices.Sorted(slices.Values(userGroupIds)))) {
-+		return model.User{}, membership.Fail(400)
-+	}
  	// Replace the current groups with the new set of groups
++	// A request that names a group twice is refused, so the fence never accepts a selection it cannot represent
++	if len(userGroupIds) != len(slices.Compact(slices.Sorted(slices.Values(userGroupIds)))) {
++		return model.User{}, membership.Fail(http.StatusBadRequest)
++	}
  	err = tx.
  		WithContext(ctx).
-@@ -579,7 +602,7 @@
- 	}
- 
- 	// Save the updated user
--	err = tx.WithContext(ctx).Save(&user).Error
-+	err = tx.WithContext(ctx).Omit("UserGroups").Save(&user).Error
- 	if err != nil {
- 		return model.User{}, err
- 	}
+ 		Model(&user).
 diff --git a/backend/internal/usersignup/service.go b/backend/internal/usersignup/service.go
+index 3b1800c..6a90433 100644
 --- a/backend/internal/usersignup/service.go
 +++ b/backend/internal/usersignup/service.go
-@@ -3,6 +3,7 @@
- import (
- 	"context"
- 	"fmt"
+@@ -19,6 +19,7 @@ import (
+ 	"github.com/pocket-id/pocket-id/backend/internal/common"
+ 	"github.com/pocket-id/pocket-id/backend/internal/dto"
+ 	"github.com/pocket-id/pocket-id/backend/internal/emailverification"
 +	"github.com/pocket-id/pocket-id/backend/internal/membership"
- 	"log/slog"
- 	"sort"
- 	"strings"
-@@ -154,6 +155,9 @@
+ 	"github.com/pocket-id/pocket-id/backend/internal/model"
+ 	datatype "github.com/pocket-id/pocket-id/backend/internal/model/types"
+ 	"github.com/pocket-id/pocket-id/backend/internal/utils"
+@@ -192,6 +193,11 @@ func (s *Service) SignUpInitialAdmin(ctx context.Context, config *appconfig.AppC
  		tx.Rollback()
  	}()
  
++	// The fence is taken before the users table lock, so every membership writer acquires them in the same order
 +	if err := membership.Lock(ctx, tx); err != nil {
 +		return model.User{}, "", err
 +	}
++
  	// We lock the users table to prevent concurrent initial admin setups from racing to create the first user
  	// This is only necessary for Postgres, since SQLite serializes all writes anyway
  	if err := lockInitialAdminSetup(ctx, tx); err != nil {
-diff --git a/backend/resources/migrations/postgres/20261025060000_membership_cas.up.sql b/backend/resources/migrations/postgres/20261025060000_membership_cas.up.sql
---- a/backend/resources/migrations/postgres/20261025060000_membership_cas.up.sql
-+++ b/backend/resources/migrations/postgres/20261025060000_membership_cas.up.sql
-@@ -0,0 +1,7 @@
-+CREATE TABLE membership_clock (id INTEGER PRIMARY KEY CHECK (id = 1), revision BIGINT NOT NULL CHECK (revision >= 0));
-+INSERT INTO membership_clock (id, revision) VALUES (1, 0);
-+CREATE TABLE membership_versions (
+diff --git a/backend/resources/migrations/postgres/20261210090000_membership_cas.up.sql b/backend/resources/migrations/postgres/20261210090000_membership_cas.up.sql
+new file mode 100644
+index 0000000..e398285
+--- /dev/null
++++ b/backend/resources/migrations/postgres/20261210090000_membership_cas.up.sql
+@@ -0,0 +1,11 @@
++-- +goose Up
++
++-- The fence is additive and idempotent, so a database that already ran the 2.16.0 derivative keeps its
++-- revisions and its sticky managed flags instead of being reset by the upgrade to v3
++CREATE TABLE IF NOT EXISTS membership_clock (id INTEGER PRIMARY KEY CHECK (id = 1), revision BIGINT NOT NULL CHECK (revision >= 0));
++INSERT INTO membership_clock (id, revision) VALUES (1, 0) ON CONFLICT (id) DO NOTHING;
++CREATE TABLE IF NOT EXISTS membership_versions (
 + user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 + revision BIGINT NOT NULL CHECK (revision >= 0),
 + conditional_required BOOLEAN NOT NULL DEFAULT FALSE
 +);
-diff --git a/backend/resources/migrations/sqlite/20261025060000_membership_cas.up.sql b/backend/resources/migrations/sqlite/20261025060000_membership_cas.up.sql
---- a/backend/resources/migrations/sqlite/20261025060000_membership_cas.up.sql
-+++ b/backend/resources/migrations/sqlite/20261025060000_membership_cas.up.sql
-@@ -0,0 +1,7 @@
-+CREATE TABLE membership_clock (id INTEGER PRIMARY KEY CHECK (id = 1), revision BIGINT NOT NULL CHECK (revision >= 0));
-+INSERT INTO membership_clock (id, revision) VALUES (1, 0);
-+CREATE TABLE membership_versions (
+diff --git a/backend/resources/migrations/sqlite/20261210090000_membership_cas.up.sql b/backend/resources/migrations/sqlite/20261210090000_membership_cas.up.sql
+new file mode 100644
+index 0000000..99bcdaf
+--- /dev/null
++++ b/backend/resources/migrations/sqlite/20261210090000_membership_cas.up.sql
+@@ -0,0 +1,11 @@
++-- +goose Up
++
++-- The fence is additive and idempotent, so a database that already ran the 2.16.0 derivative keeps its
++-- revisions and its sticky managed flags instead of being reset by the upgrade to v3
++CREATE TABLE IF NOT EXISTS membership_clock (id INTEGER PRIMARY KEY CHECK (id = 1), revision BIGINT NOT NULL CHECK (revision >= 0));
++INSERT OR IGNORE INTO membership_clock (id, revision) VALUES (1, 0);
++CREATE TABLE IF NOT EXISTS membership_versions (
 + user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 + revision BIGINT NOT NULL CHECK (revision >= 0),
 + conditional_required BOOLEAN NOT NULL DEFAULT FALSE
 +);
 diff --git a/frontend/src/lib/services/user-group-service.ts b/frontend/src/lib/services/user-group-service.ts
+index 856ad97..7c2ec21 100644
 --- a/frontend/src/lib/services/user-group-service.ts
 +++ b/frontend/src/lib/services/user-group-service.ts
-@@ -24,12 +24,23 @@
+@@ -25,14 +25,32 @@ export default class UserGroupService extends APIService {
  	};
  
  	remove = async (id: string) => {
--		await this.api.delete(`/user-groups/${id}`);
-+		const snapshot = await this.api.get(`/user-groups/${id}/membership`);
-+		await this.api.delete(`/user-groups/${id}`, { headers: { "If-Match": snapshot.headers.etag } });
+-		await this.api.delete(`/admin/user-groups/${pathSegment(id)}`);
++		// A delete carries the condition of the snapshot it removes, so a concurrent change is refused
++		const snapshot = await this.getMembership(id);
++		await this.api.delete(`/admin/user-groups/${pathSegment(id)}`, {
++			headers: { 'If-Match': snapshot.etag }
++		});
  	};
  
 -	updateUsers = async (id: string, userIds: string[]) => {
--		const res = await this.api.put(`/user-groups/${id}/users`, { userIds });
+-		const res = await this.api.put(`/admin/user-groups/${pathSegment(id)}/users`, {
+-			userIds
+-		});
 -		return res.data as UserGroup;
 +	getMembership = async (id: string) => {
-+		const res = await this.api.get(`/user-groups/${id}/membership`);
++		const res = await this.api.get(`/admin/user-groups/${pathSegment(id)}/membership`);
 +		const etag: unknown = res.headers.etag;
 +		if (typeof etag !== 'string' || !etag) throw new Error('Missing membership condition');
 +		return { value: res.data as UserGroup, etag };
@@ -823,126 +1316,215 @@ diff --git a/frontend/src/lib/services/user-group-service.ts b/frontend/src/lib/
 +
 +	updateUsers = async (id: string, userIds: string[], etag: string) => {
 +		if (!etag) throw new Error('Missing membership condition');
-+		const res = await this.api.put(`/user-groups/${id}/users`, { userIds }, { headers: { 'If-Match': etag } });
++		const res = await this.api.put(
++			`/admin/user-groups/${pathSegment(id)}/users`,
++			{ userIds },
++			{ headers: { 'If-Match': etag } }
++		);
 +		const committedETag: unknown = res.headers.etag;
-+		if (typeof committedETag !== 'string' || !committedETag) throw new Error('Missing committed membership condition');
-+		return committedETag;
++		if (typeof committedETag !== 'string' || !committedETag) {
++			throw new Error('Missing committed membership condition');
++		}
++		return { value: res.data as UserGroup, etag: committedETag };
  	};
  
- 	updateAllowedOidcClients = async (id: string, oidcClientIds: string[]) => {
+ 	updateAllowedClients = async (id: string, clientIds: string[]) => {
 diff --git a/frontend/src/lib/services/user-service.ts b/frontend/src/lib/services/user-service.ts
+index 52b9e7a..1b9168d 100644
 --- a/frontend/src/lib/services/user-service.ts
 +++ b/frontend/src/lib/services/user-service.ts
-@@ -50,7 +50,8 @@
+@@ -69,7 +69,18 @@ export default class UserService extends APIService {
  	};
  
  	remove = async (id: string) => {
--		await this.api.delete(`/users/${id}`);
-+		const snapshot = await this.api.get(`/users/${id}/membership`);
-+		await this.api.delete(`/users/${id}`, { headers: { "If-Match": snapshot.headers.etag } });
- 	};
- 
- 	removeUserPasskey = async (userId: string, passkeyId: string) => {
-@@ -108,9 +109,19 @@
- 		await this.api.post(`/users/${userId}/one-time-access-email`, { ttl });
- 	};
- 
--	updateUserGroups = async (id: string, userGroupIds: string[]) => {
--		const res = await this.api.put(`/users/${id}/user-groups`, { userGroupIds });
--		return res.data as User;
+-		await this.api.delete(`/admin/users/${pathSegment(id)}`);
++		// A delete carries the condition of the snapshot it removes, so a concurrent change is refused
++		const snapshot = await this.getMembership(id);
++		await this.api.delete(`/admin/users/${pathSegment(id)}`, {
++			headers: { 'If-Match': snapshot.etag }
++		});
++	};
++
 +	getMembership = async (id: string) => {
-+		const res = await this.api.get(`/users/${id}/membership`);
++		const res = await this.api.get(`/admin/users/${pathSegment(id)}/membership`);
 +		const etag: unknown = res.headers.etag;
 +		if (typeof etag !== 'string' || !etag) throw new Error('Missing membership condition');
 +		return { value: res.data as User, etag };
-+	};
-+
+ 	};
+ 
+ 	removeUserPasskey = async (userId: string, passkeyId: string) => {
+@@ -145,11 +156,18 @@ export default class UserService extends APIService {
+ 		});
+ 	};
+ 
+-	updateUserGroups = async (id: string, userGroupIds: string[]) => {
+-		const res = await this.api.put(`/admin/users/${pathSegment(id)}/user-groups`, {
+-			userGroupIds
+-		});
+-		return res.data as User;
 +	updateUserGroups = async (id: string, userGroupIds: string[], etag: string) => {
 +		if (!etag) throw new Error('Missing membership condition');
-+		const res = await this.api.put(`/users/${id}/user-groups`, { userGroupIds }, { headers: { 'If-Match': etag } });
++		const res = await this.api.put(
++			`/admin/users/${pathSegment(id)}/user-groups`,
++			{ userGroupIds },
++			{ headers: { 'If-Match': etag } }
++		);
 +		const committedETag: unknown = res.headers.etag;
-+		if (typeof committedETag !== 'string' || !committedETag) throw new Error('Missing committed membership condition');
-+		return committedETag;
++		if (typeof committedETag !== 'string' || !committedETag) {
++			throw new Error('Missing committed membership condition');
++		}
++		return { value: res.data as User, etag: committedETag };
  	};
  
  	signup = async (data: UserSignUp) => {
 diff --git a/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte b/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
+index 9b46319..4f528c6 100644
 --- a/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
 +++ b/frontend/src/routes/settings/admin/user-groups/[id]/+page.svelte
-@@ -16,6 +16,7 @@
- 	import OidcClientSelection from './oidc-client-selection.svelte';
+@@ -44,6 +44,7 @@
  
  	let { data } = $props();
+ 	let group = $state(data.userGroup);
 +	let membershipETag = $state(data.membershipETag);
- 	let userGroup = $state({
- 		...data.userGroup,
- 		userIds: data.userGroup.users.map((u) => u.id),
-@@ -36,7 +37,10 @@
- 		(userIds) => {
- 			userGroup.userIds = userIds;
- 		},
--		(userIds) => userGroupService.updateUsers(userGroup.id, userIds)
-+		async (userIds) => {
-+			// A 412 leaves this form stale; never rebase its selection implicitly.
-+			membershipETag = await userGroupService.updateUsers(userGroup.id, userIds, membershipETag);
-+		}
+ 	let tab = $state('general');
+ 	let memberSearch = $state('');
+ 	let memberSearchInput = $state<HTMLInputElement | null>(null);
+@@ -87,9 +88,13 @@
+ 		(customClaims) => customClaimService.updateUserGroupCustomClaims(group.id, customClaims)
  	);
  
- 	trackUnsavedValue(
+-	// Members and allowed clients save at once, and Undo restores the previous list
++	// Members and allowed clients save at once against the condition the form loaded,
++	// and Undo restores the previous list
+ 	async function setMembers(userIds: string[]) {
+-		group.users = (await userGroupService.updateUsers(group.id, userIds)).users;
++		const saved = await userGroupService.updateUsers(group.id, userIds, membershipETag);
++		// A 412 leaves this form stale: its selection is never rebased implicitly
++		membershipETag = saved.etag;
++		group.users = saved.value.users;
+ 	}
+ 
+ 	async function setClients(clientIds: string[]) {
 diff --git a/frontend/src/routes/settings/admin/user-groups/[id]/+page.ts b/frontend/src/routes/settings/admin/user-groups/[id]/+page.ts
+index 14f39ff..bcd6c9c 100644
 --- a/frontend/src/routes/settings/admin/user-groups/[id]/+page.ts
 +++ b/frontend/src/routes/settings/admin/user-groups/[id]/+page.ts
-@@ -3,7 +3,7 @@
+@@ -3,13 +3,14 @@ import UserGroupService from '#lib/services/user-group-service.ts';
+ import type { PageLoad } from './$types';
  
  export const load: PageLoad = async ({ params }) => {
- 	const userGroupService = new UserGroupService();
--	const userGroup = await userGroupService.get(params.id);
-+	const membership = await userGroupService.getMembership(params.id);
- 
--	return { userGroup };
-+	return { userGroup: membership.value, membershipETag: membership.etag };
+-	const [userGroup, clients] = await Promise.all([
+-		new UserGroupService().get(params.id),
++	const [membership, clients] = await Promise.all([
++		// The page writes memberships, so it loads the condition it saves over
++		new UserGroupService().getMembership(params.id),
+ 		// Every client, to name the ones open to everyone and to warn before a client loses its last group
+ 		new OidcService().listClients({
+ 			pagination: { page: 1, limit: 100 },
+ 			sort: { column: 'name', direction: 'asc' }
+ 		})
+ 	]);
+-	return { userGroup, clients: clients.data };
++	return { userGroup: membership.value, membershipETag: membership.etag, clients: clients.data };
  };
+diff --git a/frontend/src/routes/settings/admin/users/+page.svelte b/frontend/src/routes/settings/admin/users/+page.svelte
+index 7212c56..4c690da 100644
+--- a/frontend/src/routes/settings/admin/users/+page.svelte
++++ b/frontend/src/routes/settings/admin/users/+page.svelte
+@@ -170,13 +170,14 @@
+ 
+ 	async function addSelectedToGroups(groupIds: string[]) {
+ 		const userIds = selectedUsers.map((u) => u.id);
+-		await Promise.all(
+-			groupIds.map(async (id) => {
+-				const group = await userGroupService.get(id);
+-				const memberIds = group.users.map((u) => u.id);
+-				await userGroupService.updateUsers(id, [...new Set([...memberIds, ...userIds])]);
+-			})
+-		);
++		// One group after another: a write advances the global clock, so a snapshot fetched up front
++		// would be stale for every group after the first and those writes would be refused
++		for (const id of groupIds) {
++			// The members and the condition they were read with come from one snapshot
++			const group = await userGroupService.getMembership(id);
++			const memberIds = group.value.users.map((u) => u.id);
++			await userGroupService.updateUsers(id, [...new Set([...memberIds, ...userIds])], group.etag);
++		}
+ 		toast.success(m.group_memberships_updated());
+ 		await afterBulk();
+ 	}
 diff --git a/frontend/src/routes/settings/admin/users/[id]/+page.svelte b/frontend/src/routes/settings/admin/users/[id]/+page.svelte
+index ac7de26..a46bfe5 100644
 --- a/frontend/src/routes/settings/admin/users/[id]/+page.svelte
 +++ b/frontend/src/routes/settings/admin/users/[id]/+page.svelte
-@@ -21,6 +21,7 @@
- 	import AdminPasskeyList from './admin-passkey-list.svelte';
+@@ -38,6 +38,7 @@
  
  	let { data } = $props();
+ 	let user = $state(data.user);
 +	let membershipETag = $state(data.membershipETag);
- 	let user = $state({
- 		...data.user,
- 		userGroupIds: data.user.userGroups.map((g) => g.id)
-@@ -40,7 +41,10 @@
- 		(userGroupIds) => {
- 			user.userGroupIds = userGroupIds;
- 		},
--		(userGroupIds) => userService.updateUserGroups(user.id, userGroupIds)
-+		async (userGroupIds) => {
-+			// A 412 leaves this form stale; never rebase its selection implicitly.
-+			membershipETag = await userService.updateUserGroups(user.id, userGroupIds, membershipETag);
-+		}
+ 	let passkeys = $state(data.passkeys);
+ 	let sessions = $state(data.sessions);
+ 	let tab = $state('general');
+@@ -60,12 +61,18 @@
  	);
  
- 	trackUnsavedValue(
+ 	async function reloadUser() {
+-		user = await userService.get(user.id);
++		const membership = await userService.getMembership(user.id);
++		user = membership.value;
++		membershipETag = membership.etag;
+ 	}
+ 
+-	// Group changes save at once, and Undo puts the previous memberships back
++	// Group changes save at once against the condition the form loaded,
++	// and Undo puts the previous memberships back
+ 	async function setGroups(groupIds: string[]) {
+-		user.userGroups = (await userService.updateUserGroups(user.id, groupIds)).userGroups;
++		const saved = await userService.updateUserGroups(user.id, groupIds, membershipETag);
++		// A 412 leaves this form stale: its selection is never rebased implicitly
++		membershipETag = saved.etag;
++		user.userGroups = saved.value.userGroups;
+ 	}
+ 
+ 	async function addToGroups(groupIds: string[]) {
 diff --git a/frontend/src/routes/settings/admin/users/[id]/+page.ts b/frontend/src/routes/settings/admin/users/[id]/+page.ts
+index 7786989..f688796 100644
 --- a/frontend/src/routes/settings/admin/users/[id]/+page.ts
 +++ b/frontend/src/routes/settings/admin/users/[id]/+page.ts
-@@ -3,13 +3,14 @@
+@@ -4,14 +4,16 @@ import type { PageLoad } from './$types';
  
  export const load: PageLoad = async ({ params }) => {
  	const userService = new UserService();
--	const [user, passkeys] = await Promise.all([
+-	const [user, passkeys, sessions] = await Promise.all([
 -		userService.get(params.id),
-+	const [membership, passkeys] = await Promise.all([
++	const [membership, passkeys, sessions] = await Promise.all([
++		// The page writes memberships, so it loads the condition it saves over
 +		userService.getMembership(params.id),
- 		userService.listUserPasskeys(params.id)
+ 		userService.listUserPasskeys(params.id),
+ 		new SessionService().listForUser(params.id)
  	]);
  
  	return {
 -		user,
 +		user: membership.value,
 +		membershipETag: membership.etag,
- 		passkeys
+ 		passkeys,
+ 		sessions
  	};
- };
+diff --git a/frontend/src/routes/settings/admin/users/user-create-sheet.svelte b/frontend/src/routes/settings/admin/users/user-create-sheet.svelte
+index e5ce126..7b3584b 100644
+--- a/frontend/src/routes/settings/admin/users/user-create-sheet.svelte
++++ b/frontend/src/routes/settings/admin/users/user-create-sheet.svelte
+@@ -77,7 +77,11 @@
+ 		isLoading = true;
+ 		try {
+ 			const user = await userService.create({ ...data, disabled: false });
+-			if (groupIds.length) await userService.updateUserGroups(user.id, groupIds);
++			if (groupIds.length) {
++				// The new account is a fresh target, so its condition is read right before the write
++				const membership = await userService.getMembership(user.id);
++				await userService.updateUserGroups(user.id, groupIds, membership.etag);
++			}
+ 			open = false;
+ 			toast.success(m.name_added({ name: user.displayName }));
+ 			goto(`/settings/admin/users/${user.id}`);

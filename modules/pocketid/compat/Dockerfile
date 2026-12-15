@@ -1,43 +1,52 @@
 # syntax=docker/dockerfile:1.7@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e
 
 # This file uses multi-stage builds to build the application from source, including the front-end
+# It follows upstream Pocket ID v3.0.0, whose runtime stage is distroless and rootless, and pins every
+# base image by digest through the build arguments the native release adapter passes for its platform
 
 # Tags passed to "go build"
 ARG BUILD_TAGS=""
 
 # Stage 1: Build Frontend
-ARG NODE_IMAGE
+ARG FRONTEND_IMAGE
 ARG GO_IMAGE
 ARG RUNTIME_IMAGE
-FROM ${NODE_IMAGE} AS frontend-builder
-ENV NODE_OPTIONS="--max-old-space-size=2048"
-RUN corepack enable && node --version
+FROM --platform=$BUILDPLATFORM ${FRONTEND_IMAGE} AS frontend-builder
+ENV CI=true
+WORKDIR /app
 
-WORKDIR /build
+COPY --chown=vp:vp package.json pnpm-workspace.yaml pnpm-lock.yaml .node-version ./
+# The workspace manifests the install needs, copied to the exact paths upstream's COPY --parents produced.
+# docker/dockerfile:1.7 does not parse --parents, so each one is named and placed explicitly.
+COPY --chown=vp:vp frontend/package.json ./frontend/package.json
+COPY --chown=vp:vp packages/tests/package.json ./packages/tests/package.json
+COPY --chown=vp:vp packages/email-templates/package.json ./packages/email-templates/package.json
+COPY --chown=vp:vp packages/ui/package.json ./packages/ui/package.json
+RUN --mount=type=cache,id=pocket-id-pnpm,target=/home/vp/.local/share/pnpm/store,sharing=locked,uid=1000,gid=1000 \
+  vp -C frontend install --frozen-lockfile --prefer-offline
 
-COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
-COPY frontend/package.json ./frontend/
-RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
-  pnpm --filter pocket-id-frontend install --frozen-lockfile
+COPY --chown=vp:vp ./packages/ui ./packages/ui/
+COPY --chown=vp:vp ./frontend ./frontend/
 
-COPY ./frontend ./frontend/
-
-RUN --mount=type=cache,target=/build/frontend/node_modules/.vite \
-  --mount=type=cache,target=/build/frontend/.svelte-kit \
-  BUILD_OUTPUT_PATH=dist pnpm --filter pocket-id-frontend run build
+RUN --mount=type=cache,target=/app/frontend/node_modules/.vite,uid=1000,gid=1000 \
+  --mount=type=cache,target=/app/frontend/.svelte-kit,uid=1000,gid=1000 \
+  BUILD_OUTPUT_PATH=dist vp -C frontend run build
 
 # Stage 2: Build Backend
 FROM ${GO_IMAGE} AS backend-builder
 ARG BUILD_TAGS
-ENV GOMAXPROCS=2 GOMEMLIMIT=1536MiB GOFLAGS="-p=2"
 WORKDIR /build
 COPY ./backend/go.mod ./backend/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod \
   go mod download
 
 COPY ./backend ./
-COPY --from=frontend-builder /build/frontend/dist ./frontend/dist
+COPY --from=frontend-builder /app/frontend/dist ./frontend/dist
 COPY .version .version
+
+# The runtime needs two writable directories; their empty sources are staged here so the final image
+# gets them with an explicit owner instead of depending on how a builder creates a WORKDIR after USER
+RUN mkdir -p /build/writable/data /build/writable/cache
 
 WORKDIR /build/cmd
 RUN --mount=type=cache,target=/go/pkg/mod \
@@ -47,7 +56,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
   GOOS=linux \
   go build \
     -tags "${BUILD_TAGS}" \
-    -ldflags="-X github.com/pocket-id/pocket-id/backend/internal/common.Version=${VERSION} -buildid=${VERSION}" \
+    -ldflags="-X github.com/pocket-id/pocket-id/backend/internal/version.Current=${VERSION} -buildid=${VERSION}" \
     -trimpath \
     -o /build/pocket-id \
     .
@@ -56,27 +65,26 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM ${RUNTIME_IMAGE}
 ARG SOURCE_SHA
 LABEL org.opencontainers.image.title="PocketID membership CAS compatibility derivative" \
-      org.opencontainers.image.version="2.16.0-kombify-cas.1" \
+      org.opencontainers.image.version="3.0.0-kombify-cas.1" \
       org.opencontainers.image.source="https://github.com/kombifyio/stackKits" \
       org.opencontainers.image.revision="${SOURCE_SHA}" \
       org.opencontainers.image.licenses="BSD-2-Clause" \
-      io.kombify.pocketid.upstream="bb05e6922444c33eec87466919f1bcf105967825" \
-      io.kombify.pocketid.patch="339b3aba9b1d6bdd990cf5cb0e2e61e339f44a731d574f989e8b64cc1cacd698"
+      io.kombify.pocketid.upstream="f7e174fd528762cca9b3c0d0ff0014a170467d1d" \
+      io.kombify.pocketid.patch="c1690f2aa946ba2e96c8024b6e4dd50a9abcf6d31bf141226fbc230eba172b78"
 WORKDIR /app
 
-RUN apk add --no-cache su-exec=0.3-r0
-
 COPY --from=backend-builder /build/pocket-id /app/pocket-id
-COPY ./scripts/docker /app/docker
+COPY --from=backend-builder --chown=65532:65532 /build/writable/data /app/data
+COPY --from=backend-builder --chown=65532:65532 /build/writable/cache /app/cache
 COPY LICENSE /usr/share/licenses/pocket-id/LICENSE
 
-RUN chmod +x /app/pocket-id && \
-  find /app/docker -name "*.sh" -exec chmod +x {} \;
+# The runtime is distroless and rootless: no shell, no su-exec and no entrypoint script.
+# /app/data and /app/cache belong to the non-root user the image runs as, so a volume mounted over either keeps that owner.
+USER 65532:65532
 
-EXPOSE 1411
+EXPOSE 1411 1414/udp
 ENV APP_ENV=production
 
 HEALTHCHECK --interval=90s --timeout=5s --start-period=10s --retries=3 CMD [ "/app/pocket-id", "healthcheck" ]
 
-ENTRYPOINT ["sh", "/app/docker/entrypoint.sh"]
-CMD ["/app/pocket-id"]
+ENTRYPOINT ["/app/pocket-id"]

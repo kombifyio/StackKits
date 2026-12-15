@@ -1278,6 +1278,11 @@ func validateStandaloneComposeDockerArgs(args []string) error {
 		if len(args) == 7 && validStandaloneComposeContainerID(args[1]) && (args[2] == "/usr/local/bin/python3" || args[2] == "/usr/bin/python3") && args[3] == "-I" && args[4] == "-S" && args[5] == "-c" && args[6] == adoptionConfigProbe {
 			return nil
 		}
+		// The two file-based adoption profiles use fixed read-only probes.
+		if len(args) == 5 && validStandaloneComposeContainerID(args[1]) && args[2] == "/bin/sh" && args[3] == "-c" &&
+			(args[4] == cloudreveDataProbe || args[4] == vaultwardenDataProbe) {
+			return nil
+		}
 	case "volume":
 		if len(args) >= 2 && args[1] == "ls" {
 			if len(args) != 6 || args[2] != "--filter" || args[4] != "--format" || args[5] != "{{.Name}}" {

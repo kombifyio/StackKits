@@ -140,7 +140,7 @@ if(mode==='build'){
     if(!creation.acknowledged_registration.registration_present)fail('builder_registration_missing_after_ack');
     saveCreation();
     command('docker',['buildx','build','--builder',builder,'--platform',platform,'--provenance=mode=max','--sbom=true',
-      '--build-arg','NODE_IMAGE='+bases.node.reference,'--build-arg','GO_IMAGE='+bases.go.reference,
+      '--build-arg','FRONTEND_IMAGE='+bases.frontend.reference,'--build-arg','GO_IMAGE='+bases.go.reference,
       '--build-arg','RUNTIME_IMAGE='+bases.runtime.reference,'--build-arg','SOURCE_SHA='+source,'--build-arg','BUILD_TAGS=',
       '--metadata-file',path.join(out,'build-metadata.json'),'--output','type=oci,dest='+path.join(out,'image.oci.tar'),checkout],
       {timeout:20*60*1000,maxBuffer:16*1024*1024,stdio:'inherit'});
@@ -158,10 +158,13 @@ if(mode==='build'){
   const binary=hash(fs.readFileSync(path.join(out,'pocket-id'))),license=hash(fs.readFileSync(path.join(out,'LICENSE')));
   if(license!==recipe.license_sha256)fail('license_changed');
   const buildInfo=command('go',['version','-m',path.join(out,'pocket-id')],{cwd:out,env:{...process.env,GOTOOLCHAIN:'local'}});
-  if(!buildInfo.includes('go1.27.1')||!buildInfo.includes('CGO_ENABLED=0')||buildInfo.includes('e2etest'))fail('binary_toolchain');
+  if(!buildInfo.includes('go1.27.4')||!buildInfo.includes('CGO_ENABLED=0')||buildInfo.includes('e2etest'))fail('binary_toolchain');
   fs.writeFileSync(path.join(out,'go-build-info.txt'),buildInfo);
-  if(docker('run','--rm','--network','none','--entrypoint','/sbin/apk',identity.imageId,'info','-e','-v','su-exec')!=='su-exec-0.3-r0')fail('runtime_apk');
+  // v3 runs on a distroless rootless base: no shell, no su-exec and no entrypoint script, the binary is the
+  // entrypoint itself, and the image declares both the HTTP API and the QUIC listen port.
   const config=JSON.parse(docker('image','inspect',identity.imageId))[0].Config;
+  if(config.User!=='65532:65532'||JSON.stringify(config.Entrypoint)!==JSON.stringify(['/app/pocket-id'])||
+    (config.Cmd??[]).length!==0||Object.keys(config.ExposedPorts??{}).sort().join(',')!=='1411/tcp,1414/udp')fail('runtime_rootless');
   const runtime=Object.fromEntries(Object.keys(qualified.runtime_config).map(key=>[key,config[key]??null]));
   const reuse=arch==='amd64'&&binary===qualified.binary_sha256&&license===qualified.license_sha256&&
     recipe.patch_sha256===qualified.patch_sha256&&recipe.archive_sha256===qualified.archive_sha256&&

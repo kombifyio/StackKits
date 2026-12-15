@@ -102,8 +102,14 @@ func (c *Controller) runPilotLogLocked(ctx context.Context, result PilotLogResul
 	if !slices.Contains(definition.AllowedActions, ActionLogs) {
 		return result, &Error{ReasonCode: "unknown_action", Message: "service logs are not declared by the ResolvedPlan"}
 	}
-	if result.Action == ActionPilotLogClear && !slices.Contains(definition.AllowedActions, ActionRestart) {
-		return result, &Error{ReasonCode: "unknown_action", Message: "service restart is not declared by the ResolvedPlan"}
+	if result.Action == ActionPilotLogClear {
+		if !slices.Contains(definition.AllowedActions, ActionRestart) {
+			return result, &Error{ReasonCode: "unknown_action", Message: "service restart is not declared by the ResolvedPlan"}
+		}
+		// Clearing the pilot log recreates a component with Compose up.
+		if _, err := c.loadMutationState(authority, result.ServiceKey, ActionRestart); err != nil {
+			return result, err
+		}
 	}
 	target, err := c.runtimeTarget(definition, authority)
 	if err != nil {

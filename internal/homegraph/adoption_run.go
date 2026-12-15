@@ -25,6 +25,7 @@ const (
 	// AdoptionInventory reads Home Assistant and returns the plan; it never
 	// writes to Home Assistant. AdoptionApply applies a confirmed plan.
 	AdoptionInventory = "inventory"
+	AdoptionNetwork   = "network"
 	AdoptionApply     = "apply"
 
 	// StatusPlanned answers an inventory; StatusMirrored answers an apply
@@ -101,14 +102,14 @@ func (r AdoptionRequest) Validate() error {
 		return err
 	}
 	switch r.Mode {
-	case AdoptionInventory:
+	case AdoptionInventory, AdoptionNetwork:
 		if r.PlanDigest != "" || r.DecideAll != "" || len(r.Decisions) > 0 {
 			return errors.New("an inventory carries no planDigest, decideAll or decisions")
 		}
 		return nil
 	case AdoptionApply:
 	default:
-		return fmt.Errorf("mode must be %q or %q", AdoptionInventory, AdoptionApply)
+		return fmt.Errorf("mode must be %q, %q or %q", AdoptionInventory, AdoptionNetwork, AdoptionApply)
 	}
 	if !rePlanDigest.MatchString(r.PlanDigest) {
 		return errors.New("planDigest must be the sha256 digest of the confirmed inventory")
@@ -195,17 +196,18 @@ func nonNil[T any](s []T) []T {
 // plan only; an apply also carries the merged graph Cloud stores, the links,
 // the drift and the backup.
 type AdoptionResult struct {
-	SchemaVersion string             `json:"schemaVersion"`
-	Mode          string             `json:"mode"`
-	Status        string             `json:"status"`
-	Revision      int64              `json:"revision"`
-	LeadingSystem string             `json:"leadingSystem"`
-	FirstRun      bool               `json:"firstRun"`
-	PlanDigest    string             `json:"planDigest"`
-	Matched       []AdoptionItem     `json:"matched"`
-	OnlyKombify   []AdoptionItem     `json:"onlyKombify"`
-	OnlyHA        []AdoptionItem     `json:"onlyHomeAssistant"`
-	Conflicts     []AdoptionConflict `json:"conflicts"`
+	SchemaVersion  string             `json:"schemaVersion"`
+	Mode           string             `json:"mode"`
+	Status         string             `json:"status"`
+	Revision       int64              `json:"revision"`
+	LeadingSystem  string             `json:"leadingSystem"`
+	FirstRun       bool               `json:"firstRun"`
+	PlanDigest     string             `json:"planDigest"`
+	Matched        []AdoptionItem     `json:"matched"`
+	OnlyKombify    []AdoptionItem     `json:"onlyKombify"`
+	OnlyHA         []AdoptionItem     `json:"onlyHomeAssistant"`
+	NetworkDevices []NetworkDevice    `json:"networkDevices,omitempty"`
+	Conflicts      []AdoptionConflict `json:"conflicts"`
 	// Truncated is set when a list was cut at its maximum; decideAll then
 	// decides the conflicts not listed.
 	Truncated  bool            `json:"truncated"`
@@ -328,11 +330,22 @@ func RunAdoption(ctx context.Context, reg Registry, req AdoptionRequest, m Mappi
 	firstRun := m.IsFirstAdoption()
 	ap := PlanAdoption(req.Graph, snap, m, firstRun)
 	ap.Leading = req.Graph.LeadingSystem
-	digest := ap.Digest()
 	at := now.UTC().Format(time.RFC3339)
 
 	result := AdoptionResult{SchemaVersion: AdoptionResultSchema, Mode: req.Mode, Status: StatusPlanned, Revision: req.Graph.Revision,
-		LeadingSystem: req.Graph.LeadingSystem, FirstRun: firstRun, PlanDigest: digest, Drift: []SyncDrift{}, SyncedAt: at}
+		LeadingSystem: req.Graph.LeadingSystem, FirstRun: firstRun, Drift: []SyncDrift{}, SyncedAt: at}
+	if req.Mode == AdoptionNetwork {
+		// A device lookup never starts a pending first adoption.
+		result.networkInventory(ap)
+		// This digest describes the redacted list only. It cannot confirm
+		// an adoption or fingerprint unrelated registry data.
+		rows, _ := json.Marshal(result.NetworkDevices)
+		sum := sha256.Sum256(append([]byte("network:"), rows...))
+		result.PlanDigest = "sha256:" + hex.EncodeToString(sum[:])
+		return result, m, nil
+	}
+	digest := ap.Digest()
+	result.PlanDigest = digest
 	result.fillPlan(ap)
 
 	if req.Mode == AdoptionInventory {

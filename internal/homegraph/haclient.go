@@ -46,6 +46,7 @@ type HALabel struct {
 
 // HADevice is a Home Assistant device registry entry.
 type HADevice struct {
+	DisabledBy   *string    `json:"disabled_by,omitempty"`
 	ID           string     `json:"id"`
 	Name         *string    `json:"name"`
 	NameByUser   *string    `json:"name_by_user"`
@@ -60,8 +61,9 @@ type HADevice struct {
 // HAEntity is the subset of a Home Assistant entity registry entry used to
 // classify its device for mirroring (HOME-GRAPH-TARGET.md section 6).
 type HAEntity struct {
-	EntityID string  `json:"entity_id"`
-	DeviceID *string `json:"device_id"`
+	DisabledBy *string `json:"disabled_by,omitempty"`
+	EntityID   string  `json:"entity_id"`
+	DeviceID   *string `json:"device_id"`
 }
 
 // DisplayName is the name the person sees in Home Assistant.

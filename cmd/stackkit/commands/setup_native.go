@@ -38,6 +38,7 @@ type nativeSetupOptions struct {
 	degradeOnFailure                              bool
 	connectorRequest                              *appsetup.HomeAssistantConnectorRequest
 	connectorIntent                               string
+	recordConnectorDispatch                       func() error
 	connectorDependencies                         *homeAssistantConnectorDependencies
 	homeAssistantMQTT                             *homeAssistantMQTTSetup
 	// automaticPlanBinding is set only by the automatic Tier-2 setup. It binds
@@ -192,7 +193,7 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if err := validateNativeOwnerSetupAction(deployment, setup.ActionRefs[0], options); err != nil {
 				return err
 			}
-			if setup.ActionRefs[0] == "home-assistant-owner-bootstrap" {
+			if setup.ActionRefs[0] == "home-assistant-owner-bootstrap" && options.connectorRequest == nil {
 				options.homeAssistantMQTT, err = homeAssistantAppliedMQTT(current, deployment)
 				if err != nil {
 					return err
@@ -214,9 +215,36 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 				hash := sha256.Sum256(raw)
 				intent = "sha256:" + hex.EncodeToString(hash[:])
 			}
-			operationID, err := beginNativeSetupWithIntent(store, contract, options.operationID, intent)
+			// A reviewed connector command has one immutable job ID. Never
+			// resume an earlier attempt as a new change. The Guard reconciles
+			// missing acknowledgements by verification of that ID alone.
+			operationID := options.operationID
+			reviewed := options.connectorRequest != nil
+			if reviewed {
+				if !options.connectorRequest.ReviewedChange || setup.ActionRefs[0] != "home-assistant-owner-bootstrap" || intent == "" {
+					return errors.New("reviewed Home Assistant connector intent required")
+				}
+				_, err = store.Begin(contract, applicationlifecycle.BeginRequest{ID: operationID, IntentDigest: intent,
+					Stage: "setup", OperationRef: "stackkit.setup", Now: time.Now().UTC()})
+			} else {
+				operationID, err = beginNativeSetupWithIntent(store, contract, operationID, intent)
+			}
 			if err != nil {
 				return err
+			}
+			dispatchAttempted := false
+			if reviewed {
+				options.recordConnectorDispatch = func() error {
+					dispatchAttempted = true
+					allowed, err := store.MarkSetupCreateDispatch(contract, operationID, intent)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						return errors.New("an earlier connector change requires verification")
+					}
+					return nil
+				}
 			}
 			if options.mediaFile != "" {
 				options.mediaLibraryCreate = func() (bool, error) {
@@ -233,7 +261,13 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 						cause.Error(), workload, workload,
 					)
 				}
-				_, journalErr := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operationID, Status: status, LastError: diagnostic, Now: time.Now().UTC()})
+				if reviewed && !dispatchAttempted {
+					diagnostic = errConnectorBeforeChange.Error()
+				}
+				state, journalErr := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operationID, Status: status, LastError: diagnostic, Now: time.Now().UTC()})
+				if journalErr == nil && reviewed && connectorRefusedBeforeChange(state, operationID, intent) {
+					return errors.Join(errConnectorBeforeChange, cause)
+				}
 				return errors.Join(cause, journalErr)
 			}
 			var observed nativeOwnerSetupObservation

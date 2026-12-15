@@ -361,9 +361,15 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		if options.connectorDependencies != nil {
 			observe = options.connectorDependencies.observe
 		}
-		oidcBinding, err := homeAssistantOIDCOwnerCustody(workspace)
-		if err != nil {
-			return nativeOwnerSetupObservation{}, err
+		// Revocation matches the retained owner and never creates an identity
+		// link. It must remain available when Pocket ID no longer answers.
+		var oidcBinding *appsetup.HomeAssistantOIDCBinding
+		if options.connectorRequest == nil || options.connectorRequest.Action != "revoke" {
+			binding, err := homeAssistantOIDCOwnerCustody(workspace)
+			if err != nil {
+				return nativeOwnerSetupObservation{}, err
+			}
+			oidcBinding = &binding
 		}
 		var mqttRequest *appsetup.HomeAssistantMQTTRequest
 		if options.homeAssistantMQTT != nil {
@@ -371,11 +377,12 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		}
 		observed, connector, err := executeVerifiedHomeAssistantConnector(ctx, workspace, deployment, credentials.Connector, observe, func(request *appsetup.HomeAssistantConnectorRequest) (appsetup.HomeAssistantOwnerResult, error) {
 			return appsetup.BootstrapHomeAssistantOwner(ctx, client, baseURL, appsetup.HomeAssistantOwnerRequest{
-				Connector:          request,
-				CompleteOnboarding: options.completeOnboarding,
-				OIDC:               &oidcBinding,
-				MQTT:               mqttRequest,
-				Username:           credentials.Username, Password: credentials.Password, DisplayName: credentials.DisplayName,
+				Connector:               request,
+				RecordConnectorDispatch: options.recordConnectorDispatch,
+				CompleteOnboarding:      options.completeOnboarding,
+				OIDC:                    oidcBinding,
+				MQTT:                    mqttRequest,
+				Username:                credentials.Username, Password: credentials.Password, DisplayName: credentials.DisplayName,
 				Language: credentials.Language, ExpectedVersion: release,
 			})
 		})

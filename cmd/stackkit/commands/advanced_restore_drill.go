@@ -415,7 +415,10 @@ func runRestoreDrillPhases(
 	} else {
 		report.skipRemaining(restoreDrillPhaseCleanupStaging)
 	}
-	return errors.Join(stageErr, verifyErr, isolateErr, cleanupErr, restoreDrillVerifyLive(ctx, workspace, authority, report))
+	if err := errors.Join(stageErr, verifyErr, isolateErr, cleanupErr, restoreDrillVerifyLive(ctx, workspace, authority, report)); err != nil {
+		return err
+	}
+	return recordPhotoReadbacks(workspace, authority, report)
 }
 
 func restoreDrillAnchor(

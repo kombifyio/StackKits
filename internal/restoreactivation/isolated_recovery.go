@@ -2,6 +2,7 @@ package restoreactivation
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -101,12 +102,13 @@ type IsolatedDependencyCheck struct {
 
 // IsolatedVolumeVerification records staged-to-clone byte copy and tree digest verification for one volume.
 type IsolatedVolumeVerification struct {
-	LiveName      string `json:"liveName"`
-	CloneName     string `json:"cloneName"`
-	Files         int64  `json:"files"`
-	Bytes         int64  `json:"bytes"`
-	Digest        string `json:"digest"`
-	MatchesStaged bool   `json:"matchesStaged"`
+	LiveName          string `json:"liveName"`
+	CloneName         string `json:"cloneName"`
+	Files             int64  `json:"files"`
+	Bytes             int64  `json:"bytes"`
+	Digest            string `json:"digest"`
+	MatchesStaged     bool   `json:"matchesStaged"`
+	PhotoSampleDigest string `json:"photoSampleDigest,omitempty"`
 }
 
 // IsolatedRuntimeIsolationEvidence records live Docker inspection checks proving the clone could not mutate production.
@@ -345,22 +347,68 @@ func stageIsolatedCloneVolumes(
 				Cause: fmt.Errorf("read back clone volume %q: %w", vol.CloneName, err),
 			}
 		}
-		if stagedReadback.Files != cloneReadback.Files || stagedReadback.Bytes != cloneReadback.Bytes || stagedReadback.Digest != cloneReadback.Digest {
+		if stagedReadback.Files != cloneReadback.Files || stagedReadback.Bytes != cloneReadback.Bytes || stagedReadback.Digest != cloneReadback.Digest || stagedReadback.sample != cloneReadback.sample {
 			return nil, &IsolatedRecoveryError{
 				Code:  "missing_staged_data",
 				Cause: fmt.Errorf("clone volume %q readback mismatch: staged (%d files, %s) != clone (%d files, %s)", vol.CloneName, stagedReadback.Files, stagedReadback.Digest, cloneReadback.Files, cloneReadback.Digest),
 			}
 		}
 		verified = append(verified, IsolatedVolumeVerification{
-			LiveName:      vol.LiveName,
-			CloneName:     vol.CloneName,
-			Files:         cloneReadback.Files,
-			Bytes:         cloneReadback.Bytes,
-			Digest:        cloneReadback.Digest,
-			MatchesStaged: true,
+			LiveName:          vol.LiveName,
+			CloneName:         vol.CloneName,
+			Files:             cloneReadback.Files,
+			Bytes:             cloneReadback.Bytes,
+			Digest:            cloneReadback.Digest,
+			MatchesStaged:     true,
+			PhotoSampleDigest: cloneReadback.sample,
 		})
 	}
 	return verified, nil
+}
+
+// Bind one non-empty original's relative name and content hash without
+// emitting its name. Both read-only mounts independently select the sample.
+// Never select generated thumbnails or a link into a different volume.
+const isolatedDigestScript = `root=$1
+test -d "$root"
+cd "$root"
+# Check find and its hash workers directly. A successful sort must never
+# mask a partial read. Keep file names inside the isolated helper.
+hashes=$(find . -type f -exec sha256sum {} +)
+list=$(printf '%s\n' "$hashes" | LC_ALL=C sort -k 2)
+unset hashes
+sizes=$(find . -type f -exec stat -c %s {} +)
+printf '%s\n' "$sizes" | awk 'NF {n++; s+=$1} END {printf "%d %.0f ", n, s}'
+digest=$(printf '%s\n' "$list" | sha256sum)
+echo "${digest%% *}"
+sample=$(printf '%s\n' "$list" | LC_ALL=C awk 'length($1)==64 && $1!="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" && tolower($0) ~ /  [.]\/(library|upload)\/.*[.](jpe?g|heic|png|webp|avif)$/ {print; exit}')
+if test -n "$sample"; then
+  sum=$(printf '%s' "$sample" | sha256sum)
+  echo "${sum%% *}"
+else
+  echo -
+fi`
+
+type isolatedReadback struct {
+	backuplifecycle.VolumeReadback
+	sample string
+}
+
+func parseIsolatedReadback(raw []byte) (isolatedReadback, error) {
+	tree, sample, found := strings.Cut(strings.TrimSpace(string(raw)), "\n")
+	if !found {
+		return isolatedReadback{}, errors.New("missing isolated sample observation")
+	}
+	volume, err := parseVolumeDigest([]byte(tree))
+	if err != nil {
+		return isolatedReadback{}, err
+	}
+	if sample == "-" {
+		sample = ""
+	} else if _, err := hex.DecodeString(sample); err != nil || len(sample) != 64 {
+		return isolatedReadback{}, errors.New("invalid isolated sample digest")
+	}
+	return isolatedReadback{volume, sample}, nil
 }
 
 func digestStagingPath(
@@ -368,7 +416,7 @@ func digestStagingPath(
 	rt *dockerRuntime,
 	req IsolatedApplicationRecoveryRequest,
 	stagedLeaf string,
-) (backuplifecycle.VolumeReadback, error) {
+) (isolatedReadback, error) {
 	args := []string{
 		"run", "--rm", "--network", "none", "--read-only",
 		"--label", "io.stackkit.restore-drill.operation=" + req.DrillID,
@@ -378,13 +426,13 @@ func digestStagingPath(
 		"--mount", "type=volume,src=" + req.StagingVolume + ",dst=/source,readonly",
 		"--entrypoint", "/bin/sh",
 		req.KopiaHelperImage,
-		"-ceu", digestScript, "--", "/source" + stagedLeaf,
+		"-ceu", isolatedDigestScript, "--", "/source" + stagedLeaf,
 	}
 	raw, err := rt.docker(ctx, args...)
 	if err != nil {
-		return backuplifecycle.VolumeReadback{}, err
+		return isolatedReadback{}, err
 	}
-	return parseVolumeDigest(raw)
+	return parseIsolatedReadback(raw)
 }
 
 func copyStagedToCloneVolume(
@@ -415,7 +463,7 @@ func digestCloneVolume(
 	rt *dockerRuntime,
 	req IsolatedApplicationRecoveryRequest,
 	vol IsolatedVolumeInput,
-) (backuplifecycle.VolumeReadback, error) {
+) (isolatedReadback, error) {
 	args := []string{
 		"run", "--rm", "--network", "none", "--read-only",
 		"--label", "io.stackkit.restore-drill.operation=" + req.DrillID,
@@ -425,13 +473,13 @@ func digestCloneVolume(
 		"--mount", "type=volume,src=" + vol.CloneName + ",dst=/source,readonly",
 		"--entrypoint", "/bin/sh",
 		req.KopiaHelperImage,
-		"-ceu", digestScript, "--", "/source",
+		"-ceu", isolatedDigestScript, "--", "/source",
 	}
 	raw, err := rt.docker(ctx, args...)
 	if err != nil {
-		return backuplifecycle.VolumeReadback{}, err
+		return isolatedReadback{}, err
 	}
-	return parseVolumeDigest(raw)
+	return parseIsolatedReadback(raw)
 }
 
 func cloneComposeBaseArgs(req IsolatedApplicationRecoveryRequest) []string {

@@ -80,6 +80,7 @@ type architectureV2ExecutionCLIOptions struct {
 	context             context.Context
 	planOut             string
 	planDestroy         bool
+	inventoryReadOnly   bool
 	inspectionSink      func(generationartifact.PlanInspection) error
 	verifiedPlanSink    func(generationartifact.VerifiedPlan) error
 	applySink           func(architectureV2ApplyCommandResult) error
@@ -443,7 +444,9 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	if err != nil {
 		return err
 	}
-	if persistPath != "" {
+	// Inspection still needs fresh host facts to verify the applied plan.
+	// Never replace the inventory while merely observing an installation.
+	if persistPath != "" && !options.inventoryReadOnly {
 		if err := persistInventoryDocument(persistPath, inventory); err != nil {
 			return err
 		}
@@ -561,6 +564,9 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 				return err
 			}
 			if err := persisted.RequireExpectedPlanHash(options.expectedPlanHash); err != nil {
+				return err
+			}
+			if err := servicecontrol.RequireApplyStartAllowed(wd, persisted); err != nil {
 				return err
 			}
 		}
@@ -1049,6 +1055,9 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	if err != nil {
 		return err
 	}
+	if err := checkpoint.bindReleaseProgress(persisted); err != nil {
+		return err
+	}
 	executionContext = checkpoint.context(executionContext)
 	applyInput := architecturev2.ProductApplyInput{
 		Current: current, Workspace: transaction, OutputLock: outputLock, Versions: g.versions,
@@ -1088,7 +1097,10 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		// The durable journal knows which units ran, which failed, and which
 		// were never attempted. Report that instead of one opaque error, so an
 		// operator is not left guessing what is running on the host.
-		reportApplyLedgerForFailure(options, persisted, err, now().UTC())
+		ledger := reportApplyLedgerForFailure(options, persisted, err, now().UTC())
+		if proofErr := checkpoint.retainFailedReleaseApply(executionContext, persisted, err, ledger); proofErr != nil {
+			err = errors.Join(err, fmt.Errorf("retain failed release apply: %w", proofErr))
+		}
 		return failArchitectureV2ApplicationLifecycles(
 			wd, lifecycleRuns, "Product Apply failed before owner evidence was persisted", now().UTC(), err,
 		)
@@ -2076,10 +2088,10 @@ func reportApplyLedgerForFailure(
 	plan generationartifact.VerifiedPlan,
 	cause error,
 	observedAt time.Time,
-) {
+) *applyledger.Ledger {
 	var reconcile *architecturev2.ProductApplyReconcileRequiredError
 	if !errors.As(cause, &reconcile) {
-		return
+		return nil
 	}
 	steps := make([]applyledger.StepOutcome, 0)
 	operationID := ""
@@ -2102,6 +2114,7 @@ func reportApplyLedgerForFailure(
 	)
 	ledger = applyledger.WithDegradedUnits(ledger, applyoutcome.DegradedUnits(cause))
 	reportApplyLedger(options, ledger)
+	return &ledger
 }
 
 // printApplyLedger renders the per-unit account for a human operator.

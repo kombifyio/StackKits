@@ -61,12 +61,21 @@ reject the new operation; existing conformance bytes remain unchanged.
 and a lifetime of at most 15 minutes. It cannot share a capability with another
 operation, a transfer scope or a backup renewal. The scope binds the catalog
 use case (`useCaseRef`), the exact release tag (`targetRelease`), its manifest
-digest (`targetDigest`) and whether the Owner approved a tested or an untested
-release (`releaseKind`). A managed node reconstructs every field from its own
+digest (`targetDigest`) and the tested or untested release kind
+(`releaseKind`). A managed node reconstructs those fields from its own
 `stackkit use-cases upgrade` command and its catalog before it stops the
-application; the grant permits that one release override and the automatic
-rollback of the same operation, nothing else. Older consumers reject the new
-operation; existing conformance bytes remain unchanged.
+application. The grant permits that one release override and the automatic
+rollback of the same operation.
+
+The catalog dispatch ID `application-release.update.automatic` uses that same
+signed operation. Only the issuer may supply `executeBefore` and
+`expectedOldPlatformManifestDigest`. The automatic command requires both,
+an exact tested target and no `testFault`. The node refuses the change at
+or after the earlier of the signed deadline and capability expiry, or if the
+installed platform manifest is unknown or differs. A manual command requires
+both policy fields to be absent. A partial pair authorizes neither mode.
+Dispatchers must require the automatic entry in the installed catalog before
+using this mode. Support for the two wire fields alone is insufficient.
 
 The optional `testFault` member (`{"stage": "verify" | "rollback"}`) is for
 fixture journeys only: Homelab adds it only for a test identity in a test

@@ -3380,6 +3380,831 @@
         "releasedVersion": "0.64.1",
         "installedVersion": "stackkit version 0.64.1"
       }
+    },
+    {
+      "runId": 48621062220,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-10T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "",
+          "version": ""
+        },
+        "result": "failed",
+        "failure": null,
+        "recordedAt": "2026-12-10T20:31:37.112047+00:00",
+        "phases": [],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": null,
+        "releaseChecksumsSha256": null,
+        "tagResolution": "unresolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 48731072706,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-11T06:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-11T06:58:57.240619+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 117.231,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 5.257,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 10.933,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 187.677,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 16.804,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 1.493,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 109.29,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 95.035,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 302.9
+        },
+        "secondsFromInstallCommand": 302.9,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 48774003547,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-11T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-11T12:09:00.564778+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 118.781,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 6.596,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 9.975,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 205.951,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 19.701,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 1.592,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 121.223,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 103.095,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 316.4
+        },
+        "secondsFromInstallCommand": 316.4,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 48851824345,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-11T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-11T19:25:03.853562+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 99.843,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.387,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 5.994,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 136.343,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 10.303,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.881,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 64.34,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 53.71,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 230.2
+        },
+        "secondsFromInstallCommand": 230.2,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 48943752248,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-12T06:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-12T07:09:05.625612+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 81.299,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.892,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 7.452,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 125.458,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 11.607,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.881,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 65.791,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 57.63,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 203.9
+        },
+        "secondsFromInstallCommand": 203.9,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 48969138041,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-12T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-12T11:40:32.921374+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 84.503,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.439,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 7.098,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 129.33,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 10.303,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.93,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 65.039,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 53.211,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 207.9
+        },
+        "secondsFromInstallCommand": 207.9,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 49012466742,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-12T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-12T19:37:40.854457+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 93.326,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.337,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 6.044,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 140.299,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 10.202,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.881,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 64.788,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 53.406,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 225.6
+        },
+        "secondsFromInstallCommand": 225.6,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 49104300420,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-13T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-13T11:39:32.631717+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 83.541,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.388,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 8.254,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 121.994,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 11.156,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.881,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 64.388,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 54.012,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 202.6
+        },
+        "secondsFromInstallCommand": 202.6,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
+    },
+    {
+      "runId": 49149390552,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-13T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.64.6",
+          "version": "0.64.6"
+        },
+        "result": "passed",
+        "failure": null,
+        "recordedAt": "2026-12-13T19:27:57.309625+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 118.468,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.337,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 5.994,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "passed",
+            "seconds": 136.24,
+            "exitCode": 0,
+            "evidence": "public-path-apply.json"
+          },
+          {
+            "phase": "public-path-verify",
+            "status": "passed",
+            "seconds": 10.302,
+            "exitCode": 0,
+            "evidence": "public-path-verify.json"
+          },
+          {
+            "phase": "public-path-reach",
+            "status": "passed",
+            "seconds": 0.931,
+            "exitCode": 0,
+            "evidence": "public-path-reach.json"
+          },
+          {
+            "phase": "public-path-backup",
+            "status": "passed",
+            "seconds": 64.087,
+            "exitCode": 0,
+            "evidence": "public-path-backup.json"
+          },
+          {
+            "phase": "public-path-restore",
+            "status": "passed",
+            "seconds": 53.509,
+            "exitCode": 0,
+            "evidence": "public-path-restore.json"
+          }
+        ],
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "proof": "basement-hub-healthz",
+          "secondsFromInstallCommand": 248.2
+        },
+        "secondsFromInstallCommand": 248.2,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.64.6_linux_amd64.tar.gz",
+          "sha256": "b8b93efe3d2aa686aae3d2f94f5708a397d19b29d0ca9cc3dc7733d43b85fcf7"
+        },
+        "releaseChecksumsSha256": "a2082500348873d1b89318a50d8c581e4062c3b41bec8873f4aebf678a3abf8c",
+        "tagResolution": "resolved"
+      },
+      "installation": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "freshStackkitsInstall": true,
+        "releasedTag": "v0.64.6",
+        "releasedVersion": "0.64.6",
+        "installedVersion": "stackkit version 0.64.6"
+      }
     }
   ]
 }

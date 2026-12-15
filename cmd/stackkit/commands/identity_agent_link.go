@@ -71,7 +71,14 @@ func init() {
 			return writeCommandResult(cmd, cmd.CommandPath(), agentLinkResult(link))
 		},
 	}
-	group.AddCommand(install, remove, status)
+	albums := &cobra.Command{
+		Use:   "photo-albums",
+		Short: "Read one signed request for the linked owner's Photos albums from the paired host",
+		Args:  cobra.NoArgs, Hidden: true, SilenceUsage: true, SilenceErrors: true,
+		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+		RunE:        runIdentityPhotoAlbums,
+	}
+	group.AddCommand(install, remove, status, albums)
 	identityCmd.AddCommand(group)
 }
 

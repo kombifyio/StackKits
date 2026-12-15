@@ -21,6 +21,24 @@ import (
 const homeAssistantConnectorRequestSchema = "stackkit.home-assistant-connector-request/v1"
 const homeAssistantConnectorResultSchema = "stackkit.home-assistant-connector-result/v1"
 
+var errConnectorBeforeChange = errors.New("Home Assistant connector stopped before dispatch")
+
+// Verify can recover a lost, definite refusal. Neither a missing operation
+// nor a generic failure proves that the connector was left untouched.
+func connectorRefusedBeforeChange(state applicationlifecycle.State, operationID, intent string) bool {
+	if state.CurrentOperation != operationID || operationID == "" || intent == "" {
+		return false
+	}
+	for _, op := range state.Operations {
+		if op.ID == operationID {
+			return op.Stage == "setup" && op.OperationRef == "stackkit.setup" && op.IntentDigest == intent &&
+				op.Authority == state.Authority && op.Status == applicationlifecycle.StatusFailed &&
+				op.Attempt == 1 && !op.Dispatched && op.LastError == errConnectorBeforeChange.Error()
+		}
+	}
+	return false
+}
+
 type homeAssistantConnectorDocument struct {
 	SchemaVersion string                                 `json:"schemaVersion"`
 	Connector     appsetup.HomeAssistantConnectorRequest `json:"connector"`
@@ -47,10 +65,10 @@ type homeAssistantConnectorDependencies struct {
 
 func newHomeAssistantConnectorCommand(dependencies *homeAssistantConnectorDependencies) *cobra.Command {
 	var requestFile, operationID, workload string
-	var approved, verifyOnly, outputJSON bool
+	var approved, verifyOnly, outputJSON, enableAssist, observeOnly bool
 	command := &cobra.Command{Use: "connector", Short: "Issue, revoke or verify the exact local Home Assistant connector", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"}, RunE: func(cmd *cobra.Command, _ []string) error {
-		if workload != "smart-home" || requestFile == "" || operationID == "" || !outputJSON || (verifyOnly && approved) || (!verifyOnly && !approved) {
-			return errors.New("connector requires workload smart-home, request-file, operation-id and json; select owner-approve or read-only verify-only")
+		if workload != "smart-home" || requestFile == "" || operationID == "" || !outputJSON || (verifyOnly && approved) || (!verifyOnly && !approved) || (observeOnly && !verifyOnly) {
+			return errors.New("connector requires workload smart-home, request-file, operation-id and json with either owner-approve or verify-only. Observation requires verify-only")
 		}
 		var document homeAssistantConnectorDocument
 		workspace := getWorkDir()
@@ -59,6 +77,9 @@ func newHomeAssistantConnectorCommand(dependencies *homeAssistantConnectorDepend
 		}
 		if document.SchemaVersion != homeAssistantConnectorRequestSchema {
 			return errors.New("unsupported Home Assistant connector request")
+		}
+		if enableAssist != (!verifyOnly && document.Connector.EnableAssistIfMissing) || (document.Connector.EnableAssistIfMissing && document.Connector.Action != "ensure") {
+			return errors.New("Assist setup must match an explicit connector enrollment review")
 		}
 		raw, err := json.Marshal(document)
 		if err != nil {
@@ -69,11 +90,14 @@ func newHomeAssistantConnectorCommand(dependencies *homeAssistantConnectorDepend
 		ctx, cancel := context.WithTimeout(commandContext(cmd), 3*time.Minute)
 		defer cancel()
 		if !verifyOnly {
-			_, err = executeNativeSetup(ctx, workspace, workload, nativeSetupOptions{ownerApproved: true, operationID: operationID, connectorRequest: &document.Connector, connectorIntent: intent, connectorDependencies: dependencies})
+			change := document.Connector
+			change.ReviewedChange = true
+			_, err = executeNativeSetup(ctx, workspace, workload, nativeSetupOptions{ownerApproved: true, operationID: operationID, connectorRequest: &change, connectorIntent: intent, connectorDependencies: dependencies})
 			if err != nil {
 				return machineAwareCommandError(cmd, err)
 			}
 		}
+		document.Connector.ObserveOnly = observeOnly
 		exported, err := verifyHomeAssistantConnectorSetup(ctx, workspace, workload, operationID, intent, document.Connector, dependencies)
 		if err != nil {
 			return machineAwareCommandError(cmd, err)
@@ -84,7 +108,9 @@ func newHomeAssistantConnectorCommand(dependencies *homeAssistantConnectorDepend
 	command.Flags().StringVar(&requestFile, "request-file", "", "Workspace-relative private metadata-only connector request JSON; never contains credentials")
 	command.Flags().StringVar(&operationID, "operation-id", "", "Exact stable connector setup operation identity")
 	command.Flags().BoolVar(&approved, "owner-approve", false, "Approve this exact connector ensure or revoke request")
-	command.Flags().BoolVar(&verifyOnly, "verify-only", false, "Read and verify a retained receipt against current local binding without issuing or revoking; an active credential is rotated at half-life")
+	command.Flags().BoolVar(&enableAssist, "enable-assist-if-missing", false, "Approve adding MCP Server with Assist during enrollment when no entry exists")
+	command.Flags().BoolVar(&observeOnly, "observe-only", false, "Check the original receipt without renewing a key or rewriting its local handover")
+	command.Flags().BoolVar(&verifyOnly, "verify-only", false, "Verify a retained receipt against the current local binding and maintain its key and handover unless --observe-only is set")
 	command.Flags().BoolVar(&outputJSON, "json", false, "Emit the authenticated exact signed receipt bytes and current local facts")
 	return command
 }
@@ -150,6 +176,9 @@ func runVerifiedHomeAssistantConnector(ctx context.Context, workspace, workload,
 		if !matched {
 			return errors.New("connector receipt intent differs from request")
 		}
+		if connectorRefusedBeforeChange(state, operationID, intent) {
+			return errConnectorBeforeChange
+		}
 		result, raw, err := store.ExportSetupResult(contract, operationID, current.Lineage.ApplyResultHash)
 		if err != nil {
 			return err
@@ -174,7 +203,8 @@ func runVerifiedHomeAssistantConnector(ctx context.Context, workspace, workload,
 		}
 		request.Workspace = workspace
 		// This reuses exactly the same independently observed node/source/container
-		// checks as issuance, but the callback performs no setup or mutation.
+		// checks as issuance. A scheduled check may maintain an active key.
+		// The receipt recovery path suppresses even that maintenance.
 		_, verified, err := executeVerifiedHomeAssistantConnector(ctx, workspace, deployment, &request, observe, func(*appsetup.HomeAssistantConnectorRequest) (appsetup.HomeAssistantOwnerResult, error) {
 			err := withHTTP(ctx, workspace, deployment, func(client *http.Client, origin string) error {
 				issuer := result.HomeAssistantConnector.Issuer

@@ -130,11 +130,11 @@ unverified Owner grant returns actionable denial guidance.
 # Replace <workload> with smart-home, vault, or files
 stackkit application inspect <workload> --container-id <full-container-id> --json
 stackkit application adopt <workload> --container-id <full-container-id> \
-  --plan-digest <reviewed-plan-digest> --operation-id <stable-id> --owner-approve --json
+  --plan-digest <reviewed-plan-digest> --operation-id <adoption-id> --owner-approve --json
 stackkit application verify <workload> --json
 stackkit application control <workload> --action restart \
-  --operation-id <stable-id> --owner-approve --json
-stackkit application release <workload> --operation-id <stable-id> --owner-approve --json
+  --operation-id <restart-id> --owner-approve --json
+stackkit application release <workload> --operation-id <release-id> --owner-approve --json
 ```
 
 The existing lifecycle journal holds signed Owner evidence. The adopted scope
@@ -144,4 +144,39 @@ container/image and current configuration/account digests. A dispatched power
 operation is durably marked before execution; retries reconcile read-only and
 never blindly repeat a restart. Fresh generation, Apply, setup and removal are
 blocked while the binding remains active. Release relinquishes power-control
-custody and retains the native running application and its data.
+custody and retains the application, its power state and its data.
+
+### Restart and recovery
+
+Use a distinct operation ID for each new action. Reuse an ID only to
+reconcile that exact action. Both `application control --action restart`
+and `service restart` on an adopted workload respect the latest signed
+stop. New requests return `application_stopped_by_owner` without calling Docker,
+even if someone has since started the container outside StackKits.
+
+If the signed receipt allows a restart but Docker reports a stopped
+container, the node returns `application_not_running`. This check cannot
+distinguish a crash from an intentional native stop. Replaying that operation
+ID still returns the refusal after a native start. Neither denial calls for
+an automatic retry. Once the owner decides to resume, use a separate start.
+
+```sh
+stackkit application control <workload> --action start \
+  --operation-id <start-id> --owner-approve --json
+```
+
+StackKits serializes its own actions. A separate Docker client can still
+stop the container between inspection and dispatch. Docker can start it
+again in that interval. Avoid concurrent power changes from other clients.
+
+Run these checks on disposable Cloudreve and Vaultwarden installations.
+
+1. Stop the adopted application and try both restart commands. Check that
+   the signed receipt is unchanged and the container stays stopped.
+2. Start it explicitly, restart it once, then replay that restart ID. The
+   replay must return the same receipt without changing the container's
+   start time. Stop it through StackKits and retry the old restart ID.
+   Expect `operation_conflict` and an unchanged stop receipt.
+3. Start it explicitly, then stop it from its native runtime. A new restart
+   must return `application_not_running`. Start it natively and retry the
+   refused ID. Expect the same refusal and no further power change.

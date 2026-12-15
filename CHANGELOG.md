@@ -1,11 +1,43 @@
 # Changelog
 
+- An approved isolated application drill now records owner-signed photo volume and sample readbacks after cleanup. Backup status checks the retained copy and keeps older results historical. (platform-9ph400.1.3)
+
+- Added: `stackkit binary-capabilities` now declares when restarts of adopted applications respect explicit stops and the current container state (platform-m09kf.13.18.5.14.2).
+
+- Added a read-only home network lookup in the paired Home Assistant registry. Device suggestions omit network addresses and leave adoption state untouched (kombify-StackKits-meg2).
+
+- Fixed: adopted applications now stay stopped until an explicit start. Both restart commands honor a signed stop and check the container's actual power state. Cloudreve and Vaultwarden adoption can run their existing read-only data checks (platform-m09kf.13.18.5.6).
+- Fixed: the application catalog now includes the Homarr release feed. The generator can check only missing release sources while keeping earlier observations and their dates intact. Offline checks still reject any missing observation (platform-50d5ti).
+- Fixed: the CLI reference and website explain how to check an interrupted application upgrade before choosing rollback. The troubleshooting guide reflects the current saved-plan diagnostics. Wiki and installation documentation checks now handle Windows paths consistently.
+
+- Added the personal album read for enrolled, local Immich installations. The Photos pack 0.3.0 explains the bounded album summary, the existing owner sign-in and the separate approval for creating an album.
+
+- Added: `stackkit binary-capabilities` now declares when managed service restarts respect a recorded owner stop. Homelab can check the authenticated executable before attempting automatic recovery (platform-m09kf.13.18.5.14.1).
+
+- Fixed: a delayed managed-service restart or pilot log cleanup can no longer bring back a service the owner stopped. The node checks signed intent before it calls the runtime (platform-m09kf.13.18.5.4).
+
+- Apply now defers before host preparation when its plan includes an owner-stopped service. Release upgrades check signed stops before checkpoint creation and recovery checks them before replaying Apply (platform-m09kf.13.18.5.15.1).
+
 - Added: the node hands its active Home Assistant connector credential to kombify-connect, the kombify host connector on the same node, in `/var/lib/stackkit/handover/kombify-connect/home-assistant.json` (`stackkit.home-assistant-connector-handover/v1`, file 0600 in a 0700 directory, Linux only). It is written when the first credential is active, replaced after every rotation before the retired token is deleted, written again whenever the credential is ensured or opened (`setup connector --verify-only`, the home graph commands), and removed by `revoke` while it holds that connector's credential. Nothing leaves the node and no receipt, result, log or command carries the token; a node that cannot write the file keeps custody and receipts unchanged. The owner no longer writes kombify-connect's Home Assistant file by hand for a Home Assistant StackKits runs (docs/HOME_ASSISTANT_SSO.md "Handover to kombify-connect on the same node").
 
 - Added: `presentation.embed` (`allowed` or `blocked`, absent means blocked) on `#ApplicationPresentation` says whether kombify dashboards may show an application in a window. The registry projects it into `applications[].embed`, and the standalone Compose route of an allowed application answers `Content-Security-Policy: frame-ancestors 'self' https://kombify.io https://*.kombify.io` without `X-Frame-Options`; every other route keeps its headers. No application is allowed yet: the Access Gate's browser session cookie is `SameSite=Lax` and the kit configures no cross-site cookie mode for TinyAuth, so a gated application cannot sign in inside a frame on kombify.io.
 - Added: official client and vendor facts for the Photos, Media and Home apps: Immich and Jellyfin on F-Droid, Jellyfin desktop clients for macOS and Linux, the Audiobookshelf Android APK releases, the Home Assistant minimal app on F-Droid, Bitwarden desktop for macOS and Linux (Vaultwarden), the Paperless-ngx project website, and where to support Navidrome, Audiobookshelf and Home Assistant.
 
 - Fixed: stored plans with a compatible schema remain readable and executable across compiler releases (D-2026-12-10-02). Release provenance no longer forces regeneration; semantic authority, original plan hashes and Owner approvals remain verified.
+
+- Managed application updates now pause before stopping an app when Guard cannot use its state directory to publish the verified Apply result. Repair the Guard installation and repeat the inspection (platform-m09kf.13.19.25).
+
+- Managed updates now check the local Core server before stopping the app and before restoring its data. A missing server, a different program or a build for the wrong platform keeps recovery on hold with `release_package_incomplete` (platform-m09kf.13.19.22).
+
+- An interrupted automatic update can recover from a confirmed, stopped target failure without replaying completed work. If the signed owner intent or the recorded progress changed, recovery stays on hold (platform-m09kf.13.19.21).
+
+- StackKits now checks the healthy running image before and after an automatic application update. It verifies the previous platform image before completing a rollback and keeps the checkpoint when it cannot verify the result. A failed target Apply can now release its own resume checkpoint during recovery while preserving a signed copy (platform-m09kf.13.19.20).
+
+- Added `stackkit use-cases inspect-update` to check a managed application's running image, health and owner intent before proposing an update. This read makes no changes and grants no permission to update (platform-m09kf.13.19.17).
+
+- Added a read-only check for the installed image and health after a managed application update loses its reply. The original signed capability digest identifies the operation (platform-m09kf.13.19.9).
+
+- Added support for `application-release.update.automatic` on managed nodes. The CLI admits a tested, in-track update only when Homelab signs the deadline and the installed platform manifest digest. This adds node support only. Scheduling stays off until Homelab qualifies the release and the owner opts in (platform-m09kf.13.19.1).
 
 - Added: the Photos use-case pack `0.2.0` declares the seven first-step and Google Photos import operations of kombify-connect: `photos.steps`, `photos.import.plan` and `photos.import.status` (read) and `photos.import.start`, `photos.import.pause`, `photos.import.resume` and `photos.import.cancel` (`external_write`), all for `immich`, with the parameter schemas whose digests the Gateway's catalogue rows expect. Until a release declares them the Gateway refuses each call (`pack_version_mismatch`).
 - Added: the release archives and the Debian package carry immich-go v0.32.0 (AGPL-3.0, unmodified upstream executable, run as its own process and never linked), pinned by version and archive SHA-256 in `scripts/release/fetch-immich-go.sh`, with its license in `licenses/immich-go/LICENSE` and a THIRD-PARTY-NOTICES entry. `install.sh` and the package place it at `lib/stackkit/immich-go` beside the CLI (`/usr/local/lib/stackkit/immich-go` by default), the path kombify-connect takes as `apps.photos.importer`. The release archive check requires and runs it.
@@ -353,6 +385,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Added owner-reviewed enrollment, withdrawal and fresh enrollment for managed Home Assistant. The local key stays on the server. On a supported version the owner can also approve setup of a missing MCP Server with Assist. Each agent still needs its own permission.
+
 - Changed: public Windows CLI archives are Authenticode-signed before publish (platform-03vmev). `publish-oss.yml` signs `stackkit.exe`, `stackkit-server.exe`, `stackkit-mcp.exe` and `stackkit-content-bridge.exe` inside the Windows amd64 zips and refreshes `checksums.txt`. `tofu.exe` and `terramate.exe` stay unsigned.
 
 - Fixed: a StackSpec with a non-local privileged access policy and no owner opt-in is refused with `privileged_route_owner_decision_required` and the affected access policy identifiers. The access requirements are unchanged; a refusal never edits the specification.
@@ -536,6 +570,200 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.65.3 (2026-12-15)
+
+### Added
+
+* **homelab:** isolate Windows package and offline first-start journeys
+* **homelab:** photo-library-scoped backup coverage and restore-drill evidence
+* **journeys:** run one live Homelab prerequisite without provisioning
+* **stackkits:** authorize tested automatic updates at the node
+* **stackkits:** declare adopted application stop protection
+* **stackkits:** measure installed applications before an update proposal
+* **stackkits:** observe running applications by verified release capability
+
+### Fixed
+
+* **deps:** update internal products
+* **homelab,cue:** decouple backup tx, add reconciler backoff, SQL replay guard, fail-closed CUE snapshot
+* **homelab:** adopt authenticated Local restart producer
+* **homelab:** align service publication with the reviewed Render app inputs
+* **stackkits:** check local Core package before managed updates and rollback
+* **stackkits:** hold managed updates when Guard cannot publish applied state
+* **stackkits:** recover interrupted automatic updates from signed progress
+* **stackkits:** verify running images across automatic update and rollback
+
+## 0.65.2 (2026-12-14)
+
+### Fixed
+
+* **release:** confine website/public lookup fence in check-markdown-links
+* **release:** reject markdown links escaping export root in check-markdown-links
+
+## 0.65.1 (2026-12-14)
+
+### Added
+
+* **homegraph:** suggest network devices from the paired Home Assistant registry
+* **homelab:** add fail-closed workbench-device-key lane integration
+
+### Fixed
+
+* **deps:** update internal products
+* **stackkits:** restore release data and documentation checks
+
+## 0.65.0 (2026-12-13)
+
+### Added
+
+* **delivery:** build website once on fleet before Pages switch
+* **diagnose:** admit gc-dangling-images as open-default disk self-heal
+* **home-assistant:** hand the node's connector credential to kombify-connect on the same node
+* **homegraph:** admit smartthings as an external system
+* **homelab:** let owners connect Home Assistant locally from service settings
+* **homelab:** read and sign the Journey D step receipts of a fresh paid customer
+* **homelab:** service card facts and container terminal
+* **photos:** verify one personal album read on the enrolled owner node
+* **pocketid:** add Pocket ID v3 SCIM service-provider provisioning and OIDC federated client credentials
+* **pocketid:** rebase pocketid-cas compatibility derivative onto upstream v3.0.0
+* **ssh:** bind observe sessions to host evidence and durable receipts
+* **stackkits:** declare local service stop protection
+
+### Fixed
+
+* **ci:** adopt fleet Delivery waiters and Homelab image
+* **ci:** avoid overlapping Go cache restores in pre-merge
+* **ci:** pin fleet-secret delivery callers to .github 85150653
+* **ci:** pin mise, Docker in dev images and the selfhost base instead of latest installs
+* **ci:** sync readable GitHub error annotations
+* **delivery:** consume the registered Homelab checks reader
+* **delivery:** make existing product file tasks executable
+* **delivery:** sync fresh dispatch connections and cause diagnostics
+* **deps:** update internal products
+* **deps:** update internal products
+* **deps:** update internal products
+* **diagnose:** distinguish unchecked Core and TLS from healthy services
+* **diagnose:** preserve host jobs until the execution receipt is durable
+* **drift:** stop reconciliation when Basement service status is unreadable
+* **homelab:** admit the qualified 0.56.9 Render build inputs
+* **homelab:** let public Windows asset uploads finish
+* **homelab:** move homelab-schema-expand pin to merged .github commit e1d67aa
+* **homelab:** preserve the established Guard security floor
+* **homelab:** refresh native image admission recipe
+* **homelab:** verify production schema before service image build
+* **homelab:** Windows setups install again (Burn detach/reattach signing, install check) and install per user by default
+* **migrations:** bound outcomes and qualify inline schema restarts
+* **release:** export scripts/release/fetch-immich-go.sh to the OSS mirror so cli-release builds
+* **release:** move the Render download admission pin to the requalified Homelab recipe
+* **releases:** enforce Guard and StackKits version windows
+* **security:** align every release Syft install with the patched version
+* **security:** split catalog authoring commands and drop the gosec rule exclusions
+* **stackkits:** defer project mutations that can restart owner-stopped services
+* **stackkits:** honor a local owner stop before a delayed service restart
+* **stackkits:** require an explicit start for stopped adopted applications
+* **upgrade:** keep failed application updates recoverable within the command deadline
+* **website:** validate every emitted WebMCP chunk
+
+
+
+## 0.64.19 (2026-12-13)
+
+### Added
+
+* **photos:** verify one personal album read on the enrolled owner node
+
+## 0.64.18 (2026-12-13)
+
+### Fixed
+
+* **delivery:** sync fresh dispatch connections and cause diagnostics
+
+## 0.64.17 (2026-12-13)
+
+### Added
+
+* **pocketid:** add Pocket ID v3 SCIM service-provider provisioning and OIDC federated client credentials
+
+## 0.64.16 (2026-12-13)
+
+### Added
+
+* **stackkits:** declare local service stop protection
+
+### Fixed
+
+* **stackkits:** defer project mutations that can restart owner-stopped services
+
+## 0.64.15 (2026-12-12)
+
+### Fixed
+
+* **diagnose:** distinguish unchecked Core and TLS from healthy services
+* **diagnose:** preserve host jobs until the execution receipt is durable
+* **drift:** stop reconciliation when Basement service status is unreadable
+* **stackkits:** honor a local owner stop before a delayed service restart
+* **upgrade:** keep failed application updates recoverable within the command deadline
+
+## 0.64.14 (2026-12-12)
+
+### Fixed
+
+* **deps:** update internal products
+
+## 0.64.13 (2026-12-12)
+
+### Fixed
+
+* **homelab:** move homelab-schema-expand pin to merged .github commit e1d67aa
+* **release:** move the Render download admission pin to the requalified Homelab recipe
+
+## 0.64.12 (2026-12-12)
+
+### Added
+
+* **pocketid:** rebase pocketid-cas compatibility derivative onto upstream v3.0.0
+
+## 0.64.11 (2026-12-11)
+
+### Added
+
+* **diagnose:** admit gc-dangling-images as open-default disk self-heal
+
+### Fixed
+
+* **ci:** adopt fleet Delivery waiters and Homelab image
+* **ci:** sync readable GitHub error annotations
+
+## 0.64.10 (2026-12-11)
+
+### Fixed
+
+* **website:** validate every emitted WebMCP chunk
+
+## 0.64.9 (2026-12-11)
+
+### Fixed
+
+* **delivery:** make existing product file tasks executable
+
+## 0.64.8 (2026-12-11)
+
+### Fixed
+
+* **ci:** pin fleet-secret delivery callers to .github 85150653
+* **homelab:** refresh native image admission recipe
+
+## 0.64.7 (2026-12-11)
+
+### Added
+
+* **delivery:** build website once on fleet before Pages switch
+
+### Fixed
+
+* **homelab:** verify production schema before service image build
+* **migrations:** bound outcomes and qualify inline schema restarts
 
 ## 0.64.6 (2026-12-11)
 

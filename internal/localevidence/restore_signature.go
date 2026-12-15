@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	ownerPhotoReadbackDomain      = "stackkit.owner-signed-photo-readback/v1\x00"
 	ownerRestoreRecoveryDomain    = "stackkit.owner-signed-restore-recovery-anchor/v1\x00"
 	ownerRestoreResultDomain      = "stackkit.owner-signed-restore-result/v1\x00"
 	ownerRestoreAbandonmentDomain = "stackkit.owner-signed-restore-abandonment/v1\x00"
@@ -102,6 +103,22 @@ func VerifyOwnerRestoreResult(
 		signature.Value,
 		"restore result",
 	)
+}
+
+// Isolated app readback follows staging and cleanup. A staged restore
+// signature cannot be replayed as a verified photo readback.
+type OwnerPhotoReadbackSignature OwnerRestoreResultSignature
+
+func SignOwnerPhotoReadback(workspace string, raw []byte) (OwnerPhotoReadbackSignature, error) {
+	value, owner, key, err := signOwnerRestore(workspace, raw, ownerPhotoReadbackDomain, "photo readback")
+	if err != nil {
+		return OwnerPhotoReadbackSignature{}, err
+	}
+	return OwnerPhotoReadbackSignature{OwnerRef: owner, KeyID: key, Value: value}, nil
+}
+
+func VerifyOwnerPhotoReadback(workspace string, raw []byte, sig OwnerPhotoReadbackSignature) error {
+	return verifyOwnerRestore(workspace, raw, ownerPhotoReadbackDomain, sig.OwnerRef, sig.KeyID, sig.Value, "photo readback")
 }
 
 func SignOwnerRestoreAbandonment(

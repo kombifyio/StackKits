@@ -20,6 +20,31 @@ import (
 const rilAuthorityDirectory = "/var/lib/homelab-guard-executor"
 const rilProfileFile = "ril-applied-profile.json"
 
+// CheckRILProfileDestination checks the directory that a canonical Guard
+// Apply needs at completion. Inspection must never create or change state.
+// Publication rechecks the directory and its opened identity before writing.
+func CheckRILProfileDestination(workspace string) error {
+	if !RILCanonicalWorkspace(workspace) {
+		return nil
+	}
+	return checkRILProfileDirectory()
+}
+
+func checkRILProfileDirectory() error {
+	// The same root-owned ancestor chain is required for publication.
+	for _, dir := range []string{"/", "/var", "/var/lib", rilAuthorityDirectory} {
+		info, err := os.Lstat(dir)
+		if err != nil {
+			return err
+		}
+		st, ok := info.Sys().(*syscall.Stat_t)
+		if !ok || st.Uid != 0 || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
+			return errors.New("unsafe RIL authority ancestor")
+		}
+	}
+	return nil
+}
+
 // InvalidateRILAuthority runs before Product Apply. A failed or interrupted
 // apply cannot leave the preceding hosted-profile grant usable. A system
 // without the privileged Guard has no RIL authority to invalidate.
@@ -203,16 +228,8 @@ func PublishRILAuthority(workspace, planHash, resultHash, expiresAt string, path
 		sum := sha256.Sum256(raw)
 		record.Evidence = append(record.Evidence, RILEvidence{Path: p, Digest: "sha256:" + hex.EncodeToString(sum[:])})
 	}
-	// The same root-owned ancestor chain is required for publication.
-	for _, dir := range []string{"/", "/var", "/var/lib", rilAuthorityDirectory} {
-		info, err := os.Lstat(dir)
-		if err != nil {
-			return err
-		}
-		st, ok := info.Sys().(*syscall.Stat_t)
-		if !ok || st.Uid != 0 || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || info.Mode().Perm()&0o022 != 0 {
-			return errors.New("unsafe RIL authority ancestor")
-		}
+	if err := checkRILProfileDirectory(); err != nil {
+		return err
 	}
 	root, err := os.OpenRoot(rilAuthorityDirectory)
 	if err != nil {

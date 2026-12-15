@@ -94,6 +94,7 @@ func executeVerifiedHomeAssistantConnector(
 		return appsetup.HomeAssistantOwnerResult{}, nil, err
 	}
 	return result, &applicationlifecycle.HomeAssistantConnectorObservation{
+		MCPSetup:                result.MCPSetup,
 		Issuer:                  *result.Connector,
 		VerifiedLocalDeployment: applicationlifecycle.HomeAssistantConnectorDeployment{Node: node, InstanceRef: deployment.InstanceRef, ContainerID: request.Binding.ContainerID, ImageDigest: bundle.Components[0].ImageDigest},
 	}, nil

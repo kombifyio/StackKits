@@ -97,7 +97,7 @@ func serviceStackActionError(resp stackActionResponse, err error) (stackActionRe
 	if errors.As(err, &serviceErr) {
 		reason, retryable = serviceErr.ReasonCode, serviceErr.Retryable
 		switch serviceErr.ReasonCode {
-		case servicecontrol.ReasonCriticalControlPlane:
+		case servicecontrol.ReasonCriticalControlPlane, servicecontrol.ReasonServiceStopped:
 			status = http.StatusConflict
 		case servicecontrol.ReasonRuntimeUnavailable:
 			status = http.StatusServiceUnavailable

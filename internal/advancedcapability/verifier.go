@@ -32,7 +32,7 @@ var (
 )
 
 // Verify validates signature, trust, lifetime, and the exact caller-supplied
-// local scope without network access or side effects.
+// local scope. An automatic update may then resolve its installed manifest.
 func Verify(raw []byte, request Request) (Grant, error) {
 	if err := validateVerificationRequest(request); err != nil {
 		return Grant{}, err
@@ -153,7 +153,7 @@ func validateVerificationRequest(request Request) error {
 	if request.Operation == OperationApplicationReleaseUpdate && request.ApplicationRelease == nil {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "authenticated local scope is required")
 	}
-	if request.ApplicationRelease != nil && request.Operation != OperationApplicationReleaseUpdate {
+	if (request.ApplicationRelease != nil || request.AutomaticApplicationUpdate) && request.Operation != OperationApplicationReleaseUpdate {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "cannot authorize another operation")
 	}
 	if request.ApplicationRelease != nil && request.ApplicationRelease.TestFault != nil {
@@ -331,34 +331,35 @@ func applicationReleaseScope(scope wire.ApplicationRelease) wire.ApplicationRele
 	return scope
 }
 
-// verifyApplicationReleaseFence enforces the optional automatic update fence
-// of a signed release scope. A capability without a fence (an Owner-approved
-// update) is unchanged. ExecuteBefore refuses the update at or after that
-// instant; ExpectedOldPlatformManifestDigest refuses it unless the node's
-// installed platform manifest digest equals it, and fails closed when the
-// node cannot name its installed digest.
+// Manual and automatic updates use the same signed operation. The two
+// issuer-only fields distinguish their authority. Check the mode before
+// resolving any manifest, including for a partially populated scope.
 func verifyApplicationReleaseFence(scope wire.ApplicationRelease, request Request) error {
-	if scope.ExecuteBefore != "" {
-		executeBefore, err := time.Parse(time.RFC3339, scope.ExecuteBefore)
-		if err != nil {
-			return deny(ReasonCapabilityMalformed, "applicationRelease.executeBefore", "is not an RFC 3339 instant")
+	if !request.AutomaticApplicationUpdate {
+		if scope.ExecuteBefore != "" || scope.ExpectedOldPlatformManifestDigest != "" {
+			return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an Owner-approved update requires a capability without automatic policy limits")
 		}
-		if !executeBefore.After(request.Now) {
-			return deny(ReasonCapabilityExpired, "applicationRelease.executeBefore", "the automatic update window has passed")
+		return nil
+	}
+	if scope.ReleaseKind != "tested" || scope.TestFault != nil || scope.ExecuteBefore == "" || scope.ExpectedOldPlatformManifestDigest == "" {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an automatic update requires a tested release, no test fault, a deadline and the installed platform manifest digest")
+	}
+	executeBefore, err := time.Parse(time.RFC3339, scope.ExecuteBefore)
+	if err != nil {
+		return deny(ReasonCapabilityMalformed, "applicationRelease.executeBefore", "is not an RFC 3339 instant")
+	}
+	if !executeBefore.After(request.Now) {
+		return deny(ReasonCapabilityExpired, "applicationRelease.executeBefore", "the automatic update window has passed")
+	}
+	installed := request.InstalledPlatformManifestDigest
+	if installed == "" && request.ResolveInstalledPlatformManifestDigest != nil {
+		installed, err = request.ResolveInstalledPlatformManifestDigest()
+		if err != nil {
+			return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "could not resolve the installed platform manifest digest")
 		}
 	}
-	if scope.ExpectedOldPlatformManifestDigest != "" {
-		installed := request.InstalledPlatformManifestDigest
-		if installed == "" && request.ResolveInstalledPlatformManifestDigest != nil {
-			resolved, err := request.ResolveInstalledPlatformManifestDigest()
-			if err != nil {
-				return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "could not resolve the installed platform manifest digest")
-			}
-			installed = resolved
-		}
-		if installed == "" || installed != scope.ExpectedOldPlatformManifestDigest {
-			return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "does not match the installed platform manifest digest")
-		}
+	if installed != scope.ExpectedOldPlatformManifestDigest {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease.expectedOldPlatformManifestDigest", "does not match the installed platform manifest digest")
 	}
 	return nil
 }

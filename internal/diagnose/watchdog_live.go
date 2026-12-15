@@ -204,9 +204,28 @@ func RunWatchdogCycle(ctx context.Context, opts WatchdogRunOptions) (WatchdogRun
 		Repairs:       []WatchdogRepairOutcome{},
 	}
 
+	policy, err := LoadRepairPolicy(wd)
+	if err != nil {
+		return WatchdogRunReport{}, err
+	}
+
 	// Hard-stop invariants take strict precedence over every repair action.
 	switch {
 	case snap.DiskRAMClock.DiskBelowFloor:
+		// A full host is a server error the host heals itself, not a chore for
+		// the owner (D-2026-12-11-02 Rule 7). Try the bounded gc-dangling-images
+		// effect first, then keep lifecycle automation stopped.
+		outcome, breakerTripped := reclaimDanglingImagesLive(ctx, wd, policy, now)
+		report.Repairs = append(report.Repairs, outcome)
+		if breakerTripped {
+			snap.HardStopReasons = append(snap.HardStopReasons, "circuit-breaker-tripped")
+			snap.Signatures = append(snap.Signatures, SignatureMatch{
+				ID:          "circuit-breaker-tripped",
+				BlastRadius: BlastRadiusHost,
+				HardStop:    true,
+				Detail:      "auto-repair circuit breaker tripped after 2 repairs within 1 hour",
+			})
+		}
 		report.Stopped = true
 		report.StopReason = "disk_floor"
 		env := snap.BuildIncidentEnvelope(now)
@@ -227,11 +246,6 @@ func RunWatchdogCycle(ctx context.Context, opts WatchdogRunOptions) (WatchdogRun
 		report.Incident = &env
 		report.IncidentEnvelope = &env
 		return report, nil
-	}
-
-	policy, err := LoadRepairPolicy(wd)
-	if err != nil {
-		return WatchdogRunReport{}, err
 	}
 
 	// 1. Reconcile drifting Coolify proxy if running (ADR-0054 Option A).
@@ -400,6 +414,40 @@ func reconcileCoolifyProxyWithPolicy(ctx context.Context, policy RepairPolicy) (
 		Status: "executed",
 		Reason: "removed drifting coolify-proxy to preserve Kit-Traefik port ownership",
 	}, true
+}
+
+// reclaimDanglingImagesLive runs the bounded disk-pressure self-heal: owner
+// narrowing is evaluated through the ordinary open-default path first, then the
+// 2/signature/hour circuit breaker, then dangling image and build-cache
+// reclamation. It never touches volumes, running containers, or user data
+// (D-2026-12-11-02 Rule 7).
+func reclaimDanglingImagesLive(ctx context.Context, workspace string, policy RepairPolicy, now time.Time) (WatchdogRepairOutcome, bool) {
+	effect := string(RepairGCDanglingImages)
+	if _, authErr := EvaluateRepairAuthorization(RepairGCDanglingImages, policy, false); authErr != nil {
+		return WatchdogRepairOutcome{
+			Effect: effect,
+			Status: "refused",
+			Reason: RedactSecrets(authErr.Error()),
+		}, false
+	}
+	breaker := OpenCircuitBreaker(workspace)
+	breaker.Now = func() time.Time { return now }
+	if _, cbErr := breaker.CheckAndRecord("disk-full-floor"); cbErr != nil {
+		if errors.Is(cbErr, ErrCircuitBreakerTripped) {
+			return WatchdogRepairOutcome{Effect: effect, Status: "refused", Reason: "circuit_breaker_tripped"}, true
+		}
+		return WatchdogRepairOutcome{Effect: effect, Status: "refused", Reason: RedactSecrets(cbErr.Error())}, false
+	}
+	for _, args := range [][]string{{"image", "prune", "-f"}, {"builder", "prune", "-f"}} {
+		if pruneErr := runDockerCommand(ctx, args...); pruneErr != nil {
+			return WatchdogRepairOutcome{Effect: effect, Status: "failed", Reason: RedactSecrets(pruneErr.Error())}, false
+		}
+	}
+	return WatchdogRepairOutcome{
+		Effect: effect,
+		Status: "executed",
+		Reason: "reclaimed dangling images and build cache to clear the disk floor",
+	}, false
 }
 
 func repairStoppedWorkloadsLive(ctx context.Context, workspace string, policy RepairPolicy, now time.Time) ([]WatchdogRepairOutcome, bool) {

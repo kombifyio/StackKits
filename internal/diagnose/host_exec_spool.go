@@ -7,8 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	SpoolPendingRelDir  = ".stackkit/mcp/spool/pending"
-	SpoolReceiptsRelDir = ".stackkit/mcp/spool/receipts"
+	SpoolPendingRelDir  = spoolDir + "/pending"
+	SpoolReceiptsRelDir = spoolDir + "/receipts"
 	SpoolJobSchema      = "stackkit.host-exec-job/v1"
 	SpoolReceiptSchema  = "stackkit.host-exec-receipt/v1"
 )
@@ -129,24 +129,31 @@ func EnqueueSpoolJob(workspace string, job SpoolJob) (string, error) {
 	}
 	job.Digest = ComputeSpoolJobDigest(job)
 
-	dir := filepath.Join(workspace, filepath.FromSlash(SpoolPendingRelDir))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", err
-	}
-	target := filepath.Join(dir, job.JobID+".json")
-	encoded, err := json.MarshalIndent(job, "", "  ")
+	name := job.JobID + ".json"
+	target := path.Join(SpoolPendingRelDir, name)
+	err := withRepairSpool(workspace, func(s repairSpool) error {
+		if err := s.tx.MkdirAll(SpoolPendingRelDir, 0o700); err != nil {
+			return err
+		}
+		// The first job may have created the whole directory chain. Persist
+		// each parent entry before acknowledging the job itself.
+		for dir := spoolDir; ; dir = path.Dir(dir) {
+			if err := s.syncDir(dir); err != nil {
+				return err
+			}
+			if dir == "." {
+				break
+			}
+		}
+		if err := s.requireUnused(name); err != nil {
+			return err
+		}
+		return s.publish(target, job)
+	})
 	if err != nil {
 		return "", err
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", target, os.Getpid())
-	if err := os.WriteFile(tmp, append(encoded, '\n'), 0o600); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return "", err
-	}
-	return target, nil
+	return filepath.Join(workspace, filepath.FromSlash(target)), nil
 }
 
 // ProcessSpoolOnce drains pending host-exec jobs under ADR-0051 rules:
@@ -155,6 +162,9 @@ func EnqueueSpoolJob(workspace string, job SpoolJob) (string, error) {
 // 3. Evaluates hard-stop snapshot posture & effect-based authorization.
 // 4. Enforces circuit breaker (max 2 auto-repairs/signature/hour) on open-default runs.
 // 5. Runs executor callback and writes durable receipt.
+//
+// A disk-floor hard stop still admits the bounded gc-dangling-images self-heal
+// (D-2026-12-11-02 Rule 7); a stale snapshot blocks every action.
 func ProcessSpoolOnce(
 	workspace string,
 	snapshot ObservationSnapshot,
@@ -164,112 +174,122 @@ func ProcessSpoolOnce(
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	pendingDir := filepath.Join(workspace, filepath.FromSlash(SpoolPendingRelDir))
-	entries, err := os.ReadDir(pendingDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
+	if _, err := os.Stat(filepath.Join(workspace, filepath.FromSlash(spoolDir))); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
-
-	policy, err := LoadRepairPolicy(workspace)
-	if err != nil {
-		return nil, err
-	}
-	breaker := OpenCircuitBreaker(workspace)
-	breaker.Now = func() time.Time { return now }
-	agents := mcpagents.Open(workspace)
-
 	var receipts []SpoolReceipt
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
+	err := withRepairSpool(workspace, func(s repairSpool) error {
+		policy, err := LoadRepairPolicy(workspace)
+		if err != nil {
+			return err
 		}
-		jobPath := filepath.Join(pendingDir, entry.Name())
-		raw, readErr := os.ReadFile(jobPath)
-		if readErr != nil {
-			continue
+		batch := hostJobBatch{
+			now: now.UTC(), snapshot: snapshot, policy: policy, execute: execute,
+			agents: mcpagents.Open(workspace), breaker: OpenCircuitBreaker(workspace),
 		}
-		var job SpoolJob
-		if err := json.Unmarshal(raw, &job); err != nil {
-			_ = os.Remove(jobPath)
-			continue
-		}
-		receipt := SpoolReceipt{
-			SchemaVersion: SpoolReceiptSchema,
-			JobID:         job.JobID,
-			AgentID:       job.AgentID,
-			Action:        job.Action,
-			ExecutedAt:    now.UTC(),
-		}
+		batch.breaker.Now = func() time.Time { return now }
+		receipts, err = s.drain(batch.process)
+		return err
+	})
+	return receipts, err
+}
 
-		// 1. Verify digest.
-		if job.Digest != ComputeSpoolJobDigest(job) {
-			receipt.Status = "failed"
-			receipt.Detail = "spool job digest mismatch; discarded"
-			receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
-			continue
-		}
+type hostJobBatch struct {
+	now      time.Time
+	snapshot ObservationSnapshot
+	policy   RepairPolicy
+	agents   *mcpagents.Store
+	breaker  *CircuitBreakerStore
+	execute  func(SpoolJob) error
+}
 
-		// 2. Verify agent is not revoked (local agents stored in .stackkit/mcp/agents.json).
-		if !mcpagents.IsGatewayAgent(job.AgentID) && job.AgentID != "owner-cli" && job.AgentID != "watchdog" {
-			known, active, checkErr := isAgentActive(agents, job.AgentID)
-			if checkErr != nil || !known || !active {
-				receipt.Status = "denied_revoked"
-				receipt.Detail = "agent credential is unknown or revoked; queued job discarded"
-				receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
-				continue
-			}
-		}
-
-		// 3. Hard-stop check on stale or host-degraded snapshot.
-		if snapshot.IsStale(now, DefaultMaxSnapshotAge) || len(snapshot.HardStopReasons) > 0 {
-			receipt.Status = "denied_hard_stop"
-			receipt.Detail = fmt.Sprintf("hard-stop active (stale=%v reasons=%v); manual intervention required", snapshot.IsStale(now, DefaultMaxSnapshotAge), snapshot.HardStopReasons)
-			receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
-			continue
-		}
-
-		// 4. Verify effect-based authorization (and owner approval if required).
-		hasApproval := strings.TrimSpace(job.ApprovalID) != ""
-		decision, authErr := EvaluateRepairAuthorization(job.Action, policy, hasApproval)
-		if authErr != nil {
-			receipt.Status = "denied_approval"
-			receipt.Detail = authErr.Error()
-			receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
-			continue
-		}
-
-		// 5. Enforce circuit breaker on open-default autonomous repairs.
-		if decision.AllowedWithoutApprove {
-			sig := strings.TrimSpace(job.SignatureID)
-			if sig == "" {
-				sig = string(job.Action)
-			}
-			if _, cbErr := breaker.CheckAndRecord(sig); cbErr != nil {
-				receipt.Status = "denied_circuit_breaker"
-				receipt.Detail = cbErr.Error()
-				receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
-				continue
-			}
-		}
-
-		// 6. Execute host-side repair callback.
-		if execute == nil {
-			receipt.Status = "succeeded"
-			receipt.Detail = "dry-run host-exec admitted"
-		} else if execErr := execute(job); execErr != nil {
-			receipt.Status = "failed"
-			receipt.Detail = RedactSecrets(execErr.Error())
-		} else {
-			receipt.Status = "succeeded"
-			receipt.Detail = decision.Reason
-		}
-		receipts = append(receipts, finalizeSpoolJob(workspace, jobPath, receipt))
+func (batch hostJobBatch) process(id string, raw []byte) SpoolReceipt {
+	receipt := SpoolReceipt{SchemaVersion: SpoolReceiptSchema, JobID: id, ExecutedAt: batch.now}
+	var job SpoolJob
+	if err := json.Unmarshal(raw, &job); err != nil || job.SchemaVersion != SpoolJobSchema || id == "" || job.JobID != id {
+		receipt.Status = "failed"
+		receipt.Detail = "invalid host job record"
+		return receipt
 	}
-	return receipts, nil
+	receipt.AgentID, receipt.Action = job.AgentID, job.Action
+
+	// 1. Verify digest.
+	if job.Digest != ComputeSpoolJobDigest(job) {
+		receipt.Status = "failed"
+		receipt.Detail = "spool job digest mismatch; discarded"
+		return receipt
+	}
+
+	// 2. Verify agent is not revoked (local agents stored in .stackkit/mcp/agents.json).
+	if !mcpagents.IsGatewayAgent(job.AgentID) && job.AgentID != "owner-cli" && job.AgentID != "watchdog" {
+		known, active, checkErr := isAgentActive(batch.agents, job.AgentID)
+		if checkErr != nil || !known || !active {
+			receipt.Status = "denied_revoked"
+			receipt.Detail = "agent credential is unknown or revoked; queued job discarded"
+			return receipt
+		}
+	}
+
+	// 3. Hard-stop check on stale or host-degraded snapshot. A stale snapshot
+	//    always blocks; a disk-floor hard stop admits only the bounded
+	//    gc-dangling-images self-heal (D-2026-12-11-02 Rule 7).
+	stale := batch.snapshot.IsStale(batch.now, DefaultMaxSnapshotAge)
+	if stale || (len(batch.snapshot.HardStopReasons) > 0 && !hardStopAdmitsDiskSelfHeal(batch.snapshot, job.Action)) {
+		receipt.Status = "denied_hard_stop"
+		receipt.Detail = fmt.Sprintf("hard-stop active (stale=%v reasons=%v); manual intervention required", stale, batch.snapshot.HardStopReasons)
+		return receipt
+	}
+
+	// 4. Verify effect-based authorization (and owner approval if required).
+	hasApproval := strings.TrimSpace(job.ApprovalID) != ""
+	decision, authErr := EvaluateRepairAuthorization(job.Action, batch.policy, hasApproval)
+	if authErr != nil {
+		receipt.Status = "denied_approval"
+		receipt.Detail = authErr.Error()
+		return receipt
+	}
+
+	// An admitted job has no effect until an executor actually runs.
+	if batch.execute == nil {
+		receipt.Status = "failed"
+		receipt.Detail = "Host repair executor unavailable. No action ran."
+		return receipt
+	}
+
+	// 5. Enforce circuit breaker on open-default autonomous repairs.
+	if decision.AllowedWithoutApprove {
+		sig := strings.TrimSpace(job.SignatureID)
+		if sig == "" {
+			sig = string(job.Action)
+		}
+		if _, cbErr := batch.breaker.CheckAndRecord(sig); cbErr != nil {
+			receipt.Status = "denied_circuit_breaker"
+			receipt.Detail = cbErr.Error()
+			return receipt
+		}
+	}
+
+	if execErr := batch.execute(job); execErr != nil {
+		receipt.Status = "failed"
+		receipt.Detail = RedactSecrets(execErr.Error())
+	} else {
+		receipt.Status = "succeeded"
+		receipt.Detail = decision.Reason
+	}
+	return receipt
+}
+
+// hardStopAdmitsDiskSelfHeal reports whether a repair may still run while the
+// snapshot is hard-stopped. Only gc-dangling-images is admitted, only when the
+// sole hard-stop reason is disk-full-floor, and only through the ordinary
+// authorization path, so owner narrowing (RequireApprovalFor /
+// DisableAutoRepairGlobal) and the 2/signature/hour circuit breaker still apply.
+// Any other action or hard-stop reason stays blocked (D-2026-12-11-02 Rule 7).
+func hardStopAdmitsDiskSelfHeal(snapshot ObservationSnapshot, action RepairAction) bool {
+	if action != RepairGCDanglingImages {
+		return false
+	}
+	return len(snapshot.HardStopReasons) == 1 && snapshot.HardStopReasons[0] == "disk-full-floor"
 }
 
 func isAgentActive(store *mcpagents.Store, agentID string) (known bool, active bool, err error) {
@@ -283,17 +303,6 @@ func isAgentActive(store *mcpagents.Store, agentID string) (known bool, active b
 		}
 	}
 	return false, false, nil
-}
-
-func finalizeSpoolJob(workspace, jobPath string, receipt SpoolReceipt) SpoolReceipt {
-	_ = os.Remove(jobPath)
-	receiptsDir := filepath.Join(workspace, filepath.FromSlash(SpoolReceiptsRelDir))
-	_ = os.MkdirAll(receiptsDir, 0o700)
-	encoded, err := json.MarshalIndent(receipt, "", "  ")
-	if err == nil {
-		_ = os.WriteFile(filepath.Join(receiptsDir, receipt.JobID+".json"), append(encoded, '\n'), 0o600)
-	}
-	return receipt
 }
 
 // RenderSystemdUnits returns the host-side systemd unit definitions for

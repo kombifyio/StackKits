@@ -2,24 +2,32 @@ package advancedcatalog
 
 import "github.com/kombifyio/stackkits/internal/advancedcapability"
 
-// applicationReleaseUpdateEntry lists the scoped release update of one
-// application on a managed node. The application-release.update capability
-// names the use case, the exact release, its manifest digest and whether the
-// Owner approved a tested or an untested release; a standalone node runs the
-// same command without one.
-func applicationReleaseUpdateEntry() Operation {
+// The automatic catalog ID selects a distinct CLI admission path. Both paths
+// verify the same signed operation and return the same update result.
+const OperationApplicationReleaseAutomatic = "application-release.update.automatic"
+
+func applicationReleaseUpdateEntry(operation string) Operation {
+	approval := "--owner-approve"
+	modes := Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability}
+	policy := "--accept-untested is required when the capability names an untested release."
+	automatic := operation == OperationApplicationReleaseAutomatic
+	if automatic {
+		approval = "--automatic"
+		modes = capabilityModes
+		policy = "Automatic dispatch requires a tested release in the installed track and a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action."
+	}
 	return Operation{
-		Operation: advancedcapability.OperationApplicationReleaseUpdate, Status: StatusAvailable, SinceRelease: SincePending,
+		Operation: operation, Status: StatusAvailable, SinceRelease: SincePending,
 		Summary: "Move the one application a catalog use case selects to a newer release of its entry image: stop it, retain and read back its data, record the release override in the desired intent, then generate, apply and live verify, rolling back to the prior release and data on failure. " +
-			"The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. --accept-untested is required when the capability names an untested release.",
+			"The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. " + policy,
 		Command: "stackkit use-cases upgrade",
 		Argv: []string{"use-cases", "upgrade", "{useCase}", "--to", "{releaseTag}", "--digest", "{imageDigest}",
-			"--capability", "{capabilityFile}", "--apply", "--owner-approve", "--json"},
+			"--capability", "{capabilityFile}", "--apply", approval, "--json"},
 		OptionalArgs: []OptionalArgs{},
 		Mutates:      true,
 		Requires: Requirements{
 			Capability: true, CapabilityOperation: advancedcapability.OperationApplicationReleaseUpdate,
-			TrustImported: true, OwnerApproval: true,
+			TrustImported: true, OwnerApproval: !automatic,
 		},
 		Inputs: []Input{capabilityInput},
 		Results: []Outcome{
@@ -27,7 +35,7 @@ func applicationReleaseUpdateEntry() Operation {
 			{Status: "failed", ContractRef: ref("stackkit.application-update-result/v1", "cmd/stackkit/commands/use_cases_upgrade_apply.go"), Description: "update_outcome refused (nothing stopped; reason_code names the refusal, an advanced_capability_* code when the capability does not admit the change), rolled_back or rollback_failed."},
 		},
 		Events: []EventPhase{},
-		Modes:  Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability},
+		Modes:  modes,
 	}
 }
 

@@ -27,6 +27,13 @@ func bindHomeAssistantOIDCOwner(ctx context.Context, client *http.Client, baseUR
 		}
 		return errors.New("Home Assistant rejected the custodied OIDC owner binding")
 	}
+	return verifyHomeAssistantOIDCOwner(ctx, client, baseURL, token, userID, binding)
+}
+
+func verifyHomeAssistantOIDCOwner(ctx context.Context, client *http.Client, baseURL, token, userID string, binding HomeAssistantOIDCBinding) error {
+	if binding.Issuer == "" || binding.Subject == "" || userID == "" {
+		return errors.New("Home Assistant OIDC owner binding is incomplete")
+	}
 	var readback struct {
 		UserID      string `json:"userId"`
 		SubjectHash string `json:"subjectHash"`

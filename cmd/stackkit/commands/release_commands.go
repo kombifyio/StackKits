@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"github.com/spf13/cobra"
 )
@@ -47,7 +48,12 @@ var (
 		workspace string,
 		prepare func() (lifecyclemutation.BeginRequest, error),
 	) (publicUpgradeLifecycleSession, error) {
-		return lifecyclemutation.BeginUpgradePrepared(workspace, prepare)
+		return lifecyclemutation.BeginUpgradePrepared(workspace, func() (lifecyclemutation.BeginRequest, error) {
+			if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
+				return lifecyclemutation.BeginRequest{}, err
+			}
+			return prepare()
+		})
 	}
 )
 
@@ -185,6 +191,10 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			ctx, workspace, specFile, strings.TrimSpace(publicUpgradeRecover),
 			publicUpgradeForward, retargetTo,
 		)
+		var serviceErr *servicecontrol.Error
+		if errors.As(recoverErr, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
+			return machineAwareCommandError(cmd, recoverErr)
+		}
 		if publicUpgradeJSON {
 			if writeErr := writeCommandResultStatus(
 				cmd, cmd.CommandPath(),
@@ -209,6 +219,11 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 	policy, err := admitPublicUpgradeKit(kit, publicUpgradeDryRun, publicUpgradeOwnerApprove)
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
+	}
+	if !publicUpgradeDryRun {
+		if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
+			return machineAwareCommandError(cmd, err)
+		}
 	}
 	source := newPublicReleaseSource()
 	resolution, err := (releaseindex.Resolver{
@@ -392,7 +407,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			},
 		)
 		if mutationErr != nil {
-			return fmt.Errorf("begin exclusive lifecycle mutation: %w", mutationErr)
+			return machineAwareCommandError(cmd, fmt.Errorf("begin exclusive lifecycle mutation: %w", mutationErr))
 		}
 		defer mutation.Close()
 		var applicationLifecycleRuns []architectureV2ApplicationLifecycleRun

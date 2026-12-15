@@ -27,6 +27,10 @@ import (
 
 const basementCoreProcessOutputLimit = 256 << 10
 
+// Only an observed difference may advance an approved reconcile. Keep failed
+// observations out of the drift carrier used by the command layer.
+var errBasementCoreStatusUnavailable = errors.New("runtime-status-unavailable: check Docker Compose status and retry verification")
+
 type basementCoreProcessRunner interface {
 	Run(context.Context, []string, string, []string) ([]byte, error)
 }
@@ -357,13 +361,18 @@ func (o *osBasementCoreOperations) observeProject(ctx context.Context, project B
 		return BasementCoreVerifyObservation{}, err
 	}
 	raw, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "ps"), filepath.Dir(composePath), environment)
+	if ctx.Err() != nil {
+		return BasementCoreVerifyObservation{}, ctx.Err()
+	}
 	if err != nil {
 		if isBasementCoreContextTermination(err) {
 			return BasementCoreVerifyObservation{}, err
 		}
-		return BasementCoreVerifyObservation{}, basementCoreObservationDrift(
-			project.ProjectRef, "runtime-status-unavailable", err,
-		)
+		var processErr *basementCoreProcessError
+		if errors.As(err, &processErr) {
+			return BasementCoreVerifyObservation{}, fmt.Errorf("%w (%s)", errBasementCoreStatusUnavailable, processErr)
+		}
+		return BasementCoreVerifyObservation{}, errBasementCoreStatusUnavailable
 	}
 	expectedServices := project.Services
 	if basementCoreJoined(o.workspaceRoot) {
@@ -371,6 +380,9 @@ func (o *osBasementCoreOperations) observeProject(ctx context.Context, project B
 	}
 	services, err := parseBasementCoreComposeStatus(raw, expectedServices)
 	if err != nil {
+		if errors.Is(err, errBasementCoreStatusUnavailable) {
+			return BasementCoreVerifyObservation{}, err
+		}
 		return BasementCoreVerifyObservation{}, basementCoreObservationDrift(
 			project.ProjectRef, "runtime-service-set-changed", err,
 		)
@@ -592,11 +604,20 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 	command.Dir = directory
 	command.Env = append([]string(nil), environment...)
 	output := &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}
-	command.Stdout, command.Stderr = output, output
+	diagnostic := output
+	if args[5] == "ps" {
+		// Keep warnings out of the JSON. Expose only Write so os/exec cannot
+		// bypass its byte limit via the embedded bytes.Buffer.ReadFrom.
+		diagnostic = &basementCoreBoundedBuffer{remaining: basementCoreProcessOutputLimit}
+		command.Stdout = struct{ io.Writer }{output}
+		command.Stderr = struct{ io.Writer }{diagnostic}
+	} else {
+		command.Stdout, command.Stderr = output, output
+	}
 	var runErr error
 	if err := command.Run(); err != nil {
-		runErr = &basementCoreProcessError{output: boundedBasementCoreProcessDiagnostic(output.Bytes()), cause: err}
-	} else if output.exceeded {
+		runErr = &basementCoreProcessError{output: boundedBasementCoreProcessDiagnostic(diagnostic.Bytes()), cause: err}
+	} else if output.exceeded || diagnostic.exceeded {
 		runErr = &basementCoreProcessError{output: "output-exceeded", cause: errors.New("bounded process output exceeded")}
 	}
 	if err := finishFullLocalCompose(ctx, admission, runErr); err != nil {
@@ -629,10 +650,32 @@ type basementCoreComposePS struct {
 	Health  string `json:"Health"`
 }
 
+const basementCoreStatusPending = "runtime-status"
+
+// Docker Compose reports the state and health separately. A stopped service
+// already proves a difference even when its health check has no result.
+func knownBasementCoreStatus(state, health string, healthRequired bool) bool {
+	switch state {
+	case "paused", "restarting", "removing", "dead", "created", "exited":
+		return true
+	case "running":
+		switch health {
+		case "":
+			return !healthRequired
+		case "healthy", "unhealthy", "starting":
+			return true
+		}
+	}
+	return false
+}
+
 func parseBasementCoreComposeStatus(raw []byte, expected []BasementCoreServiceExpectation) ([]BasementCoreServiceObservation, error) {
 	result, pending, err := inspectBasementCoreComposeStatus(raw, expected)
 	if err != nil {
 		return nil, err
+	}
+	if slices.Contains(pending, basementCoreStatusPending) {
+		return nil, errBasementCoreStatusUnavailable
 	}
 	if len(pending) != 0 {
 		return nil, errors.New("Docker Compose status does not prove every pinned Basement core service")
@@ -641,17 +684,32 @@ func parseBasementCoreComposeStatus(raw []byte, expected []BasementCoreServiceEx
 }
 
 func inspectBasementCoreComposeStatus(raw []byte, expected []BasementCoreServiceExpectation) ([]BasementCoreServiceObservation, []string, error) {
+	data := bytes.TrimSpace(raw)
+	if len(data) == 0 {
+		return nil, nil, errBasementCoreStatusUnavailable
+	}
 	var rows []basementCoreComposePS
-	if err := json.Unmarshal(raw, &rows); err != nil {
-		decoder := json.NewDecoder(bytes.NewReader(raw))
+	if data[0] == '[' {
+		if err := json.Unmarshal(data, &rows); err != nil {
+			return nil, nil, errBasementCoreStatusUnavailable
+		}
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(data))
 		for {
 			var row basementCoreComposePS
 			if err := decoder.Decode(&row); errors.Is(err, io.EOF) {
 				break
 			} else if err != nil {
-				return nil, nil, errors.New("Docker Compose status is not bounded JSON")
+				return nil, nil, errBasementCoreStatusUnavailable
 			}
 			rows = append(rows, row)
+		}
+	}
+	// Validate the full observation before counting services. An explicit []
+	// proves an empty project. Missing identity data cannot prove a change.
+	for _, row := range rows {
+		if strings.TrimSpace(row.Service) == "" || strings.TrimSpace(row.Image) == "" {
+			return nil, nil, errBasementCoreStatusUnavailable
 		}
 	}
 	if len(rows) != len(expected) {
@@ -671,7 +729,14 @@ func inspectBasementCoreComposeStatus(raw []byte, expected []BasementCoreService
 			return nil, nil, errors.New("Docker Compose status differs from the pinned Basement core service set")
 		}
 		delete(expectedByRef, row.Service)
-		if strings.ToLower(row.State) != "running" || (want.HealthRequired && health != "healthy") || (!want.HealthRequired && health != "") {
+		// Cloud readiness waits on pending observations. A point-in-time
+		// verification must distinguish incomplete status from a known fault.
+		state := strings.ToLower(row.State)
+		if !knownBasementCoreStatus(state, health, want.HealthRequired) {
+			pending = append(pending, basementCoreStatusPending)
+			continue
+		}
+		if state != "running" || (want.HealthRequired && health != "healthy") || (!want.HealthRequired && health != "") {
 			pending = append(pending, "service:"+want.Ref)
 			continue
 		}

@@ -212,6 +212,67 @@ to complete that use case's custody. No services are deployed by `add`.
 Legacy specs require explicit migration; Advanced and multi-site changes belong
 to Homelab dispatch.
 
+### `stackkit use-cases inspect-update <slug> --json`
+
+Run this read in the managed workspace to check the application **before**
+proposing an update. It needs imported Advanced trust and no update grant.
+The operation `application-release.inspect` returns
+`stackkit.application-update-inspection/v1`. A successful command means the
+check completed. Read `observation` to decide what was measured.
+
+- `measured` identifies one healthy Compose application. The owner-approved
+  trust, applied plan, recovery prerequisites, service intent, open release
+  checkpoint and persisted image must agree across the runtime check.
+  `image_digest` is the plan's image pin. Use `platform_manifest_digest` from
+  the running container for the installed side of a qualification receipt.
+  The image configuration digest cannot substitute for either one.
+- `held` returns a time and a reason code without installation facts. A stop
+  on any service can prevent an update from starting a dependency. Respect
+  `service_stopped_by_owner` until the owner explicitly starts that service
+  and a new observation confirms it. Missing trust, invalid intent, an
+  unhealthy application or a changing installation also prevent a measurement.
+
+`owner_intent=plan_default` means there is no signed override for this
+service. Only `running` identifies an explicit signed running state bound
+to the current plan. Neither value grants permission to update. The caller
+must independently check current ownership, policy, maintenance window,
+group locks, Guard version, installed signed runtime and the exact tested
+release. Never reuse an earlier sample after an error or a hold.
+
+### `stackkit use-cases observe-release <slug> --capability-sha256 <digest> --json`
+
+If a managed update to a tested release lost its reply, use the SHA-256 digest
+of the exact signed capability bytes sent to the node. Include the `sha256:`
+prefix. The observation needs neither the operation ID nor the original file. Run
+it in the original workspace. It never issues an update or starts a service.
+
+The Advanced operation `application-release.observe` returns
+`stackkit.application-release-observation/v1`. A successful read can report
+`unresolved`. Treat that result, missing data or a command error as a hold.
+A zero exit status means the observation completed. Check the result itself.
+
+- The signed record must be the unique latest attempt for this workload.
+  A reused grant, a tied timestamp, an untested release or more than 4,096
+  entries in the release directory leaves recovery on hold. Repeating this
+  read is safe. Never resend the update to obtain an operation ID.
+- `target_running` or `prior_running` identifies the entry image observed at
+  `observed_at`. The current signed Apply receipt, release checkpoint, desired
+  spec and persisted Compose image must agree. The node checks one running,
+  healthy container of that project and service, its image configuration,
+  repository digest and platform, then checks the container and authority again.
+  Even a stopped or one-off second container with the same project and service
+  labels makes the selection ambiguous.
+- `runtime.platform_manifest_digest` comes from the Docker container's
+  [platform-specific image descriptor](https://docs.docker.com/reference/api/engine/version-history/).
+  A Docker engine without this evidence, an absent health check or a change
+  during inspection leaves the observation unresolved. The command does not
+  pull images, resolve tags or contact a registry. OS and architecture come
+  from the local image. If the descriptor also names them, both must agree.
+- Compare the original grant digest, operation, node, workload, receipt,
+  release and platform manifest with the expected change under a fresh,
+  authenticated observation. The CLI reports a point-in-time observation.
+  It cannot clear a Homelab hold or prove that application data was restored.
+
 ### `stackkit use-cases upgrade <slug> --to <release>`
 
 Move one selected application to a newer release of its entry image, with a
@@ -241,9 +302,12 @@ are the catalog default plus any further `releases:` the catalog lists
   runs the override pin for the entry service. The Marketplace's native
   installation recipe, which has no runtime adapter, carries the selected
   Coolify pin directly.
-- `--apply` runs checkpoint, `generate`, `apply` and live `verify` in one
-  command. When one of them fails it rolls back to the prior release and data,
-  applies again and finalizes that rollback. With `--json` the result
+- `--apply` gives checkpoint, `generate`, `apply` and live `verify` up to 20
+  minutes, reserving 10 of the command's 30 minutes for recovery. An earlier
+  caller deadline shortens the first phase. On a confirmed failure the CLI
+  uses the remaining command time to release an incomplete checkpoint or
+  restore the prior data, generate, apply, verify and finalize the rollback.
+  The original update still exits with an error. With `--json` the result
   (`stackkit.application-update-result/v1`) names `update_outcome`
   (`updated`, `rolled_back`, `rollback_failed` or `refused`), `reason_code`
   and the prior and target version, ref and digest, the prior and target
@@ -262,6 +326,98 @@ are the catalog default plus any further `releases:` the catalog lists
   rollback, `--rollback` and `--finalize` stay bound to that record. A
   standalone node refuses `--capability`. A multi-node intent changes through
   Advanced change sets.
+- Homelab can select `application-release.update.automatic` for a new,
+  tested release within the installed track. This entry supplies
+  `--automatic --apply`, the exact target digest and a capability file.
+  The signed scope must include both the UTC deadline and the expected
+  installed platform manifest digest. The selected service must have explicit
+  signed running intent. A plan default or a stopped dependency prevents
+  the change. The node checks Docker's healthy running container against
+  the persisted Compose image and the expected platform manifest. Docker
+  must expose `ImageManifestDescriptor.digest` on the container. A missing
+  descriptor blocks automatic updates. A tag or image ID cannot replace it.
+  The node repeats the check under the lifecycle lock. A changed container,
+  owner intent, plan or grant blocks the change. Any unfinished Apply
+  blocks admission before a release checkpoint is created or accepted.
+  The node resolves the exact target digest for this platform before
+  taking the lock. The owner-signed checkpoint retains the prior and target
+  platform digests. An admitted update retains its recovery path after the
+  window closes.
+
+  On nodes that run Core locally, keep `stackkit-server` beside the
+  `stackkit` executable in the installed release package. The read-only
+  inspection and managed update check the local server before the update
+  stops the application. New signed release records preserve this
+  requirement across restarts. A Core on another node and the optional
+  Marketplace helper do not create this requirement.
+
+  Older managed records omit the placement decision. Without the server,
+  recovery can proceed only if the current verified Apply still matches
+  the original plan, specification and node and shows no local Core.
+  If that proof is unavailable, recovery needs the complete package.
+
+  If `release_package_incomplete` appears, restore the complete verified
+  package on the node. The server must be readable, executable and built
+  for that operating system and CPU. The check does not authenticate
+  the package or download replacements. If an update was interrupted,
+  inspect the original operation with `use-cases upgrade --status <id>`.
+  Request its rollback after correcting the package. Managed rollback
+  checks the package again before restoring any volumes or advancing
+  rollback state. Keep the existing checkpoint and any automatic update
+  hold in place. Standalone owner operations and cancellation of an
+  incomplete checkpoint that only resumes the existing app are unchanged.
+
+  If inspection or a managed update reports `guard_profile_unavailable`,
+  repair the Guard executor installation on the node before retrying.
+  The canonical Guard workspace needs its root-owned state directory to
+  publish the verified Apply result. Inspection and forward updates check
+  this directory without creating it. A missing directory or unsafe
+  ownership or permissions holds the update before it stops the app.
+  An existing rollback remains available and still requires verification.
+
+  After live verification the command reads the running image again.
+  For an automatic checkpoint, successful update and rollback results
+  carry `verified_runtime` with the operation, capability, workload, image
+  digest, running platform manifest, health and UTC observation time.
+  An uncertain target readback reports `outcome_unknown` and keeps the
+  checkpoint. A confirmed convergence failure still starts recovery.
+  The node verifies the restored image before deleting the retained data.
+  If that check fails, the operation stays open for recovery.
+
+  During an automatic target Apply the node signs the operation, capability,
+  plan, request and completed roots together. If a signal kills Apply
+  before it records the failure, a supervisor with time left can recover.
+  If the supervisor also exits, an owner-approved rollback of the same
+  operation can reconstruct the missing evidence. Both paths require
+  unchanged signed running intent, the generated target plan, the saved
+  request and settled journal entries. Only the selected workload may have
+  failed. Docker must confirm that its entry container exited with the
+  expected image and platform. Recovery never reruns the target Apply.
+
+  If evidence is missing, changed or inconclusive, the node keeps the
+  checkpoint. Inspect the operation with `use-cases upgrade --status <id>`
+  before intervening. A completed Apply without its final receipt is
+  ambiguous and requires reconciliation. A new grant cannot resume it.
+  If a failure archive is damaged, preserve it and the active checkpoint
+  for inspection. Recovery will never overwrite a conflicting archive.
+
+  Once rollback has started durably, the node can retire the exact active
+  checkpoint covered by the signed failure archive. After verifying the
+  healthy release, finalization keeps the newest verified archive per node
+  and workload. Cleanup leaves ties, unverifiable files, release records
+  and execution journals intact.
+
+  After rollback, repeat `stackkit use-cases inspect-update <slug> --json`.
+  The signed running intent is bound to the applied plan and service
+  contract. A new grant alone cannot renew it. If the check reports
+  `owner_intent_unverified`, verify the current service identity and signed
+  intent. Only the owner can authorize a new start for the current plan.
+  Never start a stopped service to clear an automatic update hold.
+
+  This mode rejects `--owner-approve`, `--accept-untested`, test faults,
+  checkpoint resumes and manual rollback or finalization. A manual update
+  requires its own approval and a capability without automatic policy fields.
+  The catalog entry alone does not schedule an update or opt anyone in.
 - A StackKits release whose default release is at or above an override
   supersedes it: its default pin runs and the override is inert. A newer
   in-track override is kept. `--overrides [--json]` reports each override as
@@ -288,8 +444,7 @@ are the catalog default plus any further `releases:` the catalog lists
   files together before the prior image starts again; a StackKits upgrade
   never moves Coolify to an earlier release (also not from an applied override
   to an earlier default). PostgreSQL 15 and Redis 7 stay with the StackKits
-  release. A `rollback_failed` result names the restore command
-  (`stackkit use-cases upgrade --rollback <operation-id> --owner-approve`).
+  release.
 
 ```bash
 stackkit use-cases upgrade vault --to 1.37.6 --digest sha256:<digest> --accept-untested --owner-approve --apply --json
@@ -342,6 +497,28 @@ both as the catalog operations `application-release.rollback` and
 interrupted checkpoint, and `--rollback` on one releases it and restarts the
 unchanged application. The retained copy lives on the same disk; it is a
 rollback checkpoint, not a backup.
+
+#### If an application update stops
+
+If the forward phase times out, is cancelled, or loses a child to a signal,
+the CLI leaves the checkpoint in place. It cannot tell whether work started
+by that child is still running. A returned `rollback_failed` can mean either
+that recovery could not safely start or that recovery stopped partway through.
+A killed CLI may leave no result at all.
+
+1. Read `stackkit use-cases upgrade --status <operation-id>`. Keep the
+   operation ID. If the record cannot be verified, stop. The CLI omits
+   `operation_state` when it cannot read the record after a failure.
+2. Confirm that the previous work has stopped. For `checkpointed` or
+   `rollback-started`, restoring the checkpoint **discards writes made since
+   that checkpoint**. Decide whether to restore before approving it.
+3. To complete recovery of an open operation, run
+   `stackkit use-cases upgrade <slug> --rollback <operation-id> --apply --owner-approve`.
+   For `checkpoint-started` this releases the incomplete copy and restarts the
+   unchanged application. For `rolled-back` the prior data is already back.
+   The command skips the data copy and runs generate, apply, live verify and
+   finalize. A plain `--rollback` cannot finish that step. A separate recovery
+   request has its own 30-minute limit.
 
 ### `stackkit secrets materialize`
 
@@ -656,17 +833,42 @@ observation, it reports `source: verified-apply-evidence` and `live: false`
 instead of inventing current service health. Local Basement probes remain a
 separate truthful `runtime.live: true` result when they actually ran.
 
+### `stackkit diagnose`
+
+`stackkit diagnose --json` reports host observations such as free disk space,
+clock skew and the presence of the custody directory. Use `--write-snapshot`
+to save the same observations for the local server. The watchdog also
+refreshes this snapshot.
+
+The host check leaves `coreHealth.status` at `unknown`. Readers of
+`stackkit.observation-snapshot/v1` must accept a nullable boolean for
+`tlsStatus.healthy`. A `null` value means the certificate was never checked
+in this snapshot. Only an observed failure warrants `false`.
+
+A fresh snapshot with no hard stops can still have unmeasured services.
+On an applied deployment, run
+`stackkit drift detect --json` to check the local runtime against the
+verified plan. Certificate health needs a separate certificate check.
+
 ### `stackkit drift`
 
-`stackkit drift detect [--json]` reuses the read-only Architecture-v2
-verification boundary. It verifies the canonical Plan, generated artifacts,
-owner-signed Apply evidence, local Owner binding, exact Basement Compose
-runtime, services, and probes without `tofu refresh`, output locks, lifecycle
-logs, or persisted state. JSON is returned as `stackkit.drift-report/v1`
-inside `stackkit.command-result/v1`. Verified runtime Compose, service-set, and
-health deviations return `hasDrift: true`; Plan, artifact, Apply-evidence,
-Owner-custody, and signature/integrity failures remain hard fail-closed rather
-than being downgraded to ordinary drift. Under the `terramate` generation
+`stackkit drift detect [--json]` checks the canonical Plan, generated
+artifacts, owner-signed Apply evidence and local Owner binding. On a local
+Basement deployment it compares the Compose definition, services and probes
+with the applied plan. It leaves the running deployment unchanged. It records
+the report locally under the lifecycle lock and can notify the Owner of drift.
+JSON returns `stackkit.drift-report/v1` inside `stackkit.command-result/v1`.
+
+An observed change to the Compose definition, service set or health returns
+`hasDrift: true`. If Docker Compose fails or returns unreadable status, the
+command fails with `runtime-status-unavailable`. Check Docker and Compose,
+then retry `stackkit drift detect --json`. A blank response leaves the state
+unknown. An explicit empty list (`[]`) shows that the expected services are
+missing. Standard reconcile checks again and stops before preparing a repair
+if it cannot read the status, even with Owner approval. Invalid Plan, artifact,
+Apply, Owner or signature evidence also stops detection.
+
+Under the `terramate` generation
 target the report also carries one `stacks` entry per stack of the local host
 project from a read-only detailed-exitcode `tofu plan` run through Terramate,
 an overall `status` and one `advanced.drift.stack` progress event per stack
@@ -1740,6 +1942,54 @@ the registered product code, preferring the nested artifact cause. Recognized
 host/runtime conditions keep their existing reason and retryability. Unknown
 typed codes use the generic command reason. Typed error messages are fixed
 public text; paths, diagnostic fields and underlying causes are not serialized.
+
+### Restarting a managed service
+
+For services managed by the resolved plan, the node checks signed intent
+under the lifecycle lock before a restart. This includes delayed automated
+restarts and pilot log cleanup, which recreates a component. Adopted
+applications use a separate power control path.
+
+If the current plan and service contract match a signed stop,
+`stackkit service restart <service-key> --owner-approve` returns the
+non-retryable denial `service_stopped_by_owner` in machine output.
+The restart API returns HTTP 409 with the same error code. Leave the
+service stopped until the owner explicitly authorizes `service start`.
+Log reads remain available.
+
+A stale stop retains its plan or contract error. Invalid signed state also
+prevents the action. In either case, keep automation paused for that
+service and reconcile the plan and signed state before requesting a start.
+
+### Applying changes while a managed service is stopped
+
+Compose can start other services in the same project, including dependencies.
+Before preparing the host, `stackkit apply` checks the verified plan against
+signed service intent under the lifecycle lock. A matching stop defers the
+entire Apply. A narrower plan that omits the stopped service leaves its
+intent intact. A stale binding for a selected stopped service blocks Apply
+and takes precedence over a matching stop for another service.
+
+For a release change, both the target and the rollback release may run
+their own Apply. A signed stop anywhere in the workspace therefore defers
+the upgrade before checkpoint creation. This includes application release
+checkpoints and transactions that share the kit upgrade mechanism.
+Read-only inspection and upgrade dry runs remain available.
+
+`stackkit apply --json` and `stackkit upgrade --json` report a matching
+stop as `denied` with `reasonCode: service_stopped_by_owner` and
+`retryable: false`. Approval of the change does not authorize a start.
+Keep the update pending until the owner explicitly starts the service.
+Never start a service automatically to clear this condition.
+
+If an older, interrupted upgrade would need to replay Apply, recovery
+also checks for stops before replay. Preserve the journal and checkpoint
+for operator review if replay is blocked. Use `stackkit status --json` to
+record the current state and include the operation ID in the support case.
+Do not delete the journal or clear signed intent to force a rollback.
+Recovery can still report completed operations and release a checkpoint
+that never reached the target.
+Do not delete the state file to force a restart.
 
 ### `stackkit service manager <workload-ref>`
 

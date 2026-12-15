@@ -21,9 +21,11 @@ type applyResumeReport struct {
 	SkippedRoots []string `json:"skippedRoots"`
 }
 type applyCheckpoint struct {
-	PlanHash                 string   `json:"planHash"`
-	RequestDigest            string   `json:"requestDigest"`
-	CompletedRoots           []string `json:"completedRoots"`
+	PlanHash                 string                `json:"planHash"`
+	RequestDigest            string                `json:"requestDigest"`
+	CompletedRoots           []string              `json:"completedRoots"`
+	Release                  *releaseApplyProgress `json:"release,omitempty"`
+	existing                 bool
 	workspace, node          string
 	roots, previous, skipped []string
 	tx                       *confinedfs.Transaction
@@ -49,6 +51,7 @@ func openApplyCheckpoint(workspace string, tx *confinedfs.Transaction, hash stri
 			return nil, fmt.Errorf("checkpoint contains unselected root %q", root)
 		}
 	}
+	cp.existing = true
 	cp.previous = slices.Clone(cp.CompletedRoots)
 	return cp, nil
 }
@@ -94,10 +97,20 @@ func (cp *applyCheckpoint) committed(digest string, target runtimeexecutor.Runti
 	if slices.Contains(cp.CompletedRoots, root) {
 		return nil
 	}
-	cp.CompletedRoots = append(cp.CompletedRoots, root)
-	cp.RequestDigest = digest
-	slices.Sort(cp.CompletedRoots)
-	data, err := json.Marshal(cp)
+	// A signing or filesystem failure must leave the preceding durable
+	// checkpoint as the only in-memory evidence of completed roots.
+	next := *cp
+	if cp.Release != nil {
+		release := *cp.Release
+		next.Release = &release
+	}
+	next.CompletedRoots = append(slices.Clone(cp.CompletedRoots), root)
+	next.RequestDigest = digest
+	slices.Sort(next.CompletedRoots)
+	if err := next.signReleaseProgress(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(&next)
 	if err != nil {
 		return err
 	}
@@ -116,6 +129,7 @@ func (cp *applyCheckpoint) committed(digest string, target runtimeexecutor.Runti
 	if _, err = view.WriteAtomic0600(applyCheckpointPath, data); err != nil {
 		return err
 	}
+	cp.Release, cp.CompletedRoots, cp.RequestDigest = next.Release, next.CompletedRoots, next.RequestDigest
 	rolloutEvent("apply.root", "completed", "OpenTofu root completed", map[string]string{"root": root})
 	return nil
 }

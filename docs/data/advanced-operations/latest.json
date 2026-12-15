@@ -145,6 +145,11 @@
       "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
     },
     {
+      "name": "capabilitySha256",
+      "description": "SHA-256 of the exact managed release capability bytes.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    {
       "name": "imageDigest",
       "description": "Exact sha256 manifest digest of the release.",
       "pattern": "^sha256:[0-9a-f]{64}$"
@@ -445,6 +450,80 @@
       }
     },
     {
+      "operation": "application-release.inspect",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Measure a managed application's current image and owner intent before an update. A held observation supplies no installation facts. This read never grants permission to update.",
+      "command": "stackkit use-cases inspect-update",
+      "argv": [
+        "use-cases",
+        "inspect-update",
+        "{useCase}",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": true,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-update-inspection/v1",
+          "schema": "cmd/stackkit/commands/use_cases_inspect_update.go",
+          "description": "Read completed. Only measured identifies a healthy installation. Treat held or missing evidence as unavailable."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "denied",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-release.observe",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Check the running image and health after losing a managed update reply. Only target_running and prior_running name a verified image. An unresolved observation leaves recovery on hold.",
+      "command": "stackkit use-cases observe-release",
+      "argv": [
+        "use-cases",
+        "observe-release",
+        "{useCase}",
+        "--capability-sha256",
+        "{capabilitySha256}",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-release-observation/v1",
+          "schema": "cmd/stackkit/commands/use_cases_observe_release.go",
+          "description": "Read completed. Check observation for target_running, prior_running or unresolved before interpreting the result. A read never settles a claim."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "denied",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "application-release.rollback",
       "status": "available",
       "sinceRelease": "pending",
@@ -545,6 +624,64 @@
       "events": [],
       "modes": {
         "standard": "allowed",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "application-release.update.automatic",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Move the one application a catalog use case selects to a newer release of its entry image: stop it, retain and read back its data, record the release override in the desired intent, then generate, apply and live verify, rolling back to the prior release and data on failure. The result (stackkit.application-update-result/v1) names update_outcome, reason_code and the prior and target release and StackSpec hash. Automatic dispatch requires a tested release in the installed track and a signed deadline and expected installed platform manifest digest. It cannot authorize a checkpoint resume, test fault or manual action.",
+      "command": "stackkit use-cases upgrade",
+      "argv": [
+        "use-cases",
+        "upgrade",
+        "{useCase}",
+        "--to",
+        "{releaseTag}",
+        "--digest",
+        "{imageDigest}",
+        "--capability",
+        "{capabilityFile}",
+        "--apply",
+        "--automatic",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-release.update",
+        "trustImported": true,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "Command-result data: update_outcome updated, the operation ID, prior and target release and the target StackSpec hash now in effect."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "update_outcome refused (nothing stopped; reason_code names the refusal, an advanced_capability_* code when the capability does not admit the change), rolled_back or rollback_failed."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "denied",
         "advanced": "capability"
       }
     },
@@ -722,7 +859,7 @@
       "operation": "application.connector",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Exact local Home Assistant connector setup or read-only signed receipt reconciliation; credential custody remains on the node.",
+      "summary": "Home Assistant owner setup and local key maintenance. Receipt observation never changes the key.",
       "command": "stackkit setup connector",
       "argv": [
         "setup",
@@ -736,7 +873,14 @@
         "--json",
         "--owner-approve"
       ],
-      "optionalArgs": [],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--enable-assist-if-missing"
+          ],
+          "description": "Owner-approved enrollment may add a missing MCP Server with Assist. Existing entries are preserved."
+        }
+      ],
       "mutates": true,
       "requires": {
         "capability": false,
@@ -771,7 +915,7 @@
       "operation": "application.connector.verify",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Exact local Home Assistant connector setup or read-only signed receipt reconciliation; credential custody remains on the node.",
+      "summary": "Home Assistant owner setup and local key maintenance. Receipt observation never changes the key.",
       "command": "stackkit setup connector",
       "argv": [
         "setup",
@@ -785,7 +929,14 @@
         "--json",
         "--verify-only"
       ],
-      "optionalArgs": [],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--observe-only"
+          ],
+          "description": "Verify the original receipt without renewing a key or rewriting the handover."
+        }
+      ],
       "mutates": false,
       "requires": {
         "capability": false,

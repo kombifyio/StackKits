@@ -153,6 +153,7 @@
     "clients": [],
     "vendor": {
       "name": "Paperless-ngx",
+      "website": "https://github.com/paperless-ngx/paperless-ngx",
       "docs": "https://docs.paperless-ngx.com",
       "license": "GPL-3.0"
     }

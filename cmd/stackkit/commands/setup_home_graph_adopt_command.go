@@ -121,13 +121,13 @@ func adoptHomeGraph(ctx context.Context, workspace string, client *http.Client, 
 	}
 	// An inventory records the pending adoption; an apply records the links
 	// made so far even when it failed part-way, so the next run resumes.
-	if runErr == nil || request.Mode == homegraph.AdoptionApply {
+	if request.Mode != homegraph.AdoptionNetwork && (runErr == nil || request.Mode == homegraph.AdoptionApply) {
 		if saveErr := saveHomeGraphMapping(workspace, next); saveErr != nil && runErr == nil {
 			runErr = saveErr
 		}
 	}
 	if runErr != nil {
-		if request.Mode == homegraph.AdoptionInventory {
+		if request.Mode == homegraph.AdoptionInventory || request.Mode == homegraph.AdoptionNetwork {
 			return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphUnavailable, message: "the Home Assistant registries could not be read", guidance: "Verify the Home Assistant connector and retry.", retry: true}
 		}
 		return homegraph.AdoptionResult{}, &homeGraphFailure{reason: homeGraphApplyFailed, message: "the adoption could not be applied to Home Assistant", guidance: "Run the inventory again; links made so far are kept and the registry backup is on the node.", retry: true}

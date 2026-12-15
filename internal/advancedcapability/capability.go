@@ -107,6 +107,9 @@ type Request struct {
 	TransferReceive         *wire.TransferReceive
 	OwnApplicationLifecycle *wire.OwnApplicationLifecycle
 	ApplicationRelease      *wire.ApplicationRelease
+	// AutomaticApplicationUpdate selects the policy-authorized command. The
+	// signed applicationRelease must independently carry both policy limits.
+	AutomaticApplicationUpdate bool
 	// InstalledPlatformManifestDigest is the node's own installed per-platform
 	// image manifest digest; a release capability that names an expected old
 	// digest is admitted only when it matches.

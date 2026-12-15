@@ -2,8 +2,10 @@ package hostcustody
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -94,6 +96,41 @@ func HandOverToLocalConsumer(path string, value []byte) error {
 	}
 	defer directory.Close()
 	return directory.Sync()
+}
+
+// LocalConsumerHas checks the actual private file without creating a
+// directory, changing its permissions or repairing a missing handover.
+func LocalConsumerHas(path string, value []byte) bool {
+	if path == "" || len(value) == 0 {
+		return false
+	}
+	dir := filepath.Dir(path)
+	parent, err := os.Lstat(dir)
+	if err != nil || !parent.IsDir() || parent.Mode().Perm() != 0700 {
+		return false
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	name := filepath.Base(path)
+	seen, err := root.Lstat(name)
+	if err != nil || !seen.Mode().IsRegular() || seen.Mode().Perm() != 0600 || seen.Size() != int64(len(value)) {
+		return false
+	}
+	file, err := root.Open(name)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(seen, opened) {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(file, int64(len(value))+1))
+	defer clear(raw)
+	return err == nil && subtle.ConstantTimeCompare(raw, value) == 1
 }
 
 // WithdrawFromLocalConsumer removes the file at path when owns says its

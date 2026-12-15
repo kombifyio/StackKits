@@ -380,6 +380,11 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 			} else if verb != "control" {
 				return errors.New("unsupported application operation")
 			}
+			// The latest verified receipt is the owner's intent. Re-read it
+			// under the lifecycle lock before creating or resuming a restart.
+			if verb == "control" && o.action == "restart" && (adopted.Action == "stop" || adopted.PowerState == "stopped") {
+				return errors.New("application_stopped_by_owner: an explicit start is required after an owner stop")
+			}
 		}
 		id := o.operationID
 		if id == "" {
@@ -403,6 +408,11 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 					return errors.New("operation_conflict: operation belongs to another application action")
 				}
 				if op.Status == applicationlifecycle.StatusFailed {
+					// A refused restart stays refused for this ID even if the
+					// native owner has brought the container back up since.
+					if verb == "control" && o.action == "restart" && !op.Dispatched && strings.HasPrefix(op.LastError, nativehost.AdoptedApplicationNotRunning+":") {
+						return errors.New(op.LastError)
+					}
 					_, err = store.Transition(contract, applicationlifecycle.TransitionRequest{ID: id, Status: applicationlifecycle.StatusRunning})
 					if err != nil {
 						return err
@@ -439,10 +449,9 @@ func executeApplication(ctx context.Context, workspace, workload, verb string, o
 					err = errors.New("outcome_unknown: retained application control was dispatched; observed source does not prove its intended result; read-only reconciliation cannot repeat it")
 				}
 			} else {
-				if err := store.MarkAdoptionDispatch(contract, id, intent); err != nil {
-					return fail(err)
-				}
-				observation, err = nativehost.ControlAdoptedApplication(ctx, *contract.Adoption, adopted.Source, o.action)
+				observation, err = nativehost.ControlAdoptedApplication(ctx, *contract.Adoption, adopted.Source, o.action, func() error {
+					return store.MarkAdoptionDispatch(contract, id, intent)
+				})
 			}
 			if err != nil {
 				return fail(err)
@@ -476,6 +485,9 @@ type applicationFailure struct {
 func (e *applicationFailure) Error() string { return e.cause.Error() }
 func (e *applicationFailure) Unwrap() error { return e.cause }
 func (e *applicationFailure) ActionableError() actionableerror.Contract {
+	if e.reason == "application_stopped_by_owner" || e.reason == nativehost.AdoptedApplicationNotRunning {
+		return actionableerror.New("stackkit_command_failed", e.reason, e.message, []string{e.guidance}, false)
+	}
 	return actionableerror.New("stackkit_command_failed", e.reason, e.message, []string{e.guidance, "The application remains under its native ownership; no successful adoption is inferred."}, false)
 }
 
@@ -484,6 +496,8 @@ func applicationCommandError(err error) error {
 		return nil
 	}
 	for _, detail := range []struct{ reason, message, guidance string }{
+		{"application_stopped_by_owner", "The owner stopped this adopted application.", "Leave it stopped until the owner explicitly requests a start."},
+		{nativehost.AdoptedApplicationNotRunning, "The adopted container was stopped when this restart was requested.", "Check why it stopped. If it is still stopped, request an explicit start from the owner. Use a new operation ID for a new restart."},
 		{"unsupported_source", "The existing application is outside the supported adoption profile.", "Use an admitted official container for a supported First-Class profile (smart-home/Home Assistant, vault/Vaultwarden, or files/Cloudreve) with one exclusive persistent data mount, non-privileged runtime, and supported listener or host networking."},
 		{"missing_native_grant", "The existing native Owner grant is missing, private custody is invalid, or authentication could not be verified.", "Place a current existing native Owner accessToken in the private workspace-relative --owner-file; keep native sign-in and token issuance in the application."},
 		{"source_identity_conflict", "The inspected application does not match the approved source identity.", "Select the full immutable container ID, exact admitted image and matching native Owner, then inspect again."},

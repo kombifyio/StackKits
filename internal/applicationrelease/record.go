@@ -47,9 +47,23 @@ const (
 
 var operationPattern = regexp.MustCompile(`^release\.[a-z0-9][a-z0-9-]{0,62}\.[0-9]{8}T[0-9]{6}Z$`)
 
+var platformManifestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var releaseIntentServicePattern = regexp.MustCompile(`^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$`)
+
+// ReleaseIntent binds the exact signed running intent admitted before a
+// release operation. Older records can omit it but cannot prove this binding.
+type ReleaseIntent struct {
+	ServiceKey string `json:"serviceKey"`
+	Revision   uint64 `json:"revision"`
+	Digest     string `json:"digest"`
+}
+
 type Image struct {
 	Ref    string `json:"ref"`
 	Digest string `json:"digest"`
+	// Automatic checkpoints retain both platform manifests in the owner's
+	// signed record. Recovery never has to resolve the old image online.
+	PlatformManifestDigest string `json:"platformManifestDigest,omitempty"`
 }
 
 type Readback struct {
@@ -113,9 +127,13 @@ type Record struct {
 	TargetUntested bool `json:"targetUntested,omitempty"`
 	// Managed is set when Homelab manages the node; the intent change was
 	// admitted by that capability, and resume and rollback stay bound to it.
-	Managed        *ManagedAuthority `json:"managed,omitempty"`
-	PriorSpecHash  string            `json:"priorSpecHash"`
-	TargetSpecHash string            `json:"targetSpecHash"`
+	Managed       *ManagedAuthority `json:"managed,omitempty"`
+	RunningIntent *ReleaseIntent    `json:"runningIntent,omitempty"`
+	// The managed node's verified local Core placement survives generation
+	// of a different plan and a supervisor restart. Older records omit it.
+	RequiresLocalServer *bool  `json:"requiresLocalServer,omitempty"`
+	PriorSpecHash       string `json:"priorSpecHash"`
+	TargetSpecHash      string `json:"targetSpecHash"`
 	// PriorSpec and TargetSpec are the exact canonical StackSpec bytes.
 	PriorSpec        []byte   `json:"priorSpec"`
 	TargetSpec       []byte   `json:"targetSpec"`
@@ -158,6 +176,10 @@ func CanAdvance(from, next State) bool {
 }
 
 func (record Record) validate() error {
+	if record.RunningIntent != nil && (!releaseIntentServicePattern.MatchString(record.RunningIntent.ServiceKey) ||
+		record.RunningIntent.Revision == 0 || !platformManifestPattern.MatchString(record.RunningIntent.Digest)) {
+		return errors.New("applicationrelease: invalid running intent binding")
+	}
 	if record.APIVersion != APIVersion || !ValidOperationID(record.OperationID) ||
 		record.UseCaseRef == "" || record.WorkloadRef == "" || record.ModuleRef == "" || record.NodeRef == "" || record.ComposeProject == "" || record.EntryComponent == "" ||
 		record.PriorRelease == "" || record.TargetRelease == "" || record.PriorRelease == record.TargetRelease ||
@@ -166,6 +188,13 @@ func (record Record) validate() error {
 		len(record.PriorSpec) == 0 || len(record.TargetSpec) == 0 || record.PlanHash == "" || record.KopiaHelperImage == "" ||
 		len(record.Volumes) == 0 || record.CreatedAt.IsZero() || record.UpdatedAt.Before(record.CreatedAt) {
 		return errors.New("applicationrelease: record is incomplete")
+	}
+	if record.PriorImage.PlatformManifestDigest != "" || record.TargetImage.PlatformManifestDigest != "" {
+		if record.Managed == nil || record.Managed.TestFault != "" || record.TargetUntested ||
+			!platformManifestPattern.MatchString(record.PriorImage.PlatformManifestDigest) ||
+			!platformManifestPattern.MatchString(record.TargetImage.PlatformManifestDigest) {
+			return errors.New("applicationrelease: invalid automatic platform manifests")
+		}
 	}
 	if !validRuntimeFiles(record.RuntimeFiles) {
 		return errors.New("applicationrelease: record runtime files are invalid")

@@ -59,9 +59,9 @@ type LiveDriftItem struct {
 	Detail  string `json:"detail"`
 }
 
-// TLSStatus summarizes certificate health without any private key material.
+// TLSStatus summarizes certificate health. A nil Healthy means no check ran.
 type TLSStatus struct {
-	Healthy       bool       `json:"healthy"`
+	Healthy       *bool      `json:"healthy"`
 	Mode          string     `json:"mode"` // acme-public, owner-ca, unknown
 	EarliestExpAt *time.Time `json:"earliestExpiresAt,omitempty"`
 	Detail        string     `json:"detail,omitempty"`
@@ -290,12 +290,13 @@ func CollectHostSnapshot(workspace string, clockSkew time.Duration, now time.Tim
 		CoreHealth: ComponentHealth{
 			Name:        "core",
 			BlastRadius: BlastRadiusCore,
-			Status:      "healthy",
+			Status:      "unknown",
+			Detail:      "Core services were not checked. On an applied deployment, run stackkit drift detect --json.",
 		},
 		AppHealth: []ComponentHealth{},
 		TLSStatus: TLSStatus{
-			Healthy: true,
-			Mode:    "unknown",
+			Mode:   "unknown",
+			Detail: "TLS certificate health was not checked.",
 		},
 		DiskRAMClock: HostResources{
 			DiskFreeBytes:  diskFree,
@@ -456,7 +457,7 @@ var builtinPlaybooks = map[string]PlaybookEntry{
 	"appsetup-degraded":          {ID: "appsetup-degraded", BlastRadius: BlastRadiusApp, Summary: "Optional Tier-2 app personalization failed.", AutoRepairEffect: string(RepairRetryAppSetup), OpenDefaultAllowed: true, Guidance: "Run `stackkit retry-appsetup <workload>`."},
 	"coolify-proxy-port-drift":   {ID: "coolify-proxy-port-drift", BlastRadius: BlastRadiusExtension, Summary: "Coolify proxy drifted toward host ports 80/443 or ACME.", AutoRepairEffect: string(RepairReconcileCoolifyProxy), OpenDefaultAllowed: true, Guidance: "Run `stackkit repair reconcile-coolify-proxy`."},
 	"adguard-dns-down":           {ID: "adguard-dns-down", BlastRadius: BlastRadiusCore, Summary: "Local AdGuard Home resolver is unreachable.", AutoRepairEffect: string(RepairRestartService), OpenDefaultAllowed: true, Guidance: "Restart AdGuard; Connected uses pinned fallback DNS, Offline stays local-only."},
-	"disk-full-floor":            {ID: "disk-full-floor", BlastRadius: BlastRadiusHost, Summary: "Free disk space dropped below safe floor.", RequiresHumanApproval: true, HardStop: true, Guidance: "Hard-stop automation; free disk space manually (gc-dangling-images requires explicit owner approval)."},
+	"disk-full-floor":            {ID: "disk-full-floor", BlastRadius: BlastRadiusHost, Summary: "Free disk space dropped below safe floor.", AutoRepairEffect: string(RepairGCDanglingImages), OpenDefaultAllowed: true, HardStop: true, Guidance: "Self-heal first: gc-dangling-images reclaims dangling images and build cache under the circuit breaker, then re-run diagnose (D-2026-12-11-02); lifecycle mutations stay hard-stopped until free space recovers."},
 	"clock-skew-exceeded":        {ID: "clock-skew-exceeded", BlastRadius: BlastRadiusHost, Summary: "Host clock skew exceeds safety threshold.", RequiresHumanApproval: true, HardStop: true, Guidance: "Hard-stop automation; restore NTP/RTC time synchronization."},
 	"custody-missing-or-corrupt": {ID: "custody-missing-or-corrupt", BlastRadius: BlastRadiusHost, Summary: "Node custody directory missing or unreadable.", RequiresHumanApproval: true, HardStop: true, Guidance: "Hard-stop automation; restore custody from verified Kopia backup with Owner approval."},
 	"circuit-breaker-tripped":    {ID: "circuit-breaker-tripped", BlastRadius: BlastRadiusHost, Summary: "Auto-repair reached max 2 repairs/signature/hour.", RequiresHumanApproval: true, HardStop: true, Guidance: "Automation halted; inspect incident envelope and resolve manually."},

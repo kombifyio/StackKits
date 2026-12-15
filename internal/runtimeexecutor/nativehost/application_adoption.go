@@ -534,13 +534,17 @@ func resolveAdoptionContainerPort(profile applicationlifecycle.AdoptionProfileSp
 	return port, nil
 }
 
+// AdoptedApplicationNotRunning identifies a terminal pre-dispatch refusal in
+// the operation journal. An external start must not revive the same request.
+const AdoptedApplicationNotRunning = "application_not_running"
+
 // ControlAdoptedApplication extends the same bounded Docker process boundary
 // used by standalone Compose; it never renders, creates or removes a container.
-func ControlAdoptedApplication(ctx context.Context, contract applicationlifecycle.AdoptionContract, source applicationlifecycle.AdoptionSource, action string) (AdoptionObservation, error) {
-	return controlAdoptedApplication(ctx, osStandaloneComposeDockerCLI{}, contract, source, action)
+func ControlAdoptedApplication(ctx context.Context, contract applicationlifecycle.AdoptionContract, source applicationlifecycle.AdoptionSource, action string, markDispatch func() error) (AdoptionObservation, error) {
+	return controlAdoptedApplication(ctx, osStandaloneComposeDockerCLI{}, contract, source, action, markDispatch)
 }
 
-func controlAdoptedApplication(ctx context.Context, docker standaloneComposeDockerCLI, contract applicationlifecycle.AdoptionContract, source applicationlifecycle.AdoptionSource, action string) (AdoptionObservation, error) {
+func controlAdoptedApplication(ctx context.Context, docker standaloneComposeDockerCLI, contract applicationlifecycle.AdoptionContract, source applicationlifecycle.AdoptionSource, action string, markDispatch func() error) (AdoptionObservation, error) {
 	if action != "start" && action != "stop" && action != "restart" {
 		return AdoptionObservation{}, errors.New("unsupported application control action")
 	}
@@ -550,6 +554,19 @@ func controlAdoptedApplication(ctx context.Context, docker standaloneComposeDock
 	}
 	if current.Source.Revision != source.Revision || current.Source.ImageID != source.ImageID {
 		return AdoptionObservation{}, errors.New("stale_revision: adopted runtime configuration changed; replan before control")
+	}
+	// A native stop may have occurred after the last StackKits receipt.
+	// Docker restart would silently start a stopped container.
+	if action == "restart" && !current.Running {
+		return AdoptionObservation{}, errors.New(AdoptedApplicationNotRunning + ": an adopted container must be running to restart")
+	}
+	// A refusal during inspection has no uncertain effect to reconcile.
+	// Persist the dispatch immediately before the only power command.
+	if markDispatch == nil {
+		return AdoptionObservation{}, errors.New("application control requires a dispatch journal")
+	}
+	if err := markDispatch(); err != nil {
+		return AdoptionObservation{}, err
 	}
 	if _, err := docker.Run(ctx, []string{action, source.ContainerID}); err != nil {
 		return AdoptionObservation{}, err

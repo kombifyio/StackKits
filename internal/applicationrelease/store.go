@@ -192,6 +192,8 @@ func sameIdentity(previous, next Record) bool {
 		previous.PriorRelease != next.PriorRelease || previous.PriorImage != next.PriorImage ||
 		previous.TargetRelease != next.TargetRelease || previous.TargetImage != next.TargetImage || previous.TargetUntested != next.TargetUntested ||
 		(previous.Managed == nil) != (next.Managed == nil) || previous.Managed != nil && *previous.Managed != *next.Managed ||
+		(previous.RunningIntent == nil) != (next.RunningIntent == nil) || previous.RunningIntent != nil && *previous.RunningIntent != *next.RunningIntent ||
+		(previous.RequiresLocalServer == nil) != (next.RequiresLocalServer == nil) || previous.RequiresLocalServer != nil && *previous.RequiresLocalServer != *next.RequiresLocalServer ||
 		previous.PriorSpecHash != next.PriorSpecHash || previous.TargetSpecHash != next.TargetSpecHash ||
 		!bytes.Equal(previous.PriorSpec, next.PriorSpec) || !bytes.Equal(previous.TargetSpec, next.TargetSpec) ||
 		previous.PlanHash != next.PlanHash || previous.KopiaHelperImage != next.KopiaHelperImage ||

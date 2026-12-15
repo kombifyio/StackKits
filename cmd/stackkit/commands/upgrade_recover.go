@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 )
 
@@ -88,6 +89,10 @@ func recoverPublicUpgradeOperation(
 				operationID, record.Phase,
 			), err)
 		}
+		if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
+			result.Status = "failed"
+			return result, err
+		}
 		if err := completePublicUpgradeForward(
 			ctx, workspace, requestedSpec, record, mutation, retargetTo, &result,
 		); err != nil {
@@ -138,6 +143,9 @@ func recoverPublicUpgradeOperation(
 				return loadErr
 			}
 			if err := validateExplicitRecoveryAuthority(record, snapshot); err != nil {
+				return err
+			}
+			if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
 				return err
 			}
 			// A change set that died after moving custody to its candidate

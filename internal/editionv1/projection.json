@@ -1,9 +1,9 @@
 {
   "schemaVersion": "stackkits.edition-projection/v1",
   "source": "kombify-go-common/edition",
-  "sourceVersion": "v0.13.0",
-  "sourceCommit": "1f870b7363ee8c65cff2c60e2eb86c1cb09f3526",
-  "sourceSum": "h1:tG83tT9vdmDDqWiL6TtEJABmvdF747NU0mS9/q/5mQM=",
+  "sourceVersion": "v0.13.3",
+  "sourceCommit": "16e7b2af4b61af5d2f721cf2d571452f2196a958",
+  "sourceSum": "h1:ZZCXQHfYQrjtCsObUdnXqAsAjNPZFggNFNJlUXtdsDI=",
   "sourceFiles": [
     "edition.go"
   ],

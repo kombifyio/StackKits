@@ -458,3 +458,35 @@ func persistApplicationRecoveryReceipt(workspace, drillID string, receipt applic
 	}
 	return nil
 }
+
+// No status read calls this writer. A server drill has no isolated app receipt.
+func recordPhotoReadbacks(workspace string, authority nativeV2BackupAuthority, report *restoreDrillReport) error {
+	app := report.ApplicationRecovery
+	if app == nil {
+		return nil
+	}
+	iso := app.Isolation
+	if app.Status != restoreDrillStatusSucceeded || !report.StagingRemoved || !iso.CloneResourcesCleanedUp ||
+		!iso.LiveProjectUntouched || !iso.LiveVolumesUnmounted || !iso.InternalNetworksOnly || iso.OutboundNotificationsDetected {
+		return errors.New("isolated application drill lacks verified cleanup or isolation")
+	}
+	for _, v := range authority.Policy.SourceProjection().ApplicationVolumes {
+		if v.WorkloadRef != app.WorkloadRef || v.BackupDataClass != "photos" || !v.Backup {
+			continue
+		}
+		for _, check := range app.DataReadback.Volumes {
+			if check.LiveName != v.VolumeName || !check.MatchesStaged || check.Files < 1 || check.Bytes < 1 {
+				continue
+			}
+			proof := backuplifecycle.PhotoReadback{RestoreID: report.RestoreResultID, Workload: app.WorkloadRef, Volume: v.VolumeName,
+				TreeDigest: "sha256:" + check.Digest, CompletedAt: time.Now().UTC()}
+			if check.PhotoSampleDigest != "" {
+				proof.SampleDigest = "sha256:" + check.PhotoSampleDigest
+			}
+			if err := backuplifecycle.RecordPhotoReadback(workspace, proof); err != nil {
+				return fmt.Errorf("record isolated photo readback: %w", err)
+			}
+		}
+	}
+	return nil
+}

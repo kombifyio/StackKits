@@ -2699,6 +2699,31 @@ every installation carries the StackKits MCP, just as it carries the CLI
   `stackkit-mcp` router. Traefik loads that router only from a running,
   healthy server container, so a missing or unrouted endpoint fails Verify.
 
+#### Host repair receipts
+
+The local queue lives in `.stackkit/mcp/spool`. The current `host-exec`
+command has no repair executor. An otherwise admitted job therefore returns
+a `failed` receipt, consumes no repair attempt and makes the command exit
+unsuccessfully. A `succeeded` receipt requires the executor callback to run
+and return success. Confirmation that the service recovered requires a
+separate observation.
+
+The queue serializes publication and consumption and requires a filesystem
+that supports durable directory updates. The worker moves each job from
+`pending` to `held` before invoking a callback. It removes the held file
+only after saving the matching record in `receipts`. Existing jobs and
+receipts keep their original IDs and contents.
+
+If storage fails before the move, repair the storage and let the next drain
+pick up the pending job. If a job remains in `held`, compare the matching
+receipt with the actual service state. Without a receipt the outcome is
+unknown. Keep that evidence for reconciliation and never requeue the held
+file. Any subsequent repair needs a new job and the ordinary checks.
+Other jobs can still be processed while a held job needs review.
+If an old job reappears in `pending` with an ID already held or recorded,
+the worker refuses the duplicate. After reconciling its ID and outcome,
+archive the duplicate outside the queue and preserve the original evidence.
+
 ## Current Technical Stack
 
 | Area | Current source |

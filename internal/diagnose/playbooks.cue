@@ -103,11 +103,11 @@ Playbooks: {
 		id:                    "disk-full-floor"
 		blastRadius:           "host"
 		summary:               "Host free disk space dropped below the safe operating floor."
-		autoRepairEffect:      ""
-		openDefaultAllowed:    false
-		requiresHumanApproval: true
+		autoRepairEffect:      "gc-dangling-images"
+		openDefaultAllowed:    true
+		requiresHumanApproval: false
 		hardStop:              true
-		guidance:              "Hard-stop automation immediately; do not auto-prune images (gc-dangling-images requires explicit owner approval). Free disk space and re-run diagnose."
+		guidance:              "Self-heal first: gc-dangling-images reclaims dangling/unreferenced images and build cache (never volumes, running containers or user data) under the 2/signature/hour circuit breaker, then re-run diagnose (D-2026-12-11-02 Rule 7). Lifecycle mutations stay hard-stopped until free space is back above the safe floor."
 	}
 	"clock-skew-exceeded": {
 		id:                    "clock-skew-exceeded"

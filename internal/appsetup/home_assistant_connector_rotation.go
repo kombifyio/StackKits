@@ -3,6 +3,7 @@ package appsetup
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -18,7 +19,7 @@ import (
 // localGuardIdentity is the Guard identity of this node from its own Guard
 // enrollment, never from a request: "guard:<server>/<worker>".
 func localGuardIdentity() (string, error) {
-	enrollment, err := guardenrollment.Read()
+	enrollment, err := guardenrollment.ReadConnector()
 	if err != nil {
 		return "", errors.New("home_assistant_connector_guard_required: the connector credential is bound to the Homelab Guard of this node; no Guard enrollment was found")
 	}
@@ -205,6 +206,10 @@ func (s *haConnectorSession) issueFirst(ctx context.Context, client *http.Client
 	if err != nil {
 		return err
 	}
+	// The first client name is random. Keep this identity through rotations
+	// so only a new enrollment changes the paired host's consent offer.
+	digest := sha256.Sum256([]byte(s.ref + "\x00" + generation.ClientName))
+	s.record.Enrollment = hex.EncodeToString(digest[:])
 	s.record.haConnectorGeneration, s.record.State = generation, "issuing"
 	if err := s.save(); err != nil {
 		return err

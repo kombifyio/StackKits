@@ -3,7 +3,7 @@ package commands
 import "github.com/spf13/cobra"
 
 func init() {
-	useCasesCmd.AddCommand(newUseCasesAddCommand(), newUseCasesConfigureCommand(), newUseCasesUpgradeCommand())
+	useCasesCmd.AddCommand(newUseCasesAddCommand(), newUseCasesConfigureCommand(), newUseCasesInspectUpdateCommand(), newUseCasesObserveReleaseCommand(), newUseCasesUpgradeCommand())
 	rootCmd.AddCommand(newCapabilitiesConfigureCommand())
 }
 

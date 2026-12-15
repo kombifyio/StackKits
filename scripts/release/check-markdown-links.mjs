@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 
 const root = path.resolve(process.argv[2] || process.cwd())
+const realRoot = realpathSync(root)
 const markdownFiles = []
 const excludedDirs = new Set([
   '.git',
@@ -47,11 +48,23 @@ function isExternalLink(link) {
   return /^(https?:|mailto:|#)/i.test(link) || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(link)
 }
 
+function isOutsideRoot(base, target) {
+  const rel = path.relative(base, target)
+  return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)
+}
+
 function resolveTarget(baseDir, target) {
-  const decoded = decodeURIComponent(target)
+  let decoded
+  try {
+    decoded = decodeURIComponent(target)
+  } catch (error) {
+    if (error instanceof URIError) return null
+    throw error
+  }
   if (decoded.startsWith('/')) {
-    const websitePublicTarget = path.resolve(root, 'website/public', decoded.slice(1))
-    if (existsSync(websitePublicTarget)) {
+    const websitePublicRoot = path.resolve(root, 'website/public')
+    const websitePublicTarget = path.resolve(websitePublicRoot, decoded.slice(1))
+    if (!isOutsideRoot(websitePublicRoot, websitePublicTarget) && existsSync(websitePublicTarget)) {
       return websitePublicTarget
     }
     return path.resolve(root, decoded.slice(1))
@@ -85,15 +98,17 @@ for (const file of markdownFiles) {
     }
 
     const fullTarget = resolveTarget(baseDir, target)
-    if (!existsSync(fullTarget)) {
+    if (
+      !fullTarget ||
+      isOutsideRoot(root, fullTarget) ||
+      !existsSync(fullTarget) ||
+      isOutsideRoot(realRoot, realpathSync(fullTarget))
+    ) {
       broken.push({
         file: toRelativePath(file),
         link: raw,
       })
-      continue
     }
-
-    statSync(fullTarget)
   }
 }
 

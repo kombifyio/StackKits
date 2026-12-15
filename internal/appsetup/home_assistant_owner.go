@@ -37,6 +37,9 @@ const (
 type HomeAssistantOwnerRequest struct {
 	// Connector is explicit local Owner authorization, never inferred from setup.
 	Connector *HomeAssistantConnectorRequest
+	// RecordConnectorDispatch durably records the first possible effect
+	// of a reviewed change after the installed owner has been authenticated.
+	RecordConnectorDispatch func() error `json:"-"`
 	// OIDC is supplied only from verified StackKits owner custody.
 	CompleteOnboarding bool
 	OIDC               *HomeAssistantOIDCBinding
@@ -52,6 +55,7 @@ type HomeAssistantOwnerRequest struct {
 // setup. A successful return proves the current authenticated user is both an
 // owner and an administrator; onboarding completion is reported separately.
 type HomeAssistantOwnerResult struct {
+	MCPSetup           string                          `json:"mcpSetup,omitempty"`
 	MQTT               *HomeAssistantMQTTEvidence      `json:"mqtt,omitempty"`
 	Connector          *HomeAssistantConnectorEvidence `json:"connector,omitempty"`
 	UserID             string                          `json:"userId"`
@@ -96,7 +100,13 @@ func BootstrapHomeAssistantOwner(
 	if err != nil {
 		return result, err
 	}
-	connector, err := prepareHomeAssistantConnector(request.Connector, baseURL, expectedVersion)
+	if c := request.Connector; c != nil && c.EnableAssistIfMissing && (!c.ReviewedChange || c.Action != "ensure") {
+		return result, errors.New("Home Assistant Assist setup requires a reviewed enrollment")
+	}
+	// A service-level approval can only change a connection to an already
+	// initialized home. It must never claim a replacement installation.
+	changeOnly := request.Connector != nil && request.Connector.ReviewedChange
+	connector, err := openHomeAssistantConnector(request.Connector, baseURL, expectedVersion, changeOnly)
 	if err != nil {
 		return result, err
 	}
@@ -150,6 +160,9 @@ func BootstrapHomeAssistantOwner(
 		return result, err
 	}
 	if onboarding.available && !onboarding.userDone {
+		if changeOnly {
+			return result, errors.New("home_assistant_connector_owner_required")
+		}
 		var created homeAssistantOnboardingCreate
 		err := homeAssistantJSONRequest(ctx, client, baseURL, http.MethodPost, "/api/onboarding/users", map[string]string{
 			"client_id": homeAssistantClientID,
@@ -238,12 +251,21 @@ func BootstrapHomeAssistantOwner(
 		return result, fmt.Errorf("Home Assistant server is not running after owner login")
 	}
 
-	if request.OIDC != nil {
+	if changeOnly {
+		if request.Connector.Action == "ensure" {
+			if request.OIDC == nil {
+				return result, errors.New("home_assistant_connector_owner_link_required")
+			}
+			if err := verifyHomeAssistantOIDCOwner(ctx, client, baseURL, accessToken, user.ID, *request.OIDC); err != nil {
+				return result, err
+			}
+		}
+	} else if request.OIDC != nil {
 		if err := bindHomeAssistantOIDCOwner(ctx, client, baseURL, accessToken, user.ID, *request.OIDC); err != nil {
 			return result, err
 		}
 	}
-	if request.CompleteOnboarding {
+	if request.CompleteOnboarding && !changeOnly {
 		if err := completeHomeAssistantOnboarding(ctx, client, baseURL, accessToken); err != nil {
 			return result, err
 		}
@@ -263,8 +285,9 @@ func BootstrapHomeAssistantOwner(
 		return result, errors.New("Home Assistant onboarding did not converge")
 	}
 	var connectorEvidence *HomeAssistantConnectorEvidence
+	var mcpSetup string
 	var mqttEvidence *HomeAssistantMQTTEvidence
-	if request.MQTT != nil {
+	if request.MQTT != nil && !changeOnly {
 		configured, err := configureHomeAssistantMQTT(ctx, client, baseURL, accessToken, *request.MQTT)
 		if err != nil {
 			return result, err
@@ -272,12 +295,27 @@ func BootstrapHomeAssistantOwner(
 		mqttEvidence = &configured
 	}
 	if connector != nil {
+		if changeOnly {
+			if request.RecordConnectorDispatch == nil {
+				return result, errors.New("home_assistant_connector_dispatch_required")
+			}
+			connector.beforeChange = request.RecordConnectorDispatch
+		}
+		newEnrollment := !connector.exists || connector.record.State == "revoked"
 		connectorEvidence, err = connector.apply(ctx, client, accessToken, user.ID)
 		if err != nil {
 			return result, err
 		}
+		if request.Connector.EnableAssistIfMissing {
+			// A replay or a renewal must never undo a later manual removal.
+			mcpSetup = assistSetupRequired
+			if connectorEvidence.Status == "active" {
+				mcpSetup = setupHomeAssistantAssist(ctx, client, baseURL, accessToken, expectedVersion, newEnrollment)
+			}
+		}
 	}
 	return HomeAssistantOwnerResult{
+		MCPSetup:           mcpSetup,
 		MQTT:               mqttEvidence,
 		Connector:          connectorEvidence,
 		UserID:             strings.TrimSpace(user.ID),

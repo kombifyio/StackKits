@@ -64,6 +64,7 @@ type HomeAssistantConnectorDeployment struct {
 	ImageDigest string                     `json:"imageDigest"`
 }
 type HomeAssistantConnectorObservation struct {
+	MCPSetup                string                                  `json:"mcpSetup,omitempty"`
 	Issuer                  appsetup.HomeAssistantConnectorEvidence `json:"issuer"`
 	VerifiedLocalDeployment HomeAssistantConnectorDeployment        `json:"verifiedLocalDeployment"`
 }
@@ -362,7 +363,10 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 	}
 	if connector := result.HomeAssistantConnector; connector != nil {
 		local, issuer := connector.VerifiedLocalDeployment, connector.Issuer
-		if result.ActionRef != "home-assistant-owner-bootstrap" || local.InstanceRef != result.InstanceRef || local.Node != issuer.RequestedBinding.Node || local.Node.SiteRef == "" || local.Node.NodeRef == "" || local.Node.ChannelRef == "" || local.ContainerID != issuer.RequestedBinding.ContainerID || local.ImageDigest != issuer.RequestedBinding.ImageDigest || !digestPattern.MatchString(local.ImageDigest) || !digestPattern.MatchString("sha256:"+local.ContainerID) || issuer.HAUserID != result.AccountRef || issuer.HAVersion != result.ApplicationVersion || !strings.HasPrefix(issuer.SecretRef, "secret://home-assistant/connector/") || issuer.ObservedAt.IsZero() || (issuer.Status != "active" && issuer.Status != "revoked") || (issuer.Status == "active" && !strings.HasPrefix(issuer.GuardIdentity, "guard:")) {
+		if state := connector.MCPSetup; state != "" && (issuer.Status != "active" || (state != "created" && state != "present" && state != "setup_required")) {
+			return errors.New("Home Assistant MCP setup has no matching active connector")
+		}
+		if result.ActionRef != "home-assistant-owner-bootstrap" || local.InstanceRef != result.InstanceRef || local.Node != issuer.RequestedBinding.Node || local.Node.SiteRef == "" || local.Node.NodeRef == "" || local.Node.ChannelRef == "" || local.ContainerID != issuer.RequestedBinding.ContainerID || local.ImageDigest != issuer.RequestedBinding.ImageDigest || !digestPattern.MatchString(local.ImageDigest) || !digestPattern.MatchString("sha256:"+local.ContainerID) || issuer.HAUserID != result.AccountRef || issuer.HAVersion != result.ApplicationVersion || !strings.HasPrefix(issuer.SecretRef, appsetup.HomeAssistantConnectorRefPrefix) || issuer.ObservedAt.IsZero() || (issuer.Status != "active" && issuer.Status != "revoked") || (issuer.Status == "active" && !strings.HasPrefix(issuer.GuardIdentity, "guard:")) {
 			return errors.New("Home Assistant connector observation differs from the verified setup deployment")
 		}
 	}

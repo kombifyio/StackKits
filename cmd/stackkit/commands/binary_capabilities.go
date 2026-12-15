@@ -11,6 +11,10 @@ import (
 // exact authenticated binary, rather than trusting a mutable sidecar.
 const binaryCapabilityManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.verify.expected-plan-hash.v1"]}:end-stackkit.binary-capabilities`
 
+// Service control checks the signed desired state under the mutation lock.
+// The restart primitive hash alone does not distinguish older executables.
+const serviceOwnerStopManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.service.restart-respects-stop.v1"]}:end-stackkit.binary-capabilities`
+
 // rilPrimitiveCapabilityManifest declares that every executor-bound command
 // (verify, service start/stop/restart, application control, upgrade, backup
 // status and run) refuses a different
@@ -18,12 +22,18 @@ const binaryCapabilityManifest = `stackkit.binary-capabilities/v1:{"capabilities
 // markers carry the hashes.
 const rilPrimitiveCapabilityManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.ril-primitive-hash.v2"]}:end-stackkit.binary-capabilities`
 
+// Service restart can resolve to an adopted application. Its lifecycle
+// checks the signed stop receipt and the container's actual power state.
+const adoptedOwnerStopManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.adoption.restart-respects-stop.v1"]}:end-stackkit.binary-capabilities`
+
 func init() {
 	rootCmd.AddCommand(&cobra.Command{Use: "binary-capabilities", Short: "Print capabilities implemented by this executable", Args: cobra.NoArgs, Run: func(cmd *cobra.Command, _ []string) {
 		fmt.Fprintln(cmd.OutOrStdout(), binaryCapabilityManifest)
+		fmt.Fprintln(cmd.OutOrStdout(), serviceOwnerStopManifest)
 		fmt.Fprintln(cmd.OutOrStdout(), rilPrimitiveCapabilityManifest)
 		for _, marker := range architecturev2.ProductRILPrimitiveMarkersV2 {
 			fmt.Fprintln(cmd.OutOrStdout(), marker)
 		}
+		fmt.Fprintln(cmd.OutOrStdout(), adoptedOwnerStopManifest)
 	}})
 }

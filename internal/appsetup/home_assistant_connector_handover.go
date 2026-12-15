@@ -2,38 +2,18 @@ package appsetup
 
 import (
 	"encoding/json"
+	"errors"
 	"runtime"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/hostcustody"
 )
 
-// The handover of the active connector credential to its local consumer.
-//
-// The connector credential is issued for the kombify host connector
-// (kombify-connect, AI Platform `services/agents/agents/integrations/
-// kombify-connect`) that runs on this same node and relays the household's
-// Home Assistant to kombify: the native MCP relay, smart-home state and
-// commands, media, and the dashboard camera picture it serves on the home
-// network. The credential is born here, in encrypted node custody, so it
-// needs no Wallet host delivery (that path brings a secret from the Wallet to
-// a node); it never leaves the node. The node hands the current generation to
-// the consumer in one private file (hostcustody.HandOverToLocalConsumer):
-//
-//	/var/lib/stackkit/handover/kombify-connect/home-assistant.json   (0600, directory 0700)
-//	{"schema":"stackkit.home-assistant-connector-handover/v1","ref":"secret:local/home-assistant-connector/<id>",
-//	 "origin":"http://127.0.0.1:<port>","token":"<credential>","expiresAt":"<RFC 3339>"}
-//
-// It is written when the first credential is active, replaced after every
-// rotation before the retired token is deleted, written again whenever the
-// active credential is opened or ensured (`setup connector --verify-only`,
-// the periodic rotation driver, and the home graph commands), so a removed
-// file or a lost one is repaired, and removed when the connector is revoked
-// (only while it holds that connector's credential). The handover is best
-// effort: a node that cannot write it (not root, not Linux) keeps its custody
-// and receipts unchanged, and the consumer keeps its owner-written file. No
-// receipt, log, command or result carries the token; the signed receipts do
-// not mention the handover.
+// The local Linux consumer reopens this private file for each use. It
+// checks the Guard and live container before using the enclosed generation.
+// Encrypted issuer custody survives a delivery failure. The signed evidence
+// records whether this exact generation reached the protected path, so the
+// service cannot claim a usable connection from issuance alone.
 const homeAssistantConnectorHandoverSchema = "stackkit.home-assistant-connector-handover/v1"
 
 // homeAssistantConnectorHandoverFile is the fixed path kombify-connect reads
@@ -41,11 +21,14 @@ const homeAssistantConnectorHandoverSchema = "stackkit.home-assistant-connector-
 const homeAssistantConnectorHandoverFile = "/var/lib/stackkit/handover/kombify-connect/home-assistant.json"
 
 type homeAssistantConnectorHandover struct {
-	Schema    string    `json:"schema"`
-	Ref       string    `json:"ref"`
-	Origin    string    `json:"origin"`
-	Token     string    `json:"token"`
-	ExpiresAt time.Time `json:"expiresAt"`
+	ContainerID         string    `json:"containerId"`
+	ContainerGeneration string    `json:"containerGeneration"`
+	GuardIdentity       string    `json:"guardIdentity"`
+	Schema              string    `json:"schema"`
+	Ref                 string    `json:"ref"`
+	Origin              string    `json:"origin"`
+	Token               string    `json:"token"`
+	ExpiresAt           time.Time `json:"expiresAt"`
 }
 
 func homeAssistantConnectorHandoverPath() string {
@@ -55,15 +38,23 @@ func homeAssistantConnectorHandoverPath() string {
 	return homeAssistantConnectorHandoverFile
 }
 
+// The signed receipt addresses a stable custody slot. The consumer sees
+// the enrollment inside that slot, not the storage address or token ID.
+func (s *haConnectorSession) handoverRef() string {
+	if s.record.Enrollment == "" {
+		// Existing records keep their original handover until revoked.
+		return s.ref
+	}
+	return HomeAssistantConnectorRefPrefix + s.record.Enrollment
+}
+
 // handOver writes the active generation for the local consumer.
 func (s *haConnectorSession) handOver() {
-	path := homeAssistantConnectorHandoverPath()
+	path := s.handoverPath
 	if path == "" || s.record.State != "active" || s.record.Token == "" || !time.Now().Before(s.record.ExpiresAt) {
 		return
 	}
-	raw, err := json.Marshal(homeAssistantConnectorHandover{
-		Schema: homeAssistantConnectorHandoverSchema, Ref: s.ref, Origin: s.record.Origin, Token: s.record.Token, ExpiresAt: s.record.ExpiresAt.UTC(),
-	})
+	raw, err := s.handoverDocument()
 	if err != nil {
 		return
 	}
@@ -71,11 +62,34 @@ func (s *haConnectorSession) handOver() {
 	_ = hostcustody.HandOverToLocalConsumer(path, raw)
 }
 
+func (s *haConnectorSession) handoverDocument() ([]byte, error) {
+	id := s.record.Binding.ContainerID
+	generation := homeContainerGeneration(s.hostRoot, id)
+	if generation == "" {
+		return nil, errors.New("home_assistant_connector_runtime_unverified")
+	}
+	return json.Marshal(homeAssistantConnectorHandover{
+		ContainerID: id, ContainerGeneration: generation,
+		GuardIdentity: s.record.Guard,
+		Schema:        homeAssistantConnectorHandoverSchema, Ref: s.handoverRef(), Origin: s.record.Origin, Token: s.record.Token, ExpiresAt: s.record.ExpiresAt.UTC(),
+	})
+}
+
+// A signed active credential can exist without a usable local file.
+func (s *haConnectorSession) handoverCurrent() bool {
+	if s.record.State != "active" || s.record.Guard == "" || s.record.Guard != s.guard || !time.Now().Before(s.record.ExpiresAt) {
+		return false
+	}
+	raw, err := s.handoverDocument()
+	defer clear(raw)
+	return err == nil && hostcustody.LocalConsumerHas(s.handoverPath, raw)
+}
+
 // withdrawHandover removes the handover while it holds this connector's
 // credential; another connector's handover stays.
 func (s *haConnectorSession) withdrawHandover() {
-	_ = hostcustody.WithdrawFromLocalConsumer(homeAssistantConnectorHandoverPath(), func(current []byte) bool {
+	_ = hostcustody.WithdrawFromLocalConsumer(s.handoverPath, func(current []byte) bool {
 		var handover homeAssistantConnectorHandover
-		return json.Unmarshal(current, &handover) != nil || handover.Ref == s.ref
+		return json.Unmarshal(current, &handover) != nil || handover.Ref == s.handoverRef()
 	})
 }

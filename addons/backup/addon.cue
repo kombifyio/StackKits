@@ -39,6 +39,14 @@ package backup
 
 import "github.com/kombifyio/stackkits/foundation"
 
+#AddonCatalogMetadata: {
+	name:        "backup"
+	displayName: "Backup"
+	version:     "2.0.0"
+	layer:       "INFRASTRUCTURE"
+	description: "Kopia-based encrypted backups with built-in DB hooks and 3-2-1 strategy"
+}
+
 // #Config defines backup add-on configuration.
 //
 // All knobs that are NOT in this struct are intentionally invisible to the
@@ -47,13 +55,7 @@ import "github.com/kombifyio/stackkits/foundation"
 // Native v2 remains crash-consistent, and other hook, integrity, and
 // restore-drill strategies remain separate follow-up work.
 #Config: {
-	_addon: {
-		name:        "backup"
-		displayName: "Backup"
-		version:     "2.0.0"
-		layer:       "INFRASTRUCTURE"
-		description: "Kopia-based encrypted backups with built-in DB hooks and 3-2-1 strategy"
-	}
+	_addon: #AddonCatalogMetadata
 
 	_compatibility: {
 		stackkits: ["basement-kit", "cloud-kit"]

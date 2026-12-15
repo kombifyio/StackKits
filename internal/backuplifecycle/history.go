@@ -17,6 +17,7 @@ import (
 // manifest. Neither observation proves complete blob integrity, successful
 // application activation, or compliance with a recovery-time objective.
 type History struct {
+	PhotoLibraries     []PhotoLibrary                `json:"photoLibraries,omitempty"`
 	ObservedAt         time.Time                     `json:"observedAt"`
 	Scope              string                        `json:"scope"`
 	Issue              string                        `json:"issue,omitempty"`
@@ -46,6 +47,8 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 	if err != nil {
 		return History{}, err
 	}
+	result.PhotoLibraries = photoLibraries(configuration)
+	var latest *SnapshotAnchor
 	for _, directory := range []string{anchorDirectory, restoreResultDirectory} {
 		ids, err := s.historyIDs(ctx, directory)
 		if err != nil {
@@ -74,6 +77,9 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 					continue
 				}
 				result.Snapshot = newerEvidence(result.Snapshot, id, anchor.Lineage.Binding.PlanHash, anchor.Snapshot.CreatedAt, now)
+				if result.Snapshot.EvidenceID == id {
+					latest = &anchor
+				}
 				point := newerEvidence(EvidenceAge{}, id, anchor.Lineage.Binding.PlanHash, anchor.Snapshot.CreatedAt, now)
 				point.CurrentPlan = point.PlanHash == configuration.Lineage.Binding.PlanHash
 				if anchor.Quiescence != nil && anchor.Quiescence.CaptureStartedAt != nil {
@@ -107,6 +113,7 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 			if restore.Request.SnapshotSourceDigest != "" && restore.Request.SnapshotSourceDigest != currentSource {
 				continue
 			}
+			s.attachPhotoDrill(result.PhotoLibraries, configuration, anchor, restore)
 			result.StagedRestore = newerEvidence(result.StagedRestore, id, restore.AuthorizationLineage.Binding.PlanHash, restore.Verification.VerifiedAt, now)
 		}
 	}
@@ -126,6 +133,19 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 		return History{}, err
 	}
 	result.Availability = &availability
+	for i := range result.PhotoLibraries {
+		row := &result.PhotoLibraries[i]
+		row.ObservedAt = availability.ObservedAt
+		if row.Excluded || latest == nil || latest.Repository != configuration.Repository || latest.Lineage != configuration.Lineage || result.Issue != "" {
+			continue
+		}
+		current := photoSnapshot(*latest)
+		current.Available = availability.State == "present" && availability.EvidenceID == latest.ID && availability.SnapshotID == latest.Snapshot.SnapshotID
+		row.Snapshot = &current
+		if row.Drill != nil && row.Drill.Anchor == current.Anchor {
+			row.Drill.Available = current.Available
+		}
+	}
 	result.RecoveryObjectives = assessRecoveryObjectives(configuration.Policy.RecoveryObjectives, result)
 	return result, nil
 }

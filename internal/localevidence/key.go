@@ -51,6 +51,21 @@ func (k OwnerKey) Public() ed25519.PublicKey {
 	return k.private.Public().(ed25519.PublicKey)
 }
 
+// RequireCurrentOwnerKey guards read-only operations before they enter the
+// normal custody verifier. Loading a legacy-only workspace would migrate its
+// key. Leave that to an explicit maintenance operation.
+func RequireCurrentOwnerKey(workspaceRoot string) error {
+	path, err := ownerKeyPath(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrOwnerKeyMissing
+	}
+	return nil
+}
+
 // LoadOwnerKey reads the established local evidence identity for a workspace.
 // It never creates one: establishing custody is an explicit owner action.
 func LoadOwnerKey(workspaceRoot string) (OwnerKey, error) {

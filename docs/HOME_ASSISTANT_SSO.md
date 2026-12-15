@@ -77,6 +77,57 @@ retention, ordinary household access, demotion, unauthorized/conflicting binding
 denials, app-local recovery login, and backup/restore of the persistent HA config.
 Capture user IDs, policy outcomes and digests without logging credentials/tokens.
 
+## Connect a managed Home Assistant
+
+In Homelab, open the service, select **Settings**, and find **Local
+connection** on the installed Home Assistant component. Review **Connect
+to kombify**. No second password, key or URL is needed. The review covers
+two effects.
+
+- This server stores and rotates a key with full Home Assistant owner
+  rights. Previously enabled Smart Home and Media features can use it
+  under their existing access rules.
+- If MCP Server is absent, the first enrollment asks Home Assistant to
+  add its native integration with Assist. Existing entries and device
+  exposure choices are left alone. Check the devices exposed to Assist in
+  Home Assistant. The local key can be active even if MCP setup needs work.
+
+In Studio select the offered home, approve read access, then select and
+approve each agent separately. A managed connection can read the exposed
+device states. Light control requires a separate dedicated connection.
+The local setup never grants an agent access.
+
+Choose **Disconnect** in the same service row to retire the local key.
+This ends use through that link and preserves the server pairing, Home
+Assistant data, MCP Server settings and other credentials. To remove an
+agent only, remove its assignment in Studio. Revoking the Studio connection
+also leaves the local installation intact.
+
+### When the action is unavailable
+
+- Homelab requires a managed StackKits Compose component, current Guard
+  inventory and a host-key-bound worker for this server. The application
+  wrapper, external Home Assistant and unmeasured components cannot
+  authorize the action. The service must be unlocked.
+- Both the pinned release catalog and the Guard must support the reviewed
+  connector change. The catalog advertises the optional
+  `--enable-assist-if-missing` argument. A source build or an older pin
+  cannot establish that support on a customer node.
+- The current service, inventory revision, immutable image, container,
+  server and worker identity are checked again at approval and dispatch.
+  Refresh and review a changed source. An approved change is never applied
+  automatically to a different source.
+- On a container replacement for the same service Homelab keeps a retirement
+  marker, removes the earlier availability claim and offers only withdrawal.
+  The node verifies the same Home Assistant owner and deletes only the
+  recorded generations. A different user or an empty home cannot inherit
+  the key. After confirmed withdrawal, connecting again creates a distinct
+  enrollment and requires fresh Studio consent.
+- An unconfirmed change stays pending. Check its status without submitting
+  another change. Guard reconciles the original operation by verification.
+  Only a verified outcome or a recorded refusal before dispatch can release
+  that operation. Missing evidence can require operator investigation.
+
 ## Node-owned agent connector credential
 
 For the admitted native Standard Mode Home Assistant workload, the existing
@@ -104,15 +155,10 @@ withholds a verified result and never authorizes silent replacement enrollment.
 External/imported Home Assistant instances have no native workload bundle and
 cannot enter this bootstrap path; their preservation-first adoption is unchanged.
 
-The local HTTP/WebSocket source fixture uses generated pinned workload source,
-synthetic daemon observations and real signed node/lifecycle custody. It proves
-binding denial, enrollment replay/revoke and secret-free receipt projection;
-it does not qualify a deployed Docker installation or native MCP tools.
-StackKits pins 2026.9.4, the release the separately reviewed native MCP
-adapter fixture admits; the pin alone qualifies nothing. Gateway connection
-eligibility, equipment assignment, Homelab handoff and actual agent use remain
-unavailable until those joins, a released runtime receipt and the current-pin
-customer journey are qualified.
+The isolated fixtures use local HTTP and WebSocket responses, temporary
+node custody and synthetic Linux runtime observations. They exercise key
+issuance, rotation, withdrawal and fresh enrollment. Qualification on a
+released Guard, a live container and an actual agent remains separate.
 
 ### Metadata carrier and signed receipt reconciliation
 
@@ -140,12 +186,32 @@ owner credential file:
 }
 ```
 
-Use `stackkit setup connector --workload smart-home --request-file <relative-file>
---operation-id <stable-id> --owner-approve --json`. The request contains no
-workspace, URL, token, credential file override or account fields. The existing
-private owner credential document must omit its own `connector` selection when
-using this separate carrier. The node reads its existing owner credentials;
-this path never rewrites them or bootstraps an imported application.
+The approved command uses `stackkit setup connector --workload smart-home
+--request-file <relative-file> --operation-id <stable-id> --owner-approve
+--json`. A connector-only change uses the already initialized owner's
+account. It never completes onboarding, changes OIDC or configures MQTT.
+The private owner document must omit its own `connector` selection when
+using this separate carrier.
+
+Homelab supplies `expectedGuard` from the registered server and worker on
+ensure. It also sets `enableAssistIfMissing` to true and selects the
+matching CLI argument for the reviewed enrollment. Neither option comes
+from a free-form endpoint or key. A verification keeps the original
+request and omits the Assist argument. Revoke omits both options.
+On split hosts the Guard executor
+matches its locally pinned server and worker to the signed command.
+
+The [pinned MCP Server flow](https://github.com/home-assistant/core/blob/2026.9.4/homeassistant/components/mcp_server/config_flow.py)
+must offer Assist. The node only submits the recognized form after a
+second check for concurrent setup. It records `created` after readback,
+`present` for an existing loaded entry, or `setup_required` if setup
+could not be confirmed. No existing integration is enabled, replaced or
+reconfigured. A repeat check cannot recreate one the owner has removed.
+An owner-approved application update in the supported track may keep
+local key access. Only the reviewed version can invoke this configuration
+flow. Other admitted versions report `setup_required` without contacting
+the integration API. The local relay verifies native tool readiness
+separately. A local key does not install or pair that relay.
 
 The admitted native bundle must declare its secure Pocket ID callback route.
 The source fixture uses current v2alpha2 authoring with catalog defaults and
@@ -164,8 +230,8 @@ local deployment. External resource/revision correlation is still not a
 Homelab inventory attestation.
 
 If the command acknowledgement is lost, use the same request and operation
-with `--verify-only` instead of `--owner-approve`. Verification does not issue,
-revoke, initialize or reconfigure the application. It checks current signed
+with `--verify-only --observe-only`. This signed read does not issue,
+renew, deliver or revoke a key or change Home Assistant. It checks current signed
 Apply, node/source/container identity, the signed receipt and encrypted local
 credential state; active credentials also undergo the existing native owner
 and version read. A changed request conflicts with the retained operation
@@ -259,6 +325,19 @@ preselected) and, for an apply, the confirmed `planDigest` with `decisions`
 
 The command-result data uses `stackkit.home-graph-adoption-result/v1`.
 
+The owner can also request `mode: network` to suggest devices from the
+paired Home Assistant registry. This reads the snapshot without starting
+adoption, persisting links, queuing a sync or contacting devices. An empty
+revision-zero home may request suggestions before its first graph write.
+A stored graph must match at admission and again before dispatch.
+
+Only unmatched speakers, sensors and actuators with a registered network
+connection qualify. Disabled devices, trackers and private classes stay out.
+The node returns up to 256 display names, classes, provider device IDs and
+matched room IDs. It omits network addresses and reports truncation. A
+registry entry gives no proof of current reachability. The list digest
+cannot authorize an apply. Older CLI pins do not support this request.
+
 The release catalog exposes `application.home-graph.adopt`. Homelab serves
 `POST /api/v1/internal/household/home-graph/adoption` with `owner_subject`,
 `space_id`, optional `service_id` and the adoption `request`; `GET` with the
@@ -275,15 +354,19 @@ The local `appsetup.BootstrapHomeAssistantOwner` API accepts an optional
 `HomeAssistantOwnerRequest.Connector`. Ordinary owner/OIDC setup does not issue
 an agent credential. An authorized local caller explicitly selects `ensure`
 or `revoke` and the requested resource/container/image/service-revision tuple
-and established local node binding; nobody chooses a lifetime. The API admits only
-the existing StackKits HA pin, currently 2026.9.4; this is credential setup
-compatibility, **not qualification of that release's native MCP tools**.
+and established local node binding. StackKits sets the lifetime. The
+installed version must be admitted by the selected application track.
+Automatic setup of a missing MCP Server with Assist is limited to Home
+Assistant 2026.9.4. Other admitted versions report `setup_required` and
+leave integrations alone. Each agent still needs its own approval in
+Studio and the relay checks the actual tools before use.
 
 The issuer uses the pinned upstream authenticated WebSocket commands
 `auth/long_lived_access_token`, `auth/refresh_tokens`, and
 `auth/delete_refresh_token`. A long-lived token carries the authenticated
-user's authority; it is not a scoped read-only key. The existing native local
-relay and current Gateway read/write lease remain the use-policy boundary.
+owner's full authority. The native local relay and the current Gateway
+lease limit agent access. An enrolled Homelab connection offers only the
+reviewed read of state exposed to Assist.
 The upstream implementation is
 [HA 2026.9.4 auth](https://github.com/home-assistant/core/blob/2026.9.4/homeassistant/components/auth/__init__.py).
 
@@ -307,49 +390,93 @@ signed receipt carries `guardIdentity` and the expiry of the generation of
 setup; `stackkit.home-assistant-connector-result/v1` adds `currentIssuer`,
 Owner-signed issuer evidence of the generation the node holds now (Homelab
 takes the current expiry from it only when owner, user, version, binding,
-Guard identity and secret reference equal the receipt's). Verification
-(`--verify-only`) rotates too and is the periodic driver of the rotation: it issues no first credential, revokes nothing and changes
-no binding, owner or state, and its read-only HTTP session means no Compose
-identity mutation of the application. A record of the retired v1 schema
+Guard identity and secret reference equal the receipt's). Scheduled
+verification (`--verify-only`) can renew that generation and refresh the
+local handover. The Guard serializes this work with other host changes.
+An owner requesting it manually needs permission to operate the server.
+It cannot establish a first key or rebind a home. Reading the proposed
+change, approving it and triggering maintenance use the owner API.
+Homelab excludes all three from its agent tool catalogue. The connection
+does not give agents authority to manage the local key.
+
+### Maintenance and recovery
+
+The authenticated full Guard inventory normally runs every 15 minutes.
+Unchanged inventory heartbeats keep the observed service current without
+starting a renewal. A matching handover is current for 90 seconds.
+Homelab can show when it last confirmed the local key for up to 30 minutes
+while the same server and service remain current and the key is unexpired.
+That timestamp never makes a connection dispatchable. An older or expired
+key can still be withdrawn after a fresh owner review.
+
+A completed setup receipt is checked against its original release and
+completion time. That historical check only identifies the receipt to
+look for. Each new job needs the currently admitted StackKits release
+and fresh evidence from the node for the exact same receipt. An upgrade
+or rollback starts with observation only. A later maintenance job may
+renew the key after the observation succeeds. The job ID includes the
+release, intent and 15-minute window so repeated triggers share one
+attempt and a failed attempt cannot suppress all future maintenance.
+Setup records from before the reviewed Guard and Assist fields cannot
+authorize maintenance. Withdraw the old connection and approve a new one.
+
+After a lost response to setup, withdrawal or maintenance, Homelab sends
+a separately signed `--verify-only --observe-only` request. The Guard
+checks the server and worker, excludes an earlier executor and compares
+the entire original command digest, including its plan and deployment.
+The read neither renews nor delivers a key. Fresh evidence of the original
+operation settles the Guard journal and the control plane in revision
+order. Only a durable refusal before the first change can establish that
+the owner action never started. Missing or contradictory evidence keeps
+the change fenced. If a check fails while the original command is still
+in flight, the same job requests another signed observation. It keeps
+the original release pin and backs off to one attempt per 30 minutes.
+If the original pin is no longer available, a different release cannot
+settle the command. The existing operator resolution procedure applies
+when that pin cannot be restored. A terminal maintenance refusal or
+cancellation before delivery needs no more checks.
+
+After an interrupted renewal the read establishes current custody. It
+reports whether the current key reached the local relay file separately.
+The next scheduled maintenance can finish renewal, delivery or retirement
+of an old key. A receipt alone grants no agent access.
+
+A record of the retired v1 schema
 (caller-chosen lifespan of up to 365 days) is opened only by `revoke`, which
 deletes its token and keeps a v2 tombstone; `ensure` and verification refuse
 it with `home_assistant_connector_legacy_record`. When the current token has
 disappeared, the whole record is revoked, its pending and retired tokens
 included.
 
-**Handover to kombify-connect on the same node.** The connector credential
-is issued for the kombify host connector (kombify-connect) that runs on this
-node and relays Home Assistant to kombify: the native MCP relay, smart-home
-state and commands, media, and the dashboard camera picture it serves on the
-home network. The credential is born in node custody, so it needs no Wallet
-host delivery (that path brings a secret from the Wallet to a node) and never
-leaves the node. The node hands the current generation to kombify-connect in
-`/var/lib/stackkit/handover/kombify-connect/home-assistant.json` (Linux only;
-file 0600, directory 0700, written under a temporary name and renamed, every
-name resolved inside the directory so a symlink cannot redirect it;
-`internal/hostcustody/handover.go`):
+### Local handover and runtime identity
 
-```json
-{"schema":"stackkit.home-assistant-connector-handover/v1","ref":"secret:local/home-assistant-connector/<id>","origin":"http://127.0.0.1:<port>","token":"<credential>","expiresAt":"<RFC 3339>"}
-```
+On Linux the issuer writes the current generation atomically to
+`/var/lib/stackkit/handover/kombify-connect/home-assistant.json`. Both
+processes must run under the same account. The containing directory must
+be 0700 and the regular file 0600. The file contains a bearer key and must
+stay out of logs, off-node backups and diagnostics.
 
-It is written when the first credential is active, replaced after every
-rotation before the retired token is deleted, and written again whenever the
-active credential is ensured or opened (`setup connector --verify-only`, the
-home graph commands), which repairs a removed file. `revoke` removes it before
-the tokens are deleted, but only while it holds that connector's credential
-(`ref`). The handover is best effort: a node that cannot write it (not root)
-keeps custody, receipts and results unchanged, and kombify-connect keeps the
-owner-written file it falls back to. No receipt, result, log or command
-carries the token, and the signed receipts do not mention the handover.
-kombify-connect reads the file by default (`--home-assistant-handover-file`
-names another path) and uses it only while it is a private regular file of
-this schema with a loopback or private origin and an unexpired `expiresAt`.
-The file holds the token in plaintext for the node's root user, the same
-user that can open the encrypted custody with the node's Owner key; keep
-`/var/lib/stackkit/handover` out of copies that leave the node.
+The handover binds a loopback HTTP endpoint with an explicit port, expiry,
+an opaque enrollment reference, Guard identity, full container ID and the
+observed container generation. The enrollment reference survives rotation
+and changes after a new enrollment. The issuer and relay check the local
+Guard enrollment, preferring the most recently written Guard file. The
+relay also requires the paired server to match. A server resource ID and
+a Homelab service ID belong to separate namespaces.
 
-Credential lifecycle uses the existing `secret://` local issued-secret store.
+The live check requires a populated Docker cgroup v2 scope on the Linux
+host, using the systemd or cgroupfs layout. The boot ID, container ID and
+cgroup inode distinguish runtime generations. This detects a stopped or
+replaced container. It cannot authenticate the process on a TCP connection.
+StackKits observes the deployment again during verification. A fresh
+verified handover can restore delivery after a restart. Missing or
+unreadable host evidence disables use.
+
+The signed `handedOver` result confirms local readback of that generation.
+A failed delivery preserves encrypted custody but withholds availability
+until verification confirms delivery. Signed receipts contain neither the
+key nor its endpoint. Withdrawal removes only a matching local handover.
+
 The additive encrypted record kind uses the established Owner key, a distinct
 owner/node/reference wrapping context, and existing age encryption. Legacy
 issued records remain readable; a consumer requiring encrypted custody rejects
@@ -376,6 +503,6 @@ the container identity/revision before projecting a Gateway connection.
 local callback only, under the same lock and after current authenticated HA
 owner/version readback. The caller still owes current relay admission.
 
-Production deployment-to-node handoff, automatic Gateway connection creation,
-agent equipment and local relay consumption remain separate integration work.
+The relay rechecks the approved enrollment on each use. A local receipt
+cannot replace a current Gateway grant and per-agent authorization.
 No plaintext credential may enter Homelab, Gateway, UI, logs, or receipts.

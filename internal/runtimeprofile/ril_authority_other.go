@@ -4,6 +4,8 @@ package runtimeprofile
 
 func InvalidateRILAuthority() error { return nil }
 
+func CheckRILProfileDestination(string) error { return nil }
+
 type RILEvidence struct {
 	Path   string `json:"path"`
 	Digest string `json:"digest"`

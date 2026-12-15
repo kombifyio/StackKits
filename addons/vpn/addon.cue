@@ -22,6 +22,8 @@ package vpn
 
 import "github.com/kombifyio/stackkits/foundation"
 
+placementSupport: foundation.#PlacementSupport
+
 #AddonCatalogMetadata: {
 	name:        "vpn"
 	displayName: "VPN"

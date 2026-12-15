@@ -261,7 +261,7 @@ Package: foundation.#UseCasePackage & {
 	// pack only while its applied state names this version and `immich`.
 	// `ente-photos` and `immich-lite` have no operation, skill or note here.
 	agentSurface: {
-		version:     "0.2.0"
+		version:     "0.3.0"
 		equipPolicy: "on-generate"
 		lifecycleMcp: {}
 		productMcps: []
@@ -290,8 +290,8 @@ Package: foundation.#UseCasePackage & {
 		// Ids, parameters and bounds are the typed app contract's, which the
 		// agent adapter, the Gateway relay and the host executor each enforce.
 		// Where the three bound a text differently, the schema carries the
-		// tightest one. The contract types no result: the host passes the
-		// app's own answer through.
+		// tightest one. The host returns only id, albumName and assetCount
+		// for albums. A list defaults to 25 rows and has no paging cursor.
 		operations: [{
 			id: "photos.albums.list"
 			alternatives: ["immich"]

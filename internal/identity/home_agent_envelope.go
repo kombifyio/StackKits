@@ -143,37 +143,8 @@ func verifyHomeAgentEnvelope(root, envelope string, now time.Time) (HomeAgentPri
 	refuse := func() (HomeAgentPrincipal, homeAgentClaims, error) {
 		return HomeAgentPrincipal{}, homeAgentClaims{}, ErrHomeAgentEnvelopeRefused
 	}
-	if len(envelope) == 0 || len(envelope) > homeAgentEnvelopeMaxBytes {
-		return refuse()
-	}
-	parts := strings.Split(envelope, ".")
-	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
-		return refuse()
-	}
-	headerRaw, headerErr := base64.RawURLEncoding.Strict().DecodeString(parts[0])
-	payload, payloadErr := base64.RawURLEncoding.Strict().DecodeString(parts[1])
-	signature, signatureErr := base64.RawURLEncoding.Strict().DecodeString(parts[2])
-	if headerErr != nil || payloadErr != nil || signatureErr != nil || len(signature) != ed25519.SignatureSize {
-		return refuse()
-	}
-	// The protected header is exactly alg, typ and kid: no jwk, jku, x5u,
-	// crit, b64 or any other member, so nothing in the envelope chooses its
-	// verification key or algorithm. kid is not used to select a key.
-	var header map[string]json.RawMessage
-	if json.Unmarshal(headerRaw, &header) != nil || len(header) != 3 {
-		return refuse()
-	}
-	var alg, typ, kid string
-	if json.Unmarshal(header["alg"], &alg) != nil || json.Unmarshal(header["typ"], &typ) != nil || json.Unmarshal(header["kid"], &kid) != nil ||
-		alg != "EdDSA" || typ != HomeAgentEnvelopeType || kid == "" {
-		return refuse()
-	}
-	link, err := LoadHomeAgentLink(root)
+	link, payload, _, err := verifyPinnedHomeSignature(root, envelope, HomeAgentEnvelopeType)
 	if err != nil {
-		return refuse()
-	}
-	public, ok := link.Key.publicKey()
-	if !ok || !ed25519.Verify(public, []byte(parts[0]+"."+parts[1]), signature) {
 		return refuse()
 	}
 	var claims homeAgentClaims
@@ -212,6 +183,49 @@ func verifyHomeAgentEnvelope(root, envelope string, now time.Time) (HomeAgentPri
 		Capability: claims.Cap, JTI: claims.Jti, ExpiresAt: time.Unix(expires, 0).UTC(),
 		LinkRef: homeAgentLinkRef(link),
 	}, claims, nil
+}
+
+// verifyPinnedHomeSignature verifies only the signature and its purpose under
+// the key installed at this node. Each consumer verifies its own claims and
+// spends its own admission before releasing data.
+func verifyPinnedHomeSignature(root, envelope, expectedType string) (HomeAgentLink, []byte, string, error) {
+	refuse := func() (HomeAgentLink, []byte, string, error) {
+		return HomeAgentLink{}, nil, "", ErrHomeAgentEnvelopeRefused
+	}
+	if len(envelope) == 0 || len(envelope) > homeAgentEnvelopeMaxBytes {
+		return refuse()
+	}
+	parts := strings.Split(envelope, ".")
+	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+		return refuse()
+	}
+	headerRaw, headerErr := base64.RawURLEncoding.Strict().DecodeString(parts[0])
+	payload, payloadErr := base64.RawURLEncoding.Strict().DecodeString(parts[1])
+	signature, signatureErr := base64.RawURLEncoding.Strict().DecodeString(parts[2])
+	if headerErr != nil || payloadErr != nil || signatureErr != nil || len(signature) != ed25519.SignatureSize {
+		return refuse()
+	}
+	// The protected header is exactly alg, typ and kid: no jwk, jku, x5u,
+	// crit, b64 or any other member, so nothing in the envelope chooses its
+	// verification key or algorithm. kid is not used to select a key.
+	var header map[string]json.RawMessage
+	if json.Unmarshal(headerRaw, &header) != nil || len(header) != 3 {
+		return refuse()
+	}
+	var alg, typ, kid string
+	if json.Unmarshal(header["alg"], &alg) != nil || json.Unmarshal(header["typ"], &typ) != nil || json.Unmarshal(header["kid"], &kid) != nil ||
+		alg != "EdDSA" || typ != expectedType || kid == "" {
+		return refuse()
+	}
+	link, err := LoadHomeAgentLink(root)
+	if err != nil {
+		return refuse()
+	}
+	public, ok := link.Key.publicKey()
+	if !ok || !ed25519.Verify(public, []byte(parts[0]+"."+parts[1]), signature) {
+		return refuse()
+	}
+	return link, payload, kid, nil
 }
 
 // homeAgentLinkRef names one pinned link: its generation, install time and a

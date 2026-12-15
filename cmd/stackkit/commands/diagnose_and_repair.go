@@ -77,6 +77,11 @@ func newDiagnoseCommand() *cobra.Command {
 			}
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Core: %s | BlastRadius: %s | HardStops: %d | Signatures: %d\n",
 				snap.CoreHealth.Status, snap.BlastRadius, len(snap.HardStopReasons), len(snap.Signatures))
+			for _, detail := range []string{snap.CoreHealth.Detail, snap.TLSStatus.Detail} {
+				if detail != "" {
+					_, _ = fmt.Fprintln(cmd.OutOrStdout(), detail)
+				}
+			}
 			for _, sig := range snap.Signatures {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - [%s] (%s, hardStop=%v): %s\n", sig.ID, sig.BlastRadius, sig.HardStop, sig.Detail)
 			}
@@ -176,13 +181,29 @@ func newHostExecCommand() *cobra.Command {
 				return machineAwareCommandError(cmd, err)
 			}
 			receipts, err := diagnose.ProcessSpoolOnce(wd, snap, now, nil)
-			if err != nil {
+			if err != nil && len(receipts) == 0 {
 				return machineAwareCommandError(cmd, err)
 			}
-			if outputJSON {
-				return json.NewEncoder(cmd.OutOrStdout()).Encode(receipts)
+			failed := 0
+			for _, receipt := range receipts {
+				if receipt.Status == "failed" {
+					failed++
+				}
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "processed %d spool job(s)\n", len(receipts))
+			if outputJSON {
+				if err := json.NewEncoder(cmd.OutOrStdout()).Encode(receipts); err != nil {
+					return err
+				}
+			} else {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Recorded %d host job receipt(s). %d failed.\n", len(receipts), failed)
+			}
+			// Print already committed receipts even if another job is held.
+			if err != nil {
+				return err
+			}
+			if failed > 0 {
+				return fmt.Errorf("%d host job(s) failed. See %s", failed, diagnose.SpoolReceiptsRelDir)
+			}
 			return nil
 		},
 	}

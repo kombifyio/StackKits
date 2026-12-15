@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,6 +47,8 @@ const (
 	DesiredStopped = "stopped"
 
 	ReasonCriticalControlPlane = "critical_control_plane"
+	ReasonServiceStopped       = "service_stopped_by_owner"
+	reasonDesiredStateInvalid  = "desired_state_invalid"
 	ReasonPlanChanged          = "desired_state_plan_changed"
 	ReasonContractChanged      = "desired_state_contract_changed"
 	ReasonUnknownService       = "unknown_service"
@@ -246,11 +249,11 @@ func (c *Controller) mutateLocked(ctx context.Context, result Result) (Result, e
 		}
 		return result, &Error{ReasonCode: "unknown_action", Message: "service action is not declared by the ResolvedPlan"}
 	}
-	target, err := c.runtimeTarget(definition, authority)
+	state, err := c.loadMutationState(authority, result.ServiceKey, result.Action)
 	if err != nil {
 		return result, err
 	}
-	state, err := c.loadState(authority, result.ServiceKey)
+	target, err := c.runtimeTarget(definition, authority)
 	if err != nil {
 		return result, err
 	}
@@ -367,6 +370,64 @@ func (c *Controller) Logs(ctx context.Context, serviceKey string, tail int, curs
 	}
 	result.EvidenceRef, err = c.persistEvidence(result)
 	return result, err
+}
+
+// RequireApplyStartAllowed runs under the lifecycle lock, before any executor.
+// Compose may start dependencies even if the requested service is different.
+// A narrower verified plan leaves unselected services and their intent alone.
+func RequireApplyStartAllowed(workspace string, plan generationartifact.VerifiedPlan) error {
+	return requireProjectStartAllowed(workspace, &plan)
+}
+
+// RequireUpgradeStartAllowed protects both target and prior-release Apply.
+// Neither child executable can be assumed to implement stop admission. Check
+// again under the mutation lock even when a caller also checks before discovery.
+func RequireUpgradeStartAllowed(workspace string) error {
+	return requireProjectStartAllowed(workspace, nil)
+}
+
+func requireProjectStartAllowed(workspace string, plan *generationartifact.VerifiedPlan) error {
+	state, exists, err := readSignedStateIfExists(workspace, ownerSigner{})
+	if err != nil || !exists {
+		return err
+	}
+	var stopped []string
+	for key, desired := range state.Services {
+		switch desired.State {
+		case DesiredRunning:
+			continue
+		case DesiredStopped:
+			stopped = append(stopped, key)
+		default:
+			return &Error{ReasonCode: reasonDesiredStateInvalid, Message: "desired service state is malformed"}
+		}
+	}
+	if len(stopped) == 0 {
+		return nil
+	}
+	if plan != nil {
+		authority, err := projectServiceAuthority(plan.Canonical())
+		if err != nil {
+			return err
+		}
+		// Check every selected binding first. A stale binding takes priority
+		// over a normal stop, with stable ordering across repeated requests.
+		sort.Strings(stopped)
+		affected := false
+		for _, key := range stopped {
+			if _, selected := authority.Services[key]; !selected {
+				continue
+			}
+			if err := requireDesiredServiceAuthority(state, state.Services[key], authority); err != nil {
+				return err
+			}
+			affected = true
+		}
+		if !affected {
+			return nil
+		}
+	}
+	return &Error{ReasonCode: ReasonServiceStopped, Message: "this operation could start a service the owner stopped"}
 }
 
 // ReconcileAfterApply reapplies durable stopped intent through the declared adapter.
@@ -708,7 +769,10 @@ func runtimeCommand(target runtimeTarget, args, componentRefs []string) runtimeC
 	return runtimeCommandRequest{Workspace: target.Workspace, CustodyDigest: target.CustodyDigest, Adapter: target.Adapter, RuntimeRef: target.RuntimeRef, ComposePath: target.ComposePath, ExternalID: target.ExternalID, RuntimeProject: target.RuntimeProject, HTTPConfig: target.HTTPConfig, Args: args, ComponentRefs: append([]string(nil), componentRefs...)}
 }
 
-func (c *Controller) loadState(authority runtimeAuthority, serviceKey string) (DesiredState, error) {
+// Read the signed intent under the same lifecycle lock as the adapter call.
+// A restart admitted remotely can arrive after a local stop. Only an explicit
+// start may change that intent back to running.
+func (c *Controller) loadMutationState(authority runtimeAuthority, serviceKey, action string) (DesiredState, error) {
 	state, exists, err := c.loadSignedStateIfExists()
 	if err != nil {
 		return DesiredState{}, err
@@ -723,11 +787,17 @@ func (c *Controller) loadState(authority runtimeAuthority, serviceKey string) (D
 			}
 		}
 		if desired, found := state.Services[serviceKey]; found {
+			if desired.State != DesiredRunning && desired.State != DesiredStopped {
+				return DesiredState{}, &Error{ReasonCode: reasonDesiredStateInvalid, Message: "desired service state is malformed"}
+			}
 			if err := requireDesiredServiceAuthority(state, desired, authority); err != nil {
 				if desired.State == DesiredStopped {
 					return DesiredState{}, err
 				}
 				delete(state.Services, serviceKey)
+			}
+			if action == ActionRestart && desired.State == DesiredStopped {
+				return DesiredState{}, &Error{ReasonCode: ReasonServiceStopped, Message: "the owner stopped this service. Only an explicit start can resume it"}
 			}
 		}
 		state.PlanHash, state.ServiceContractHash = authority.PlanHash, authority.ServiceContractHash
@@ -741,7 +811,11 @@ func (c *Controller) loadState(authority runtimeAuthority, serviceKey string) (D
 }
 
 func (c *Controller) loadSignedStateIfExists() (DesiredState, bool, error) {
-	path := filepath.Join(c.workspace, filepath.FromSlash(stateRelativePath))
+	return readSignedStateIfExists(c.workspace, c.signer)
+}
+
+func readSignedStateIfExists(workspace string, verifier signer) (DesiredState, bool, error) {
+	path := filepath.Join(workspace, filepath.FromSlash(stateRelativePath))
 	raw, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return DesiredState{}, false, nil
@@ -752,11 +826,12 @@ func (c *Controller) loadSignedStateIfExists() (DesiredState, bool, error) {
 	var state DesiredState
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&state); err != nil || state.APIVersion != StateAPIVersion || state.Services == nil {
-		return DesiredState{}, false, &Error{ReasonCode: "desired_state_invalid", Message: "desired service state is malformed"}
+	if err := decoder.Decode(&state); err != nil || decoder.Decode(&struct{}{}) != io.EOF ||
+		state.APIVersion != StateAPIVersion || state.Services == nil {
+		return DesiredState{}, false, &Error{ReasonCode: reasonDesiredStateInvalid, Message: "desired service state is malformed"}
 	}
 	canonical, err := stateSigningBytes(state)
-	if err != nil || c.signer.Verify(c.workspace, canonical, state.Signature) != nil {
+	if err != nil || verifier.Verify(workspace, canonical, state.Signature) != nil {
 		return DesiredState{}, false, &Error{ReasonCode: "desired_state_signature_invalid", Message: "desired service state signature does not verify"}
 	}
 	return state, true, nil

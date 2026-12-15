@@ -1163,6 +1163,28 @@ func writeProjectedSource(repoRoot, relativePath string, data []byte) error {
 	} else if statErr != nil && !os.IsNotExist(statErr) {
 		return statErr
 	}
+	// The catalog scaffold owns Contract. ADR-0055 declarations following
+	// it are authored by each module and must survive an image refresh.
+	if filepath.Base(path) == "module.cue" {
+		if info, err := os.Lstat(path); err == nil {
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("expected a regular module file: %s", relativePath)
+			}
+			current, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if bytes.Contains(current, []byte("\nAppModuleV3:")) {
+				start := bytes.Index(current, []byte("\n// AppModuleV3 "))
+				if start < 0 || !bytes.Contains(current[start:], []byte("\nAppModuleV3:")) {
+					return fmt.Errorf("cannot locate the authored AppModuleV3 section in %s", relativePath)
+				}
+				data = append(data, current[start:]...)
+			}
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".authority-projection-*")
 	if err != nil {
 		return err

@@ -6,9 +6,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,9 +27,11 @@ import (
 // node reads from its own Guard enrollment; another Guard identity cannot open
 // the credential, and a caller never chooses a lifetime.
 const (
-	HomeAssistantConnectorLifetime = 7 * 24 * time.Hour
-	homeAssistantConnectorDays     = 7
-	homeAssistantConnectorSchema   = "stackkit.home-assistant-connector/v2"
+	// HomeAssistantConnectorRefPrefix identifies the local issuer in signed receipts.
+	HomeAssistantConnectorRefPrefix = "secret://home-assistant/connector/"
+	HomeAssistantConnectorLifetime  = 7 * 24 * time.Hour
+	homeAssistantConnectorDays      = 7
+	homeAssistantConnectorSchema    = "stackkit.home-assistant-connector/v2"
 	// homeAssistantConnectorLegacySchema is the retired 30-day-bearer record.
 	homeAssistantConnectorLegacySchema = "stackkit.home-assistant-connector/v1"
 )
@@ -44,11 +48,19 @@ type HomeAssistantConnectorBinding struct {
 }
 
 type HomeAssistantConnectorRequest struct {
-	Workspace string                        `json:"-"`
-	Binding   HomeAssistantConnectorBinding `json:"binding"`
-	// ensure creates once and rotates; revoke retains a tombstone and never
-	// re-registers.
-	Action string `json:"action"`
+	Workspace string `json:"-"`
+	// ReviewedChange is set by the approved connector command only. Neither
+	// automatic owner setup nor a read of an earlier receipt can advance it.
+	ReviewedChange bool `json:"-"`
+	// ObserveOnly is set only by the receipt-recovery command. It never
+	// becomes part of the stored intent or the caller's request document.
+	ObserveOnly bool                          `json:"-"`
+	Binding     HomeAssistantConnectorBinding `json:"binding"`
+	// A later explicit enrollment may replace a confirmed tombstone.
+	Action                string `json:"action"`
+	EnableAssistIfMissing bool   `json:"enableAssistIfMissing,omitempty"`
+	// Homelab can require a particular Guard, never supply its identity.
+	ExpectedGuard string `json:"expectedGuard,omitempty"`
 }
 
 // Evidence never contains an endpoint or provider token. It does not attest
@@ -61,6 +73,7 @@ type HomeAssistantConnectorEvidence struct {
 	HAVersion        string                                  `json:"haVersion"`
 	RequestedBinding HomeAssistantConnectorBinding           `json:"requestedBinding"`
 	GuardIdentity    string                                  `json:"guardIdentity"`
+	HandedOver       bool                                    `json:"handedOver,omitempty"`
 	SecretRef        string                                  `json:"secretRef"`
 	Status           string                                  `json:"status"`
 	ObservedAt       time.Time                               `json:"observedAt"`
@@ -86,14 +99,17 @@ type haConnectorGeneration struct {
 }
 
 type haConnectorRecord struct {
-	Schema  string                        `json:"schema"`
-	Owner   string                        `json:"owner"`
-	Binding HomeAssistantConnectorBinding `json:"binding"`
-	Origin  string                        `json:"origin"`
-	Version string                        `json:"version"`
-	User    string                        `json:"user"`
-	Guard   string                        `json:"guard"`
-	State   string                        `json:"state"`
+	// Enrollment survives token rotation. A fresh owner decision after
+	// revocation starts a new enrollment, even at the same local address.
+	Enrollment string                        `json:"enrollment,omitempty"`
+	Schema     string                        `json:"schema"`
+	Owner      string                        `json:"owner"`
+	Binding    HomeAssistantConnectorBinding `json:"binding"`
+	Origin     string                        `json:"origin"`
+	Version    string                        `json:"version"`
+	User       string                        `json:"user"`
+	Guard      string                        `json:"guard"`
+	State      string                        `json:"state"`
 	haConnectorGeneration
 	// Next is a rotation whose new token may exist but was not stored yet;
 	// Retired is a replaced token whose deletion was not confirmed yet.
@@ -102,17 +118,37 @@ type haConnectorRecord struct {
 }
 
 type haConnectorSession struct {
-	request HomeAssistantConnectorRequest
-	ref     string
-	guard   string
-	record  haConnectorRecord
-	exists  bool
-	root    *confinedfs.Root
-	tx      *confinedfs.Transaction
-	lock    *confinedfs.OutputLock
+	beforeChange func() error
+	handoverPath string
+	hostRoot     string
+	request      HomeAssistantConnectorRequest
+	ref          string
+	guard        string
+	record       haConnectorRecord
+	exists       bool
+	root         *confinedfs.Root
+	tx           *confinedfs.Transaction
+	lock         *confinedfs.OutputLock
 }
 
-func prepareHomeAssistantConnector(request *HomeAssistantConnectorRequest, origin, version string) (_ *haConnectorSession, err error) {
+func localHomeAssistantEndpoint(origin string) bool {
+	address, ok := strings.CutPrefix(origin, "http://")
+	if !ok {
+		return false
+	}
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || (host != "127.0.0.1" && host != "::1") {
+		return false
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	return err == nil && n > 0 && address == net.JoinHostPort(host, strconv.FormatUint(n, 10))
+}
+
+func prepareHomeAssistantConnector(request *HomeAssistantConnectorRequest, origin, version string) (*haConnectorSession, error) {
+	return openHomeAssistantConnector(request, origin, version, false)
+}
+
+func openHomeAssistantConnector(request *HomeAssistantConnectorRequest, origin, version string, reviewed bool) (_ *haConnectorSession, err error) {
 	if request == nil {
 		return nil, nil
 	}
@@ -130,19 +166,23 @@ func prepareHomeAssistantConnector(request *HomeAssistantConnectorRequest, origi
 	if guardErr != nil && request.Action == "ensure" {
 		return nil, guardErr
 	}
+	if request.ExpectedGuard != "" && request.ExpectedGuard != guard {
+		return nil, errors.New("home_assistant_connector_guard_mismatch")
+	}
 	identity, _ := json.Marshal(struct {
 		Owner, Resource string
 		Node            localevidence.LocalBinding
 	}{owner.OwnerRef, b.ResourceID, b.Node})
 	digest := sha256.Sum256(identity)
 	id := hex.EncodeToString(digest[:])
-	s := &haConnectorSession{request: *request, ref: "secret:local/home-assistant-connector/" + id, guard: guard,
+	s := &haConnectorSession{request: *request, ref: HomeAssistantConnectorRefPrefix + id, guard: guard,
 		record: haConnectorRecord{Schema: homeAssistantConnectorSchema, Owner: owner.OwnerRef, Binding: b, Origin: origin, Version: version, Guard: guard}}
 	defer func() {
 		if err != nil {
 			s.close()
 		}
 	}()
+	s.handoverPath = homeAssistantConnectorHandoverPath()
 	s.root, err = confinedfs.Open(request.Workspace)
 	if err != nil {
 		return nil, err
@@ -174,7 +214,24 @@ func prepareHomeAssistantConnector(request *HomeAssistantConnectorRequest, origi
 	if legacy && request.Action != "revoke" {
 		return nil, errors.New("home_assistant_connector_legacy_record: this connector holds a retired v1 credential; revoke it, then enroll again")
 	}
-	if (retained.Schema != s.record.Schema && !legacy) || retained.Owner != owner.OwnerRef || retained.Binding != b || retained.Origin != origin || retained.Version != version || !haConnectorID.MatchString(retained.User) || retained.ClientName == "" || retained.IntentAt.IsZero() || (!legacy && retained.ExpiresAt.Sub(retained.IntentAt) != HomeAssistantConnectorLifetime) {
+	// Publishing an operation changes the service revision. Only a later
+	// reviewed mutation may advance that revision. The user must still match
+	// when the authenticated session opens, before any provider effect.
+	expected := retained.Binding
+	if reviewed && b.ServiceRevision > expected.ServiceRevision {
+		expected.ServiceRevision = b.ServiceRevision
+		// Compose may assign a different loopback port after a restart.
+		// A verified replacement may only retire the old enrollment, or
+		// start over after its confirmed withdrawal. Never open or rotate
+		// a live key against a changed deployment. apply checks the local
+		// owner account again before deleting the recorded generations.
+		if (request.Action == "revoke" || retained.State == "revoked") &&
+			localHomeAssistantEndpoint(retained.Origin) && localHomeAssistantEndpoint(origin) {
+			expected.ContainerID, expected.ImageDigest = b.ContainerID, b.ImageDigest
+			retained.Origin, retained.Version = origin, version
+		}
+	}
+	if (retained.Schema != s.record.Schema && !legacy) || retained.Owner != owner.OwnerRef || expected != b || retained.Origin != origin || retained.Version != version || !haConnectorID.MatchString(retained.User) || retained.ClientName == "" || retained.IntentAt.IsZero() || (!legacy && retained.ExpiresAt.Sub(retained.IntentAt) != HomeAssistantConnectorLifetime) {
 		return nil, errors.New("home_assistant_connector_binding_changed")
 	}
 	retained.Schema = homeAssistantConnectorSchema
@@ -221,6 +278,7 @@ func (s *haConnectorSession) save() error {
 func (s *haConnectorSession) evidence() (*HomeAssistantConnectorEvidence, error) {
 	evidence := &HomeAssistantConnectorEvidence{OwnerRef: s.record.Owner, HAUserID: s.record.User, HAVersion: s.record.Version, RequestedBinding: s.record.Binding,
 		GuardIdentity: s.record.Guard, SecretRef: s.ref, Status: s.record.State, ObservedAt: time.Now().UTC(), ExpiresAt: s.record.ExpiresAt}
+	evidence.HandedOver = s.handoverCurrent()
 	payload, _ := json.Marshal(evidence)
 	signature, err := localevidence.SignOwnerPolicyState(s.request.Workspace, payload)
 	if err != nil {
@@ -234,12 +292,37 @@ func (s *haConnectorSession) apply(ctx context.Context, client *http.Client, own
 	if s.exists && s.record.User != user {
 		return nil, errors.New("home_assistant_connector_owner_changed")
 	}
+	if s.request.Action == "revoke" && !s.exists {
+		return nil, errors.New("home_assistant_connector_not_enrolled")
+	}
+	if s.request.Action == "ensure" && s.request.ExpectedGuard != "" &&
+		(!localHomeAssistantEndpoint(s.record.Origin) || homeContainerGeneration(s.hostRoot, s.request.Binding.ContainerID) == "") {
+		return nil, errors.New("home_assistant_connector_runtime_unverified")
+	}
+	if s.beforeChange != nil {
+		if err := s.beforeChange(); err != nil {
+			return nil, err
+		}
+	}
 	s.record.User = user
+	advanced := s.exists && s.record.Binding != s.request.Binding
+	if advanced {
+		s.record.Binding = s.request.Binding
+	}
 	if s.record.State == "revoked" {
 		if s.request.Action == "revoke" {
+			if advanced {
+				if err := s.save(); err != nil {
+					return nil, err
+				}
+			}
 			return s.evidence()
 		}
-		return nil, ErrHomeAssistantConnectorRevoked
+		if !advanced {
+			return nil, ErrHomeAssistantConnectorRevoked
+		}
+		s.record.Guard = s.guard
+		s.exists = false
 	}
 	ctx, cancel := context.WithTimeout(ctx, homeAssistantWebSocketTimeout)
 	defer cancel()
@@ -253,9 +336,6 @@ func (s *haConnectorSession) apply(ctx context.Context, client *http.Client, own
 		return nil, err
 	}
 	if !s.exists {
-		if s.request.Action == "revoke" {
-			return nil, errors.New("home_assistant_connector_not_enrolled")
-		}
 		if err := s.issueFirst(ctx, client, ws, tokens); err != nil {
 			return nil, err
 		}
@@ -279,6 +359,11 @@ func (s *haConnectorSession) apply(ctx context.Context, client *http.Client, own
 	observed, version, err := readHomeAssistantCurrentUser(ctx, client, s.record.Origin, s.record.Token, s.record.Version)
 	if err != nil || !haConnectorOwnerMatches(observed, user) || version != s.record.Version {
 		return nil, errors.New("home_assistant_connector_credential_no_longer_valid")
+	}
+	if advanced {
+		if err := s.save(); err != nil {
+			return nil, err
+		}
 	}
 	s.handOver()
 	return s.evidence()
@@ -314,18 +399,11 @@ func (s *haConnectorSession) revoke(ws *haConnectorSocket, matched *haConnectorT
 	return s.evidence()
 }
 
-// WithHomeAssistantConnectorCredential opens an active node credential only
-// for a local consumer on the Guard identity it is bound to, under the same
-// lifecycle lock and exact original binding, and rotates it at half-life
-// first, then refreshes the handover to kombify-connect, the node's own
-// connector process (home_assistant_connector_handover.go). `setup connector
-// --verify-only` calls it too, and is the periodic driver of the rotation: verification still
-// issues no first credential, revokes nothing, changes no binding, owner or
-// state, and rotation moves only the expiry later under the same durable
-// intent rules, so the retained receipt stays current. The "read-only" HTTP
-// session of verification means no Compose identity mutation of the
-// application, which rotation does not need either. The consumer still owes fresh Gateway lease/relay authorization;
-// this API is not agent admission and never exports the value in a receipt.
+// WithHomeAssistantConnectorCredential opens an active credential only
+// under the lifecycle lock, for a local consumer with the original Guard
+// and deployment binding. Normal use and scheduled verification renew at
+// half-life and refresh the handover. Recovery reads never do either.
+// The caller still owes current relay authorization for agent use.
 func WithHomeAssistantConnectorCredential(ctx context.Context, client *http.Client, request HomeAssistantConnectorRequest, origin, version string, use func(string) error) error {
 	if use == nil || client == nil || request.Action != "ensure" {
 		return errors.New("home_assistant_connector_local_consumer_required")
@@ -342,17 +420,23 @@ func WithHomeAssistantConnectorCredential(ctx context.Context, client *http.Clie
 	if !s.exists || s.record.State != "active" || s.record.Token == "" || !time.Now().Before(s.record.ExpiresAt) || s.record.Guard != s.guard {
 		return ErrHomeAssistantConnectorRevoked
 	}
+	return s.useCurrent(ctx, client, use)
+}
+
+func (s *haConnectorSession) useCurrent(ctx context.Context, client *http.Client, use func(string) error) error {
 	client = cloneHomeAssistantHTTPClient(client)
-	if err := s.maintain(ctx, client); err != nil {
-		return err
+	if !s.request.ObserveOnly {
+		if err := s.maintain(ctx, client); err != nil {
+			return err
+		}
 	}
-	observed, observedVersion, err := readHomeAssistantCurrentUser(ctx, client, origin, s.record.Token, version)
-	if err != nil || !haConnectorOwnerMatches(observed, s.record.User) || observedVersion != version {
+	observed, observedVersion, err := readHomeAssistantCurrentUser(ctx, client, s.record.Origin, s.record.Token, s.record.Version)
+	if err != nil || !haConnectorOwnerMatches(observed, s.record.User) || observedVersion != s.record.Version {
 		return errors.New("home_assistant_connector_credential_no_longer_valid")
 	}
-	// Every opening keeps the local consumer's handover current
-	// (home_assistant_connector_handover.go).
-	s.handOver()
+	if !s.request.ObserveOnly {
+		s.handOver()
+	}
 	return use(s.record.Token)
 }
 

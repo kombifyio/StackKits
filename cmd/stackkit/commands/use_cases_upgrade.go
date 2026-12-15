@@ -20,11 +20,13 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -33,7 +35,7 @@ const applicationReleaseTimeout = 30 * time.Minute
 
 type useCaseUpgradeOptions struct {
 	to, digest, rollback, finalize, status, operationID, expectedHash, capability string
-	ownerApprove, acceptUntested, apply, overrides, json                          bool
+	ownerApprove, automatic, acceptUntested, apply, overrides, json               bool
 }
 
 func newUseCasesUpgradeCommand() *cobra.Command {
@@ -58,9 +60,11 @@ into a retained volume, reads the copy back as a file-tree digest, records an
 owner-signed checkpoint and selects the target release. The application stays
 stopped until generate and apply start the target release.
 
---apply runs the whole update on this node: checkpoint, generate, apply and
-live verify. When generate, apply or verify fails, it rolls back to the prior
-release and data, applies again and finalizes that rollback. With --json the
+--apply gives checkpoint, generate, apply and live verify 20 of the command's
+30 minutes. On a confirmed failure it rolls back to the prior release and
+data, applies again and finalizes that rollback. On cancellation or timeout,
+check --status and confirm the interrupted work has stopped before choosing
+--rollback <operation-id> --apply --owner-approve. With --json the
 result names update_outcome (updated, rolled_back, rollback_failed or
 refused), reason_code and the prior and target version and digest.
 
@@ -123,6 +127,9 @@ standalone node takes no capability.`,
 			switch {
 			case modes != 1:
 				return errors.New("choose exactly one of <slug> --to, --rollback, --finalize, --status or --overrides")
+			case o.automatic && (o.to == "" || !o.apply || o.digest == "" || strings.TrimSpace(o.capability) == "" ||
+				o.ownerApprove || o.acceptUntested || o.operationID != ""):
+				return errors.New("--automatic requires a new tested --to update with --apply, --digest and --capability, without --owner-approve or --accept-untested")
 			case o.to == "" && (o.digest != "" || o.acceptUntested || o.capability != ""):
 				return errors.New("--digest, --accept-untested and --capability belong to <slug> --to")
 			case o.apply && o.to == "" && o.rollback == "":
@@ -135,7 +142,7 @@ standalone node takes no capability.`,
 				return runApplicationReleaseStatus(cmd, *o)
 			case o.overrides:
 				return runApplicationReleaseOverrides(cmd, *o)
-			case !o.ownerApprove:
+			case !o.ownerApprove && !o.automatic:
 				return errors.New("--owner-approve is required: the application is stopped while its data is copied")
 			case o.rollback != "" && o.apply:
 				return runApplicationReleaseRollbackApply(cmd, optionalUseCaseSlug(args), *o)
@@ -159,6 +166,7 @@ standalone node takes no capability.`,
 	cmd.Flags().StringVar(&o.expectedHash, "expected-spec-hash", "", "Require the current canonical spec hash")
 	cmd.Flags().StringVar(&o.capability, "capability", "", "Homelab application-release.update capability file; required on a Homelab-managed node")
 	cmd.Flags().BoolVar(&o.ownerApprove, "owner-approve", false, "Approve stopping the application while its data is copied")
+	cmd.Flags().BoolVar(&o.automatic, "automatic", false, "Apply a new tested in-track update with a signed Homelab deadline and installed manifest digest. Requires --apply, --digest and --capability. Excludes --owner-approve, --accept-untested and --operation-id")
 	cmd.Flags().BoolVar(&o.json, "json", false, "Emit the release operation result as JSON")
 	return cmd
 }
@@ -330,6 +338,9 @@ func releaseUpdateTarget(selected releaseWorkload, o useCaseUpgradeOptions) (res
 	if state != resolvedplan.ComponentReleaseApplied {
 		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedSuperseded, "release %s is not after the StackKits default %s of %s", target.Version, selected.choice.Admitted[0].Release, selected.workload)
 	}
+	if o.automatic && !resolvedplan.ComponentReleaseInTrack(selected.choice.Track, selected.current.Release, target.Version) {
+		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedOutOfTrack, "automatic update to %s leaves the installed release track of %s", target.Version, selected.current.Release)
+	}
 	if target.Version == selected.current.Release {
 		return resolvedplan.ComponentReleaseOverride{}, refuseUpdate(updateRefusedNotNewer, "%s already runs release %s", selected.workload, target.Version)
 	}
@@ -340,14 +351,28 @@ func releaseUpdateTarget(selected releaseWorkload, o useCaseUpgradeOptions) (res
 }
 
 func runApplicationReleaseForward(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
-	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
+	command, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
 	defer cancel()
-	if o.operationID != "" {
-		record, err := resumeApplicationReleaseCheckpoint(ctx, slug, o)
-		return finishApplicationReleaseForward(ctx, cmd, o, record, err)
+	ctx := command
+	if o.apply {
+		// The managed caller bounds the entire command, including rollback.
+		// Reserve recovery time inside the earlier of its deadline and ours.
+		deadline, _ := command.Deadline()
+		var stop context.CancelFunc
+		ctx, stop = context.WithDeadline(command, deadline.Add(-lifecyclemutation.RecoveryBudget))
+		defer stop()
+		if err := ctx.Err(); err != nil {
+			return finishApplicationReleaseForward(ctx, command, cmd, o, applicationrelease.Record{}, fmt.Errorf("cannot start the update with time for rollback: %w", err))
+		}
 	}
-	record, err := startApplicationReleaseCheckpoint(ctx, slug, o)
-	return finishApplicationReleaseForward(ctx, cmd, o, record, err)
+	var record applicationrelease.Record
+	var err error
+	if o.operationID != "" {
+		record, err = resumeApplicationReleaseCheckpoint(ctx, slug, o)
+	} else {
+		record, err = startApplicationReleaseCheckpoint(ctx, slug, o)
+	}
+	return finishApplicationReleaseForward(ctx, command, cmd, o, record, err)
 }
 
 func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCaseUpgradeOptions) (applicationrelease.Record, error) {
@@ -391,7 +416,30 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if o.expectedHash != "" && o.expectedHash != current.SpecHash {
 		return applicationrelease.Record{}, refuseUpdate(updateRefusedIntent, "expected spec hash does not match current intent; current spec hash: %s", current.SpecHash)
 	}
-	managed, err := admitApplicationReleaseIntent(ctx, wd, current.CanonicalStackSpec, applied.Plan, selected.current, slug, target, o.capability)
+	// The signed intent names a platform manifest, not just an index in
+	// the plan. Sample Docker after grant verification and sample it again
+	// inside the lifecycle lock. Never reuse the first measurement.
+	var prior automaticReleaseBaseline
+	resolveInstalled := func() (string, error) {
+		authority, err := restoreactivation.DeriveApplicationReleaseAuthority(wd, applied.Plan, applied.Manifest, applied.Lineage, "inspect-update", selected.workload)
+		if err != nil || len(authority.ComposeRuntimes) != 1 {
+			return "", errors.New("no unique application project")
+		}
+		planPath, _, _ := applied.Plan.MetadataPaths(wd)
+		live, err := installedForAutomaticUpdate(ctx, wd, planPath, applied.Plan, authority.ComposeRuntimes[0].Project, selected)
+		if err != nil {
+			return "", err
+		}
+		if prior.project != "" && prior != live {
+			return "", errors.New("the running application or owner intent changed during admission")
+		}
+		prior = live
+		return live.runtime.PlatformManifestDigest, nil
+	}
+	admit := func() (*applicationrelease.ManagedAuthority, error) {
+		return admitApplicationReleaseIntent(wd, current.CanonicalStackSpec, applied.Plan, slug, target, o, resolveInstalled)
+	}
+	managed, err := admit()
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
@@ -417,6 +465,17 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 		TargetRelease: target.Version, TargetImage: applicationrelease.Image{Ref: target.Ref, Digest: target.Digest}, TargetUntested: !target.Tested, Managed: managed,
 		PriorSpecHash: current.SpecHash, TargetSpecHash: candidate.SpecHash, PriorSpec: current.CanonicalStackSpec, TargetSpec: candidate.CanonicalStackSpec,
 	}
+	if o.automatic {
+		// The signed target digest identifies the immutable OCI content.
+		// Resolve its platform once before taking the mutation lock.
+		manifest, err := nativehost.ResolvePlatformManifestDigest(ctx, target.Ref, target.Digest, goruntime.GOOS, goruntime.GOARCH)
+		if err != nil {
+			return applicationrelease.Record{}, refuseUpdate(updateRefusedRegistry, "cannot verify the target platform manifest: %v", err)
+		}
+		record.RunningIntent = &applicationrelease.ReleaseIntent{ServiceKey: prior.intent.ServiceKey, Revision: prior.intent.Revision, Digest: prior.intent.Digest}
+		record.PriorImage.PlatformManifestDigest = prior.runtime.PlatformManifestDigest
+		record.TargetImage.PlatformManifestDigest = manifest
+	}
 	return checkpointApplicationRelease(ctx, service, specPath, record, func(record applicationrelease.Record) (applicationrelease.Record, error) {
 		open, found, err := applicationrelease.OpenFor(wd, selected.workload)
 		if err != nil {
@@ -425,8 +484,8 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 			return record, fmt.Errorf("release operation %s now governs %s", open.OperationID, selected.workload)
 		}
 		// The intent switch at the end compares the exact prior spec hash, so a
-		// concurrent change of intent refuses the checkpoint. The plan gate takes
-		// this same lifecycle lock and is not re-entered here.
+		// concurrent change of intent refuses the checkpoint. Reuse the
+		// admitted plan and check its binding again before automatic work.
 		authority, err := restoreactivation.DeriveApplicationReleaseAuthority(wd, applied.Plan, applied.Manifest, applied.Lineage, record.OperationID, selected.workload)
 		if err != nil {
 			return record, err
@@ -443,15 +502,44 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 				return record, err
 			}
 		}
+		if found || o.automatic {
+			if err := requireApplicationReleaseSpecHash(service, specPath, record.PriorSpecHash); err != nil {
+				return record, err
+			}
+		}
+		if record.Managed != nil {
+			required := applicationReleaseNeedsServer(applied)
+			record.RequiresLocalServer = &required
+			if err := checkForwardApplicationRelease(ctx, wd, record); err != nil {
+				return record, err
+			}
+		}
+		if o.automatic {
+			if err := requireNoInterruptedApply(wd); err != nil {
+				return record, refuseUpdate(updateRefusedIntent, "%v", err)
+			}
+			// A registry lookup or lock wait can consume the window. Verify
+			// the same grant, current trust and clock at the first mutation,
+			// which may be accepting the previous checkpoint.
+			planPath, _, _ := applied.Plan.MetadataPaths(wd)
+			latest, err := service.ReadCanonicalPlan(planPath)
+			if err != nil || latest.Binding() != applied.Plan.Binding() {
+				return record, refuseUpdate(updateRefusedIntent, "the applied plan changed or could not be verified before the automatic update")
+			}
+			confirmed, err := admit()
+			if err != nil {
+				return record, err
+			}
+			if confirmed == nil || managed == nil || *confirmed != *managed || prior.project != record.ComposeProject {
+				return record, refuseUpdate(updateRefusedIntent, "automatic update authority changed before the checkpoint")
+			}
+		}
 		if found {
 			// The admitted forward change accepts the applied release it moves
 			// from. Only once everything this checkpoint derives is in hand and
 			// the intent is still the one it was admitted on is the replaced
 			// operation's retained data removed, before this checkpoint
 			// retains the data of the running release.
-			if err := requireApplicationReleaseSpecHash(service, specPath, record.PriorSpecHash); err != nil {
-				return record, err
-			}
 			if err := acceptReplacedApplicationRelease(ctx, wd, open); err != nil {
 				return record, err
 			}
@@ -524,7 +612,7 @@ func acceptReplacedApplicationRelease(ctx context.Context, wd string, open appli
 	if err != nil {
 		return err
 	}
-	_, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, open.OperationID)
+	_, _, err = finalizeApplicationReleaseLocked(ctx, wd, runtime, open.OperationID)
 	return err
 }
 
@@ -535,50 +623,46 @@ func resumeApplicationReleaseCheckpoint(ctx context.Context, slug string, o useC
 	wd := getWorkDir()
 	record, err := applicationrelease.Read(wd, strings.TrimSpace(o.operationID))
 	if err != nil {
-		return record, err
+		return applicationrelease.Record{}, err
 	}
 	if record.State != applicationrelease.StateCheckpointStarted || record.UseCaseRef != slug || record.TargetRelease != o.to {
-		return record, fmt.Errorf("%s is no interrupted checkpoint of %s to %s", record.OperationID, slug, o.to)
+		return applicationrelease.Record{}, fmt.Errorf("%s is no interrupted checkpoint of %s to %s", record.OperationID, slug, o.to)
 	}
 	// A managed checkpoint resumes only under the authority it started with.
 	if managed, err := applicationReleaseIntentManaged(wd, record.PriorSpec); err != nil {
-		return record, err
+		return applicationrelease.Record{}, err
 	} else if managed && record.Managed == nil {
-		return record, refuseUpdate(updateRefusedIntent, "%s started without the Homelab authority this managed node requires", record.OperationID)
+		return applicationrelease.Record{}, refuseUpdate(updateRefusedIntent, "%s started without the Homelab authority this managed node requires", record.OperationID)
 	}
 	service, specPath, err := applicationReleaseIntentAuthority(wd)
 	if err != nil {
-		return record, err
+		return applicationrelease.Record{}, err
 	}
 	return checkpointApplicationRelease(ctx, service, specPath, record, nil)
 }
 
 // finishApplicationReleaseForward reports a checkpoint, or with --apply runs
 // the update to its outcome.
-func finishApplicationReleaseForward(ctx context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, err error) error {
+func finishApplicationReleaseForward(ctx, command context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, err error) error {
 	if o.apply {
-		// A checkpoint that started and failed has stopped the application:
-		// it is released at once, which restarts the unchanged application.
-		if err != nil && applicationrelease.ValidOperationID(record.OperationID) {
-			if stored, readErr := applicationrelease.Read(getWorkDir(), record.OperationID); readErr == nil && stored.State == applicationrelease.StateCheckpointStarted {
-				return applyApplicationRelease(ctx, cmd, o, stored, err)
-			}
-		}
-		if err != nil {
+		// Only a checkpoint admitted and persisted by this attempt may be
+		// released automatically. Reading an operation to resume it is not enough.
+		if err != nil && record.OperationID == "" {
 			var refusal *applicationUpdateRefusal
 			result := applicationUpdateResult{Outcome: updateOutcomeRefused, Reason: updateFailedCheckpoint, Message: err.Error()}
 			if errors.As(err, &refusal) {
 				result.Reason = refusal.reason
 			}
-			if record.OperationID != "" {
-				result = applicationUpdateResultFor(record, result.Outcome, result.Reason, result.Message)
+			var serviceErr *servicecontrol.Error
+			if errors.As(err, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
+				result.Reason = serviceErr.ReasonCode
 			}
 			if refusal != nil && refusal.open != nil {
 				result.OpenOperationID, result.OpenOperationState = refusal.open.OperationID, refusal.open.State
 			}
 			return writeApplicationUpdateResult(cmd, o, result, err)
 		}
-		return applyApplicationRelease(ctx, cmd, o, record, nil)
+		return applyApplicationRelease(ctx, command, cmd, o, record, err)
 	}
 	if err != nil {
 		return err
@@ -591,7 +675,14 @@ func finishApplicationReleaseForward(ctx context.Context, cmd *cobra.Command, o 
 // each governed volume and switches the intent, all under the lifecycle lock.
 func checkpointApplicationRelease(ctx context.Context, service *architecturev2.Service, specPath string, record applicationrelease.Record, bind func(applicationrelease.Record) (applicationrelease.Record, error)) (applicationrelease.Record, error) {
 	wd := getWorkDir()
+	var started applicationrelease.Record
 	err := withLifecycleMutation(wd, "use-cases upgrade", func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := servicecontrol.RequireUpgradeStartAllowed(wd); err != nil {
+			return err
+		}
 		var err error
 		if bind != nil {
 			if record, err = bind(record); err != nil {
@@ -601,10 +692,16 @@ func checkpointApplicationRelease(ctx context.Context, service *architecturev2.S
 			return err
 		} else if record.State != applicationrelease.StateCheckpointStarted {
 			return fmt.Errorf("release operation %s is %s, not an interrupted checkpoint", record.OperationID, record.State)
+		} else if err := checkForwardApplicationRelease(ctx, wd, record); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if record, err = applicationrelease.Persist(wd, record); err != nil {
 			return err
 		}
+		started = record
 		authority := applicationReleaseAuthority(record)
 		if err := restoreactivation.HoldApplicationProject(ctx, wd, authority, record.ComposeProject); err != nil {
 			return err
@@ -646,6 +743,9 @@ func checkpointApplicationRelease(ctx context.Context, service *architecturev2.S
 	// The intent writer takes the lifecycle lock itself. Until the record
 	// completes, Apply starts nothing of this application.
 	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
 		err = persistApplicationReleaseIntent(wd, service, specPath, record.PriorSpecHash, record.TargetSpec)
 	}
 	if err == nil {
@@ -653,7 +753,10 @@ func checkpointApplicationRelease(ctx context.Context, service *architecturev2.S
 		record, err = applicationrelease.Persist(wd, record)
 	}
 	if err != nil {
-		return record, fmt.Errorf("release checkpoint %s did not complete; resume with --operation-id %s or release it with --rollback %s: %w", record.OperationID, record.OperationID, record.OperationID, err)
+		if started.OperationID == "" {
+			return applicationrelease.Record{}, err
+		}
+		return started, fmt.Errorf("release checkpoint %s did not complete; resume with --operation-id %s or release it with --rollback %s: %w", started.OperationID, started.OperationID, started.OperationID, err)
 	}
 	return record, nil
 }
@@ -702,7 +805,7 @@ func persistApplicationReleaseIntent(wd string, service *architecturev2.Service,
 // Owner-approved trust, as the managed transfer steps are; the returned
 // authority is kept in the owner-signed record. Both modes run on one node of
 // one site: a multi-node intent changes through Advanced change sets.
-func admitApplicationReleaseIntent(ctx context.Context, workspace string, canonical []byte, plan generationartifact.VerifiedPlan, installed architecturev2renderer.WorkloadRelease, slug string, target resolvedplan.ComponentReleaseOverride, capabilityPath string) (*applicationrelease.ManagedAuthority, error) {
+func admitApplicationReleaseIntent(workspace string, canonical []byte, plan generationartifact.VerifiedPlan, slug string, target resolvedplan.ComponentReleaseOverride, o useCaseUpgradeOptions, resolveInstalled func() (string, error)) (*applicationrelease.ManagedAuthority, error) {
 	var document struct {
 		Nodes []json.RawMessage `json:"nodes"`
 		Sites []json.RawMessage `json:"sites"`
@@ -718,21 +821,24 @@ func admitApplicationReleaseIntent(ctx context.Context, workspace string, canoni
 		return nil, refuseUpdate(updateRefusedIntent, "a scoped release change runs on a single-node installation; a multi-node intent changes through Homelab Advanced change sets")
 	}
 	if !managed {
-		if strings.TrimSpace(capabilityPath) != "" {
+		if o.automatic || strings.TrimSpace(o.capability) != "" {
 			return nil, refuseUpdate(updateRefusedIntent, "a standalone installation updates without a Homelab capability; this node holds no Advanced trust")
 		}
 		return nil, nil
 	}
 	refuse := func(err error) error {
 		if reason, ok := advancedcapability.Reason(err); ok {
+			if o.automatic && reason == advancedcapability.ReasonCapabilityScopeMismatch {
+				return refuseUpdate(string(reason), "%v. Check the current image and owner intent with stackkit use-cases inspect-update %s --json before requesting another grant", err, slug)
+			}
 			return refuseUpdate(string(reason), "%v", err)
 		}
 		return refuseUpdate(updateRefusedIntent, "%v", err)
 	}
-	if strings.TrimSpace(capabilityPath) == "" {
+	if strings.TrimSpace(o.capability) == "" {
 		return nil, refuse(&advancedcapability.Denial{Code: advancedcapability.ReasonCapabilityRequired, Field: "capability", Detail: "a release change on a Homelab-managed node requires its exact application-release.update capability; nothing was stopped"})
 	}
-	raw, err := readAdvancedRegular(resolvePathFromWorkDir(workspace, capabilityPath), maxAdvancedTrustBundleBytes, "Advanced capability")
+	raw, err := readAdvancedRegular(resolvePathFromWorkDir(workspace, o.capability), maxAdvancedTrustBundleBytes, "Advanced capability")
 	if err != nil {
 		return nil, refuse(err)
 	}
@@ -757,14 +863,22 @@ func admitApplicationReleaseIntent(ctx context.Context, workspace string, canoni
 	trust := trusted.TrustBundle()
 	grant, err := advancedcapability.Verify(raw, advancedcapability.Request{
 		Now: time.Now().UTC(), TrustBundle: &trust, StackID: local.StackID, OwnerRef: owner.OwnerRef,
-		Operation:          advancedcapability.OperationApplicationReleaseUpdate,
-		ApplicationRelease: &advancedcapability.ApplicationRelease{ReleaseKind: kind, TargetDigest: target.Digest, TargetRelease: target.Version, UseCaseRef: slug},
-		ResolveInstalledPlatformManifestDigest: func() (string, error) {
-			return nativehost.ResolvePlatformManifestDigest(ctx, installed.Ref, installed.Digest, goruntime.GOOS, goruntime.GOARCH)
-		},
+		Operation:                              advancedcapability.OperationApplicationReleaseUpdate,
+		ApplicationRelease:                     &advancedcapability.ApplicationRelease{ReleaseKind: kind, TargetDigest: target.Digest, TargetRelease: target.Version, UseCaseRef: slug},
+		AutomaticApplicationUpdate:             o.automatic,
+		ResolveInstalledPlatformManifestDigest: resolveInstalled,
 	})
 	if err != nil {
 		return nil, refuse(err)
+	}
+	if o.automatic {
+		// Docker inspection runs after Verify takes its clock sample.
+		// An expired grant cannot start a checkpoint after a slow read.
+		now := time.Now().UTC()
+		deadline, err := time.Parse(time.RFC3339, grant.ApplicationRelease.ExecuteBefore)
+		if err != nil || !now.Before(deadline) || !now.Before(grant.ExpiresAt) {
+			return nil, refuseUpdate(string(advancedcapability.ReasonCapabilityExpired), "automatic application update authorization expired during inspection")
+		}
 	}
 	digest := sha256.Sum256(raw)
 	authority := &applicationrelease.ManagedAuthority{CapabilityID: grant.CapabilityID, CapabilitySHA256: "sha256:" + hex.EncodeToString(digest[:]), IssuerID: grant.IssuerID, KeyID: grant.KeyID}
