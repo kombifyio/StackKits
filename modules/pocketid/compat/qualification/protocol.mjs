@@ -26,11 +26,11 @@ const cmd=(args,opts={})=>{
 const foreignBefore=cmd(['ps','-q']);
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function freePort(){const server=net.createServer();await new Promise((r,j)=>server.once('error',j).listen(0,'127.0.0.1',r));const p=server.address().port;await new Promise(r=>server.close(r));return p;}
-async function request(method,path,body,headers={},authorized=true){
- const response=await fetch(base+path,{method,redirect:'error',signal:AbortSignal.timeout(12000),headers:{...(authorized?{'X-API-Key':apiKey}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)});
+async function request(method,path,body,headers={},authorized=true,redirect='error'){
+ const response=await fetch(base+path,{method,redirect,signal:AbortSignal.timeout(12000),headers:{...(authorized?{'X-API-Key':apiKey}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},body:body===undefined?undefined:JSON.stringify(body)});
  const text=await response.text();let json;try{json=JSON.parse(text);}catch{}
- const result={status:response.status,etag:response.headers.get('etag'),cache:response.headers.get('cache-control'),required:response.headers.get('x-pocketid-membership-required'),contract:response.headers.get('x-pocketid-membership-contract'),body:json};
- requests.push({method,path,status:result.status,etag:result.etag,cache:result.cache,required:result.required});
+ const result={status:response.status,location:response.headers.get('location'),contentType:response.headers.get('content-type'),etag:response.headers.get('etag'),cache:response.headers.get('cache-control'),required:response.headers.get('x-pocketid-membership-required'),contract:response.headers.get('x-pocketid-membership-contract'),body:json};
+ requests.push({method,path,status:result.status,location:result.location,etag:result.etag,cache:result.cache,required:result.required});
  return result;
 }
 function status(result,expected){assert.equal(result.status,expected,`HTTP ${result.status}: ${JSON.stringify(result.body)?.slice(0,300)}`);return result;}
@@ -62,7 +62,11 @@ try {
  writeFileSync(`${out}/runtime-custody.json`,JSON.stringify({names,origin:base,imageId:image.imageId,postgres:preflight.bases['postgres:18'].manifest,migrations:migrations.rows,role:posture.rows,serverVersion:version.rows,localIsolated:true},null,2));
  await check('authenticated capability and embedded frontend available',async()=>{
    status(await request('GET','/api/membership-capabilities',undefined,{},false),401);
-   status(await request('GET','/',undefined,{},false),200);
+   // Pocket ID v3 redirects GET / to /signup/setup on a fresh database before the initial admin exists
+   const landing=status(await request('GET','/',undefined,{},false,'manual'),302);
+   assert.equal(landing.location,'/signup/setup');
+   const setup=status(await request('GET',landing.location,undefined,{},false),200);
+   assert.match(setup.contentType??'',/^text\/html\b/i);
  });
  const user=status(await request('POST','/api/admin/users',{id:randomUUID(),username:`cas_${nonce}`,email:`cas-${nonce}@example.invalid`,firstName:'Protocol'}),201).body;
  const legacy=status(await request('POST','/api/admin/users',{id:randomUUID(),username:`legacy_${nonce}`,email:`legacy-${nonce}@example.invalid`,firstName:'Manual'}),201).body;
@@ -144,7 +148,10 @@ try {
  } finally {rmSync(readback,{recursive:true,force:true});}
  assert.equal(license,preflight.license);
  writeFileSync(`${out}/runtime-binary.json`,JSON.stringify({binarySHA256:binary,licenseSHA256:license,actualImage:cmd(['inspect','--format','{{.Image}}',names.app])},null,2));
-}catch(error){console.error(clean(error.stack));process.exitCode=1;}
+}catch(error){
+ const detail=error?.cause?`${error.stack}\nCaused by: ${error.cause?.stack??error.cause}`:error?.stack??String(error);
+ console.error(clean(detail));process.exitCode=1;
+}
 finally{
  if(lockClient){await lockClient.query('ROLLBACK').catch(()=>{});await lockClient.end();}
  if(admin)await admin.end();
