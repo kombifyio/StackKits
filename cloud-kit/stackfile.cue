@@ -115,7 +115,7 @@ Definition: foundation.#ProductKitDefinition & {
 		optional: ["private-admin-mesh", "offsite-object-backup", "failure-domain-placement", "telemetry-collection", "availability-ha"]
 		forbidden: ["site-local", "lan-discovery", "local-ingress", "lan-access-policy", "device-enrollment-home"]
 	}
-	workloads: {required: ["cloud-core"], defaults: [], optional: ["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "remote", "game", "mail", "marketplace", "mail-server", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench"], forbidden: []}
+	workloads: {required: ["cloud-core"], defaults: [], optional: ["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "game", "mail", "marketplace", "mail-server", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-workflows", "automation-notifications", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench", "dev-test-devices", "dev-browser-testing"], forbidden: []}
 	accessDefaults: {
 		publicRoutesDefaultClosed: true
 		lanLocationIsIdentity:     false
@@ -247,8 +247,8 @@ Definition: foundation.#ProductKitDefinition & {
 			// Paperclip runs the owner's agents; this kit's routes are public, so
 			// none of them gets a route here. Open WebUI reaches ComfyUI privately.
 			// The model router's endpoint is never public, so it gets none either.
-			// The ntfy live relay is administrator-only and never public.
-			workloadRefs: [for ref in workloads.optional if !list.Contains(foundation.ArchitectureV2RoutelessAddOnWorkloadRefs, ref) && ref != "ai-image-video" && ref != "ai-assistant" && ref != "ai-harness" && ref != "ai-control-plane" && ref != "ai-gateway" && ref != "automation-notifications" {ref}]
+			// The ntfy live relay, visual workflow editors, Dev workbench/emulators and browser test grids stay private and never get an automatic public route.
+			workloadRefs: [for ref in workloads.optional if !list.Contains(foundation.ArchitectureV2RoutelessAddOnWorkloadRefs, ref) && ref != "ai-image-video" && ref != "ai-assistant" && ref != "ai-harness" && ref != "ai-control-plane" && ref != "ai-gateway" && ref != "automation-notifications" && ref != "automation-workflows" && ref != "dev-workbench" && ref != "dev-test-devices" && ref != "dev-browser-testing" {ref}]
 			enableCapabilities: []
 			route: {exposure: "public", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
@@ -257,7 +257,12 @@ Definition: foundation.#ProductKitDefinition & {
 					enrolledDeviceRequired: true
 				}
 				// A Cloud Kit has no LAN listener; its Owner's choice of a cloud
-				// server is the opt-in that reaches the vault remotely.
+				// server is the opt-in that reaches administration consoles and the
+				// vault remotely.
+				admin: {
+					exposure:               "public", authentication:  "human+device", privilege: "admin"
+					enrolledDeviceRequired: true, ownerStepUpRequired: true, ownerRemoteOptIn:    true
+				}
 				vault: {
 					exposure:               "public", authentication:  "human+device", privilege: "vault"
 					enrolledDeviceRequired: true, ownerStepUpRequired: true, ownerRemoteOptIn:    true

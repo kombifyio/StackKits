@@ -13,12 +13,28 @@ import (
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 )
 
+// AuthMethod names how the verifier authenticated Principal. Every verifier
+// adapter sets it explicitly; admit refuses an empty or unknown method
+// fail-closed and applies a per-route allowlist (D-2026-12-16-08).
+type AuthMethod string
+
+const (
+	AuthMethodHomelabPasskey AuthMethod = "homelab_passkey"
+	AuthMethodDeviceProof    AuthMethod = "device_proof"
+	AuthMethodAppOIDC        AuthMethod = "app_oidc"
+	AuthMethodAppPass        AuthMethod = "app_pass"
+	AuthMethodAgentEnvelope  AuthMethod = "agent_envelope"
+	AuthMethodKombifyAccount AuthMethod = "kombify_account"
+)
+
 // Principal is a verified Homelab account, with its enrolled device where
 // one was proven. Groups are the account's household groups when the verifier
-// knows them (GroupsKnown); a device credential carries none.
+// knows them (GroupsKnown); a device credential carries none. AuthMethod is
+// set by the verifier adapter and enforced fail-closed by admit.
 type Principal struct {
 	Subject     string
 	Device      string
+	AuthMethod  AuthMethod
 	Groups      []string
 	GroupsKnown bool
 	ExpiresAt   time.Time
@@ -48,6 +64,14 @@ type DeviceProofVerifier interface {
 // exists a browser carries no accepted remote session.
 type BrowserSessionVerifier interface {
 	VerifyBrowserSession(ctx context.Context, host string, request *http.Request) (Principal, error)
+}
+
+// KombifySessionVerifier verifies a device-less browser session minted after a
+// Gateway-signed kombify-account sign-in assertion (D-2026-12-16-08). It must
+// never set Principal.Device and is never consulted on human+device or
+// privileged routes (including personal Vault).
+type KombifySessionVerifier interface {
+	VerifyKombifySession(ctx context.Context, host string, request *http.Request) (Principal, error)
 }
 
 // AgentRequest is what the gate can bind an agent envelope to: the method and
@@ -81,13 +105,17 @@ func (PinnedGatewayKeyMissing) VerifyAgentEnvelope(context.Context, AgentRequest
 
 // Request is one forward-auth call: the listener class the router bound, and
 // the method, host and request URI the router derived from the request.
+// RequireKombifySession is set only by PathLANSession: it requires a verified
+// kombify-account session on an admitted AuthenticationHuman PrivilegeUser
+// route, enforces groups in the Gate, and never falls through to TinyAuth.
 type Request struct {
-	Listener string
-	Method   string
-	Host     string
-	URI      string
-	Header   http.Header
-	HTTP     *http.Request
+	Listener              string
+	RequireKombifySession bool
+	Method                string
+	Host                  string
+	URI                   string
+	Header                http.Header
+	HTTP                  *http.Request
 }
 
 // Decision is the gate's answer. Headers are set only on allow; Redirect and
@@ -108,26 +136,30 @@ type Decision struct {
 
 // Gate decides per route from the compiler-owned table.
 type Gate struct {
-	table     Table
-	devices   DeviceProofVerifier
-	browsers  BrowserSessionVerifier
-	launcher  BrowserLauncher
-	appPasses AppPassVerifier
-	appOIDC   AppOIDCSessionVerifier
-	agents    AgentEnvelopeVerifier
-	limiter   *anonymousLimiter
-	now       func() time.Time
+	table           Table
+	devices         DeviceProofVerifier
+	browsers        BrowserSessionVerifier
+	kombifySessions KombifySessionVerifier
+	launcher        BrowserLauncher
+	kombifyLauncher KombifyBrowserLauncher
+	appPasses       AppPassVerifier
+	appOIDC         AppOIDCSessionVerifier
+	agents          AgentEnvelopeVerifier
+	limiter         *anonymousLimiter
+	now             func() time.Time
 }
 
 // Options are the gate's verifier seams. A nil seam denies its class.
 type Options struct {
-	Devices   DeviceProofVerifier
-	Browsers  BrowserSessionVerifier
-	Launcher  BrowserLauncher
-	AppPasses AppPassVerifier
-	AppOIDC   AppOIDCSessionVerifier
-	Agents    AgentEnvelopeVerifier
-	Now       func() time.Time
+	Devices         DeviceProofVerifier
+	Browsers        BrowserSessionVerifier
+	KombifySessions KombifySessionVerifier
+	Launcher        BrowserLauncher
+	KombifyLauncher KombifyBrowserLauncher
+	AppPasses       AppPassVerifier
+	AppOIDC         AppOIDCSessionVerifier
+	Agents          AgentEnvelopeVerifier
+	Now             func() time.Time
 }
 
 // New returns a gate for a validated table.
@@ -144,9 +176,10 @@ func New(table Table, options Options) (*Gate, error) {
 		agents = PinnedGatewayKeyMissing{}
 	}
 	return &Gate{
-		table: table, devices: options.Devices, browsers: options.Browsers, launcher: options.Launcher,
-		appPasses: options.AppPasses, appOIDC: options.AppOIDC,
-		agents: agents, limiter: newAnonymousLimiter(), now: now,
+		table: table, devices: options.Devices, browsers: options.Browsers,
+		kombifySessions: options.KombifySessions, launcher: options.Launcher,
+		kombifyLauncher: options.KombifyLauncher, appPasses: options.AppPasses,
+		appOIDC: options.AppOIDC, agents: agents, limiter: newAnonymousLimiter(), now: now,
 	}, nil
 }
 
@@ -161,6 +194,9 @@ func deny(status int, reason Reason) Decision {
 //nolint:gocyclo // One ordered decision table; each step is a guard.
 func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	if request.Listener != ListenerLAN && request.Listener != ListenerRemote {
+		return deny(http.StatusForbidden, ReasonListenerUnknown)
+	}
+	if request.RequireKombifySession && request.Listener != ListenerLAN {
 		return deny(http.StatusForbidden, ReasonListenerUnknown)
 	}
 	if request.Listener == ListenerLAN && !g.table.LANListener {
@@ -203,6 +239,9 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	// The launch exchange is the gate's own route, decided by the host's
 	// routes as a whole: only a host with a user route a browser session can
 	// open on this listener takes one, whatever route covers the path.
+	if request.RequireKombifySession && strings.HasPrefix(path, "/.well-known/stackkit/") {
+		return deny(http.StatusForbidden, ReasonLaunchHostRefused)
+	}
 	if (path == DBSCRegisterPath || path == DBSCRefreshPath) && method == http.MethodPost {
 		if !g.hostTakesBrowserSessions(host, remote) {
 			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
@@ -214,6 +253,12 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
 		}
 		return g.completeLaunch(ctx, request, host, remote)
+	}
+	if path == KombifyLaunchPath && method == http.MethodGet {
+		if !g.hostTakesKombifySessions(host, remote) {
+			return deny(http.StatusForbidden, ReasonLaunchHostRefused)
+		}
+		return g.completeKombifyLaunch(ctx, request, host, remote)
 	}
 	route, found := g.table.Lookup(host, path)
 	if !found {
@@ -227,6 +272,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// route: LAN-bound unless the Owner opted in, device-bound always, and
 		// for owners and admins only.
 		privilege, optIn, authentication = PrivilegeIdentity, route.AdministrationRemoteOptIn, AuthenticationHumanDevice
+		route.Privilege, route.Authentication = privilege, authentication
 		route.Groups = []string{"owners", "admins"}
 	}
 	if remote {
@@ -254,6 +300,16 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	routeOrigin := "https://" + route.Host
 	target := (&url.URL{Scheme: "https", Host: route.Host, Path: path}).String()
 
+	if request.RequireKombifySession {
+		if !route.KombifySessionAllowed(path) {
+			return deny(http.StatusForbidden, ReasonAuthMethodRefused)
+		}
+		principal, ok := g.kombifySession(ctx, route, host, path, request)
+		if !ok {
+			return deny(http.StatusUnauthorized, refusedSessionReason(request, method, ReasonBrowserSessionUnverified))
+		}
+		return g.admit(route, path, principal, headers, false)
+	}
 	if privilege == PrivilegeSignIn {
 		// The sign-in surface performs the authentication itself. The
 		// Authority's device identity routes verify the device credential and
@@ -289,7 +345,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		}
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 	case AuthenticationAgent:
-		return g.agent(ctx, route, method, target, remote, request.Header, headers)
+		return g.agent(ctx, route, path, method, target, remote, request.Header, headers)
 	case AuthenticationHuman:
 		if !remote {
 			// On the LAN listener TinyAuth, the next forward-auth in the
@@ -307,14 +363,15 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		if reason != "" {
 			return deny(http.StatusUnauthorized, reason)
 		}
-		return g.admit(route, principal, headers, false)
+		return g.admit(route, path, principal, headers, false)
 	case AuthenticationHumanDevice:
 		principal, reason := g.deviceProof(ctx, method, routeOrigin, request)
 		hasAppOIDCHeader := len(request.Header.Values(HeaderAppOIDC)) != 0
 		// A Hub-issued Pocket ID app OIDC session or browser launch session
 		// stands for the device proof on admitted personal routes (such as
 		// personal Vault), never administration (/admin) and never masking a
-		// present DPoP proof.
+		// present DPoP proof. Device-less kombify-account sessions are never
+		// consulted here.
 		if reason == ReasonDeviceProofRequired && !hasDPoPAuthorization(request.Header) {
 			if hasAppOIDCHeader {
 				session, ok := g.appOIDCSession(ctx, route, host, path, request.Header)
@@ -342,7 +399,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header and skips TinyAuth even if DPoP authenticated the request, so
 		// group membership must be enforced fail-closed here whenever that
 		// header is present.
-		return g.admit(route, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth)
+		return g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth)
 	}
 	return deny(http.StatusForbidden, ReasonAuthenticationUnknown)
 }
@@ -355,7 +412,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 // without an envelope reaches an endpoint with native authentication (the
 // node /mcp token of the Owner's local agents); on the remote listener an
 // agent route needs the envelope.
-func (g *Gate) agent(ctx context.Context, route Route, method, target string, remote bool, request, headers http.Header) Decision {
+func (g *Gate) agent(ctx context.Context, route Route, path, method, target string, remote bool, request, headers http.Header) Decision {
 	envelopes := request.Values(HeaderGatewayAgentEnvelope)
 	if len(envelopes) == 0 && !remote && route.IngressAuth == IngressNative {
 		return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
@@ -367,7 +424,7 @@ func (g *Gate) agent(ctx context.Context, route Route, method, target string, re
 	if err != nil || principal.Device != "" {
 		return deny(http.StatusUnauthorized, ReasonAgentEnvelopeUnverified)
 	}
-	decision := g.admit(route, principal, headers, false)
+	decision := g.admit(route, path, principal, headers, false)
 	if decision.Allow {
 		decision.Headers.Set(HeaderAgentEnvelope, envelopes[0])
 	}
@@ -375,8 +432,9 @@ func (g *Gate) agent(ctx context.Context, route Route, method, target string, re
 }
 
 // remoteHuman accepts only a per-request device proof, a device-bound app OIDC
-// session or an app pass on a route the Owner opened to apps away, or the
-// gate's own per-host browser session; TinyAuth's parent-domain cookie is not a
+// session or an app pass on a route the Owner opened to apps away, the gate's
+// own per-host browser session, or (on AuthenticationHuman user routes only) a
+// device-less kombify-account session; TinyAuth's parent-domain cookie is not a
 // remote credential.
 func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method, routeOrigin string, request Request) (Principal, Reason) {
 	if hasDPoPAuthorization(request.Header) {
@@ -395,6 +453,9 @@ func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method,
 		return Principal{}, ReasonAppPassRefused
 	}
 	if principal, ok := g.browserSession(ctx, host, request); ok {
+		return principal, ""
+	}
+	if principal, ok := g.kombifySession(ctx, route, host, path, request); ok {
 		return principal, ""
 	}
 	return Principal{}, ReasonRemoteProofRequired
@@ -423,16 +484,19 @@ func hasDPoPAuthorization(header http.Header) bool {
 	})
 }
 
-// admit applies the route's group ceiling and projects the verified identity.
-// A device credential carries no groups: on the LAN listener TinyAuth enforces
-// a forward-auth route's groups next in the chain (groupsCheckedNext); anywhere
-// else unknown membership is refused.
-func (g *Gate) admit(route Route, principal Principal, headers http.Header, groupsCheckedNext bool) Decision {
+// admit applies the auth-method allowlist, the route's group ceiling and
+// projects the verified identity. A device credential carries no groups: on
+// the LAN listener TinyAuth enforces a forward-auth route's groups next in the
+// chain (groupsCheckedNext); anywhere else unknown membership is refused.
+func (g *Gate) admit(route Route, path string, principal Principal, headers http.Header, groupsCheckedNext bool) Decision {
 	if principal.Subject == "" || strings.ContainsAny(principal.Subject, "\r\n") || strings.ContainsAny(principal.Device, "\r\n") {
 		return deny(http.StatusUnauthorized, ReasonPrincipalInvalid)
 	}
 	if !principal.ExpiresAt.IsZero() && !g.now().Before(principal.ExpiresAt) {
 		return deny(http.StatusUnauthorized, ReasonPrincipalExpired)
+	}
+	if !authMethodAllowed(route, path, principal) {
+		return deny(http.StatusForbidden, ReasonAuthMethodRefused)
 	}
 	if len(route.Groups) != 0 {
 		switch {
@@ -450,6 +514,49 @@ func (g *Gate) admit(route Route, principal Principal, headers http.Header, grou
 		headers.Set(HeaderDevice, principal.Device)
 	}
 	return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
+}
+
+// authMethodAllowed is the fail-closed allowlist of authentication methods for
+// one effective route (D-2026-12-16-08). An empty or unknown method is always
+// refused. A kombify-account session is admitted only on AuthenticationHuman
+// PrivilegeUser routes and never carries a device.
+func authMethodAllowed(route Route, path string, principal Principal) bool {
+	switch route.Authentication {
+	case AuthenticationAgent:
+		return principal.AuthMethod == AuthMethodAgentEnvelope && principal.Device == ""
+	case AuthenticationHumanDevice:
+		if principal.Device == "" {
+			return false
+		}
+		switch principal.AuthMethod {
+		case AuthMethodDeviceProof:
+			return true
+		case AuthMethodAppOIDC:
+			return route.AppOIDCSessionAllowed(path)
+		case AuthMethodHomelabPasskey:
+			return route.BrowserSessionAllowed(path)
+		default:
+			return false
+		}
+	case AuthenticationHuman:
+		if route.Privilege != PrivilegeUser {
+			return false
+		}
+		switch principal.AuthMethod {
+		case AuthMethodDeviceProof, AuthMethodHomelabPasskey:
+			return principal.Device != ""
+		case AuthMethodAppOIDC:
+			return principal.Device != "" && route.AppOIDCSessionAllowed(path)
+		case AuthMethodAppPass:
+			return principal.Device != "" && route.AppAccessAway
+		case AuthMethodKombifyAccount:
+			return route.KombifySessionAllowed(path) && principal.Device == ""
+		default:
+			return false
+		}
+	default:
+		return false
+	}
 }
 
 func canonicalHost(raw string) (string, bool) {

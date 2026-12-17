@@ -932,7 +932,9 @@ func validateBridgePublicationProjection(plan ResolvedPlan, catalogModules ...ma
 	if err != nil {
 		return err
 	}
-	access, err := objectField(map[string]any(plan), "resolvedPlan", "access")
+	// The compiler omits access when the spec declares no policy; a bridge
+	// without publications then has no policy to bind.
+	access, _, err := optionalObjectField(map[string]any(plan), "resolvedPlan", "access")
 	if err != nil {
 		return err
 	}

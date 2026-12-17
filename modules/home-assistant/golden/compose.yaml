@@ -50,6 +50,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-smart-home-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-smart-home-kombify-session.rule: Host(`smart-home.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-smart-home-kombify-session.service: stackkit-smart-home
+            traefik.http.routers.stackkit-smart-home-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-smart-home-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-smart-home-remote.entrypoints: remote
             traefik.http.routers.stackkit-smart-home-remote.rule: Host(`smart-home.home.example`)
             traefik.http.routers.stackkit-smart-home-remote.service: stackkit-smart-home

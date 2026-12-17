@@ -1,0 +1,86 @@
+name: stackkit-documents-main
+services:
+    papra:
+        image: ghcr.io/papra-hq/papra:26.7.1-rootless@sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 1g
+                reservations:
+                    memory: 256m
+        environment:
+            APP_BASE_URL: https://documents.home.example
+            AUTH_FIRST_USER_AS_ADMIN: "true"
+            AUTH_IS_EMAIL_VERIFICATION_REQUIRED: "false"
+            AUTH_SECRET: ${STACKKIT_SECRET_PAPRA_AUTH_SECRET:?required}
+            AUTH_SHOW_LEGAL_LINKS: "false"
+            BETTER_AUTH_TELEMETRY: "0"
+            DATABASE_URL: file:./app-data/db/db.sqlite
+            DOCUMENT_SEARCH_DRIVER: database-fts5
+            DOCUMENT_STORAGE_FILESYSTEM_ROOT: ./app-data/documents
+            EMAILS_DRY_RUN: "true"
+            INGESTION_FOLDER_IS_ENABLED: "false"
+            PAPRA_CONFIG_DIR: ./app-data
+        volumes:
+            - papra-data:/app/app-data
+        networks:
+            - papra-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::1221
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: documents-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-documents
+            io.stackkit.route.id: documents-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "1221"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-documents-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-documents-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-documents-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-documents-kombify-session.rule: Host(`documents.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-documents-kombify-session.service: stackkit-documents
+            traefik.http.routers.stackkit-documents-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-documents-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-documents-remote.entrypoints: remote
+            traefik.http.routers.stackkit-documents-remote.rule: Host(`documents.home.example`)
+            traefik.http.routers.stackkit-documents-remote.service: stackkit-documents
+            traefik.http.routers.stackkit-documents.entrypoints: websecure
+            traefik.http.routers.stackkit-documents.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-documents.rule: Host(`documents.home.example`)
+            traefik.http.routers.stackkit-documents.tls: "true"
+            traefik.http.routers.stackkit-documents.tls.certresolver: stackkits
+            traefik.http.services.stackkit-documents.loadbalancer.server.port: "1221"
+            traefik.http.services.stackkit-documents.loadbalancer.server.scheme: http
+networks:
+    papra-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    papra-data: {}

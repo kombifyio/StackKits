@@ -17,7 +17,10 @@ var governedSandboxRuntimeComponents = map[string]struct {
 	openHandsWorkloadModuleID: {component: "openhands", runtime: SandboxRuntimeRunsc},
 	// Paperclip starts the agent CLIs of its local adapters and the process
 	// adapter's commands as child processes of its own container.
-	paperclipWorkloadModuleID: {component: "paperclip", runtime: SandboxRuntimeRunsc},
+	paperclipWorkloadModuleID:     {component: "paperclip", runtime: SandboxRuntimeRunsc},
+	opencodeWorkloadModuleID:      {component: "opencode", runtime: SandboxRuntimeRunsc},
+	woodpeckerWorkloadModuleID:    {component: "woodpecker-agent", runtime: SandboxRuntimeRunsc},
+	forgejoRunnerWorkloadModuleID: {component: "forgejo-runner", runtime: SandboxRuntimeRunsc},
 }
 
 // validateSandboxRuntime accepts a component's sandbox runtime only when it is

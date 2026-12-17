@@ -20,12 +20,18 @@ func Generate(repoRoot string, release ReleaseIdentity, generatorVersion string)
 
 // LoadUseCaseComputeTiers returns package compute-tier fits for Unifier/MCP.
 func LoadUseCaseComputeTiers(repoRoot string) ([]UseCase, error) {
+	entries, _, err := LoadPickerCatalogs(repoRoot)
+	return entries, err
+}
+
+// LoadPickerCatalogs reads both projections from one CUE instance.
+func LoadPickerCatalogs(repoRoot string) ([]UseCase, PlatformCatalog, error) {
 	source, err := loadSource(repoRoot, ReleaseIdentity{SourceSHA: strings.Repeat("0", 40)})
 	if err != nil {
-		return nil, err
+		return nil, PlatformCatalog{}, err
 	}
 	if err := attachAuthoringVocabulary(&source, source.catalogWorkloads, source.catalogModules); err != nil {
-		return nil, err
+		return nil, PlatformCatalog{}, err
 	}
 	// Compute-tier consumers carry portable fit facts only. Configuration
 	// input metadata belongs to the released native authoring catalog.
@@ -39,7 +45,7 @@ func LoadUseCaseComputeTiers(repoRoot string) ([]UseCase, error) {
 			}
 		}
 	}
-	return source.UseCases, nil
+	return source.UseCases, source.PlatformCatalog, nil
 }
 
 func GenerateWithReceipt(repoRoot string, release ReleaseIdentity, generatorVersion string, receipt *TestReceipt) (UseCaseManifest, CompatibilityManifest, []InternalUseCase, error) {
@@ -243,6 +249,7 @@ func validateTestReceipt(receipt *TestReceipt, sourceSHA string, useCases []UseC
 // The capability belongs to this exact compiler, never a version comparison.
 func catalogContent(source sourceCatalog) CatalogContent {
 	var content CatalogContent
+	content.PlatformCatalog = source.PlatformCatalog
 	content.UseCases, content.KitCores = source.UseCases, source.KitCores
 	content.Authoring.RetainedRemovalCandidates = true
 	return content

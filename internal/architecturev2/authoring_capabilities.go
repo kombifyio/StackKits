@@ -42,6 +42,19 @@ func resolveUseCaseCapabilities(contracts map[string][]usecasecatalog.Capability
 		if err != nil {
 			return AuthoringOverrides{}, err
 		}
+		// An exclusive role authors this node alone. Never drop an explicitly
+		// selected primary alternative or another co-selected application.
+		for _, workload := range catalog.Workloads {
+			metadata, _ := workload["metadata"].(map[string]any)
+			id, _ := metadata["id"].(string)
+			if workload["exclusiveNode"] != true || workload["useCaseRef"] != useCaseID || id == useCaseID || realized[id] == "" {
+				continue
+			}
+			if len(realized) != 1 || overrides.UseCaseAlternatives[useCaseID] != "" {
+				return AuthoringOverrides{}, invalidCapability("%s requires its own node. Configure %s separately", id, useCaseID)
+			}
+			overrides.UseCases = slices.DeleteFunc(overrides.UseCases, func(value string) bool { return strings.TrimSpace(value) == useCaseID })
+		}
 		for _, workloadID := range slices.Sorted(maps.Keys(realized)) {
 			alternative := realized[workloadID]
 			if existing := strings.TrimSpace(overrides.UseCaseAlternatives[workloadID]); existing != "" && existing != alternative {
@@ -97,7 +110,7 @@ func resolveCapabilityComposition(useCaseID string, capabilities []usecasecatalo
 		case explicit:
 			enabled[capability.ID], _ = capabilityOption(capability, choice)
 		case capability.EnabledByDefault:
-			enabled[capability.ID] = capability.Default
+			enabled[capability.ID] = implicitCapabilityOption(useCaseID, capability, catalog, overrides.UseCaseAlternatives)
 		}
 	}
 	for _, capability := range capabilities {
@@ -173,7 +186,13 @@ func resolveCapabilityComposition(useCaseID string, capabilities []usecasecatalo
 		addOnModule := workloadAlternativeModule(catalog, option.WorkloadRef, option.AlternativeRef)
 		for _, primaryRef := range modulePeerWorkloads(catalog, addOnModule) {
 			primaryAlternative, realizedPrimary := realized[primaryRef]
-			if !realizedPrimary || moduleWiresCompanion(catalog, workloadAlternativeModule(catalog, primaryRef, primaryAlternative), option.WorkloadRef, option.AlternativeRef) {
+			if !realizedPrimary {
+				if primaryRef != useCaseID && !slices.ContainsFunc(overrides.UseCases, func(id string) bool { return strings.TrimSpace(id) == primaryRef }) {
+					return nil, invalidCapability("capability %s.%s=%s requires the %q use case (for its peer network); add --use-case %s", useCaseID, capability.ID, option.ID, primaryRef, primaryRef)
+				}
+				continue
+			}
+			if moduleWiresCompanion(catalog, workloadAlternativeModule(catalog, primaryRef, primaryAlternative), option.WorkloadRef, option.AlternativeRef) {
 				continue
 			}
 			primaryCapability := realizedBy[primaryRef]
@@ -191,6 +210,32 @@ func resolveCapabilityComposition(useCaseID string, capabilities []usecasecatalo
 		}
 	}
 	return realized, nil
+}
+
+// An explicit primary workload choice supplies its required service when
+// the operator only selected add-ons. A bundled tool (e.g. AI inference)
+// must still use the alternatives declared by its capability.
+func implicitCapabilityOption(owner string, capability usecasecatalog.Capability, catalog resolvedplan.Catalog, alternatives map[string]string) usecasecatalog.CapabilityOption {
+	primary := strings.TrimSpace(alternatives[owner])
+	if !capability.Required || primary == "" || primary == capability.Default.AlternativeRef {
+		return capability.Default
+	}
+	for _, option := range capability.Options() {
+		if option.WorkloadRef != owner || option.Realization != "install" || option.ID != option.AlternativeRef || len(option.AlternativeRefs) != 0 {
+			return capability.Default
+		}
+	}
+	if option, ok := capabilityOption(capability, primary); ok {
+		return option
+	}
+	// The workload may offer further backends (e.g. OpenCloud) beyond the
+	// two choices in the capability picker. Require a real module binding.
+	if workloadAlternativeModule(catalog, owner, primary) == "" {
+		return capability.Default
+	}
+	return usecasecatalog.CapabilityOption{
+		ID: primary, Name: primary, Realization: "install", WorkloadRef: owner, AlternativeRef: primary,
+	}
 }
 
 func capabilityOption(capability usecasecatalog.Capability, id string) (usecasecatalog.CapabilityOption, bool) {

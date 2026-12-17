@@ -553,6 +553,34 @@ var operatorOperations = []Contract{
 		},
 	},
 
+	// Smart Home ecosystem integrations alongside Home Assistant (SmartThings,
+	// Loxone direct read-only, KNX, Google Home, Apple HomeKit, Matter). Secrets
+	// stay in node-local mode-0600 files; MCP arguments carry only confined paths.
+	{
+		ID: "stackkit.smart-home.integrations.inspect", ToolName: "stackkit_smart_home_integrations_inspect", Title: "Inspect Smart Home integrations",
+		Description: "Use to read verified per-ecosystem Smart Home state (SmartThings, Loxone, KNX, Google Home, Apple HomeKit, Matter), prerequisites, active flows and external limitations; read-only.",
+		Command:     []string{"setup", "smart-home-integrations", "inspect", "--json"}, Idempotent: true,
+		Arguments: []Argument{
+			enumFlagArg("ecosystem", "--ecosystem", "ecosystem filter: all, smartthings, loxone, knx, google-home, apple-homekit or matter", "all", "smartthings", "loxone", "knx", "google-home", "apple-homekit", "matter"),
+			flagArg("connector_request_file", ArgumentString, "--request-file", "workspace-relative private metadata-only Home Assistant connector ensure request JSON"),
+			flagArg("operation_id", ArgumentString, "--operation-id", "exact stable connector setup operation identity paired with connector_request_file"),
+			flagArg("owner_access_file", ArgumentString, "--credentials-file", "standalone Standard Mode private Home Assistant owner file (mutually exclusive with connector_request_file)"),
+			flagArg("loxone_access_file", ArgumentString, "--loxone-credential-file", "workspace-relative private Loxone Miniserver access file (defaults to .stackkit/loxone-credential.json)"),
+			flagArg("probe_loxone", ArgumentBoolean, "--probe-loxone", "run an explicit read-only HTTPS GET /data/LoxAPP3.json structure count check"),
+		},
+	},
+	{
+		ID: "stackkit.smart-home.integrations.configure", ToolName: "stackkit_smart_home_integrations_configure", Title: "Configure Smart Home integration",
+		Description: "Use after inspecting prerequisites to run one owner-approved native Home Assistant integration config flow (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) or resume a consent flow and verify live readback. Never automates personal logins or writes to Loxone.",
+		Command:     []string{"setup", "smart-home-integrations", "configure", "--json", "--owner-approve"}, Mutation: true, Idempotent: false, OwnerApproval: true,
+		Arguments: []Argument{
+			requiredFlagArg("integration_file", ArgumentString, "--integration-file", "workspace-relative private stackkit.smart-home-integration-request/v1 JSON (mode 0600)"),
+			flagArg("connector_request_file", ArgumentString, "--request-file", "workspace-relative private metadata-only Home Assistant connector ensure request JSON"),
+			flagArg("operation_id", ArgumentString, "--operation-id", "exact stable connector setup operation identity paired with connector_request_file"),
+			flagArg("owner_access_file", ArgumentString, "--credentials-file", "standalone Standard Mode private Home Assistant owner file (mutually exclusive with connector_request_file)"),
+		},
+	},
+
 	// Household users in local PocketID. Setup and activation URLs never cross MCP.
 	{ID: "stackkit.user.list", ToolName: "stackkit_user_list", Title: "List users", Description: "Use before adding or removing a household member. Lists household users in local PocketID; reads only.", Command: []string{"user", "list", "--json"}, Idempotent: true},
 	{ID: "stackkit.user.owner.status", ToolName: "stackkit_user_owner_status", Title: "Owner activation status", Description: "Use when the owner cannot sign in. Reads the owner passkey activation status without its activation link; changes nothing.", Command: []string{"user", "owner", "status", "--json"}, Idempotent: true},

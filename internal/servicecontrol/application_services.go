@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
+	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/logging"
 )
 
@@ -123,9 +124,19 @@ func moduleSettingOn(units []struct {
 	Values map[string]json.RawMessage `json:"values"`
 }, setting string) bool {
 	for _, unit := range units {
+		raw, set := unit.Values[setting]
+		if !set {
+			continue
+		}
 		var on bool
-		if raw, set := unit.Values[setting]; set && json.Unmarshal(raw, &on) == nil && on {
+		if json.Unmarshal(raw, &on) == nil && on {
 			return true
+		}
+		if setting == engine.HomeAssistantHomeKitSettingRef {
+			var ip string
+			if json.Unmarshal(raw, &ip) == nil && engine.ValidHomeKitLANIP(ip) {
+				return true
+			}
 		}
 	}
 	return false

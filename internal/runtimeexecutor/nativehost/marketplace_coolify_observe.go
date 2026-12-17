@@ -11,6 +11,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
@@ -125,6 +126,50 @@ func ObserveMarketplaceContainerCustody(ctx context.Context, workspace string, d
 		}
 		ids[component.ID] = id
 	}
+	// Both trust modes require the sidecar for backup and restore custody.
+	scrubberRaw, scrubberErr := o.compose(ctx, directory, nil, "ps", "--all", "--quiet", coolify.CookieScrubberServiceName)
+	scrubberID := strings.TrimSpace(string(scrubberRaw))
+	if scrubberErr != nil || scrubberID == "" {
+		return nil, errors.New("Marketplace requires the zero-custody coolify-cookie-scrubber container")
+	}
+	if _, err := hex.DecodeString(scrubberID); err != nil || len(scrubberID) != 64 {
+		return nil, errors.New("Marketplace cookie-scrubber has no unique installed container identity")
+	}
+	inspectRaw, err := o.run(ctx, []string{"inspect", scrubberID}, nil, directory)
+	if err != nil {
+		return nil, err
+	}
+	var scrubbers []struct {
+		ID         string `json:"Id"`
+		HostConfig struct {
+			ReadonlyRootfs bool `json:"ReadonlyRootfs"`
+		} `json:"HostConfig"`
+		Config struct {
+			Image  string            `json:"Image"`
+			User   string            `json:"User"`
+			Labels map[string]string `json:"Labels"`
+		} `json:"Config"`
+		Mounts []struct {
+			Type string
+		} `json:"Mounts"`
+	}
+	if json.Unmarshal(inspectRaw, &scrubbers) != nil || len(scrubbers) != 1 || scrubbers[0].ID != scrubberID {
+		return nil, errors.New("Marketplace cookie-scrubber container inspection is ambiguous")
+	}
+	scrubber := scrubbers[0]
+	labels := scrubber.Config.Labels
+	expectedScrubberImage := coolify.CookieScrubberBaseImageRef + "@" + coolify.CookieScrubberBaseImageDigest
+	if scrubber.Config.Image != expectedScrubberImage || scrubber.Config.User != "65532:65532" || !scrubber.HostConfig.ReadonlyRootfs ||
+		labels["com.docker.compose.project"] != marketplaceProject || labels["com.docker.compose.service"] != coolify.CookieScrubberServiceName ||
+		labels["com.docker.compose.project.working_dir"] != directory || labels["com.docker.compose.project.config_files"] != filepath.Join(directory, "compose.yaml") {
+		return nil, errors.New("Marketplace cookie-scrubber container differs from its hardened zero-custody specification")
+	}
+	for _, mount := range scrubber.Mounts {
+		if mount.Type == "volume" {
+			return nil, errors.New("Marketplace cookie-scrubber container must hold zero persistent volumes")
+		}
+	}
+	ids[coolify.CookieScrubberServiceName] = scrubberID
 	return ids, nil
 }
 
@@ -150,7 +195,7 @@ func VerifyMarketplaceReady(ctx context.Context, workspace string, d architectur
 	if err := verifyMarketplaceAPI(ctx, endpoint, state.APIToken); err != nil {
 		return err
 	}
-	if d.Route.ID != "" {
+	if !d.IsIsolatedExtensionVM() && d.Route.ID != "" {
 		if err := o.verifyPrivateUI(ctx, d); err != nil {
 			return err
 		}

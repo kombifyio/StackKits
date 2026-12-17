@@ -42,16 +42,29 @@ esac
 # "basement-kit" → CLI + basement-kit definitions
 # "cloud-kit"    → CLI + cloud-kit definitions
 # "modern-homelab" → CLI + Modern Homelab Preview definitions
-KIT_NAME="${1:-}"
+KIT_NAME=""
 INSTALL_KITS=""
-# The installer takes no options; reject one before the journal records it as
-# the kit, so a rerun is not stuck on it.
-case "$KIT_NAME" in
-  -*)
-    echo "Error: unknown option '${KIT_NAME}'. Usage: install.sh [basement-kit|cloud-kit|modern-homelab|all]" >&2
-    exit 2
-    ;;
-esac
+# Accept --local-only as the explicit opt-in to local-only mode; reject unknown
+# options before the journal records one as the kit.
+for _arg in "$@"; do
+  case "$_arg" in
+    --local-only)
+      STACKKIT_LOCAL_ONLY=1
+      export STACKKIT_LOCAL_ONLY
+      ;;
+    -*)
+      echo "Error: unknown option '${_arg}'. Usage: install.sh [--local-only] [basement-kit|cloud-kit|modern-homelab|all]" >&2
+      exit 2
+      ;;
+    *)
+      if [ -n "$KIT_NAME" ]; then
+        echo "Error: unexpected argument '${_arg}'. Usage: install.sh [--local-only] [basement-kit|cloud-kit|modern-homelab|all]" >&2
+        exit 2
+      fi
+      KIT_NAME="$_arg"
+      ;;
+  esac
+done
 
 # Allow callers (e.g. base-install.sh) to suppress the banner.
 if [ "${STACKKIT_NO_BANNER:-}" != "1" ]; then

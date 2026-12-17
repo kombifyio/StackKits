@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -150,6 +151,7 @@ var nativeDockerTranslatedServiceFields = map[string]struct{}{
 	"Image": {}, "Restart": {}, "Logging": {}, "OOMScoreAdj": {}, "Deploy": {}, "Command": {}, "Entrypoint": {},
 	"DependsOn": {}, "Environment": {}, "Volumes": {}, "Networks": {}, "NetworkMode": {}, "Ports": {}, "ExtraHosts": {},
 	"StopSignal": {}, "Init": {}, "Labels": {}, "Healthcheck": {}, "Secrets": {}, "Devices": {}, "User": {},
+	"CapDrop": {}, "SecurityOpt": {}, "ReadOnly": {},
 }
 
 // nativeDockerRender is the state of one native root translation.
@@ -301,6 +303,12 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 	if !pinned || ref == "" || len(digest) != 64 {
 		return fail(ErrRendererFailure, servicePath+".image", "image must be pinned by digest")
 	}
+	homeKitBridge := isNativeDockerHomeKitBridge(r.spec.ModuleRef, name)
+	if homeKitBridge {
+		if err := r.validateHomeKitBridgeService(servicePath, service); err != nil {
+			return err
+		}
+	}
 	oneShot := r.oneShot[name]
 	imageResource := nativeResourceName("image", name)
 	r.body.AppendNewline()
@@ -389,10 +397,29 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 		block.SetAttributeValue("init", cty.BoolVal(*service.Init))
 	}
 	if service.User != "" {
-		if service.User != "0:0" {
-			return fail(ErrRendererFailure, servicePath+".user", "only the governed root user override is admitted")
+		if service.User != "0:0" && (!homeKitBridge || service.User != nativeDockerHomeKitBridgeUser) {
+			return fail(ErrRendererFailure, servicePath+".user", "only the governed user override is admitted")
 		}
 		block.SetAttributeValue("user", cty.StringVal(service.User))
+	}
+	if service.ReadOnly {
+		if !homeKitBridge {
+			return fail(ErrRendererFailure, servicePath+".read_only", "read_only is admitted only for the governed HomeKit Bridge service")
+		}
+		block.SetAttributeValue("read_only", cty.True)
+	}
+	if len(service.CapDrop) > 0 {
+		if !homeKitBridge || !slices.Equal(service.CapDrop, []string{nativeDockerHomeKitCapDropAll}) {
+			return fail(ErrRendererFailure, servicePath+".cap_drop", "only cap_drop [ALL] on the governed HomeKit Bridge service is admitted")
+		}
+		capabilities := block.AppendNewBlock("capabilities", nil).Body()
+		capabilities.SetAttributeValue("drop", cty.SetVal([]cty.Value{cty.StringVal(nativeDockerHomeKitCapDropAll)}))
+	}
+	if len(service.SecurityOpt) > 0 {
+		if !homeKitBridge || !slices.Equal(service.SecurityOpt, []string{nativeDockerHomeKitSecurityOpt}) {
+			return fail(ErrRendererFailure, servicePath+".security_opt", "only no-new-privileges:true on the governed HomeKit Bridge service is admitted")
+		}
+		block.SetAttributeValue("security_opts", cty.SetVal([]cty.Value{cty.StringVal(nativeDockerHomeKitSecurityOpt)}))
 	}
 	if err := nativeResources(servicePath, block, service.Deploy); err != nil {
 		return err
@@ -474,15 +501,22 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 	switch service.NetworkMode {
 	case "":
 	case "host":
-		// The only host-networked component is the governed LAN announcer:
-		// mDNS multicast never leaves a bridge network. Docker then owns the
-		// host namespace, so the service joins no network and publishes no
-		// port; its listener is the host's.
+		// Host networking is admitted only for governed LAN-discovery
+		// components (SpeechKit LAN announcer, opt-in Matter Server, opt-in
+		// HomeKit Bridge): mDNS multicast never leaves a bridge network.
+		// Docker then owns the host namespace, so the service joins no
+		// network, publishes no port and carries no host device.
+		if !nativeDockerHostNetworkAdmitted(r.spec.ModuleRef, name) {
+			return fail(ErrRendererFailure, servicePath+".network_mode", "host networking is admitted only for governed LAN discovery components")
+		}
 		if len(service.Networks) != 0 {
 			return fail(ErrRendererFailure, servicePath+".networks", "a host-network service joins no network")
 		}
 		if len(service.Ports) != 0 {
 			return fail(ErrRendererFailure, servicePath+".ports", "a host-network service publishes no port")
+		}
+		if len(service.Devices) != 0 {
+			return fail(ErrRendererFailure, servicePath+".devices", "a host-network service carries no device")
 		}
 		block.SetAttributeValue("network_mode", cty.StringVal("host"))
 	default:

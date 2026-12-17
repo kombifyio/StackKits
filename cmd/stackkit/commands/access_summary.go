@@ -15,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/clientsetup"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/servicecatalog"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
@@ -30,6 +31,7 @@ type accessSummary struct {
 	Domain          string                 `json:"domain"`
 	SubdomainPrefix string                 `json:"subdomainPrefix,omitempty"`
 	HubURL          string                 `json:"hubUrl"`
+	SignInOriginURL string                 `json:"signInOriginUrl,omitempty"`
 	Services        []accessService        `json:"services"`
 	RuntimeServices []accessRuntimeService `json:"runtime_services,omitempty"`
 	SetupActions    []string               `json:"setupActions,omitempty"`
@@ -170,11 +172,13 @@ func buildAccessSummaryFromInputs(spec *models.StackSpec, tfvars map[string]any,
 		proto = "https"
 	}
 
+	signInOrigin := stringInput(tfvars, "sign_in_origin", "")
 	summary := &accessSummary{
 		StackKit:        spec.StackKit,
 		Mode:            spec.Mode,
 		Domain:          domain,
 		SubdomainPrefix: prefix,
+		SignInOriginURL: signInOriginURLForDomain(proto, domain, signInOrigin),
 		GeneratedAt:     time.Now().UTC(),
 	}
 
@@ -329,7 +333,7 @@ func writeAccessSummary(wd string, summary *accessSummary) error {
 	if summary.ClientTrust != nil {
 		summary.SecondDevice = &accessSecondDevice{
 			SetupURL: clientsetup.URL(summary.ClientTrust.ResolverAddress), Network: "same home network",
-			Steps: []string{"Open setupUrl on the new device; no DNS or CA setup is needed for this page.", "Compare the Owner-CA SHA-256 fingerprint with this terminal, then follow the page for your device to configure DNS and approve the public CA.", "For a new homelab, run stackkit setup identity --owner-approve on the server and open its one-time passkey link on this device; then open the HTTPS Hub and sign in. Trust grants no service session."},
+			Steps: []string{"Open setupUrl on the new device; no DNS or CA setup is needed for this page.", "Compare the Owner-CA SHA-256 fingerprint with this terminal, then follow the page for your device to configure DNS and approve the public CA.", "For a new homelab, open the one-time Owner passkey link printed when installation finished (or reissued by the Owner), then open the HTTPS Hub and enroll this device. Trust grants no service session."},
 		}
 	}
 	dir := filepath.Join(wd, ".stackkit")
@@ -404,7 +408,7 @@ func attachAccessClientTrust(wd string, summary *accessSummary) {
 			"Open " + clientsetup.URL(resolverAddress) + " on this device on the same home network; choose its device-specific DNS and CA trust steps.",
 			"For Linux NetworkManager, download the existing enroll-linux.sh adapter from that page, or copy .stackkit/client-trust/enroll-linux.sh through trusted server access.",
 			"Review the printed Owner-CA fingerprint, then approve the local OS trust profile with sudo sh enroll-linux.sh --approve.",
-			"Register your passkey with the one-time link that stackkit setup identity --owner-approve prints on the server (household members use the link the Owner shares), or use an existing passkey, then sign in through auth. DNS and CA trust grant no service session or Home device credential.",
+			"Register your passkey with the one-time link printed at the end of installation (household members use the link the Owner shares), or use an existing passkey, then sign in through auth. DNS and CA trust grant no service session or Home device credential.",
 		},
 		RemoteAccess: accessRemoteAccess{
 			Selection: "optional", Status: remoteStatus, CapabilityRef: "private-remote-access",
@@ -492,8 +496,25 @@ func boolInput(values map[string]any, key string, fallback bool) bool {
 
 // canonicalPrivateZone reports whether domain is a private LAN domain the
 // Basement runtime serves through its own resolver and Owner CA: a local,
-// multi-label domain (the default is models.DomainHomeLab).
+// multi-label domain (such as models.DomainHomeLab in explicit local-only mode).
 func canonicalPrivateZone(domain string) bool {
 	domain = strings.Trim(strings.TrimSpace(strings.ToLower(domain)), ".")
 	return strings.Contains(domain, ".") && models.IsLocalDomain(domain) && !models.IsKombifyMeDomain(domain)
+}
+
+func signInOriginURLForDomain(protocol, domain, explicitSignInOrigin string) string {
+	domain = strings.TrimSpace(domain)
+	explicitSignInOrigin = strings.TrimSpace(explicitSignInOrigin)
+	if domain == "" && explicitSignInOrigin == "" {
+		return ""
+	}
+	host, _ := resolvedplan.ResolveIdentityOrigin(domain, explicitSignInOrigin)
+	host = strings.TrimSpace(host)
+	if host == "" {
+		return ""
+	}
+	if protocol == "" {
+		protocol = "https"
+	}
+	return protocol + "://" + host
 }

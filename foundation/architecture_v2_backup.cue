@@ -73,6 +73,8 @@ package foundation
 // Privacy dataClasses and storage classes keep their existing meanings.
 // A future unclassified volume cannot enter a class-based source policy.
 _architectureV2VolumeBackupClasses: {
+	"pihole/config": "config"
+	"dokuwiki/storage": "user-content"
 	"immich-server/library":       "photos"
 	"immich-postgres/database":    "database"
 	"ente-s3/objects":             "photos"
@@ -106,6 +108,7 @@ _architectureV2VolumeBackupClasses: {
 	"paperless/media":             "documents"
 	"paperless/consume":           "documents"
 	"paperless-postgres/database": "database"
+	"papra/data":                  "documents"
 	"wings/data":                  "user-content"
 	"panel-database/database":     "database"
 	"panel/data":                  "config"
@@ -125,5 +128,17 @@ _architectureV2VolumeBackupClasses: {
 	"immich-kiosk/config":         "config"
 	"immich-power-tools/data":     "config"
 	"home-assistant/config":       "config"
+	"matter-server/data":          "config"
+	"openhab/addons": "config"
+	"openhab/conf": "config"
+	"openhab/userdata": "user-content"
 	"adguard-home/config":         "config"
+	"n8n/data":                       "config"
+	"n8n-postgres/database":          "database"
+	"activepieces/data":              "config"
+	"activepieces-postgres/database": "database"
+	"opencode/state":                 "config"
+	"opencode/workspace":             "user-content"
+	"woodpecker-server/data":         "database"
+	"forgejo-runner/data":            "config"
 }

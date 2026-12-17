@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
 
 const APIVersion = "stackkit.address-plan/v1"
@@ -71,7 +73,7 @@ func FromCanonicalStackSpec(canonical []byte) (Plan, error) {
 	}
 	sort.Slice(ordered, func(i, j int) bool { return ordered[i].ServiceKey < ordered[j].ServiceKey })
 	provider := "external"
-	if domain == "kombify.me" {
+	if domain == foundation.ManagedAddressParentDomain {
 		provider = "kombify-me"
 	}
 	return Plan{APIVersion: APIVersion, Provider: provider, StackName: stackName, Domain: domain, SubdomainPrefix: prefix, Services: ordered}, nil

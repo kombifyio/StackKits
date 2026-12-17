@@ -138,6 +138,12 @@ func homeEnrollmentStatement(b HomeEnrollmentBootstrap, siteRef string, issued, 
 	}
 }
 
+// HomeCompanionEnrollmentLink keeps the pinned address in the URL fragment.
+// Only the receiving client sees it. The link never grants device approval.
+func HomeCompanionEnrollmentLink(address string) string {
+	return "https://kombify.io/app/homelab/enroll#address=" + url.QueryEscape(address)
+}
+
 // HomeCompanionEnrollmentAddress is what the Owner's local console gives a
 // person for the Companion: the Hub origin with the Owner key fingerprint as
 // `#okf=`. The phone takes the Owner-signed listener and root from the public

@@ -58,13 +58,13 @@ func validateInitCandidateFlags(cmd *cobra.Command) error {
 	if strings.TrimSpace(initCandidateSpec) == "" {
 		return nil
 	}
-	for _, flag := range []string{"api-version", "catalog-defaults", "name", "domain", "address-zone", "bootstrap-level", "timezone", "locale", "platform", "use-case", "use-case-alternative", "use-case-capability", "data-capacity", "compute-tier", "module-compute-profile", "module-storage-profile", "module-accelerator-profile", "hardware-profile", "enable"} {
+	for _, flag := range []string{"api-version", "catalog-defaults", "name", "domain", "sign-in-origin", "address-zone", "local-only", "bootstrap-level", "timezone", "locale", "platform", "platform-service", "use-case", "use-case-alternative", "use-case-capability", "data-capacity", "workload-site", "cloud-data", "compute-tier", "module-compute-profile", "module-storage-profile", "module-accelerator-profile", "hardware-profile", "enable"} {
 		if commandFlagChanged(cmd, flag) {
 			return fmt.Errorf("--candidate-spec cannot be combined with authoring override --%s", flag)
 		}
 	}
-	if initCatalogDefaults || initName != "" || initDomain != "" || initAddressZone != "" || initBootstrapLevel != "" || initTimezone != "" || initLocale != "" || initPlatform != "" || initComputeTier != "" || initHardwareProfile != "" ||
-		len(initDataCapacity)+len(initUseCases)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities)+len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initEnableCapabilities) > 0 {
+	if initCatalogDefaults || initName != "" || initDomain != "" || initAddressZone != "" || initLocalOnly || initBootstrapLevel != "" || initTimezone != "" || initLocale != "" || initPlatform != "" || initComputeTier != "" || initHardwareProfile != "" ||
+		len(initDataCapacity)+len(initUseCases)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities)+len(initPlatformServices)+len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initEnableCapabilities)+len(initWorkloadSites)+len(initCloudDataConsent) > 0 {
 		return fmt.Errorf("--candidate-spec cannot be combined with authoring overrides")
 	}
 	return nil

@@ -26,12 +26,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
+
+// ManagedZone is the only zone the Origin CA certificate covers, loaded from
+// foundation/architecture_v2.cue (#ManagedAddressParentDomainV1).
+var ManagedZone = foundation.ManagedAddressParentDomain
 
 const (
 	SchemaVersion = "stackkit.origin-certificate/v1"
-	// ManagedZone is the only zone the Origin CA certificate covers.
-	ManagedZone = "kombify.me"
 
 	PhaseRequest = "request"
 	PhaseInstall = "install"

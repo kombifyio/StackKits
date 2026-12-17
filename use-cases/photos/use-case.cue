@@ -55,7 +55,7 @@ Package: foundation.#UseCasePackage & {
 	runtimeProfiles: {
 		"self-hosted-photos": {
 			displayName: "Self-hosted Photo Vault"
-			description: "StackKits deploys digest-pinned Immich through the graph-selected runtime (PaaS on standard/high, standalone lite on low)."
+			description: "StackKits deploys the selected digest-pinned photo application through the graph-selected runtime: Immich on standard and high, Immich Lite on low, or Ente Photos when it is explicitly selected on standalone Compose."
 			realization: "oss"
 			placementModes: ["local-only", "standard"]
 			managedServerlessEligible: false
@@ -78,10 +78,15 @@ Package: foundation.#UseCasePackage & {
 		{kit: "basement-kit", alternative: "immich", adapter: "standalone-compose", tier: "standard"},
 		{kit: "cloud-kit", alternative: "immich", adapter: "standalone-compose", tier: "standard"},
 	]
+	// The journey is the committed Immich cell's outcome; the Ente alternative's
+	// first result is documented in docs/use-cases/photos/ente.md.
 	journey: {
 		outcome: "Upload a photo from the Immich mobile app and find it with its metadata in the web library."
 		invariantData: ["original media files", "Immich database with albums, metadata and users"]
 	}
+	// The sequence belongs to the committed Immich cell. Ente is not a committed
+	// cell; its operator restore order is in docs/use-cases/photos/ente.md and
+	// must not be presented as tested recovery.
 	recovery: sequence: ["immich-postgres/database", "immich-server/library"]
 	scenarios: [{id: "SK-S1", role: "optional"}]
 	computeTiers: {
@@ -234,6 +239,11 @@ Package: foundation.#UseCasePackage & {
 				policy:      "on_demand"
 				description: "Create family member accounts and initial shared albums; record invite evidence."
 			},
+			{
+				name:        "ente-owner-signup"
+				policy:      "manual"
+				description: "Open the Ente web app on the private Photos route from an enrolled device and create the first account after first start; it becomes the instance administrator. No SMTP is configured, so the owner reads one-time verification codes directly from the museum container log and saves the client recovery key. After enrollment, lock registration with stackkit use-cases configure photos --setting disable-registration=true, then generate, plan and apply. Ente keeps its end-to-end encryption keys in the client; StackKits keeps the museum database, encryption, hash, JWT and S3 credentials in local custody and offers no setup action for Ente."
+			},
 		]
 	}
 
@@ -259,8 +269,12 @@ Package: foundation.#UseCasePackage & {
 	// The Photos pack (ADR-0056). It declares and grants nothing: the Gateway
 	// admits each operation as its own catalogue row, and a server carries the
 	// pack only while its applied state names this version and `immich`.
-	// `ente-photos` and `immich-lite` have no operation, skill or note here.
+	// `productAlternatives` keeps the Immich product API, album card and
+	// operations off an Ente selection; Ente has only the local `ente-vault`
+	// skill. Immich Lite keeps the local Immich skill and API but not the
+	// hosted album pack.
 	agentSurface: {
+		productAlternatives: ["immich", "immich-lite"]
 		version:     "0.3.0"
 		equipPolicy: "on-generate"
 		lifecycleMcp: {}
@@ -278,6 +292,12 @@ Package: foundation.#UseCasePackage & {
 			audience: "product-user"
 			source:   "stackkits"
 			path:     "use-cases/photos/agent/family-vault/SKILL.md"
+		}, {
+			id:       "ente-vault"
+			audience: "stack-operator"
+			source:   "stackkits"
+			path:     "use-cases/photos/agent/ente-vault/SKILL.md"
+			alternatives: ["ente-photos"]
 		}, {
 			id:       "photo-albums"
 			audience: "product-user"

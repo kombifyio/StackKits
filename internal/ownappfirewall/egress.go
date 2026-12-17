@@ -8,12 +8,15 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/mereach"
+	"gopkg.in/yaml.v3"
 )
 
 const WatchInterval = 3 * time.Second
@@ -39,7 +42,42 @@ func (g *Guard) ObserveEgress(ctx context.Context, workspace string) error {
 	}
 	return g.acceptEgress(ctx, values, time.Now(), workspace)
 }
+func workspaceIsLocalOnly(workspace string) bool {
+	if strings.TrimSpace(workspace) == "" {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(workspace, "stack-spec.yaml"))
+	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
+		return false
+	}
+	var spec struct {
+		AddressZone string `yaml:"addressZone"`
+		Domain      string `yaml:"domain"`
+		Network     struct {
+			Domain struct {
+				Base string `yaml:"base"`
+			} `yaml:"domain"`
+		} `yaml:"network"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(spec.AddressZone), "local-only") {
+		return true
+	}
+	for _, candidate := range []string{spec.Network.Domain.Base, spec.Domain} {
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(candidate)), ".")
+		if host == "lab.home" || strings.HasSuffix(host, ".lab.home") {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *Guard) fetchEgress(ctx context.Context, workspace string) ([]string, error) {
+	if workspaceIsLocalOnly(workspace) {
+		return nil, errors.New("own firewall: local-only homelab never contacts kombify Me for egress observation; grant refused")
+	}
 	registration, err := mereach.LoadRegistration(workspace)
 	if err != nil {
 		return nil, errors.New("own firewall: public egress address unknown; existing Me connection and egress echo answer required; grant refused")

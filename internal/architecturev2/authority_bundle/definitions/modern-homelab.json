@@ -11,21 +11,6 @@
   "authoring": {
     "contractVersion": "1.0.0",
     "initialSpec": {
-      "access": {
-        "owner-device": {
-          "allowedMethods": [
-            "GET",
-            "HEAD"
-          ],
-          "appAccessAway": false,
-          "authentication": "human+device",
-          "enrolledDeviceRequired": true,
-          "exposure": "public",
-          "ownerRemoteOptIn": false,
-          "ownerStepUpRequired": false,
-          "privilege": "user"
-        }
-      },
       "apiVersion": "stackkit/v2alpha1",
       "availability": {
         "enabled": false,
@@ -98,59 +83,12 @@
         },
         "policy": {
           "allowRFC1918Transit": false,
-          "allowedFlows": [
-            {
-              "dataClasses": [
-                "personal"
-              ],
-              "fromSiteRef": "cloud",
-              "methods": [
-                "GET",
-                "HEAD"
-              ],
-              "ports": [
-                2283
-              ],
-              "protocol": "http",
-              "serviceIdentityRequired": true,
-              "serviceRef": "photos",
-              "toSiteRef": "home"
-            }
-          ],
+          "allowedFlows": [],
           "cloudMayEnrollDevices": false,
           "cloudMayIssueDeviceCredentials": false,
           "defaultDeny": true
         },
-        "publications": [
-          {
-            "auth": {
-              "policyRef": "owner-device",
-              "required": true
-            },
-            "defaultClosed": true,
-            "edgeSiteRef": "cloud",
-            "host": "photos.example.invalid",
-            "origin": {
-              "identityRef": "photos-origin",
-              "mtlsRequired": true
-            },
-            "path": "/",
-            "port": 443,
-            "protocol": "https",
-            "rateLimit": {
-              "enabled": true,
-              "requests": 120,
-              "windowSeconds": 60
-            },
-            "serviceRef": "photos",
-            "sourceSiteRef": "home",
-            "tls": {
-              "minVersion": "TLS1.3",
-              "mode": "terminate-at-edge",
-              "required": true
-            }
-          }
-        ]
+        "publications": []
       },
       "capabilities": {
         "disable": [],
@@ -266,10 +204,6 @@
         "name": "modern-homelab-preview"
       },
       "modules": {
-        "stackkits-bridge-publication-runtime": {
-          "computeProfile": "standard",
-          "enabled": true
-        },
         "stackkits-federation-control-agent-runtime": {
           "computeProfile": "standard",
           "enabled": true
@@ -383,11 +317,20 @@
     ],
     "selectedWorkloadAccess": {
       "accessPolicies": {
+        "admin": {
+          "appAccessAway": false,
+          "authentication": "human+device",
+          "enrolledDeviceRequired": true,
+          "exposure": "local-only",
+          "ownerRemoteOptIn": false,
+          "ownerStepUpRequired": true,
+          "privilege": "admin"
+        },
         "user": {
           "appAccessAway": false,
-          "authentication": "human",
-          "enrolledDeviceRequired": false,
-          "exposure": "local-only",
+          "authentication": "human+device",
+          "enrolledDeviceRequired": true,
+          "exposure": "remote-private",
           "ownerRemoteOptIn": false,
           "ownerStepUpRequired": false,
           "privilege": "user"
@@ -400,6 +343,26 @@
           "ownerRemoteOptIn": false,
           "ownerStepUpRequired": true,
           "privilege": "vault"
+        }
+      },
+      "cloudSite": {
+        "accessPolicies": {
+          "user": {
+            "appAccessAway": false,
+            "authentication": "human+device",
+            "enrolledDeviceRequired": true,
+            "exposure": "public",
+            "ownerRemoteOptIn": false,
+            "ownerStepUpRequired": false,
+            "privilege": "user"
+          }
+        },
+        "enableCapabilities": [],
+        "route": {
+          "exposure": "public",
+          "path": "/",
+          "port": 443,
+          "protocol": "https"
         }
       },
       "enableCapabilities": [
@@ -428,6 +391,8 @@
         "files-office",
         "smart-home-mqtt",
         "smart-home-zigbee",
+        "automation-notifications",
+        "automation-workflows",
         "photos-share",
         "photos-kiosk",
         "photos-tools",
@@ -436,6 +401,10 @@
         "ai-harness",
         "ai-control-plane",
         "ai-gateway",
+        "dev-workbench",
+        "dev-ci",
+        "dev-test-devices",
+        "dev-browser-testing",
         "wiki"
       ]
     },
@@ -553,6 +522,7 @@
       "broad-lan-route-advertisement"
     ],
     "optional": [
+      "service-publication",
       "lan-discovery",
       "lan-dns",
       "internal-pki",
@@ -581,7 +551,6 @@
       "site-cloud",
       "site-federation",
       "inter-site-link",
-      "service-publication",
       "host-local-internet-firewall",
       "internet-host-hardening",
       "public-edge",
@@ -1277,6 +1246,8 @@
       "files-office",
       "smart-home-mqtt",
       "smart-home-zigbee",
+      "automation-notifications",
+      "automation-workflows",
       "photos-share",
       "photos-kiosk",
       "photos-tools",
@@ -1290,6 +1261,9 @@
       "ai-gateway",
       "ai-vectors",
       "dev-workbench",
+      "dev-ci",
+      "dev-test-devices",
+      "dev-browser-testing",
       "wiki"
     ],
     "required": [

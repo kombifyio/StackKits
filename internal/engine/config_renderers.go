@@ -13,6 +13,9 @@ type ConfigRenderInput struct {
 	RouteHost string
 	// EnabledSettings are the owner-enabled workload settings.
 	EnabledSettings map[string]bool
+	// HomeKitBridgeIP is the validated private RFC 1918 LAN IPv4 address for
+	// the opt-in HomeKit Bridge companion, or "".
+	HomeKitBridgeIP string
 }
 
 // ConfigRenderer renders one generated configuration file.
@@ -36,8 +39,11 @@ var configRenderers = map[string]ConfigRenderer{
 	"config/home-assistant-init-script": {
 		Ref:         "config/home-assistant-init-script",
 		Description: "Home Assistant entrypoint that seeds only missing user configuration and execs the image init",
-		Render: func(ConfigRenderInput) (string, error) {
-			return HomeAssistantInitScript, nil
+		Render: func(input ConfigRenderInput) (string, error) {
+			return HomeAssistantInitScriptFor(
+				input.EnabledSettings[HomeAssistantMatterServerSettingRef],
+				ValidHomeKitLANIP(input.HomeKitBridgeIP),
+			), nil
 		},
 	},
 }
@@ -63,7 +69,109 @@ func ConfigRendererRefs() []string {
 const (
 	HomeAssistantNotifySettingRef = "kombify-notify"
 	HomeAssistantNotifyInclude    = "notify: !include stackkit-notify/notify.yaml"
+
+	// HomeAssistantLANDiscoverySettingRef and HomeAssistantMatterServerSettingRef
+	// are the explicit home-only boolean settings for LAN discovery and the
+	// private Unix-socket-backed Matter.js Server companion.
+	HomeAssistantLANDiscoverySettingRef = "lan-discovery"
+	HomeAssistantMatterServerSettingRef = "matter-server"
+
+	HomeAssistantMatterComponentID       = "matter-server"
+	HomeAssistantMatterSocketInitID      = "matter-socket-init"
+	HomeAssistantMatterSocketVolumeID    = "socket"
+	HomeAssistantMatterSocketDir         = "/run/matter-server"
+	HomeAssistantMatterSocketPath        = "/run/matter-server/ws.sock"
+	HomeAssistantMatterLoopbackPort      = 5580
+	HomeAssistantMatterProxyServiceDir   = "/etc/services.d/stackkit-matter-proxy"
+	HomeAssistantMatterSocketInitShellOp = "test -d /run/matter-server && test ! -L /run/matter-server && chown 1000:1000 /run/matter-server && chmod 0700 /run/matter-server"
 )
+
+// HomeAssistantMatterSocketInitCommand initializes the private socket volume
+// directory ownership for the unprivileged matterjs-server user (1000:1000)
+// before either daemon starts.
+var HomeAssistantMatterSocketInitCommand = []string{"/bin/sh", "-ec", HomeAssistantMatterSocketInitShellOp}
+
+// HomeAssistantMatterProxyScript is the allowlisted container-local loopback
+// adapter supervised by Home Assistant's S6 init only while matter-server is
+// enabled. It listens strictly on container loopback (127.0.0.1:5580 and,
+// where IPv6 loopback is enabled, [::1]:5580) and forwards streams exclusively
+// to the private Unix socket shared with matter-server (/run/matter-server/ws.sock).
+const HomeAssistantMatterProxyScript = `import asyncio
+import signal
+
+LISTEN_HOST = "127.0.0.1"
+LISTEN_PORT = 5580
+SOCKET_PATH = "/run/matter-server/ws.sock"
+CONNECT_TIMEOUT = 5.0
+CHUNK_SIZE = 65536
+
+
+async def _pipe(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    try:
+        while True:
+            chunk = await reader.read(CHUNK_SIZE)
+            if not chunk:
+                break
+            writer.write(chunk)
+            await writer.drain()
+    except (OSError, asyncio.CancelledError):
+        writer.close()
+        return
+    if writer.can_write_eof():
+        try:
+            writer.write_eof()
+        except OSError:
+            pass
+
+
+async def _handle(client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter) -> None:
+    upstream_writer = None
+    try:
+        upstream_reader, upstream_writer = await asyncio.wait_for(
+            asyncio.open_unix_connection(SOCKET_PATH),
+            timeout=CONNECT_TIMEOUT,
+        )
+        await asyncio.gather(
+            _pipe(client_reader, upstream_writer),
+            _pipe(upstream_reader, client_writer),
+            return_exceptions=True,
+        )
+    except (OSError, asyncio.TimeoutError):
+        pass
+    finally:
+        for writer in (upstream_writer, client_writer):
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except OSError:
+                    pass
+
+
+async def main() -> None:
+    servers = [await asyncio.start_server(_handle, LISTEN_HOST, LISTEN_PORT, reuse_address=True)]
+    try:
+        servers.append(await asyncio.start_server(_handle, "::1", LISTEN_PORT, reuse_address=True))
+    except OSError:
+        pass
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            loop.add_signal_handler(sig, stop.set)
+        except NotImplementedError:
+            pass
+    try:
+        await stop.wait()
+    finally:
+        for server in servers:
+            server.close()
+        await asyncio.gather(*(server.wait_closed() for server in servers), return_exceptions=True)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+`
 
 // HomeAssistantInitScript seeds only missing user configuration. The
 // immutable baseline and this script are bind-mounted; editable automation
@@ -80,6 +188,50 @@ for entry in 'automations.yaml:[]' 'scripts.yaml:{}' 'scenes.yaml:[]'; do
 done
 exec /init
 `
+
+// HomeAssistantInitScriptFor returns the default init script unchanged while
+// Matter and HomeKit are off, and installs the allowlisted S6 Matter loopback
+// adapter and/or HomeKit observer before exec /init only on opt-in.
+func HomeAssistantInitScriptFor(matter, homeKit bool) string {
+	if !matter && !homeKit {
+		return HomeAssistantInitScript
+	}
+	var b strings.Builder
+	b.WriteString(`#!/bin/sh
+set -eu
+for entry in 'automations.yaml:[]' 'scripts.yaml:{}' 'scenes.yaml:[]'; do
+  file=/config/${entry%%:*}
+  if test -e "$file" || test -L "$file"; then
+    test -f "$file" && test ! -L "$file" || exit 1
+  else
+    (umask 077; set -C; printf '%s\n' "${entry#*:}" > "$file") || exit $?
+  fi
+done
+`)
+	if matter {
+		b.WriteString(`svc=` + HomeAssistantMatterProxyServiceDir + `
+test ! -L "$svc" || exit 1
+mkdir -p "$svc"
+chmod 0700 "$svc"
+test ! -L "$svc/proxy.py" && test ! -L "$svc/run" || exit 1
+(umask 077; cat <<'STACKKIT_MATTER_PROXY_EOF' > "$svc/proxy.py"
+` + HomeAssistantMatterProxyScript + `STACKKIT_MATTER_PROXY_EOF
+)
+(umask 077; cat <<'STACKKIT_MATTER_RUN_EOF' > "$svc/run"
+#!/usr/bin/with-contenv sh
+PATH="/usr/local/bin:/usr/bin:/bin${PATH:+:$PATH}"
+exec python3 -P -u ` + HomeAssistantMatterProxyServiceDir + `/proxy.py
+STACKKIT_MATTER_RUN_EOF
+)
+chmod 0700 "$svc/run"
+`)
+	}
+	if homeKit {
+		b.WriteString(homeAssistantHomeKitInitSnippet())
+	}
+	b.WriteString("exec /init\n")
+	return b.String()
+}
 
 // HomeAssistantConfigurationYAML renders the StackKits-owned Home Assistant
 // baseline for a route host and the owner's notify choice.

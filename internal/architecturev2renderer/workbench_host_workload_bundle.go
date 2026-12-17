@@ -9,12 +9,12 @@ func init() {
 	governedCustodyNodeRights[workbenchHostWorkloadModuleID] = governedCommandSecretFile("workbench-host", workbenchHostReleaseTokenFile)
 }
 
-func workbenchHostWorkload() aiAddOnWorkload {
+func workbenchHostWorkload() singleContainerWorkload {
 	command, err := pinnedStringListClone(workbenchHostCommandJSON)
 	if err != nil {
 		panic(err)
 	}
-	return aiAddOnWorkload{
+	return singleContainerWorkload{
 		kind: "WorkbenchHostWorkloadBundle", name: "Workbench host", moduleID: workbenchHostWorkloadModuleID, unitID: "workbench-host",
 		workloadRef: "dev-workbench", alternativeRef: "workbench-host", release: workbenchHostRelease,
 		imageRef: workbenchHostImageRef, imageDigest: workbenchHostImageDigest, port: 3773,
@@ -35,6 +35,6 @@ func workbenchHostWorkload() aiAddOnWorkload {
 func WorkbenchHostWorkloadBundleRendererContract() RendererContract {
 	return workbenchHostWorkload().contract()
 }
-func ParseWorkbenchHostWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseWorkbenchHostWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return workbenchHostWorkload().parse(data)
 }

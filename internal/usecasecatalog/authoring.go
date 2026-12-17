@@ -124,7 +124,8 @@ func authoringWorkloadFromCatalog(workload map[string]any, modules map[string]Au
 		return AuthoringWorkload{}, fmt.Errorf("workload %s omits v2alpha2 alternatives", id)
 	}
 	seen := map[string]bool{}
-	authoring := AuthoringWorkload{ID: id, DefaultAlternative: defaultAlternative}
+	exclusive, _ := workload["exclusiveNode"].(bool)
+	authoring := AuthoringWorkload{ID: id, DefaultAlternative: defaultAlternative, ExclusiveNode: exclusive}
 	for _, raw := range rawAlternatives {
 		alternative, _ := raw.(map[string]any)
 		alternativeID := stringField(alternative, "id")
@@ -159,7 +160,7 @@ func authoringWorkloadFromCatalog(workload map[string]any, modules map[string]Au
 // accelerator profile facts. It copies declared values only; an axis the
 // module does not declare stays absent.
 func authoringModuleFromCatalog(id string, keys []string, module map[string]any) (AuthoringModule, error) {
-	projected := AuthoringModule{ID: id, ComputeProfiles: keys, StorageProfiles: configurationProfileIDs(module, "storageProfiles"), AcceleratorProfiles: configurationProfileIDs(module, "acceleratorProfiles")}
+	projected := AuthoringModule{ID: id, ComputeProfiles: keys, StorageProfiles: configurationProfileIDs(module, "storageProfiles"), AcceleratorProfiles: configurationProfileIDs(module, "acceleratorProfiles"), CloudEligible: CloudEligibleModule(module)}
 	var declared struct {
 		ComputeProfiles     map[string]ComputeProfileFacts `json:"computeProfiles"`
 		AcceleratorProfiles map[string]struct {
@@ -199,6 +200,34 @@ func authoringModuleFromCatalog(id string, keys []string, module map[string]any)
 		}
 	}
 	return projected, nil
+}
+
+// CloudEligibleModule derives Cloud-site eligibility from the catalog module
+// alone: nodeSelection admits any authority site and any control-plane
+// membership, the module supports the cloud site kind, and no render-unit
+// endpoint selects the control authority site as its origin. The use-case
+// catalog export and initial authoring share this one predicate.
+func CloudEligibleModule(module map[string]any) bool {
+	selection, _ := module["nodeSelection"].(map[string]any)
+	if selection["authority"] != "any" || selection["controlPlaneMembers"] != "any" {
+		return false
+	}
+	siteKinds, _ := module["supportedSiteKinds"].([]any)
+	if !slices.Contains(siteKinds, any("cloud")) {
+		return false
+	}
+	units, _ := module["renderUnits"].([]any)
+	for _, rawUnit := range units {
+		unit, _ := rawUnit.(map[string]any)
+		endpoints, _ := unit["serviceEndpoints"].([]any)
+		for _, rawEndpoint := range endpoints {
+			endpoint, _ := rawEndpoint.(map[string]any)
+			if endpoint["originSelector"] == "control-authority-site" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func computeProfileIDs(module map[string]any) []string {

@@ -67,7 +67,7 @@ func newDomainMigrationCommand(api householdAPI) *cobra.Command {
 	command.Flags().Bool("owner-approve", false, "Explicitly approve domain migration and new passkey enrollment")
 	command.Flags().Bool("quiesce-runtime", false, "Gracefully stop and remove the authenticated source Core containers without deleting persistent resources")
 	command.Flags().String("spec", "stack-spec.yaml", "Workspace-relative StackSpec to migrate")
-	command.Flags().String("to", "lab.home", "Target identity domain: lab.home for the retired home default, or a public name (a kombify.me name or an own domain, giving https://id.<name>) for a local-only install")
+	command.Flags().String("to", "lab.home", "Target identity domain: lab.home only when migrating a retired .home local-only install, or a public name (<base>.kombify.me or own domain, giving https://id.<name>) to migrate a local-only install to remote access")
 	return command
 }
 

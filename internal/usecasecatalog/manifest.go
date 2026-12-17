@@ -9,7 +9,8 @@ type ReleaseIdentity struct {
 }
 
 type CatalogContent struct {
-	Authoring struct {
+	PlatformCatalog PlatformCatalog `json:"platformCatalog"`
+	Authoring       struct {
 		RetainedRemovalCandidates bool `json:"retainedRemovalCandidates"`
 	} `json:"authoring"`
 	UseCases []UseCase           `json:"useCases"`

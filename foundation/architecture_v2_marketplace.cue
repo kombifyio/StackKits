@@ -62,10 +62,6 @@ _architectureV2MarketplaceWorkloads: [#WorkloadContractV2 & {
 		setup: {mode: "automatic", owner: "module", actionRefs: ["marketplace-owner-bootstrap"]}
 		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
 		infrastructure: _architectureV2MarketplaceInfrastructure
-	}, #PreparedRuntipiMarketplaceAlternative & {
-		// Explicit, non-default alternative (D-2026-10-20-09): selectable only
-		// with --use-case-alternative marketplace=runtipi. No compute tier
-		// selects it and no support claim follows from this admission.
 	}]
 }]
 
@@ -114,7 +110,7 @@ _architectureV2MarketplaceModules: [#PreparedRuntipiMarketplaceModule, #Prepared
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		outputs: ["workloads/marketplace/installation.json"]
 		placement: {scope: "node-local", cardinality: "one-per-node"}
-		serviceEndpoints: [{serviceRef: "marketplace", upstreamProtocol: "http", targetPort: 8080, requiredPrivilege: "user", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private", "public"], originSelector: "control-authority-site", healthRef: "marketplace-bootstrap-ready", data: {bindingRef: "marketplace", requiredClasses: ["personal", "secret"], locality: "primary-site"}}]
+		serviceEndpoints: [{serviceRef: "marketplace", upstreamProtocol: "http", targetPort: 8080, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private", "public"], originSelector: "control-authority-site", healthRef: "marketplace-bootstrap-ready", data: {bindingRef: "marketplace", requiredClasses: ["personal", "secret"], locality: "primary-site"}}]
 	}]
 	realizationSupport: {
 		contractVersion: "1.0.0", scope: "concrete", level: "apply-ready", compatibleRendererRefs: ["stackkit"]

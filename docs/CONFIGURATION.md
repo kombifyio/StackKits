@@ -70,7 +70,7 @@ storage:
 network:
   mode: private
   domain:
-    base: lab.home
+    base: sh-homelab-abc123.kombify.me
   tls:
     defaultMode: internal
 sites:
@@ -88,7 +88,7 @@ controlPlane:
   members: [main]
 ```
 
-The seed's `lab.home` value is the one canonical local service zone of a local-only homelab; a homelab with a kombify.me name or its own domain uses public names from setup. Apply realizes
+In explicit local-only mode (`--local-only` / `STACKKIT_LOCAL_ONLY=1`), `lab.home` is the canonical local service zone; by default, a homelab registers a kombify.me address (or uses an explicitly supplied own domain) for remote access from setup while keeping local names usable on the home network. Apply realizes
 the StackKit-owned LAN resolver and Owner-CA HTTPS path. The access manifest
 hands a compatible device client the exact scoped DNS and public Owner-CA root;
 the client applies both after explicit OS approval. It never asks the owner to
@@ -315,8 +315,10 @@ keys are never user-sync fields.
 | n/a | `STACKKITS_STACK_ACTION_MODE` | `dry-run` | `dry-run` validates the handoff; `apply` executes local OpenTofu rollout/verification commands. |
 | n/a | `STACKKITS_RESTORE_DRILL_COMMAND` | empty | Optional restore verifier command for `restore_drill` in `apply` mode; receives `STACKKIT_STACK_ACTION`, `STACKKIT_STACK_ID`, `STACKKIT_STACK_NAME`, `STACKKIT_STACKKIT`, `STACKKIT_TOFU_DIR`, and `STACKKIT_UNIFIED_PATH`. |
 
-## Local Domain Defaults
+## Address Mode Overrides
 
 | Variable | Purpose |
 | --- | --- |
-| `STACKKIT_LOCAL_DOMAIN` | Compatibility override when no explicit `--domain` or `domain:` is set. The default is `lab.home`; an explicit custom domain becomes the one canonical URL set. The local default is realized by the StackKits resolver and device-enrollment profile. |
+| `STACKKIT_LOCAL_ONLY` | Set to `1` (or pass `--local-only`) to explicitly choose local-only mode (`lab.home`, LAN only, no outbound Me registration or remote access). Without it and without `--domain` / `DOMAIN`, Basement Kit defaults to automatic remote access via kombify Me with no silent fallback to `lab.home`. |
+| `STACKKIT_SIGN_IN_ORIGIN` | Optional sign-in origin host (matches `--sign-in-origin` and `spec.identity.signInOrigin`). This release serves only the derived `id.<domain>` host and refuses differing values. |
+| `STACKKIT_LOCAL_DOMAIN` | Compatibility override for legacy local-domain tooling; does not silently override the remote-access default. |

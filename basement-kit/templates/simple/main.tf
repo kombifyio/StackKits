@@ -133,24 +133,24 @@ variable "enable_pocketid" {
   default     = true
 }
 
-# PocketID v2 STATIC_API_KEY — admin bootstrap token. Persisted by the
+# PocketID STATIC_API_KEY — admin bootstrap token. Persisted by the
 # stackkit CLI in <homelab>/.stackkit/pocketid-static-api-key and rendered
 # here via terraform.tfvars.json. Same value is used by `stackkit apply`'s
 # owner-bootstrap step.
 variable "pocketid_static_api_key" {
   type        = string
-  description = "PocketID v2 STATIC_API_KEY (admin bootstrap token; persisted by the CLI under .stackkit/)"
+  description = "PocketID STATIC_API_KEY (admin bootstrap token; persisted by the CLI under .stackkit/)"
   sensitive   = true
   default     = ""
 }
 
-# PocketID v2 ENCRYPTION_KEY — the container refuses to start without
+# PocketID ENCRYPTION_KEY — the container refuses to start without
 # >=16 raw bytes. Persisted by the CLI in
 # <homelab>/.stackkit/pocketid-encryption-key. Rotating it makes existing
 # data on the volume undecryptable.
 variable "pocketid_encryption_key" {
   type        = string
-  description = "PocketID v2 ENCRYPTION_KEY (>=16 raw bytes; persisted by the CLI under .stackkit/)"
+  description = "PocketID ENCRYPTION_KEY (>=16 raw bytes; persisted by the CLI under .stackkit/)"
   sensitive   = true
   default     = ""
 }
@@ -740,7 +740,7 @@ locals {
   workspace_root = trimspace(var.workspace_root) != "" ? var.workspace_root : abspath("${path.module}/..")
   stackkit_state_dir = "${local.workspace_root}/.stackkit"
   tinyauth_image = "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-  pocketid_image = "ghcr.io/pocket-id/pocket-id:v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+  pocketid_image = "ghcr.io/pocket-id/pocket-id:v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
   coolify_local_endpoint = "http://127.0.0.1:8000"
   bridge_docker_host = replace(replace(var.docker_host, "tcp://127.0.0.1:", "tcp://host.docker.internal:"), "tcp://localhost:", "tcp://host.docker.internal:")
   container_docker_host = trimspace(var.docker_host) != "" ? (local.is_host ? var.docker_host : local.bridge_docker_host) : "unix:///var/run/docker.sock"
@@ -3341,6 +3341,11 @@ resource "docker_volume" "pocketid_data" {
   }
 }
 
+resource "docker_volume" "pocketid_cache" {
+  count = var.enable_pocketid ? 1 : 0
+  name  = "pocketid-cache"
+}
+
 # Layer 2: Platform
 resource "docker_volume" "traefik_data" {
   count = local.stackkit_traefik_enabled ? 1 : 0
@@ -4174,10 +4179,39 @@ resource "docker_container" "tinyauth" {
 # because rotating them per-apply would (a) make existing data on the
 # PocketID volume undecryptable and (b) orphan existing admin records.
 
+# Pocket ID v3 has no privileged entrypoint. Hand the old v2 SQLite
+# volume and the disposable cache to its nonroot user before startup.
+resource "docker_container" "pocketid_ownership" {
+  count        = var.enable_pocketid ? 1 : 0
+  name         = "pocketid-ownership"
+  image        = "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+  user         = "0:0"
+  network_mode = "none"
+  restart      = "no"
+  attach       = true
+  must_run     = false
+  rm           = true
+  command = [
+    "find", "/app/data", "/app/cache", "(", "!", "-user", "65532", "-o", "!", "-group", "65532", ")",
+    "-exec", "chown", "-h", "65532:65532", "{}", "+",
+  ]
+
+  volumes {
+    volume_name    = docker_volume.pocketid_data[0].name
+    container_path = "/app/data"
+  }
+
+  volumes {
+    volume_name    = docker_volume.pocketid_cache[0].name
+    container_path = "/app/cache"
+  }
+}
+
 resource "docker_container" "pocketid" {
   count = var.enable_pocketid ? 1 : 0
   name  = "pocketid"
   image = local.pocketid_image
+  user  = "65532:65532"
 
   restart = "unless-stopped"
 
@@ -4203,6 +4237,21 @@ resource "docker_container" "pocketid" {
   volumes {
     volume_name    = docker_volume.pocketid_data[0].name
     container_path = "/app/data"
+  }
+
+  volumes {
+    volume_name    = docker_volume.pocketid_cache[0].name
+    container_path = "/app/cache"
+  }
+
+  # The host runs the admin calls. The distroless provider has no shell.
+  dynamic "ports" {
+    for_each = !local.is_host && var.tinyauth_oidc_enabled ? [1] : []
+    content {
+      internal = 1411
+      external = local.host_ports.pocketid
+      ip       = "127.0.0.1"
+    }
   }
 
   env = [
@@ -4269,6 +4318,7 @@ resource "docker_container" "pocketid" {
   }
 
   depends_on = [
+    docker_container.pocketid_ownership,
     null_resource.reverse_proxy_ready,
     null_resource.identity_images_ready,
   ]
@@ -4278,18 +4328,17 @@ resource "null_resource" "pocketid_tinyauth_oidc_client" {
   count = var.enable_pocketid && var.tinyauth_oidc_enabled ? 1 : 0
 
   triggers = {
+    api_version  = "v3"
     client_id    = var.tinyauth_oidc_client_id
     callback_url = "${var.tinyauth_app_url}/api/oauth/callback/pocketid"
     app_url      = var.tinyauth_app_url
   }
 
   provisioner "local-exec" {
-    command = <<-EOT
-      set -eu
-      payload_file="$(mktemp)"
-      secret_file="$(mktemp)"
-      trap 'rm -f "$payload_file" "$secret_file"' EXIT
-      printf '%s\n' '${jsonencode({
+    environment = {
+      ORIGIN    = "http://127.0.0.1:${local.host_ports.pocketid}"
+      CLIENT_ID = var.tinyauth_oidc_client_id
+      CLIENT_PAYLOAD = jsonencode({
         id                       = var.tinyauth_oidc_client_id
         name                     = "StackKits TinyAuth"
         callbackURLs             = ["${var.tinyauth_app_url}/api/oauth/callback/pocketid"]
@@ -4298,41 +4347,47 @@ resource "null_resource" "pocketid_tinyauth_oidc_client" {
         pkceEnabled              = true
         requiresReauthentication = false
         isGroupRestricted        = true
-      })}' > "$payload_file"
-      printf '%s\n' '${jsonencode({secret = var.tinyauth_oidc_client_secret})}' > "$secret_file"
-
+      })
+      CLIENT_SECRET_PAYLOAD = jsonencode({ secret = var.tinyauth_oidc_client_secret })
+      ADMIN_HEADER          = "X-API-Key: ${var.pocketid_static_api_key}"
+    }
+    command = <<-EOT
+      set -eu
       for i in $(seq 1 60); do
-        if docker exec pocketid /app/pocket-id healthcheck >/dev/null 2>&1; then
+        if curl -fsS "$ORIGIN/healthz" >/dev/null 2>&1; then
           break
         fi
         sleep 2
       done
-      if ! docker exec pocketid /app/pocket-id healthcheck >/dev/null 2>&1; then
+      if ! curl -fsS "$ORIGIN/healthz" >/dev/null 2>&1; then
         echo "PocketID did not become healthy for TinyAuth OIDC client registration" >&2
         exit 1
       fi
 
-      docker cp "$payload_file" pocketid:/tmp/tinyauth-oidc-client.json
-      docker cp "$secret_file" pocketid:/tmp/tinyauth-oidc-secret.json
+      clients="$ORIGIN/api/admin/clients"
+      client="$clients/$CLIENT_ID"
+      # Only a missing client permits creation. Keep credentials out of argv.
+      admin() {
+        printf '%s\n' "$ADMIN_HEADER" | curl -sS -H @- "$@"
+      }
+      write_json() {
+        admin -f -H "Content-Type: application/json" -X "$1" --data @"$2" "$3" >/dev/null
+      }
+      payload_file="$(mktemp)"
+      trap 'rm -f "$payload_file"' EXIT
+      printf '%s\n' "$CLIENT_PAYLOAD" > "$payload_file"
+      status="$(admin -o /dev/null -w '%%{http_code}' "$client")"
+      case "$status" in
+        200) write_json PUT "$payload_file" "$client" ;;
+        404) write_json POST "$payload_file" "$clients" ;;
+        *) echo "PocketID client lookup failed (HTTP $status)" >&2; exit 1 ;;
+      esac
 
-      if docker exec pocketid sh -c 'curl -fsS -H "X-API-Key: ${var.pocketid_static_api_key}" http://127.0.0.1:1411/api/oidc/clients/${var.tinyauth_oidc_client_id} >/dev/null'; then
-        docker exec pocketid sh -c 'curl -fsS -X PUT -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @/tmp/tinyauth-oidc-client.json http://127.0.0.1:1411/api/oidc/clients/${var.tinyauth_oidc_client_id} >/dev/null'
-        echo "PocketID TinyAuth OIDC client policy converged"
-      else
-        docker exec pocketid sh -c 'curl -fsS -X POST -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @/tmp/tinyauth-oidc-client.json http://127.0.0.1:1411/api/oidc/clients >/dev/null'
-        echo "PocketID TinyAuth OIDC client registered"
-      fi
-
-      secrets="$(docker exec pocketid sh -c 'curl -fsS -H "X-API-Key: ${var.pocketid_static_api_key}" http://127.0.0.1:1411/api/oidc/clients/${var.tinyauth_oidc_client_id}/secrets')"
+      secrets="$(admin -f "$client/secrets")"
       if [ "$secrets" = "[]" ]; then
-        docker exec pocketid sh -c 'curl -fsS -X POST -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @/tmp/tinyauth-oidc-secret.json http://127.0.0.1:1411/api/oidc/clients/${var.tinyauth_oidc_client_id}/secrets >/dev/null'
-        echo "PocketID TinyAuth OIDC client secret custodied"
+        printf '%s\n' "$CLIENT_SECRET_PAYLOAD" > "$payload_file"
+        write_json POST "$payload_file" "$client/secrets"
       fi
-
-      docker exec pocketid rm -f /tmp/tinyauth-oidc-client.json
-      docker exec pocketid rm -f /tmp/tinyauth-oidc-secret.json
-      rm -f "$payload_file" "$secret_file"
-      trap - EXIT
     EOT
   }
 

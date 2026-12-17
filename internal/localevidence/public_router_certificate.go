@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // The public-names certificate of a public identity origin (homelab identity
@@ -73,7 +74,8 @@ func publicRouterCertificate(workspaceRoot string, now time.Time) (string, *x509
 		return "", nil, false
 	}
 	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil || leaf.VerifyHostname("id."+domain) != nil {
+	signInHost, _ := resolvedplan.ResolveIdentityOrigin(domain, address.SignInOrigin)
+	if err != nil || leaf.VerifyHostname(signInHost) != nil {
 		return "", nil, false
 	}
 	return domain, leaf, now.After(leaf.NotBefore) && now.Add(time.Hour).Before(leaf.NotAfter)

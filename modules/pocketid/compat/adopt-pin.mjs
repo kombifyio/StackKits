@@ -21,9 +21,9 @@ const invocation=`https://github.com/kombifyio/StackKits/actions/runs/${runId}/a
 if(!Array.isArray(attestation)||!attestation.some(entry=>entry.verificationResult?.statement?.predicate?.runDetails?.metadata?.invocationId?.toLowerCase()===invocation.toLowerCase()))throw Error('pocketid_attestation_original_attempt_required');
 admit(api());
 const moduleFile=path.resolve(import.meta.dirname,'../module.cue'),before=fs.readFileSync(moduleFile,'utf8');
-const oldImage='image: "ghcr.io/pocket-id/pocket-id"',oldTag='tag:      "v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"';
+const oldImage='image: "ghcr.io/pocket-id/pocket-id"',oldTag='tag: "v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"';
 if(before.split(oldImage).length!==2||before.split(oldTag).length!==2)throw Error('pocketid_official_module_pin_drift');
-const image='image: "'+registry+'"',pin='tag:      "pocketid-cas-'+tag+'-g'+source+'@'+digest+'"';
+const image='image: "'+registry+'"',pin='tag: "pocketid-cas-'+tag+'-g'+source+'@'+digest+'"';
 const imageLine=before.split('\n').findIndex(line=>line.trim()===oldImage)+1;
 const tagLine=before.split('\n').findIndex(line=>line.trim()===oldTag)+1;
 if(imageLine<1||tagLine<1)throw Error('pocketid_module_pin_line_drift');

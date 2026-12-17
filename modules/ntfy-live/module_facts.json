@@ -1,0 +1,65 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "ntfy-live",
+  "displayName": "ntfy live relay",
+  "description": "Explicit live-only ntfy notification relay for connected clients. Disables persistent cache, SQL stores, native accounts, Web Push and attachments; optional administrator-only private route.",
+  "rationale": "Explicit connected-client live notification relay for Automation; never a silent fallback for durable push.",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": false,
+      "minMemory": "64m"
+    }
+  },
+  "placement": {
+    "managedAppRejectionReason": "Node-local explicit live-only relay behind the kit administrator private route; requires a host with kit ingress and keeps no persistent store."
+  },
+  "services": [
+    {
+      "name": "ntfy-live",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "ntfy-live-internal"
+      ],
+      "healthCheck": {
+        "type": "http",
+        "path": "/v1/health",
+        "port": 80
+      },
+      "resources": {
+        "memory": "64m",
+        "memoryMax": "256m"
+      },
+      "upstream": {
+        "github": "binwiederhier/ntfy",
+        "registryImage": "docker.io/binwiederhier/ntfy"
+      },
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`automation-notifications.{{.domain}}`)",
+        "port": 80
+      },
+      "accessPolicy": {
+        "outerAuth": "tinyauth-pocketid",
+        "appAuth": "none",
+        "reason": "Explicit live-only ntfy relay disables native logins; access is restricted to the administrator-only private forward-auth route."
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-ntfy-live-runtime",
+        "componentRef": "ntfy-live"
+      },
+      "environment": {
+        "NTFY_LOG_LEVEL": "WARN",
+        "NTFY_AUTH_FILE": "",
+        "NTFY_DATABASE_URL": "",
+        "NTFY_WEB_PUSH_FILE": "",
+        "NTFY_WEB_PUSH_PUBLIC_KEY": "",
+        "NTFY_WEB_PUSH_PRIVATE_KEY": "",
+        "NTFY_ATTACHMENT_CACHE_DIR": "",
+        "NTFY_UPSTREAM_BASE_URL": ""
+      }
+    }
+  ]
+}

@@ -91,7 +91,7 @@ func ensureHouseholdOpenGroup(ctx context.Context, client pocketIDOwnerClient) (
 		return "", errors.New("localowner: household user list failed")
 	}
 	for _, user := range users {
-		if user.IsAdmin || !householdMember(user) || hasRequiredGroups(user.UserGroups) {
+		if !manageableHouseholdMember(user) {
 			continue
 		}
 		if fenced, ok := client.(pocketIDMembershipClient); ok {
@@ -100,7 +100,7 @@ func ensureHouseholdOpenGroup(ctx context.Context, client pocketIDOwnerClient) (
 				if e != nil {
 					return "", e
 				}
-				if snapshot.ConditionalRequired {
+				if snapshot.ConditionalRequired || snapshot.User.ID != user.ID || !manageableHouseholdMember(snapshot.User) {
 					continue
 				}
 				if _, e = fenced.UpdateMembership(ctx, *snapshot, requiredAndExistingGroupIDs([]string{id}, snapshot.User.UserGroups)); e != nil {
@@ -134,7 +134,7 @@ func seedHouseholdOpenGroupForExistingMembers(ctx context.Context, client pocket
 		return errors.New("localowner: household user list failed")
 	}
 	for _, user := range users {
-		if !user.IsAdmin && householdMember(user) && !hasRequiredGroups(user.UserGroups) {
+		if manageableHouseholdMember(user) {
 			_, err := ensureHouseholdOpenGroup(ctx, client)
 			return err
 		}
@@ -195,6 +195,9 @@ func (s *Service) applyHouseholdAccessWithFence(ctx context.Context, client pock
 			if err != nil {
 				return err
 			}
+			if snapshot.User.ID != user.ID || snapshot.User.Disabled || !manageableHouseholdMember(snapshot.User) {
+				return errors.New("localowner: household membership changed before app grant")
+			}
 			user = snapshot.User
 		}
 		ids := append([]string(nil), desired...)
@@ -218,7 +221,7 @@ func (s *Service) applyHouseholdAccessWithFence(ctx context.Context, client pock
 		} else {
 			updated, err = client.UpdateUserGroups(ctx, user.ID, ids)
 		}
-		if err != nil || updated == nil || !householdMember(*updated) || !sameAccess(householdAccessOf(*updated), access) {
+		if err != nil || updated == nil || updated.ID != user.ID || updated.Disabled || !manageableHouseholdMember(*updated) || !sameAccess(householdAccessOf(*updated), access) {
 			return errors.New("localowner: household app grant remains unconfirmed")
 		}
 		return s.convergeHouseholdAppClients(ctx, client)
@@ -304,7 +307,7 @@ func (s *Service) SetHouseholdUserApps(ctx context.Context, username string, acc
 		return HouseholdUser{}, errors.New("localowner: household subject is absent or ambiguous")
 	}
 	user := found[0]
-	if user.IsAdmin || user.Disabled || !householdMember(user) || hasRequiredGroups(user.UserGroups) {
+	if user.Disabled || !manageableHouseholdMember(user) {
 		return HouseholdUser{}, errors.New("localowner: app grants require an enabled non-owner household subject")
 	}
 	if err := s.applyHouseholdAccess(ctx, client, user, access); err != nil {

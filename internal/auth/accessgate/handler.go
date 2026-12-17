@@ -9,10 +9,12 @@ import (
 )
 
 // Gate paths. The LAN router's forward-auth middleware calls PathLAN; the
-// remote router binds PathRemote to its only entrypoint.
+// dedicated LAN kombify-session middleware calls PathLANSession (never falling
+// through to TinyAuth); the remote router binds PathRemote to its only entrypoint.
 const (
-	PathLAN    = "/v1/gate/lan"
-	PathRemote = "/v1/gate/remote"
+	PathLAN        = "/v1/gate/lan"
+	PathLANSession = "/v1/gate/lan-session"
+	PathRemote     = "/v1/gate/remote"
 )
 
 // ServeHTTP answers one forward-auth call. The router sends the original
@@ -22,9 +24,13 @@ const (
 // its own headers.
 func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var listener string
+	var requireKombifySession bool
 	switch r.URL.Path {
 	case PathLAN:
 		listener = ListenerLAN
+	case PathLANSession:
+		listener = ListenerLAN
+		requireKombifySession = true
 	case PathRemote:
 		listener = ListenerRemote
 	default:
@@ -33,12 +39,13 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	header := r.Header.Clone()
 	decision := g.Decide(r.Context(), Request{
-		Listener: listener,
-		Method:   singleHeader(r.Header, "X-Forwarded-Method"),
-		Host:     singleHeader(r.Header, "X-Forwarded-Host"),
-		URI:      singleHeader(r.Header, "X-Forwarded-Uri"),
-		Header:   header,
-		HTTP:     r,
+		Listener:              listener,
+		RequireKombifySession: requireKombifySession,
+		Method:                singleHeader(r.Header, "X-Forwarded-Method"),
+		Host:                  singleHeader(r.Header, "X-Forwarded-Host"),
+		URI:                   singleHeader(r.Header, "X-Forwarded-Uri"),
+		Header:                header,
+		HTTP:                  r,
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	if decision.Allow {

@@ -1,58 +1,99 @@
 ---
 name: audiobook-library
-description: Set up the selected Audiobookshelf audiobook library and verify native listening and household progress without changing existing accounts or media custody.
+description: Set up the selected Audiobookshelf audiobook library, Pocket ID OIDC and read-only mount without changing existing accounts or media custody.
 ---
 
 # Audiobook library
 
-Select the existing `media-audiobooks` workload separately from Jellyfin video
-or Navidrome music. `storage.mediaRoot` supplies the read-only `/audiobooks`
-mount. The owner retains media custody and its backup; application config and
-metadata use the existing native backup lifecycle. Setup never uploads media,
-changes host paths, imports a database or resets existing credentials.
+This skill applies when the optional `media-audiobooks` workload
+(`audiobookshelf`, pinned `ghcr.io/advplyr/audiobookshelf:2.36.1`, port `80`,
+health `/healthcheck`) is selected, either on its own or alongside Jellyfin,
+Emby or Navidrome.
 
-After the workload is applied, run:
+Run lifecycle commands in order — `stackkit validate`, `stackkit generate`,
+`stackkit plan`, `stackkit apply`, `stackkit verify`.
 
-```sh
-stackkit setup media-audiobooks --owner-approve --json
+## Storage permissions
+
+Set `storage.mediaRoot` in the StackSpec to an existing readable host directory
+before generating and applying. StackKits binds it read-only at `/audiobooks`
+without creating the directory, modifying permissions or inferring container
+UID/GID access. A missing or unreadable host path fails delivery closed.
+Leaving `storage.mediaRoot` unset retains a local Docker named volume mounted
+read-only at `/audiobooks`. Note that `storage.mediaRoot` is shared across
+selected media workloads on the node, and Audiobookshelf has no CLI
+`--media-file` import. Setup never uploads media, changes host paths, imports a
+database or resets existing credentials.
+
+## Owner setup
+
+At bootstrap level `identity` or `tailored`, `stackkit apply` runs automatic
+Tier-2 setup (`audiobookshelf-owner-bootstrap`) using the local owner
+projection and writes owner-only credentials to
+`.stackkit/setup/media-audiobooks-owner.json` (`0600`) when absent. At
+bootstrap level `clean`, Tier-2 setup is skipped until you run setup manually.
+
+For manual setup or an existing installation, keep the exact administrator
+credentials in `.stackkit/setup/media-audiobooks-owner.json` (`0600`).
+
+```json
+{
+  "username": "<existing administrator>",
+  "password": "<private password>"
+}
 ```
 
-Automatic owner setup uses the existing owner identity and private credential
-writer. To verify an existing native administrator, keep that account's exact
-username/password in the private workspace-relative file
-`.stackkit/setup/media-audiobooks-owner.json`; use `--credentials-file` to select
-another protected file. Never print or commit it. A wrong password fails closed.
-First registration uses Audiobookshelf's native first-root guard, never a default
-login or password-reset fallback. There is no separate onboarding flag.
+```sh
+stackkit setup media-audiobooks --credentials-file .stackkit/setup/media-audiobooks-owner.json --owner-approve --json
+```
 
-Setup checks the applied server version and the actual active administrator,
-reuses a book library bound solely to `/audiobooks` or creates it if absent,
-and requests the native scan. It never rewrites an existing library; ambiguous
-or broader bindings fail closed. Newly created libraries allow audiobooks only
-and disable scripted EPUB content. The short-lived API session is logged out.
+Omitting `--credentials-file` uses `.stackkit/setup/media-audiobooks-owner.json`.
+Never pass `--complete-onboarding` or `--media-file` — both are refused for
+Audiobookshelf. Never print or commit the credentials file. A wrong password
+fails closed.
 
-A signed setup result proves owner/library preparation. For listening, use the
-ordinary upstream client and an explicit regular household account, restricted
-to the intended libraries and permissions. Stream actual audio, verify playback
-and progress/bookmarks through the application's API, and confirm that a new
-application container retains those effects on the same native data volumes.
-Setup or a healthy service alone does not prove that journey.
+Setup checks `GET /status` for pinned version `2.36.1`, uses Audiobookshelf's
+first-root guard (`POST /init`) only when uninitialized, signs in via
+`POST /login`, reads back `GET /api/me`, configures Pocket ID OIDC when
+declared, reuses a single `book` library bound strictly to `/audiobooks` or
+creates one (`audiobooksOnly` enabled, scripted EPUB content disabled),
+requests `POST /api/libraries/{id}/scan`, and logs out via `POST /logout`.
+Ambiguous or broader library bindings fail closed.
 
-The compiled route/TinyAuth policy remains authoritative. Native standalone Compose Apply
-registers the separate `stackkit-media-audiobooks` Pocket ID client. Setup uses
-its custodied secret, asks the application to discover the home issuer through
-its trusted CA mount, and configures OIDC through the upstream admin API. A
-different established provider/client fails closed to preserve account links.
-New subjects become ordinary users; mutable username/email matching and
-automatic administrator mapping remain disabled. The existing local root
-account keeps its password and library state for recovery. A previous applied
-bundle without the OIDC declaration keeps its native login until regenerated
-and applied.
+## Pocket ID OIDC and household grants
 
-Limit a household member with `stackkit user apps <username> --app
-media-audiobooks --owner-approve`; this replaces their complete app list. The
-`media` grant alone does not grant Audiobookshelf. Preserve other intended
-grants explicitly. Verify the actual browser/mobile sign-in and permissions
-before claiming household access. Setup readback alone is not SSO acceptance.
-Never expose a native token through URL parameters, logs, receipts or an agent
-surface.
+Native standalone Compose Apply registers the dedicated
+`stackkit-media-audiobooks` Pocket ID client. Setup uses its custodied secret,
+asks Audiobookshelf to discover the home issuer through its trusted CA mount
+(`NODE_EXTRA_CA_CERTS=/etc/stackkit/ca-bundle.pem`), temporarily keeps the
+application log level at `INFO` or quieter while writing the OIDC secret, and
+writes subject-bound OIDC settings. A different established provider or client
+or a wildcard mobile redirect URI (`*`) fails closed. New subjects become
+ordinary users without mutable username or email matching or automatic admin
+mapping, while the local root account stays enabled for recovery. A previously
+applied bundle without the OIDC declaration keeps native login until
+regenerated and applied.
+
+Restrict a household member to Audiobookshelf with `stackkit user apps`.
+
+```sh
+stackkit user apps <username> --app media-audiobooks --owner-approve
+```
+
+This command replaces the member's full app list, so pass every intended app
+explicitly. The `media` grant alone does not grant `media-audiobooks`. Never
+expose native tokens in URL parameters, logs, receipts or an agent surface.
+
+## Backups and first owner check
+
+- **Backups and recovery** — StackKits backs up both `/config`
+  (`audiobookshelf/config`) and `/metadata` (`audiobookshelf/metadata`) under
+  the `config` class. The `/audiobooks` mount is excluded and owner-custodied,
+  so maintain an independent backup of audiobook files. Check coverage with
+  `stackkit backup status --json` and stage restore drills with
+  `stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve --json`.
+- **First owner check** — Sign in with a regular household account through a
+  browser or mobile client, stream an actual audiobook, verify progress and
+  bookmarks in the application, and confirm state survives container
+  recreation. Setup readback and healthy containers alone never prove browser,
+  mobile, SSO or listening acceptance.

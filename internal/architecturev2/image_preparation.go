@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 
 	cueapi "cuelang.org/go/cue"
@@ -279,7 +280,9 @@ func (s *Service) RequireSelectedImageProfile(canonical []byte, profile imagepre
 		for _, component := range components {
 			id, _ := component["id"].(string)
 			if setting, _ := component["enabledBySetting"].(string); setting != "" {
-				if selected[moduleID].Settings[setting] != true {
+				val := selected[moduleID].Settings[setting]
+				strVal, isStr := val.(string)
+				if val != true && !(isStr && strings.TrimSpace(strVal) != "") {
 					continue
 				}
 			}

@@ -27,13 +27,18 @@ var (
 	initModuleAcceleratorProfiles []string
 	initUseCaseAlternatives       []string
 	initUseCaseCapabilities       []string
+	initPlatformServices          []string
 	initDataCapacity              []string
+	initWorkloadSites             []string
+	initCloudDataConsent          []string
 	initHardwareProfile           string
 	initNotifyNtfyTopic           string
 	initNotifyNtfyServer          string
 	initName                      string
 	initDomain                    string
+	initSignInOrigin              string
 	initAddressZone               string
+	initLocalOnly                 bool
 	initBootstrapLevel            string
 	initTimezone                  string
 	initLocale                    string
@@ -85,6 +90,11 @@ The standalone local path works without a kombify account or Homelab.
 
 Start with the selected Kit's catalog defaults. --owner-source=local keeps the
 owner on this machine and needs --owner-email for the local PocketID owner.
+Remote access is the default: without --domain or --local-only, Basement Kit
+registers this homelab at kombify Me (no kombify account needed), waits for
+email verification and allocates <base>.kombify.me. Pass --domain to use your
+own domain, or --local-only (STACKKIT_LOCAL_ONLY=1) for an explicitly LAN-only
+lab.home setup with no outbound registration or remote access.
 Cloud Kit local ownership requires --domain with your own domain or an
 allocated <zone>.kombify.me install zone. The shared kombify.me parent cannot
 isolate this installation's login cookies. DNS may be configured after init.
@@ -116,14 +126,19 @@ func init() {
 	initCmd.Flags().StringArrayVar(&initModuleStorageProfiles, "module-storage-profile", nil, "Native v2alpha2: module-id=storage-profile for a declared storage dimension")
 	initCmd.Flags().StringArrayVar(&initModuleAcceleratorProfiles, "module-accelerator-profile", nil, "Native v2alpha2: module-id=accelerator-profile for a declared accelerator dimension")
 	initCmd.Flags().StringArrayVar(&initUseCaseAlternatives, "use-case-alternative", nil, "Native v2alpha2: use-case-id=alternative; include required core workloads")
+	initCmd.Flags().StringArrayVar(&initPlatformServices, "platform-service", nil, "Native v2alpha2: service=option from use-cases platform. Reach and VPN require separate activation after apply")
 	initCmd.Flags().StringArrayVar(&initUseCaseCapabilities, "use-case-capability", nil, "Native v2alpha2: use-case.capability=option or off (e.g. ai.chat=open-webui); requires --use-case")
 	initCmd.Flags().StringArrayVar(&initDataCapacity, "data-capacity", nil, "Native v2alpha2: binding=JSON with explicit initialGiB, growthGiBPerMonth, horizonMonths and reservePercent; repeat per selected data binding")
+	initCmd.Flags().StringArrayVar(&initWorkloadSites, "workload-site", nil, "Native v2alpha2: workload=site from the Kit's initial sites; repeatable. Only a Kit with a Cloud site for workloads (Modern Homelab) accepts it")
+	initCmd.Flags().StringArrayVar(&initCloudDataConsent, "cloud-data", nil, "Native v2alpha2: workload whose data you consent to keep on its cloud site; repeatable. Required for every data-holding workload placed on a cloud site")
 	initCmd.Flags().BoolVar(&initCatalogDefaults, "catalog-defaults", false, "Accept CUE catalog defaults for omitted native alternatives and compute profiles; persist explicit intent")
 	initCmd.Flags().StringVar(&initHardwareProfile, "hardware-profile", "", "Device class for nodes[0].hardware.profile (standard, pi, gpu, storage). pi is a constrained homelab device, not Raspberry-only. Not auto-detected from inventory")
 	initCmd.Flags().StringVar(&initNotifyNtfyTopic, "notify-ntfy-topic", "", "Declare an ntfy owner notification channel (spec.notifications); interactive init asks when omitted")
 	initCmd.Flags().StringVar(&initNotifyNtfyServer, "notify-ntfy-server", "", "ntfy server URL for --notify-ntfy-topic (default https://ntfy.sh)")
 	initCmd.Flags().StringVar(&initDomain, "domain", "", "Domain override for the generated stack spec")
+	initCmd.Flags().StringVar(&initSignInOrigin, "sign-in-origin", "", "Sign-in origin host (also STACKKIT_SIGN_IN_ORIGIN; this release serves only the derived id.<domain> host and refuses differing values)")
 	initCmd.Flags().StringVar(&initAddressZone, "address-zone", "", "Address zone axis (custom-domain, kombify-me, or local-only); inferred from --domain and Kit when omitted")
+	initCmd.Flags().BoolVar(&initLocalOnly, "local-only", false, "Explicitly choose local-only mode (lab.home, LAN only, no remote access or kombify Me registration; also STACKKIT_LOCAL_ONLY=1)")
 	initCmd.Flags().StringVar(&initBootstrapLevel, "bootstrap-level", "", "Application setup depth persisted as install.bootstrapLevel: clean (Tier-1 safety only), identity (plus declared owner/OIDC setup) or tailored (plus personalization); default tailored")
 	initCmd.Flags().StringVar(&initTimezone, "timezone", "", "Host timezone for system.timezone (IANA name such as Europe/Berlin; default UTC)")
 	initCmd.Flags().StringVar(&initLocale, "locale", "", "Host locale for system.locale (such as de_DE.UTF-8; default en_US.UTF-8)")
@@ -365,8 +380,8 @@ func validateInitLocalDNSFlags() error {
 		if strings.Contains(domain, "arpa") {
 			return fmt.Errorf("--local-name must stay in the local .home namespace")
 		}
-		if strings.Contains(domain, "kombify.me") {
-			return fmt.Errorf("--local-name must not create a public kombify.me domain")
+		if strings.Contains(domain, models.DomainKombifyMe) {
+			return fmt.Errorf("--local-name must not create a public %s domain", models.DomainKombifyMe)
 		}
 	}
 	return nil
@@ -545,7 +560,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	if strings.TrimSpace(initCandidateSpec) != "" {
 		return fmt.Errorf("--candidate-spec requires native Architecture v2")
 	}
-	if initCatalogDefaults || commandFlagChanged(cmd, "api-version") || len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities) > 0 {
+	if initCatalogDefaults || commandFlagChanged(cmd, "api-version") || len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities)+len(initPlatformServices)+len(initWorkloadSites)+len(initCloudDataConsent) > 0 {
 		return fmt.Errorf("module profile authoring is unavailable on the exact-v0.6 compatibility line")
 	}
 	if err := validateInitLocalDNSFlags(); err != nil {

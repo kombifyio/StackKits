@@ -79,7 +79,6 @@ services:
             traefik.http.routers.stackkit-photos-s3.tls: "true"
             traefik.http.routers.stackkit-photos-s3.tls.certresolver: stackkits
             traefik.http.routers.stackkit-photos.entrypoints: websecure
-            traefik.http.routers.stackkit-photos.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-photos.rule: Host(`photos.home.example`)
             traefik.http.routers.stackkit-photos.tls: "true"
             traefik.http.routers.stackkit-photos.tls.certresolver: stackkits
@@ -116,10 +115,17 @@ services:
             ENTE_DB_PORT: "5432"
             ENTE_DB_SSLMODE: disable
             ENTE_DB_USER: pguser
+            ENTE_INTERNAL_DISABLE_REGISTRATION: "false"
             ENTE_S3_ARE_LOCAL_BUCKETS: "false"
             ENTE_S3_B2_EU_CEN_BUCKET: ente-photos
             ENTE_S3_B2_EU_CEN_REGION: eu-central-1
             ENTE_S3_USE_PATH_STYLE_URLS: "true"
+            STACKKIT_DB_PASSWORD_FILE: /run/secrets/database-password
+            STACKKIT_ENCRYPTION_KEY_FILE: /run/secrets/encryption-key
+            STACKKIT_HASH_KEY_FILE: /run/secrets/hash-key
+            STACKKIT_JWT_SECRET_FILE: /run/secrets/jwt-secret
+            STACKKIT_S3_ACCESS_KEY_FILE: /run/secrets/s3-access-key
+            STACKKIT_S3_SECRET_KEY_FILE: /run/secrets/s3-secret-key
         volumes:
             - ente-museum-data:/data
         networks:
@@ -128,6 +134,37 @@ services:
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+        secrets:
+            - source: ente-museum-database-password
+              target: /run/secrets/database-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-museum-encryption-key
+              target: /run/secrets/encryption-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-museum-hash-key
+              target: /run/secrets/hash-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-museum-jwt-secret
+              target: /run/secrets/jwt-secret
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-museum-s3-access-key
+              target: /run/secrets/s3-access-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-museum-s3-secret-key
+              target: /run/secrets/s3-secret-key
+              uid: "0"
+              gid: "0"
+              mode: 256
     ente-postgres:
         image: docker.io/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
         restart: unless-stopped
@@ -186,6 +223,9 @@ services:
         entrypoint:
             - /bin/sh
             - -ec
+        environment:
+            STACKKIT_S3_ACCESS_KEY_FILE: /run/secrets/s3-access-key
+            STACKKIT_S3_SECRET_KEY_FILE: /run/secrets/s3-secret-key
         volumes:
             - ente-s3-objects:/data/s3
         networks:
@@ -203,6 +243,17 @@ services:
             timeout: 5s
             retries: 12
             start_period: 10s
+        secrets:
+            - source: ente-s3-s3-access-key
+              target: /run/secrets/s3-access-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: ente-s3-s3-secret-key
+              target: /run/secrets/s3-secret-key
+              uid: "0"
+              gid: "0"
+              mode: 256
     ente-web:
         image: ghcr.io/ente/web:1a623f325ad9b6ba68e23c1298eb6cf4486f27c8@sha256:200a1d33e369459662177ec601f8b267e088f4966f7124562aa81cd0528cea52
         restart: unless-stopped
@@ -238,3 +289,20 @@ volumes:
     ente-museum-data: {}
     ente-postgres-database: {}
     ente-s3-objects: {}
+secrets:
+    ente-museum-database-password:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_DATABASE_PASSWORD
+    ente-museum-encryption-key:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_ENCRYPTION_KEY
+    ente-museum-hash-key:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_HASH_KEY
+    ente-museum-jwt-secret:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_JWT_SECRET
+    ente-museum-s3-access-key:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_S3_ACCESS_KEY
+    ente-museum-s3-secret-key:
+        environment: STACKKIT_SECRET_ENTE_MUSEUM_FILE_S3_SECRET_KEY
+    ente-s3-s3-access-key:
+        environment: STACKKIT_SECRET_ENTE_S3_FILE_S3_ACCESS_KEY
+    ente-s3-s3-secret-key:
+        environment: STACKKIT_SECRET_ENTE_S3_FILE_S3_SECRET_KEY

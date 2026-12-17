@@ -10,6 +10,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify"
 )
 
 type MarketplaceExecutor struct {
@@ -43,11 +44,20 @@ func (e *MarketplaceExecutor) Execute(ctx context.Context, r runtimeexecutor.Exe
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
-	if observation.Status != "ready" || !observation.RootAdmin || !observation.RegistrationClosed || !observation.AutoUpdateDisabled || !observation.APIPrivate || observation.PocketIDClientID != "stackkit-marketplace" || observation.ServerID == "" || observation.Proxy != "NONE" || !observation.OwnHostSSH {
+	if observation.Status != "ready" || !observation.RootAdmin || !observation.RegistrationClosed || !observation.AutoUpdateDisabled || !observation.APIPrivate || observation.PocketIDClientID != "stackkit-marketplace" || observation.ServerID == "" || observation.Proxy != "NONE" {
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("Marketplace installation did not establish its admin, identity and private API postconditions")
 	}
-	if d.Route.ID != "" && !observation.UIProtected {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Marketplace private UI postcondition is missing")
+	if d.IsIsolatedExtensionVM() {
+		if !observation.HostIsolated || observation.TrustMode != string(coolify.TrustModeIsolatedExtensionVM) || observation.PrivateListenerAddr == "" || observation.OwnHostSSH {
+			return runtimeexecutor.ExecutionOutcome{}, errors.New("Marketplace isolated-extension-vm installation did not establish host isolation and zero Core-host SSH postconditions")
+		}
+	} else {
+		if !observation.OwnHostSSH {
+			return runtimeexecutor.ExecutionOutcome{}, errors.New("Marketplace installation did not establish its admin, identity and private API postconditions")
+		}
+		if d.Route.ID != "" && !observation.UIProtected {
+			return runtimeexecutor.ExecutionOutcome{}, errors.New("Marketplace private UI postcondition is missing")
+		}
 	}
 	data, err := json.Marshal(observation)
 	if err != nil {

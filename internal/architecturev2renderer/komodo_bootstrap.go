@@ -88,7 +88,7 @@ func (komodoBootstrapRenderer) RenderUnit(ctx context.Context, unit RenderUnit) 
 	for _, component := range components {
 		if roles[component.ID] != component.Role || component.Lifecycle != "daemon" || component.Resources == nil ||
 			len(component.Environment) != 0 || len(component.SecretEnvironment) != 0 || len(component.Command) != 0 || len(component.Entrypoint) != 0 ||
-			len(component.Volumes) != 0 || len(component.OwnerEnvironment) != 0 || component.SandboxRuntime != "" {
+			len(component.Volumes) != 0 || len(component.OwnerEnvironment) != 0 || component.SandboxRuntime != "" || len(component.HostKernelCapabilities) != 0 {
 			return nil, fmt.Errorf("Komodo bootstrap component is outside the closed Core/Periphery dependency recipe")
 		}
 		document.Components = append(document.Components, KomodoBootstrapImage{ID: component.ID, ImageRef: component.Image.Ref,

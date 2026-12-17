@@ -174,9 +174,18 @@ func DecodeHomeAgentLinkRequest(raw []byte) (HomeAgentLinkRequest, error) {
 // references may change; a lower generation, a retired key or another node,
 // server or tenant is refused (remove the link first).
 func InstallHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
+	_, priorErr := LoadHomeAgentLink(root)
+	freshLink := errors.Is(priorErr, ErrHomeAgentLinkAbsent)
 	link, err := prepareHomeAgentLink(root, request, accounts, now)
 	if err != nil {
 		return HomeAgentLink{}, err
+	}
+	// A fresh link (including after an unlink or a crash between removes) must
+	// never inherit a leftover kombify-account sign-in policy.
+	if freshLink {
+		if err := clearHomeKombifySignInPolicy(root); err != nil {
+			return HomeAgentLink{}, err
+		}
 	}
 	raw, err := json.Marshal(link)
 	if err != nil {
@@ -328,15 +337,21 @@ func HomeAgentLinkRequestDigest(raw []byte) string {
 	return "sha256:" + hex.EncodeToString(digest[:])
 }
 
-// RemoveHomeAgentLink deletes the pin (the node was unlinked: Connect revoke,
-// homelab-node.revoked or a Guard detach). Every envelope fails afterwards,
-// also one the gate admitted but the endpoint has not consumed yet.
+// RemoveHomeAgentLink clears any kombify-account sign-in policy first and then
+// deletes the agent-link pin (Connect revoke, homelab-node.revoked or Guard
+// detach). Clearing the policy first and propagating errors guarantees a later
+// re-link cannot inherit an enabled human sign-in policy.
 func RemoveHomeAgentLink(root string) (bool, error) {
+	clearErr := clearHomeKombifySignInPolicy(root)
 	err := os.Remove(filepath.Join(root, filepath.FromSlash(homeAgentLinkPath)))
+	removed := err == nil
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil
+		err = nil
 	}
-	return err == nil, err
+	if err != nil || clearErr != nil {
+		return removed, errors.Join(err, clearErr)
+	}
+	return removed, nil
 }
 
 // LoadHomeAgentLink reads and validates the pinned link.

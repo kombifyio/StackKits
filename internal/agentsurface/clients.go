@@ -1,76 +1,157 @@
 package agentsurface
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/appsetup"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
 
 const AgentDirRelPath = ".stackkit/agent"
 
-func WriteProductMCPClients(root string, spec map[string]any, doc Document) error {
-	domain := specDomainBase(spec)
-	dir := filepath.Join(root, filepath.FromSlash(AgentDirRelPath))
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("create agent directory: %w", err)
+// Keep enough provenance to update an untouched intent when the domain
+// changes. Never infer a product endpoint for an externally managed hub.
+func writeProductMCPClients(tx *confinedfs.Transaction, view confinedfs.View, domain string, doc Document) error {
+	if err := tx.MkdirAll(AgentDirRelPath, 0o700); err != nil {
+		return err
 	}
+	const marker = AgentDirRelPath + "/.generated-domain"
+	previous := domain
+	exists, info, err := tx.Exists(marker)
+	if err != nil {
+		return err
+	}
+	if exists {
+		raw, _, err := tx.ReadStableBounded(marker, 256)
+		if err != nil {
+			return err
+		}
+		previous = strings.TrimSpace(string(raw))
+	}
+
+	// A user may have personalized just the URL. Only the exact bytes
+	// generated for the recorded domain can be replaced or retired.
+	ensure := func(name string, selected bool, render func(string) ([]byte, error)) error {
+		file := AgentDirRelPath + "/" + name
+		exists, info, err := tx.Exists(file)
+		if err != nil {
+			return err
+		}
+		if exists {
+			before, err := render(previous)
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() || info.Size() != int64(len(before)) {
+				return nil
+			}
+			existing, observed, err := tx.ReadStableBounded(file, int64(len(before)))
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(existing, before) {
+				return nil
+			}
+			if !selected {
+				return tx.RemoveRegularFile(file, observed)
+			}
+			if previous == domain {
+				return nil
+			}
+		} else if !selected {
+			return nil
+		}
+		data, err := render(domain)
+		if err != nil {
+			return err
+		}
+		if exists {
+			_, err = view.WriteAtomic0600(file, data)
+		} else {
+			_, err = view.WriteAtomic0600NoReplace(file, data)
+		}
+		return err
+	}
+	active := map[string]bool{}
 	for _, surface := range doc.UseCases {
+		for _, mcp := range surface.ProductMCPs {
+			if mcp.GenerateClientConfig {
+				active[mcp.ID] = true
+			}
+		}
+	}
+	catalog, err := loadEmbeddedCatalogReadOnly()
+	if err != nil {
+		return err
+	}
+	for _, surface := range catalog {
 		for _, mcp := range surface.ProductMCPs {
 			if !mcp.GenerateClientConfig {
 				continue
 			}
-			url := productMCPURL(mcp.ID, mcp.Endpoint, domain)
-			body := map[string]any{
-				"name":      mcp.ID,
-				"url":       url,
-				"transport": mcp.Transport,
-				"auth":      "oauth",
-				"oauth": map[string]any{
-					"clientIdNote": "Home Assistant IndieAuth uses the MCP client base URL as client_id. StackKits never writes an access token here.",
-				},
-			}
-			data, err := json.MarshalIndent(body, "", "  ")
-			if err != nil {
+			if err := ensure(mcp.ID+".mcp.json", active[mcp.ID], func(base string) ([]byte, error) {
+				return productClientBytes(base, mcp)
+			}); err != nil {
 				return err
-			}
-			path := filepath.Join(dir, mcp.ID+".mcp.json")
-			if err := os.WriteFile(path, append(data, '\n'), 0o600); err != nil {
-				return fmt.Errorf("write %s MCP client config: %w", mcp.ID, err)
-			}
-		}
-		if surface.Ref == "smart-home" {
-			setup, supported := appsetup.NativeActionMetadata("home-assistant-owner-bootstrap")
-			if !supported {
-				return fmt.Errorf("Home Assistant owner setup metadata is unavailable")
-			}
-			owner := map[string]any{
-				"role":             "owner",
-				"credentialSource": "owner-supplied",
-				"url":              productUIURL("home-assistant", domain),
-				"nativeSetup": map[string]any{
-					"action":                  "home-assistant-owner-bootstrap",
-					"adapter":                 "standalone-compose",
-					"requiresAppliedWorkload": true,
-					"credentialsFile":         setup.CredentialsFile,
-					"credentialFields":        setup.CredentialFields,
-					"guideURL":                setup.GuideURL,
-				},
-			}
-			data, err := json.MarshalIndent(owner, "", "  ")
-			if err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(dir, "home-assistant-owner.json"), append(data, '\n'), 0o600); err != nil {
-				return fmt.Errorf("write Home Assistant owner intent: %w", err)
 			}
 		}
 	}
-	return nil
+	if err := ensure("home-assistant-owner.json", active["home-assistant"], homeAssistantOwnerBytes); err != nil {
+		return err
+	}
+	if len(active) > 0 {
+		_, err = view.WriteAtomic0600(marker, []byte(domain+"\n"))
+	} else if exists {
+		err = tx.RemoveRegularFile(marker, info)
+	}
+	return err
+}
+
+func productClientBytes(domain string, mcp ProductMCP) ([]byte, error) {
+	url := productMCPURL(mcp.ID, mcp.Endpoint, domain)
+	body := map[string]any{
+		"name":      mcp.ID,
+		"url":       url,
+		"transport": mcp.Transport,
+		"auth":      "oauth",
+		"oauth": map[string]any{
+			"clientIdNote": "Home Assistant IndieAuth uses the MCP client base URL as client_id. StackKits never writes an access token here.",
+		},
+	}
+	return clientJSON(body)
+}
+
+func homeAssistantOwnerBytes(domain string) ([]byte, error) {
+	setup, supported := appsetup.NativeActionMetadata("home-assistant-owner-bootstrap")
+	if !supported {
+		return nil, fmt.Errorf("Home Assistant owner setup metadata is unavailable")
+	}
+	owner := map[string]any{
+		"role":             "owner",
+		"credentialSource": "owner-supplied",
+		"url":              productUIURL("home-assistant", domain),
+		"nativeSetup": map[string]any{
+			"action":                  "home-assistant-owner-bootstrap",
+			"adapter":                 "standalone-compose",
+			"requiresAppliedWorkload": true,
+			"credentialsFile":         setup.CredentialsFile,
+			"credentialFields":        setup.CredentialFields,
+			"guideURL":                setup.GuideURL,
+		},
+	}
+	return clientJSON(owner)
+}
+
+func clientJSON(value any) ([]byte, error) {
+	data, err := json.MarshalIndent(value, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(data, '\n'), nil
 }
 
 func specDomainBase(spec map[string]any) string {

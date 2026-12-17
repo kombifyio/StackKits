@@ -38,6 +38,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"golang.org/x/crypto/acme"
 )
 
@@ -122,7 +123,8 @@ func (p Profile) checkName(domain string) string {
 	if p.orLAN().PublishAddress {
 		return LANName(domain)
 	}
-	return "id." + domain
+	host, _ := resolvedplan.ResolveIdentityOrigin(domain, "")
+	return host
 }
 
 // LiveDirOf and CustodyDirOf expose a profile's directories.

@@ -21,7 +21,7 @@ const (
 	cloudStandaloneCoreComposeTemplate  = "builtin://cloud/core-standalone/compose/v1.yaml"
 	cloudStandaloneCoreComposeOutputRef = "platform/cloud-core-standalone/compose.yaml"
 	cloudStandaloneCoreVersion          = "1.0.0"
-	cloudStandaloneCoreComposeSchema    = `stackkit.cloud-core-standalone-compose/v1|artifact-revision:11|resolved-network-domain:required|resolved-subdomain-prefix:optional|session-routes:canonical-pair,immutable-pocketid|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,pocketid,tinyauth,hub,stackkit-server,kopia-agent|networks:cloud-core-host-reachable,cloud-control-internal,cloud-backup-outbound-no-peer,issuer-router-alias|kopia:owner-local-source-policy|public-routes:declared-default-closed|credentials:service-scoped-owner-signed-cloud-runtime-custody|external-backup:required-before-apply|public-tls:separate-owner-traefik-acme-http-01,tls-alpn-bypass-websecure|ingress:forward-auth-bound|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped`
+	cloudStandaloneCoreComposeSchema    = `stackkit.cloud-core-standalone-compose/v1|artifact-revision:12|resolved-network-domain:required|resolved-subdomain-prefix:optional|session-routes:canonical-pair,immutable-pocketid|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,pocketid,tinyauth,hub,stackkit-server,kopia-agent|networks:cloud-core-host-reachable,cloud-control-internal,cloud-backup-outbound-no-peer,issuer-router-alias|kopia:owner-local-source-policy|public-routes:declared-default-closed|credentials:service-scoped-owner-signed-cloud-runtime-custody|external-backup:required-before-apply|public-tls:separate-owner-traefik-acme-http-01,tls-alpn-bypass-websecure|ingress:forward-auth-bound|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped`
 )
 
 type cloudCoreEndpointProfile struct {
@@ -460,21 +460,10 @@ func filterCloudComposeMapping(compose, section string, removed map[string]struc
 	return output.String()
 }
 
-var cloudPocketIDHostPattern = regexp.MustCompile("routers[.]pocketid[.]rule=Host\\(`([a-z0-9.-]+)`\\)")
-
 func validateCloudComposeArtifact(content []byte, render func(string, string) []byte) bool {
-	match := cloudPocketIDHostPattern.FindSubmatch(content)
-	if len(match) != 2 {
+	domain, prefix, ok := CloudComposeIdentityAddress(content)
+	if !ok {
 		return false
-	}
-	host := string(match[1])
-	domain, prefix := strings.TrimPrefix(host, "id."), ""
-	if domain == host {
-		separator := strings.Index(host, "-id.")
-		if separator < 1 {
-			return false
-		}
-		prefix, domain = host[:separator], host[separator+4:]
 	}
 	return bytes.Equal(content, render(domain, prefix))
 }

@@ -3,8 +3,11 @@ package architecturev2renderer
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
+
+	"github.com/kombifyio/stackkits/internal/engine"
 )
 
 // governedLANRights lists the only module components that may publish a
@@ -16,6 +19,10 @@ var governedLANRights = map[string]struct {
 	listeners []selectedPaaSLANListener
 	device    *selectedPaaSDevicePassthrough
 }{
+	"stackkits-pihole-runtime": {
+		component: "pihole",
+		listeners: []selectedPaaSLANListener{{Port: 53535, Protocol: "udp", SettingRef: "lan-listener"}, {Port: 53535, Protocol: "tcp", SettingRef: "lan-listener"}},
+	},
 	adguardHomeWorkloadModuleID: {
 		component: "adguard-home",
 		listeners: []selectedPaaSLANListener{{Port: 53535, Protocol: "udp", SettingRef: "lan-listener"}, {Port: 53535, Protocol: "tcp", SettingRef: "lan-listener"}},
@@ -37,26 +44,57 @@ var governedLANRights = map[string]struct {
 	},
 }
 
-// governedHostNetwork names the only component per module that may run in
+// governedHostNetwork names the only components per module that may run in
 // the host's network namespace: a LAN announcer whose mDNS multicast never
-// leaves a bridge network. It publishes nothing and joins no other network.
-var governedHostNetwork = map[string]string{
-	speechKitWorkloadModuleID: speechKitDiscoveryComponentID,
+// leaves a bridge network, the opt-in home-only Matter Server companion
+// whose IPv6/mDNS discovery requires host interfaces while keeping its control
+// socket strictly bound off LAN/wildcard addresses, or the opt-in private
+// HomeKit Bridge companion whose LAN mDNS and TCP 21064 listener stay bound to
+// one explicit RFC 1918 IPv4 address.
+var governedHostNetwork = map[string][]string{
+	speechKitWorkloadModuleID:     {speechKitDiscoveryComponentID},
+	homeAssistantWorkloadModuleID: {homeAssistantMatterServerComponentID, homeAssistantHomeKitComponentID},
 }
 
-// validateHostNetwork admits hostNetwork only for the governed announcer,
-// which then carries no network, port, listener, peer network or egress.
+// validateHostNetwork admits hostNetwork only for its governed components,
+// which then carry no network, port, listener, peer network, egress, secret,
+// device, or accelerator. Only the Matter Server and HomeKit Bridge companions
+// may carry their governed private named volumes (zero host-path mounts); the
+// SpeechKit LAN announcer carries no volume.
 func validateHostNetwork(moduleRef string, component selectedPaaSRuntimeComponent, path string) error {
 	if !component.HostNetwork {
 		return nil
 	}
-	if governedHostNetwork[moduleRef] != component.ID {
-		return fail(ErrInvalidPlan, path+".hostNetwork", "host networking is admitted only for the governed LAN announcer")
+	if !slices.Contains(governedHostNetwork[moduleRef], component.ID) {
+		return fail(ErrInvalidPlan, path+".hostNetwork", "host networking is admitted only for the governed LAN discovery component")
 	}
 	if len(component.NetworkRefs) != 0 || len(component.PublishedPorts) != 0 || len(component.LANListeners) != 0 ||
-		len(component.PeerNetworks) != 0 || component.Egress || len(component.Volumes) != 0 ||
+		len(component.PeerNetworks) != 0 || component.Egress ||
 		len(component.SecretEnvironment) != 0 || len(component.SecretFiles) != 0 || len(component.Devices) != 0 ||
 		component.DevicePassthrough != nil || component.Accelerator != nil {
+		return fail(ErrInvalidPlan, path+".hostNetwork", "a host-network component carries no network, port, secret or device")
+	}
+	if moduleRef == homeAssistantWorkloadModuleID && component.ID == homeAssistantMatterServerComponentID {
+		if !reflect.DeepEqual(component.Volumes, homeAssistantMatterServerVolumes()) {
+			return fail(ErrInvalidPlan, path+".hostNetwork", "Matter Server companion admits only its persistent backup-covered /data volume and private /run/matter-server socket volume")
+		}
+		if _, hasPort := component.Environment["PORT"]; hasPort ||
+			component.Environment["LISTEN_ADDRESS"] != HomeAssistantMatterSocketPath ||
+			component.Environment["DISABLE_DASHBOARD"] != "true" {
+			return fail(ErrInvalidPlan, path+".hostNetwork", "Matter Server companion must disable the dashboard and bind LISTEN_ADDRESS strictly to %s with no TCP PORT", HomeAssistantMatterSocketPath)
+		}
+		return nil
+	}
+	if moduleRef == homeAssistantWorkloadModuleID && component.ID == homeAssistantHomeKitComponentID {
+		if !reflect.DeepEqual(component.Volumes, []selectedPaaSRuntimeVolume{homeAssistantHomeKitSharedSocketVolume()}) {
+			return fail(ErrInvalidPlan, path+".hostNetwork", "HomeKit Bridge companion admits only the private shared /run/stackkit-homekit socket volume")
+		}
+		if len(component.Environment) != 1 || !engine.ValidHomeKitLANIP(component.Environment[homeAssistantHomeKitLANIPEnv]) {
+			return fail(ErrInvalidPlan, path+".hostNetwork", "HomeKit Bridge companion requires only canonical RFC 1918 IPv4 HOMEKIT_LAN_IP")
+		}
+		return nil
+	}
+	if len(component.Volumes) != 0 {
 		return fail(ErrInvalidPlan, path+".hostNetwork", "a host-network announcer carries no network, port, volume, secret or device")
 	}
 	return nil

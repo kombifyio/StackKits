@@ -14,17 +14,18 @@ const (
 )
 
 const euroofficeWorkloadRendererSchema = `stackkit.workload-bundle/v2|EuroofficeWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:euro-office|release:` +
-	euroofficeRelease + `|secret-material:not-included`
+	euroofficeRelease + `|secret-material:not-included|peer:files/nextcloud-internal|private-ip:true`
 
 type EuroofficeWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
+	WorkloadRef  string
+	ModuleRef    string
+	Release      string
+	SiteRef      string
+	NodeRef      string
+	InstanceRef  string
+	JWTSecretRef string
+	Components   []SelectedPaaSWorkloadComponentDescriptor
+	Route        ApplicationDeliveryRouteDescriptor
 }
 
 func EuroofficeWorkloadBundleRendererContract() RendererContract {
@@ -76,18 +77,21 @@ func ParseEuroofficeWorkloadBundle(data []byte) (EuroofficeWorkloadBundleDescrip
 	if err := validateEuroofficeServiceEndpoint(bundle.Route, path+".route"); err != nil {
 		return EuroofficeWorkloadBundleDescriptor{}, err
 	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, euroofficeWorkloadModuleID, "files-office", 80, path+".deliveryRoute"); err != nil {
-			return EuroofficeWorkloadBundleDescriptor{}, err
-		}
+	if bundle.DeliveryRoute == nil {
+		return EuroofficeWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute", "Euro-Office requires its declared HTTPS origin")
+	}
+	if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, euroofficeWorkloadModuleID, "files-office", 80, path+".deliveryRoute"); err != nil {
+		return EuroofficeWorkloadBundleDescriptor{}, err
+	}
+	if _, err := applicationHTTPSRootURL(bundle.DeliveryRoute); err != nil {
+		return EuroofficeWorkloadBundleDescriptor{}, err
 	}
 	descriptor := EuroofficeWorkloadBundleDescriptor{
 		WorkloadRef: "files-office", ModuleRef: euroofficeWorkloadModuleID, Release: euroofficeRelease,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
+		JWTSecretRef: bundle.SecretRefs["jwt-secret"],
+		Components:   make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
+		Route:        bundle.DeliveryRoute.descriptor(),
 	}
 	for index, component := range components {
 		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
@@ -135,6 +139,12 @@ func validateEuroofficeWorkloadUnit(unit RenderUnit, contract RendererContract) 
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
+	if deliveryRoute == nil {
+		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Euro-Office requires a declared HTTPS delivery route")
+	}
+	if _, err := applicationHTTPSRootURL(deliveryRoute); err != nil {
+		return selectedPaaSWorkloadBundle{}, err
+	}
 	secretRefs := map[string]string{}
 	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil || len(secretRefs) != 1 || !validSecretReference(secretRefs["jwt-secret"]) {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "Euro-Office requires the opaque JWT secret reference")
@@ -165,7 +175,7 @@ func validateEuroofficeWorkloadUnit(unit RenderUnit, contract RendererContract) 
 	}
 	var endpoints []selectedPaaSServiceEndpoint
 	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact media endpoint")
+		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact Euro-Office endpoint")
 	}
 	if err := validateEuroofficeServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
 		return selectedPaaSWorkloadBundle{}, err
@@ -187,25 +197,23 @@ func validateEuroofficeWorkloadUnit(unit RenderUnit, contract RendererContract) 
 func validateEuroofficeRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) ([]selectedPaaSRuntimeComponent, error) {
 	if len(components) != 1 || components[0].ID != "euro-office" || components[0].Lifecycle != "daemon" ||
 		components[0].Image.Ref != euroofficeImageRef || components[0].Image.Digest != euroofficeImageDigest ||
-		components[0].Health.Kind != "http" || components[0].Health.Path != "/healthcheck" || components[0].Health.Port != 80 || !sameEnvironment(components[0].Environment, euroofficeEnvironment()) || !sameEnvironment(components[0].SecretEnvironment, map[string]string{"JWT_SECRET": "jwt-secret"}) {
-		return nil, fail(ErrInvalidPlan, path, "Eurooffice runtime graph differs from the closed "+euroofficeRelease+" contract")
+		components[0].Health.Kind != "http" || components[0].Health.Path != "/healthcheck" || components[0].Health.Port != 80 ||
+		!sameEnvironment(components[0].Environment, euroofficeEnvironment()) ||
+		!sameEnvironment(components[0].SecretEnvironment, map[string]string{"JWT_SECRET": "jwt-secret"}) ||
+		len(components[0].PeerNetworks) != 1 ||
+		validatePeerNetworks(euroofficeWorkloadModuleID, components[0], path) != nil {
+		return nil, fail(ErrInvalidPlan, path, "Euro-Office runtime graph differs from the closed "+euroofficeRelease+" contract")
 	}
 	want := map[string]selectedPaaSRuntimeVolume{
 		"data": {ID: "data", Target: "/var/www/euro-office/Data", Class: "persistent", Backup: true},
 	}
 	if len(components[0].Volumes) != len(want) {
-		return nil, fail(ErrInvalidPlan, path+".volumes", "Eurooffice volume set differs from the closed contract")
+		return nil, fail(ErrInvalidPlan, path+".volumes", "Euro-Office volume set differs from the closed contract")
 	}
 	for _, volume := range components[0].Volumes {
 		expected, ok := want[volume.ID]
-		if volume.ID == "library" && volume.HostPath != "" {
-			if !safeCoreHostBootstrapStoragePath(volume.HostPath) {
-				return nil, fail(ErrInvalidPlan, path+".volumes", "media source must be a clean path beneath a governed storage root")
-			}
-			expected.HostPath = volume.HostPath
-		}
 		if !ok || volume != expected {
-			return nil, fail(ErrInvalidPlan, path+".volumes", "Eurooffice volume %q differs from the closed contract", volume.ID)
+			return nil, fail(ErrInvalidPlan, path+".volumes", "Euro-Office volume %q differs from the closed contract", volume.ID)
 		}
 	}
 	return components, nil
@@ -214,15 +222,19 @@ func validateEuroofficeRuntimeComponents(components []selectedPaaSRuntimeCompone
 func validateEuroofficeServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
 	if endpoint.ServiceRef != "files-office" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 80 ||
 		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "euro-office-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) || endpoint.Data.BindingRef != "files-office" ||
+		endpoint.HealthRef != "euro-office-http" || endpoint.IngressAuth != "native" || endpoint.Data.BindingRef != "files-office" ||
 		endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
 		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
 		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
-		return fail(ErrInvalidPlan, path, "media route authority differs from the governed Eurooffice endpoint")
+		return fail(ErrInvalidPlan, path, "Euro-Office route authority must use JWT-gated native ingress")
 	}
 	return nil
 }
 
 func euroofficeEnvironment() map[string]string {
-	return map[string]string{"JWT_ENABLED": "true"}
+	return map[string]string{
+		"ALLOW_PRIVATE_IP_ADDRESS": "true",
+		"JWT_ENABLED":              "true",
+		"JWT_HEADER":               "Authorization",
+	}
 }

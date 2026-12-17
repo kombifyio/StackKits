@@ -56,7 +56,7 @@ _architectureV2AdguardHomeInfrastructure: #WorkloadInfrastructureV1 & {
 }
 
 _architectureV2AdguardHomeWorkloads: [#WorkloadContractV2 & {
-	metadata: {id: "network", version: "1.0.0", description: "AdGuard Home filters only explicitly selected private clients. The plan owns DNS policy; existing LAN DNS and DHCP remain untouched. Policy reservation is unmeasured."}
+	metadata: {id: "network", version: "1.0.0", description: PlatformCatalog.entries["dns-filter"].description}
 	kind: "application", useCaseRef: "network"
 	functionalCapabilities: ["dns-filtering", "selected-client-dns"]
 	supportedSiteKinds: ["home"]
@@ -81,11 +81,11 @@ _architectureV2AdguardHomeWorkloads: [#WorkloadContractV2 & {
 			settings: {allowedRefs: ["dns-policy", "lan-listener"], requiredRefs: ["dns-policy"]}
 			secretInputs: {allowedRefs: ["owner-password"], requiredRefs: ["owner-password"]}
 		}
-	}]
+	}, SingleServiceApplications.pihole.alternative]
 }]
 
 _architectureV2AdguardHomeLifecycles: [#ApplicationLifecycleContractV1 & {
-	metadata: {id: "network", version: "1.0.0", description: "AdGuard Home filters only explicitly selected private clients. The plan owns DNS policy; existing LAN DNS and DHCP remain untouched. Policy reservation is unmeasured."}
+	metadata: {id: "network", version: "1.0.0", description: PlatformCatalog.entries["dns-filter"].description}
 	workloadRef: "network", useCaseRef: "network", packageRef: "network"
 	lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 }]

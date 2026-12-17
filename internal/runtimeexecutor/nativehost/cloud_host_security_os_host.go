@@ -123,8 +123,14 @@ func renderCloudHostFirewallTable(policy CloudFirewallPolicy) string {
 	}
 	// The authenticated execution channel must survive its own policy: an
 	// owner that locks the channel out cannot reconcile or verify anything.
+	lines = append(lines, "\t\ttcp dport 22 accept")
+	// A Modern Cloud node (hybrid network) terminates the inter-site link:
+	// the Home side dials its WireGuard port. The link owner's own guard then
+	// admits only the authenticated peer's declared service over the tunnel.
+	if strings.TrimSpace(policy.NetworkMode) == "hybrid" {
+		lines = append(lines, "\t\tudp dport "+strconv.Itoa(int(FederationLinkListenPort))+" accept")
+	}
 	lines = append(lines,
-		"\t\ttcp dport 22 accept",
 		"\t\tjump "+cloudHostSecurityEdgeChain,
 		"\t}",
 		"}",
@@ -151,6 +157,11 @@ func validCloudFirewallPolicy(policy CloudFirewallPolicy) error {
 	}
 	if !slices.Contains([]string{"deny", "allow"}, strings.TrimSpace(policy.DefaultIngress)) {
 		return errors.New("Cloud firewall policy default ingress is outside the closed contract")
+	}
+	// The network mode decides whether the inter-site link port is admitted,
+	// so only the two modes the renderer emits are accepted.
+	if !slices.Contains([]string{"public-capable", "hybrid"}, policy.NetworkMode) {
+		return errors.New("the Cloud firewall policy network mode is outside the closed contract")
 	}
 	if !policy.DeclaredServicesOnly {
 		return errors.New("Cloud firewall policy must keep ingress limited to declared services")

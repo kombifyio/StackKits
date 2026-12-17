@@ -8,6 +8,7 @@ import (
 )
 
 const (
+	nextcloudStartup             = "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"
 	nextcloudWorkloadModuleID    = "stackkits-nextcloud-runtime"
 	nextcloudWorkloadUnitID      = "nextcloud"
 	nextcloudWorkloadTemplateRef = "builtin://workloads/nextcloud/bundle/v2.json"
@@ -17,19 +18,20 @@ const (
 
 // Schema identity is independent of the upstream release; exact images come
 // from the generated catalog projection.
-const nextcloudWorkloadRendererSchema = `stackkit.workload-bundle/v2|NextcloudWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included`
+const nextcloudWorkloadRendererSchema = `stackkit.workload-bundle/v2|NextcloudWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|companions:workload-companion-list-v1|overwrite-cli-url:route-origin|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included|upstream-cron:5m|identity:pocketid-oidc-native|ingress-auth:native|oidc-login:3.4.0+pkce-s256|php:home-ca-curl|startup:healthy-postgres-tcp-valkey`
 
 // NextcloudWorkloadBundleDescriptor is the closed, credential-free runtime
 // artifact accepted by the selected application adapter.
 type NextcloudWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
+	WorkloadRef      string
+	ModuleRef        string
+	Release          string
+	SiteRef          string
+	NodeRef          string
+	InstanceRef      string
+	OwnerPasswordRef string
+	Components       []SelectedPaaSWorkloadComponentDescriptor
+	Route            ApplicationDeliveryRouteDescriptor
 }
 
 func NextcloudWorkloadBundleRendererContract() RendererContract {
@@ -82,6 +84,9 @@ func ParseNextcloudWorkloadBundle(data []byte) (NextcloudWorkloadBundleDescripto
 	if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, nextcloudWorkloadModuleID, "files", 80, path+".deliveryRoute"); err != nil {
 		return NextcloudWorkloadBundleDescriptor{}, err
 	}
+	if bundle.DeliveryRoute.IngressAuth != "native" {
+		return NextcloudWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute.ingressAuth", "Nextcloud requires native ingress auth for OIDC and desktop/mobile WebDAV clients")
+	}
 	origin, err := applicationHTTPSRootURL(bundle.DeliveryRoute)
 	if err != nil {
 		return NextcloudWorkloadBundleDescriptor{}, err
@@ -96,7 +101,8 @@ func ParseNextcloudWorkloadBundle(data []byte) (NextcloudWorkloadBundleDescripto
 	descriptor := NextcloudWorkloadBundleDescriptor{
 		WorkloadRef: "files", ModuleRef: nextcloudWorkloadModuleID, Release: nextcloudRelease,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(components)), Route: bundle.DeliveryRoute.descriptor(),
+		OwnerPasswordRef: bundle.SecretRefs["owner-password"],
+		Components:       make([]SelectedPaaSWorkloadComponentDescriptor, len(components)), Route: bundle.DeliveryRoute.descriptor(),
 	}
 	for index, component := range components {
 		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
@@ -130,7 +136,7 @@ func validateNextcloudWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	if selectedPaaSUnitHasDaemonAuthority(unit) {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "application adapter receives no daemon or socket authority")
 	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, nextcloudWorkloadModuleID, "files", 80, path+".inputs")
+	deliveryRoute, companions, _, err := validateApplicationDeliveryInputsWithCompanions(unit, nextcloudWorkloadModuleID, "files", 80, nil, path+".inputs")
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
@@ -159,6 +165,11 @@ func validateNextcloudWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
 		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode component graph", err)
 	}
+	for index := range components {
+		if err := materializeCompanionEnvironment(nextcloudWorkloadModuleID, &components[index], companions, path+".runtime.components"); err != nil {
+			return selectedPaaSWorkloadBundle{}, err
+		}
+	}
 	components, err = validateNextcloudRuntimeComponents(components, path+".runtime.components", "")
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
@@ -174,14 +185,21 @@ func validateNextcloudWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
-	// Trusted domain and overwrite host come only from the validated delivery route.
+	// Trusted domain, overwrite host and CLI origin come only from the validated
+	// delivery route. When Euro-Office is selected on the same node, Nextcloud
+	// also trusts its internal service hostname for peer-network callbacks.
 	host, err := nextcloudRouteHost(origin)
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
+	trustedDomains := host
+	if nextcloudHasEuroOfficeCompanion(companions) {
+		trustedDomains = host + " nextcloud"
+	}
 	for index := range components {
 		if components[index].ID == nextcloudWorkloadUnitID {
-			components[index].Environment["NEXTCLOUD_TRUSTED_DOMAINS"], components[index].Environment["OVERWRITEHOST"] = host, host
+			components[index].Environment["NEXTCLOUD_TRUSTED_DOMAINS"] = trustedDomains
+			components[index].Environment["OVERWRITEHOST"] = host
 		}
 	}
 	bundle := selectedPaaSWorkloadBundle{APIVersion: "stackkit.workload-bundle/v2", Kind: "NextcloudWorkloadBundle", SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute}
@@ -199,10 +217,13 @@ func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponen
 	}
 	seen := map[string]bool{}
 	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || len(c.Entrypoint) != 0 || len(c.OwnerEnvironment) != 0 || !exactStringList(c.NetworkRefs, []string{"nextcloud-internal"}) {
+		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || (c.ID != "nextcloud" && len(c.Entrypoint) != 0) || len(c.OwnerEnvironment) != 0 || !exactStringList(c.NetworkRefs, []string{"nextcloud-internal"}) {
 			return nil, fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
 		}
 		seen[c.ID] = true
+		if c.ID != "nextcloud" && (c.HomeIdentityAccess != nil || c.PocketIDClient != nil) {
+			return nil, fail(ErrInvalidPlan, path, "only the Nextcloud application signs in through Pocket ID")
+		}
 		switch c.ID {
 		case "nextcloud":
 			expected := map[string]string{
@@ -210,25 +231,38 @@ func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponen
 				"REDIS_HOST": "nextcloud-valkey", "NEXTCLOUD_ADMIN_USER": "owner", "OVERWRITEPROTOCOL": "https",
 				"TRUSTED_PROXIES": "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16",
 			}
+			envMatches := false
 			if routeOrigin != "" {
 				host, err := nextcloudRouteHost(routeOrigin)
 				if err != nil {
 					return nil, err
 				}
-				expected["NEXTCLOUD_TRUSTED_DOMAINS"], expected["OVERWRITEHOST"] = host, host
+				expected["OVERWRITEHOST"] = host
+				expected["NEXTCLOUD_TRUSTED_DOMAINS"] = host
+				if reflect.DeepEqual(c.Environment, expected) {
+					envMatches = true
+				} else {
+					expected["NEXTCLOUD_TRUSTED_DOMAINS"] = host + " nextcloud"
+					envMatches = reflect.DeepEqual(c.Environment, expected)
+				}
+			} else {
+				envMatches = reflect.DeepEqual(c.Environment, expected)
 			}
-			if c.Role != "application" || len(c.Command) != 0 || c.Image.Ref != nextcloudImageRef || c.Image.Digest != nextcloudImageDigest ||
-				!exactStringList(c.DependsOn, []string{"nextcloud-postgres", "nextcloud-valkey"}) || !reflect.DeepEqual(c.Environment, expected) ||
+			if c.Role != "application" || !exactStringList(c.Entrypoint, []string{"/bin/sh", "-ec", nextcloudStartup}) || len(c.Command) != 0 || c.Image.Ref != nextcloudImageRef || c.Image.Digest != nextcloudImageDigest ||
+				!exactStringList(c.DependsOn, []string{"nextcloud-postgres", "nextcloud-valkey"}) || !envMatches ||
 				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password", "NEXTCLOUD_ADMIN_PASSWORD": "owner-password"}) ||
 				c.Health.Kind != "http" || c.Health.Path != "/status.php" || c.Health.Port != 80 || len(c.Health.Command) != 0 ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "html", "/var/www/html", true) {
 				return nil, fail(ErrInvalidPlan, path, "Nextcloud image, owner bootstrap, database, domain or persistence differs")
 			}
+			if !reflect.DeepEqual(c.HomeIdentityAccess, nextcloudHomeIdentityAccess) || !reflect.DeepEqual(c.PocketIDClient, nextcloudPocketIDClient) {
+				return nil, fail(ErrInvalidPlan, path, "Nextcloud Pocket ID sign-in differs from the closed contract")
+			}
 		case "nextcloud-postgres":
 			if c.Role != "database" || len(c.Command) != 0 || c.Image.Ref != nextcloudPostgresImageRef || c.Image.Digest != nextcloudPostgresImageDigest || len(c.DependsOn) != 0 ||
 				!reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "nextcloud", "POSTGRES_USER": "nextcloud"}) ||
 				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password"}) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "nextcloud", "-d", "nextcloud"}) ||
+				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-h", "127.0.0.1", "-U", "nextcloud", "-d", "nextcloud"}) ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql", true) {
 				return nil, fail(ErrInvalidPlan, path, "PostgreSQL image, credentials or persistent data differs")
 			}
@@ -258,14 +292,52 @@ func nextcloudRouteHost(origin string) (string, error) {
 
 func validateNextcloudServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
 	if endpoint.ServiceRef != "files" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 80 || endpoint.RequiredPrivilege != "user" ||
-		endpoint.OriginSelector != "control-authority-site" || endpoint.HealthRef != "nextcloud-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) ||
+		endpoint.OriginSelector != "control-authority-site" || endpoint.HealthRef != "nextcloud-http" || endpoint.IngressAuth != "native" ||
 		endpoint.Data.BindingRef != "files" || endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
 		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) || !sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
-		return fail(ErrInvalidPlan, path, "Nextcloud route authority differs")
+		return fail(ErrInvalidPlan, path, "Nextcloud route authority must use native ingress auth for OIDC and WebDAV clients")
+	}
+	return nil
+}
+
+// Nextcloud signs in natively through Pocket ID with oidc_login (v3.4.0);
+// OVERWRITECLIURL is bound here from the validated route origin while the
+// custodied client secret is wired only via stdin during owner setup.
+var (
+	nextcloudHomeIdentityAccess = &selectedPaaSHomeIdentityAccess{
+		CABundleTarget:      "/etc/stackkit/ca-bundle.pem",
+		CABundleEnvironment: []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE"},
+	}
+	nextcloudPocketIDClient = &selectedPaaSPocketIDClient{
+		CallbackURLs: []string{
+			"{{origin}}/apps/oidc_login/oidc",
+			"{{origin}}/index.php/apps/oidc_login/oidc",
+		},
+		Environment: map[string]string{
+			"OVERWRITECLIURL": "{{origin}}",
+		},
+	}
+)
+
+func validateNextcloudOIDC(moduleRef string, component selectedPaaSRuntimeComponent, path string) error {
+	if moduleRef != nextcloudWorkloadModuleID || (component.HomeIdentityAccess == nil && component.PocketIDClient == nil) {
+		return nil
+	}
+	if component.ID != "nextcloud" || !reflect.DeepEqual(component.HomeIdentityAccess, nextcloudHomeIdentityAccess) || !reflect.DeepEqual(component.PocketIDClient, nextcloudPocketIDClient) {
+		return fail(ErrInvalidPlan, path, "Nextcloud identity rights differ from its governed Pocket ID client")
 	}
 	return nil
 }
 
 func validNextcloudSecretRefs(refs map[string]string) bool {
 	return len(refs) == 2 && validSecretReference(refs["database-password"]) && validSecretReference(refs["owner-password"])
+}
+
+func nextcloudHasEuroOfficeCompanion(companions []workloadCompanion) bool {
+	for _, companion := range companions {
+		if companion.WorkloadRef == "files-office" && companion.AlternativeRef == "euro-office" {
+			return true
+		}
+	}
+	return false
 }

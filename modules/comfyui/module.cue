@@ -120,7 +120,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		ingressAuth:       "forward-auth"
 		healthRef:         "comfyui-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {}
 	backup: {

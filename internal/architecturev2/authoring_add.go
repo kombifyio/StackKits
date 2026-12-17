@@ -115,7 +115,7 @@ func (s *Service) MaterializeUseCaseChange(raw []byte, slug string, change UseCa
 			modules[selection.ModuleRef] = moduleProfileIntent(profile)
 		}
 		site, node := targetSite, targetNode
-		authoritySite, err := initialWorkloadSiteRef(spec, id)
+		authoritySite, err := initialWorkloadSiteRef(spec, id, nil)
 		if err != nil {
 			return StackSpecValidation{}, err
 		}
@@ -142,7 +142,7 @@ func (s *Service) MaterializeUseCaseChange(raw []byte, slug string, change UseCa
 		}
 	}
 	authoring, _ := definition["authoring"].(map[string]any)
-	if err := projectInitialWorkloadAccess(spec, authoring, selections); err != nil {
+	if err := projectInitialWorkloadAccess(spec, authoring, selections, initialCloudPlacement{}); err != nil {
 		return StackSpecValidation{}, err
 	}
 	candidate, err := resolvedplan.CanonicalJSON(spec)

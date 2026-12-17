@@ -460,6 +460,9 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		if err := refuseUnpreparedSandboxHost(ctx, wd, rawSpec, options); err != nil {
 			return err
 		}
+		if err := refuseUnpreparedHostKernelCapabilities(ctx, wd, rawSpec, options); err != nil {
+			return err
+		}
 	}
 	switch mode {
 	case architectureV2Generate:

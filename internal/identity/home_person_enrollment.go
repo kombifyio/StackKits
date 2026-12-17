@@ -91,7 +91,7 @@ type HomeEnrollmentOutcome struct {
 // HomeEnrollmentNotice tells the person's other devices and the Owner about
 // one enrollment. An at-home notice offers the undo until ActionUntil; a
 // pending notice asks for the confirmation until ActionUntil, by the
-// Confirmer (computed when it is listed). StepUp is the action a
+// Confirmer (computed at enrollment and recomputed whenever listed). StepUp is the action a
 // confirmation step-up approves. NotifyDevices are the person's devices that
 // were enrolled when the notice was created.
 type HomeEnrollmentNotice struct {
@@ -246,6 +246,10 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		}
 		registry.Devices = append(kept, device)
 		registry.Notices = append(registry.Notices, notice)
+		// Only the response carries this hint. The eligible confirmer can change.
+		if !submission.Home {
+			notice.Confirmer = homeConfirmer(registry.Devices, device, now)
+		}
 		if homeRegistrySize(*registry) > homeDeviceRegistryGrowthBytes {
 			// Keep the counted attempt; refuse the entry.
 			registry.Devices = registry.Devices[:len(registry.Devices)-1]

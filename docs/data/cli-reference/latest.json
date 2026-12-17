@@ -1298,6 +1298,18 @@
           "required": false
         },
         {
+          "name": "enable-monitoring-integration",
+          "type": "bool",
+          "description": "Opt into native integration with the active monitoring stack (Uptime Kuma / OTel hooks, default false)",
+          "required": false
+        },
+        {
+          "name": "enable-security-observability",
+          "type": "bool",
+          "description": "Opt into Guard update & CVE observability and vulnerability notifications for this stacked application (default false)",
+          "required": false
+        },
+        {
           "name": "from-container",
           "type": "string",
           "description": "Stack it: adopt this existing container (ID or name) StackKits did not install, rebuilt as an own application",
@@ -4491,7 +4503,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit coolify [flags]",
-      "short": "Inspect the Coolify integration",
+      "short": "Inspect and operate the governed Coolify Layer-3 integration",
       "description": "",
       "runnable": false,
       "examples": [],
@@ -4507,7 +4519,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit coolify facade [flags]",
-      "short": "Inspect agent authorization policy",
+      "short": "Inspect policy or execute governed kombify-agent-apps operations",
       "description": "",
       "runnable": false,
       "examples": [],
@@ -4515,7 +4527,7 @@
         {
           "name": "json",
           "type": "bool",
-          "description": "Emit machine-readable policy",
+          "description": "Emit machine-readable policy or execution result",
           "required": false,
           "persistent": true
         }
@@ -4532,27 +4544,128 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit coolify facade call [flags]",
-      "short": "Evaluate a tool request without executing it",
+      "short": "Evaluate policy (default) or execute an authorized kombify-agent-apps operation (--execute)",
       "description": "",
       "runnable": true,
       "examples": [],
       "flags": [
         {
+          "name": "acme-resolver",
+          "type": "string",
+          "description": "Kit-Traefik ACME certResolver name for public exposure (default letsencrypt)",
+          "required": false
+        },
+        {
+          "name": "build-pack",
+          "type": "string",
+          "default": "nixpacks",
+          "description": "Coolify build pack for git-source deploys",
+          "required": false
+        },
+        {
+          "name": "compose-file",
+          "type": "string",
+          "description": "Path to Docker Compose YAML file (Sites Factory or custom compose deploy)",
+          "required": false
+        },
+        {
+          "name": "domain",
+          "type": "string",
+          "description": "Owner custom domain or *.kombify.me hostname (Option-A Kit-Traefik route)",
+          "required": false
+        },
+        {
+          "name": "execute",
+          "type": "bool",
+          "description": "Execute the authorized operation against the node's loopback Coolify API",
+          "required": false
+        },
+        {
+          "name": "exposure",
+          "type": "string",
+          "default": "local",
+          "description": "Exposure zone: local, remote-private, or public",
+          "required": false
+        },
+        {
+          "name": "git-branch",
+          "type": "string",
+          "default": "main",
+          "description": "Git branch for git-source deploys",
+          "required": false
+        },
+        {
+          "name": "git-repo",
+          "type": "string",
+          "description": "Git repository URL (Dev use-case Gitea/Forgejo or explicit HTTPS/SSH repo)",
+          "required": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Application or site name when deploying a new resource",
+          "required": false
+        },
+        {
+          "name": "origin",
+          "type": "string",
+          "default": "custom",
+          "description": "Workflow origin: custom, dev-git, or sites-factory",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Explicit interactive owner approval for D-2026-11-20-06 gated operations (new public exposure)",
+          "required": false
+        },
+        {
           "name": "project",
           "type": "string",
-          "description": "Requested project",
+          "description": "Requested project name or UUID (must resolve to kombify-agent-apps)",
           "required": true
+        },
+        {
+          "name": "publication-id",
+          "type": "string",
+          "description": "Admitted publication ID for reversible domain-bind",
+          "required": false
+        },
+        {
+          "name": "resource",
+          "type": "string",
+          "description": "Target resource UUID inside kombify-agent-apps",
+          "required": false
+        },
+        {
+          "name": "resource-kind",
+          "type": "string",
+          "description": "Resource kind (application or service)",
+          "required": false
+        },
+        {
+          "name": "source-kind",
+          "type": "string",
+          "description": "New app source kind for deploy: git or compose",
+          "required": false
         },
         {
           "name": "tool",
           "type": "string",
-          "description": "Requested tool",
+          "description": "Requested tool (status, deploy, restart, domain-bind)",
           "required": true
+        },
+        {
+          "name": "upstream-port",
+          "type": "int",
+          "default": "8080",
+          "description": "Internal HTTP port served by the application inside Coolify",
+          "required": false
         },
         {
           "name": "json",
           "type": "bool",
-          "description": "Emit machine-readable policy",
+          "description": "Emit machine-readable policy or execution result",
           "required": false,
           "inheritedFrom": "stackkit coolify facade"
         }
@@ -4566,7 +4679,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit coolify facade describe [flags]",
-      "short": "Describe available tools and token scopes",
+      "short": "Describe available Layer-3 deploy tools, token scopes and node custody readiness",
       "description": "",
       "runnable": true,
       "examples": [],
@@ -4574,7 +4687,7 @@
         {
           "name": "json",
           "type": "bool",
-          "description": "Emit machine-readable policy",
+          "description": "Emit machine-readable policy or execution result",
           "required": false,
           "inheritedFrom": "stackkit coolify facade"
         }
@@ -5716,6 +5829,7 @@
       "flags": [],
       "subcommands": [
         "stackkit federation link bind",
+        "stackkit federation link import",
         "stackkit federation link stop"
       ]
     },
@@ -5735,6 +5849,39 @@
           "name": "file",
           "type": "string",
           "description": "External fabric custody JSON; contains no private keys",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit federation link import",
+      "name": "import",
+      "parent": "stackkit federation link",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit federation link import [flags]",
+      "short": "Open a sealed fabric delivery into local link custody",
+      "description": "Open one sealed federation-fabric-import host delivery and install this\nnode's half of the inter-site WireGuard link: its private key into a 0600\nfile in Owner custody and the Owner-signed link record. The delivery must be\nsealed to this node's recipient key, signed by the pinned delivering\nauthority, addressed to the tenant, newer than the custody in force, and its\nprivate key must derive the public key it names. Nothing is written when any\ncheck fails. The link interface itself is created or reconciled by the next\napply.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "file",
+          "type": "string",
+          "description": "Sealed fabric delivery envelope (ciphertext only)",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Authorize changing this server's inter-site link custody",
+          "required": false
+        },
+        {
+          "name": "tenant-ref",
+          "type": "string",
+          "description": "Tenant the sealed delivery must be addressed to",
           "required": false
         }
       ],
@@ -5917,7 +6064,7 @@
       "group": "reference",
       "usage": "stackkit game [flags]",
       "short": "Operate the owner's game servers on the installed Game workload",
-      "description": "List game servers and run the routine owner operations (power, allow list) through the Panel (Calagopus, Pelican or Pterodactyl) of the applied Game workload. Creating a server is `stackkit setup game`.",
+      "description": "List game servers and run the routine owner operations (power, allow list) through the Panel (Calagopus or Pterodactyl) of the applied Game workload. Creating a server is `stackkit setup game`.",
       "runnable": false,
       "examples": [],
       "flags": [],
@@ -8015,7 +8162,7 @@
       "group": "start",
       "usage": "stackkit init [stackkit] [flags]",
       "short": "Initialize a new deployment from a StackKit",
-      "description": "Create a stack-spec.yaml in your deployment directory.\nThis saves your choices; it does not install services or change the host.\nThe standalone local path works without a kombify account or Homelab.\n\nStart with the selected Kit's catalog defaults. --owner-source=local keeps the\nowner on this machine and needs --owner-email for the local PocketID owner.\nCloud Kit local ownership requires --domain with your own domain or an\nallocated <zone>.kombify.me install zone. The shared kombify.me parent cannot\nisolate this installation's login cookies. DNS may be configured after init.\n\nReview the saved configuration before generating or applying it. Defaults\nare recorded as explicit intent and validated by the Kit's CUE contract.\nRequired information, such as a domain, is requested when the Kit needs it.\nUse --non-interactive in scripts to fail instead of prompting.\n\nFor precise control, use --use-case-alternative and --module-compute-profile\ninstead of --catalog-defaults. These selections come from the chosen Kit.\nA use case built from capability modules (Private AI) takes\n--use-case-capability <use-case>.<capability>=<option|off>; omitted modules\nkeep their defaults, and planned modules are refused until they install.\nNative authoring uses stackkit/v2alpha2; --api-version stackkit/v2alpha1\nselects the explicit legacy graph adapter. Flags marked v0.6 compatibility\nare accepted only by an explicitly versioned v0.6 binary.",
+      "description": "Create a stack-spec.yaml in your deployment directory.\nThis saves your choices; it does not install services or change the host.\nThe standalone local path works without a kombify account or Homelab.\n\nStart with the selected Kit's catalog defaults. --owner-source=local keeps the\nowner on this machine and needs --owner-email for the local PocketID owner.\nRemote access is the default: without --domain or --local-only, Basement Kit\nregisters this homelab at kombify Me (no kombify account needed), waits for\nemail verification and allocates <base>.kombify.me. Pass --domain to use your\nown domain, or --local-only (STACKKIT_LOCAL_ONLY=1) for an explicitly LAN-only\nlab.home setup with no outbound registration or remote access.\nCloud Kit local ownership requires --domain with your own domain or an\nallocated <zone>.kombify.me install zone. The shared kombify.me parent cannot\nisolate this installation's login cookies. DNS may be configured after init.\n\nReview the saved configuration before generating or applying it. Defaults\nare recorded as explicit intent and validated by the Kit's CUE contract.\nRequired information, such as a domain, is requested when the Kit needs it.\nUse --non-interactive in scripts to fail instead of prompting.\n\nFor precise control, use --use-case-alternative and --module-compute-profile\ninstead of --catalog-defaults. These selections come from the chosen Kit.\nA use case built from capability modules (Private AI) takes\n--use-case-capability <use-case>.<capability>=<option|off>; omitted modules\nkeep their defaults, and planned modules are refused until they install.\nNative authoring uses stackkit/v2alpha2; --api-version stackkit/v2alpha1\nselects the explicit legacy graph adapter. Flags marked v0.6 compatibility\nare accepted only by an explicitly versioned v0.6 binary.",
       "runnable": true,
       "examples": [
         {
@@ -8083,6 +8230,12 @@
           "name": "catalog-defaults",
           "type": "bool",
           "description": "Accept CUE catalog defaults for omitted native alternatives and compute profiles; persist explicit intent",
+          "required": false
+        },
+        {
+          "name": "cloud-data",
+          "type": "stringArray",
+          "description": "Native v2alpha2: workload whose data you consent to keep on its cloud site; repeatable. Required for every data-holding workload placed on a cloud site",
           "required": false
         },
         {
@@ -8169,6 +8322,12 @@
           "name": "local-name",
           "type": "string",
           "description": "v0.6 compatibility only: local DNS short name for --local-dns",
+          "required": false
+        },
+        {
+          "name": "local-only",
+          "type": "bool",
+          "description": "Explicitly choose local-only mode (lab.home, LAN only, no remote access or kombify Me registration; also STACKKIT_LOCAL_ONLY=1)",
           "required": false
         },
         {
@@ -8270,6 +8429,12 @@
           "required": false
         },
         {
+          "name": "platform-service",
+          "type": "stringArray",
+          "description": "Native v2alpha2: service=option from use-cases platform. Reach and VPN require separate activation after apply",
+          "required": false
+        },
+        {
           "name": "preinstalled-manifest",
           "type": "string",
           "description": "Reverify a neutral image cache before fresh per-clone initialization",
@@ -8294,6 +8459,12 @@
           "required": false
         },
         {
+          "name": "sign-in-origin",
+          "type": "string",
+          "description": "Sign-in origin host (also STACKKIT_SIGN_IN_ORIGIN; this release serves only the derived id.<domain> host and refuses differing values)",
+          "required": false
+        },
+        {
           "name": "timezone",
           "type": "string",
           "description": "Host timezone for system.timezone (IANA name such as Europe/Berlin; default UTC)",
@@ -8315,6 +8486,12 @@
           "name": "use-case-capability",
           "type": "stringArray",
           "description": "Native v2alpha2: use-case.capability=option or off (e.g. ai.chat=open-webui); requires --use-case",
+          "required": false
+        },
+        {
+          "name": "workload-site",
+          "type": "stringArray",
+          "description": "Native v2alpha2: workload=site from the Kit's initial sites; repeatable. Only a Kit with a Cloud site for workloads (Modern Homelab) accepts it",
           "required": false
         }
       ],
@@ -8962,11 +9139,21 @@
           "description": "Cut a pre-cutover StackSpec v2 over to install.bootstrapLevel (stdout only)"
         },
         {
+          "command": "stackkit migrate stack-spec.yaml --admin-console-policies --in-place",
+          "description": "Move pre-change Marketplace, Runtipi and Dokploy initial access policies from user to admin"
+        },
+        {
           "command": "stackkit migrate stack-spec.yaml --bootstrap-level --in-place",
           "description": "Replace the spec in place after a backup snapshot, then generate and apply"
         }
       ],
       "flags": [
+        {
+          "name": "admin-console-policies",
+          "type": "bool",
+          "description": "Move pre-change Marketplace (Coolify), Runtipi and Dokploy initial access policies from privilege user to admin",
+          "required": false
+        },
         {
           "name": "bootstrap-level",
           "type": "bool",
@@ -8995,7 +9182,7 @@
         {
           "name": "in-place",
           "type": "bool",
-          "description": "With --bootstrap-level: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock",
+          "description": "With --bootstrap-level or --admin-console-policies: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock",
           "required": false
         },
         {
@@ -9129,6 +9316,43 @@
           "name": "print",
           "type": "bool",
           "description": "Print rendered artifacts to stdout instead of writing",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit monitoring",
+      "name": "monitoring",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit monitoring [flags]",
+      "short": "Register stacked own applications with the node's active monitoring",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit monitoring reconcile"
+      ]
+    },
+    {
+      "path": "stackkit monitoring reconcile",
+      "name": "reconcile",
+      "parent": "stackkit monitoring",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit monitoring reconcile [flags]",
+      "short": "Add, update or remove the Uptime Kuma monitors of stacked own applications that chose monitoring",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the versioned JSON result",
           "required": false
         }
       ],
@@ -10109,10 +10333,40 @@
       "examples": [],
       "flags": [],
       "subcommands": [
+        "stackkit reach registration defaults",
         "stackkit reach registration domain",
+        "stackkit reach registration enroll",
         "stackkit reach registration remove",
         "stackkit reach registration set"
       ]
+    },
+    {
+      "path": "stackkit reach registration defaults",
+      "name": "defaults",
+      "parent": "stackkit reach registration",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit reach registration defaults [flags]",
+      "short": "Print the compiled managed address parent, sign-in parent and Me API base",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "field",
+          "type": "string",
+          "default": "address-parent",
+          "description": "Field to print: address-parent, sign-in-parent or me-api",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit reach registration domain",
@@ -10129,17 +10383,84 @@
       "subcommands": []
     },
     {
+      "path": "stackkit reach registration enroll",
+      "name": "enroll",
+      "parent": "stackkit reach registration",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit reach registration enroll [flags]",
+      "short": "Register this homelab at kombify Me, wait for email verification and allocate <base>.kombify.me",
+      "description": "Starts or resumes self-hosted kombify Me enrollment with Ed25519 proof of possession and the owner email (no kombify account needed), stores the Ed25519 enrollment key and kbi_ key 0600 in Owner custody after registration succeeds, polls until the emailed verification link activates the enrollment, allocates <base>.kombify.me, and prints the verified install domain.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "api",
+          "type": "string",
+          "default": "https://kombify.me/_kombify/api/v1",
+          "description": "kombify Me API root",
+          "required": false
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "description": "Owner email address for kombify Me verification",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit JSON",
+          "required": false
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "description": "Homelab label used to allocate <base>.kombify.me",
+          "required": false
+        },
+        {
+          "name": "non-interactive",
+          "type": "bool",
+          "description": "Fail closed if no verified registration is staged",
+          "required": false
+        },
+        {
+          "name": "timeout",
+          "type": "duration",
+          "default": "10m0s",
+          "description": "Maximum time to wait for email verification",
+          "required": false
+        },
+        {
+          "name": "wait",
+          "type": "bool",
+          "default": "true",
+          "description": "Wait for email verification and continue automatically once verified",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit reach registration remove",
       "name": "remove",
       "parent": "stackkit reach registration",
       "aliases": [],
       "group": "reference",
       "usage": "stackkit reach registration remove [flags]",
-      "short": "Delete the Me registration key from Owner custody",
+      "short": "Revoke the Me enrollment at kombify Me and delete the registration and Ed25519 key from Owner custody",
       "description": "",
       "runnable": true,
       "examples": [],
-      "flags": [],
+      "flags": [
+        {
+          "name": "local-only",
+          "type": "bool",
+          "description": "Delete only local custody files without revoking the enrollment at kombify Me",
+          "required": false
+        }
+      ],
       "subcommands": []
     },
     {
@@ -11607,6 +11928,7 @@
         "stackkit setup home-graph-adopt",
         "stackkit setup identity",
         "stackkit setup loxone-import",
+        "stackkit setup smart-home-integrations",
         "stackkit setup workbench-host-release"
       ]
     },
@@ -11723,9 +12045,21 @@
       "examples": [],
       "flags": [
         {
+          "name": "enable-assist-if-missing",
+          "type": "bool",
+          "description": "Approve adding MCP Server with Assist during enrollment when no entry exists",
+          "required": false
+        },
+        {
           "name": "json",
           "type": "bool",
           "description": "Emit the authenticated exact signed receipt bytes and current local facts",
+          "required": false
+        },
+        {
+          "name": "observe-only",
+          "type": "bool",
+          "description": "Check the original receipt without renewing a key or rewriting its local handover",
           "required": false
         },
         {
@@ -11749,7 +12083,7 @@
         {
           "name": "verify-only",
           "type": "bool",
-          "description": "Read and verify a retained receipt against current local binding without issuing or revoking; an active credential is rotated at half-life",
+          "description": "Verify a retained receipt against the current local binding and maintain its key and handover unless --observe-only is set",
           "required": false
         },
         {
@@ -11859,7 +12193,7 @@
       "group": "start",
       "usage": "stackkit setup identity [flags]",
       "short": "Finish the identity bootstrap: Owner passkey, recovery key and code, first Owner device",
-      "description": "Finish the homelab identity bootstrap on the applied Authority, in order:\n\n  1. the Owner passkey on the identity origin init fixed (the activation link\n     is printed and the command waits for the passkey);\n  2. the Owner-signed Home trust that every passkey and device check uses;\n  3. the recovery key and recovery code, shown exactly once, and the first\n     recovery set (local copy, --target directory, --backup-target upload);\n  4. the Owner's first device: open the printed Hub address on a phone or\n     laptop at home and connect it with the passkey; it is enrolled at once.\n\nEvery step that is already done is skipped, so the command can be run again\nafter an interruption. The recovery key and code are never shown again.",
+      "description": "Finish the homelab identity bootstrap on the applied Authority, in order:\n\n  1. the Owner passkey on the identity origin recorded during init (the activation link\n     is printed and the command waits for the passkey);\n  2. the Owner-signed Home trust that every passkey and device check uses;\n  3. the recovery key and recovery code, shown exactly once, and the first\n     recovery set (local copy, --target directory, --backup-target upload);\n  4. the Owner's first device: open the printed Hub address on a phone or\n     laptop at home and connect it with the passkey; it is enrolled at once.\n\nEvery step that is already done is skipped, so the command can be run again\nafter an interruption. The recovery key and code are never shown again.",
       "runnable": true,
       "examples": [
         {
@@ -11917,7 +12251,7 @@
         {
           "name": "credential-file",
           "type": "string",
-          "description": "Workspace-relative private stackkit.loxone-credential/v1 JSON with baseUrl, user, password and optional caPem; stays on the node",
+          "description": "Workspace-relative private stackkit.loxone-credential/v1 JSON with baseUrl, user, password and optional caPem",
           "required": false
         },
         {
@@ -11930,6 +12264,158 @@
           "name": "json",
           "type": "bool",
           "description": "Emit the stackkit.loxone-import-result/v1 result",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Explicitly approve importing an owner-supplied offline --structure-file",
+          "required": false
+        },
+        {
+          "name": "structure-file",
+          "type": "string",
+          "description": "Workspace-relative private LoxAPP3.json export (mode 0600, at most 16 MiB, requires --owner-approve)",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit setup smart-home-integrations",
+      "name": "smart-home-integrations",
+      "parent": "stackkit setup",
+      "aliases": [],
+      "group": "start",
+      "usage": "stackkit setup smart-home-integrations [flags]",
+      "short": "Inspect and configure Smart Home ecosystem integrations alongside Home Assistant",
+      "description": "Inspect live per-ecosystem state and run owner-approved native Home Assistant configuration for Samsung SmartThings, Loxone, KNX, Google Home (exposure, Assistant SDK, Nest), Apple HomeKit (Bridge vs Device) and Matter. Reuses the verified Home Assistant connector custody or a standalone local owner credentials file; preserves existing Loxone direct read-only import (`stackkit setup loxone-import`).",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit setup smart-home-integrations configure",
+        "stackkit setup smart-home-integrations inspect"
+      ]
+    },
+    {
+      "path": "stackkit setup smart-home-integrations configure",
+      "name": "configure",
+      "parent": "stackkit setup smart-home-integrations",
+      "aliases": [],
+      "group": "start",
+      "usage": "stackkit setup smart-home-integrations configure [flags]",
+      "short": "Run an owner-approved native Home Assistant integration setup step and verify per-ecosystem readback",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "credentials-file",
+          "type": "string",
+          "description": "Standalone Standard Mode private Home Assistant owner credentials JSON (mutually exclusive with --request-file)",
+          "required": false
+        },
+        {
+          "name": "integration-file",
+          "type": "string",
+          "description": "Workspace-relative private stackkit.smart-home-integration-request/v1 JSON (mode 0600)",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the stackkit.smart-home-integrations-result/v1 result",
+          "required": false
+        },
+        {
+          "name": "operation-id",
+          "type": "string",
+          "description": "Exact stable connector setup operation identity paired with --request-file",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve this Plan-bound Smart Home integration configuration step",
+          "required": false
+        },
+        {
+          "name": "request-file",
+          "type": "string",
+          "description": "Workspace-relative private metadata-only Home Assistant connector ensure request JSON",
+          "required": false
+        },
+        {
+          "name": "workload",
+          "type": "string",
+          "default": "smart-home",
+          "description": "Exact local workload; only smart-home is admitted",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit setup smart-home-integrations inspect",
+      "name": "inspect",
+      "parent": "stackkit setup smart-home-integrations",
+      "aliases": [],
+      "group": "start",
+      "usage": "stackkit setup smart-home-integrations inspect [flags]",
+      "short": "Read verified per-ecosystem integration state, prerequisites and active flows (read-only)",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "credentials-file",
+          "type": "string",
+          "description": "Standalone Standard Mode private Home Assistant owner credentials JSON (mutually exclusive with --request-file)",
+          "required": false
+        },
+        {
+          "name": "ecosystem",
+          "type": "string",
+          "default": "all",
+          "description": "Ecosystem to inspect: all, smartthings, loxone, knx, google-home, apple-homekit, or matter",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the stackkit.smart-home-integrations-result/v1 result",
+          "required": false
+        },
+        {
+          "name": "loxone-credential-file",
+          "type": "string",
+          "description": "Workspace-relative private stackkit.loxone-credential/v1 JSON (defaults to .stackkit/loxone-credential.json)",
+          "required": false
+        },
+        {
+          "name": "operation-id",
+          "type": "string",
+          "description": "Exact stable connector setup operation identity paired with --request-file",
+          "required": false
+        },
+        {
+          "name": "probe-loxone",
+          "type": "bool",
+          "description": "Perform an explicit read-only HTTPS GET /data/LoxAPP3.json structure count check against the Loxone Miniserver",
+          "required": false
+        },
+        {
+          "name": "request-file",
+          "type": "string",
+          "description": "Workspace-relative private metadata-only Home Assistant connector ensure request JSON",
+          "required": false
+        },
+        {
+          "name": "workload",
+          "type": "string",
+          "default": "smart-home",
+          "description": "Exact local workload; only smart-home is admitted",
           "required": false
         }
       ],
@@ -12156,8 +12642,10 @@
         "stackkit use-cases add",
         "stackkit use-cases configure",
         "stackkit use-cases inspect-update",
+        "stackkit use-cases list",
         "stackkit use-cases observe-release",
         "stackkit use-cases pick",
+        "stackkit use-cases platform",
         "stackkit use-cases upgrade"
       ]
     },
@@ -12347,6 +12835,37 @@
       "subcommands": []
     },
     {
+      "path": "stackkit use-cases list",
+      "name": "list",
+      "parent": "stackkit use-cases",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit use-cases list [flags]",
+      "short": "Compare recommended applications, alternatives and optional add-ons",
+      "description": "Read the bundled catalog without inspecting a host or changing a StackSpec.\nRecommendations follow each workload's default. Kit policy filters workloads.\nResolve and verify a particular selection separately to check its prerequisites.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit use-cases list --kit basement-kit\nstackkit use-cases list --json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Print the use-case catalog choices as JSON",
+          "required": false
+        },
+        {
+          "name": "kit",
+          "type": "string",
+          "description": "Filter by basement-kit, cloud-kit or modern-homelab",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit use-cases observe-release",
       "name": "observe-release",
       "parent": "stackkit use-cases",
@@ -12424,6 +12943,27 @@
           "name": "print",
           "type": "bool",
           "description": "Write selected use-case IDs as a comma-separated line on stdout",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit use-cases platform",
+      "name": "platform",
+      "parent": "stackkit use-cases",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit use-cases platform [flags]",
+      "short": "Print the embedded Layer 1/2 platform catalog as JSON",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "kit",
+          "type": "string",
+          "description": "Limit platform services to this kit",
           "required": false
         }
       ],
@@ -12949,7 +13489,7 @@
           "name": "to",
           "type": "string",
           "default": "lab.home",
-          "description": "Target identity domain: lab.home for the retired home default, or a public name (a kombify.me name or an own domain, giving https://id.<name>) for a local-only install",
+          "description": "Target identity domain: lab.home only when migrating a retired .home local-only install, or a public name (<base>.kombify.me or own domain, giving https://id.<name>) to migrate a local-only install to remote access",
           "required": false
         },
         {

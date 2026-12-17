@@ -56,6 +56,7 @@ func Observe(ctx context.Context, request ObserveRequest) Facts {
 	facts.Distribution, facts.OSVersion = observeOSRelease()
 	facts.KernelRelease = strings.TrimSpace(runCommand(ctx, "uname", "-r"))
 	facts.Virtualization = observeVirtualization(ctx)
+	facts.KVM = hostconformance.ObserveKVMHostFacts(facts.KernelRelease)
 	facts.Memory = observeMemory()
 	facts.CgroupVersion, facts.MemoryCgroup = observeCgroups()
 	facts.NamespacesOK = observeNamespaces(ctx)

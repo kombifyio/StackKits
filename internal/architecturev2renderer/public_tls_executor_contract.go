@@ -24,8 +24,17 @@ const (
 	publicTLSCapabilityRef = "public-tls"
 	publicTLSProviderRef   = "stackkits-public-tls"
 	publicTLSProfileRef    = "stackkits-public-tls-profile"
-	publicTLSIssuerRef     = "stackkits-public-acme"
+	publicTLSIssuerRef     = PublicTLSIssuerRef
 )
+
+// PublicTLSIssuerRef is the only TLS issuer whose certificates chain to a
+// public CA. Every other issuer (the node's own PKI) presents a private
+// certificate that a client must trust explicitly.
+const PublicTLSIssuerRef = "stackkits-public-acme"
+
+// InternalPKIIssuerRef is the node's own certificate authority; a client
+// trusts its certificates only explicitly.
+const InternalPKIIssuerRef = "stackkits-internal-ca"
 
 const publicTLSExecutorContractTemplate = `{"apiVersion":"stackkit.public-tls-executor-contract/v1","kind":"PublicTLSExecutorContract","module":{"id":"stackkits-public-tls-contract","version":"1.0.0"},"contract":{"certificateIssuance":"external-operations","credentials":"external-owner","execution":"typed-local-operations","generation":"supported","operations":["materialize-public-tls","renew-public-tls","verify-public-tls"],"providerLifecycle":"not-owned","runtimeEnforcement":"adapter-verified","scope":"cloud-edge-node","serverProviderAuthority":"not-owned"},"planInputs":@@PLAN_INPUTS@@}
 `

@@ -5,10 +5,15 @@ _accessAdminCheck: #AccessPolicyV2 & {
 	privilege:      "admin"
 	authentication: "human+device"
 }
-_assertAccessAdminDevice:   true & _accessAdminCheck.enrolledDeviceRequired
-_assertAccessAdminStepUp:   true & _accessAdminCheck.ownerStepUpRequired
-_assertAccessAdminLANBound: "local-only" & _accessAdminCheck.exposure
-_assertAccessDefaultLANOnly: "local-only" & (#AccessPolicyV2 & {}).exposure
+_assertAccessAdminDevice:          true & _accessAdminCheck.enrolledDeviceRequired
+_assertAccessAdminStepUp:          true & _accessAdminCheck.ownerStepUpRequired
+_assertAccessAdminLANBound:        "local-only" & _accessAdminCheck.exposure
+_assertAccessDefaultLANOnly:       "local-only" & (#AccessPolicyV2 & {}).exposure
+_assertAccessExplicitLocalOnly:    "local-only" & (#AccessPolicyV2 & {exposure: "local-only"}).exposure
+
+_assertRemoteAccessDefaultEnabled: true & PlatformCatalog.entries["remote-access"].enabledByDefault
+_assertRemoteAccessOptionalOptOut: false & PlatformCatalog.entries["remote-access"].required
+_assertRemoteAccessAllKits: ["basement-kit", "cloud-kit", "modern-homelab"] & PlatformCatalog.entries["remote-access"].kits
 
 // An anonymous public route serves content only.
 _accessAnonymousPublicCheck: #AccessPolicyV2 & {
@@ -87,6 +92,19 @@ _assertIdentityOriginKombifyMe: {host: "id.smith.kombify.me", source: "kombify-m
 _identityOriginLocalCheck: #IdentityOriginV1 & {name: "lab.home"}
 _assertIdentityOriginLocal: "local-only" & _identityOriginLocalCheck.source
 
+_identityOriginExplicitMatchingOwnHostCheck: #IdentityOriginV1 & {name: "smithhouse.org", host: "id.smithhouse.org"}
+_assertIdentityOriginExplicitMatchingOwnHost: {host: "id.smithhouse.org", source: "own-domain", certificates: "publicly-trusted"} & {
+	host:         _identityOriginExplicitMatchingOwnHostCheck.host
+	source:       _identityOriginExplicitMatchingOwnHostCheck.source
+	certificates: _identityOriginExplicitMatchingOwnHostCheck.certificates
+}
+_identityOriginReservedHostCheck: #IdentityOriginV1 & {name: "kombify.example"}
+_assertIdentityOriginReservedHost: {host: "id.kombify.example", source: "reserved-name", certificates: "homelab-root"} & {
+	host:         _identityOriginReservedHostCheck.host
+	source:       _identityOriginReservedHostCheck.source
+	certificates: _identityOriginReservedHostCheck.certificates
+}
+
 _assertVPNAddOnOffByDefault: false & (#VPNAddOnV1 & {tool: "wireguard"}).enabled
 
 _assertPhotosCapabilityRetired: [for capability in ArchitectureV2Catalog.capabilities if capability.metadata.id == "photos" {capability.metadata.id}] & []
@@ -161,7 +179,13 @@ _assertPhotosWorkloadContract: [
 	runtimeKinds: ["container"]
 	runtimeDeliveries: ["application-adapter"]
 	setup: {mode: "manual", owner: "operator", actionRefs: []}
-	settings: {allowedRefs: [], requiredRefs: []}
+	settings: {
+		allowedRefs: ["disable-registration"]
+		requiredRefs: []
+		descriptors: [
+			{key: "disable-registration", type: "boolean", label: "Disable new account registration"},
+		]
+	}
 	secretInputs: {
 		allowedRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
 		requiredRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]

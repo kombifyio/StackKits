@@ -3,6 +3,8 @@ package architecturev2renderer
 import (
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // homelabDeviceEnrollment is the closed renderer view of
@@ -105,35 +107,22 @@ type homelabIdentityOrigin struct {
 }
 
 func validHomelabIdentityOrigin(origin homelabIdentityOrigin) bool {
-	if origin.Name == "" || origin.Host != "id."+origin.Name {
+	if strings.TrimSpace(origin.Name) == "" || strings.TrimSpace(origin.Host) == "" {
 		return false
 	}
-	lower := strings.ToLower(origin.Name)
-	if lower == "lab.home" {
-		return origin.Source == "local-only" && origin.Certificates == "homelab-root"
+	host, source, certificates := resolvedplan.ClassifyIdentityOrigin(origin.Name, origin.Host)
+	if !strings.EqualFold(origin.Host, host) {
+		return false
 	}
-	if homelabReservedName(lower) {
-		return origin.Source == "reserved-name" && origin.Certificates == "homelab-root"
+	if source == "local-only" && !strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(origin.Name), "."), "lab.home") {
+		return false
 	}
-	return validPublicHomelabIdentityOrigin(origin, lower)
+	return origin.Source == source && origin.Certificates == certificates
 }
 
 // homelabReservedName reports a special-use name: no public DNS, no publicly
 // trusted certificate and no remote reach path carries it (lab.home included).
 func homelabReservedName(name string) bool {
-	lower := strings.ToLower(name)
-	for _, suffix := range []string{"localhost", "local", "internal", "arpa", "test", "invalid", "example", "home", "lan"} {
-		if lower == suffix || strings.HasSuffix(lower, "."+suffix) {
-			return true
-		}
-	}
-	return false
-}
-
-func validPublicHomelabIdentityOrigin(origin homelabIdentityOrigin, lower string) bool {
-	wantSource := "own-domain"
-	if strings.HasSuffix(lower, ".kombify.me") {
-		wantSource = "kombify-me"
-	}
-	return origin.Source == wantSource && origin.Certificates == "publicly-trusted"
+	_, source := resolvedplan.ResolveIdentityOrigin(name, "")
+	return source == "local-only" || source == "reserved-name"
 }

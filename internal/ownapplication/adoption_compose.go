@@ -152,6 +152,7 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 	seenServices := map[string]bool{}
 	services := make([]contract.Service, 0, len(members))
 	serviceNames := make([]string, 0, len(members))
+	sourceImages := map[string]string{}
 	allEmptyEnv := map[string]bool{}
 	projectManaged := strings.HasPrefix(project, "stackkit-")
 	if projectManaged {
@@ -199,6 +200,12 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 			p.refuse("refused_image_reference", fieldPrefix+".image", c.Config.Image, err.Error(), "image", c.Config.Image, "service", svcName)
 		} else {
 			svc.Image = pinned
+			if src := sourceImageRef(c.Config.Image, img.RepoTags); src != "" {
+				svc.SourceImage = src
+				if svcName != "" {
+					sourceImages[svcName] = src
+				}
+			}
 			p.row("image_pinned_by_digest", fieldPrefix+".image", RowKept, c.Config.Image, pinned, "pinned by the digest the original runs; updates and rollback stay digest-pinned", "image", c.Config.Image, "pinned", pinned, "service", svcName)
 		}
 		if !slices.Equal(c.Config.Cmd, img.Config.Cmd) || !slices.Equal(c.Config.Entrypoint, img.Config.Entrypoint) {
@@ -570,6 +577,15 @@ func observeComposeProject(ctx context.Context, docker nativehost.OwnAdoptionDoc
 	p.row("hostname_route_with_sign_in", "access", RowChanged, "Compose project", "https://own-<name>.<domain> with Homelab sign-in", "the routed service is served behind Homelab sign-in; all other services stay private on the project bridge")
 	p.row("container_recreated", "recreation", RowChanged, fmt.Sprintf("%d containers in %s", len(members), project), "recreated managed v3 project", "all original project containers are stopped, never edited, and retained with restart policy no for 7-day --restore-original", "containerId", target.ID[:12])
 
+	if len(sourceImages) > 0 {
+		p.result.SourceImages = sourceImages
+		if routedIdx != -1 {
+			if src := services[routedIdx].SourceImage; src != "" {
+				p.result.SourceImage = src
+			}
+		}
+	}
+	applyAdoptionIntegrationOptions(p, &app, req)
 	app.Services = services
 	p.result.Application = &app
 	return p, nil

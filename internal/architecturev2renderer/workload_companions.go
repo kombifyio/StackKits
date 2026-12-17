@@ -76,6 +76,13 @@ var governedCompanionEnvironments = map[string]struct {
 	component string
 	entries   []selectedPaaSCompanionEnvironment
 }{
+	// Nextcloud wires Euro-Office through the upstream eurooffice app configured
+	// by the plan-bound nextcloud-euro-office-setup action (DocumentServerUrl,
+	// DocumentServerInternalUrl, StorageUrl and custodied jwt-secret via stdin);
+	// the Nextcloud container itself receives no secret env var from companion wiring.
+	nextcloudWorkloadModuleID: {component: "nextcloud", entries: []selectedPaaSCompanionEnvironment{
+		{WorkloadRef: "files-office", AlternativeRef: "euro-office", Environment: map[string]string{}},
+	}},
 	privateAIWorkloadModuleID: {component: "open-webui", entries: []selectedPaaSCompanionEnvironment{
 		{WorkloadRef: "ai-documents", AlternativeRef: "docling", Environment: map[string]string{
 			"CONTENT_EXTRACTION_ENGINE": "docling", "DOCLING_SERVER_URL": "http://docling:5001",
@@ -152,6 +159,13 @@ var governedCompanionEnvironments = map[string]struct {
 			"STT_PROVIDER": "generic-openai", "STT_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1", "STT_OPEN_AI_COMPATIBLE_MODEL": "whisper-1",
 			"WHISPER_PROVIDER": "generic-openai", "WHISPER_GENERIC_OPEN_AI_BASE_URL": "http://speechkit:18080/v1", "WHISPER_GENERIC_OPEN_AI_MODEL": "whisper-1",
 			"TTS_PROVIDER": "generic-openai", "TTS_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1", "TTS_OPEN_AI_COMPATIBLE_MODEL": "tts-1", "TTS_OPEN_AI_COMPATIBLE_VOICE_MODEL": "af_bella",
+		}},
+	}},
+	// Forgejo enables Actions automatically when the governed Forgejo Actions
+	// Runner joins forgejo-internal; standalone Forgejo keeps Actions off.
+	forgejoWorkloadModuleID: {component: "forgejo", entries: []selectedPaaSCompanionEnvironment{
+		{WorkloadRef: "dev-ci", AlternativeRef: "forgejo-runner", Environment: map[string]string{
+			"FORGEJO__actions__ENABLED": "true",
 		}},
 	}},
 }

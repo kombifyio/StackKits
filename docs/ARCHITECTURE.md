@@ -135,7 +135,12 @@ a trusted external signature or attestation rooted outside the plan; `planHash`,
 Route exposure is part of the selected `KitDefinition`, not a consequence of a
 global `context`, a provider name, or the number of nodes. Every definition
 declares the allowed access-policy exposures (`local-only`, `remote-private`,
-`public`; D-2026-11-02-13) and one rule for each resolved route exposure. A rule identifies both the
+`public`; D-2026-11-02-13) and one rule for each resolved route exposure. Across
+all three kits (Basement Kit, Cloud Kit, Modern Homelab), `remote-private`
+access secured by publicly trusted TLS certificates, Pocket ID passkeys and
+enrolled devices (zero VPN app, zero unauthenticated access) is the standard
+default; explicit `local-only` mode (`lab.home`) and EU-Mode are optional
+special offerings, and unauthenticated `public` exposure is never default. A rule identifies both the
 capabilities that must actually be selected and the site kinds from which the
 resolved module may originate.
 
@@ -189,8 +194,12 @@ Operational Home extensions no longer ride on this topology provider.
 `private-remote-access`, `public-publish-egress`, and
 `encrypted-offsite-backup` each select a different generation-only module with
 one exact capability, unbound owner, operation set, Health ref, evidence ref,
-and artifact. Basement selects none by default. Modern selects only private
-remote access because its KitDefinition requires it. None of these boundaries
+and artifact. In the platform catalog (`foundation/platform_catalog.cue`),
+`remote-access` is enabled by default (`enabledByDefault: true`, `required: false`
+so explicit `local-only` opt-out remains valid) across Basement Kit, Cloud Kit
+and Modern Homelab; Modern also requires `private-remote-access` in its
+KitDefinition, while Basement enables the underlying capability when a remote
+reach path is bound rather than on an explicit `local-only` spec. None of these boundaries
 owns transport choice, endpoints, credentials, provider lifecycle, discovery,
 or general LAN reachability.
 

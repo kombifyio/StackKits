@@ -1,0 +1,97 @@
+name: stackkit-network-main
+services:
+    pihole:
+        image: docker.io/pihole/pihole:2026.11.0@sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 512m
+                reservations:
+                    memory: 128m
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - test -s /run/secrets/owner-password && export WEBPASSWORD_FILE=owner-password && exec /usr/bin/start.sh
+        environment:
+            FTLCONF_database_maxDBdays: "0"
+            FTLCONF_dhcp_active: "false"
+            FTLCONF_dns_listeningMode: LOCAL
+            FTLCONF_dns_port: "53535"
+            FTLCONF_dns_queryLogging: "false"
+            FTLCONF_ntp_ipv4_active: "false"
+            FTLCONF_ntp_ipv6_active: "false"
+            FTLCONF_ntp_sync_active: "false"
+            FTLCONF_webserver_port: "8080"
+            STACKKITS_DNS_PASSWORD_FILE: /run/secrets/owner-password
+        volumes:
+            - pihole-config:/etc/pihole
+        networks:
+            - pihole-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::8080
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: network-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-network
+            io.stackkit.route.id: network-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8080"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-network-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-network-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-network-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-network-kombify-session.rule: Host(`network.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-network-kombify-session.service: stackkit-network
+            traefik.http.routers.stackkit-network-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-network-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-network-remote.entrypoints: remote
+            traefik.http.routers.stackkit-network-remote.rule: Host(`network.home.example`)
+            traefik.http.routers.stackkit-network-remote.service: stackkit-network
+            traefik.http.routers.stackkit-network.entrypoints: websecure
+            traefik.http.routers.stackkit-network.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-network.rule: Host(`network.home.example`)
+            traefik.http.routers.stackkit-network.tls: "true"
+            traefik.http.routers.stackkit-network.tls.certresolver: stackkits
+            traefik.http.services.stackkit-network.loadbalancer.server.port: "8080"
+            traefik.http.services.stackkit-network.loadbalancer.server.scheme: http
+        secrets:
+            - source: pihole-owner-password
+              target: /run/secrets/owner-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+networks:
+    pihole-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    pihole-config: {}
+secrets:
+    pihole-owner-password:
+        environment: STACKKIT_SECRET_PIHOLE_FILE_OWNER_PASSWORD

@@ -5,18 +5,19 @@ import "slices"
 // Trait names of #AppModuleV3Traits (plus the governed stop behavior), as
 // the engine admits them per module.
 const (
-	TraitHostNetwork          = "hostNetwork"
-	TraitLANListeners         = "lanListeners"
-	TraitPublishedPorts       = "publishedPorts"
-	TraitDevicePassthrough    = "devicePassthrough"
-	TraitAccelerator          = "accelerator"
-	TraitSandboxRuntime       = "sandboxRuntime"
-	TraitPeerNetworks         = "peerNetworks"
-	TraitBundledPlugin        = "bundledPlugin"
-	TraitDockerLifecycleOwner = "dockerLifecycleOwner"
-	TraitOwnHostSSH           = "ownHostSSH"
-	TraitStopSignal           = "stopSignal"
-	TraitInit                 = "init"
+	TraitHostNetwork            = "hostNetwork"
+	TraitLANListeners           = "lanListeners"
+	TraitPublishedPorts         = "publishedPorts"
+	TraitDevicePassthrough      = "devicePassthrough"
+	TraitAccelerator            = "accelerator"
+	TraitSandboxRuntime         = "sandboxRuntime"
+	TraitHostKernelCapabilities = "hostKernelCapabilities"
+	TraitPeerNetworks           = "peerNetworks"
+	TraitBundledPlugin          = "bundledPlugin"
+	TraitDockerLifecycleOwner   = "dockerLifecycleOwner"
+	TraitOwnHostSSH             = "ownHostSSH"
+	TraitStopSignal             = "stopSignal"
+	TraitInit                   = "init"
 )
 
 // traitAdmission lists, per trait, the only module components that may
@@ -28,8 +29,12 @@ const (
 // architecturev2renderer/engine_trait_admission_test.go keeps both in step
 // until Phase 2 deletes the legacy tables.
 var traitAdmission = map[string]map[string][]string{
-	TraitHostNetwork: {"stackkits-speechkit-runtime": {"speechkit-discovery"}},
+	TraitHostNetwork: {
+		"stackkits-speechkit-runtime":      {"speechkit-discovery"},
+		"stackkits-home-assistant-runtime": {HomeAssistantMatterComponentID, HomeAssistantHomeKitComponentID},
+	},
 	TraitLANListeners: {
+		"stackkits-pihole-runtime":       {"pihole"},
 		"stackkits-adguard-home-runtime": {"adguard-home"},
 		"stackkits-mosquitto-runtime":    {"mosquitto"},
 		"stackkits-speechkit-runtime":    {"speechkit"},
@@ -43,10 +48,18 @@ var traitAdmission = map[string]map[string][]string{
 		"stackkits-comfyui-runtime":     {"comfyui"},
 	},
 	TraitSandboxRuntime: {
-		"stackkits-openhands-runtime": {"openhands"},
-		"stackkits-paperclip-runtime": {"paperclip"},
+		"stackkits-openhands-runtime":      {"openhands"},
+		"stackkits-paperclip-runtime":      {"paperclip"},
+		"stackkits-opencode-runtime":       {"opencode"},
+		"stackkits-woodpecker-runtime":     {"woodpecker-agent"},
+		"stackkits-forgejo-runner-runtime": {"forgejo-runner"},
+	},
+	TraitHostKernelCapabilities: {
+		"stackkits-redroid-runtime":        {"redroid"},
+		"stackkits-dockur-windows-runtime": {"dockur-windows"},
 	},
 	TraitPeerNetworks: {
+		"stackkits-euro-office-runtime":         {"euro-office"},
 		"stackkits-mosquitto-runtime":           {"mosquitto"},
 		"stackkits-immich-public-proxy-runtime": {"immich-public-proxy"},
 		"stackkits-immich-kiosk-runtime":        {"immich-kiosk"},
@@ -61,6 +74,7 @@ var traitAdmission = map[string]map[string][]string{
 		"stackkits-paperclip-runtime":           {"paperclip"},
 		"stackkits-hermes-runtime":              {"hermes"},
 		"stackkits-speechkit-runtime":           {"speechkit"},
+		"stackkits-forgejo-runner-runtime":      {"forgejo-runner"},
 	},
 	TraitBundledPlugin: {
 		"stackkits-home-assistant-runtime": {"home-assistant"},
@@ -83,6 +97,7 @@ var traitAdmission = map[string]map[string][]string{
 	TraitInit: {
 		"stackkits-anythingllm-runtime":    {"anythingllm"},
 		"stackkits-workbench-host-runtime": {"workbench-host"},
+		"stackkits-opencode-runtime":       {"opencode"},
 	},
 }
 
@@ -98,4 +113,28 @@ func TraitAdmissions(trait string) map[string][]string {
 		result[module] = append([]string(nil), components...)
 	}
 	return result
+}
+
+var requiredHostKernelCapabilities = map[string]map[string][]string{
+	"stackkits-redroid-runtime":        {"redroid": {"kvm", "android-binder"}},
+	"stackkits-dockur-windows-runtime": {"dockur-windows": {"kvm", "tun"}},
+}
+
+// RequiredHostKernelCapabilities returns the exact Linux host kernel
+// capabilities a governed component must declare (nil if none).
+func RequiredHostKernelCapabilities(moduleRef, componentID string) []string {
+	caps := requiredHostKernelCapabilities[moduleRef][componentID]
+	if len(caps) == 0 {
+		return nil
+	}
+	return append([]string(nil), caps...)
+}
+
+// RequiredSandboxRuntime returns the mandatory OCI sandbox runtime ("runsc")
+// for a governed agent/CI component, or empty if the component is not sandbox-gated.
+func RequiredSandboxRuntime(moduleRef, componentID string) string {
+	if TraitAdmitted(TraitSandboxRuntime, moduleRef, componentID) {
+		return "runsc"
+	}
+	return ""
 }

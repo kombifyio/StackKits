@@ -264,9 +264,9 @@
         },
         "user": {
           "appAccessAway": false,
-          "authentication": "human",
-          "enrolledDeviceRequired": false,
-          "exposure": "local-only",
+          "authentication": "human+device",
+          "enrolledDeviceRequired": true,
+          "exposure": "remote-private",
           "ownerRemoteOptIn": false,
           "ownerStepUpRequired": false,
           "privilege": "user"
@@ -299,7 +299,6 @@
         "ai",
         "dev",
         "documents",
-        "remote",
         "network",
         "game",
         "mail",
@@ -311,6 +310,7 @@
         "smart-home-mqtt",
         "smart-home-zigbee",
         "automation-notifications",
+        "automation-workflows",
         "photos-share",
         "photos-kiosk",
         "photos-tools",
@@ -319,6 +319,10 @@
         "ai-harness",
         "ai-control-plane",
         "ai-gateway",
+        "dev-workbench",
+        "dev-ci",
+        "dev-test-devices",
+        "dev-browser-testing",
         "wiki"
       ]
     },
@@ -952,7 +956,6 @@
       "ai",
       "dev",
       "documents",
-      "remote",
       "network",
       "game",
       "mail",
@@ -964,6 +967,7 @@
       "smart-home-mqtt",
       "smart-home-zigbee",
       "automation-notifications",
+      "automation-workflows",
       "photos-share",
       "photos-kiosk",
       "photos-tools",
@@ -977,6 +981,9 @@
       "ai-gateway",
       "ai-vectors",
       "dev-workbench",
+      "dev-ci",
+      "dev-test-devices",
+      "dev-browser-testing",
       "wiki"
     ],
     "required": [

@@ -503,9 +503,11 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 		} else {
 			prior.Image = next.Image
 		}
-		// v2 adds only the outbound field. No other authority becomes mutable.
+		// v2 adds only the outbound and egressAllowlist fields. No other authority becomes mutable.
 		prior.APIVersion = next.APIVersion
 		prior.OutboundInternet = next.OutboundInternet
+		prior.EgressAllowlist = next.EgressAllowlist
+		prior.IntegrationOptions = next.IntegrationOptions
 		if prior.IsAdopted() && next.IsAdopted() && len(next.PublishedPorts) == 0 {
 			// An adopted application may give up its published host ports (for
 			// example to turn outbound off); it never adds or changes one.
@@ -515,10 +517,10 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 			prior.Hostname = next.Hostname
 		}
 		if !reflect.DeepEqual(prior, next) {
-			return out, errors.New("update changes only image, document version and outboundInternet; other application fields, the service set and the service order are immutable")
+			return out, errors.New("update changes only image, document version, outboundInternet, egressAllowlist and integrationOptions; other application fields, the service set and the service order are immutable")
 		}
-		if !b.Application.Firewalled() && current.Operation.Status != "pending" && current.State != "stopped" && !routingChanged && ownApplicationSameImages(current.Bundle.Application, b.Application) && reflect.DeepEqual(current.Bundle.Application.OutboundInternet, b.Application.OutboundInternet) && current.Bundle.Application.APIVersion == b.Application.APIVersion && len(current.Bundle.Application.PublishedPorts) == len(b.Application.PublishedPorts) && len(req.SecretMaterial) == 0 {
-			return out, errors.New("update requires a changed image, version, outboundInternet, published ports or secret rotation")
+		if !b.Application.Firewalled() && current.Operation.Status != "pending" && current.State != "stopped" && !routingChanged && ownApplicationSameImages(current.Bundle.Application, b.Application) && reflect.DeepEqual(current.Bundle.Application.OutboundInternet, b.Application.OutboundInternet) && slices.Equal(current.Bundle.Application.EgressAllowlist, b.Application.EgressAllowlist) && ownApplicationSameIntegrationOptions(current.Bundle.Application.IntegrationOptions, b.Application.IntegrationOptions) && current.Bundle.Application.APIVersion == b.Application.APIVersion && len(current.Bundle.Application.PublishedPorts) == len(b.Application.PublishedPorts) && len(req.SecretMaterial) == 0 {
+			return out, errors.New("update requires a changed image, version, outboundInternet, egressAllowlist, integrationOptions, published ports or secret rotation")
 		}
 	}
 	if req.Action == "rollback" {
@@ -553,6 +555,7 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 			if !b.Application.IsAdopted() {
 				b.Application.APIVersion = contract.APIVersion
 				b.Application.OutboundInternet = nil
+				b.Application.EgressAllowlist = nil
 			}
 			b.ResolvedImage = current.PreviousResolvedImage
 			b.ImageID = ""
@@ -639,7 +642,11 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 			rulesetDigest = current.Operation.Firewall.RulesetDigest
 		}
 		if req.Action == "create" || req.Action == "update" || req.Action == "render" || req.Action == "start" || req.Action == "restart" {
-			guard, e := observeFirewall(ctx, "stackkit-"+b.Application.WorkloadRef()+"-"+i.NodeRef+"_private", b.Application.OutboundEnabled())
+			allowlist := make([]ownappfirewall.AllowTarget, 0, len(b.Application.EgressAllowlist))
+			for _, target := range b.Application.EgressAllowlist {
+				allowlist = append(allowlist, ownappfirewall.AllowTarget{Host: target.Host, Port: target.Port, Protocol: target.Protocol})
+			}
+			guard, e := observeFirewall(ctx, "stackkit-"+b.Application.WorkloadRef()+"-"+i.NodeRef+"_private", b.Application.OutboundEnabled(), allowlist...)
 			if e != nil {
 				return out, e
 			}
@@ -1097,6 +1104,19 @@ func ownApplicationSameImages(prior, next contract.Application) bool {
 	return prior.Image == next.Image
 }
 
+// ownApplicationSameIntegrationOptions treats nil and an all-false struct as
+// equivalent (both opt-in flags off).
+func ownApplicationSameIntegrationOptions(prior, next *contract.IntegrationOptions) bool {
+	var a, b contract.IntegrationOptions
+	if prior != nil {
+		a = *prior
+	}
+	if next != nil {
+		b = *next
+	}
+	return a == b
+}
+
 // ownApplicationVolumesDiffer reports whether the declared named volumes of a
 // project differ, so retained data never changes its mount path.
 func ownApplicationVolumesDiffer(prior, next contract.Application) bool {
@@ -1113,12 +1133,18 @@ func ownApplicationVolumesDiffer(prior, next contract.Application) bool {
 }
 
 // firewallNotice states what the managed host firewall grants a firewalled
-// application: public IPv4 Internet, or with published ports only, nothing
-// but replies to connections made to it.
+// application: public IPv4 Internet, explicit per-target allowlist, or with
+// published ports only, nothing but replies to connections made to it.
 func firewallNotice(a contract.Application) string {
 	const reboot = "IPv6 disabled; after a host reboot it starts again only once the reviewed rules are restored and verified"
 	if !a.OutboundEnabled() {
+		if len(a.EgressAllowlist) > 0 {
+			return fmt.Sprintf("no general outbound Internet; explicit IPv4 egress allowlist (%d target(s)) and inbound replies only, through verified host firewall; %s", len(a.EgressAllowlist), reboot)
+		}
 		return "no outbound Internet; published ports and its hostname only answer connections made to it, through verified host firewall; " + reboot
+	}
+	if len(a.EgressAllowlist) > 0 {
+		return fmt.Sprintf("public IPv4 Internet plus explicit IPv4 egress allowlist (%d target(s)) through verified host firewall; no other home, host or special-use destinations; %s", len(a.EgressAllowlist), reboot)
 	}
 	return "public IPv4 Internet only through verified host firewall; no home, host or special-use destinations; " + reboot
 }

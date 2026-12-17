@@ -13,6 +13,10 @@ var workloadImageHealthcheckStartIntervals = map[string]string{
 	// HEALTHCHECK --interval=5m --start-period=5m --start-interval=5s
 	// (Immich and Immich Lite database).
 	"sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23": "5s",
+	// ghcr.io/matter-js/matterjs-server:1.6.1:
+	// HEALTHCHECK --interval=60s --timeout=10s --start-period=900s --start-interval=5s --retries=6
+	// (Home Assistant opt-in home-only Matter Server companion).
+	homeAssistantMatterServerImageDigest: "5s",
 }
 
 // WorkloadImageHealthcheckStartInterval returns the start interval a Compose

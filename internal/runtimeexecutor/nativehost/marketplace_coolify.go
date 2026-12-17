@@ -24,6 +24,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
@@ -43,23 +44,33 @@ type MarketplaceRevokedAccess struct {
 }
 
 type MarketplaceObservation struct {
-	Status             string                     `json:"status"`
-	RootAdmin          bool                       `json:"rootAdmin"`
-	RegistrationClosed bool                       `json:"registrationClosed"`
-	AutoUpdateDisabled bool                       `json:"autoUpdateDisabled"`
-	PocketIDClientID   string                     `json:"pocketIdClientId"`
-	ServerID           string                     `json:"serverId"`
-	Proxy              string                     `json:"proxy"`
-	APIPrivate         bool                       `json:"apiPrivate"`
-	Image              string                     `json:"image"`
-	UIProtected        bool                       `json:"uiProtected"`
-	OwnHostSSH         bool                       `json:"ownHostSSH"`
-	SSH                *marketplaceSSHObservation `json:"ssh,omitempty"`
+	Status              string                     `json:"status"`
+	RootAdmin           bool                       `json:"rootAdmin"`
+	RegistrationClosed  bool                       `json:"registrationClosed"`
+	AutoUpdateDisabled  bool                       `json:"autoUpdateDisabled"`
+	PocketIDClientID    string                     `json:"pocketIdClientId"`
+	ServerID            string                     `json:"serverId"`
+	Proxy               string                     `json:"proxy"`
+	APIPrivate          bool                       `json:"apiPrivate"`
+	Image               string                     `json:"image"`
+	UIProtected         bool                       `json:"uiProtected"`
+	TrustMode           string                     `json:"trustMode,omitempty"`
+	HostIsolated        bool                       `json:"hostIsolated"`
+	PrivateListenerAddr string                     `json:"privateListenerAddr,omitempty"`
+	OwnHostSSH          bool                       `json:"ownHostSSH"`
+	SSH                 *marketplaceSSHObservation `json:"ssh,omitempty"`
 	// APITokenAbilities and APITokenTeamWide are the read-back grant of the
 	// node's Coolify API token; APITokenRolled reports a roll on this Apply.
 	APITokenAbilities []string `json:"apiTokenAbilities"`
 	APITokenTeamWide  bool     `json:"apiTokenTeamWide"`
 	APITokenRolled    bool     `json:"apiTokenRolled"`
+	// Dedicated kombify-agent-apps project and least-privilege agent token
+	// read-back (ADR-0054 §3: read, write, deploy only; never read:sensitive or delete).
+	AgentProjectUUID     string   `json:"agentProjectUuid,omitempty"`
+	AgentProjectName     string   `json:"agentProjectName,omitempty"`
+	AgentEnvironmentName string   `json:"agentEnvironmentName,omitempty"`
+	AgentTokenAbilities  []string `json:"agentTokenAbilities,omitempty"`
+	AgentTokenRolled     bool     `json:"agentTokenRolled,omitempty"`
 	// RevokedForeignAccess counts root-team memberships and OIDC identities of
 	// other accounts that the bootstrap revoked on this Apply.
 	RevokedForeignAccess *MarketplaceRevokedAccess `json:"revokedForeignAccess,omitempty"`
@@ -93,9 +104,15 @@ type marketplaceCustody struct {
 	APIToken         string `json:"apiToken,omitempty"`
 	// PendingAPIToken is the replacement secret of an API token roll that has
 	// not been confirmed by the bootstrap yet.
-	PendingAPIToken string            `json:"pendingApiToken,omitempty"`
-	ServerID        string            `json:"serverId,omitempty"`
-	CuratedProjects map[string]string `json:"curatedProjects,omitempty"`
+	PendingAPIToken      string            `json:"pendingApiToken,omitempty"`
+	AgentProjectUUID     string            `json:"agentProjectUuid,omitempty"`
+	AgentEnvironmentName string            `json:"agentEnvironmentName,omitempty"`
+	AgentAPIToken        string            `json:"agentApiToken,omitempty"`
+	PendingAgentAPIToken string            `json:"pendingAgentApiToken,omitempty"`
+	TrustMode            string            `json:"trustMode,omitempty"`
+	PrivateListenerAddr  string            `json:"privateListenerAddr,omitempty"`
+	ServerID             string            `json:"serverId,omitempty"`
+	CuratedProjects      map[string]string `json:"curatedProjects,omitempty"`
 }
 
 func NewOSMarketplaceOperations(workspace string, upgrade ...MarketplaceUpgradeAuthority) (MarketplaceOperations, error) {
@@ -125,6 +142,10 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	if err := architecturev2renderer.ValidateMarketplaceCoolifyDocument(d); err != nil {
 		return MarketplaceObservation{}, err
 	}
+	posture, err := ResolveMarketplaceTrustBoundary(d)
+	if err != nil {
+		return MarketplaceObservation{}, err
+	}
 	owner, err := localevidence.LoadOwnerCustody(o.workspace)
 	if err != nil {
 		return MarketplaceObservation{}, err
@@ -143,6 +164,10 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	}
 	if localevidence.IsPlaceholderOwnerEmail(owner.PocketID.Email) {
 		return MarketplaceObservation{}, errors.New("Marketplace requires established Kit custody and the root owner's email")
+	}
+	scrubberBinary, err := marketplaceCookieScrubberBinary()
+	if err != nil {
+		return MarketplaceObservation{}, fmt.Errorf("Marketplace needs stackkit-server for the cookie scrubber: %w", err)
 	}
 	root, err := confinedfs.Open(o.workspace)
 	if err != nil {
@@ -170,6 +195,9 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	if err != nil {
 		return MarketplaceObservation{}, err
 	}
+	if err := ValidateMarketplaceTrustTransition(state.TrustMode, state.PrivateListenerAddr, state.ServerID != "" || state.APIToken != "", posture); err != nil {
+		return MarketplaceObservation{}, err
+	}
 	service, err := localowner.NewService(o.workspace)
 	if err != nil {
 		return MarketplaceObservation{}, err
@@ -192,7 +220,7 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 		return MarketplaceObservation{}, err
 	}
 	defer clear(secret)
-	if err := o.prepareMarketplace(view, state, owner.PocketID.Email, client.Issuer, d); err != nil {
+	if err := o.prepareMarketplace(view, state, owner.PocketID.Email, client.Issuer, d, posture, scrubberBinary); err != nil {
 		return MarketplaceObservation{}, err
 	}
 	directory := filepath.Join(o.workspace, filepath.FromSlash(marketplaceDirectory))
@@ -214,10 +242,7 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	if state.ServerID == "" || browserCAReload {
 		args = append(args, "--force-recreate")
 	}
-	args = append(args, "coolify")
-	if scrubberBinary, scrubberErr := marketplaceCookieScrubberBinary(); scrubberErr == nil && scrubberBinary != "" {
-		args = append(args, "coolify-cookie-scrubber")
-	}
+	args = append(args, "coolify", "coolify-cookie-scrubber")
 	if _, err := o.compose(ctx, directory, nil, args...); err != nil {
 		return MarketplaceObservation{}, fmt.Errorf("start Marketplace application: %w", err)
 	}
@@ -231,15 +256,37 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	// A held token whose grant differs from the current least-privilege grant
 	// is rolled, never reissued. The replacement secret is saved before the
 	// bootstrap runs, so an interrupted roll is resumed with the same secret.
+	custodyChanged := false
 	if state.APIToken != "" && state.PendingAPIToken == "" {
 		if state.PendingAPIToken, err = marketplaceRollCandidate(state.APIToken); err != nil {
 			return MarketplaceObservation{}, err
 		}
+		custodyChanged = true
+	}
+	if state.AgentAPIToken != "" && state.PendingAgentAPIToken == "" {
+		if state.PendingAgentAPIToken, err = marketplaceRollCandidate(state.AgentAPIToken); err != nil {
+			return MarketplaceObservation{}, err
+		}
+		custodyChanged = true
+	}
+	if custodyChanged {
 		if err := saveMarketplaceCustody(view, state); err != nil {
 			return MarketplaceObservation{}, err
 		}
 	}
-	input, _ := json.Marshal(map[string]string{"ownerEmail": owner.PocketID.Email, "ownerSubject": ownerBinding.PocketIDSubject, "clientId": client.ClientID, "clientSecret": string(secret), "issuer": client.Issuer, "origin": "https://" + d.Host(), "existingToken": state.APIToken, "rollToken": state.PendingAPIToken})
+	input, _ := json.Marshal(map[string]string{
+		"ownerEmail":         owner.PocketID.Email,
+		"ownerSubject":       ownerBinding.PocketIDSubject,
+		"clientId":           client.ClientID,
+		"clientSecret":       string(secret),
+		"issuer":             client.Issuer,
+		"origin":             "https://" + d.Host(),
+		"existingToken":      state.APIToken,
+		"rollToken":          state.PendingAPIToken,
+		"agentProjectName":   marketplaceAgentProjectName,
+		"existingAgentToken": state.AgentAPIToken,
+		"rollAgentToken":     state.PendingAgentAPIToken,
+	})
 	defer clear(input)
 	raw, err := o.compose(ctx, directory, input, "exec", "-T", "coolify", "php", "-r", strings.TrimPrefix(marketplaceBootstrapPHP, "<?php\n"))
 	if err != nil {
@@ -249,10 +296,14 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	var result struct {
 		Observation MarketplaceObservation `json:"observation"`
 		Token       string                 `json:"token"`
+		AgentToken  string                 `json:"agentToken"`
 	}
 	if json.Unmarshal(raw, &result) != nil || !result.Observation.RootAdmin || !result.Observation.RegistrationClosed || !result.Observation.AutoUpdateDisabled ||
 		result.Observation.Proxy != "NONE" || result.Observation.ServerID == "" || result.Token == "" ||
-		!slices.Equal(result.Observation.APITokenAbilities, marketplaceAPITokenAbilities) || !result.Observation.APITokenTeamWide {
+		!slices.Equal(result.Observation.APITokenAbilities, marketplaceAPITokenAbilities) || !result.Observation.APITokenTeamWide ||
+		result.Observation.AgentProjectName != marketplaceAgentProjectName || result.Observation.AgentProjectUUID == "" ||
+		result.Observation.AgentEnvironmentName != marketplaceAgentEnvironmentName || result.AgentToken == "" ||
+		!slices.Equal(result.Observation.AgentTokenAbilities, marketplaceAgentTokenAbilities) {
 		return MarketplaceObservation{}, errors.New("Marketplace admin bootstrap failed closed; its private installation is retained for repair")
 	}
 	if state.ServerID != "" && state.ServerID != result.Observation.ServerID {
@@ -261,7 +312,16 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 	if state.APIToken != "" && result.Token != state.APIToken && result.Token != state.PendingAPIToken {
 		return MarketplaceObservation{}, errors.New("Marketplace API token changed outside its roll; preserve its node custody")
 	}
+	if state.AgentProjectUUID != "" && state.AgentProjectUUID != result.Observation.AgentProjectUUID {
+		return MarketplaceObservation{}, errors.New("Marketplace agent project identity changed; preserve its node custody")
+	}
+	if state.AgentAPIToken != "" && result.AgentToken != state.AgentAPIToken && result.AgentToken != state.PendingAgentAPIToken {
+		return MarketplaceObservation{}, errors.New("Marketplace agent API token changed outside its roll; preserve its node custody")
+	}
 	state.APIToken, state.PendingAPIToken, state.ServerID = result.Token, "", result.Observation.ServerID
+	state.AgentProjectUUID, state.AgentEnvironmentName = result.Observation.AgentProjectUUID, result.Observation.AgentEnvironmentName
+	state.AgentAPIToken, state.PendingAgentAPIToken = result.AgentToken, ""
+	state.TrustMode, state.PrivateListenerAddr = string(posture.Mode), posture.PrivateListenerAddr
 	if err := saveMarketplaceCustody(view, state); err != nil {
 		return MarketplaceObservation{}, err
 	}
@@ -281,7 +341,7 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 			return MarketplaceObservation{}, err
 		}
 	}
-	if d.Route.ID != "" {
+	if !posture.HostIsolated && d.Route.ID != "" {
 		if err := retryMarketplaceStep(ctx, "private-ui", 90*time.Second, 2*time.Second, func(ctx context.Context) error {
 			return o.verifyPrivateUI(ctx, d)
 		}); err != nil {
@@ -289,12 +349,21 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 		}
 		result.Observation.UIProtected = true
 	}
-	sshObservation, err := o.ensureMarketplaceSSH(ctx, view, state)
-	if err != nil {
-		return MarketplaceObservation{}, marketplaceStepFailed("own-host-ssh", err)
+	result.Observation.TrustMode = string(posture.Mode)
+	result.Observation.HostIsolated = posture.HostIsolated
+	result.Observation.PrivateListenerAddr = posture.PrivateListenerAddr
+	if posture.CoreHostSSHAllowed {
+		sshObservation, err := o.ensureMarketplaceSSH(ctx, view, state)
+		if err != nil {
+			return MarketplaceObservation{}, marketplaceStepFailed("own-host-ssh", err)
+		}
+		result.Observation.OwnHostSSH = sshObservation.OwnHostAuthenticated && sshObservation.OutsidePolicyPreserved
+		result.Observation.SSH = &sshObservation
+	} else {
+		// ADR-0054 §3 isolated-extension-vm: ZERO Core-host SSH binding.
+		result.Observation.OwnHostSSH = false
+		result.Observation.SSH = nil
 	}
-	result.Observation.OwnHostSSH = sshObservation.OwnHostAuthenticated && sshObservation.OutsidePolicyPreserved
-	result.Observation.SSH = &sshObservation
 	result.Observation.Status = "ready"
 	result.Observation.APIPrivate = true
 	result.Observation.PocketIDClientID = client.ClientID
@@ -344,7 +413,7 @@ func (o *osMarketplaceOperations) loadMarketplaceCustody(ctx context.Context, vi
 				return state, errors.New("Marketplace private bootstrap material is incomplete; preserve custody and repair it before applying")
 			}
 		}
-		if (state.APIToken == "") != (state.ServerID == "") || (state.PendingAPIToken != "" && state.APIToken == "") {
+		if (state.APIToken == "") != (state.ServerID == "") || (state.PendingAPIToken != "" && state.APIToken == "") || (state.PendingAgentAPIToken != "" && state.AgentAPIToken == "") || ((state.AgentAPIToken != "") != (state.AgentProjectUUID != "")) {
 			return state, errors.New("Marketplace API token and server custody are inconsistent")
 		}
 		composeFile, err := view.Open("compose.yaml")
@@ -440,10 +509,14 @@ func saveMarketplaceCustody(view confinedfs.View, state marketplaceCustody) erro
 	return err
 }
 
-func (o *osMarketplaceOperations) prepareMarketplace(view confinedfs.View, s marketplaceCustody, email, issuer string, d architecturev2renderer.MarketplaceCoolifyDocument) error {
-	_, coreNetwork, err := marketplaceCoreRuntime(d)
-	if err != nil {
-		return err
+func (o *osMarketplaceOperations) prepareMarketplace(view confinedfs.View, s marketplaceCustody, email, issuer string, d architecturev2renderer.MarketplaceCoolifyDocument, posture coolify.TrustPosture, scrubberBinary string) error {
+	var coreNetwork string
+	if !posture.HostIsolated {
+		var err error
+		_, coreNetwork, err = marketplaceCoreRuntime(d)
+		if err != nil {
+			return err
+		}
 	}
 	extraHosts, err := marketplaceIssuerHosts(d, issuer)
 	if err != nil {
@@ -486,98 +559,17 @@ func (o *osMarketplaceOperations) prepareMarketplace(view confinedfs.View, s mar
 			return err
 		}
 	}
-	scrubberBinary, scrubberErr := marketplaceCookieScrubberBinary()
-	services := map[string]any{}
-	for _, c := range d.Components {
-		entry := map[string]any{"image": c.ImageRef + "@" + c.ImageDigest, "restart": "unless-stopped", "mem_limit": c.MemoryLimit, "networks": []string{"marketplace"}, "labels": map[string]string{"stackkit.owner.ref": s.OwnerRef, "stackkit.owner.node": s.NodeRef, "stackkit.owner.workload": "marketplace", "traefik.enable": "false"}}
-		switch c.ID {
-		case "coolify":
-			entry["env_file"] = []string{"./coolify.env"}
-			entry["ports"] = []string{"127.0.0.1::8080"}
-			entry["extra_hosts"] = extraHosts
-			entry["volumes"] = []string{"./coolify.env:/var/www/html/.env:ro", "./ca-bundle.crt:/etc/ssl/certs/stackkit-ca-bundle.crt:ro", "./php-trust.ini:/usr/local/etc/php/conf.d/zzzz-stackkit-trust.ini:ro", "marketplace-ssh:/var/www/html/storage/app/ssh", "marketplace-applications:/var/www/html/storage/app/applications", "marketplace-databases:/var/www/html/storage/app/databases", "marketplace-services:/var/www/html/storage/app/services", "marketplace-backups:/var/www/html/storage/app/backups", "marketplace-images:/var/www/html/storage/app/images"}
-			if scrubberErr == nil && scrubberBinary != "" {
-				coolifyNets := []string{"marketplace", "coolify-edge"}
-				if d.KitRef != "basement-kit" {
-					coolifyNets = append(coolifyNets, "kit-core")
-				}
-				entry["networks"] = coolifyNets
-			} else {
-				entry["networks"] = []string{"marketplace", "kit-core"}
-				if d.Route.ID != "" {
-					labels := standaloneComposeRouteLabels(d.Route, false)
-					labels["stackkit.owner.ref"], labels["stackkit.owner.node"], labels["stackkit.owner.workload"] = s.OwnerRef, s.NodeRef, "marketplace"
-					entry["labels"] = labels
-				}
-			}
-			entry["depends_on"] = map[string]any{"postgres": map[string]string{"condition": "service_healthy"}, "redis": map[string]string{"condition": "service_healthy"}}
-			entry["healthcheck"] = map[string]any{"test": []string{"CMD-SHELL", "curl --fail http://127.0.0.1:8080/api/health && curl --fail http://127.0.0.1:6001/up"}, "interval": "5s", "start_period": "60s", "retries": 36, "timeout": "3s"}
-		case "postgres":
-			entry["environment"] = map[string]string{"POSTGRES_USER": "coolify", "POSTGRES_PASSWORD": s.DatabasePassword, "POSTGRES_DB": "coolify"}
-			entry["volumes"] = []string{"marketplace-postgres:/var/lib/postgresql/data"}
-			entry["healthcheck"] = map[string]any{"test": []string{"CMD", "pg_isready", "-U", "coolify", "-d", "coolify"}, "interval": "5s", "retries": 20, "timeout": "3s"}
-		case "redis":
-			entry["environment"] = map[string]string{"REDIS_PASSWORD": s.RedisPassword}
-			entry["command"] = []string{"sh", "-c", "exec redis-server --save 20 1 --loglevel warning --requirepass \"$$REDIS_PASSWORD\""}
-			entry["volumes"] = []string{"marketplace-redis:/data"}
-			entry["healthcheck"] = map[string]any{"test": []string{"CMD-SHELL", "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep -q PONG"}, "interval": "5s", "retries": 20, "timeout": "3s"}
-		}
-		services[c.ID] = entry
-	}
-	networks := map[string]any{
-		"marketplace": map[string]any{},
-		"kit-core":    map[string]any{"external": true, "name": coreNetwork},
-	}
-	if scrubberErr == nil && scrubberBinary != "" {
-		networks["coolify-edge"] = map[string]any{}
-		scrubberLabels := map[string]string{
-			"stackkit.owner.ref":      s.OwnerRef,
-			"stackkit.owner.node":     s.NodeRef,
-			"stackkit.owner.workload": "marketplace",
-			"traefik.enable":          "false",
-		}
-		if d.Route.ID != "" {
-			scrubberRoute := d.Route
-			scrubberRoute.TargetPort = 8089
-			scrubberLabels = standaloneComposeRouteLabels(scrubberRoute, false)
-			scrubberLabels["stackkit.owner.ref"] = s.OwnerRef
-			scrubberLabels["stackkit.owner.node"] = s.NodeRef
-			scrubberLabels["stackkit.owner.workload"] = "marketplace"
-			scrubberLabels["traefik.docker.network"] = coreNetwork
-		}
-		services["coolify-cookie-scrubber"] = map[string]any{
-			"image":        "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
-			"restart":      "unless-stopped",
-			"mem_limit":    "128m",
-			"user":         "65532:65532",
-			"read_only":    true,
-			"cap_drop":     []string{"ALL"},
-			"security_opt": []string{"no-new-privileges:true"},
-			"networks":     []string{"kit-core", "coolify-edge"},
-			"volumes":      []string{scrubberBinary + ":/usr/local/bin/stackkit-server:ro"},
-			"command": []string{
-				"/usr/local/bin/stackkit-server",
-				"--mode=cookie-scrubber",
-				"--scrubber-listen=0.0.0.0:8089",
-				"--scrubber-upstream=http://coolify:8080",
-				"--scrubber-tinyauth-cookies=tinyauth,tinyauth_session",
-			},
-			"depends_on": map[string]any{"coolify": map[string]string{"condition": "service_healthy"}},
-			"healthcheck": map[string]any{
-				"test":         []string{"CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8089/.well-known/stackkit/cookie-scrubber/healthz"},
-				"interval":     "5s",
-				"timeout":      "3s",
-				"retries":      12,
-				"start_period": "5s",
-			},
-			"labels": scrubberLabels,
-		}
-	}
-	volumes := map[string]any{}
-	for _, name := range []string{"marketplace-postgres", "marketplace-redis", "marketplace-ssh", "marketplace-applications", "marketplace-databases", "marketplace-services", "marketplace-backups", "marketplace-images"} {
-		volumes[name] = map[string]any{}
-	}
-	raw, err := yaml.Marshal(map[string]any{"name": marketplaceProject, "services": services, "volumes": volumes, "networks": networks})
+	raw, err := BuildMarketplaceComposeDocument(MarketplaceComposeRenderInput{
+		OwnerRef:         s.OwnerRef,
+		NodeRef:          s.NodeRef,
+		DatabasePassword: s.DatabasePassword,
+		RedisPassword:    s.RedisPassword,
+		CoreNetwork:      coreNetwork,
+		ExtraHosts:       extraHosts,
+		ScrubberBinary:   scrubberBinary,
+		Document:         d,
+		Posture:          posture,
+	})
 	if err != nil {
 		return err
 	}
@@ -617,7 +609,7 @@ func marketplaceCookieScrubberBinary() (string, error) {
 // its core network, which a host-gateway entry would shadow.
 func marketplaceIssuerHosts(d architecturev2renderer.MarketplaceCoolifyDocument, issuer string) ([]string, error) {
 	hosts := []string{"host.docker.internal:host-gateway"}
-	if d.KitRef != "basement-kit" {
+	if d.KitRef != "basement-kit" || d.IsIsolatedExtensionVM() {
 		return hosts, nil
 	}
 	parsed, err := url.Parse(issuer)
@@ -674,6 +666,17 @@ func (o *osMarketplaceOperations) endpoint(ctx context.Context, directory string
 // at Coolify 4.7 creating a project, and controlling the owner's store apps
 // across projects, need a team-wide token, so it carries no project scope.
 var marketplaceAPITokenAbilities = []string{"read", "write", "deploy", "delete"}
+
+// marketplaceAgentProjectName and marketplaceAgentTokenAbilities implement the
+// ADR-0054 §3 Layer-3 agent boundary: one dedicated Coolify project and one
+// separate Sanctum token holding ONLY read, write and deploy (never delete or
+// read:sensitive).
+const (
+	marketplaceAgentProjectName     = "kombify-agent-apps"
+	marketplaceAgentEnvironmentName = "production"
+)
+
+var marketplaceAgentTokenAbilities = []string{"read", "write", "deploy"}
 
 // marketplaceRollCandidate is the replacement plain-text token of a roll.
 // Rolling keeps the Sanctum row, so the candidate keeps the held token's ID
@@ -879,7 +882,50 @@ try {
  $issued=$tokenModel::findToken($token);
  $got=is_array($issued?->abilities)?$issued->abilities:[];sort($got);
  if (!$issued || $issued->name!=='stackkit-node-marketplace' || $issued->tokenable_type!==App\Models\User::class || (int)$issued->tokenable_id!==$root->id || !is_array($issued->abilities) || $issued->scopes!==null || (int)$issued->team_id!==0 || $issued->expires_at!==null || $issued->paused_at!==null || $got!==$wanted) {throw new RuntimeException('API token grant readback differs');}
+ $phase='agent-project';
+ $agentProjectName=$input['agentProjectName']??'kombify-agent-apps';
+ if ($agentProjectName!=='kombify-agent-apps') {throw new RuntimeException('Unexpected agent project name');}
+ $agentProjects=App\Models\Project::where('team_id',0)->where('name',$agentProjectName)->get();
+ if ($agentProjects->count()>1) {throw new RuntimeException('Ambiguous kombify-agent-apps project');}
+ $agentProject=$agentProjects->first();
+ if (!$agentProject) {
+  $agentProject=App\Models\Project::create(['name'=>$agentProjectName,'description'=>'StackKits governed Layer-3 apps (Dev, Sites Factory, Agent)','team_id'=>0]);
+ }
+ if (!$agentProject || !is_string($agentProject->uuid) || $agentProject->uuid==='') {throw new RuntimeException('Agent project creation failed');}
+ $agentEnv=$agentProject->environments()->where('name','production')->first();
+ if (!$agentEnv) {
+  $agentEnv=$agentProject->environments()->create(['name'=>'production']);
+ }
+ if (!$agentEnv || $agentEnv->name!=='production') {throw new RuntimeException('Agent project production environment missing');}
+ $phase='agent-api-token';
+ // ADR-0054 §3: separate agent token strictly limited to read, write, deploy.
+ // NEVER delete, NEVER read:sensitive, NEVER write:sensitive, NEVER root.
+ $agentAbilities=['read','write','deploy'];
+ $agentHeld=$input['existingAgentToken']??'';$agentRoll=$input['rollAgentToken']??'';$agentRolled=false;
+ $agentWanted=$agentAbilities;sort($agentWanted);
+ if ($agentHeld!=='') {
+  [$aHeldId,$aHeldSecret]=array_pad(explode('|',$agentHeld,2),2,'');[$aRollId,$aRollSecret]=array_pad(explode('|',$agentRoll,2),2,'');
+  if ($aHeldSecret==='' || $aRollSecret==='' || $aRollId!==$aHeldId || !ctype_digit($aHeldId)) {throw new RuntimeException('Agent API token custody is incomplete');}
+  $aRow=$tokenModel::find((int)$aHeldId);
+  if (!$aRow || $aRow->name!=='stackkit-agent-marketplace' || $aRow->tokenable_type!==App\Models\User::class || (int)$aRow->tokenable_id!==$root->id) {throw new RuntimeException('Agent API token custody differs from Coolify');}
+  if ($aRow->paused_at!==null) {throw new RuntimeException('Agent API token is paused in Coolify');}
+  $aIsHeld=hash_equals($aRow->token,hash('sha256',$aHeldSecret));$aIsRolled=hash_equals($aRow->token,hash('sha256',$aRollSecret));
+  if (!$aIsHeld && !$aIsRolled) {throw new RuntimeException('Agent API token custody differs from Coolify');}
+  $aGrant=$aRow->abilities??[];sort($aGrant);
+  $aDiffers=$aGrant!==$agentWanted || $aRow->scopes!==null || (int)$aRow->team_id!==0 || $aRow->expires_at!==null;
+  if ($aIsRolled) {$agentToken=$agentRoll;}
+  if ($aDiffers) {
+   $aRow->forceFill(['abilities'=>$agentAbilities,'scopes'=>null,'team_id'=>0,'expires_at'=>null,'token'=>hash('sha256',$aRollSecret),'last_used_at'=>null])->save();
+   $agentToken=$agentRoll;$agentRolled=true;
+  } elseif ($aIsHeld) {$agentToken=$agentHeld;}
+ } else {
+  if ($root->tokens()->where('name','stackkit-agent-marketplace')->exists()) {throw new RuntimeException('Uncertain agent API token issuance; inspect custody');}
+  $agentToken=$root->createToken('stackkit-agent-marketplace',$agentAbilities,null,0)->plainTextToken;
+ }
+ $agentIssued=$tokenModel::findToken($agentToken);
+ $agentGot=is_array($agentIssued?->abilities)?$agentIssued->abilities:[];sort($agentGot);
+ if (!$agentIssued || $agentIssued->name!=='stackkit-agent-marketplace' || $agentIssued->tokenable_type!==App\Models\User::class || (int)$agentIssued->tokenable_id!==$root->id || !is_array($agentIssued->abilities) || $agentIssued->scopes!==null || (int)$agentIssued->team_id!==0 || $agentIssued->expires_at!==null || $agentIssued->paused_at!==null || $agentGot!==$agentWanted) {throw new RuntimeException('Agent API token grant readback differs');}
  $phase='observation';
- echo json_encode(['token'=>$token,'observation'=>['revokedForeignAccess'=>$revoked,'rootAdmin'=>true,'registrationClosed'=>!$settings->is_registration_enabled,'autoUpdateDisabled'=>!$settings->is_auto_update_enabled,'serverId'=>$server->uuid,'proxy'=>$proxy['type'],'apiTokenAbilities'=>$abilities,'apiTokenTeamWide'=>$issued->scopes===null,'apiTokenRolled'=>$rolled]],JSON_THROW_ON_ERROR);
+ echo json_encode(['token'=>$token,'agentToken'=>$agentToken,'observation'=>['revokedForeignAccess'=>$revoked,'rootAdmin'=>true,'registrationClosed'=>!$settings->is_registration_enabled,'autoUpdateDisabled'=>!$settings->is_auto_update_enabled,'serverId'=>$server->uuid,'proxy'=>$proxy['type'],'apiTokenAbilities'=>$abilities,'apiTokenTeamWide'=>$issued->scopes===null,'apiTokenRolled'=>$rolled,'agentProjectUuid'=>$agentProject->uuid,'agentProjectName'=>$agentProject->name,'agentEnvironmentName'=>$agentEnv->name,'agentTokenAbilities'=>$agentAbilities,'agentTokenRolled'=>$agentRolled]],JSON_THROW_ON_ERROR);
 } catch (Throwable $e) {fwrite(STDERR,"Marketplace bootstrap postcondition failed: ".$phase." (".get_class($e).")\n");exit(1);}
 `

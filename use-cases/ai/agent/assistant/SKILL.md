@@ -13,11 +13,38 @@ password from `stackkit secrets reveal --workload ai-assistant --slot dashboard-
 
 ## First chat
 
-1. Pull a model in Open WebUI (or `ollama pull`). The seeded default is
-   `qwen3.5:9b`; another pulled model is set with `model.default` in the
-   dashboard or `hermes config`.
+1. Pull a model first. With the default chat module (Open WebUI) pull it in
+   Open WebUI or with `ollama pull`; with AnythingLLM as the chat module pull
+   it from the node's Ollama. Hermes talks to Ollama itself, so it needs the
+   model in Ollama either way. The seeded default is `qwen3.5:9b`; another
+   pulled model is set with `model.default` in the dashboard or `hermes config`.
 2. Open the dashboard and chat. Memory, skills and sessions persist under
    HERMES_HOME and are backed up.
+
+## Which chat module is installed
+
+Private AI has two executable chat alternatives of the same `ai` workload:
+**Open WebUI** (default, `ai=private-ai`) and **AnythingLLM**
+(`ai.chat=anythingllm`). Both run the same Ollama, so the steps above apply
+to either. Where the two differ:
+
+- The model manager `stackkit setup ai` belongs to the Open WebUI alternative.
+  With AnythingLLM selected there is no StackKits model action; the owner pulls
+  models into Ollama and selects them in AnythingLLM's own settings.
+- `stackkit setup ai-connect` and `stackkit setup ai-provider` are refused
+  unless the Open WebUI alternative is selected. Do not suggest them on an
+  AnythingLLM installation.
+- AnythingLLM parses documents with its own collector, so the Tika and Docling
+  document-parsing add-ons are refused with it.
+
+## Connecting to Paperclip
+
+When the Private AI agent control plane (`ai.agent-control-plane=paperclip`) is
+also installed, Paperclip reaches Hermes on the shared private AI network at
+`http://hermes:8642` (the Hermes API server port, distinct from the dashboard
+on port 9119) through its `hermes_gateway` adapter once the owner enables the
+Hermes API server and configures its API key in Hermes. Keeping the API server
+off until granted is the StackKits default.
 
 ## What the assistant may do
 

@@ -5,13 +5,14 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"sync"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 )
 
 //go:embed surfaces.json
@@ -42,10 +43,11 @@ type ProductMCP struct {
 }
 
 type API struct {
-	ID       string `json:"id"`
-	Protocol string `json:"protocol"`
-	Purpose  string `json:"purpose"`
-	Auth     string `json:"auth"`
+	Alternatives []string `json:"alternatives,omitempty"`
+	ID           string   `json:"id"`
+	Protocol     string   `json:"protocol"`
+	Purpose      string   `json:"purpose"`
+	Auth         string   `json:"auth"`
 }
 
 type Skill struct {
@@ -79,8 +81,10 @@ type Knowledge struct {
 }
 
 type CLIHelper struct {
-	Command string `json:"command"`
-	Purpose string `json:"purpose"`
+	Requires     map[string]string `json:"requires,omitempty"`
+	Alternatives []string          `json:"alternatives,omitempty"`
+	Command      string            `json:"command"`
+	Purpose      string            `json:"purpose"`
 }
 
 type ConfigBaseline struct {
@@ -90,18 +94,20 @@ type ConfigBaseline struct {
 }
 
 type Surface struct {
-	Ref            string         `json:"ref"`
-	Version        string         `json:"version,omitempty"`
-	EquipPolicy    string         `json:"equipPolicy"`
-	LifecycleMCP   LifecycleMCP   `json:"lifecycleMcp"`
-	ProductMCPs    []ProductMCP   `json:"productMcps"`
-	APIs           []API          `json:"apis"`
-	Skills         []Skill        `json:"skills"`
-	Operations     []Operation    `json:"operations"`
-	Knowledge      *Knowledge     `json:"knowledge,omitempty"`
-	CLIHelpers     []CLIHelper    `json:"cliHelpers"`
-	ConfigBaseline ConfigBaseline `json:"configBaseline"`
-	UIModules      []UIModule     `json:"uiModules,omitempty"`
+	ProductAlternatives []string          `json:"productAlternatives,omitempty"`
+	Ref                 string            `json:"ref"`
+	Version             string            `json:"version,omitempty"`
+	EquipPolicy         string            `json:"equipPolicy"`
+	LifecycleMCP        LifecycleMCP      `json:"lifecycleMcp"`
+	ProductMCPs         []ProductMCP      `json:"productMcps"`
+	APIs                []API             `json:"apis"`
+	Skills              []Skill           `json:"skills"`
+	Operations          []Operation       `json:"operations"`
+	Knowledge           *Knowledge        `json:"knowledge,omitempty"`
+	CLIHelpers          []CLIHelper       `json:"cliHelpers"`
+	ConfigBaseline      ConfigBaseline    `json:"configBaseline"`
+	UIModuleRequires    map[string]string `json:"uiModuleRequires,omitempty"`
+	UIModules           []UIModule        `json:"uiModules,omitempty"`
 }
 
 type Document struct {
@@ -145,8 +151,13 @@ func loadEmbeddedCatalogReadOnly() (map[string]Surface, error) {
 
 func cloneSurface(src Surface) Surface {
 	dst := src
+	dst.ProductAlternatives = slices.Clone(src.ProductAlternatives)
+	dst.UIModuleRequires = maps.Clone(src.UIModuleRequires)
 	dst.ProductMCPs = slices.Clone(src.ProductMCPs)
 	dst.APIs = slices.Clone(src.APIs)
+	for i := range dst.APIs {
+		dst.APIs[i].Alternatives = slices.Clone(src.APIs[i].Alternatives)
+	}
 	if src.Skills != nil {
 		dst.Skills = make([]Skill, len(src.Skills))
 		for i, sk := range src.Skills {
@@ -176,6 +187,10 @@ func cloneSurface(src Surface) Surface {
 		dst.Knowledge = &k
 	}
 	dst.CLIHelpers = slices.Clone(src.CLIHelpers)
+	for i := range dst.CLIHelpers {
+		dst.CLIHelpers[i].Requires = maps.Clone(src.CLIHelpers[i].Requires)
+		dst.CLIHelpers[i].Alternatives = slices.Clone(src.CLIHelpers[i].Alternatives)
+	}
 	if src.UIModules != nil {
 		dst.UIModules = make([]UIModule, len(src.UIModules))
 		for i, module := range src.UIModules {
@@ -202,52 +217,94 @@ func LoadEmbeddedCatalog() (map[string]Surface, error) {
 	return out, nil
 }
 
-func Project(selected []string, catalog map[string]Surface) Document {
-	doc := Document{
-		SchemaVersion:        SchemaVersion,
-		ContainsSecretValues: false,
-		UseCases:             []Surface{},
+// Project emits only the interfaces of applications selected for each use case.
+func Project(selected map[string]string, catalog map[string]Surface) (Document, error) {
+	groups, err := architecturev2.GroupSelectedApplications(selected)
+	if err != nil {
+		return Document{}, err
 	}
-	seen := map[string]struct{}{}
+	doc := Document{SchemaVersion: SchemaVersion, UseCases: []Surface{}}
 	var refs []string
-	for _, ref := range selected {
-		if ref == "" {
-			continue
-		}
-		if _, dup := seen[ref]; dup {
-			continue
-		}
-		seen[ref] = struct{}{}
+	for ref := range groups {
 		if _, ok := catalog[ref]; ok {
 			refs = append(refs, ref)
 		}
 	}
 	sort.Strings(refs)
 	for _, ref := range refs {
-		surface := catalog[ref]
+		surface := cloneSurface(catalog[ref])
 		surface.Ref = ref
+		choices := groups[ref]
+		selectedHere := func(alternatives []string) bool {
+			if len(alternatives) == 0 {
+				return true
+			}
+			for _, choice := range choices {
+				if slices.Contains(alternatives, choice) {
+					return true
+				}
+			}
+			return false
+		}
+		hasProduct := choices[ref] != "" && (len(surface.ProductAlternatives) == 0 || slices.Contains(surface.ProductAlternatives, choices[ref]))
+		surface.ProductAlternatives = nil
+		for workload, required := range surface.UIModuleRequires {
+			if choices[workload] != required {
+				surface.UIModules = nil
+				break
+			}
+		}
+		surface.UIModuleRequires = nil
+		if !hasProduct {
+			surface.ProductMCPs = nil
+			surface.UIModules = nil
+			surface.ConfigBaseline = ConfigBaseline{Status: "omitted", Reason: "The selected alternative uses its own setup."}
+		}
 		if surface.ProductMCPs == nil {
 			surface.ProductMCPs = []ProductMCP{}
 		}
-		if surface.APIs == nil {
-			surface.APIs = []API{}
-		}
-		localSkills := make([]Skill, 0, len(surface.Skills))
-		for _, skill := range surface.Skills {
-			if skill.Surface == "local" {
-				localSkills = append(localSkills, skill)
+		apis := make([]API, 0, len(surface.APIs))
+		for _, api := range surface.APIs {
+			if (hasProduct || len(api.Alternatives) > 0) && selectedHere(api.Alternatives) {
+				api.Alternatives = nil
+				apis = append(apis, api)
 			}
 		}
-		surface.Skills = localSkills
+		surface.APIs = apis
+		helpers := make([]CLIHelper, 0, len(surface.CLIHelpers))
+	helperLoop:
+		for _, helper := range surface.CLIHelpers {
+			for workload, choice := range helper.Requires {
+				if choices[workload] != choice {
+					continue helperLoop
+				}
+			}
+			helper.Requires = nil
+			if (hasProduct || len(helper.Alternatives) > 0) && selectedHere(helper.Alternatives) {
+				helper.Alternatives = nil
+				helpers = append(helpers, helper)
+			}
+		}
+		surface.CLIHelpers = helpers
+		skills := make([]Skill, 0, len(surface.Skills))
+		for _, skill := range surface.Skills {
+			if skill.Surface == "local" && (hasProduct || len(skill.Alternatives) > 0) && selectedHere(skill.Alternatives) {
+				skills = append(skills, skill)
+			}
+		}
+		surface.Skills = skills
+		if choices[ref] == "" {
+			if len(apis)+len(skills)+len(helpers) == 0 {
+				continue
+			}
+			surface.ConfigBaseline.Reason = "Only companion workloads are selected."
+		}
 		surface.Version = ""
 		surface.Operations = []Operation{}
 		surface.Knowledge = nil
-		if surface.CLIHelpers == nil {
-			surface.CLIHelpers = []CLIHelper{}
-		}
 		doc.UseCases = append(doc.UseCases, surface)
 	}
-	return doc
+	return doc, nil
 }
 
 func Encode(doc Document) ([]byte, error) {
@@ -256,29 +313,6 @@ func Encode(doc Document) ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
-}
-
-func WriteWorkspace(root string, selected []string) error {
-	catalog, err := loadEmbeddedCatalogReadOnly()
-	if err != nil {
-		return err
-	}
-	return writeWorkspaceDocument(root, Project(selected, catalog))
-}
-
-func writeWorkspaceDocument(root string, doc Document) error {
-	data, err := Encode(doc)
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(root, filepath.FromSlash(WorkspaceRelPath))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("create agent-surface directory: %w", err)
-	}
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return fmt.Errorf("write %s: %w", WorkspaceRelPath, err)
-	}
-	return nil
 }
 
 func WriteWorkspaceFromSpec(root, specPath string) error {
@@ -291,19 +325,52 @@ func WriteWorkspaceFromSpec(root, specPath string) error {
 		return fmt.Errorf("decode stack spec for agent-surface: %w", err)
 	}
 	workloads, _ := spec["workloads"].(map[string]any)
-	selected := make([]string, 0, len(workloads))
-	for ref := range workloads {
-		selected = append(selected, ref)
+	selected := make(map[string]string, len(workloads))
+	for ref, raw := range workloads {
+		workload, _ := raw.(map[string]any)
+		if workload["enabled"] == false {
+			continue
+		}
+		selected[ref], _ = workload["alternative"].(string)
 	}
 	catalog, err := loadEmbeddedCatalogReadOnly()
 	if err != nil {
 		return err
 	}
-	doc := Project(selected, catalog)
-	if err := writeWorkspaceDocument(root, doc); err != nil {
+	doc, err := Project(selected, catalog)
+	if err != nil {
 		return err
 	}
-	return WriteProductMCPClients(root, spec, doc)
+	data, err := Encode(doc)
+	if err != nil {
+		return err
+	}
+	fs, err := confinedfs.Open(root)
+	if err != nil {
+		return err
+	}
+	defer fs.Close()
+	view, err := fs.View(".")
+	if err != nil {
+		return err
+	}
+	tx, err := fs.BeginTransaction()
+	if err != nil {
+		return err
+	}
+	defer tx.Close()
+	lock, err := tx.TryAcquireOutputLock(AgentDirRelPath)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	if err := writeProductMCPClients(tx, view, specDomainBase(spec), doc); err != nil {
+		return err
+	}
+	if _, err := view.WriteAtomic0600(WorkspaceRelPath, data); err != nil {
+		return fmt.Errorf("write %s: %w", WorkspaceRelPath, err)
+	}
+	return nil
 }
 
 func CatalogBytes(surfaces map[string]Surface) ([]byte, error) {

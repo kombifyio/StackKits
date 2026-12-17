@@ -51,12 +51,12 @@ discover -> collect intent -> install toolchain -> init -> validate -> generate 
 | StackKit | Kit to install | `basement-kit` |
 | Product mode | Execution boundary | Standard only; Advanced is Homelab-only |
 | Context | Target environment | `local`, `cloud` or `pi` |
-| Domain strategy | Routing and identity host | Device-enrolled `lab.home`, an already allocated `<base>.kombify.me` zone, or a custom domain |
+| Domain strategy | Routing and sign-in origin | Automatic `<base>.kombify.me` remote access (default), custom domain, or explicit `--local-only` (`lab.home`) |
 | Workspace/spec path | Where the contract lives | `./stack-spec.yaml` |
 | Target access | Local shell, SSH or MCP endpoint | per path |
 | Write approval | Permission to mutate | Explicit operator approval; MCP writes also need `STACKKIT_MCP_ALLOW_WRITE=true` |
 
-Evidence to keep: latest run ID and `.stackkit/runs/<runId>/`; `stackkit verify --http --json` when routes are expected; `stackkit status --http --json` for a fresh route probe (proves only the verifier host; LAN, mobile, VPN and public clients need their own evidence); relevant `stackkit logs`; the final Hub URL for local Basement (`https://base.lab.home` from an enrolled device); confirmation that generated artifacts were not hand-edited.
+Evidence to keep: latest run ID and `.stackkit/runs/<runId>/`; `stackkit verify --http --json` when routes are expected; `stackkit status --http --json` for a fresh route probe (proves only the verifier host; LAN, mobile, VPN and public clients need their own evidence); relevant `stackkit logs`; the final Hub URL (`https://base.<base>.kombify.me` by default, `https://base.<domain>` for an own domain, or `https://base.lab.home` in explicit `--local-only` mode from an enrolled device); confirmation that generated artifacts were not hand-edited.
 
 Further decisions every path collects: execution place and authority boundary (website-only, local CLI, on-server agent, SSH agent, local MCP, protected target MCP), installer interaction (`STACKKIT_INSTALL_MODE=auto|guided|expert`, all Standard Mode), workload execution (Compose by default; PaaS per receipts), service profile (`default`, `admin-only`) and apply approval. Website/Web-MCP discovery (P0) decides and prepares but is never authority; execution happens through CLI, SSH, an on-server agent or the native connector.
 
@@ -70,7 +70,7 @@ New installations use the native v2alpha2 fields and flags in [CONFIGURATION.md]
 | Kit selection | installer argument, `stackkit init <kit>` | `basement-kit` primary |
 | Product mode | Standard Mode; retired `STACKKIT_MODE` warns and is ignored | A legacy value cannot select Advanced |
 | Target context | legacy v1 `context` | Native `init`/`generate` reject `--context`; `local`/`cloud`/`pi` map to site kind and hardware profile |
-| Domain strategy | `--domain`, `DOMAIN`, network intent | Local links use `*.lab.home`; public/custom domains and enrolled clients need their own DNS/TLS proof |
+| Domain strategy | `--domain`, `DOMAIN`, `--local-only`, `STACKKIT_LOCAL_ONLY`, network intent | Automatic `<base>.kombify.me` remote access by default; explicit `--local-only` uses `*.lab.home`; custom domains need their own DNS/TLS proof |
 | Optional applications | `--use-case`, `STACKKIT_USE_CASES` | Empty or `none` selects core only; omitted offers the picker or catalog defaults |
 | Compute and topology | Module profiles, sites, nodes, execution channels | CUE admits the attested local target; standalone acts on the installed server |
 | Execution selection | Workload alternative plus module-local profile; `--catalog-defaults` | Compose default; Komodo is the explicit operations-platform path; Marketplace installs Coolify as an application; legacy `paas` selects nothing native |
@@ -115,7 +115,7 @@ Read-only; installs nothing and acts on no target. Entrypoints: `https://stackki
 curl -sSL https://install.stackkit.cc | sh
 ```
 
-Run it in the target server's own shell (SSH, console or on-server agent). Default URLs use `*.lab.home` with Owner-CA HTTPS; each client enrolls once so its OS-approved profile scopes `lab.home` lookups to the StackKits resolver and trusts the public Owner-CA root. No router/DHCP changes, hosts entries or alternate local names. Beta validation pins the release:
+Run it in the target server's own shell (SSH, console or on-server agent). By default, a fresh Basement Kit install registers `<base>.kombify.me` at kombify Me with your owner email (no kombify account required), waits for one email verification click, enables tunnel reach, waits for verified HTTPS, and prints a one-time Owner passkey link. Pass `--local-only` or `STACKKIT_LOCAL_ONLY=1` for an explicit LAN-only install (`*.lab.home` with scoped resolver and Owner-CA HTTPS, zero outbound calls). Beta validation pins the release:
 
 ```bash
 curl -fsSL https://install.stackkit.cc | STACKKIT_RELEASE_VERSION='<exact-release-tag>' sh
@@ -131,7 +131,7 @@ Whoever wants stepwise control installs the CLI and drives the verbs (P2); this 
 6. Bootstraps the container runtime (Docker via get.docker.com when missing, docker group activated for non-root runs). Native `stackkit prepare` only checks prerequisites; the full installer owns bootstrap.
 7. Builds the local FROM-scratch `stackkit-server:local` image with the host CA bundle, falling back to the registry image when Docker or the binary is unavailable.
 8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change: a non-root run hands that Apply to root via passwordless `sudo` (restoring workspace ownership) or prints the exact command. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
-9. `stackkit verify` runs before the journal completes and the access summary prints (service URLs, Owner passkey setup, machine-readable access summary path, project directory, shell-quoted whole-install removal commands with their scope). A refused host exits 3 untouched; a failed rollout exits non-zero and names how to inspect and re-apply.
+9. `stackkit verify` runs before the journal completes; for remote installs reach is enabled and verified HTTPS is awaited before the homelab address and one-time Owner passkey link print (with no shell commands on the default success path). A refused host exits 3 untouched; a failed rollout exits non-zero and names the next step in plain words.
 
 Important environment variables (each pre-seeds one decision):
 
@@ -139,7 +139,9 @@ Important environment variables (each pre-seeds one decision):
 | --- | --- |
 | `STACKKIT_INSTALL_MODE` | `auto`, `guided`, or `expert`; `guided`/`expert` take the `auto` defaults, so a run without a terminal asks nothing. |
 | `HOMELAB_DIR` | Workspace; defaults to `$HOME/my-homelab`. |
-| `DOMAIN` | `lab.home` is the home/LAN default. For public access choose your own domain (ACME Preview) or a concrete, already allocated `<base>.kombify.me` zone. Local clients enroll the scoped resolver/Owner-CA profile. |
+| `DOMAIN` | Own domain override (ACME Preview) or an explicitly named address. When omitted on Basement Kit (and `--local-only` / `STACKKIT_LOCAL_ONLY=1` is not set), the installer automatically registers `<base>.kombify.me` at kombify Me for remote access. |
+| `STACKKIT_LOCAL_ONLY` | Set to `1` (or pass `--local-only`) to explicitly choose local-only mode (`*.lab.home`, LAN only, no outbound Me registration or remote reach). There is no silent fallback to `lab.home`. |
+| `STACKKIT_SIGN_IN_ORIGIN` | Optional explicit sign-in origin host separate from service addresses (defaults via the single sign-in origin contract rule). |
 | `STACKKIT_PLACEMENT` | `home` (Basement Kit, default) or explicit `cloud` (Cloud Kit Preview). An unbound `kombify.me` placeholder does not prove that a zone was allocated or that public reach works. |
 | `STACKKIT_NAME` | Deployment contract ID; default derives from the workspace name. |
 | `STACKKIT_ADMIN_EMAIL` | Admin/owner email (`KOMBIFY_USER_EMAIL` fallback). |
@@ -177,23 +179,40 @@ Use when the user wants one command to a running homelab and can run shell on th
   `lab.home` has no such tunnel path; use private VPN access to keep it. Cloud
   Kit uses its public edge rather than this connector.
 
-#### Pre-Init registration check (unreleased)
+#### Pre-Init automatic enrollment (Basement Kit default)
 
-The Stage 1B default selection runs only for fresh Basement installs with no
-explicit `DOMAIN`, after the public VPS opt-in check.
-To prepare that path, stage an already allocated Me registration in
-`HOMELAB_DIR` with `stackkit reach registration set --base … --key-file …`.
-Before Init, the installer runs `stackkit reach registration domain` in that
-workspace. The command checks the saved base and key against kombify Me:
+For fresh Basement Kit installs with no explicit `DOMAIN` and without
+`--local-only` / `STACKKIT_LOCAL_ONLY=1` (after the public VPS opt-in check):
 
-- No saved registration: use `lab.home`.
-- Verified registration: use the exact `<base>.kombify.me` returned by the check.
-- Invalid, mismatched or unreachable registration: stop before Init rather than
-  silently choosing a different identity hostname.
+1. The installer collects the owner email (already needed for logins) and runs
+   `stackkit reach registration enroll` in `HOMELAB_DIR`.
+2. If an active registration is already staged in Owner custody (`reach
+   registration set` or a prior enrollment), it is verified against kombify Me
+   and reused.
+3. Otherwise (in interactive mode) the CLI generates a fresh Ed25519 enrollment
+   keypair in memory, requests a single-use challenge from `POST /auth/challenge`,
+   signs `kombify-me-enroll-v1\n<email>\n<public_key>\n<nonce>`, and enrolls via
+   `POST /auth/register` (no kombify account required). Only after registration
+   succeeds are the Ed25519 private key and `kbi_` key written `0600` in Owner
+   custody (so a failed call leaves no orphan key). The CLI prints one plain
+   sentence asking you to click the verification link, polls `GET /auth/me`
+   until `enrollment.status` is `active`, and allocates `<base>.kombify.me` via
+   `POST /subdomains/auto-register`. A second homelab or a reinstall with the
+   same owner email uses the same flow with its own Ed25519 key and verification
+   click (up to the account's enrollment cap).
+4. After `stackkit apply` succeeds, the installer enables tunnel-mode reach
+   (`stackkit reach enable --kombify-me`), waits until verified HTTPS responds
+   on the new address, and prints a one-time Owner passkey link.
+5. **No silent fallback to `lab.home`.** If verification times out, kombify Me is
+   unreachable, or the run is non-interactive without a verified registration in
+   custody, the install stops fail-closed with two explicit paths forward:
+   finish verification and re-run to resume (or stage a registration / pass
+   `--domain`), or explicitly choose local-only mode with `--local-only` /
+   `STACKKIT_LOCAL_ONLY=1`.
 
-An explicit `DOMAIN` or a resumed install does not run this default selection.
-This work does not add a Cloud onboarding step that stages the registration,
-turn on a tunnel, or migrate an existing `lab.home` identity or passkeys.
+An explicit `DOMAIN`, explicit `--local-only` / `STACKKIT_LOCAL_ONLY=1`, or a
+resumed install with an existing `stack-spec.yaml` skips this pre-Init
+enrollment.
 
 ### Core installer custody under sudo
 

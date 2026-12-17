@@ -13,21 +13,35 @@
 <title>Homelab Hub</title>
 </head>
 <body>
-<p>Adding a phone or laptop? For private home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions. Public-domain and kombify.me names use the same HTTPS Hub directly without client setup.</p>
 <main>
   <header>
     <p class="eyebrow">Homelab</p>
     <h1>Hub</h1>
   </header>
   <p id="install-hint" class="hint" hidden>On iPhone and iPad, add the Hub to your Home Screen (Share, then Add to Home Screen) so it keeps this device's key and can show notifications.</p>
-  <section id="connect" class="card">
+  <section id="waiting" dir="auto" class="card" hidden>
+    <h2 id="pending-name"></h2>
+    <p id="approval-guidance"></p>
+    <p id="approval-deadline"></p>
+    <div class="actions">
+      <button id="check-approval" type="button">Check again</button>
+      <button id="restart" type="button" hidden>Start over</button>
+    </div>
+  </section>
+  <section id="connect" class="card" hidden>
     <h2>Connect this device</h2>
-    <p>Sign in with your own passkey. At home the device is connected at once; away, one of your enrolled devices confirms it.</p>
+    <p id="connect-hint" dir="auto">Your homelab uses its own passkey so its services stay protected and keep working on their own. At home this device connects at once; away, confirm on another connected device or ask the Owner.</p>
+    <p>Adding a phone or laptop? Public-domain and kombify.me names use this HTTPS Hub directly without custom DNS or CA setup; enroll each device here to reach private apps. For explicit local-only home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions.</p>
     <form id="enroll">
       <label for="name">Device name</label>
       <input id="name" name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="my-phone" autocomplete="off">
       <button type="submit">Connect with my passkey</button>
     </form>
+    <div id="kombify-signin" dir="auto" hidden>
+      <h3 id="kombify-signin-title">Or sign in with kombify</h3>
+      <p id="kombify-signin-hint">Opens this user service for up to 1 hour with your kombify account. Administration, Vault, secrets, recovery, and native Pocket ID apps always require your homelab passkey.</p>
+      <button id="kombify-signin-button" type="button">Sign in with kombify</button>
+    </div>
   </section>
   <section id="connected" class="card" hidden>
     <h2>This device: <span id="device-name"></span></h2>
@@ -36,12 +50,17 @@
       <button id="renew" type="button">Renew now</button>
       <button id="push" type="button">Turn on notifications</button>
     </div>
+    <div id="open-services" hidden>
+      <p id="open-help" dir="auto"></p>
+      <ul id="open-list"></ul>
+    </div>
     <h3>Devices</h3>
     <ul id="devices"></ul>
     <h3>Notices</h3>
     <ul id="notices"></ul>
     <div id="apps-section" hidden>
       <h3>Apps away from home</h3>
+      <p id="pass-help" dir="auto"></p>
       <ul id="app-passes"></ul>
       <form id="app-pass">
         <label for="app-host">Service</label>
@@ -57,6 +76,7 @@
     </div>
     <div id="app-oidc-section" hidden>
       <h3>Native app OIDC sessions</h3>
+      <p id="oidc-help" dir="auto"></p>
       <ul id="app-oidc-sessions"></ul>
       <form id="app-oidc">
         <label for="app-oidc-host">Service</label>
@@ -75,8 +95,27 @@
       <ul id="approvals"></ul>
     </div>
   </section>
-  <p id="status" role="status" aria-live="polite"></p>
+  <p id="status" dir="auto" role="status" aria-live="polite"></p>
+  <details id="owner-recovery" class="card" hidden>
+    <summary data-recovery="title"></summary>
+    <p data-recovery="guide"></p>
+    <button id="recovery-check" type="button" data-recovery="check"></button>
+    <p id="recovery-result" role="status" aria-live="polite" data-recovery="notice"></p>
+    <button id="recovery-pin" type="button" data-recovery="pin" hidden></button>
+    <template id="recovery-form">
+      <label for="recovery-input" data-recovery="code"></label>
+      <p><input id="recovery-input" type="password" dir="ltr" autocomplete="one-time-code" autocorrect="off" required
+        minlength="24" maxlength="64" spellcheck="false" autocapitalize="off"></p>
+      <div class="actions">
+        <button id="recovery-request" type="button" data-recovery="request"></button>
+        <button id="recovery-finish" type="button" data-recovery="finish"></button>
+      </div>
+    </template>
+    <div id="recovery-actions"></div>
+    <button id="recovery-cancel" type="button" data-recovery="cancel" hidden></button>
+  </details>
 </main>
+<script src="/device/recovery.js" defer></script>
 <script src="/device/app.js" defer></script>
 </body>
 </html>

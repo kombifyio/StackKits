@@ -107,6 +107,9 @@ var (
 )
 
 func init() {
+	governedCustodyNodeRights["stackkits-pihole-runtime"] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
+		"pihole": {custodyFile("owner-password", "STACKKITS_DNS_PASSWORD_FILE")},
+	})
 	governedCustodyNodeRights[giteaWorkloadModuleID] = governedCommandSecretFile("gitea", giteaOwnerPasswordFile)
 	governedCustodyNodeRights[forgejoWorkloadModuleID] = governedCommandSecretFile("forgejo", forgejoOwnerPasswordFile)
 	governedCustodyNodeRights[mosquittoWorkloadModuleID] = governedCommandSecretFile("mosquitto", mosquittoPasswordFile)

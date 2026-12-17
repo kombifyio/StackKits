@@ -23,13 +23,13 @@ variable "pocketid_enabled" {
 }
 
 variable "pocketid_version" {
-  description = "PocketID Docker image version (v2.16.0 is the StackKits compatibility pin; v1 is end-of-life)"
+  description = "PocketID Docker image version (v3.0.0 is the StackKits pin; the tag carries the v prefix from v3 on and v1/v2 are end-of-life)"
   type        = string
-  default     = "v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+  default     = "v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
 }
 
 variable "pocketid_port" {
-  description = "PocketID HTTP port (host-side mapping for the v2 container, which listens on 1411 internally)"
+  description = "PocketID HTTP port (host-side mapping; the container listens on 1411 internally in v2 and v3)"
   type        = number
   default     = 1411
 }
@@ -46,7 +46,7 @@ variable "pocketid_traefik_host" {
   default     = "id.stack.local"
 }
 
-# Phase 1 / Task 12: PocketID v2 STATIC_API_KEY for headless admin bootstrap.
+# Phase 1 / Task 12: PocketID STATIC_API_KEY (v2.0.0+) for headless admin bootstrap.
 # The stackkit CLI persists this value in <homelab>/.stackkit/pocketid-static-api-key
 # and renders it here via terraform.tfvars.json. Same value is used by
 # `stackkit apply`'s owner-bootstrap step.
@@ -57,8 +57,9 @@ variable "pocketid_static_api_key" {
   default     = ""
 }
 
-# Phase 1 / Task 14 stopper-fix: PocketID v2 refuses to start without
-# ENCRYPTION_KEY (>=16 raw bytes). Persisted by the CLI in
+# Phase 1 / Task 14 stopper-fix: PocketID refuses to start without
+# ENCRYPTION_KEY (>=16 raw bytes); from v3 it also encrypts the stored SMTP and
+# LDAP passwords, so it must keep its value across the upgrade. Persisted by the CLI in
 # <homelab>/.stackkit/pocketid-encryption-key and rendered here via
 # terraform.tfvars.json. Rotating this value makes existing data on the
 # volume undecryptable.
@@ -174,6 +175,62 @@ resource "docker_volume" "pocketid_data" {
   name  = "pocketid-data"
 }
 
+# v3 keeps the GeoLite database and the bundled default profile picture in a
+# second writable folder that does not need a backup.
+resource "docker_volume" "pocketid_cache" {
+  count = var.pocketid_enabled ? 1 : 0
+  name  = "pocketid-cache"
+}
+
+# -----------------------------------------------------------------------------
+# POCKETID VOLUME OWNERSHIP MIGRATION
+# -----------------------------------------------------------------------------
+# v2 ran as root and let `su-exec` drop to PUID/PGID, defaulting to 1000:1000,
+# so an existing `pocketid-data` volume still holds files owned by that account.
+# v3's default image is distroless, runs as 65532:65532 and has no shell or
+# entrypoint that changes owners: pointed at a v2 volume it stops with "isn't
+# writable by user 65532:65532" (pocket-id.org/docs/setup/upgrade-to-v3, step 4).
+#
+# This one-shot hands both writable folders to that user before Pocket ID
+# starts. It only changes ownership, so the SQLite database and the
+# ENCRYPTION_KEY material stay byte-for-byte as they are: v3 encrypts the stored
+# SMTP and LDAP passwords with that key, and replacing it would make them
+# unreadable. The script is a no-op when every entry already belongs to
+# 65532:65532, and a fresh volume only needs its two mount points handed over.
+resource "docker_container" "pocketid_ownership" {
+  count = var.pocketid_enabled ? 1 : 0
+
+  name  = "pocketid-ownership"
+  image = "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+
+  # Match the Core migration. Do not follow symlinks or rewrite owned files.
+  user         = "0:0"
+  network_mode = "none"
+  restart      = "no"
+  command = [
+    "find", "/app/data", "/app/cache", "(", "!", "-user", "65532", "-o", "!", "-group", "65532", ")",
+    "-exec", "chown", "-h", "65532:65532", "{}", "+",
+  ]
+
+  volumes {
+    volume_name    = docker_volume.pocketid_data[0].name
+    container_path = "/app/data"
+  }
+
+  volumes {
+    volume_name    = docker_volume.pocketid_cache[0].name
+    container_path = "/app/cache"
+  }
+
+  # A one-shot: the apply waits for it and fails if the migration fails, and the
+  # container removes itself so no stopped container keeps the volume open.
+  attach   = true
+  must_run = false
+  rm       = true
+
+  depends_on = [docker_volume.pocketid_data, docker_volume.pocketid_cache]
+}
+
 # -----------------------------------------------------------------------------
 # POCKETID CONTAINER
 # -----------------------------------------------------------------------------
@@ -190,12 +247,17 @@ resource "docker_container" "pocketid" {
     name = var.pocketid_network
   }
 
-  # Ports — PocketID v2 listens on 1411 inside the container (PORT env, default).
+  # Ports — PocketID listens on 1411 inside the container (PORT env, default) in v2 and v3.
   ports {
     internal = 1411
     external = var.pocketid_port
     protocol = "tcp"
   }
+
+  # v3's image is distroless and runs as 65532:65532 without changing owners,
+  # so the rootless user is declared here rather than left to a default, and the
+  # one-shot above hands it both writable folders first.
+  user = "65532:65532"
 
   # Volumes
   volumes {
@@ -203,9 +265,15 @@ resource "docker_container" "pocketid" {
     container_path = "/app/data"
   }
 
-  # Environment — PocketID v2 reads APP_URL (not PUBLIC_APP_URL), needs
-  # TRUST_PROXY=true so Traefik-supplied X-Forwarded-* headers are honored,
-  # and binds PORT=1411 internally.
+  volumes {
+    volume_name    = docker_volume.pocketid_cache[0].name
+    container_path = "/app/cache"
+  }
+
+  # Environment — PocketID reads APP_URL (the v1 PUBLIC_APP_URL was removed in
+  # v2 and v3 uses APP_URL as the issuer), needs TRUST_PROXY=true so
+  # Traefik-supplied X-Forwarded-* headers are honored, and binds PORT=1411
+  # internally.
   env = concat(
     [
       "TZ=Europe/Berlin",
@@ -215,15 +283,16 @@ resource "docker_container" "pocketid" {
       "STATIC_API_KEY=${var.pocketid_static_api_key}",
       "ENCRYPTION_KEY=${var.pocketid_encryption_key}",
     ],
-    # Database
+    # Database. v3 has no DB_PROVIDER variable: the provider follows the
+    # connection string, and a file path (the default `data/pocket-id.db` from
+    # WORKDIR /app) selects SQLite.
     var.pocketid_db_type == "postgres" ? [
-      "DB_PROVIDER=postgres",
       "DB_CONNECTION_STRING=${var.pocketid_db_connection}",
-    ] : [
-      "DB_PROVIDER=sqlite",
-    ],
-    # SMTP
+    ] : [],
+    # SMTP. v3 sends no mail unless SMTP_ENABLED is on, and a value set here
+    # wins over the admin UI and locks that field.
     var.pocketid_smtp_enabled ? [
+      "SMTP_ENABLED=true",
       "SMTP_HOST=${var.pocketid_smtp_host}",
       "SMTP_PORT=${var.pocketid_smtp_port}",
       "SMTP_USER=${var.pocketid_smtp_user}",
@@ -236,13 +305,14 @@ resource "docker_container" "pocketid" {
       "LDAP_URL=${var.pocketid_ldap_url}",
       "LDAP_BIND_DN=${var.pocketid_ldap_bind_dn}",
       "LDAP_BIND_PASSWORD=${var.pocketid_ldap_bind_password}",
-      "LDAP_BASE_DN=${var.pocketid_ldap_base_dn}",
-      "LDAP_USER_FILTER=(objectClass=person)",
+      "LDAP_BASE=${var.pocketid_ldap_base_dn}",
+      "LDAP_USER_SEARCH_FILTER=(objectClass=person)",
     ] : [],
   )
 
-  # Healthcheck — PocketID v2 ships an in-binary `pocket-id healthcheck`
-  # subcommand; the legacy /api/health endpoint was removed in v2.
+  # Healthcheck — Pocket ID ships an in-binary `pocket-id healthcheck`
+  # subcommand that probes /healthz (204). There is no /health route, and the
+  # v3 image is distroless, so the check cannot use a shell or wget.
   healthcheck {
     test     = ["CMD", "/app/pocket-id", "healthcheck"]
     interval = "30s"
@@ -297,7 +367,7 @@ resource "docker_container" "pocketid" {
     value = "pocketid"
   }
 
-  depends_on = [docker_volume.pocketid_data]
+  depends_on = [docker_container.pocketid_ownership]
 }
 
 # -----------------------------------------------------------------------------

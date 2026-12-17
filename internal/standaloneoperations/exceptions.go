@@ -39,6 +39,7 @@ var exceptions = []Exception{
 	{Command: []string{"operations"}, Reason: "Prints this operation catalog; MCP tools/list and /openmcp.json are the connector-native listing of the same contracts.", Scope: scopeCLIUX, Removal: "When MCP discovery stops deriving from this catalog."},
 	{Command: []string{"backup"}, Reason: "Command group whose RunE only prints help; every backup subcommand is classified individually.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
 	{Command: []string{"backup", "schedule"}, Reason: "Command group whose RunE only prints help; enable, disable and status are projected.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
+	{Command: []string{"setup", "smart-home-integrations"}, Reason: "Command group whose RunE only prints help; inspect and configure are projected individually.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
 	{Command: []string{"backup", "init"}, Reason: "Prints static first-run instructions without reading or changing state.", Scope: scopeCLIUX, Removal: "When it performs a real setup step."},
 	{Command: []string{"use-cases", "pick"}, Reason: "Interactive terminal multi-select; stackkit_init takes the same selection as explicit use_cases input.", Scope: scopeCLIUX, Removal: "When it gains a non-interactive capability beyond init --use-case."},
 

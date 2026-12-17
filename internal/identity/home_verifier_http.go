@@ -144,6 +144,9 @@ func denyHomeIdentity(w http.ResponseWriter, status int, reason string, retryabl
 		"hub_unavailable":                  "The Hub is not ready on this server: it has no identity runtime address yet. Apply the Basement core first.",
 		"origin_refused":                   "Open the Hub on its own address and sign in there.",
 		"sign_in_failed":                   "The passkey sign-in could not be completed. Sign in again.",
+		"kombify_signin_disabled":          "Sign in with kombify is turned off on this homelab. Sign in with your homelab passkey instead.",
+		"kombify_signin_refused":           "The kombify sign-in could not be verified for this service. Try again or sign in with your homelab passkey.",
+		"rate_limited":                     "Too many sign-in attempts right now. Wait a moment and try again.",
 	}[reason]
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")

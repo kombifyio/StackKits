@@ -298,10 +298,26 @@ func (t *Transaction) CreatePrivateDirectoryAt(parent, prefix string) (string, e
 		if !isPlainDirectory(info) {
 			return "", fail(ErrUnsafeEntry, "transaction-create-private-directory", name, "created entry is not a plain directory")
 		}
-		if err := view.verifyAtomicParent(full, parentRoot, parentHandle, parentInfo); err != nil {
+		err = view.verifyAtomicParent(full, parentRoot, parentHandle, parentInfo)
+		if err == nil {
+			err = t.root.verifyPathIdentityLocked()
+		}
+		if err != nil {
+			// No caller owns the directory on failure. Clean up only the
+			// empty directory we created, through the same held parent.
+			current, statErr := parentRoot.Lstat(nativePath(name))
+			if statErr != nil {
+				return "", errors.Join(err, wrap(ErrIO, "transaction-create-private-directory", name, "reinspect empty directory for cleanup", statErr))
+			}
+			if !isPlainDirectory(current) || !os.SameFile(info, current) {
+				return "", errors.Join(err, fail(ErrRootChanged, "transaction-create-private-directory", name, "created directory changed before cleanup"))
+			}
+			if removeErr := parentRoot.Remove(nativePath(name)); removeErr != nil {
+				return "", errors.Join(err, wrap(ErrIO, "transaction-create-private-directory", name, "remove empty directory after failed creation", removeErr))
+			}
 			return "", err
 		}
-		return path.Join(full, name), t.root.verifyPathIdentityLocked()
+		return path.Join(full, name), nil
 	}
 	return "", fail(ErrIO, "transaction-create-private-directory", prefix, "could not allocate a unique private directory")
 }

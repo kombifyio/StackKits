@@ -110,6 +110,8 @@ capabilities:
 workloads:
   photos:
     alternative: immich
+    secretRefs:
+      database-password: secret://workloads/photos/database-password
     placement:
       siteRefs: [home]
       nodeRefs: [home-main]
@@ -120,15 +122,6 @@ deviceEnrollment:
   authoritySiteRef: home
   mode: person
 
-access:
-  owner-device:
-    exposure: public
-    privilege: user
-    authentication: human+device
-    enrolledDeviceRequired: true
-    ownerStepUpRequired: false
-    allowedMethods: [GET, HEAD]
-
 # The bridge is mandatory. Intent selects catalog contracts and scoped action
 # IDs; transport, ownership, TTL, and security invariants remain catalog-owned.
 bridge:
@@ -136,40 +129,13 @@ bridge:
     contractRef: outbound-private-mesh
     trafficMode: policy-scoped
     peerSiteRefs: [home, edge]
-  publications:
-    - serviceRef: photos
-      sourceSiteRef: home
-      edgeSiteRef: edge
-      host: photos.example.net
-      protocol: https
-      port: 443
-      path: /
-      defaultClosed: true
-      tls:
-        required: true
-        mode: terminate-at-edge
-        minVersion: TLS1.3
-      auth:
-        required: true
-        policyRef: owner-device
-      origin:
-        identityRef: photos-origin
-        mtlsRequired: true
-      rateLimit:
-        enabled: true
-        requests: 120
-        windowSeconds: 60
+  # The Beta publishes no Home application through the Cloud edge, so the
+  # service-publication modules are not selected. A non-empty list selects
+  # them automatically.
+  publications: []
   policy:
     defaultDeny: true
-    allowedFlows:
-      - fromSiteRef: edge
-        toSiteRef: home
-        serviceRef: photos
-        protocol: http
-        ports: [2283]
-        methods: [GET, HEAD]
-        dataClasses: [personal]
-        serviceIdentityRequired: true
+    allowedFlows: []
     allowRFC1918Transit: false
     cloudMayEnrollDevices: false
     cloudMayIssueDeviceCredentials: false

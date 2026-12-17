@@ -59,6 +59,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-git-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-git-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-git-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-git-kombify-session.rule: Host(`git.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-git-kombify-session.service: stackkit-git
+            traefik.http.routers.stackkit-git-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-git-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-git-remote.entrypoints: remote
             traefik.http.routers.stackkit-git-remote.rule: Host(`git.home.example`)
             traefik.http.routers.stackkit-git-remote.service: stackkit-git

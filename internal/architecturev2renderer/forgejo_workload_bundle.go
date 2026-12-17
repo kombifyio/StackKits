@@ -17,7 +17,7 @@ const (
 // Schema identity is independent of the upstream release. Exact image/release
 // validation below uses the generated catalog projection, so an image update
 // has one source and does not require a second manual render-contract update.
-const forgejoWorkloadRendererSchema = `stackkit.workload-bundle/v2|ForgejoWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:forgejo|secret-material:not-included`
+const forgejoWorkloadRendererSchema = `stackkit.workload-bundle/v2|ForgejoWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:forgejo|secret-material:not-included|companions:dev-ci/forgejo-runner`
 
 // ForgejoWorkloadBundleDescriptor is the closed, credential-free runtime
 // artifact accepted by the selected-PaaS executor. OwnerPasswordRef is opaque.
@@ -80,7 +80,7 @@ func ParseForgejoWorkloadBundle(data []byte) (ForgejoWorkloadBundleDescriptor, e
 	if len(bundle.ConfigFiles) != 0 {
 		return ForgejoWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "Forgejo runtime accepts no startup configuration overrides")
 	}
-	components, err := validateForgejoRuntimeComponents(bundle.Components, path+".components")
+	components, err := validateForgejoRuntimeComponents(bundle.Components, path+".components", true)
 	if err != nil {
 		return ForgejoWorkloadBundleDescriptor{}, err
 	}
@@ -151,7 +151,7 @@ func validateForgejoWorkloadUnit(unit RenderUnit, contract RendererContract) (se
 	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
 	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, forgejoWorkloadModuleID, "dev", 3000, path+".inputs")
+	deliveryRoute, companions, _, err := validateApplicationDeliveryInputsWithCompanions(unit, forgejoWorkloadModuleID, "dev", 3000, nil, path+".inputs")
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
@@ -182,8 +182,20 @@ func validateForgejoWorkloadUnit(unit RenderUnit, contract RendererContract) (se
 	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
 		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
 	}
-	components, err = validateForgejoRuntimeComponents(components, path+".runtime.components")
+	components, err = validateForgejoRuntimeComponents(components, path+".runtime.components", false)
 	if err != nil {
+		return selectedPaaSWorkloadBundle{}, err
+	}
+	// When the governed Forgejo Actions Runner companion is selected on this
+	// node, release the standalone FORGEJO__actions__ENABLED=false default so
+	// companion materialization activates Forgejo Actions cleanly.
+	for _, companion := range companions {
+		if companion.WorkloadRef == "dev-ci" && companion.AlternativeRef == "forgejo-runner" {
+			delete(components[0].Environment, "FORGEJO__actions__ENABLED")
+			break
+		}
+	}
+	if err := materializeCompanionEnvironment(forgejoWorkloadModuleID, &components[0], companions, path+".runtime.components"); err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
 	var endpoints []selectedPaaSServiceEndpoint
@@ -215,7 +227,7 @@ func validateForgejoWorkloadUnit(unit RenderUnit, contract RendererContract) (se
 	return bundle, nil
 }
 
-func validateForgejoRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) ([]selectedPaaSRuntimeComponent, error) {
+func validateForgejoRuntimeComponents(components []selectedPaaSRuntimeComponent, path string, rendered bool) ([]selectedPaaSRuntimeComponent, error) {
 	if len(components) != 1 {
 		return nil, fail(ErrInvalidPlan, path, "requires the single Forgejo writer")
 	}
@@ -227,12 +239,18 @@ func validateForgejoRuntimeComponents(components []selectedPaaSRuntimeComponent,
 	if c.ID != "forgejo" || c.Role != "application" || c.Lifecycle != "daemon" || c.Egress || len(c.DependsOn) != 0 || len(c.Entrypoint) != 0 || !exactStringList(c.NetworkRefs, []string{"forgejo-internal"}) || !exactStringList(c.Command, command) || c.Image.Ref != forgejoImageRef || c.Image.Digest != forgejoImageDigest {
 		return nil, fail(ErrInvalidPlan, path, "Forgejo runtime differs from its catalog authority")
 	}
+	if rendered && (len(c.CompanionEnvironment) != 0 || len(c.CompanionSecretEnvironment) != 0) {
+		return nil, fail(ErrInvalidPlan, path, "rendered Forgejo bundle carries only materialized companion wiring")
+	}
 	expected := map[string]string{
 		"FORGEJO__database__DB_TYPE": "sqlite3", "FORGEJO__database__PATH": "/var/lib/gitea/data/forgejo.db",
 		"FORGEJO__security__INSTALL_LOCK": "true", "FORGEJO__service__DISABLE_REGISTRATION": "true",
 		"FORGEJO__service__REQUIRE_SIGNIN_VIEW": "true", "FORGEJO__repository__FORCE_PRIVATE": "true",
 		"FORGEJO__repository__DEFAULT_PRIVATE": "private", "FORGEJO__server__DISABLE_SSH": "true",
 		"FORGEJO__actions__ENABLED": "false", "FORGEJO__security__REVERSE_PROXY_LIMIT": "0",
+	}
+	if rendered && c.Environment["FORGEJO__actions__ENABLED"] == "true" {
+		expected["FORGEJO__actions__ENABLED"] = "true"
 	}
 	// ROOT_URL is added only from the validated delivery route below.
 	actual := make(map[string]string, len(c.Environment))
@@ -260,7 +278,7 @@ func validateForgejoRuntimeComponents(components []selectedPaaSRuntimeComponent,
 
 func validateForgejoServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
 	if endpoint.ServiceRef != "dev" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 3000 ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
+		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "single-site" ||
 		endpoint.HealthRef != "forgejo-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) || endpoint.Data.BindingRef != "dev" ||
 		endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
 		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||

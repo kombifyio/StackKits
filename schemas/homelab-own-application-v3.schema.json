@@ -61,6 +61,12 @@
             ],
             "description": "Public DNS registry over HTTPS port 443 only. Create/update dry review resolves every tag before approval; offline render requires digest-pinned desired images. Execution binds the reviewed resolvedImages, imports the verified blobs through the same HTTPS transport, and runs the node-derived immutable config image ID with pull_policy never."
           },
+          "sourceImage": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\r\\n]+$",
+            "description": "Original upstream image reference observed before digest-pinning."
+          },
           "httpPort": {
             "type": "integer",
             "minimum": 1,
@@ -153,6 +159,21 @@
           }
         }
       }
+    },
+    "integrationOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "securityObservability": {
+          "type": "boolean",
+          "default": false
+        },
+        "monitoringIntegration": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "description": "Explicit opt-in integrations chosen for this own application (both default to false)."
     }
   },
   "description": "Closed v3 own-application intent: a Compose project of one to eight containers. Exactly one service declares httpPort and is routed on the project hostname; the other services stay on the project's private network. Their declared named volumes are included in backup. A project has no outbound Internet: the v2 outboundInternet grant belongs to the one-container form only."

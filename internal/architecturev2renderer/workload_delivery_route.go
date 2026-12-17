@@ -161,6 +161,9 @@ type ApplicationDeliveryComponentDescriptor struct {
 	// SandboxRuntime is the host container runtime the component runs under
 	// ("runsc" for the governed agent harness); empty means the daemon default.
 	SandboxRuntime string
+	// HostKernelCapabilities are Linux kernel device interfaces required by
+	// governed ephemeral test-emulator components ("kvm", "android-binder").
+	HostKernelCapabilities []string
 	// PeerNetworks are internal networks of other workloads on the node this
 	// add-on component joins; governed per module.
 	PeerNetworks []ApplicationDeliveryPeerNetwork
@@ -217,6 +220,14 @@ type ApplicationDeliveryOwnPublishedPort struct {
 	Protocol      string
 }
 
+// ApplicationDeliveryOwnEgressTarget is one admitted per-app IPv4 egress
+// allowlist target (LAN or API host:port/protocol) enforced by ownappfirewall.
+type ApplicationDeliveryOwnEgressTarget struct {
+	Host     string
+	Port     int
+	Protocol string
+}
+
 // ApplicationDeliveryDevice is one owner-chosen host device passthrough.
 type ApplicationDeliveryDevice struct {
 	HostPath string
@@ -260,16 +271,20 @@ type ApplicationDeliveryBundleDescriptor struct {
 	OwnApplication bool
 	// OwnApplicationFirewalled puts an own application on its managed host
 	// firewall bridge (fixed MAC, IPv6 off, restore unit and watcher) instead of
-	// an internal-only network. It holds with outbound Internet or published
-	// ports; OwnApplicationOutbound additionally grants public IPv4 egress.
+	// an internal-only network. It holds with outbound Internet, published
+	// ports, explicit egress allowlist targets, or any combination;
+	// OwnApplicationOutbound additionally grants public IPv4 egress.
 	OwnApplicationFirewalled bool
 	OwnApplicationOutbound   bool
 	// OwnApplicationPorts are the host ports an adopted own application keeps
 	// publishing (homelab.own-application/v4); only its entry publishes them.
 	OwnApplicationPorts []ApplicationDeliveryOwnPublishedPort
-	LocalNetwork        *runtimeprofile.LocalNetwork
-	DataProfile         runtimeprofile.DataProfile
-	OfflineBundle       *runtimeprofile.OfflineBundleRef
+	// OwnApplicationEgressAllowlist are explicit IPv4 host:port/protocol
+	// destinations the firewalled application may initiate connections to.
+	OwnApplicationEgressAllowlist []ApplicationDeliveryOwnEgressTarget
+	LocalNetwork                  *runtimeprofile.LocalNetwork
+	DataProfile                   runtimeprofile.DataProfile
+	OfflineBundle                 *runtimeprofile.OfflineBundleRef
 	// RequiredPrivilege is the verified catalog service endpoint admission.
 	RequiredPrivilege string
 	WorkloadRef       string
@@ -283,6 +298,9 @@ type ApplicationDeliveryBundleDescriptor struct {
 	Components        []ApplicationDeliveryComponentDescriptor
 	ConfigFiles       []ApplicationDeliveryConfigFileDescriptor
 	Route             ApplicationDeliveryRouteDescriptor
+	// ServicePort is the declared target port of the workload service endpoint
+	// (used to probe unrouted TCP-service workloads such as Redroid ADB 5555).
+	ServicePort int
 	// DaemonSocketPath is set only for an ADR-0043 lifecycle-owner workload.
 	DaemonSocketPath string
 }
@@ -325,6 +343,14 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 		bundle.Ownership.ProviderLifecycle != "not-owned" ||
 		bundle.Ownership.Credentials != "opaque-references-only" {
 		return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, path, "common workload delivery identity differs from v2")
+	}
+	for _, app := range PrivateServices() {
+		if app.ModuleID() == bundle.Workload.ModuleRef {
+			if _, err := app.Parse(data); err != nil {
+				return ApplicationDeliveryBundleDescriptor{}, err
+			}
+			break
+		}
 	}
 	if bundle.Workload.ModuleRef == privateAIWorkloadModuleID {
 		if _, err := ParsePrivateAIWorkloadBundle(data); err != nil {
@@ -384,8 +410,12 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 			if !strings.HasPrefix(volume.Target, "/") {
 				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "volume target is invalid")
 			}
-			if _, gameNode := GameNodeModuleFor(bundle.Workload.ModuleRef); (volume.SelfPath || volume.SharedFrom != nil) && !gameNode {
-				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "self-path and shared volumes are admitted only for the governed game node")
+			_, gameNode := GameNodeModuleFor(bundle.Workload.ModuleRef)
+			if volume.SelfPath && !gameNode {
+				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "self-path volumes are admitted only for the governed game node")
+			}
+			if volume.SharedFrom != nil && !gameNode && !governedHomeAssistantMatterSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) && !governedHomeAssistantHomeKitSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) {
+				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "shared volumes are admitted only for governed inter-component mounts")
 			}
 			volumes[volumeIndex] = ApplicationDeliveryVolumeDescriptor{
 				ID: volume.ID, Target: volume.Target, Class: volume.Class, Backup: volume.Backup, ReadOnly: volume.ReadOnly, HostPath: volume.HostPath,
@@ -417,6 +447,9 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
 		if err := validateSandboxRuntime(bundle.Workload.ModuleRef, component, componentPath); err != nil {
+			return ApplicationDeliveryBundleDescriptor{}, err
+		}
+		if err := validateHostKernelCapabilities(bundle.Workload.ModuleRef, component, componentPath); err != nil {
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
 		if len(component.CompanionEnvironment) != 0 || len(component.CompanionSecretEnvironment) != 0 {
@@ -471,6 +504,7 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 			HostNetwork:                  component.HostNetwork,
 			Accelerator:                  accelerator,
 			SandboxRuntime:               component.SandboxRuntime,
+			HostKernelCapabilities:       append([]string(nil), component.HostKernelCapabilities...),
 			PeerNetworks:                 peerNetworks,
 			HomeIdentityAccess:           homeIdentityAccess,
 			PocketIDClient:               pocketIDClient,
@@ -488,6 +522,11 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 	}
 	if bundle.Workload.ModuleRef == guacamoleWorkloadModuleID {
 		if _, err := ParseGuacamoleWorkloadBundle(data); err != nil {
+			return ApplicationDeliveryBundleDescriptor{}, err
+		}
+	}
+	if bundle.Workload.ModuleRef == entePhotosWorkloadModuleID {
+		if _, err := ParseEntePhotosWorkloadBundle(data); err != nil {
 			return ApplicationDeliveryBundleDescriptor{}, err
 		}
 	}
@@ -514,6 +553,7 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
 		SecretRefs: secretRefs, Components: components, ConfigFiles: configFiles,
 		RequiredPrivilege: bundle.Route.RequiredPrivilege,
+		ServicePort:       bundle.Route.TargetPort,
 	}
 	if bundle.DeliveryRoute != nil {
 		descriptor.Route = bundle.DeliveryRoute.descriptor()

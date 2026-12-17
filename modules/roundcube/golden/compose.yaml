@@ -62,6 +62,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-mail-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-mail-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-mail-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-mail-kombify-session.rule: Host(`mail.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-mail-kombify-session.service: stackkit-mail
+            traefik.http.routers.stackkit-mail-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-mail-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-mail-remote.entrypoints: remote
             traefik.http.routers.stackkit-mail-remote.rule: Host(`mail.home.example`)
             traefik.http.routers.stackkit-mail-remote.service: stackkit-mail

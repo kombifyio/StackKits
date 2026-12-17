@@ -1,6 +1,155 @@
 {
   "schemaVersion": "stackkit.agent-surface/v2",
   "surfaces": {
+    "ai": {
+      "ref": "ai",
+      "equipPolicy": "on-generate",
+      "lifecycleMcp": {
+        "ref": "stackkit",
+        "owner": "stackkit",
+        "endpoint": "/mcp",
+        "transport": "streamable-http",
+        "auth": "stackkit-mcp-token",
+        "generateClientConfig": true
+      },
+      "productMcps": [],
+      "apis": [
+        {
+          "id": "ollama",
+          "protocol": "rest",
+          "purpose": "Local model serving and OpenAI-compatible inference on the private AI network.",
+          "auth": "node-private-network"
+        },
+        {
+          "id": "open-webui",
+          "protocol": "rest",
+          "purpose": "Chat interface of the private-ai alternative only. Open WebUI has no native product MCP; its owner credentials stay in custody and are not handed to an agent.",
+          "auth": "open-webui-owner-custody"
+        },
+        {
+          "id": "anythingllm",
+          "protocol": "rest",
+          "purpose": "Chat interface of the anythingllm alternative only. AnythingLLM has no native product MCP; its developer API key is created inside AnythingLLM by the owner and is not held by StackKits.",
+          "auth": "anythingllm-owner-managed-key"
+        },
+        {
+          "id": "hermes",
+          "protocol": "rest",
+          "purpose": "Assistant dashboard of the ai-assistant add-on, behind the kit's login and Hermes' own password. Hermes has no native product MCP.",
+          "auth": "hermes-dashboard-password"
+        },
+        {
+          "id": "paperclip",
+          "protocol": "rest",
+          "purpose": "Agent control plane of the ai-control-plane add-on, behind the kit's login and Paperclip's own login. Paperclip has no native product MCP.",
+          "auth": "paperclip-owner-login"
+        },
+        {
+          "id": "comfyui",
+          "protocol": "rest",
+          "purpose": "Image and video workflows of the ai-image-video add-on on its own private route. ComfyUI has no sign-in and no native product MCP.",
+          "auth": "kit-login-route"
+        },
+        {
+          "id": "litellm",
+          "protocol": "rest",
+          "purpose": "Model router of the ai-gateway add-on: one OpenAI-compatible endpoint for the owner's apps and devices. LiteLLM has no native product MCP.",
+          "auth": "litellm-master-key"
+        },
+        {
+          "id": "qdrant",
+          "protocol": "rest",
+          "purpose": "Vector store of the ai-vectors add-on on the private AI network. Qdrant ships an MCP server upstream, but StackKits wires no product MCP for it and declares none.",
+          "auth": "qdrant-api-key"
+        }
+      ],
+      "skills": [
+        {
+          "id": "local-chat",
+          "audience": "product-user",
+          "source": "stackkits",
+          "path": "use-cases/ai/agent/local-chat/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "private-ai",
+            "anythingllm"
+          ],
+          "operations": []
+        },
+        {
+          "id": "assistant",
+          "audience": "product-user",
+          "source": "stackkits",
+          "path": "use-cases/ai/agent/assistant/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "hermes"
+          ],
+          "operations": []
+        },
+        {
+          "id": "agent-control-plane",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/ai/agent/agent-control-plane/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "paperclip"
+          ],
+          "operations": []
+        },
+        {
+          "id": "image-video",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/ai/agent/image-video/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "comfyui"
+          ],
+          "operations": []
+        }
+      ],
+      "operations": [],
+      "cliHelpers": [
+        {
+          "command": "stackkit setup ai --owner-approve --credentials-file .stackkit/setup/ai-models.json --json",
+          "purpose": "Run the Ollama model manager (list, pull a reviewed model after the owner accepts its license, or remove one). Only the private-ai alternative declares this action; AnythingLLM declares none."
+        },
+        {
+          "command": "stackkit setup ai-image-video --owner-approve --credentials-file .stackkit/setup/ai-image-video.json --json",
+          "purpose": "Download one reviewed ComfyUI model preset after the owner accepts its license."
+        },
+        {
+          "command": "stackkit setup ai-connect --token-file \u003cpath\u003e",
+          "purpose": "Turn on the optional outbound kombify AI connector of the private-ai alternative; the token is read from a file or standard input and stays in local custody. Refused on an AnythingLLM installation."
+        },
+        {
+          "command": "stackkit setup ai-provider --base-url \u003chttps-url\u003e --tenant-ref \u003ctenant\u003e --wallet-item \u003citem\u003e",
+          "purpose": "Offer an external OpenAI-compatible provider in Open WebUI (private-ai alternative only); the provider key is a kombify Vault item delivered to this node. Refused on an AnythingLLM installation."
+        },
+        {
+          "command": "stackkit host remediate --apply gvisor-runsc --yes",
+          "purpose": "Install the gVisor runtime the Paperclip agent-control-plane add-on requires on the host, once, as root."
+        },
+        {
+          "command": "stackkit secrets reveal --workload ai-assistant --slot dashboard-password",
+          "purpose": "Print the Hermes dashboard password from local owner custody for an intentional sign-in; never share it in chat or in a command argument."
+        },
+        {
+          "command": "stackkit secrets reveal --workload ai-gateway --slot master-key",
+          "purpose": "Print the LiteLLM model-router master key from local owner custody to configure an app or device; never share it in chat."
+        },
+        {
+          "command": "stackkit agent mcp-config",
+          "purpose": "Print the stackkit lifecycle MCP client connection."
+        }
+      ],
+      "configBaseline": {
+        "status": "omitted",
+        "reason": "The selected chat module owns its configuration; StackKits pins only the closed runtime environment of the workload bundle and authors no separate Private AI configuration file."
+      }
+    },
     "automation": {
       "ref": "automation",
       "equipPolicy": "on-generate",
@@ -15,6 +164,9 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "ntfy-live"
+          ],
           "id": "ntfy-live-api",
           "protocol": "rest",
           "purpose": "POST /topic and GET /topic/json for connected live delivery through the owner-only private route; no queued replay.",
@@ -23,25 +175,68 @@
       ],
       "skills": [
         {
+          "id": "n8n",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/automation-live/agent/n8n/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "n8n"
+          ],
+          "operations": []
+        },
+        {
+          "id": "activepieces",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/automation-live/agent/activepieces/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "activepieces"
+          ],
+          "operations": []
+        },
+        {
           "id": "ntfy-live",
           "audience": "stack-operator",
           "source": "stackkits",
           "path": "use-cases/automation-live/agent/ntfy-live/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "ntfy-live"
+          ],
           "operations": []
         }
       ],
       "operations": [],
       "cliHelpers": [
         {
+          "alternatives": [
+            "ntfy-live"
+          ],
+          "command": "stackkit setup automation-notifications --owner-approve",
+          "purpose": "Run the live-only ntfy delivery and no-replay check through the admitted node transport."
+        },
+        {
+          "alternatives": [
+            "ntfy-live"
+          ],
+          "command": "stackkit notify backup-digest --dry-run",
+          "purpose": "Preview the secret-free owner backup digest without sending it."
+        },
+        {
+          "alternatives": [
+            "n8n",
+            "activepieces",
+            "ntfy-live"
+          ],
           "command": "stackkit agent mcp-config",
           "purpose": "Print the stackkit lifecycle MCP client connection."
         }
       ],
       "configBaseline": {
         "status": "omitted",
-        "reason": "The relay keeps no message data; StackKits governs only the server configuration."
+        "reason": "Visual workflow editors keep flows and encrypted credentials in their own PostgreSQL and data volume (n8n under /home/node/.n8n, Activepieces under /root/.activepieces); the ntfy live relay keeps no message data."
       }
     },
     "dev": {
@@ -79,6 +274,42 @@
           "surface": "local",
           "alternatives": [],
           "operations": []
+        },
+        {
+          "id": "agent-harness",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/dev/agent/agent-harness/SKILL.md",
+          "surface": "local",
+          "alternatives": [],
+          "operations": []
+        },
+        {
+          "id": "opencode",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/dev/agent/opencode/SKILL.md",
+          "surface": "local",
+          "alternatives": [],
+          "operations": []
+        },
+        {
+          "id": "ci-workflows",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/dev/agent/ci-workflows/SKILL.md",
+          "surface": "local",
+          "alternatives": [],
+          "operations": []
+        },
+        {
+          "id": "test-emulators",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/dev/agent/test-emulators/SKILL.md",
+          "surface": "local",
+          "alternatives": [],
+          "operations": []
         }
       ],
       "operations": [],
@@ -86,6 +317,10 @@
         {
           "command": "stackkit setup dev --owner-approve --json",
           "purpose": "Verify the existing local administrator after apply using the plan-bound setup flow and existing secret custody."
+        },
+        {
+          "command": "stackkit coolify facade call --tool deploy --project kombify-agent-apps --origin dev-git --name \u003capp\u003e --git-repo \u003crepo-url\u003e --execute --json",
+          "purpose": "Optional Layer-3 deployment synergy when Marketplace (Coolify 4.7.5+) is installed: deploy a Gitea/Forgejo repository into kombify-agent-apps behind Kit-Traefik + cookie-scrubber without installing a CI runner."
         },
         {
           "command": "stackkit agent mcp-config",
@@ -97,8 +332,8 @@
         "reason": "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."
       }
     },
-    "documents": {
-      "ref": "documents",
+    "files": {
+      "ref": "files",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
         "ref": "stackkit",
@@ -111,37 +346,150 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "cloudreve"
+          ],
+          "id": "cloudreve",
+          "protocol": "rest",
+          "purpose": "Owner bootstrap, health, file metadata, upload/download, and sharing. Cloudreve has no native product MCP.",
+          "auth": "cloudreve-auth"
+        },
+        {
+          "alternatives": [
+            "nextcloud"
+          ],
+          "id": "nextcloud",
+          "protocol": "rest",
+          "purpose": "Check owner access via OCS. Verify Pocket ID sign-in and the selected editor through the applied Nextcloud container.",
+          "auth": "custodied-owner-login"
+        },
+        {
+          "alternatives": [
+            "paperless-ngx"
+          ],
           "id": "paperless",
           "protocol": "rest",
-          "purpose": "Observe the existing administrator through the selected upstream application's admitted API; application features remain upstream-owned.",
+          "purpose": "Verify the existing Paperless-ngx administrator when its archive is selected.",
           "auth": "custodied-owner-login"
+        },
+        {
+          "alternatives": [
+            "papra"
+          ],
+          "id": "papra",
+          "protocol": "rest",
+          "purpose": "Check Papra database health, administrator access and organization visibility.",
+          "auth": "product-auth"
         }
       ],
       "skills": [
         {
           "id": "owner-setup",
+          "audience": "product-user",
+          "source": "stackkits",
+          "path": "use-cases/files/agent/owner-setup/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "cloudreve"
+          ],
+          "operations": []
+        },
+        {
+          "id": "nextcloud-office",
           "audience": "stack-operator",
           "source": "stackkits",
-          "path": "use-cases/documents/agent/owner-setup/SKILL.md",
+          "path": "use-cases/files/agent/nextcloud-office/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "nextcloud"
+          ],
+          "operations": []
+        },
+        {
+          "id": "opencloud",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/files/agent/opencloud/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "opencloud"
+          ],
+          "operations": []
+        },
+        {
+          "id": "paperless-setup",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/files/agent/paperless-setup/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "paperless-ngx"
+          ],
+          "operations": []
+        },
+        {
+          "id": "papra-archive",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/files/agent/papra-archive/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "papra"
+          ],
           "operations": []
         }
       ],
       "operations": [],
       "cliHelpers": [
         {
+          "alternatives": [
+            "cloudreve"
+          ],
+          "command": "stackkit setup files --credentials-file .stackkit/setup/files-owner.json --owner-approve --json",
+          "purpose": "Set up or verify the Cloudreve owner using the private owner file."
+        },
+        {
+          "alternatives": [
+            "nextcloud"
+          ],
+          "command": "stackkit setup files --owner-approve --json",
+          "purpose": "Verify the Nextcloud administrator and Pocket ID sign-in."
+        },
+        {
+          "requires": {
+            "files": "nextcloud"
+          },
+          "alternatives": [
+            "euro-office"
+          ],
+          "command": "stackkit setup files-office --owner-approve --json",
+          "purpose": "Configure the Nextcloud connector and check the connection to Euro-Office."
+        },
+        {
+          "alternatives": [
+            "paperless-ngx"
+          ],
           "command": "stackkit setup documents --owner-approve --json",
-          "purpose": "Verify the existing local administrator after apply using the plan-bound setup flow and existing secret custody."
+          "purpose": "Verify the existing Paperless-ngx administrator after apply."
+        },
+        {
+          "alternatives": [
+            "papra"
+          ],
+          "command": "stackkit setup documents --credentials-file .stackkit/setup/documents-owner.json --owner-approve --json",
+          "purpose": "Verify the Papra administrator. First registration requires explicit permission."
         },
         {
           "command": "stackkit agent mcp-config",
-          "purpose": "Connect to the existing StackKits lifecycle MCP."
+          "purpose": "Print the stackkit lifecycle MCP client connection."
         }
       ],
       "configBaseline": {
         "status": "omitted",
-        "reason": "The selected upstream bundle owns its configuration; setup observes the custodied administrator and creates no separate initializer or credential store."
+        "reason": "StackKits configures the selected file service and archive through their respective workload bundles."
+      },
+      "uiModuleRequires": {
+        "documents": "paperless-ngx"
       },
       "uiModules": [
         {
@@ -179,59 +527,11 @@
         }
       ]
     },
-    "files": {
-      "ref": "files",
-      "equipPolicy": "on-generate",
-      "lifecycleMcp": {
-        "ref": "stackkit",
-        "owner": "stackkit",
-        "endpoint": "/mcp",
-        "transport": "streamable-http",
-        "auth": "stackkit-mcp-token",
-        "generateClientConfig": true
-      },
-      "productMcps": [],
-      "apis": [
-        {
-          "id": "cloudreve",
-          "protocol": "rest",
-          "purpose": "Owner bootstrap, health, file metadata, upload/download, and sharing. Cloudreve has no native product MCP.",
-          "auth": "cloudreve-auth"
-        }
-      ],
-      "skills": [
-        {
-          "id": "owner-setup",
-          "audience": "product-user",
-          "source": "stackkits",
-          "path": "use-cases/files/agent/owner-setup/SKILL.md",
-          "surface": "local",
-          "alternatives": [],
-          "operations": []
-        },
-        {
-          "id": "opencloud",
-          "audience": "stack-operator",
-          "source": "stackkits",
-          "path": "use-cases/files/agent/opencloud/SKILL.md",
-          "surface": "local",
-          "alternatives": [],
-          "operations": []
-        }
-      ],
-      "operations": [],
-      "cliHelpers": [
-        {
-          "command": "stackkit agent mcp-config",
-          "purpose": "Print the stackkit lifecycle MCP client connection."
-        }
-      ],
-      "configBaseline": {
-        "status": "omitted",
-        "reason": "Files runtime is the digest-pinned selected-PaaS bundle. StackKits does not author a separate Cloudreve configuration file."
-      }
-    },
     "game": {
+      "productAlternatives": [
+        "calagopus",
+        "pterodactyl"
+      ],
       "ref": "game",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -245,18 +545,18 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "calagopus"
+          ],
           "id": "calagopus-client",
           "protocol": "rest",
           "purpose": "Scoped owner operations on selected game servers. Calagopus has no native product MCP; the admin API stays with the setup action.",
           "auth": "calagopus-client-api-key"
         },
         {
-          "id": "pelican-client",
-          "protocol": "rest",
-          "purpose": "Scoped owner operations on selected game servers. Pelican has no native product MCP; the Application API stays with the setup action.",
-          "auth": "pelican-client-api-key"
-        },
-        {
+          "alternatives": [
+            "pterodactyl"
+          ],
           "id": "pterodactyl-client",
           "protocol": "rest",
           "purpose": "Scoped owner operations on selected game servers. Pterodactyl has no native product MCP; the Application API stays with the setup action.",
@@ -314,7 +614,17 @@
         "generateClientConfig": true
       },
       "productMcps": [],
-      "apis": [],
+      "apis": [
+        {
+          "alternatives": [
+            "stalwart"
+          ],
+          "id": "stalwart-jmap",
+          "protocol": "rest",
+          "purpose": "Stalwart JMAP management API for domains, accounts, DKIM keys and settings when the optional mail-server add-on is installed.",
+          "auth": "stalwart-administrator"
+        }
+      ],
       "skills": [
         {
           "id": "mail-client",
@@ -322,17 +632,44 @@
           "source": "stackkits",
           "path": "use-cases/mail/agent/mail-client/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "roundcube"
+          ],
+          "operations": []
+        },
+        {
+          "id": "mail-server",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/mail/agent/mail-server/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "stalwart"
+          ],
           "operations": []
         }
       ],
       "operations": [],
       "cliHelpers": [
         {
+          "alternatives": [
+            "roundcube"
+          ],
           "command": "stackkit setup mail",
           "purpose": "Verify a real mailbox login through Roundcube after owner approval."
         },
         {
+          "alternatives": [
+            "stalwart"
+          ],
+          "command": "stackkit setup mail-server",
+          "purpose": "Create the mail domain and first mailbox on the optional Stalwart Cloud node after owner approval."
+        },
+        {
+          "alternatives": [
+            "roundcube",
+            "stalwart"
+          ],
           "command": "stackkit agent mcp-config",
           "purpose": "Print the stackkit lifecycle MCP client connection."
         }
@@ -342,54 +679,10 @@
         "reason": "Roundcube reads a governed StackKits startup file; the owner's mailbox servers are stored by the setup action on the persistent mailbox volume, so there is no separate owner configuration file."
       }
     },
-    "mail-server": {
-      "ref": "mail-server",
-      "equipPolicy": "on-generate",
-      "lifecycleMcp": {
-        "ref": "stackkit",
-        "owner": "stackkit",
-        "endpoint": "/mcp",
-        "transport": "streamable-http",
-        "auth": "stackkit-mcp-token",
-        "generateClientConfig": true
-      },
-      "productMcps": [],
-      "apis": [
-        {
-          "id": "stalwart-jmap",
-          "protocol": "rest",
-          "purpose": "Stalwart's JMAP management API (x: object methods) for domains, accounts, DKIM keys and settings.",
-          "auth": "stalwart-administrator"
-        }
-      ],
-      "skills": [
-        {
-          "id": "mail-server",
-          "audience": "stack-operator",
-          "source": "stackkits",
-          "path": "use-cases/mail-server/agent/mail-server/SKILL.md",
-          "surface": "local",
-          "alternatives": [],
-          "operations": []
-        }
-      ],
-      "operations": [],
-      "cliHelpers": [
-        {
-          "command": "stackkit setup mail-server",
-          "purpose": "Create the mail domain and first mailbox after owner approval, optionally configure the outbound relay, print DNS records and verify IMAP and submission."
-        },
-        {
-          "command": "stackkit agent mcp-config",
-          "purpose": "Print the stackkit lifecycle MCP client connection."
-        }
-      ],
-      "configBaseline": {
-        "status": "omitted",
-        "reason": "Stalwart keeps its settings in its own store; StackKits governs only the entrypoint and first-start seed, and the owner changes settings in Stalwart's administration."
-      }
-    },
     "marketplace": {
+      "productAlternatives": [
+        "coolify"
+      ],
       "ref": "marketplace",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -405,7 +698,7 @@
         {
           "id": "coolify",
           "protocol": "rest",
-          "purpose": "The native Marketplace executor uses the held own-host server binding for admitted app deployments. API and SSH credentials remain in node-private custody.",
+          "purpose": "Loopback-only Coolify API held in node-private custody. The dedicated kombify-agent-apps facade and engine-agnostic layer3-extension/v1 executor allow read, write and deploy only (no read:sensitive, no delete; logs come from StackKits redacted host snapshots per ADR-0051) and execute live via stackkit coolify facade --execute or StackKits MCP (stackkit_coolify_describe, stackkit_coolify_deploy; new public exposure fails closed without D-2026-11-20-06 approval).",
           "auth": "stackkit-marketplace-node-custody"
         }
       ],
@@ -436,15 +729,27 @@
         },
         {
           "command": "stackkit service",
-          "purpose": "Run native Marketplace start, stop, restart or bounded logs with the current Owner authorization."
+          "purpose": "Run native Coolify Marketplace start, stop, restart or bounded logs with the current Owner authorization."
         },
         {
-          "command": "stackkit backup",
-          "purpose": "Use the native Kopia snapshot, staged restore and activation contracts; keep crash-consistent volume evidence distinct from application-consistent backup."
+          "command": "stackkit backup run",
+          "purpose": "Run Kopia snapshots for the 8 Coolify control volumes (use stackkit backup restore and stackkit backup restore activate \u003crestore-result-id\u003e --owner-approve for staged restore, or --marketplace-service for an explicitly enrolled single-app store service)."
+        },
+        {
+          "command": "stackkit use-cases upgrade marketplace",
+          "purpose": "Run a checkpointed, forward-only Coolify 4.x upgrade that snapshots volumes and private runtime custody before applying the admitted release."
+        },
+        {
+          "command": "stackkit coolify facade describe",
+          "purpose": "Inspect the Layer-3 kombify-agent-apps deploy contract, allowed tools, token scopes, trust posture and custody readiness (read-only, secret-free)."
+        },
+        {
+          "command": "stackkit coolify facade call",
+          "purpose": "Evaluate authorization policy or run live governed kombify-agent-apps operations (--execute) for status, deploy (custom, dev-git, sites-factory), restart and application domain-bind behind Option-A Kit-Traefik + cookie-scrubber."
         },
         {
           "command": "stackkit remove",
-          "purpose": "Remove only the admitted own-host Marketplace resources. Data remains by default; explicit deletion requires the canonical signed removal contract."
+          "purpose": "Remove only the admitted own-host Marketplace resources. Data and custody remain by default; explicit deletion requires --delete-data under the canonical signed removal contract."
         }
       ],
       "configBaseline": {
@@ -453,6 +758,9 @@
       }
     },
     "media": {
+      "productAlternatives": [
+        "jellyfin"
+      ],
       "ref": "media",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -466,21 +774,30 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "jellyfin"
+          ],
           "id": "jellyfin",
           "protocol": "rest",
-          "purpose": "HTTP health and library access. Jellyfin has no native product MCP.",
+          "purpose": "HTTP health, administrator bootstrap, SSO setup and library access for the jellyfin alternative only. Jellyfin has no native product MCP.",
           "auth": "jellyfin-auth"
         },
         {
+          "alternatives": [
+            "navidrome"
+          ],
           "id": "navidrome",
           "protocol": "rest",
-          "purpose": "Native administrator/library setup and Subsonic-compatible music playback. No native product MCP.",
+          "purpose": "Native administrator and library setup plus Subsonic-compatible music playback when the media-music add-on is selected. Navidrome has no native product MCP.",
           "auth": "navidrome-self-auth"
         },
         {
+          "alternatives": [
+            "audiobookshelf"
+          ],
           "id": "audiobookshelf",
           "protocol": "rest",
-          "purpose": "Native administrator/library setup, audiobook streaming and per-user listening progress. No native product MCP.",
+          "purpose": "Native administrator and library setup, Pocket ID OIDC configuration, audiobook streaming and listening progress when the media-audiobooks add-on is selected. Audiobookshelf has no native product MCP.",
           "auth": "audiobookshelf-self-auth"
         }
       ],
@@ -491,7 +808,20 @@
           "source": "stackkits",
           "path": "use-cases/media/agent/owner-setup/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "jellyfin"
+          ],
+          "operations": []
+        },
+        {
+          "id": "emby-setup",
+          "audience": "product-user",
+          "source": "stackkits",
+          "path": "use-cases/media/agent/emby-setup/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "emby"
+          ],
           "operations": []
         },
         {
@@ -500,7 +830,9 @@
           "source": "stackkits",
           "path": "use-cases/media/agent/music-library/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "navidrome"
+          ],
           "operations": []
         },
         {
@@ -509,13 +841,49 @@
           "source": "stackkits",
           "path": "use-cases/media/agent/audiobook-library/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "audiobookshelf"
+          ],
           "operations": []
         }
       ],
       "operations": [],
       "cliHelpers": [
         {
+          "alternatives": [
+            "jellyfin"
+          ],
+          "command": "stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --complete-onboarding --json",
+          "purpose": "Prepare or verify the Jellyfin administrator, complete startup onboarding and bind Pocket ID SSO. Add --media-file media-import/\u003cfile\u003e only when using the named library volume."
+        },
+        {
+          "alternatives": [
+            "emby"
+          ],
+          "command": "stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --json",
+          "purpose": "After completing Emby's first-run wizard on the private Media route and binding /media or a subfolder, verify the administrator and read-only library without storing credentials. Omit --complete-onboarding and --media-file."
+        },
+        {
+          "alternatives": [
+            "navidrome"
+          ],
+          "command": "stackkit setup media-music --credentials-file .stackkit/setup/media-music-owner.json --owner-approve --json",
+          "purpose": "Prepare or verify the Navidrome administrator and read-only /music library, then request a native scan. Omit --complete-onboarding."
+        },
+        {
+          "alternatives": [
+            "audiobookshelf"
+          ],
+          "command": "stackkit setup media-audiobooks --credentials-file .stackkit/setup/media-audiobooks-owner.json --owner-approve --json",
+          "purpose": "Prepare or verify the Audiobookshelf administrator, configure Pocket ID OIDC, bind /audiobooks and request a native scan. Omit --complete-onboarding."
+        },
+        {
+          "alternatives": [
+            "jellyfin",
+            "emby",
+            "navidrome",
+            "audiobookshelf"
+          ],
           "command": "stackkit agent mcp-config",
           "purpose": "Print the stackkit lifecycle MCP client connection."
         }
@@ -574,6 +942,10 @@
       ]
     },
     "network": {
+      "productAlternatives": [
+        "adguard-home",
+        "pihole"
+      ],
       "ref": "network",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -587,20 +959,45 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "adguard-home"
+          ],
           "id": "adguard-home",
           "protocol": "rest",
           "purpose": "Observe the upstream DNS filter using the existing custodied owner.",
           "auth": "custodied-owner-login"
+        },
+        {
+          "alternatives": [
+            "pihole"
+          ],
+          "id": "pihole",
+          "protocol": "rest",
+          "purpose": "Verify filtering, privacy and DHCP settings with the custodied Pi-hole administrator.",
+          "auth": "custodied-owner-login"
         }
       ],
       "skills": [
+        {
+          "id": "filter-lists",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/network/agent/filter-lists/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "pihole"
+          ],
+          "operations": []
+        },
         {
           "id": "dns-policy",
           "audience": "stack-operator",
           "source": "stackkits",
           "path": "use-cases/network/agent/dns-policy/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "adguard-home"
+          ],
           "operations": []
         }
       ],
@@ -608,10 +1005,14 @@
       "cliHelpers": [],
       "configBaseline": {
         "status": "omitted",
-        "reason": "The canonical module renders explicit client policy and the native owner supplies only the private bcrypt verifier."
+        "reason": "Each backend checks its own policy through the installed administrator account."
       }
     },
     "photos": {
+      "productAlternatives": [
+        "immich",
+        "immich-lite"
+      ],
       "ref": "photos",
       "version": "0.3.0",
       "equipPolicy": "on-generate",
@@ -640,6 +1041,17 @@
           "path": "use-cases/photos/agent/family-vault/SKILL.md",
           "surface": "local",
           "alternatives": [],
+          "operations": []
+        },
+        {
+          "id": "ente-vault",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/photos/agent/ente-vault/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "ente-photos"
+          ],
           "operations": []
         },
         {
@@ -921,50 +1333,10 @@
         }
       ]
     },
-    "remote": {
-      "ref": "remote",
-      "equipPolicy": "on-generate",
-      "lifecycleMcp": {
-        "ref": "stackkit",
-        "owner": "stackkit",
-        "endpoint": "/mcp",
-        "transport": "streamable-http",
-        "auth": "stackkit-mcp-token",
-        "generateClientConfig": true
-      },
-      "productMcps": [],
-      "apis": [
-        {
-          "id": "guacamole",
-          "protocol": "rest",
-          "purpose": "Observe the exact upstream XML owner and revoke the temporary authentication session.",
-          "auth": "custodied-owner-login"
-        }
-      ],
-      "skills": [
-        {
-          "id": "owner-setup",
-          "audience": "stack-operator",
-          "source": "stackkits",
-          "path": "use-cases/remote/agent/owner-setup/SKILL.md",
-          "surface": "local",
-          "alternatives": [],
-          "operations": []
-        }
-      ],
-      "operations": [],
-      "cliHelpers": [
-        {
-          "command": "stackkit setup remote --owner-approve --json",
-          "purpose": "Run the admitted owner login observation on the exact applied Remote workload."
-        }
-      ],
-      "configBaseline": {
-        "status": "omitted",
-        "reason": "The selected upstream bundle owns the explicit connection and transient authentication; setup observes the existing custodied owner and retains no target credentials."
-      }
-    },
     "smart-home": {
+      "productAlternatives": [
+        "home-assistant"
+      ],
       "ref": "smart-home",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -987,26 +1359,57 @@
       ],
       "apis": [
         {
+          "alternatives": [
+            "home-assistant"
+          ],
           "id": "rest",
           "protocol": "rest",
           "purpose": "Health, state snapshots, service calls, and setup verification.",
           "auth": "home-assistant-auth"
         },
         {
+          "alternatives": [
+            "home-assistant"
+          ],
           "id": "websocket",
           "protocol": "websocket",
           "purpose": "Live events, state changes, and device/entity/area context.",
           "auth": "home-assistant-auth"
+        },
+        {
+          "alternatives": [
+            "openhab"
+          ],
+          "id": "openhab",
+          "protocol": "rest",
+          "purpose": "Verify openHAB pinned release, first administrator account, administrator REST privileges and Main UI setup wizard status through the admitted local HTTP interface. Use Main UI for Things, items, bindings and rules.",
+          "auth": "oauth2-pkce"
         }
       ],
       "skills": [
+        {
+          "id": "openhab-bindings",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/smart-home/agent/openhab-bindings/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "openhab"
+          ],
+          "operations": []
+        },
         {
           "id": "homelab-mcp",
           "audience": "product-user",
           "source": "stackkits",
           "path": "use-cases/smart-home/agent/homelab-mcp/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "home-assistant",
+            "home-assistant-haos",
+            "home-assistant-imported",
+            "home-assistant-existing"
+          ],
           "operations": []
         },
         {
@@ -1015,15 +1418,63 @@
           "source": "stackkits",
           "path": "use-cases/smart-home/agent/mqtt-discovery/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "mosquitto"
+          ],
+          "operations": []
+        },
+        {
+          "id": "ecosystem-integrations",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/smart-home/agent/ecosystem-integrations/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "home-assistant"
+          ],
           "operations": []
         }
       ],
       "operations": [],
       "cliHelpers": [
         {
+          "alternatives": [
+            "home-assistant",
+            "home-assistant-existing",
+            "home-assistant-imported",
+            "home-assistant-haos",
+            "openhab"
+          ],
           "command": "stackkit agent mcp-config",
-          "purpose": "Print the stackkit lifecycle MCP client connection. Product MCP remains Home Assistant /api/mcp."
+          "purpose": "Print the StackKit lifecycle MCP connection for the selected hub. A managed Home Assistant container can also provide its product MCP."
+        },
+        {
+          "alternatives": [
+            "home-assistant"
+          ],
+          "command": "stackkit setup smart-home-integrations inspect --credentials-file .stackkit/setup/home-assistant-owner.json --json",
+          "purpose": "Inspect live per-ecosystem state, prerequisites and active flows for SmartThings, Loxone, KNX, Google Home, Apple HomeKit and Matter."
+        },
+        {
+          "alternatives": [
+            "home-assistant"
+          ],
+          "command": "stackkit setup smart-home-integrations configure --credentials-file .stackkit/setup/home-assistant-owner.json --integration-file \u003cfile\u003e --owner-approve --json",
+          "purpose": "Run an owner-approved native Home Assistant integration setup step (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) with verified readback."
+        },
+        {
+          "alternatives": [
+            "home-assistant"
+          ],
+          "command": "stackkit setup loxone-import --credential-file .stackkit/loxone-credential.json --graph-file \u003cfile\u003e --json",
+          "purpose": "Read the Loxone Miniserver structure file (LoxAPP3.json) read-only and merge its rooms and controls into the household home graph."
+        },
+        {
+          "alternatives": [
+            "openhab"
+          ],
+          "command": "stackkit setup smart-home --credentials-file .stackkit/setup/openhab-owner.json --owner-approve --json",
+          "purpose": "Create (when explicitly gated) or verify the first openHAB administrator after apply, check administrator REST access and Main UI wizard status, and record the plan-bound setup result."
         }
       ],
       "configBaseline": {
@@ -1110,9 +1561,12 @@
       "productMcps": [],
       "apis": [
         {
+          "alternatives": [
+            "vaultwarden"
+          ],
           "id": "vaultwarden",
           "protocol": "rest",
-          "purpose": "Owner invitation preparation and bounded health/readback. The official client completes the encrypted personal account; Vaultwarden has no native product MCP.",
+          "purpose": "Owner invitation preparation and bounded health/readback for the vaultwarden alternative only. The official client completes the encrypted personal account; Vaultwarden has no native product MCP.",
           "auth": "vaultwarden-owner-auth"
         }
       ],
@@ -1131,7 +1585,7 @@
       "cliHelpers": [
         {
           "command": "stackkit secrets materialize",
-          "purpose": "Establish or reuse owner-bound custody for declared local secret references; never print or export the Vaultwarden admin token."
+          "purpose": "Establish or reuse owner-bound custody for declared local secret references; never print or export the Vaultwarden admin token. With Passbolt selected it covers only the MariaDB database passwords, and no Passbolt owner credential enters custody."
         },
         {
           "command": "stackkit agent mcp-config",
@@ -1144,6 +1598,9 @@
       }
     },
     "wiki": {
+      "productAlternatives": [
+        "wiki"
+      ],
       "ref": "wiki",
       "equipPolicy": "on-generate",
       "lifecycleMcp": {
@@ -1167,25 +1624,65 @@
       ],
       "apis": [
         {
+          "alternatives": [
+            "wiki"
+          ],
           "id": "wiki",
           "protocol": "rest",
           "purpose": "Read, search and graph the person's Wiki.",
           "auth": "node-custodied-read-bearer"
+        },
+        {
+          "alternatives": [
+            "dokuwiki"
+          ],
+          "id": "dokuwiki",
+          "protocol": "rest",
+          "purpose": "Verify DokuWiki health, closed-ACL first administrator setup, real admin privilege and anonymous denial through the admitted local HTTP interface; pages and revisions remain upstream-owned.",
+          "auth": "session-cookie"
         }
       ],
       "skills": [
+        {
+          "id": "file-wiki",
+          "audience": "stack-operator",
+          "source": "stackkits",
+          "path": "use-cases/wiki/agent/file-wiki/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "dokuwiki"
+          ],
+          "operations": []
+        },
         {
           "id": "wiki-first",
           "audience": "stack-operator",
           "source": "stackkits",
           "path": "use-cases/wiki/agent/wiki-first/SKILL.md",
           "surface": "local",
-          "alternatives": [],
+          "alternatives": [
+            "wiki"
+          ],
           "operations": []
         }
       ],
       "operations": [],
-      "cliHelpers": [],
+      "cliHelpers": [
+        {
+          "alternatives": [
+            "dokuwiki"
+          ],
+          "command": "stackkit setup wiki --credentials-file .stackkit/setup/wiki-owner.json --owner-approve --json",
+          "purpose": "Initialize or verify the first DokuWiki administrator with closed ACLs after apply and record the plan-bound setup result."
+        },
+        {
+          "alternatives": [
+            "dokuwiki"
+          ],
+          "command": "stackkit agent mcp-config",
+          "purpose": "Connect to the existing StackKits lifecycle MCP."
+        }
+      ],
       "configBaseline": {
         "status": "omitted",
         "reason": "The native workload owns the closed environment and uses opaque node-custody references."

@@ -1,12 +1,9 @@
 'use strict';
 // Hub service worker: makes the Hub installable, keeps its shell and shows the
-// Authority's notices (enrollment, recovery) by Web Push. The shell is served
-// from the cache and refreshed only when the network serves it, which is the
-// LAN listener: the Access Gate keeps /device/ local-only, so a readable edge
-// on a remote path never replaces the code that holds the device key. The
-// worker never touches an identity route.
-const SHELL = 'stackkit-hub-shell-v3';
-const ASSETS = ['/device/', '/device/app.js', '/device/app.css', '/device/manifest.webmanifest', '/device/icon-192.png', '/device/icon-512.png'];
+// Authority notices by Web Push. Only shell assets enter this cache.
+// The worker never handles identity endpoints.
+const SHELL = 'stackkit-hub-shell-v7';
+const ASSETS = ['/device/', '/device/app.js', '/device/recovery.js', '/device/app.css', '/device/manifest.webmanifest', '/device/icon-192.png', '/device/icon-512.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(SHELL).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting()));

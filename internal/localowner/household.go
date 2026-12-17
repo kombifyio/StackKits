@@ -80,14 +80,18 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 		return HouseholdUser{}, errors.New("localowner: household user lookup failed")
 	}
 	if len(existing) > 0 {
-		if len(existing) != 1 || existing[0].IsAdmin || !householdMember(existing[0]) ||
+		if len(existing) != 1 || existing[0].Disabled || !manageableHouseholdMember(existing[0]) ||
 			existing[0].Email != email || effectiveDisplayName(existing[0]) != displayName {
 			return HouseholdUser{}, errors.New("localowner: household username already exists")
 		}
+		effectiveAccess := householdAccessOf(existing[0])
 		if access.Scoped {
 			if err := s.applyHouseholdAccess(ctx, client, existing[0], access); err != nil {
 				return HouseholdUser{}, err
 			}
+			// applyHouseholdAccess verified the new groups. The lookup above
+			// still holds the pre-invitation grant.
+			effectiveAccess = access
 		}
 		if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 			return HouseholdUser{}, err
@@ -106,7 +110,7 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 		} else if migrated {
 			return s.ActivateHouseholdUser(ctx, username)
 		}
-		user := HouseholdUser{Username: username, Email: email, DisplayName: displayName, Status: status, Access: householdAccessOf(existing[0])}
+		user := HouseholdUser{Username: username, Email: email, DisplayName: displayName, Status: status, Access: effectiveAccess}
 		if status == "pending" {
 			// A member who never enrolled a passkey gets a fresh one-time setup
 			// link on a re-sent invite, exactly like the first one: an earlier
@@ -137,7 +141,7 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 		return HouseholdUser{}, errors.New("localowner: household user creation failed")
 	}
 	readback, err := client.GetUser(ctx, created.ID)
-	if err != nil || readback == nil || readback.IsAdmin || householdMember(*readback) == false {
+	if err != nil || readback == nil || readback.Disabled || !manageableHouseholdMember(*readback) {
 		return HouseholdUser{}, errors.New("localowner: household user readback failed")
 	}
 	if !sameAccess(householdAccessOf(*readback), access) {
@@ -197,7 +201,7 @@ func (s *Service) ListHouseholdUsers(ctx context.Context) ([]HouseholdUser, erro
 	}
 	result := make([]HouseholdUser, 0)
 	for _, user := range users {
-		if user.IsAdmin || !householdMember(user) {
+		if !manageableHouseholdMember(user) {
 			continue
 		}
 		credentials, credentialErr := client.ListUserWebAuthnCredentials(ctx, user.ID)
@@ -265,7 +269,7 @@ func (s *Service) RemoveHouseholdUser(ctx context.Context, username string, chai
 		return "", errors.New("localowner: household user lookup is ambiguous")
 	}
 	user := matches[0]
-	if user.IsAdmin || !householdMember(user) || hasRequiredGroups(user.UserGroups) || strings.TrimSpace(user.ID) == "" {
+	if !manageableHouseholdMember(user) || strings.TrimSpace(user.ID) == "" {
 		return "", errors.New("localowner: refusing to remove an owner or admin identity")
 	}
 	if binding, bindErr := localevidence.LoadOwnerRuntimeBinding(s.workspaceRoot); bindErr == nil && binding.PocketIDSubject == user.ID {
@@ -278,6 +282,13 @@ func (s *Service) RemoveHouseholdUser(ctx context.Context, username string, chai
 		return "", errors.New("localowner: household user deletion failed; the member's devices are already revoked, retry the removal")
 	}
 	return user.ID, nil
+}
+
+// A household grant cannot manage privileged identities. Either group
+// independently admits privileged applications, even without IsAdmin.
+func manageableHouseholdMember(user pocketid.User) bool {
+	return !user.IsAdmin && householdMember(user) &&
+		!slicesContainsName(user.UserGroups, "owners") && !slicesContainsName(user.UserGroups, "admins")
 }
 
 func householdMember(user pocketid.User) bool {
@@ -325,7 +336,7 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 		return HouseholdUser{}, errors.New("localowner: household subject is absent or ambiguous")
 	}
 	user := matches[0]
-	if user.Username == owner.PocketID.Username || user.IsAdmin || user.Disabled || !householdMember(user) || hasRequiredGroups(user.UserGroups) {
+	if user.Username == owner.PocketID.Username || user.Disabled || !manageableHouseholdMember(user) {
 		return HouseholdUser{}, errors.New("localowner: household activation requires an enabled non-owner household subject")
 	}
 	credentials, err := client.ListUserWebAuthnCredentials(ctx, user.ID)
@@ -336,7 +347,7 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	result := HouseholdUser{Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: "active"}
+	result := HouseholdUser{Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: "active", Access: householdAccessOf(user)}
 	if active && !reset {
 		return result, nil
 	}

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kombifyio/stackkits/pkg/models"
@@ -490,12 +492,13 @@ func (c *Client) InspectContainer(ctx context.Context, nameOrID string) (*Contai
 		return nil, fmt.Errorf("invalid container name/ID: %w", err)
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	cmd, ownBoundKill, cancel := c.boundedCommand(ctx, "inspect", nameOrID)
 	defer cancel()
-
-	cmd := c.command(ctx, "inspect", nameOrID)
 	output, err := cmd.Output()
 	if err != nil {
+		if ownBoundKill() {
+			return nil, fmt.Errorf("failed to inspect container: %w (bound %s)", ErrCommandBoundEnded, c.timeout)
+		}
 		return nil, fmt.Errorf("failed to inspect container: %w", err)
 	}
 
@@ -561,14 +564,56 @@ func (c *Client) StartContainer(ctx context.Context, nameOrID string) error {
 	if err := validateNameOrID(nameOrID); err != nil {
 		return fmt.Errorf("invalid container name/ID: %w", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	cmd, ownBoundKill, cancel := c.boundedCommand(ctx, "start", nameOrID)
 	defer cancel()
-	cmd := c.command(ctx, "start", nameOrID)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
+		if ownBoundKill() {
+			return fmt.Errorf("failed to start container %s: %w (bound %s)", nameOrID, ErrCommandBoundEnded, c.timeout)
+		}
 		return fmt.Errorf("failed to start container %s: %w (%s)", nameOrID, err, strings.TrimSpace(string(output)))
 	}
 	return nil
+}
+
+// ErrCommandBoundEnded reports that a Docker CLI call was killed because its
+// own bounded context ended. The CLI's "signal: killed" is then
+// indistinguishable from a kill from outside the process, and the daemon may
+// still apply the request after the CLI is gone, so the outcome is unknown:
+// callers observe the resulting state and never repeat the request blindly.
+var ErrCommandBoundEnded = errors.New("Docker CLI stopped at its time bound; daemon outcome unknown")
+
+// errOwnCommandBound is the cause of a CLI call's own bound, so that bound
+// stays distinguishable from a parent deadline or cancellation.
+var errOwnCommandBound = errors.New("Docker CLI call reached its own bound")
+
+// boundedCommand prepares one CLI call under the client's own bound. The
+// returned report is true only when this call's own bound, not a parent
+// context, ended it and this process then killed the still-running CLI, which
+// died by that kill. A normal exit (also one whose output stays open), a call
+// cancelled before launch, a parent cancellation and a kill from elsewhere all
+// report false and keep their own error.
+func (c *Client) boundedCommand(parent context.Context, args ...string) (*exec.Cmd, func() bool, context.CancelFunc) {
+	ctx, cancel := context.WithTimeoutCause(parent, c.timeout, errOwnCommandBound)
+	cmd := c.command(ctx, args...)
+	var killed atomic.Bool
+	cmd.Cancel = func() error {
+		own := context.Cause(ctx) == errOwnCommandBound
+		err := cmd.Process.Kill()
+		if own && err == nil {
+			killed.Store(true)
+		}
+		return err
+	}
+	report := func() bool {
+		if !killed.Load() || cmd.ProcessState == nil {
+			return false
+		}
+		// Unix reports a signal death as exit code -1; Windows terminates
+		// with a code, so the successful own kill is the evidence there.
+		return cmd.ProcessState.ExitCode() == -1 || runtime.GOOS == "windows"
+	}
+	return cmd, report, cancel
 }
 
 // ContainerIPAddress returns the first Docker network IP assigned to a

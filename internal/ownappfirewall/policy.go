@@ -72,30 +72,102 @@ func macFromIdentity(h string) string {
 const Owner = "stackkit.own-egress/v1"
 
 // Policy is the static ruleset of one firewalled own application. A firewalled
-// application has outbound Internet, published host ports, or both. IngressOnly
-// is the variant without outbound Internet: the container may only answer
-// connections made to it (its published ports and its router), so it needs no
-// uplink, gateway, egress echo or host facts at all.
+// application has outbound Internet, published host ports, explicit per-target
+// egress allowlist entries, or any combination of them. IngressOnly is the
+// variant without general outbound Internet: the container may only answer
+// connections made to it (plus initiate connections to explicitly allowlisted
+// IPv4 host:port/protocol targets when EgressAllowlist is non-empty), so it
+// needs no uplink, gateway, egress echo or host facts at all.
 type Policy struct {
-	Network      string   `json:"network"`
-	IngressOnly  bool     `json:"ingressOnly,omitempty"`
-	HomePrefixes []string `json:"homePrefixes"`
-	Gateway      string   `json:"gateway"`
-	Uplink       string   `json:"uplink"`
-	UplinkSource string   `json:"uplinkSource"`
-	NextHops     []string `json:"nextHops"`
+	Network         string        `json:"network"`
+	IngressOnly     bool          `json:"ingressOnly,omitempty"`
+	EgressAllowlist []AllowTarget `json:"egressAllowlist,omitempty"`
+	HomePrefixes    []string      `json:"homePrefixes"`
+	Gateway         string        `json:"gateway"`
+	Uplink          string        `json:"uplink"`
+	UplinkSource    string        `json:"uplinkSource"`
+	NextHops        []string      `json:"nextHops"`
+}
+
+// MaxAllowlistTargets bounds explicit per-app egress targets in one ruleset.
+const MaxAllowlistTargets = 16
+
+// AllowTarget is one explicit IPv4 destination a firewalled own application may
+// reach without opening general LAN or Internet access.
+type AllowTarget struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+}
+
+var forbiddenAllowPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("168.63.129.16/32"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+// ValidateAllowlist validates and returns a canonically sorted copy of targets.
+func ValidateAllowlist(targets []AllowTarget) ([]AllowTarget, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	if len(targets) > MaxAllowlistTargets {
+		return nil, fmt.Errorf("own firewall: at most %d allowlisted egress targets permitted", MaxAllowlistTargets)
+	}
+	seen := make(map[AllowTarget]bool, len(targets))
+	out := make([]AllowTarget, 0, len(targets))
+	for _, t := range targets {
+		if t.Protocol != "tcp" && t.Protocol != "udp" {
+			return nil, fmt.Errorf("own firewall: allowlist protocol %q must be tcp or udp", t.Protocol)
+		}
+		if t.Port < 1 || t.Port > 65535 {
+			return nil, fmt.Errorf("own firewall: allowlist port %d must be 1..65535", t.Port)
+		}
+		ip, err := netip.ParseAddr(t.Host)
+		if err != nil || !ip.Is4() || ip.String() != t.Host {
+			return nil, fmt.Errorf("own firewall: allowlist host %q must be a canonical IPv4 address", t.Host)
+		}
+		for _, prefix := range forbiddenAllowPrefixes {
+			if prefix.Contains(ip) {
+				return nil, fmt.Errorf("own firewall: allowlist destination %s is in forbidden range %s", t.Host, prefix)
+			}
+		}
+		if seen[t] {
+			return nil, fmt.Errorf("own firewall: duplicate allowlist target %s:%d/%s", t.Host, t.Port, t.Protocol)
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b AllowTarget) int {
+		if c := strings.Compare(a.Host, b.Host); c != 0 {
+			return c
+		}
+		if a.Port != b.Port {
+			if a.Port < b.Port {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Protocol, b.Protocol)
+	})
+	return out, nil
 }
 
 var definitionDigestOnce = sync.OnceValue(func() string {
 	return digest(struct {
-		Version  string
-		Registry json.RawMessage
-		Template string
-		Ingress  string
+		Version   string
+		Registry  json.RawMessage
+		Template  string
+		Ingress   string
+		Allowlist string
 	}{
-		Owner + ";ipv4-only;public-dns;boot-restore-reviewed-snapshot;host-connected-prefixes;default-gateway-only;egress-echo-required;watcher-3s;egress-refresh-30s-max-age-90s;deny-all-nexthops;deny-all-nondefault-routes;ingress-only-replies-for-published-ports", registryJSON,
+		Owner + ";ipv4-only;public-dns;boot-restore-reviewed-snapshot;host-connected-prefixes;default-gateway-only;egress-echo-required;watcher-3s;egress-refresh-30s-max-age-90s;deny-all-nexthops;deny-all-nondefault-routes;ingress-only-replies-for-published-ports;per-app-egress-allowlist-v1", registryJSON,
 		Policy{Network: "definition", HomePrefixes: []string{"198.51.100.0/24"}, Gateway: "192.0.2.1", Uplink: "uplink"}.Script(),
 		IngressPolicy("definition").Script(),
+		Policy{Network: "definition", IngressOnly: true, EgressAllowlist: []AllowTarget{{Host: "192.0.2.10", Port: 8123, Protocol: "tcp"}}}.Script(),
 	})
 })
 
@@ -143,6 +215,29 @@ func (p Policy) AllowsDestination(addr netip.Addr) bool {
 	return true
 }
 
+// AllowsTarget reports whether the policy permits initiating a connection to a
+// specific IPv4 host, port and transport protocol ("tcp" or "udp"). Explicit
+// EgressAllowlist targets are admitted even under IngressOnly or for LAN space,
+// while loopback, link-local/metadata, multicast, unspecified, broadcast and
+// IPv6 destinations are always denied.
+func (p Policy) AllowsTarget(addr netip.Addr, port int, protocol string) bool {
+	if !addr.Is4() || port < 1 || port > 65535 || (protocol != "tcp" && protocol != "udp") {
+		return false
+	}
+	for _, prefix := range forbiddenAllowPrefixes {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	addrStr := addr.String()
+	for _, target := range p.EgressAllowlist {
+		if target.Host == addrStr && target.Port == port && target.Protocol == protocol {
+			return true
+		}
+	}
+	return p.AllowsDestination(addr)
+}
+
 // Rules exist before the bridge or container. Inet prerouting runs after
 // conntrack but before DNAT; forward repeats destination checks after DNAT.
 // Bridge filtering covers same-bridge peers without depending on br_netfilter.
@@ -154,26 +249,46 @@ const EgressSet = "household_egress_v4"
 // without outbound Internet. It depends on the network name only.
 func IngressPolicy(network string) Policy { return Policy{Network: network, IngressOnly: true} }
 
+// IngressPolicyWithAllowlist builds a default-deny ingress-only policy that
+// additionally permits initiating connections only to the validated allowlist.
+func IngressPolicyWithAllowlist(network string, targets []AllowTarget) (Policy, error) {
+	clean, err := ValidateAllowlist(targets)
+	if err != nil {
+		return Policy{}, err
+	}
+	return Policy{Network: network, IngressOnly: true, EgressAllowlist: clean}, nil
+}
+
 func (p Policy) Script() string {
 	h := identity(p.Network)
 	t, b, m := "stackkit_own_"+h[:16], "sko"+h[:12], macFromIdentity(h)
 	var s strings.Builder
 	if p.IngressOnly {
-		s.Grow(1024)
+		s.Grow(1024 + 128*len(p.EgressAllowlist))
 	} else {
-		s.Grow(4096)
+		s.Grow(4096 + 128*len(p.EgressAllowlist))
 	}
 	prefix := fmt.Sprintf("iifname %q ", b)
 	fmt.Fprintf(&s, "table inet %s {\n comment %q\n", t, Owner+":"+p.Network)
 	if p.IngressOnly {
 		// Without outbound Internet every packet the bridge sources is dropped
 		// before NAT, in forwarding and towards the host, except conntrack
-		// replies of the exact container to a connection made to it: Docker's
-		// published-port DNAT or proxy and the ingress router. No destination
-		// is ever granted, so no host facts take part.
+		// replies of the exact container to a connection made to it (and any
+		// explicitly allowlisted IPv4 host:port/protocol destinations in
+		// before_nat/after_nat; the host chain still drops everything).
 		for _, chain := range []struct{ name, hook string }{{"before_nat", "prerouting"}, {"after_nat", "forward"}, {"host", "input"}} {
 			fmt.Fprintf(&s, " chain %s { type filter hook %s priority -150; policy accept;\n", chain.name, chain.hook)
-			fmt.Fprintf(&s, " %smeta nfproto ipv6 drop\n %sether saddr %s ct direction reply accept\n %sdrop\n }\n", prefix, prefix, m, prefix)
+			fmt.Fprintf(&s, " %smeta nfproto ipv6 drop\n %sether saddr %s ct direction reply accept\n", prefix, prefix, m)
+			if chain.name != "host" && len(p.EgressAllowlist) > 0 {
+				fmt.Fprintf(&s, " %sfib daddr type local drop\n", prefix)
+				fmt.Fprintf(&s, " %sip daddr 127.0.0.0/8 drop comment \"loopback\"\n", prefix)
+				fmt.Fprintf(&s, " %sip daddr 169.254.0.0/16 drop comment \"link-local\"\n", prefix)
+				fmt.Fprintf(&s, " %sip daddr 168.63.129.16 drop comment \"provider internal service\"\n", prefix)
+				for _, target := range p.EgressAllowlist {
+					fmt.Fprintf(&s, " %sether saddr %s ip daddr %s %s dport %d accept comment \"allowlisted egress\"\n", prefix, m, target.Host, target.Protocol, target.Port)
+				}
+			}
+			fmt.Fprintf(&s, " %sdrop\n }\n", prefix)
 		}
 		s.WriteString("}\n")
 		p.bridgeTable(&s, t, b, m)
@@ -190,7 +305,16 @@ func (p Policy) Script() string {
 		if chain.name == "host" {
 			fmt.Fprintf(&s, " %sdrop\n", prefix)
 		} else {
-			fmt.Fprintf(&s, " %sfib daddr type local drop\n %sip daddr @%s drop\n %sip daddr %s drop comment \"default gateway\"\n", prefix, prefix, EgressSet, prefix, p.Gateway)
+			fmt.Fprintf(&s, " %sfib daddr type local drop\n", prefix)
+			if len(p.EgressAllowlist) > 0 {
+				fmt.Fprintf(&s, " %sip daddr 127.0.0.0/8 drop comment \"loopback\"\n", prefix)
+				fmt.Fprintf(&s, " %sip daddr 169.254.0.0/16 drop comment \"link-local\"\n", prefix)
+				fmt.Fprintf(&s, " %sip daddr 168.63.129.16 drop comment \"provider internal service\"\n", prefix)
+				for _, target := range p.EgressAllowlist {
+					fmt.Fprintf(&s, " %sether saddr %s ip daddr %s %s dport %d accept comment \"allowlisted egress\"\n", prefix, m, target.Host, target.Protocol, target.Port)
+				}
+			}
+			fmt.Fprintf(&s, " %sip daddr @%s drop\n %sip daddr %s drop comment \"default gateway\"\n", prefix, EgressSet, prefix, p.Gateway)
 			fmt.Fprintf(&s, " %sip daddr 168.63.129.16 drop comment \"provider internal service\"\n", prefix)
 			for _, hop := range p.NextHops {
 				fmt.Fprintf(&s, " %sip daddr %s drop comment \"host route next hop\"\n", prefix, hop)

@@ -1,11 +1,10 @@
-// Package mail defines the Private Mail use case package.
+// Package mail defines the consolidated Private Mail use case package
+// (D-2026-12-16-02).
 //
-// Mail is client-first (decision 2026-09-24): Roundcube Webmail is the first
-// executable client for a mailbox the owner already has at an external
-// provider. StackKits installs no mail server, no SMTP listener and no DNS or
-// MX records. A self-hosted mail server (Stalwart or mailcow) remains a later,
-// separate selection and is deliberately not declared as a tool here, so this
-// package never implies an executable server.
+// Mail stays client-first (Roundcube Webmail or kombify Paperwork) for a
+// mailbox the owner already has at an external provider. An optional own mail
+// server (Stalwart on a dedicated Cloud node, workload `mail-server`) is
+// selectable as a supporting add-on under this single Mail package.
 package mail
 
 import "github.com/kombifyio/stackkits/foundation"
@@ -15,11 +14,11 @@ Package: foundation.#UseCasePackage & {
 		name:        "mail"
 		useCaseRef:  "mail"
 		displayName: "Private Mail"
-		version:     "0.2.0"
+		version:     "0.3.0"
 		layer:       "application"
 		category:    "mail"
 		lifecycle:   "experimental"
-		description: "Private webmail through Roundcube for an existing external IMAP/SMTP mailbox. No mail server, DNS or MX record is created."
+		description: "Client-first private webmail through Roundcube (or kombify Paperwork) with an optional own mail server add-on through Stalwart on a dedicated Cloud node."
 	}
 
 	selection: {
@@ -48,6 +47,19 @@ Package: foundation.#UseCasePackage & {
 			"The Roundcube default stays account-free in Standard Mode and never requires this profile.",
 		]
 	}
+	runtimeProfiles: "cloud-mail-server": {
+		displayName: "Own mail server on a dedicated Cloud node"
+		description: "Optional Stalwart mail server add-on (`mail-server` workload) with embedded RocksDB on one dedicated public Cloud node with a fixed public IPv4 (SMTP 25, 465, 587, IMAPS 993, ManageSieve 4190)."
+		realization: "oss"
+		placementModes: ["standard"]
+		managedServerlessEligible: false
+		requiresControlPlane:      false
+		requiresLocalBridge:       false
+		notes: [
+			"On a separate Cloud Kit with a fixed public IPv4, choose --use-case mail --use-case-capability mail.node-role=stalwart. This authors only the exclusive mail-server workload. Keep Roundcube on a different node.",
+			"StackKits never creates DNS records. `stackkit setup mail-server` prints MX, SPF, DKIM, DMARC and client autoconfiguration records for the owner to publish.",
+		]
+	}
 	runtimeProfiles: "self-hosted-webmail": {
 		displayName: "Self-hosted Webmail"
 		description: "Roundcube with a local SQLite database runs on one owner-selected node through Standalone Compose and connects out to the owner's existing IMAP and SMTP servers."
@@ -69,12 +81,21 @@ Package: foundation.#UseCasePackage & {
 		high: {included: true, moduleSlug: "roundcube", functions: ["webmail-client", "mailbox-access", "address-book"], load: {residency: "always-on", baseline: "idle-resident", burst: "interactive"}, notes: ["Same application and reservation as standard; high adds no mail server."]}
 	}
 
-	tools: roundcube: {
-		moduleSlug: "roundcube"
-		role:       "primary"
-		required:   true
-		rationale:  "Digest-pinned Roundcube Webmail with native login, login rate limiting, IP-bound sessions and a key derived from owner custody."
-		capabilities: ["webmail-client", "mailbox-access", "address-book"]
+	tools: {
+		roundcube: {
+			moduleSlug: "roundcube"
+			role:       "primary"
+			required:   true
+			rationale:  "Digest-pinned Roundcube Webmail with native login, login rate limiting, IP-bound sessions and a key derived from owner custody."
+			capabilities: ["webmail-client", "mailbox-access", "address-book"]
+		}
+		stalwart: {
+			moduleSlug: "stalwart"
+			role:       "supporting"
+			required:   false
+			rationale:  "Optional Cloud-only own mail server add-on (`mail-server` workload) with built-in DKIM, SPF, DMARC, spam filtering and JMAP management API."
+			capabilities: ["mail-server", "mailbox-hosting", "smtp-delivery", "imap-access"]
+		}
 	}
 
 	connectors: stackkit: {
@@ -93,6 +114,10 @@ Package: foundation.#UseCasePackage & {
 			name:        "mailbox-login"
 			policy:      "on_demand"
 			description: "After owner approval, store the owner's IMAP and SMTP servers for Roundcube and device setup, then verify that the existing mailbox signs in through Roundcube's own login form and sign out. A failed check restores the previous servers. The password is used once and never stored."
+		}, {
+			name:        "mail-domain"
+			policy:      "on_demand"
+			description: "When the optional Stalwart mail-server add-on is installed on Cloud Kit, create the owner's mail domain and first mailbox after owner approval, print DNS records and verify IMAP and submission."
 		}]
 	}
 
@@ -109,18 +134,37 @@ Package: foundation.#UseCasePackage & {
 		equipPolicy:  "on-generate"
 		lifecycleMcp: {}
 		productMcps: []
-		apis: []
+		apis: [{
+			id:       "stalwart-jmap"
+			alternatives: ["stalwart"]
+			protocol: "rest"
+			purpose:  "Stalwart JMAP management API for domains, accounts, DKIM keys and settings when the optional mail-server add-on is installed."
+			auth:     "stalwart-administrator"
+		}]
 		skills: [{
 			id:       "mail-client"
+			alternatives: ["roundcube"]
 			audience: "product-user"
 			source:   "stackkits"
 			path:     "use-cases/mail/agent/mail-client/SKILL.md"
+		}, {
+			id:       "mail-server"
+			alternatives: ["stalwart"]
+			audience: "stack-operator"
+			source:   "stackkits"
+			path:     "use-cases/mail/agent/mail-server/SKILL.md"
 		}]
 		cliHelpers: [{
 			command: "stackkit setup mail"
+			alternatives: ["roundcube"]
 			purpose: "Verify a real mailbox login through Roundcube after owner approval."
 		}, {
+			command: "stackkit setup mail-server"
+			alternatives: ["stalwart"]
+			purpose: "Create the mail domain and first mailbox on the optional Stalwart Cloud node after owner approval."
+		}, {
 			command: "stackkit agent mcp-config"
+			alternatives: ["roundcube", "stalwart"]
 			purpose: "Print the stackkit lifecycle MCP client connection."
 		}]
 		configBaseline: {

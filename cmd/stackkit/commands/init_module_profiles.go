@@ -31,6 +31,25 @@ func parseInitSelections(flag string, values []string) (map[string]string, error
 	return result, nil
 }
 
+// parseInitCloudDataConsent reads repeated --cloud-data workload IDs; an empty
+// or repeated ID is refused like a malformed selection.
+func parseInitCloudDataConsent(values []string) ([]string, error) {
+	result := make([]string, 0, len(values))
+	seen := make(map[string]bool, len(values))
+	for _, raw := range values {
+		id := strings.TrimSpace(raw)
+		if id == "" || strings.Contains(id, "=") {
+			return nil, fmt.Errorf("--cloud-data requires a workload ID")
+		}
+		if seen[id] {
+			return nil, fmt.Errorf("--cloud-data repeats workload %q", id)
+		}
+		seen[id] = true
+		result = append(result, id)
+	}
+	return result, nil
+}
+
 // parseInitCapabilitySelections reads use-case.capability=option pairs. A
 // repeated capability is refused like any repeated selection.
 func parseInitCapabilitySelections(values []string) (map[string]map[string]string, error) {

@@ -88,6 +88,8 @@
               "hostname_route_with_sign_in",
               "http_port_routed",
               "image_pinned_by_digest",
+              "integration_monitoring",
+              "integration_security_observability",
               "outbound_kept_firewalled",
               "outbound_none_kept",
               "outbound_turned_off",
@@ -209,6 +211,32 @@
     },
     "publishedPorts": {
       "type": "array"
+    },
+    "sourceImage": {
+      "type": "string",
+      "description": "Original upstream image reference observed before digest-pinning (for example ghcr.io/org/app:1.2.3)."
+    },
+    "sourceImages": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Per-service original upstream image references for a Compose project adoption."
+    },
+    "integrationOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "securityObservability": {
+          "type": "boolean",
+          "default": false
+        },
+        "monitoringIntegration": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "description": "Explicit opt-in integrations chosen at Stack it time."
     },
     "data": {
       "type": "object",

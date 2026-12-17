@@ -14,12 +14,12 @@ func init() {
 	governedCustodyNodeRights[wikiWorkloadModuleID] = governedCommandSecretFile("wiki", wikiConnectionFile)
 }
 
-func wikiWorkload() aiAddOnWorkload {
+func wikiWorkload() singleContainerWorkload {
 	var pin WorkloadRelease
 	if releases := AdmittedWorkloadReleases(wikiWorkloadModuleID); len(releases) > 0 {
 		pin = releases[0]
 	}
-	return aiAddOnWorkload{
+	return singleContainerWorkload{
 		kind: "WikiWorkloadBundle", name: "Wiki", moduleID: wikiWorkloadModuleID, unitID: "wiki",
 		workloadRef: "wiki", alternativeRef: "wiki", release: pin.Release,
 		imageRef: pin.Ref, imageDigest: pin.Digest, port: 8484,
@@ -41,6 +41,6 @@ func wikiWorkload() aiAddOnWorkload {
 }
 
 func WikiWorkloadBundleRendererContract() RendererContract { return wikiWorkload().contract() }
-func ParseWikiWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseWikiWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return wikiWorkload().parse(data)
 }

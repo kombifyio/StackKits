@@ -111,6 +111,9 @@ func validateRuntimeAdmissionProjection(plan ResolvedPlan) error {
 	if err := applySandboxRuntimeAdmission(expected, view.nodes); err != nil {
 		return err
 	}
+	if err := applyHostKernelCapabilityAdmission(expected, view.nodes); err != nil {
+		return err
+	}
 	for index, module := range modules {
 		want := expected[index].(map[string]any)["runtimeAdmission"]
 		equal, err := canonicalEqual(module["runtimeAdmission"], want)

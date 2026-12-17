@@ -19,7 +19,7 @@ As of 2026-06-10 the release default is the slice exercised by the fresh Ubuntu 
 |------|---------|--------|
 | Docker API isolation | Docker socket via target daemon | generated |
 | Reverse proxy | StackKits router | the native default core owns the traffic path; a PaaS router owns it only for an explicitly selected `paas: coolify` on the legacy path |
-| Local access | scoped LAN DNS + Owner-CA HTTPS | canonical `*.lab.home` URLs on enrolled devices for a homelab declared local-only; a homelab with a kombify.me name or its own domain uses public names (`id.<name>`) from setup; no router/DHCP change |
+| Access & addresses | Remote access by default (`<base>.kombify.me` or own domain); explicit `--local-only` (`*.lab.home`) | Default installs register `<base>.kombify.me` via kombify Me (no kombify account needed, one verification click), enable tunnel reach, and set user-tier services to `remote-private` (`human+device`) while keeping privileged routes LAN-bound. Explicit `--local-only` (`STACKKIT_LOCAL_ONLY=1`) uses scoped LAN DNS + Owner-CA HTTPS on `*.lab.home` with zero outbound registration. |
 | Optional platforms | none by default | Marketplace optionally installs Coolify `4.7.5+` as its Layer-3 extension; Komodo, Dokploy and legacy core Coolify `4.1.2` are Layer-2 PaaS engines retired from 1.0 core execution by ADR-0054. Current support requires a receipt at the installed pin (ADR-0049). |
 | Passkey identity | `pocketid` | mandatory default |
 | Login gateway | `tinyauth` | generated with PocketID OIDC provider config |
@@ -47,7 +47,7 @@ execution and routing owner. Disabled services do not appear as enabled
 dashboard actions, how-to rows or active outputs.
 
 - TinyAuth is inspected for the v5 `TINYAUTH_OAUTH_PROVIDERS_POCKETID_*` contract and `TINYAUTH_OAUTH_AUTOREDIRECT=pocketid`
-- Local probes use the canonical `*.lab.home` routes over Owner-CA HTTPS. The StackKits LAN resolver and Step-CA are part of the local default; device enrollment of a `local-only` homelab installs only this zone and public root with explicit OS approval. Public/custom domains continue through the selected router and their declared certificate provider.
+- Explicit local-only installs (`--local-only` / `STACKKIT_LOCAL_ONLY=1`) serve `*.lab.home` over Owner-CA HTTPS through the StackKits LAN resolver and Step-CA; device enrollment installs only that zone and public root with explicit OS approval. Default remote-access (`<base>.kombify.me`) and custom-domain installs serve user-tier apps via `remote-private` through the Access Gate remote listener while keeping local names usable on the home network.
 
 If Docker Hub rate-limits anonymous image pulls, the VM smoke is externally inconclusive. Seed the Ubuntu target with Docker auth via `STACKKIT_FRESH_VM_DOCKER_CONFIG` or `STACKKIT_FRESH_VM_DOCKER_CONFIG_JSON` and rerun.
 
@@ -122,7 +122,7 @@ https://files.lab.home
 
 Open Node Hub first. `https://base.lab.home` is the canonical local first-setup entrypoint. A person enrolls their own devices at the Authority: at home (the client reached the Authority's LAN listener directly) they sign in with their Homelab account passkey, approve the scoped DNS and Owner-CA profile, and the device is approved automatically, with a 24 hour undo for their other devices and the Owner; away, the enrollment is confirmed by the person's own enrolled device, otherwise by the Owner. Root trust does not authorize a service session. The Hub is bootstrap-open only until the PocketID Owner exists, then `Protect Base Hub` moves Base and the node-local API behind TinyAuth. Remote reach needs no VPN and is not chosen at enrollment: it runs over the standard paths (kombify.me tunnel mode or relay, the owner's Cloudflare Tunnel) under the public names, and a `local-only` homelab has none. A VPN (WireGuard, Headscale, Pangolin, Tailscale) is an optional add-on, never a default of this kit; it does not publish services or install a second namespace.
 
-The default domain is `lab.home`. It has two labels on purpose: TinyAuth scopes its login session cookie to the parent of `auth.<domain>`, and a single label such as `home` is a public suffix (the Public Suffix List's default rule), so no browser shares that cookie with `base.home` or the application hosts and every protected link loops back to login. `stackkit init` and `stackkit validate` therefore refuse a domain that is its own public suffix (a single label, or a listed suffix such as `home.arpa`) with guidance to use a domain such as `lab.home`.
+The explicit local-only domain is `lab.home`. It has two labels on purpose: TinyAuth scopes its login session cookie to the parent of `auth.<domain>`, and a single label such as `home` is a public suffix (the Public Suffix List's default rule), so no browser shares that cookie with `base.home` or the application hosts and every protected link loops back to login. `stackkit init` and `stackkit validate` therefore refuse a domain that is its own public suffix (a single label, or a listed suffix such as `home.arpa`) with guidance to use a domain such as `lab.home`.
 
 ### Upgrading an install on the `home` domain
 

@@ -418,7 +418,7 @@ func RestoreMain(path string, reviewed func(workspace, network string) (Receipt,
 	if err != nil {
 		return err
 	}
-	observed, err := New(ctx, network, !saved.Policy.IngressOnly)
+	observed, err := New(ctx, network, !saved.Policy.IngressOnly, saved.Policy.EgressAllowlist...)
 	if err != nil {
 		return err
 	}

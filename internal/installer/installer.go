@@ -9,14 +9,17 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/kombifyio/stackkits/pkg/models"
 )
 
 // Options configures one Go `stackkit install` execution replacing the legacy
 // shell installers (base-install.sh, cloud-install.sh, install-host-bootstrap.sh)
 // per Blueprint v5.1 §6.2 & ADR-0044 (zero local docker build).
 type Options struct {
-	Kit              string   `json:"kit"`              // basement-kit | cloud-kit | modern-homelab
-	AddressZone      string   `json:"addressZone"`      // custom-domain | kombify-me | local-only
+	Kit              string   `json:"kit"`         // basement-kit | cloud-kit | modern-homelab
+	AddressZone      string   `json:"addressZone"` // custom-domain | kombify-me | local-only
+	LocalOnly        bool     `json:"localOnly,omitempty"`
 	Domain           string   `json:"domain,omitempty"` // e.g. example.com, demo.kombify.me, lab.home
 	BootstrapLevel   string   `json:"bootstrapLevel"`   // clean | identity | tailored; empty = system default tailored
 	Timezone         string   `json:"timezone,omitempty"`
@@ -79,33 +82,54 @@ func BuildPlan(opts Options) (Plan, error) {
 	}
 
 	zone := strings.ToLower(strings.TrimSpace(opts.AddressZone))
+	domain := strings.ToLower(strings.Trim(strings.TrimSpace(opts.Domain), "."))
+	if opts.LocalOnly {
+		if zone != "" && zone != "local-only" && zone != "local" {
+			return Plan{}, fmt.Errorf("--local-only conflicts with --address-zone=%s", zone)
+		}
+		if domain != "" && domain != "lab.home" {
+			return Plan{}, fmt.Errorf("--local-only conflicts with --domain=%s", domain)
+		}
+		zone = "local-only"
+		domain = "lab.home"
+	}
 	if zone == "" {
-		if kit == "cloud-kit" {
-			zone = "custom-domain"
-		} else {
+		switch {
+		case domain == models.DomainHomeLab:
 			zone = "local-only"
+		case models.IsManagedAddressDomain(domain):
+			zone = "kombify-me"
+		case domain != "":
+			zone = "custom-domain"
+		case kit == "cloud-kit":
+			zone = "custom-domain"
+		default:
+			zone = "kombify-me"
 		}
 	}
-	domain := strings.ToLower(strings.TrimSpace(opts.Domain))
 	switch zone {
 	case "local-only", "local":
-		zone = "local-only"
-		if domain == "" {
-			domain = "lab.home"
+		if kit == "cloud-kit" {
+			return Plan{}, errors.New("cloud-kit requires a public address zone (custom-domain or kombify-me); local-only is only valid for basement-kit")
 		}
+		if domain != "" && domain != models.DomainHomeLab {
+			return Plan{}, fmt.Errorf("--address-zone=local-only conflicts with --domain=%s (local-only uses %s)", domain, models.DomainHomeLab)
+		}
+		zone = "local-only"
+		domain = models.DomainHomeLab
 	case "custom-domain", "custom", "own-domain":
 		zone = "custom-domain"
 		if domain == "" && !opts.CLIOnly {
 			return Plan{}, errors.New("address zone custom-domain requires --domain (e.g. example.com)")
 		}
-		if strings.HasSuffix(domain, ".kombify.me") || domain == "kombify.me" {
-			return Plan{}, errors.New("custom-domain must not use kombify.me; use --address-zone=kombify-me instead")
+		if models.IsManagedAddressDomain(domain) {
+			return Plan{}, fmt.Errorf("custom-domain must not use %s; use --address-zone=kombify-me instead", models.DomainKombifyMe)
 		}
-	case "kombify-me", "kombify.me":
+	case "kombify-me", models.DomainKombifyMe:
+		if domain != "" && !models.IsManagedAddressDomain(domain) {
+			return Plan{}, fmt.Errorf("--address-zone=kombify-me conflicts with --domain=%s (expected <base>.%s)", domain, models.DomainKombifyMe)
+		}
 		zone = "kombify-me"
-		if domain == "" {
-			domain = "home.kombify.me"
-		}
 	default:
 		return Plan{}, fmt.Errorf("invalid address zone %q: expected custom-domain, kombify-me, or local-only", zone)
 	}
@@ -157,7 +181,11 @@ func BuildPlan(opts Options) (Plan, error) {
 			"stackkit", "init", kit,
 			"--catalog-defaults",
 			"--owner-source=local",
-			"--domain=" + domain,
+		}
+		if zone == "local-only" {
+			initCmd = append(initCmd, "--local-only")
+		} else if domain != "" {
+			initCmd = append(initCmd, "--domain="+domain)
 		}
 		if strings.TrimSpace(opts.OwnerEmail) != "" {
 			initCmd = append(initCmd, "--owner-email="+strings.TrimSpace(opts.OwnerEmail))
@@ -174,10 +202,14 @@ func BuildPlan(opts Options) (Plan, error) {
 		if opts.NonInteractive {
 			initCmd = append(initCmd, "--non-interactive")
 		}
+		domainLabel := domain
+		if domainLabel == "" {
+			domainLabel = "allocated during init"
+		}
 		steps = append(steps,
 			Step{
 				ID:      "init-workspace",
-				Summary: fmt.Sprintf("Initialize %s workspace (%s, %s, bootstrap level %s)", kit, zone, domain, level),
+				Summary: fmt.Sprintf("Initialize %s workspace (%s, %s, bootstrap level %s)", kit, zone, domainLabel, level),
 				Command: initCmd,
 			},
 			Step{

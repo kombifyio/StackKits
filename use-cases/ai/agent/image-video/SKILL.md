@@ -48,9 +48,23 @@ read-only; save a copy to change one. Uploaded pictures (`input`), results
 
 ## Images in chat
 
-When the chat module is selected, Open WebUI already uses ComfyUI for image
-generation with the `flux-schnell` preset (1024x1024, 4 steps). It needs that
-preset downloaded first.
+With the default chat module (Open WebUI) selected, Open WebUI already uses
+ComfyUI for image generation with the `flux-schnell` preset (1024x1024, 4
+steps). It needs that preset downloaded first.
+
+AnythingLLM has no image generation and is wired to nothing here: when
+`ai.chat=anythingllm` is selected, ComfyUI still installs and runs on its own
+private route, but no chat module calls it. Do not promise image generation
+inside AnythingLLM. The same is true when no chat module is selected at all.
+
+## Optional external providers
+
+By default ComfyUI runs with `--disable-api-nodes` so it does not call external
+paid API providers (the container retains egress for owner-approved model
+downloads via `stackkit setup ai-image-video`). If the owner explicitly turns
+on the `comfyui-api-nodes` setting, StackKits drops `--disable-api-nodes` only
+(custom nodes stay disabled) and the owner signs in to their own Comfy.org
+account inside ComfyUI. StackKits stores no Comfy.org credential.
 
 ## What is not available
 

@@ -243,6 +243,9 @@ const (
 	stackKitServerComposeServiceTailLAN = `      - traefik.http.middlewares.stackkit-access-gate-lan.forwardauth.address=http://stackkit-server:8083/v1/gate/lan
       - traefik.http.middlewares.stackkit-access-gate-lan.forwardauth.trustForwardHeader=false
       - traefik.http.middlewares.stackkit-access-gate-lan.forwardauth.authResponseHeaders=` + accessGateResponseHeaders + `
+      - traefik.http.middlewares.stackkit-access-gate-lan-session.forwardauth.address=http://stackkit-server:8083/v1/gate/lan-session
+      - traefik.http.middlewares.stackkit-access-gate-lan-session.forwardauth.trustForwardHeader=false
+      - traefik.http.middlewares.stackkit-access-gate-lan-session.forwardauth.authResponseHeaders=` + accessGateResponseHeaders + `
       # Relay and tunnel paths end TLS at the edge; the remote listener sets
       # the scheme itself instead of trusting a forwarded one.
       - traefik.http.middlewares.stackkit-remote-scheme.headers.customrequestheaders.X-Forwarded-Proto=https

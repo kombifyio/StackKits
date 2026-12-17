@@ -1,0 +1,145 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "activepieces",
+  "displayName": "Activepieces",
+  "description": "Self-hosted visual workflow editor (Activepieces 0.95.0 Community Edition, MIT core, with PostgreSQL 18 and Valkey). Runs on home and cloud kits with Deno code sandbox (SANDBOX_CODE_ONLY), private editor route, deterministic 32-hex custody encryption key, and telemetry/cloud auth disabled by default.",
+  "rationale": "MIT-licensed visual workflow alternative to n8n on owner hardware and the cloud/managed-compatible visual workflow engine (owner decision 2026-09-26).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": true,
+      "minMemory": "1g"
+    }
+  },
+  "services": [
+    {
+      "name": "activepieces",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "activepieces-internal"
+      ],
+      "volumes": [
+        {
+          "source": "activepieces-data",
+          "target": "/root/.activepieces",
+          "type": "volume",
+          "backup": true
+        }
+      ],
+      "healthCheck": {
+        "type": "http",
+        "path": "/api/v1/health",
+        "port": 80
+      },
+      "resources": {
+        "memory": "256m",
+        "memoryMax": "1g"
+      },
+      "upstream": {
+        "github": "activepieces/activepieces",
+        "registryImage": "ghcr.io/activepieces/activepieces"
+      },
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`automation-workflows.{{.domain}}`)",
+        "port": 80
+      },
+      "accessPolicy": {
+        "outerAuth": "self",
+        "appAuth": "self-auth"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-activepieces-runtime",
+        "componentRef": "activepieces"
+      },
+      "environment": {
+        "AP_CONTAINER_TYPE": "WORKER_AND_APP",
+        "AP_PORT": "80",
+        "AP_EDITION": "ce",
+        "AP_EXECUTION_MODE": "SANDBOX_CODE_ONLY",
+        "AP_TELEMETRY_ENABLED": "false",
+        "AP_CLOUD_AUTH_ENABLED": "false",
+        "AP_DB_TYPE": "POSTGRES",
+        "AP_POSTGRES_HOST": "activepieces-postgres",
+        "AP_POSTGRES_PORT": "5432",
+        "AP_POSTGRES_DATABASE": "activepieces",
+        "AP_POSTGRES_USERNAME": "activepieces",
+        "AP_REDIS_TYPE": "STANDALONE",
+        "AP_REDIS_HOST": "activepieces-valkey",
+        "AP_REDIS_PORT": "6379",
+        "AP_FILE_STORAGE_LOCATION": "DB",
+        "AP_CONFIG_PATH": "/root/.activepieces"
+      }
+    },
+    {
+      "name": "activepieces-postgres",
+      "type": "database",
+      "required": false,
+      "networks": [
+        "activepieces-internal"
+      ],
+      "volumes": [
+        {
+          "source": "activepieces-postgres-data",
+          "target": "/var/lib/postgresql",
+          "type": "volume",
+          "backup": true
+        }
+      ],
+      "healthCheck": {
+        "type": "command",
+        "command": "pg_isready -U activepieces -d activepieces"
+      },
+      "resources": {
+        "memory": "128m",
+        "memoryMax": "512m"
+      },
+      "upstream": {
+        "registryImage": "docker.io/library/postgres"
+      },
+      "routed": false,
+      "imageSource": {
+        "moduleRef": "stackkits-activepieces-runtime",
+        "componentRef": "activepieces-postgres"
+      },
+      "environment": {
+        "POSTGRES_DB": "activepieces",
+        "POSTGRES_USER": "activepieces"
+      }
+    },
+    {
+      "name": "activepieces-valkey",
+      "type": "cache",
+      "required": false,
+      "networks": [
+        "activepieces-internal"
+      ],
+      "volumes": [
+        {
+          "source": "activepieces-valkey-data",
+          "target": "/data",
+          "type": "volume",
+          "backup": false
+        }
+      ],
+      "healthCheck": {
+        "type": "command",
+        "command": "valkey-cli ping"
+      },
+      "resources": {
+        "memory": "64m",
+        "memoryMax": "256m"
+      },
+      "upstream": {
+        "registryImage": "docker.io/valkey/valkey"
+      },
+      "routed": false,
+      "imageSource": {
+        "moduleRef": "stackkits-activepieces-runtime",
+        "componentRef": "activepieces-valkey"
+      }
+    }
+  ]
+}

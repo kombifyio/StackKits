@@ -9,6 +9,8 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,6 +18,7 @@ import (
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 	"gopkg.in/yaml.v3"
 )
 
@@ -24,6 +27,19 @@ const AppModuleV3APIVersion = "stackkit.app-module/v3"
 
 // AppModuleV3Field is the module package field holding the declaration.
 const AppModuleV3Field = "AppModuleV3"
+
+const (
+	// EntePhotosModuleRef identifies the Ente Photos workload module.
+	EntePhotosModuleRef = enteorigins.ModuleRef
+	// EntePhotosMuseumComponentID identifies the Ente Museum API container.
+	EntePhotosMuseumComponentID = "ente-museum"
+	// EntePhotosDisableRegistrationSettingRef is the governed boolean workload
+	// setting that locks down new account registration after initial enrollment.
+	EntePhotosDisableRegistrationSettingRef = "disable-registration"
+	// EntePhotosDisableRegistrationEnvVar is the Museum environment variable
+	// mapped from Viper key internal.disable-registration.
+	EntePhotosDisableRegistrationEnvVar = "ENTE_INTERNAL_DISABLE_REGISTRATION"
+)
 
 // AppModuleV3 is the decoded foundation.#AppModuleV3 value
 // (foundation/app_module_v3.cue). Field names follow the CUE export.
@@ -111,13 +127,21 @@ type AppModuleV3Image struct {
 	Digest string `json:"digest"`
 }
 
+// AppModuleV3VolumeSource names another component's volume mounted by this
+// component within the same workload.
+type AppModuleV3VolumeSource struct {
+	ComponentRef string `json:"componentRef"`
+	VolumeRef    string `json:"volumeRef"`
+}
+
 // AppModuleV3Volume is one container mount.
 type AppModuleV3Volume struct {
-	ID       string `json:"id"`
-	Target   string `json:"target"`
-	Class    string `json:"class"`
-	Backup   bool   `json:"backup"`
-	ReadOnly bool   `json:"readOnly"`
+	ID         string                   `json:"id"`
+	Target     string                   `json:"target"`
+	Class      string                   `json:"class"`
+	Backup     bool                     `json:"backup"`
+	ReadOnly   bool                     `json:"readOnly"`
+	SharedFrom *AppModuleV3VolumeSource `json:"sharedFrom,omitempty"`
 }
 
 // AppModuleV3Health is the component health contract.
@@ -200,7 +224,8 @@ type AppModuleV3Traits struct {
 		Runtime      string            `json:"runtime"`
 		CompanionEnv map[string]string `json:"companionEnv,omitempty"`
 	} `json:"sandboxRuntime,omitempty"`
-	PeerNetworks []struct {
+	HostKernelCapabilities []string `json:"hostKernelCapabilities,omitempty"`
+	PeerNetworks           []struct {
 		WorkloadRef string `json:"workloadRef"`
 		NetworkRef  string `json:"networkRef"`
 	} `json:"peerNetworks,omitempty"`
@@ -239,6 +264,7 @@ type AppModuleV3Component struct {
 	Role                 string                  `json:"role"`
 	Lifecycle            string                  `json:"lifecycle"`
 	HealthFailure        string                  `json:"healthFailure"`
+	EnabledBySetting     string                  `json:"enabledBySetting,omitempty"`
 	Image                AppModuleV3Image        `json:"image"`
 	PullPolicy           string                  `json:"pullPolicy,omitempty"`
 	Restart              string                  `json:"restart,omitempty"`
@@ -365,11 +391,31 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 	if !ok || entry.Lifecycle != "daemon" {
 		return fail(ErrInvalidModule, path+".entryComponent", "entry must be a declared daemon")
 	}
-	if entry.Health.Kind != "http" || entry.Health.Port <= 0 {
-		return fail(ErrInvalidModule, path+".entryComponent", "entry must declare an HTTP health port for the loopback observation")
+	if entry.EnabledBySetting != "" {
+		return fail(ErrInvalidModule, path+".entryComponent", "entry component may not be gated by enabledBySetting")
 	}
-	if module.Route != nil && (module.Route.TargetPort != entry.Health.Port) {
-		return fail(ErrInvalidModule, path+".route.targetPort", "route target port must be the entry health port")
+	if entry.Health.Kind == "http" {
+		if entry.Health.Port <= 0 {
+			return fail(ErrInvalidModule, path+".entryComponent", "entry must declare an HTTP health port for the loopback observation")
+		}
+		if module.Route != nil && (module.Route.TargetPort != entry.Health.Port) {
+			return fail(ErrInvalidModule, path+".route.targetPort", "route target port must be the entry health port")
+		}
+	} else if entry.Health.Kind != "command" || module.Route != nil {
+		return fail(ErrInvalidModule, path+".entryComponent", "entry must declare an HTTP health port for routed observation (or command health for an unrouted device workload)")
+	}
+	if module.ModuleRef == EntePhotosModuleRef {
+		if module.Route == nil {
+			return fail(ErrInvalidModule, path+".route", "Ente Photos requires a declared private native route")
+		}
+		exposures := slices.Clone(module.Route.AllowedExposures)
+		sort.Strings(exposures)
+		if module.Route.ServiceRef != "photos" ||
+			module.Route.IngressAuth != enteorigins.RequiredIngressAuth ||
+			!slices.Equal(exposures, []string{"local", "remote-private"}) ||
+			!slices.Equal(module.Route.CompanionSubdomains, []string{"accounts", "api", "s3"}) {
+			return fail(ErrInvalidModule, path+".route", "Ente Photos route must declare serviceRef=photos, ingressAuth=native, allowedExposures=[local, remote-private], and companionSubdomains=[accounts, api, s3]")
+		}
 	}
 	for _, ref := range module.Lifecycle.RequiredSafetyInit {
 		if component, ok := components[ref]; !ok || component.Lifecycle == "daemon" {
@@ -384,6 +430,38 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 		owner, ok := components[file.ComponentRef]
 		if !ok || !volumeOwnsPath(owner.Volumes, file.Target) {
 			return fail(ErrInvalidModule, filePath, "config file target must lie inside a volume of its component")
+		}
+	}
+	if module.ModuleRef == "stackkits-home-assistant-runtime" {
+		initComp, hasInit := components[HomeAssistantMatterSocketInitID]
+		_, hasMatter := components[HomeAssistantMatterComponentID]
+		if hasInit != hasMatter {
+			return fail(ErrInvalidModule, path+".components", "Matter Server requires both matter-socket-init and matter-server components")
+		}
+		if hasInit && initComp.Image != entry.Image {
+			return fail(ErrInvalidModule, path+".components."+HomeAssistantMatterSocketInitID+".image", "Matter socket initializer must reuse the pinned Home Assistant image")
+		}
+		for _, vol := range entry.Volumes {
+			if vol.ID == HomeAssistantHomeKitSocketVolumeID || vol.Target == HomeAssistantHomeKitSocketDir {
+				return fail(ErrInvalidModule, path+".components."+entry.ID+".volumes", "HomeKit socket volume is injected only on opt-in")
+			}
+		}
+		for index, file := range module.ConfigFiles {
+			if file.ComponentRef == HomeAssistantHomeKitComponentID {
+				return fail(ErrInvalidModule, fmt.Sprintf("%s.configFiles[%d]", path, index), "HomeKit Bridge companion admits no module config files")
+			}
+		}
+		if module.Backup != nil {
+			for index, vol := range module.Backup.Volumes {
+				if vol.ComponentRef == HomeAssistantHomeKitComponentID || vol.VolumeRef == HomeAssistantHomeKitSocketVolumeID {
+					return fail(ErrInvalidModule, fmt.Sprintf("%s.backup.volumes[%d]", path, index), "HomeKit socket volume is unbacked cache")
+				}
+			}
+		}
+		if homeKitComp, hasHomeKit := components[HomeAssistantHomeKitComponentID]; hasHomeKit {
+			if err := validateHomeAssistantHomeKitComponent(module, entry, homeKitComp, path+".components."+HomeAssistantHomeKitComponentID); err != nil {
+				return err
+			}
 		}
 	}
 	for _, component := range module.Components {
@@ -416,14 +494,21 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 	if len(component.EnvironmentFromRoute) != 0 && (component.ID != module.EntryComponent || module.Route == nil) {
 		return fail(ErrInvalidModule, path+".environmentFromRoute", "only the routed entry component binds route values")
 	}
+	if component.EnabledBySetting == HomeAssistantHomeKitSettingRef &&
+		(module.ModuleRef != "stackkits-home-assistant-runtime" || component.ID != HomeAssistantHomeKitComponentID) {
+		return fail(ErrInvalidModule, path+".enabledBySetting", "setting %q is reserved for stackkits-home-assistant-runtime/%s", HomeAssistantHomeKitSettingRef, HomeAssistantHomeKitComponentID)
+	}
 	if security := component.Security; security != nil {
-		// The workload Compose model has no tmpfs, shm_size, ulimits or
-		// read_only keys yet: the Stage 2 native digest marshals the whole
-		// service model, so a new model key would replace every native
-		// container. A declaration that needs one fails closed until the
-		// digest is decoupled (Phase 2).
-		if len(security.Tmpfs) != 0 || security.ShmSize != "" || len(security.Ulimits) != 0 || security.ReadOnly != nil {
-			return fail(ErrInvalidModule, path+".security", "tmpfs, shmSize, ulimits and readOnly have no workload Compose model key yet")
+		// The workload Compose model has no tmpfs, shm_size or ulimits keys
+		// yet: the Stage 2 native digest marshals the whole service model, so
+		// a new model key would replace every native container. Generic
+		// security.readOnly also stays closed; only the strict HomeKit Bridge
+		// companion is admitted.
+		if len(security.Tmpfs) != 0 || security.ShmSize != "" || len(security.Ulimits) != 0 {
+			return fail(ErrInvalidModule, path+".security", "tmpfs, shmSize and ulimits have no workload Compose model key yet")
+		}
+		if security.ReadOnly != nil && !admittedAppModuleV3ReadOnly(module.ModuleRef, component.ID, *security.ReadOnly) {
+			return fail(ErrInvalidModule, path+".security.readOnly", "security.readOnly is admitted only for the governed HomeKit Bridge companion")
 		}
 	}
 	traits := component.Traits
@@ -437,6 +522,7 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 		{TraitDevicePassthrough, len(traits.DevicePassthrough) != 0},
 		{TraitAccelerator, traits.Accelerator != nil},
 		{TraitSandboxRuntime, traits.SandboxRuntime != nil},
+		{TraitHostKernelCapabilities, len(traits.HostKernelCapabilities) != 0},
 		{TraitPeerNetworks, len(traits.PeerNetworks) != 0},
 		{TraitBundledPlugin, traits.BundledPlugin != nil},
 		{TraitDockerLifecycleOwner, traits.DockerLifecycleOwner},
@@ -449,6 +535,16 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 			return fail(ErrInvalidModule, path+".traits."+check.trait, "trait is not admitted for %s/%s", module.ModuleRef, component.ID)
 		}
 	}
+	if requiredRuntime := RequiredSandboxRuntime(module.ModuleRef, component.ID); requiredRuntime != "" {
+		if traits.SandboxRuntime == nil || traits.SandboxRuntime.Runtime != requiredRuntime {
+			return fail(ErrInvalidModule, path+".traits.sandboxRuntime", "%s/%s must declare sandboxRuntime %q", module.ModuleRef, component.ID, requiredRuntime)
+		}
+	}
+	if requiredCaps := RequiredHostKernelCapabilities(module.ModuleRef, component.ID); len(requiredCaps) > 0 {
+		if !slices.Equal(traits.HostKernelCapabilities, requiredCaps) {
+			return fail(ErrInvalidModule, path+".traits.hostKernelCapabilities", "%s/%s must declare exact hostKernelCapabilities %v", module.ModuleRef, component.ID, requiredCaps)
+		}
+	}
 	if traits.BundledPlugin != nil {
 		want := map[string]string{"stackkits-home-assistant-runtime": "hass-oidc", "stackkits-jellyfin-runtime": "jellyfin-sso"}[module.ModuleRef]
 		if traits.BundledPlugin.Kind != want {
@@ -457,7 +553,54 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 	}
 	if traits.HostNetwork && (len(component.Networks) != 0 || component.Egress || len(traits.PeerNetworks) != 0 ||
 		len(traits.PublishedPorts) != 0 || len(traits.LANListeners) != 0 || component.ID == module.EntryComponent) {
-		return fail(ErrInvalidModule, path+".traits.hostNetwork", "a host-network announcer joins no network and publishes nothing")
+		return fail(ErrInvalidModule, path+".traits.hostNetwork", "a host-network component joins no network and publishes nothing")
+	}
+	for _, volume := range component.Volumes {
+		if volume.SharedFrom == nil {
+			continue
+		}
+		if !governedAppModuleV3SharedVolume(module.ModuleRef, component.ID, volume) {
+			return fail(ErrInvalidModule, path+".volumes", "shared volume %q is not admitted for %s/%s", volume.ID, module.ModuleRef, component.ID)
+		}
+	}
+	if traits.HostNetwork && module.ModuleRef == "stackkits-home-assistant-runtime" && component.ID == HomeAssistantMatterComponentID {
+		wantVolumes := []AppModuleV3Volume{
+			{ID: "data", Target: "/data", Class: "persistent", Backup: true},
+			{ID: HomeAssistantMatterSocketVolumeID, Target: HomeAssistantMatterSocketDir, Class: "cache", Backup: false},
+		}
+		_, hasPort := component.Environment["PORT"]
+		if component.EnabledBySetting != HomeAssistantMatterServerSettingRef ||
+			!slices.Equal(component.DependsOn, []string{HomeAssistantMatterSocketInitID}) ||
+			component.Environment["LISTEN_ADDRESS"] != HomeAssistantMatterSocketPath ||
+			hasPort ||
+			component.Environment["DISABLE_DASHBOARD"] != "true" ||
+			component.Environment["STORAGE_PATH"] != "/data" ||
+			!reflect.DeepEqual(component.Volumes, wantVolumes) ||
+			len(component.SecretEnvironment) != 0 || len(component.SecretFiles) != 0 ||
+			len(traits.DevicePassthrough) != 0 || traits.Accelerator != nil {
+			return fail(ErrInvalidModule, path+".traits.hostNetwork", "Matter Server must be opt-in, depend on matter-socket-init, disable its dashboard, bind only %s with no TCP PORT, declare /data and /run/matter-server volumes, and carry no secrets or host devices", HomeAssistantMatterSocketPath)
+		}
+	}
+	if module.ModuleRef == "stackkits-home-assistant-runtime" && component.ID == HomeAssistantMatterSocketInitID {
+		wantVolumes := []AppModuleV3Volume{{
+			ID: HomeAssistantMatterSocketVolumeID, Target: HomeAssistantMatterSocketDir, Class: "cache", Backup: false,
+			SharedFrom: &AppModuleV3VolumeSource{ComponentRef: HomeAssistantMatterComponentID, VolumeRef: HomeAssistantMatterSocketVolumeID},
+		}}
+		if component.EnabledBySetting != HomeAssistantMatterServerSettingRef ||
+			component.Role != "database-init" || component.Lifecycle != "one-shot" ||
+			traits.HostNetwork || !slices.Equal(component.Networks, []string{"home-assistant-internal"}) ||
+			len(component.DependsOn) != 0 || component.Egress ||
+			!slices.Equal(component.Command, HomeAssistantMatterSocketInitCommand) ||
+			!reflect.DeepEqual(component.Volumes, wantVolumes) ||
+			len(component.Environment) != 0 || len(component.SecretEnvironment) != 0 || len(component.SecretFiles) != 0 ||
+			len(traits.DevicePassthrough) != 0 || traits.Accelerator != nil {
+			return fail(ErrInvalidModule, path, "Matter socket initializer differs from the closed private socket ownership contract")
+		}
+	}
+	if module.ModuleRef == EntePhotosModuleRef && component.ID == EntePhotosMuseumComponentID {
+		if component.Environment[EntePhotosDisableRegistrationEnvVar] != "false" {
+			return fail(ErrInvalidModule, path+".environment."+EntePhotosDisableRegistrationEnvVar, "Ente Museum must declare %s=false by default", EntePhotosDisableRegistrationEnvVar)
+		}
 	}
 	if !traits.HostNetwork && len(component.Networks) == 0 {
 		return fail(ErrInvalidModule, path+".networks", "a component joins at least one project network")
@@ -493,6 +636,9 @@ type AppModuleRenderContext struct {
 	// EnabledSettings are the owner-enabled workload settings (LAN rights,
 	// device passthrough, notify).
 	EnabledSettings map[string]bool
+	// HomeKitBridgeIP is the opt-in private RFC 1918 IPv4 address for Home
+	// Assistant's private HomeKit Bridge companion (homekit-bridge-lan).
+	HomeKitBridgeIP string
 	// OriginServed is the host fact that a delivered origin or public-names
 	// certificate already covers the route host (no ACME resolver label).
 	OriginServed bool
@@ -565,6 +711,28 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		return AppModuleRender{}, fail(ErrRendererFailure, path+".nodeRef", "node reference does not form a Compose project name")
 	}
 	routingNetwork := ""
+	if module.ModuleRef == EntePhotosModuleRef {
+		if ctx.Route == nil {
+			return AppModuleRender{}, fail(ErrRendererFailure, path+".route", "Ente Photos requires a declared private HTTPS route")
+		}
+		origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+			Host:        ctx.Route.Host,
+			Path:        ctx.Route.Path,
+			Port:        ctx.Route.Port,
+			Protocol:    ctx.Route.Protocol,
+			Exposure:    ctx.Route.Exposure,
+			IngressAuth: module.Route.IngressAuth,
+			TLSRequired: ctx.Route.TLSRequired,
+			TLSMode:     ctx.Route.TLSMode,
+		})
+		if err != nil {
+			return AppModuleRender{}, wrap(ErrRendererFailure, path+".route", "validate Ente Photos route", err)
+		}
+		normalized := *ctx.Route
+		normalized.Host = origins.PhotosHost
+		normalized.Path = enteorigins.RequiredPath
+		ctx.Route = &normalized
+	}
 	if ctx.Route != nil {
 		if module.Route == nil {
 			return AppModuleRender{}, fail(ErrRendererFailure, path+".route", "module declares no route endpoint")
@@ -574,6 +742,84 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			return AppModuleRender{}, wrap(ErrRendererFailure, path+".route.coreModuleRef", "resolve routing network", err)
 		}
 	}
+	if ctx.HomeKitBridgeIP != "" && module.ModuleRef != "stackkits-home-assistant-runtime" {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".settings."+HomeAssistantHomeKitSettingRef, "HomeKit Bridge IP is admitted only for stackkits-home-assistant-runtime")
+	}
+	homeAssistantMatterEnabled := false
+	homeAssistantHomeKitEnabled := false
+	homeKitBridgeIP := ""
+	if module.ModuleRef == "stackkits-home-assistant-runtime" {
+		lanDiscovery := ctx.EnabledSettings[HomeAssistantLANDiscoverySettingRef]
+		matterServer := ctx.EnabledSettings[HomeAssistantMatterServerSettingRef]
+		if ctx.EnabledSettings[HomeAssistantHomeKitSettingRef] {
+			return AppModuleRender{}, fail(ErrRendererFailure, path+".settings."+HomeAssistantHomeKitSettingRef, "HomeKit Bridge opt-in requires typed HomeKitBridgeIP and cannot be enabled via EnabledSettings")
+		}
+		if matterServer && !lanDiscovery {
+			return AppModuleRender{}, fail(ErrRendererFailure, path+".settings.matter-server", "Matter Server requires explicit home-only lan-discovery opt-in")
+		}
+		if (lanDiscovery || matterServer) && (ctx.Route == nil || !HomeCore(ctx.Route.CoreModuleRef)) {
+			return AppModuleRender{}, fail(ErrRendererFailure, path+".settings.lan-discovery", "Home Assistant LAN discovery and Matter Server are admitted on Home sites with a Home core only")
+		}
+		if ctx.HomeKitBridgeIP != "" {
+			if !ValidHomeKitLANIP(ctx.HomeKitBridgeIP) {
+				return AppModuleRender{}, fail(ErrRendererFailure, path+".settings."+HomeAssistantHomeKitSettingRef, "HomeKit Bridge IP %q must be a canonical RFC 1918 IPv4 address", ctx.HomeKitBridgeIP)
+			}
+			if !lanDiscovery {
+				return AppModuleRender{}, fail(ErrRendererFailure, path+".settings."+HomeAssistantHomeKitSettingRef, "HomeKit Bridge requires explicit home-only lan-discovery opt-in")
+			}
+			if ctx.Route == nil || !HomeCore(ctx.Route.CoreModuleRef) ||
+				(ctx.Route.Exposure != "local" && ctx.Route.Exposure != "remote-private") {
+				return AppModuleRender{}, fail(ErrRendererFailure, path+".settings."+HomeAssistantHomeKitSettingRef, "HomeKit Bridge is admitted only for routed private Home Core deployments (local or remote-private)")
+			}
+			homeAssistantHomeKitEnabled = true
+			homeKitBridgeIP = ctx.HomeKitBridgeIP
+		}
+		homeAssistantMatterEnabled = matterServer
+	}
+	activeComponents := make([]AppModuleV3Component, 0, len(module.Components))
+	hasMatterInit, hasMatterServer, hasHomeKit := false, false, false
+	for _, component := range module.Components {
+		if component.EnabledBySetting != "" {
+			if module.ModuleRef == "stackkits-home-assistant-runtime" && component.EnabledBySetting == HomeAssistantHomeKitSettingRef {
+				if !homeAssistantHomeKitEnabled {
+					continue
+				}
+			} else if !ctx.EnabledSettings[component.EnabledBySetting] {
+				continue
+			}
+		}
+		if homeAssistantMatterEnabled {
+			switch component.ID {
+			case module.EntryComponent:
+				component.DependsOn = append(slices.Clone(component.DependsOn), HomeAssistantMatterSocketInitID)
+				component.Volumes = append(slices.Clone(component.Volumes), AppModuleV3Volume{
+					ID: HomeAssistantMatterSocketVolumeID, Target: HomeAssistantMatterSocketDir, Class: "cache", Backup: false,
+					SharedFrom: &AppModuleV3VolumeSource{ComponentRef: HomeAssistantMatterComponentID, VolumeRef: HomeAssistantMatterSocketVolumeID},
+				})
+			case HomeAssistantMatterSocketInitID:
+				hasMatterInit = true
+			case HomeAssistantMatterComponentID:
+				hasMatterServer = true
+			}
+		}
+		if homeAssistantHomeKitEnabled {
+			switch component.ID {
+			case module.EntryComponent:
+				component.Volumes = append(slices.Clone(component.Volumes), AppModuleV3Volume{
+					ID: HomeAssistantHomeKitSocketVolumeID, Target: HomeAssistantHomeKitSocketDir, Class: "cache", Backup: false,
+				})
+			case HomeAssistantHomeKitComponentID:
+				hasHomeKit = true
+			}
+		}
+		activeComponents = append(activeComponents, component)
+	}
+	if homeAssistantMatterEnabled && (!hasMatterInit || !hasMatterServer) {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".components", "Matter Server opt-in requires both matter-socket-init and matter-server components")
+	}
+	if homeAssistantHomeKitEnabled && !hasHomeKit {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".components", "HomeKit Bridge opt-in requires the homekit-bridge-lan component")
+	}
 	document := WorkloadComposeDocument{
 		Name:     AppModuleComposeProjectName(module.WorkloadRef, ctx.NodeRef),
 		Services: map[string]WorkloadComposeService{},
@@ -581,8 +827,8 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		Volumes:  map[string]map[string]any{},
 	}
 	result := AppModuleRender{ProjectName: document.Name, ConfigFiles: map[string][]byte{}, SecretVariables: map[string]string{}}
-	lifecycle := make(map[string]string, len(module.Components))
-	for _, component := range module.Components {
+	lifecycle := make(map[string]string, len(activeComponents))
+	for _, component := range activeComponents {
 		lifecycle[component.ID] = component.Lifecycle
 		for _, networkRef := range component.Networks {
 			document.Networks[networkRef] = WorkloadComposeNetwork{Internal: module.Networks[networkRef].Internal}
@@ -592,8 +838,8 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	if ctx.Route != nil {
 		routeHost = ctx.Route.Host
 	}
-	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings}
-	for _, component := range module.Components {
+	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings, HomeKitBridgeIP: homeKitBridgeIP}
+	for _, component := range activeComponents {
 		componentPath := path + ".components." + component.ID
 		service := WorkloadComposeService{
 			Image:       component.Image.Ref + "@" + component.Image.Digest,
@@ -640,8 +886,12 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		applyAppModuleSecurity(component.Security, &service)
 		for _, dependency := range component.DependsOn {
+			depLifecycle, active := lifecycle[dependency]
+			if !active {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".dependsOn", "dependency %q is not active", dependency)
+			}
 			condition := "service_started"
-			if lifecycle[dependency] != "daemon" {
+			if depLifecycle != "daemon" {
 				condition = "service_completed_successfully"
 			}
 			if override, ok := component.DependsOnConditions[dependency]; ok {
@@ -651,6 +901,14 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		for key, value := range component.Environment {
 			service.Environment[key] = composeLiteral(value)
+		}
+		if module.ModuleRef == EntePhotosModuleRef && component.ID == EntePhotosMuseumComponentID {
+			service.Environment[EntePhotosDisableRegistrationEnvVar] = strconv.FormatBool(ctx.EnabledSettings[EntePhotosDisableRegistrationSettingRef])
+		}
+		if homeAssistantHomeKitEnabled && module.ModuleRef == "stackkits-home-assistant-runtime" && component.ID == HomeAssistantHomeKitComponentID {
+			service.Entrypoint = composeLiteralArguments(HomeAssistantHomeKitEntrypoint())
+			service.Command = nil
+			service.Environment[homeAssistantHomeKitEnvLANIP] = composeLiteral(homeKitBridgeIP)
 		}
 		for key, source := range component.EnvironmentFromRoute {
 			if _, conflict := service.Environment[key]; conflict {
@@ -701,6 +959,12 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		for _, volume := range component.Volumes {
 			ref := component.ID + "-" + volume.ID
+			if volume.SharedFrom != nil {
+				if !governedAppModuleV3SharedVolume(module.ModuleRef, component.ID, volume) {
+					return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".volumes", "shared volume %q is not admitted", volume.ID)
+				}
+				ref = volume.SharedFrom.ComponentRef + "-" + volume.SharedFrom.VolumeRef
+			}
 			document.Volumes[ref] = map[string]any{}
 			mount := ref + ":" + volume.Target
 			if volume.ReadOnly {
@@ -737,15 +1001,21 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			service.Init = &enabled
 		}
 		if component.Health.Kind == "command" {
+			healthCommand := component.Health.Command
+			if module.ModuleRef == "stackkits-home-assistant-runtime" && component.ID == HomeAssistantHomeKitComponentID {
+				healthCommand = HomeAssistantHomeKitHealthCommand()
+			}
 			service.Healthcheck = &WorkloadComposeHealthcheck{
-				Test:     append([]string{"CMD"}, composeLiteralArguments(component.Health.Command)...),
+				Test:     append([]string{"CMD"}, composeLiteralArguments(healthCommand)...),
 				Interval: component.Health.Interval, Timeout: component.Health.Timeout,
 				Retries: component.Health.Retries, StartPeriod: component.Health.StartPeriod,
 				StartInterval: component.Health.StartInterval,
 			}
 		}
 		if component.ID == module.EntryComponent {
-			service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", component.Health.Port)}
+			if component.Health.Kind == "http" && component.Health.Port > 0 {
+				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", component.Health.Port)}
+			}
 			if ctx.Route != nil {
 				document.Networks[appModuleRoutingNetwork] = WorkloadComposeNetwork{Name: routingNetwork, External: true}
 				service.Networks = append(service.Networks, appModuleRoutingNetwork)
@@ -756,7 +1026,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				for key, value := range labels {
 					service.Labels[key] = value
 				}
-			} else {
+			} else if component.Health.Kind == "http" && component.Health.Port > 0 {
 				// Docker binds no published port for a container attached only
 				// to internal networks; the entry gets one workload-local bridge.
 				document.Networks[appModuleHealthNetwork] = WorkloadComposeNetwork{}
@@ -779,6 +1049,18 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		for _, device := range traits.DevicePassthrough {
 			if ctx.EnabledSettings[device.SettingRef] {
 				service.Devices = append(service.Devices, device.HostPath+":"+device.Target)
+			}
+		}
+		for _, capName := range traits.HostKernelCapabilities {
+			switch capName {
+			case "kvm":
+				service.Devices = append(service.Devices, "/dev/kvm:/dev/kvm")
+				if module.ModuleRef == "stackkits-dockur-windows-runtime" {
+					service.Devices = append(service.Devices, "/dev/net/tun:/dev/net/tun")
+					service.CapAdd = append(service.CapAdd, "NET_ADMIN")
+				}
+			case "android-binder":
+				service.Devices = append(service.Devices, "/dev/binder:/dev/binder")
 			}
 		}
 		if accelerator := traits.Accelerator; accelerator != nil {
@@ -865,6 +1147,9 @@ func applyAppModuleSecurity(security *AppModuleV3Security, service *WorkloadComp
 		service.Sysctls = security.Sysctls
 	}
 	service.User = security.User
+	if security.ReadOnly != nil && *security.ReadOnly {
+		service.ReadOnly = true
+	}
 	service.PidsLimit = security.PidsLimit
 	service.MemLimit = security.MemLimit
 	service.MemSwapLimit = security.MemswapLimit
@@ -926,15 +1211,22 @@ func HomeCore(coreModuleRef string) bool {
 // appModuleRouteValue derives a route-bound variable value.
 func appModuleRouteValue(source string, route AppModuleRoute) (string, error) {
 	switch source {
-	case "https-root-url":
+	case "https-root-url", "https-origin", "https-authority":
 		if route.Host == "" || route.Protocol != "https" || !route.TLSRequired {
-			return "", fmt.Errorf("an HTTPS root URL requires a declared HTTPS route")
+			return "", fmt.Errorf("%s requires a declared HTTPS route", source)
 		}
 		host := route.Host
 		if route.Port != 0 && route.Port != 443 {
 			host = net.JoinHostPort(host, strconv.Itoa(route.Port))
 		}
-		return (&url.URL{Scheme: "https", Host: host, Path: strings.TrimRight(route.Path, "/") + "/"}).String(), nil
+		if source == "https-authority" {
+			return host, nil
+		}
+		u := url.URL{Scheme: "https", Host: host}
+		if source == "https-root-url" {
+			u.Path = strings.TrimRight(route.Path, "/") + "/"
+		}
+		return u.String(), nil
 	case "route-host":
 		if route.Host == "" {
 			return "", fmt.Errorf("route has no host")
@@ -942,6 +1234,23 @@ func appModuleRouteValue(source string, route AppModuleRoute) (string, error) {
 		return route.Host, nil
 	default:
 		return "", fmt.Errorf("route value source %q is not governed", source)
+	}
+}
+
+func appModuleKombifySessionEligible(moduleRef string) bool {
+	switch moduleRef {
+	case "",
+		"stackkits-vaultwarden-runtime",
+		"stackkits-passbolt-runtime",
+		"stackkits-coolify-runtime",
+		"stackkits-runtipi-runtime",
+		"stackkits-dokploy-runtime",
+		"stackkits-komodo-runtime",
+		"stackkits-redroid-runtime",
+		"stackkits-ntfy-live-runtime":
+		return false
+	default:
+		return true
 	}
 }
 
@@ -998,6 +1307,20 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 	} else {
 		if endpoint.IngressAuth == "forward-auth" {
 			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
+			if route.Host != "" && endpoint.RequiredPrivilege == "user" && appModuleKombifySessionEligible(module.ModuleRef) {
+				kombifyRouter := router + "-kombify-session"
+				labels["traefik.http.routers."+kombifyRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+kombifyRouter+".rule"] = rule + " && HeaderRegexp(`Cookie`,`(?:^|;\\s*)__Host-stackkit-kombify-session\\x3d`)"
+				labels["traefik.http.routers."+kombifyRouter+".priority"] = "1400"
+				labels["traefik.http.routers."+kombifyRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
+				labels["traefik.http.routers."+kombifyRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
 			if route.Host != "" && module.ModuleRef == "stackkits-vaultwarden-runtime" {
 				appOIDCRouter := router + "-app-oidc"
 				labels["traefik.http.routers."+appOIDCRouter+".entrypoints"] = entrypoint
@@ -1021,7 +1344,42 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 			labels["traefik.http.routers."+remote+".service"] = router
 		}
 	}
-	if len(endpoint.CompanionSubdomains) > 0 && route.Host != "" {
+	if module.ModuleRef == EntePhotosModuleRef {
+		origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+			Host:        route.Host,
+			Path:        route.Path,
+			Port:        route.Port,
+			Protocol:    route.Protocol,
+			Exposure:    route.Exposure,
+			IngressAuth: endpoint.IngressAuth,
+			TLSRequired: route.TLSRequired,
+			TLSMode:     route.TLSMode,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("Ente Photos route labels: %w", err)
+		}
+		for _, companion := range origins.Siblings() {
+			subRouter := router + "-" + companion.Suffix
+			subRule := "Host(`" + companion.Host + "`)"
+			labels["traefik.http.routers."+subRouter+".entrypoints"] = entrypoint
+			labels["traefik.http.routers."+subRouter+".rule"] = subRule
+			labels["traefik.http.routers."+subRouter+".service"] = router
+			if route.TLSRequired {
+				labels["traefik.http.routers."+subRouter+".tls"] = "true"
+				if route.TLSIssuerRef != "" && !originServed {
+					labels["traefik.http.routers."+subRouter+".tls.certresolver"] = "stackkits"
+				}
+			}
+			if !HomeCore(route.CoreModuleRef) {
+				labels["traefik.http.routers."+subRouter+".middlewares"] = "stackkit-access-gate-remote@docker"
+			} else if route.Exposure == "remote-private" {
+				subRemote := subRouter + "-remote"
+				labels["traefik.http.routers."+subRemote+".entrypoints"] = "remote"
+				labels["traefik.http.routers."+subRemote+".rule"] = subRule
+				labels["traefik.http.routers."+subRemote+".service"] = router
+			}
+		}
+	} else if len(endpoint.CompanionSubdomains) > 0 && route.Host != "" {
 		prefix, rest, hasDot := strings.Cut(route.Host, ".")
 		if hasDot && prefix != "" && rest != "" {
 			for _, suffix := range endpoint.CompanionSubdomains {
@@ -1062,6 +1420,32 @@ func composeLiteralArguments(values []string) []string {
 		result[i] = composeLiteral(value)
 	}
 	return result
+}
+
+func governedAppModuleV3SharedVolume(moduleRef, componentID string, volume AppModuleV3Volume) bool {
+	if volume.SharedFrom == nil {
+		return false
+	}
+	if moduleRef == "stackkits-home-assistant-runtime" &&
+		(componentID == "home-assistant" || componentID == HomeAssistantMatterSocketInitID) &&
+		volume.ID == HomeAssistantMatterSocketVolumeID &&
+		volume.Target == HomeAssistantMatterSocketDir &&
+		volume.Class == "cache" &&
+		!volume.Backup &&
+		!volume.ReadOnly &&
+		volume.SharedFrom.ComponentRef == HomeAssistantMatterComponentID &&
+		volume.SharedFrom.VolumeRef == HomeAssistantMatterSocketVolumeID {
+		return true
+	}
+	return moduleRef == "stackkits-home-assistant-runtime" &&
+		componentID == HomeAssistantHomeKitComponentID &&
+		volume.ID == HomeAssistantHomeKitSocketVolumeID &&
+		volume.Target == HomeAssistantHomeKitSocketDir &&
+		volume.Class == "cache" &&
+		!volume.Backup &&
+		!volume.ReadOnly &&
+		volume.SharedFrom.ComponentRef == "home-assistant" &&
+		volume.SharedFrom.VolumeRef == HomeAssistantHomeKitSocketVolumeID
 }
 
 func volumeOwnsPath(volumes []AppModuleV3Volume, path string) bool {

@@ -98,6 +98,8 @@ type RuntimeTarget struct {
 type SetupRun struct {
 	HomeAssistantMQTT      *HomeAssistantMQTTObservation      `json:"homeAssistantMqtt,omitempty"`
 	HomeAssistantConnector *HomeAssistantConnectorObservation `json:"homeAssistantConnector,omitempty"`
+	NextcloudEuroOffice    *NextcloudEuroOfficeObservation    `json:"nextcloudEuroOffice,omitempty"`
+	NextcloudOIDC          *NextcloudOIDCObservation          `json:"nextcloudOidc,omitempty"`
 	// Set by SetupRuns for current-authority operations, even before a terminal
 	// setup receipt exists. Completion still requires authenticated evidence.
 	PlanHash      string

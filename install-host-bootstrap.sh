@@ -130,6 +130,13 @@ installer_workspace_begin() {
     export STACKKIT_USE_CASES
   fi
   if [ "${DOMAIN+x}" != x ]; then DOMAIN=$(installer_journal_read domain); export DOMAIN; fi
+  if [ "${STACKKIT_LOCAL_ONLY+x}" != x ] && workspace_has_deployment_intent; then
+    _saved_local_only=$(installer_journal_read local_only)
+    if [ -n "$_saved_local_only" ]; then
+      STACKKIT_LOCAL_ONLY="$_saved_local_only"
+      export STACKKIT_LOCAL_ONLY
+    fi
+  fi
   if [ "${STACKKIT_ADMIN_EMAIL+x}" != x ]; then STACKKIT_ADMIN_EMAIL=$(installer_journal_read owner_email); export STACKKIT_ADMIN_EMAIL; fi
   if [ "${STACKKIT_OWNER_USERNAME+x}" != x ]; then STACKKIT_OWNER_USERNAME=$(installer_journal_read owner_username); export STACKKIT_OWNER_USERNAME; fi
   if [ "${STACKKIT_NAME+x}" != x ]; then STACKKIT_NAME=$(installer_journal_read name); export STACKKIT_NAME; fi
@@ -151,6 +158,7 @@ installer_workspace_exit() {
 
 installer_save_inputs() {
   installer_journal_write domain "${DOMAIN_VALUE:-${DOMAIN:-}}"
+  installer_journal_write local_only "${LOCAL_ONLY:-${STACKKIT_LOCAL_ONLY:-}}"
   installer_journal_write name "${STACK_NAME:-}"
   installer_journal_write owner_email "${ADMIN_EMAIL:-${STACKKIT_ADMIN_EMAIL:-${KOMBIFY_USER_EMAIL:-}}}"
   installer_journal_write owner_username "${OWNER_USERNAME:-${STACKKIT_OWNER_USERNAME:-}}"
@@ -215,10 +223,10 @@ installer_require_vps_opt_in() {
   case "$DETECTED_ENV" in vps|cloud) ;; *) return 0 ;; esac
   [ -n "${1:-}" ] || [ "${STACKKIT_PLACEMENT:-}" = cloud ] || {
     case "$KOMBIFY_MSG_LANG" in
-      de) printf '%s\n' 'Public Beta: Standard ist das Heimnetz (Basement Kit, *.lab.home).' \
+      de) printf '%s\n' 'Public Beta: Standard ist ein Heimserver (Basement Kit mit kombify.me-Fernzugriff).' \
         'Für einen öffentlichen VPS (Preview) erneut mit DOMAIN=example.com (eigene Domain, ACME Preview) starten.' \
         'Alternativ DOMAIN=<registrierter-name>.kombify.me oder STACKKIT_PLACEMENT=cloud setzen.' ;;
-      *) printf '%s\n' 'Public Beta defaults to home/LAN (Basement Kit, *.lab.home).' \
+      *) printf '%s\n' 'Public Beta defaults to a home server (Basement Kit with kombify.me remote access).' \
         'For a public VPS (Preview), rerun with DOMAIN=example.com (your own domain, ACME Preview).' \
         'Or explicitly opt in with DOMAIN=<registered-name>.kombify.me or STACKKIT_PLACEMENT=cloud.' ;;
     esac >&2

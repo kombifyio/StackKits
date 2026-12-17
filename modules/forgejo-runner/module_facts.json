@@ -1,0 +1,58 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "forgejo-runner",
+  "displayName": "Forgejo Actions Runner",
+  "description": "Forgejo Actions Runner executing inside a gVisor (`runsc`) sandbox with Docker disabled (`docker_host: \"-\"`) and zero host Docker socket exposure.",
+  "rationale": "Dev ci-workflows capability alternative (D-2026-12-16-02).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": true,
+      "minMemory": "512m"
+    }
+  },
+  "services": [
+    {
+      "name": "forgejo-runner",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "forgejo-runner-internal"
+      ],
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`dev-ci.{{.domain}}`)",
+        "port": 8088
+      },
+      "accessPolicy": {
+        "outerAuth": "tinyauth-pocketid",
+        "appAuth": "none",
+        "reason": "Forgejo Actions Runner serves only its internal cache listener behind private admin forward-auth."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/",
+        "port": 8088
+      },
+      "resources": {
+        "memory": "512m",
+        "memoryMax": "4g"
+      },
+      "upstream": {
+        "registryImage": "data.forgejo.org/forgejo/runner"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-forgejo-runner-runtime",
+        "componentRef": "forgejo-runner"
+      },
+      "volumes": [
+        {
+          "source": "forgejo-runner-data",
+          "target": "/data",
+          "backup": true
+        }
+      ]
+    }
+  ]
+}

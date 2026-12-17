@@ -1,0 +1,65 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "woodpecker",
+  "displayName": "Woodpecker CI",
+  "description": "Host-Docker-socket-free Woodpecker CI v3 control plane paired with a gVisor (`runsc`) local-backend agent.",
+  "rationale": "Dev ci-workflows capability default (D-2026-12-16-02).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": true,
+      "minMemory": "512m"
+    }
+  },
+  "services": [
+    {
+      "name": "woodpecker-server",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "woodpecker-internal"
+      ],
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`dev-ci.{{.domain}}`)",
+        "port": 8000
+      },
+      "accessPolicy": {
+        "outerAuth": "tinyauth-pocketid",
+        "appAuth": "self-auth",
+        "reason": "Woodpecker Server stays private behind forward-auth and authenticates users against the selected Gitea or Forgejo instance."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/healthz",
+        "port": 8000
+      },
+      "resources": {
+        "memory": "128m",
+        "memoryMax": "512m"
+      },
+      "upstream": {
+        "github": "woodpecker-ci/woodpecker",
+        "registryImage": "docker.io/woodpeckerci/woodpecker-server"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-woodpecker-runtime",
+        "componentRef": "woodpecker-server"
+      },
+      "volumes": [
+        {
+          "source": "woodpecker-server-data",
+          "target": "/var/lib/woodpecker",
+          "backup": true
+        }
+      ],
+      "environment": {
+        "WOODPECKER_OPEN": "false",
+        "WOODPECKER_ADMIN": "owner",
+        "WOODPECKER_DB_DRIVER": "sqlite3",
+        "WOODPECKER_DB_DATASOURCE": "/var/lib/woodpecker/woodpecker.sqlite"
+      }
+    }
+  ]
+}

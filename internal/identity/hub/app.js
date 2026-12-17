@@ -17,11 +17,18 @@ const paths = {
   push: '/api/v1/identity/home/push/subscription',
   recoveryNotices: '/api/v1/identity/recovery/device-notices',
   approvals: '/api/v1/identity/home/step-up/requests',
+  services: '/api/v1/identity/home/service-routes',
   appPasses: '/api/v1/identity/home/app-passes',
   appOidcSessions: '/api/v1/identity/home/app-oidc-sessions',
+  kombifyStart: '/api/v1/identity/hub/kombify/start',
+  kombifyComplete: '/api/v1/identity/hub/kombify/complete',
 };
+const KOMBIFY_CLOUD_HANDOFF_ORIGIN = 'https://kombify.io';
+const KOMBIFY_CLOUD_HANDOFF_PATH = '/auth/homelab-signin';
 // What waits for a passkey user verification: a launch or an app pass.
 let afterVerification = null;
+// Pending user-tier launch eligible for optional kombify-account sign-in.
+let pendingKombifyLaunch = null;
 
 // ---- storage -------------------------------------------------------------
 function openStore() {
@@ -80,7 +87,7 @@ async function proof(method, url, jti, credential) {
 // ---- server calls --------------------------------------------------------
 let config;
 async function loadConfig() {
-  const response = await fetch('/api/v1/identity/hub/config', { cache: 'no-store' });
+  const response = await fetch('/api/v1/identity/hub/config', { cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('The Hub is not ready on this server yet.');
   config = await response.json();
 }
@@ -95,12 +102,23 @@ async function answer(response) {
   }
   return body;
 }
-async function deviceRequest(method, path, body) {
-  let credential = await currentCredential();
+// A second tab can sign out or switch devices while a handoff is pending.
+function checkServiceDevice(credential, expected) {
+  if (!expected?.id || !expected.accountSubject || credential?.device?.id !== expected.id ||
+      credential.device.accountSubject !== expected.accountSubject) {
+    throw Object.assign(new Error(copy.refreshAccess), { status: 401 });
+  }
+}
+async function deviceRequest(method, path, body, signal, expected) {
+  if (expected) checkServiceDevice(await stored('credential'), expected);
+  const credential = await currentCredential();
+  if (expected) checkServiceDevice(credential, expected);
   const url = config.hubOrigin + path;
   const headers = { Authorization: 'DPoP ' + credential.credential, DPoP: await proof(method, url, null, credential.credential) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  return answer(await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' }));
+  const result = await answer(await fetch(path, { method, headers, signal, redirect: 'error', body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' }));
+  if (expected) checkServiceDevice(await stored('credential'), expected);
+  return result;
 }
 async function currentCredential() {
   const credential = await stored('credential');
@@ -170,6 +188,7 @@ async function finishSignIn() {
     if (flow.then && flow.then.appOidc) return startAppOidcSession(flow.then.appOidc.host, flow.then.appOidc.name);
     return status('Your passkey is confirmed; this device stays connected.');
   }
+  if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
   if (flow.action === 'approve') {
     await deviceRequest('POST', paths.approvals + '/' + encodeURIComponent(flow.id), { stepUp: idToken });
     return status('Approved. The console continues now.');
@@ -189,6 +208,7 @@ async function finishSignIn() {
 
 // ---- enrollment ----------------------------------------------------------
 async function enroll(name) {
+  approvalDelay = 5000;
   const jti = random();
   const nonce = await sha256('stackkit-device-enrollment/v1\0' + await thumbprint(await deviceKey()) + '\0' + jti);
   await signIn({ action: 'enroll', name, jti }, nonce);
@@ -215,8 +235,7 @@ async function submitEnrollment(flow, idToken) {
     await stored('pending', null);
     status('This device is connected. Your other devices and the Owner were told and can undo it within 24 hours.');
   } else {
-    await stored('pending', { deviceId: outcome.device.id, until: outcome.device.approval.pendingUntil });
-    status('Away from home: confirm this device from one of your enrolled devices (or ask the Owner), then open the Hub again.');
+    await stored('pending', { deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil, confirmer: outcome.notice?.confirmer });
   }
 }
 
@@ -229,6 +248,15 @@ async function launchInto(target, state) {
   if (url.protocol !== 'https:' || url.port !== '' || !(config.launchHosts || []).includes(url.hostname)) {
     throw new Error('This link does not lead to a service of your homelab.');
   }
+  const canKombify = config.kombifySignInEnabled === true &&
+    Array.isArray(config.kombifyLaunchHosts) &&
+    config.kombifyLaunchHosts.includes(url.hostname);
+  pendingKombifyLaunch = canKombify ? { host: url.hostname, target, state } : null;
+  const existing = await stored('credential');
+  if (!existing && canKombify) {
+    await render();
+    return;
+  }
   afterVerification = { launch: { target, state } };
   const credential = await currentCredential();
   const launchURL = 'https://' + url.host + '/.well-known/stackkit/launch';
@@ -237,6 +265,69 @@ async function launchInto(target, state) {
     { jti: random(), htm: 'GET', htu: launchURL, iat: Math.floor(Date.now() / 1000), ath: await sha256(credential.credential), state, target });
   status('Opening ' + url.hostname + ' ...');
   location.replace(launchURL + '?' + new URLSearchParams({ state, target, credential: credential.credential, proof }).toString());
+}
+
+// ---- kombify-account sign-in (D-2026-12-16-08, user-tier forward-auth) ----
+async function startKombifySignIn() {
+  if (!pendingKombifyLaunch || config.kombifySignInEnabled !== true) {
+    throw new Error(copy.kombifyUnavailable);
+  }
+  const { host, target, state } = pendingKombifyLaunch;
+  const startURL = config.hubOrigin + paths.kombifyStart;
+  status(copy.kombifyRedirecting);
+  const challenge = await answer(await fetch(paths.kombifyStart, {
+    method: 'POST',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', startURL) },
+    body: JSON.stringify({ host, target, state }),
+  }));
+  await stored('kombifyFlow', {
+    nonce: challenge.nonce,
+    nodeId: challenge.nodeId,
+    dkt: challenge.dkt,
+    host,
+    target,
+    at: Date.now(),
+  });
+  const handoff = new URL(KOMBIFY_CLOUD_HANDOFF_PATH, KOMBIFY_CLOUD_HANDOFF_ORIGIN);
+  handoff.search = new URLSearchParams({
+    node: challenge.nodeId,
+    nonce: challenge.nonce,
+    dkt: challenge.dkt,
+  }).toString();
+  location.assign(handoff.toString());
+}
+
+async function finishKombifySignIn() {
+  const hash = location.hash.startsWith('#') ? location.hash.slice(1) : '';
+  history.replaceState(null, '', '/device/');
+  const params = new URLSearchParams(hash);
+  const assertion = params.get('assertion') || '';
+  const nonce = params.get('nonce') || '';
+  const flow = await stored('kombifyFlow');
+  await stored('kombifyFlow', null);
+  if (!flow || !assertion || !nonce || nonce !== flow.nonce || Date.now() - flow.at > 5 * 60 * 1000) {
+    await render();
+    throw new Error(copy.kombifyExpired);
+  }
+  const completeURL = config.hubOrigin + paths.kombifyComplete;
+  const result = await answer(await fetch(paths.kombifyComplete, {
+    method: 'POST',
+    cache: 'no-store',
+    redirect: 'error',
+    headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', completeURL) },
+    body: JSON.stringify({ nonce, assertion }),
+  }));
+  const launch = new URL(result.launchUrl);
+  if (launch.protocol !== 'https:' || launch.port !== '' ||
+      launch.pathname !== '/.well-known/stackkit/kombify-launch' ||
+      !(config.kombifyLaunchHosts || []).includes(launch.hostname)) {
+    await render();
+    throw new Error(copy.kombifyUnavailable);
+  }
+  status('Opening ' + launch.hostname + ' ...');
+  location.replace(launch.toString());
 }
 
 // ---- app passes ------------------------------------------------------------
@@ -312,75 +403,591 @@ function item(text, actions) {
   }
   return li;
 }
+const messages = {
+  en: {
+    restart: "Start over",
+    denied: "This request could not be confirmed. Check its status on the other device or ask the Owner.",
+    checkLater: "No confirmation yet. Check again or ask the Owner.",
+    open: "Open service",
+    openHelp: "Use the address in your app. Open the service to test sign-in.",
+    lan: "Hub via home network (LAN)",
+    remote: "Hub via remote access",
+    unknownRoute: "Hub route unknown",
+    checkConnection: "Check route",
+    checking: "Checking route…",
+    configured: "Route configured. Service availability and sign-in are unverified.",
+    unverified: "No confirmed route on this connection.",
+    recheckAccess: "Could not confirm app access. Refresh the Hub or try again.",
+    refreshAccess: "App access is no longer confirmed. Refresh the Hub.",
+    offline: "Offline. Reconnect and try again.",
+    check: "Check again",
+    ownDevice: "Open the Hub on one of your other connected devices and confirm this request in Notices.",
+    askOwner: "Ask the Owner to confirm your first device in the Hub.",
+    unknown: "Check Notices on another device or ask the Owner.",
+    deadline: "Confirm by",
+    expired: "The request expired. Sign in again to start a new one.",
+    unavailable: "Could not check the request. Check the connection to your home and try again.",
+    connected: "Device connected.",
+    lastUsed: "Last used",
+    passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
+    oidcHelp: "Choose this option for supported Pocket ID apps with custom headers. Sign in with your passkey and copy the header into the app. Renew access before it expires.",
+    connectHint: "Your homelab uses its own passkey so its services stay protected and keep working on their own. At home this device connects at once; away, confirm on another connected device or ask the Owner.",
+    kombifyTitle: "Or sign in with kombify",
+    kombifyHint: "Opens this user service for up to 1 hour with your kombify account. Administration, Vault, secrets, recovery, and native Pocket ID apps always require your homelab passkey.",
+    kombifyButton: "Sign in with kombify",
+    kombifyRedirecting: "Opening kombify sign-in…",
+    kombifyExpired: "The kombify sign-in expired or could not be matched. Try again or use your homelab passkey.",
+    kombifyUnavailable: "Sign in with kombify is not available for this service. Use your homelab passkey.",
+  },
+  de: {
+    restart: "Neu beginnen",
+    denied: "Diese Anfrage konnte nicht bestätigt werden. Prüfe ihren Status auf dem anderen Gerät oder frage den Owner.",
+    checkLater: "Noch keine Bestätigung. Prüfe erneut oder frage den Owner.",
+    open: "Dienst öffnen",
+    openHelp: "Nutze die Adresse in deiner App. Öffne den Dienst, um die Anmeldung zu testen.",
+    lan: "Hub über das Heimnetz (LAN)",
+    remote: "Hub über den Fernzugang",
+    unknownRoute: "Hub-Verbindung unbekannt",
+    checkConnection: "Zugang prüfen",
+    checking: "Zugang wird geprüft…",
+    configured: "Zugang eingerichtet. Erreichbarkeit und Anmeldung sind ungeprüft.",
+    unverified: "Kein bestätigter Zugang über diese Verbindung.",
+    recheckAccess: "App-Zugriff nicht bestätigt. Aktualisiere den Hub oder versuche es erneut.",
+    refreshAccess: "App-Zugriff nicht mehr bestätigt. Aktualisiere den Hub.",
+    offline: "Offline. Verbinde dich erneut und versuche es noch einmal.",
+    check: "Erneut prüfen",
+    ownDevice: "Öffne den Hub auf einem deiner anderen verbundenen Geräte und bestätige die Anfrage unter „Notices“.",
+    askOwner: "Bitte den Owner, dein erstes Gerät im Hub zu bestätigen.",
+    unknown: "Prüfe „Notices“ auf einem anderen Gerät oder frage den Owner.",
+    deadline: "Bestätigen bis",
+    expired: "Die Anfrage ist abgelaufen. Melde dich für eine neue Anfrage erneut an.",
+    unavailable: "Die Anfrage konnte nicht geprüft werden. Prüfe die Verbindung nach Hause und versuche es erneut.",
+    connected: "Gerät verbunden.",
+    lastUsed: "Zuletzt genutzt",
+    passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
+    oidcHelp: "Für unterstützte Pocket-ID-Apps mit eigenen HTTP-Headern. Melde dich per Passkey an und kopiere den Header in die App. Erneuere den Zugang vor Ablauf.",
+    connectHint: "Dein Homelab nutzt einen eigenen Passkey, damit seine Dienste geschützt bleiben und selbstständig laufen. Zuhause verbindet sich dieses Gerät sofort; unterwegs bestätigst du es auf einem anderen verbundenen Gerät oder fragst den Owner.",
+    kombifyTitle: "Oder mit kombify anmelden",
+    kombifyHint: "Öffnet diesen Nutzerdienst für bis zu 1 Stunde mit deinem kombify-Konto. Administration, Vault, Secrets, Wiederherstellung und native Pocket-ID-Apps verlangen immer den Homelab-Passkey.",
+    kombifyButton: "Mit kombify anmelden",
+    kombifyRedirecting: "kombify-Anmeldung wird geöffnet…",
+    kombifyExpired: "Die kombify-Anmeldung ist abgelaufen oder konnte nicht zugeordnet werden. Versuche es erneut oder nutze den Homelab-Passkey.",
+    kombifyUnavailable: "Die Anmeldung mit kombify ist für diesen Dienst nicht verfügbar. Nutze den Homelab-Passkey.",
+  },
+  fr: {
+    restart: "Recommencer",
+    denied: "Confirmation impossible. Vérifiez la demande sur l’autre appareil ou contactez le propriétaire.",
+    checkLater: "En attente. Réessayez ou contactez le propriétaire.",
+    open: "Ouvrir le service",
+    openHelp: "Utilisez l’adresse dans votre application. Ouvrez le service pour tester la connexion.",
+    lan: "Hub via le réseau domestique (LAN)",
+    remote: "Hub via un accès distant",
+    unknownRoute: "Accès au Hub indéterminé",
+    checkConnection: "Vérifier l’accès",
+    checking: "Vérification…",
+    configured: "Accès configuré. La disponibilité du service et la connexion restent à vérifier.",
+    unverified: "Aucun accès confirmé sur ce réseau.",
+    recheckAccess: "Accès non confirmé. Actualisez le Hub ou réessayez.",
+    refreshAccess: "Accès non confirmé. Actualisez le Hub.",
+    offline: "Hors ligne. Reconnectez-vous et réessayez.",
+    check: "Vérifier à nouveau",
+    ownDevice: "Ouvrez le Hub sur un autre appareil connecté et confirmez la demande sous « Notices ».",
+    askOwner: "Demandez au propriétaire de confirmer votre premier appareil dans le Hub.",
+    unknown: "Consultez « Notices » sur un autre appareil ou contactez le propriétaire.",
+    deadline: "Confirmer avant le",
+    expired: "La demande a expiré. Reconnectez-vous pour en créer une autre.",
+    unavailable: "Vérification impossible. Vérifiez la connexion au domicile et réessayez.",
+    connected: "Appareil connecté.",
+    lastUsed: "Dernière utilisation",
+    passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
+    oidcHelp: "Pour les applications Pocket ID compatibles avec les en-têtes personnalisés. Utilisez votre clé d’accès et copiez l’en-tête dans l’application. Renouvelez l’accès avant son expiration.",
+    connectHint: "Votre homelab utilise sa propre clé d’accès pour que ses services restent protégés et fonctionnent de façon autonome. À la maison, cet appareil se connecte aussitôt ; à distance, confirmez sur un autre appareil connecté ou demandez au propriétaire.",
+    kombifyTitle: "Ou se connecter avec kombify",
+    kombifyHint: "Ouvre ce service utilisateur pendant 1 heure maximum avec votre compte kombify. L’administration, le coffre, les secrets, la récupération et les applications Pocket ID natives exigent toujours la clé d’accès du homelab.",
+    kombifyButton: "Se connecter avec kombify",
+    kombifyRedirecting: "Ouverture de la connexion kombify…",
+    kombifyExpired: "La connexion kombify a expiré ou n’a pas pu être associée. Réessayez ou utilisez la clé d’accès du homelab.",
+    kombifyUnavailable: "La connexion avec kombify n’est pas disponible pour ce service. Utilisez la clé d’accès du homelab.",
+  },
+  es: {
+    restart: "Empezar de nuevo",
+    denied: "No se pudo confirmar. Revisa la solicitud en el otro dispositivo o pregunta al propietario.",
+    checkLater: "Sin confirmar. Vuelve a comprobarlo o pregunta al propietario.",
+    open: "Abrir servicio",
+    openHelp: "Usa la dirección en tu aplicación. Abre el servicio para probar el inicio de sesión.",
+    lan: "Hub por la red de casa (LAN)",
+    remote: "Hub por acceso remoto",
+    unknownRoute: "Ruta al Hub desconocida",
+    checkConnection: "Comprobar ruta",
+    checking: "Comprobando…",
+    configured: "Ruta configurada. La disponibilidad y el inicio de sesión están sin verificar.",
+    unverified: "No hay una ruta confirmada en esta conexión.",
+    recheckAccess: "Acceso sin confirmar. Actualiza el Hub o inténtalo de nuevo.",
+    refreshAccess: "No se pudo confirmar el acceso. Actualiza el Hub.",
+    offline: "Sin conexión. Vuelve a conectarte e inténtalo otra vez.",
+    check: "Comprobar de nuevo",
+    ownDevice: "Abre el Hub en otro dispositivo conectado y confirma la solicitud en «Notices».",
+    askOwner: "Pide al propietario que confirme tu primer dispositivo en el Hub.",
+    unknown: "Revisa «Notices» en otro dispositivo o pregunta al propietario.",
+    deadline: "Confirmar antes de",
+    expired: "La solicitud ha caducado. Inicia sesión para crear otra.",
+    unavailable: "No se pudo comprobar. Revisa la conexión con tu hogar y vuelve a intentarlo.",
+    connected: "Dispositivo conectado.",
+    lastUsed: "Último uso",
+    passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
+    oidcHelp: "Para aplicaciones de Pocket ID compatibles con encabezados personalizados. Usa tu clave de acceso y copia el encabezado en la aplicación. Renueva el acceso antes de que caduque.",
+    connectHint: "Tu homelab usa su propia clave de acceso para que sus servicios sigan protegidos y funcionen por sí solos. En casa este dispositivo se conecta al momento; fuera, confírmalo en otro dispositivo conectado o pídeselo al propietario.",
+    kombifyTitle: "O inicia sesión con kombify",
+    kombifyHint: "Abre este servicio de usuario hasta 1 hora con tu cuenta de kombify. La administración, Vault, los secretos, la recuperación y las apps nativas de Pocket ID siempre requieren la clave de acceso del homelab.",
+    kombifyButton: "Iniciar sesión con kombify",
+    kombifyRedirecting: "Abriendo el inicio de sesión de kombify…",
+    kombifyExpired: "El inicio de sesión de kombify ha caducado o no se pudo asociar. Inténtalo de nuevo o usa la clave de acceso del homelab.",
+    kombifyUnavailable: "El inicio de sesión con kombify no está disponible para este servicio. Usa la clave de acceso del homelab.",
+  },
+  ar: {
+    restart: "البدء من جديد",
+    denied: "تعذّر تأكيد الطلب. تحقّق من الجهاز الآخر أو اسأل المالك.",
+    checkLater: "لم يتم التأكيد بعد. تحقّق مجددًا أو اسأل المالك.",
+    open: "فتح الخدمة",
+    openHelp: "استخدم العنوان في تطبيقك. افتح الخدمة لاختبار تسجيل الدخول.",
+    lan: "Hub عبر الشبكة المنزلية (LAN)",
+    remote: "Hub عبر الاتصال عن بُعد",
+    unknownRoute: "مسار Hub غير معروف",
+    checkConnection: "تحقق من المسار",
+    checking: "جارٍ التحقق…",
+    configured: "تم إعداد المسار. لم يتم التحقق من توفر الخدمة أو تسجيل الدخول.",
+    unverified: "لا يوجد مسار مؤكد على هذا الاتصال.",
+    recheckAccess: "تعذر تأكيد الوصول. حدّث Hub أو أعد المحاولة.",
+    refreshAccess: "تعذر تأكيد الوصول إلى التطبيق. حدّث Hub.",
+    offline: "أنت غير متصل. أعد الاتصال وحاول مجددًا.",
+    check: "تحقق مجددًا",
+    ownDevice: "افتح Hub على جهاز آخر متصل وأكّد الطلب ضمن «Notices».",
+    askOwner: "اطلب من المالك تأكيد جهازك الأول في Hub.",
+    unknown: "تحقق من «Notices» على جهاز آخر أو اسأل المالك.",
+    deadline: "أكّد قبل",
+    expired: "انتهت صلاحية الطلب. سجّل الدخول لبدء طلب جديد.",
+    unavailable: "تعذّر التحقق. افحص الاتصال بالمنزل وحاول مجددًا.",
+    connected: "تم توصيل الجهاز.",
+    lastUsed: "آخر استخدام",
+    passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
+    oidcHelp: "لتطبيقات Pocket ID المتوافقة مع الترويسات المخصصة. استخدم مفتاح المرور وانسخ الترويسة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
+    connectHint: "يستخدم homelab مفتاح مرور خاصًا به لتبقى خدماته محمية وتعمل بشكل مستقل. في المنزل يتصل هذا الجهاز فورًا؛ وخارج المنزل أكّده من جهاز آخر متصل أو اطلب ذلك من المالك.",
+    kombifyTitle: "أو سجّل الدخول عبر kombify",
+    kombifyHint: "يفتح خدمة المستخدم هذه لمدة تصل إلى ساعة واحدة بحساب kombify. الإدارة وVault والأسرار والاستعادة وتطبيقات Pocket ID الأصلية تتطلب دائمًا مفتاح مرور homelab.",
+    kombifyButton: "تسجيل الدخول عبر kombify",
+    kombifyRedirecting: "جارٍ فتح تسجيل الدخول في kombify…",
+    kombifyExpired: "انتهت صلاحية تسجيل الدخول عبر kombify أو تعذّرت مطابقته. حاول مجددًا أو استخدم مفتاح مرور homelab.",
+    kombifyUnavailable: "تسجيل الدخول عبر kombify غير متاح لهذه الخدمة. استخدم مفتاح مرور homelab.",
+  },
+  hi: {
+    restart: "फिर से शुरू करें",
+    denied: "अनुरोध की पुष्टि नहीं हुई। दूसरे डिवाइस पर स्थिति जाँचें या मालिक से पूछें।",
+    checkLater: "अभी पुष्टि नहीं हुई। फिर जाँचें या मालिक से पूछें।",
+    open: "सेवा खोलें",
+    openHelp: "अपने ऐप में इस पते का इस्तेमाल करें। साइन इन जाँचने के लिए सेवा खोलें।",
+    lan: "होम नेटवर्क (LAN) से Hub",
+    remote: "रिमोट कनेक्शन से Hub",
+    unknownRoute: "Hub का नेटवर्क पता नहीं है",
+    checkConnection: "रास्ता जाँचें",
+    checking: "जाँच जारी है…",
+    configured: "रास्ता सेट है। सेवा की उपलब्धता और साइन इन की जाँच नहीं हुई है।",
+    unverified: "इस कनेक्शन पर रास्ते की पुष्टि नहीं हुई।",
+    recheckAccess: "ऐप की पहुँच की पुष्टि नहीं हुई। Hub रीफ़्रेश करें या फिर कोशिश करें।",
+    refreshAccess: "ऐप की पहुँच की पुष्टि नहीं हुई। Hub रीफ़्रेश करें।",
+    offline: "ऑफ़लाइन हैं। दोबारा कनेक्ट करके फिर कोशिश करें।",
+    check: "फिर जाँचें",
+    ownDevice: "दूसरे जुड़े डिवाइस पर Hub खोलें और “Notices” में अनुरोध की पुष्टि करें।",
+    askOwner: "मालिक से Hub में आपके पहले डिवाइस की पुष्टि करने को कहें।",
+    unknown: "दूसरे डिवाइस पर “Notices” देखें या मालिक से पूछें।",
+    deadline: "इस समय तक पुष्टि करें",
+    expired: "अनुरोध की समय सीमा समाप्त हो गई। नए अनुरोध के लिए फिर से साइन इन करें।",
+    unavailable: "जाँच नहीं हो सकी। घर से कनेक्शन जाँचकर फिर कोशिश करें।",
+    connected: "डिवाइस जुड़ गया।",
+    lastUsed: "अंतिम बार इस्तेमाल",
+    passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
+    oidcHelp: "कस्टम हेडर वाले समर्थित Pocket ID ऐप के लिए। पासकी से साइन इन करें और हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
+    connectHint: "आपका होमलब अपनी खुद की पासकी इस्तेमाल करता है ताकि इसकी सेवाएँ सुरक्षित रहें और अपने आप चलती रहें। घर पर यह डिवाइस तुरंत जुड़ जाता है; बाहर होने पर दूसरे जुड़े डिवाइस से पुष्टि करें या मालिक से पूछें।",
+    kombifyTitle: "या kombify से साइन इन करें",
+    kombifyHint: "आपके kombify अकाउंट से इस उपयोगकर्ता सेवा को अधिकतम 1 घंटे के लिए खोलता है। एडमिनिस्ट्रेशन, Vault, सीक्रेट्स, रिकवरी और नेटिव Pocket ID ऐप्स के लिए हमेशा होमलैब की पासकी चाहिए।",
+    kombifyButton: "kombify से साइन इन करें",
+    kombifyRedirecting: "kombify साइन-इन खुल रहा है…",
+    kombifyExpired: "kombify साइन-इन की समय सीमा समाप्त हो गई या मिलान नहीं हो सका। फिर कोशिश करें या होमलैब की पासकी इस्तेमाल करें।",
+    kombifyUnavailable: "इस सेवा के लिए kombify साइन-इन उपलब्ध नहीं है। होमलैब की पासकी इस्तेमाल करें।",
+  },
+  zh: {
+    restart: "重新开始",
+    denied: "无法确认申请。请在另一台设备上检查状态或联系所有者。",
+    checkLater: "尚未确认。请重新检查或联系所有者。",
+    open: "打开服务",
+    openHelp: "在应用中使用此地址。打开服务以测试登录。",
+    lan: "Hub 通过家庭局域网连接",
+    remote: "Hub 通过远程线路连接",
+    unknownRoute: "Hub 连接线路未知",
+    checkConnection: "检查线路",
+    checking: "正在检查…",
+    configured: "线路已配置。尚未验证服务可用性和登录。",
+    unverified: "当前连接下没有已确认的线路。",
+    recheckAccess: "无法确认应用访问权限。请刷新 Hub 或重试。",
+    refreshAccess: "无法确认应用访问权限。请刷新 Hub。",
+    offline: "已离线。请重新连接并重试。",
+    check: "重新检查",
+    ownDevice: "在另一台已连接设备上打开 Hub，在“Notices”中确认申请。",
+    askOwner: "请所有者在 Hub 中确认你的第一台设备。",
+    unknown: "请在另一台设备上查看“Notices”或联系所有者。",
+    deadline: "确认截止时间",
+    expired: "申请已过期。请重新登录以发起新申请。",
+    unavailable: "无法检查申请。请检查与家庭网络的连接，然后重试。",
+    connected: "设备已连接。",
+    lastUsed: "上次使用",
+    passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
+    oidcHelp: "适用于支持自定义请求头的 Pocket ID 应用。使用通行密钥登录并将请求头复制到应用中。请在到期前续期。",
+    connectHint: "你的 homelab 使用自己的通行密钥，让其中的服务保持受保护并可独立运行。在家中此设备会立即连接；外出时请在另一台已连接设备上确认，或联系所有者。",
+    kombifyTitle: "或使用 kombify 登录",
+    kombifyHint: "使用你的 kombify 账号打开此用户服务（最长 1 小时）。管理功能、Vault、密钥、恢复以及原生 Pocket ID 应用始终需要 homelab 通行密钥。",
+    kombifyButton: "使用 kombify 登录",
+    kombifyRedirecting: "正在打开 kombify 登录…",
+    kombifyExpired: "kombify 登录已过期或无法匹配。请重试或使用 homelab 通行密钥。",
+    kombifyUnavailable: "此服务不支持使用 kombify 登录。请使用 homelab 通行密钥。",
+  },
+};
+const language = navigator.language.split('-')[0].toLowerCase();
+const copy = messages[language] || messages.en;
+if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#connect').dir = $('#kombify-signin').dir = 'rtl';
+$('#restart').textContent = copy.restart;
+$('#check-approval').textContent = copy.check;
+$('#pass-help').textContent = copy.passHelp;
+$('#oidc-help').textContent = copy.oidcHelp;
+$('#connect-hint').textContent = copy.connectHint;
+$('#kombify-signin-title').textContent = copy.kombifyTitle;
+$('#kombify-signin-hint').textContent = copy.kombifyHint;
+$('#kombify-signin-button').textContent = copy.kombifyButton;
+let approvalTimer;
+let approvalDelay = 5000;
+async function checkApproval() {
+  clearTimeout(approvalTimer);
+  const check = $('#check-approval');
+  if (check.disabled) return;
+  check.disabled = true;
+  try {
+    await render();
+  } finally {
+    check.disabled = false;
+  }
+}
+// Never discard an active credential or a newer request from another tab.
+// Only retire a refused pending enrollment. Its key may have been revoked.
+async function retirePending(pending) {
+  const db = await openStore();
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction('state', 'readwrite');
+      const store = tx.objectStore('state');
+      let retired = false;
+      const active = store.get('credential');
+      const current = store.get('pending');
+      current.onsuccess = () => {
+        if (active.result || !current.result || current.result.deviceId !== pending.deviceId ||
+            current.result.until !== pending.until) return;
+        for (const key of ['pending', 'deviceKey', 'name']) store.delete(key);
+        retired = true;
+      };
+      tx.oncomplete = () => resolve(retired);
+      tx.onabort = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+async function waitForApproval(pending, reason) {
+  const denied = reason === 'renewal_denied';
+  const unavailable = !denied && reason !== 'enrollment_pending';
+  const expiry = Date.parse(pending.until);
+  const expired = !Number.isFinite(expiry) || expiry <= Date.now();
+  // A missed confirmation may already have succeeded. On transport errors
+  // keep the signed recheck available even after the local deadline.
+  const restart = $('#restart');
+  restart.hidden = !denied;
+  restart.onclick = denied ? async () => {
+    restart.disabled = true;
+    try {
+      await retirePending(pending);
+      status('');
+      await render();
+    } catch (error) {
+      fail(error);
+    } finally {
+      restart.disabled = false;
+    }
+  } : null;
+  if (expired && denied) {
+    if (!await retirePending(pending)) return render();
+    $('#connect').hidden = false;
+    $('#waiting').hidden = true;
+    status(copy.expired);
+    return;
+  }
+  $('#waiting').hidden = false;
+  $('#pending-name').textContent = pending.name || pending.deviceId?.slice(0, 8) || '';
+  $('#approval-guidance').textContent = pending.confirmer === 'own-enrolled-device'
+    ? copy.ownDevice : pending.confirmer === 'owner' ? copy.askOwner : copy.unknown;
+  $('#approval-deadline').textContent = Number.isFinite(expiry)
+    ? copy.deadline + ' ' + new Date(expiry).toLocaleString() : '';
+  status(denied ? copy.denied : unavailable ? copy.unavailable : expired ? copy.checkLater : '');
+  if (!expired && !denied && !document.hidden) {
+    approvalTimer = setTimeout(() => checkApproval().catch(fail), Math.min(approvalDelay, expiry - Date.now()));
+    approvalDelay = Math.min(60000, approvalDelay * 2);
+  }
+}
+// Read the Gate's current route configuration only through the authenticated
+// Authority. The Hub never probes a service origin or sends it a device proof.
+let serviceView = new AbortController();
+function clearServices() {
+  serviceView.abort();
+  serviceView = new AbortController();
+  $('#open-list').replaceChildren();
+  $('#open-services').hidden = true;
+}
+
+function serviceDestination(entry) {
+  const host = entry?.host;
+  if (typeof host !== 'string' || host.length > 253 ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) ||
+      !(Date.parse(entry.expiresAt) > Date.now())) return null;
+  return 'https://' + host + '/';
+}
+
+async function renderServices(device, signal) {
+  if (signal.aborted) return;
+  const section = $('#open-services');
+  const list = $('#open-list');
+  const help = $('#open-help');
+  help.setAttribute('role', 'status');
+  let active;
+  let expiration;
+  function reset(message, retry) {
+    active?.abort();
+    active = null;
+    clearTimeout(expiration);
+    list.replaceChildren();
+    section.hidden = false;
+    help.textContent = message;
+    if (retry) {
+      const row = document.createElement('li');
+      row.append(button(copy.check, () => refresh()));
+      list.append(row);
+    }
+  }
+  signal.addEventListener('abort', () => { active?.abort(); clearTimeout(expiration); }, { once: true });
+  window.addEventListener('offline', () => {
+    if (!section.hidden || active) reset(copy.offline, true);
+  }, { signal });
+
+  function button(label, action) {
+    const control = document.createElement('button');
+    control.type = 'button';
+    control.textContent = label;
+    control.addEventListener('click', action);
+    return control;
+  }
+
+  function show(snapshot, selected, launch) {
+    const listener = snapshot.hubListener;
+    const known = listener === 'lan' || listener === 'remote';
+    const route = listener === 'lan' ? copy.lan : listener === 'remote' ? copy.remote : copy.unknownRoute;
+    const entries = snapshot.services.filter(serviceDestination);
+    const chosen = entries.find(entry => entry.host === selected);
+    if (selected && !chosen) return reset(copy.recheckAccess, true);
+    section.hidden = entries.length === 0;
+    help.textContent = route + ' · ' + copy.openHelp;
+    list.replaceChildren(...entries.map(entry => {
+      const row = document.createElement('li');
+      const address = document.createElement('strong');
+      address.dir = 'ltr';
+      address.textContent = serviceDestination(entry);
+      const actions = document.createElement('div');
+      actions.className = 'actions';
+      const check = button(copy.checkConnection, () => refresh(entry.host));
+      check.dataset.testid = 'service-check';
+      const open = button(copy.open, () => refresh(entry.host, true));
+      open.dataset.testid = 'service-open';
+      check.setAttribute('aria-label', copy.checkConnection + ' · ' + entry.host);
+      open.setAttribute('aria-label', copy.open + ' · ' + entry.host);
+      open.disabled = !known || entry.configured !== true;
+      actions.append(check, open);
+      const result = document.createElement('span');
+      result.setAttribute('role', 'status');
+      if (open.disabled) result.textContent = copy.unverified;
+      else if (selected === entry.host) result.textContent = copy.configured;
+      row.append(address, actions, result);
+      return row;
+    }));
+    clearTimeout(expiration);
+    if (entries.length) {
+      const until = Math.min(...entries.map(entry => Date.parse(entry.expiresAt)));
+      const expire = () => {
+        const remaining = until - Date.now();
+        if (remaining <= 0) return reset(copy.recheckAccess, true);
+        expiration = setTimeout(expire, Math.min(remaining, 2147483647));
+      };
+      expire();
+    }
+    const destination = serviceDestination(chosen);
+    if (launch && known && chosen?.configured === true && destination) {
+      const link = document.createElement('a');
+      link.href = destination;
+      link.referrerPolicy = 'no-referrer';
+      link.rel = 'noreferrer';
+      link.click();
+    }
+  }
+
+  // Every click obtains one fresh snapshot covering all rows, even if a
+  // different grant now supplies the same host. A failed read allows retry.
+  async function refresh(selected, launch = false) {
+    if (active || signal.aborted) return;
+    if (!navigator.onLine) return reset(copy.offline, true);
+    const request = active = new AbortController();
+    const timeout = setTimeout(() => {
+      if (request === active) reset(copy.recheckAccess, true);
+    }, 8000);
+    for (const control of list.querySelectorAll('button')) control.disabled = true;
+    if (selected) help.textContent = copy.checking;
+    try {
+      const snapshot = await deviceRequest('GET', paths.services, undefined, request.signal, device);
+      if (signal.aborted || request.signal.aborted) return;
+      if (!Array.isArray(snapshot.services)) throw new Error();
+      show(snapshot, selected, launch);
+    } catch (error) {
+      if (!signal.aborted && !request.signal.aborted) {
+        const denied = error.status === 401 || error.status === 403;
+        reset(denied ? copy.refreshAccess : copy.recheckAccess, !denied);
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (active === request) active = null;
+    }
+  }
+  await refresh();
+}
+
 async function render() {
+  clearTimeout(approvalTimer);
+  clearServices();
+  const view = serviceView.signal;
   let credential = await stored('credential');
   const pending = await stored('pending');
   if (!credential && pending) {
-    // An away enrollment waits for a confirmation. Once an enrolled device or
-    // the Owner confirmed it, the device's own DPoP-signed renewal returns
-    // its first credential; until then the Authority refuses and the Hub waits.
-    credential = await renew().catch(() => undefined);
+    $('#connect').hidden = true;
+    $('#connected').hidden = true;
+    // Only the Authority can make a pending key usable. A denial is not
+    // a confirmation, and transport failures do not imply expiration.
+    $('#restart').hidden = true;
+    try {
+      credential = await renew();
+    } catch (error) {
+      return waitForApproval(pending, error.reason);
+    }
+    status(copy.connected);
   }
+  $('#waiting').hidden = true;
   $('#connect').hidden = Boolean(credential);
+  $('#kombify-signin').hidden = Boolean(credential) || !pendingKombifyLaunch || config?.kombifySignInEnabled !== true;
   $('#connected').hidden = !credential;
-  if (pending && !credential) status('Waiting for the confirmation of this device.');
   if (!credential) return;
   $('#device-name').textContent = (await stored('name')) || credential.device.name;
   const { devices } = await deviceRequest('GET', paths.devices);
   const self = credential.device.id;
-  $('#devices').replaceChildren(...devices.map((device) => item(
-    device.name + (device.id === self ? ' (this device)' : '') + (device.revoked ? ' - revoked' : device.approval.mode === 'pending' ? ' - waiting' : ''),
+  $('#devices').replaceChildren(...(devices ?? []).map((device) => item(
+    device.name + (device.id === self ? ' (this device)' : '') + (device.revoked ? ' - revoked' : device.approval.mode === 'pending' ? ' - waiting' : '') +
+      (Date.parse(device.lastUsedAt) > 0 ? ' · ' + copy.lastUsed + ' ' + new Date(device.lastUsedAt).toLocaleString() : ''),
     device.revoked ? [] : [['Revoke', async () => { await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(device.id) + '/revoke', {}); if (device.id === self) { await stored('credential', null); } }]],
   )));
   const { notices } = await deviceRequest('GET', paths.notices);
-  $('#notices').replaceChildren(...notices.filter((n) => n.state === 'open').map((notice) => item(
+  $('#notices').replaceChildren(...(notices ?? []).filter((n) => n.state === 'open').map((notice) => item(
     (notice.kind === 'enrollment-pending' ? 'Waiting: ' : 'Enrolled at home: ') + notice.deviceName,
     [['Undo', () => deviceRequest('POST', paths.notices + '/' + encodeURIComponent(notice.id) + '/undo', {})]]
       .concat(notice.kind === 'enrollment-pending' && notice.deviceId !== self ? [['Confirm', () => confirmNotice(notice)]] : []),
   )));
-  const { passes, hosts } = await deviceRequest('GET', paths.appPasses);
+  const passList = await deviceRequest('GET', paths.appPasses);
+  const passes = passList.passes ?? [];
+  const hosts = passList.hosts ?? [];
+  $('#app-pass').hidden = !hosts.length;
   $('#apps-section').hidden = hosts.length === 0 && passes.length === 0;
   $('#app-host').replaceChildren(...hosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
   $('#app-passes').replaceChildren(...passes.map((pass) => item(
     pass.name + ' - ' + pass.host + (pass.revokedAt ? ' - revoked' : ' - until ' + pass.expiresAt.slice(0, 10)),
     pass.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appPasses + '/' + encodeURIComponent(pass.id) + '/revoke', {})]],
   )));
-  const { sessions: oidcSessions, hosts: oidcHosts } = await deviceRequest('GET', paths.appOidcSessions);
+  const oidcList = await deviceRequest('GET', paths.appOidcSessions);
+  const oidcSessions = oidcList.sessions ?? [];
+  const oidcHosts = oidcList.hosts ?? [];
+  $('#app-oidc').hidden = !oidcHosts.length;
   $('#app-oidc-section').hidden = oidcHosts.length === 0 && oidcSessions.length === 0;
   $('#app-oidc-host').replaceChildren(...oidcHosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
   $('#app-oidc-sessions').replaceChildren(...oidcSessions.map((session) => item(
     session.name + ' - ' + session.host + (session.revokedAt ? ' - revoked' : ' - until ' + session.expiresAt.slice(0, 10)),
     session.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
   )));
+  // A slow route read must not delay the Owner's approval queue.
+  if (passes.length || oidcSessions.length) {
+    void renderServices(credential.device, view).catch(error => { if (!view.aborted) fail(error); });
+  }
   // Owner approvals answer only on the home network; away the list is empty.
   const { requests } = await deviceRequest('GET', paths.approvals).catch((error) => {
     if (error.reason === 'lan_only') return { requests: [] };
     throw error;
   });
-  $('#approvals-section').hidden = requests.length === 0;
-  $('#approvals').replaceChildren(...requests.map((request) => item(request.summary, [['Approve', () => approve(request)]])));
+  $('#approvals-section').hidden = !requests?.length;
+  $('#approvals').replaceChildren(...(requests ?? []).map((request) => item(request.summary, [['Approve', () => approve(request)]])));
 }
 
 // The handlers are attached before anything is awaited, so an early tap is
 // never a plain form submission; each waits for the configuration.
-const ready = loadConfig();
-$('#enroll').addEventListener('submit', (event) => { event.preventDefault(); ready.then(() => enroll($('#name').value)).catch(fail); });
-$('#renew').addEventListener('click', () => ready.then(() => renew()).then(render).then(() => status('Renewed.')).catch(fail));
-$('#push').addEventListener('click', () => ready.then(enablePush).catch(fail));
-$('#refresh').addEventListener('click', () => ready.then(render).catch(fail));
-$('#app-pass').addEventListener('submit', (event) => { event.preventDefault(); ready.then(() => createAppPass($('#app-host').value, $('#app-name').value)).then(render).catch(fail); });
-$('#app-oidc').addEventListener('submit', (event) => { event.preventDefault(); ready.then(() => startAppOidcSession($('#app-oidc-host').value, $('#app-oidc-name').value)).catch(fail); });
+let configPending;
+function ensureConfig() {
+  configPending ??= loadConfig().catch(error => {
+    configPending = undefined;
+    throw error;
+  });
+  return configPending;
+}
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    clearServices();
+    ensureConfig().then(render).catch(fail);
+  }
+});
+window.addEventListener('online', () => {
+  if (!config) {
+    status('');
+    start().catch(fail);
+  }
+});
+$('#check-approval').addEventListener('click', () => checkApproval().catch(fail));
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearTimeout(approvalTimer);
+  else if (!$('#waiting').hidden) checkApproval().catch(fail);
+});
+if (!$('#name').value) $('#name').value = /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'my-phone' : 'my-computer';
+$('#enroll').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => enroll($('#name').value)).catch(fail); });
+$('#kombify-signin-button').addEventListener('click', () => ensureConfig().then(() => startKombifySignIn()).catch(fail));
+$('#renew').addEventListener('click', () => ensureConfig().then(() => renew()).then(render).then(() => status('Renewed.')).catch(fail));
+$('#push').addEventListener('click', () => ensureConfig().then(enablePush).catch(fail));
+$('#refresh').addEventListener('click', () => ensureConfig().then(render).catch(fail));
+$('#app-pass').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => createAppPass($('#app-host').value, $('#app-name').value)).then(render).catch(fail); });
+$('#app-oidc').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => startAppOidcSession($('#app-oidc-host').value, $('#app-oidc-name').value)).catch(fail); });
 
 async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/device/sw.js', { scope: '/device/' }).catch(() => {});
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
   $('#install-hint').hidden = !(ios && !navigator.standalone);
-  await ready;
+  await ensureConfig();
   if (location.pathname === '/device/callback') await finishSignIn();
+  if (location.pathname === '/device/kombify/callback') return finishKombifySignIn();
   if (location.pathname === '/device/launch') {
     const params = new URLSearchParams(location.search);
     return launchInto(params.get('target') || '', params.get('state') || '');
   }
   await render();
 }
-start().catch(fail);
+start().catch(error => navigator.onLine ? fail(error) : status(copy.offline));

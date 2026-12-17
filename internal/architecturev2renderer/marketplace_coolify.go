@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/extensions/coolify"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
@@ -26,6 +27,19 @@ const marketplaceCoolifySchema = "stackkit.marketplace-coolify/v1|artifact-revis
 
 var marketplaceIdentityPrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
+// MarketplaceTrustBoundaryDocument captures the optional ADR-0054 §3 host
+// trust boundary declaration on a MarketplaceCoolifyDocument. When omitted on
+// single-node Basement/Cloud installations, the executor preserves the existing
+// single-node-trusted-owner behavior for backwards compatibility.
+type MarketplaceTrustBoundaryDocument struct {
+	Mode                           string `json:"mode"`
+	ExtensionVMMeshIP              string `json:"extensionVmMeshIp,omitempty"`
+	ExtensionVMProxyPort           int    `json:"extensionVmProxyPort,omitempty"`
+	CoreHostSSHAccess              bool   `json:"coreHostSshAccess,omitempty"`
+	TrustedOwnerDisclosureAccepted bool   `json:"trustedOwnerDisclosureAccepted,omitempty"`
+	DisclosureVersion              string `json:"disclosureVersion,omitempty"`
+}
+
 // MarketplaceCoolifyDocument is a node installation recipe. Coolify is an
 // application and never replaces the selected workload runtime adapter.
 type MarketplaceCoolifyDocument struct {
@@ -38,6 +52,13 @@ type MarketplaceCoolifyDocument struct {
 	SubdomainPrefix string                             `json:"subdomainPrefix,omitempty"`
 	Components      []KomodoBootstrapImage             `json:"components"`
 	Route           ApplicationDeliveryRouteDescriptor `json:"route"`
+	TrustBoundary   *MarketplaceTrustBoundaryDocument  `json:"trustBoundary,omitempty"`
+}
+
+// IsIsolatedExtensionVM reports whether d explicitly declares ADR-0054 §3
+// isolated-extension-vm mode (dedicated Extension VM, zero Core-host SSH).
+func (d MarketplaceCoolifyDocument) IsIsolatedExtensionVM() bool {
+	return d.TrustBoundary != nil && strings.TrimSpace(d.TrustBoundary.Mode) == string(coolify.TrustModeIsolatedExtensionVM)
 }
 
 // MarketplaceCoreModuleRef names the existing standalone Core contract for
@@ -179,6 +200,18 @@ func ParseMarketplaceCoolifyDocument(raw []byte) (MarketplaceCoolifyDocument, er
 	if d.Route.ID != "" && !(kitRouterUIRoute{moduleRef: MarketplaceCoolifyModuleRef, serviceRef: "marketplace", kitRef: d.KitRef, host: d.Host(),
 		targetPort: 8080, tlsMinVersions: []string{"TLS1.3"}}).matches(d.Route) {
 		return d, errors.New("Marketplace UI requires the own-node Kit router, HTTPS and forward authentication")
+	}
+	if d.TrustBoundary != nil {
+		if _, err := coolify.EvaluateTrustBoundary(coolify.TrustBoundaryConfig{
+			Mode:                           coolify.TrustMode(strings.TrimSpace(d.TrustBoundary.Mode)),
+			ExtensionVMMeshIP:              d.TrustBoundary.ExtensionVMMeshIP,
+			ExtensionVMProxyPort:           d.TrustBoundary.ExtensionVMProxyPort,
+			CoreHostSSHAccess:              d.TrustBoundary.CoreHostSSHAccess,
+			TrustedOwnerDisclosureAccepted: d.TrustBoundary.TrustedOwnerDisclosureAccepted,
+			DisclosureVersion:              d.TrustBoundary.DisclosureVersion,
+		}); err != nil {
+			return d, err
+		}
 	}
 	return d, nil
 }

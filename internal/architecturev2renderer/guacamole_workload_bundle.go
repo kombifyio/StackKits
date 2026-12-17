@@ -24,6 +24,14 @@ const (
 	guacamoleWorkloadVersion     = "2.0.0"
 	guacamoleWorkloadAPIVersion  = "stackkit.workload-bundle/v3"
 	guacamoleWorkloadOutputRef   = "workloads/guacamole/bundle.json"
+
+	// Retired Guacamole pins retained for parsing/verifying existing bundles
+	// after standalone `remote` retirement under D-2026-12-16-02.
+	guacamoleImageRef    = "docker.io/guacamole/guacamole:1.6.0"
+	guacamoleImageDigest = "sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40"
+	guacamoleRelease     = "1.6.0"
+	guacdImageRef        = "docker.io/guacamole/guacd:1.6.0"
+	guacdImageDigest     = "sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"
 )
 
 // Schema identity is independent of the upstream release. Exact image/release

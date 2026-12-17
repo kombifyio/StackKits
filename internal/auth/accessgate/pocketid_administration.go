@@ -10,47 +10,43 @@ import "strings"
 // consent pages load). It is pinned to the Pocket ID API of the images the
 // catalog pins. The path is the decoded request path; repeated slashes are
 // collapsed first, so the classification only ever widens.
+//
+// Pocket ID v3.0.0 makes this rule exact instead of a route list: its router
+// panics unless every route that requires an admin scope is registered below
+// `AdminPathPrefix` (`"/api/admin/"`) and no other route is
+// (pocket-id/pocket-id v3.0.0 backend/internal/authz/router.go). The name is
+// misleading: the MCP endpoint lives below the prefix too (`/api/admin/mcp`),
+// by design, so a proxy that keeps the admin API private also keeps the AI
+// assistant surface private.
+//
+// Upstream moved every administration route there: `/api/admin/users`,
+// `/api/admin/user-groups`, `/api/admin/clients` (the former
+// `/api/oidc/clients`), `/api/admin/application-configuration`,
+// `/api/admin/application-assets`, `/api/admin/custom-claims`,
+// `/api/admin/audit-logs`, `/api/admin/signup-tokens`, `/api/admin/scim`,
+// `/api/admin/apis` and `/api/admin/claim-mapping-policies`. What used to
+// share `/api/users` and `/api/application-images` with administration is now
+// either the caller's own account (`/api/users/me`, `/api/api-keys`,
+// `/api/audit-logs`, `/api/sessions`, `/api/webauthn/*`) or a public read the
+// sign-in and consent pages load (`/api/application-configuration`,
+// `/api/application-assets/*`, `/api/clients/:id/logo`,
+// `/api/users/:id/profile-picture.png`), so both stay on the sign-in surface.
 func isPocketIDAdministration(method, path string) bool {
 	path = collapseSlashes(path)
-	read := method == "GET" || method == "HEAD"
 	switch {
 	case under(path, "/settings/admin"):
+		// The admin pages themselves, which call the routes below.
 		return true
-	case path == "/api/users" || path == "/api/users/":
+	case under(path, "/api/admin"):
 		return true
-	case strings.HasPrefix(path, "/api/users/"):
-		rest := strings.TrimPrefix(path, "/api/users/")
-		if rest == "me" || strings.HasPrefix(rest, "me/") {
-			return false
-		}
-		// Avatars are public; the consent page shows the signed-in person.
-		if id, file, found := strings.Cut(rest, "/"); found && read && id != "" && file == "profile-picture.png" {
-			return false
-		}
+	case under(path, "/api/signup/setup"):
+		// First-admin setup happens at home, never through a reach path. It is
+		// public at the API, so it carries no admin scope and the prefix rule
+		// above does not cover it.
 		return true
-	case under(path, "/api/user-groups"), under(path, "/api/api-keys"), under(path, "/api/custom-claims"),
-		under(path, "/api/signup-tokens"), under(path, "/api/audit-logs/all"), under(path, "/api/audit-logs/filters"),
-		under(path, "/api/membership-capabilities"), under(path, "/api/scim"), under(path, "/api/ldap"),
-		// First-admin setup happens at home, never through a reach path.
-		under(path, "/api/signup/setup"), under(path, "/api/one-time-access-token/setup"):
-		return true
-	case under(path, "/api/application-images"):
-		// The login page reads the branding images; changing them is administration.
-		return !read
-	case under(path, "/api/oidc/clients"):
-		// The consent page reads a client's public metadata and logo.
-		rest := strings.TrimPrefix(strings.TrimPrefix(path, "/api/oidc/clients"), "/")
-		if id, file, found := strings.Cut(rest, "/"); found && read && id != "" && (file == "meta" || file == "logo") {
-			return false
-		}
-		return true
-	case under(path, "/api/application-configuration"):
-		// The login page reads the public configuration and branding.
-		switch path {
-		case "/api/application-configuration", "/api/application-configuration/logo",
-			"/api/application-configuration/background-image", "/api/application-configuration/favicon":
-			return !read
-		}
+	case under(path, "/api/membership-capabilities"):
+		// The kombify membership CAS capability is written for the managed
+		// provider only and reports its contract to StackKits, not to people.
 		return true
 	}
 	return false

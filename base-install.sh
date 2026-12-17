@@ -32,7 +32,16 @@
 #                          LC_MESSAGES, LANG; default en)
 #   STACKKIT_INSTALL_MODE  auto | guided | expert
 #   HOMELAB_DIR            Workspace (default: $HOME/my-homelab)
-#   DOMAIN                 Own domain (default: local lab.home zone)
+#   DOMAIN                 Own domain (default: automatic <base>.kombify.me
+#                          remote access via kombify Me)
+#   STACKKIT_LOCAL_ONLY=1  Explicit local-only mode (*.lab.home, LAN only, no
+#                          remote access or outbound registration; same as --local-only)
+#   STACKKIT_SIGN_IN_ORIGIN
+#                          Sign-in origin host (this release serves only the
+#                          derived id.<domain> host and refuses differing values)
+#   STACKKIT_EDGE_TLS_TIMEOUT
+#                          Positive integer seconds to wait for verified HTTPS
+#                          from the homelab after enabling remote reach (default: 240)
 #   STACKKIT_NAME          Deployment contract ID (default: workspace name)
 #   STACKKIT_ADMIN_EMAIL   Required owner email for logins (KOMBIFY_USER_EMAIL fallback)
 #   STACKKIT_OWNER_USERNAME   Login username (default: derived from the email)
@@ -75,6 +84,28 @@ printf '\033[0m'
 # Nested stackkit init/apply must not reprint this greeting. Progress lines
 # are the operator signal that later steps are still working.
 export STACKKIT_NO_BANNER=1
+
+# Resolved on demand from the installed stackkit CLI (which embeds the single
+# CUE source foundation/architecture_v2.cue). Never duplicated as a shell literal.
+STACKKIT_MANAGED_DOMAIN=""
+
+# Parse installer options before any step uses `set --`.
+CLI_LOCAL_ONLY=0
+for _arg in "$@"; do
+  case "$_arg" in
+    --local-only)
+      CLI_LOCAL_ONLY=1
+      ;;
+    -*)
+      printf "Error: unknown option '%s'. Usage: base-install.sh [--local-only]\n" "$_arg" >&2
+      exit 2
+      ;;
+    *)
+      printf "Error: unexpected argument '%s'. Usage: base-install.sh [--local-only]\n" "$_arg" >&2
+      exit 2
+      ;;
+  esac
+done
 
 # --- Helpers ------------------------------------------------------------------
 
@@ -183,27 +214,272 @@ t() {
     ar:use_cases_required) printf 'اختيار حالات الاستخدام مطلوب قبل التثبيت. ثبّت stackkit CLI أولًا أو اضبط STACKKIT_USE_CASES.' ;;
     zh-Hans:use_cases_required) printf '安装前必须选择用例。请先安装 stackkit CLI，或设置 STACKKIT_USE_CASES。' ;;
     *:use_cases_required) printf 'Use-case selection is required before install. Install the stackkit CLI first, or set STACKKIT_USE_CASES.' ;;
-    de:domain_public_notice) printf 'Keine eigene Domain angegeben; kombify.me wird für den öffentlichen Zugang verwendet.' ;;
-    es:domain_public_notice) printf 'No se indicó un dominio propio; se usa kombify.me para el acceso público.' ;;
-    fr:domain_public_notice) printf 'Aucun domaine personnalisé fourni ; kombify.me est utilisé pour l’accès public.' ;;
-    hi:domain_public_notice) printf 'कोई कस्टम डोमेन नहीं दिया गया; सार्वजनिक पहुँच के लिए kombify.me उपयोग हो रहा है।' ;;
-    ar:domain_public_notice) printf 'لم يُحدَّد نطاق مخصص؛ يُستخدم kombify.me للوصول العام.' ;;
-    zh-Hans:domain_public_notice) printf '未提供自定义域名；公开访问使用 kombify.me。' ;;
-    *:domain_public_notice) printf 'No custom domain given; using kombify.me for public access.' ;;
-    de:domain_verified_notice) printf 'Verifizierte kombify Me-Adresszone: %s' "$_t_value" ;;
-    es:domain_verified_notice) printf 'Zona de direcciones verificada de kombify Me: %s' "$_t_value" ;;
-    fr:domain_verified_notice) printf 'Zone d’adresses kombify Me vérifiée : %s' "$_t_value" ;;
-    hi:domain_verified_notice) printf 'सत्यापित kombify Me पता ज़ोन: %s' "$_t_value" ;;
-    ar:domain_verified_notice) printf 'نطاق عناوين kombify Me موثَّق: %s' "$_t_value" ;;
-    zh-Hans:domain_verified_notice) printf '已验证的 kombify Me 地址域：%s' "$_t_value" ;;
-    *:domain_verified_notice) printf 'Using verified kombify Me address zone: %s' "$_t_value" ;;
-    de:domain_private_notice) printf 'Es wird die private Heimnetz-Adresszone *.lab.home verwendet.' ;;
-    es:domain_private_notice) printf 'Se usa la zona de direcciones privadas *.lab.home.' ;;
-    fr:domain_private_notice) printf 'Utilisation de la zone d’adresses privées *.lab.home.' ;;
-    hi:domain_private_notice) printf 'निजी होम पता ज़ोन *.lab.home उपयोग हो रहा है।' ;;
-    ar:domain_private_notice) printf 'يُستخدم نطاق العناوين المنزلية الخاصة *.lab.home.' ;;
-    zh-Hans:domain_private_notice) printf '使用家庭私有地址域 *.lab.home。' ;;
-    *:domain_private_notice) printf 'Using the private home address zone *.lab.home.' ;;
+    de:domain_public_notice) printf 'Keine eigene Domain angegeben; %s wird für den öffentlichen Zugang verwendet.' "$_t_value" ;;
+    es:domain_public_notice) printf 'No se indicó un dominio propio; se usa %s para el acceso público.' "$_t_value" ;;
+    fr:domain_public_notice) printf 'Aucun domaine personnalisé fourni ; %s est utilisé pour l’accès public.' "$_t_value" ;;
+    hi:domain_public_notice) printf 'कोई कस्टम डोमेन नहीं दिया गया; सार्वजनिक पहुँच के लिए %s उपयोग हो रहा है।' "$_t_value" ;;
+    ar:domain_public_notice) printf 'لم يُحدَّد نطاق مخصص؛ يُستخدم %s للوصول العام.' "$_t_value" ;;
+    zh-Hans:domain_public_notice) printf '未提供自定义域名；公开访问使用 %s。' "$_t_value" ;;
+    *:domain_public_notice) printf 'No custom domain given; using %s for public access.' "$_t_value" ;;
+    de:cli_too_old_managed) printf 'Automatischer Fernzugriff benötigt die StackKits-CLI v0.66.4 oder neuer. Die CLI aktualisieren und erneut starten, eine eigene Domain angeben oder ausdrücklich Nur-lokal wählen.' ;;
+    es:cli_too_old_managed) printf 'El acceso remoto automático requiere StackKits CLI v0.66.4 o posterior. Actualiza la CLI y vuelve a ejecutar, indica tu propio dominio o elige el modo solo local.' ;;
+    fr:cli_too_old_managed) printf 'L’accès à distance automatique nécessite StackKits CLI v0.66.4 ou plus récent. Mettez à jour la CLI et relancez, indiquez votre propre domaine ou choisissez le mode local uniquement.' ;;
+    hi:cli_too_old_managed) printf 'स्वचालित रिमोट पहुँच के लिए StackKits CLI v0.66.4 या नया संस्करण आवश्यक है। CLI अपडेट करके फिर चलाएँ, अपना डोमेन दें, या केवल-स्थानीय मोड चुनें।' ;;
+    ar:cli_too_old_managed) printf 'يتطلّب الوصول عن بُعد التلقائي StackKits CLI v0.66.4 أو أحدث. حدّث CLI وأعد التشغيل، أو حدّد نطاقك الخاص، أو اختر الوضع المحلي فقط.' ;;
+    zh-Hans:cli_too_old_managed) printf '自动远程访问需要 StackKits CLI v0.66.4 或更新版本。请更新 CLI 后重新运行、提供自有域名，或显式选择仅本地模式。' ;;
+    *:cli_too_old_managed) printf 'Automatic remote access requires StackKits CLI v0.66.4 or newer. Update the CLI and re-run, supply your own domain, or choose local-only mode explicitly.' ;;
+    de:resume_conflict_unparsed) printf 'Die gespeicherte Domain des bestehenden Arbeitsverzeichnisses konnte nicht gelesen werden; --local-only oder eine abweichende Domain werden abgelehnt. Ohne Überschreibung erneut starten oder ein neues Arbeitsverzeichnis wählen.' ;;
+    es:resume_conflict_unparsed) printf 'No se pudo leer el dominio guardado del espacio de trabajo existente; se rechaza --local-only o un dominio distinto. Vuelve a ejecutar sin cambiarlo o elige otro directorio.' ;;
+    fr:resume_conflict_unparsed) printf 'Impossible de lire le domaine enregistré dans l’espace de travail existant ; --local-only ou un changement de domaine est refusé. Relancez sans le modifier ou choisissez un autre répertoire.' ;;
+    hi:resume_conflict_unparsed) printf 'मौजूदा कार्यस्थान का सहेजा गया डोमेन पढ़ा नहीं जा सका; --local-only या डोमेन बदलना अस्वीकार किया गया। बिना बदले फिर चलाएँ या नया कार्यस्थान चुनें।' ;;
+    ar:resume_conflict_unparsed) printf 'تعذّرت قراءة النطاق المحفوظ في مساحة العمل الحالية؛ يُرفض --local-only أو تغيير النطاق. أعد التشغيل دون تعديله أو اختر مساحة عمل جديدة.' ;;
+    zh-Hans:resume_conflict_unparsed) printf '无法读取现有工作目录中保存的域名；拒绝使用 --local-only 或覆盖域名。请不带覆盖参数重新运行，或选择新的工作目录。' ;;
+    *:resume_conflict_unparsed) printf 'Could not read the saved domain of the existing workspace; refusing --local-only or a domain override. Re-run without overriding it, or choose a new workspace.' ;;
+    de:local_only_public_server) printf 'Der Nur-lokal-Modus (--local-only / *.lab.home) ist auf einem erkannten öffentlichen Server nicht verfügbar, da er ein privates Heimnetz ohne öffentlichen Zugang voraussetzt. Eine eigene Domain angeben oder Cloud Kit verwenden.' ;;
+    es:local_only_public_server) printf 'El modo solo local (--local-only / *.lab.home) no está disponible en un servidor público detectado porque requiere una red doméstica privada sin acceso público. Indica tu propio dominio o usa Cloud Kit.' ;;
+    fr:local_only_public_server) printf 'Le mode local uniquement (--local-only / *.lab.home) n’est pas disponible sur un serveur public détecté car il nécessite un réseau domestique privé sans entrée publique. Indiquez votre propre domaine ou utilisez Cloud Kit.' ;;
+    hi:local_only_public_server) printf 'पहचाने गए सार्वजनिक सर्वर पर केवल-स्थानीय मोड (--local-only / *.lab.home) उपलब्ध नहीं है क्योंकि इसके लिए निजी घरेलू LAN की आवश्यकता होती है। अपना डोमेन दें या Cloud Kit उपयोग करें।' ;;
+    ar:local_only_public_server) printf 'الوضع المحلي فقط (--local-only / *.lab.home) غير متاح على خادم عام تم اكتشافه لأنه يتطلّب شبكة منزلية خاصة دون دخول عام. حدّد نطاقك الخاص أو استخدم Cloud Kit.' ;;
+    zh-Hans:local_only_public_server) printf '在检测到的公网服务器上无法使用仅本地模式（--local-only / *.lab.home），因为该模式仅适用于无公网入口的私有家庭局域网。请提供自有域名或改用 Cloud Kit。' ;;
+    *:local_only_public_server) printf 'Local-only mode (--local-only / *.lab.home) is not available on a detected public server because it requires a private home LAN with no public ingress. Supply your own domain or use Cloud Kit.' ;;
+    de:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 gilt nur für Basement Kit, nicht für Cloud Kit.' ;;
+    es:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 solo se aplica a Basement Kit, no a Cloud Kit.' ;;
+    fr:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 s’applique uniquement à Basement Kit, pas à Cloud Kit.' ;;
+    hi:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 केवल Basement Kit पर लागू होता है, Cloud Kit पर नहीं।' ;;
+    ar:local_only_cloud_kit) printf 'ينطبق --local-only / STACKKIT_LOCAL_ONLY=1 على Basement Kit فقط وليس على Cloud Kit.' ;;
+    zh-Hans:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 仅适用于 Basement Kit，不适用于 Cloud Kit。' ;;
+    *:local_only_cloud_kit) printf '--local-only / STACKKIT_LOCAL_ONLY=1 applies only to Basement Kit, not Cloud Kit.' ;;
+    de:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 kann nicht mit DOMAIN=%s kombiniert werden.' "$_t_value" ;;
+    es:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 no se puede combinar con DOMAIN=%s.' "$_t_value" ;;
+    fr:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 ne peut pas être combiné avec DOMAIN=%s.' "$_t_value" ;;
+    hi:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 को DOMAIN=%s के साथ नहीं जोड़ा जा सकता।' "$_t_value" ;;
+    ar:local_only_domain_conflict) printf 'لا يمكن الجمع بين --local-only / STACKKIT_LOCAL_ONLY=1 و DOMAIN=%s.' "$_t_value" ;;
+    zh-Hans:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 不能与 DOMAIN=%s 同时使用。' "$_t_value" ;;
+    *:local_only_domain_conflict) printf '--local-only / STACKKIT_LOCAL_ONLY=1 cannot be combined with DOMAIN=%s.' "$_t_value" ;;
+    de:invalid_managed_domain) printf 'Die CLI hat keine gültige verwaltete Installationsdomain (%s) zurückgegeben.' "$_t_value" ;;
+    es:invalid_managed_domain) printf 'La CLI no devolvió un dominio de instalación gestionado válido (%s).' "$_t_value" ;;
+    fr:invalid_managed_domain) printf 'La CLI n’a pas renvoyé de domaine d’installation géré valide (%s).' "$_t_value" ;;
+    hi:invalid_managed_domain) printf 'CLI ने मान्य प्रबंधित इंस्टॉलेशन डोमेन (%s) नहीं लौटाया।' "$_t_value" ;;
+    ar:invalid_managed_domain) printf 'لم تُرجع CLI نطاق تثبيت مُدار صالح (%s).' "$_t_value" ;;
+    zh-Hans:invalid_managed_domain) printf 'CLI 未返回有效的托管安装域名（%s）。' "$_t_value" ;;
+    *:invalid_managed_domain) printf 'The CLI did not return a valid managed installation domain (%s).' "$_t_value" ;;
+    de:summary_running) printf 'Dein Homelab läuft!' ;;
+    es:summary_running) printf '¡Tu homelab está en marcha!' ;;
+    fr:summary_running) printf 'Votre homelab est en ligne !' ;;
+    hi:summary_running) printf 'आपका होमलैब चल रहा है!' ;;
+    ar:summary_running) printf 'الـ homelab يعمل الآن!' ;;
+    zh-Hans:summary_running) printf '您的 Homelab 已运行！' ;;
+    *:summary_running) printf 'Your homelab is running!' ;;
+    de:summary_address) printf 'Homelab-Adresse' ;;
+    es:summary_address) printf 'Dirección del homelab' ;;
+    fr:summary_address) printf 'Adresse du homelab' ;;
+    hi:summary_address) printf 'होमलैब पता' ;;
+    ar:summary_address) printf 'عنوان الـ homelab' ;;
+    zh-Hans:summary_address) printf 'Homelab 地址' ;;
+    *:summary_address) printf 'Homelab address' ;;
+    de:summary_core_services) printf 'Basisdienste' ;;
+    es:summary_core_services) printf 'Servicios principales' ;;
+    fr:summary_core_services) printf 'Services principaux' ;;
+    hi:summary_core_services) printf 'मुख्य सेवाएँ' ;;
+    ar:summary_core_services) printf 'الخدمات الأساسية' ;;
+    zh-Hans:summary_core_services) printf '核心服务' ;;
+    *:summary_core_services) printf 'Core services' ;;
+    de:summary_base_hub) printf 'Basis-Hub' ;;
+    es:summary_base_hub) printf 'Hub principal' ;;
+    fr:summary_base_hub) printf 'Hub principal' ;;
+    hi:summary_base_hub) printf 'बेस हब' ;;
+    ar:summary_base_hub) printf 'المركز الأساسي' ;;
+    zh-Hans:summary_base_hub) printf '基础中心' ;;
+    *:summary_base_hub) printf 'Base hub' ;;
+    de:summary_auth) printf 'Anmelde-Gate' ;;
+    es:summary_auth) printf 'Autenticación' ;;
+    fr:summary_auth) printf 'Authentification' ;;
+    hi:summary_auth) printf 'प्रमाणीकरण' ;;
+    ar:summary_auth) printf 'المصادقة' ;;
+    zh-Hans:summary_auth) printf '身份验证' ;;
+    *:summary_auth) printf 'Authentication' ;;
+    de:summary_sign_in_origin) printf 'Anmelde-Ursprung' ;;
+    es:summary_sign_in_origin) printf 'Origen de inicio de sesión' ;;
+    fr:summary_sign_in_origin) printf 'Origine de connexion' ;;
+    hi:summary_sign_in_origin) printf 'साइन-इन मूल' ;;
+    ar:summary_sign_in_origin) printf 'أصل تسجيل الدخول' ;;
+    zh-Hans:summary_sign_in_origin) printf '登录源' ;;
+    *:summary_sign_in_origin) printf 'Sign-in origin' ;;
+    de:summary_passkey_login) printf 'Erstanmeldung des Eigentümers: Passkey (kein geteiltes Admin-Passwort)' ;;
+    es:summary_passkey_login) printf 'Inicio de sesión de propietario: passkey (sin contraseña compartida)' ;;
+    fr:summary_passkey_login) printf 'Connexion propriétaire initiale : passkey (sans mot de passe partagé)' ;;
+    hi:summary_passkey_login) printf 'प्रारंभिक मालिक लॉगिन: पासकी (कोई साझा एडमिन पासवर्ड नहीं)' ;;
+    ar:summary_passkey_login) printf 'تسجيل دخول المالك الأولي: مفتاح مرور (دون كلمة مرور مشتركة)' ;;
+    zh-Hans:summary_passkey_login) printf '初始所有者登录：通行密钥（无共享管理员密码）' ;;
+    *:summary_passkey_login) printf 'Initial admin login: passkey (no shared admin password)' ;;
+    de:summary_owner_email) printf 'E-Mail des Eigentümers' ;;
+    es:summary_owner_email) printf 'Correo del propietario' ;;
+    fr:summary_owner_email) printf 'E-mail du propriétaire' ;;
+    hi:summary_owner_email) printf 'मालिक का ईमेल' ;;
+    ar:summary_owner_email) printf 'بريد المالك' ;;
+    zh-Hans:summary_owner_email) printf '所有者邮箱' ;;
+    *:summary_owner_email) printf 'Owner email' ;;
+    de:summary_owner_username) printf 'Anmeldename' ;;
+    es:summary_owner_username) printf 'Nombre de usuario' ;;
+    fr:summary_owner_username) printf 'Nom d’utilisateur' ;;
+    hi:summary_owner_username) printf 'लॉगिन उपयोगकर्ता नाम' ;;
+    ar:summary_owner_username) printf 'اسم مستخدم الدخول' ;;
+    zh-Hans:summary_owner_username) printf '登录用户名' ;;
+    *:summary_owner_username) printf 'Login username' ;;
+    de:summary_next_steps) printf 'Nächste Schritte' ;;
+    es:summary_next_steps) printf 'Siguientes pasos' ;;
+    fr:summary_next_steps) printf 'Étapes suivantes' ;;
+    hi:summary_next_steps) printf 'अगले कदम' ;;
+    ar:summary_next_steps) printf 'الخطوات التالية' ;;
+    zh-Hans:summary_next_steps) printf '下一步' ;;
+    *:summary_next_steps) printf 'Next steps' ;;
+    de:summary_owner_link) printf 'Diesen Einmal-Link öffnen, um den Owner-Passkey anzulegen:' ;;
+    es:summary_owner_link) printf 'Abre este enlace de un solo uso para crear tu passkey de propietario:' ;;
+    fr:summary_owner_link) printf 'Ouvrez ce lien à usage unique pour créer votre passkey propriétaire :' ;;
+    hi:summary_owner_link) printf 'अपनी मालिक पासकी बनाने के लिए यह एक-बार का लिंक खोलें:' ;;
+    ar:summary_owner_link) printf 'افتح هذا الرابط لمرة واحدة لإنشاء مفتاح مرور المالك:' ;;
+    zh-Hans:summary_owner_link) printf '打开此一次性链接以创建所有者通行密钥：' ;;
+    *:summary_owner_link) printf 'Open this one-time link to create your Owner passkey:' ;;
+    de:summary_owner_signin) printf 'Mit dem Owner-Passkey unter %s anmelden' "$_t_value" ;;
+    es:summary_owner_signin) printf 'Inicia sesión con tu passkey de propietario en %s' "$_t_value" ;;
+    fr:summary_owner_signin) printf 'Connectez-vous avec votre passkey propriétaire sur %s' "$_t_value" ;;
+    hi:summary_owner_signin) printf '%s पर अपनी मालिक पासकी से साइन इन करें' "$_t_value" ;;
+    ar:summary_owner_signin) printf 'سجّل الدخول بمفتاح مرور المالك على %s' "$_t_value" ;;
+    zh-Hans:summary_owner_signin) printf '使用所有者通行密钥在 %s 登录' "$_t_value" ;;
+    *:summary_owner_signin) printf 'Sign in with your Owner passkey at %s' "$_t_value" ;;
+    de:summary_owner_open) printf '%s öffnen, um die Owner-Anmeldung abzuschließen' "$_t_value" ;;
+    es:summary_owner_open) printf 'Abre %s para completar el inicio de sesión de propietario' "$_t_value" ;;
+    fr:summary_owner_open) printf 'Ouvrez %s pour terminer la connexion propriétaire' "$_t_value" ;;
+    hi:summary_owner_open) printf 'मालिक साइन-इन पूरा करने के लिए %s खोलें' "$_t_value" ;;
+    ar:summary_owner_open) printf 'افتح %s لإكمال تسجيل دخول المالك' "$_t_value" ;;
+    zh-Hans:summary_owner_open) printf '打开 %s 完成所有者登录' "$_t_value" ;;
+    *:summary_owner_open) printf 'Open %s to complete Owner sign-in' "$_t_value" ;;
+    de:summary_enroll_device) printf '%s/device/ öffnen, um das Gerät anzumelden und das Homelab zu Hause und unterwegs zu erreichen' "$_t_value" ;;
+    es:summary_enroll_device) printf 'Abre %s/device/ para inscribir tu dispositivo y acceder a tu homelab en casa o fuera' "$_t_value" ;;
+    fr:summary_enroll_device) printf 'Ouvrez %s/device/ pour inscrire votre appareil et accéder à votre homelab chez vous ou en déplacement' "$_t_value" ;;
+    hi:summary_enroll_device) printf 'अपना डिवाइस नामांकित करने और घर या बाहर से होमलैब तक पहुँचने के लिए %s/device/ खोलें' "$_t_value" ;;
+    ar:summary_enroll_device) printf 'افتح %s/device/ لتسجيل جهازك والوصول إلى الـ homelab في المنزل أو أثناء التنقل' "$_t_value" ;;
+    zh-Hans:summary_enroll_device) printf '打开 %s/device/ 注册您的设备，在家或外出时都能访问 Homelab' "$_t_value" ;;
+    *:summary_enroll_device) printf 'Open %s/device/ to enroll your device and reach your homelab from home or on the go' "$_t_value" ;;
+    de:summary_public_live) printf 'Öffentliches DNS und HTTPS sind aktiv (keine eigene DNS- oder CA-Einrichtung nötig); Gerät unter %s/device/ anmelden, um private Apps aus der Ferne zu erreichen.' "$_t_value" ;;
+    es:summary_public_live) printf 'El DNS público y HTTPS están activos (sin configurar DNS ni CA propios); inscribe tu dispositivo en %s/device/ para acceder a tus aplicaciones privadas de forma remota.' "$_t_value" ;;
+    fr:summary_public_live) printf 'Le DNS public et HTTPS sont actifs (aucune configuration DNS ni CA requise) ; inscrivez votre appareil sur %s/device/ pour accéder à vos applications privées à distance.' "$_t_value" ;;
+    hi:summary_public_live) printf 'सार्वजनिक DNS और HTTPS सक्रिय हैं (किसी कस्टम DNS या CA सेटअप की आवश्यकता नहीं); निजी ऐप्स तक दूरस्थ पहुँच के लिए %s/device/ पर अपना डिवाइस नामांकित करें।' "$_t_value" ;;
+    ar:summary_public_live) printf 'DNS العام و HTTPS نشطان (دون الحاجة لإعداد DNS أو CA مخصص)؛ سجّل جهازك على %s/device/ للوصول إلى التطبيقات الخاصة عن بُعد.' "$_t_value" ;;
+    zh-Hans:summary_public_live) printf '公网 DNS 和 HTTPS 已就绪（无需自定义 DNS 或 CA 信任配置）；请在 %s/device/ 注册设备以远程访问私有应用。' "$_t_value" ;;
+    *:summary_public_live) printf 'Public DNS and HTTPS are live (no custom DNS or CA trust setup needed); enroll your device at %s/device/ to access private apps remotely.' "$_t_value" ;;
+    de:summary_access_json) printf 'Maschinenlesbare Zugangsübersicht' ;;
+    es:summary_access_json) printf 'Resumen de acceso legible por máquina' ;;
+    fr:summary_access_json) printf 'Résumé d’accès lisible par machine' ;;
+    hi:summary_access_json) printf 'मशीन-पठनीय एक्सेस सारांश' ;;
+    ar:summary_access_json) printf 'ملخص الوصول القابل للقراءة آليًا' ;;
+    zh-Hans:summary_access_json) printf '机器可读的访问摘要' ;;
+    *:summary_access_json) printf 'Machine-readable access summary' ;;
+    de:summary_project_dir) printf 'Projektverzeichnis' ;;
+    es:summary_project_dir) printf 'Directorio del proyecto' ;;
+    fr:summary_project_dir) printf 'Répertoire du projet' ;;
+    hi:summary_project_dir) printf 'प्रोजेक्ट निर्देशिका' ;;
+    ar:summary_project_dir) printf 'دليل المشروع' ;;
+    zh-Hans:summary_project_dir) printf '项目目录' ;;
+    *:summary_project_dir) printf 'Project directory' ;;
+    de:summary_guide) printf 'Anleitung' ;;
+    es:summary_guide) printf 'Guía' ;;
+    fr:summary_guide) printf 'Guide' ;;
+    hi:summary_guide) printf 'मार्गदर्शिका' ;;
+    ar:summary_guide) printf 'الدليل' ;;
+    zh-Hans:summary_guide) printf '指南' ;;
+    *:summary_guide) printf 'Guide' ;;
+    de:domain_reserved_notice) printf 'Fernzugriffs-Adresse reserviert; Setup wird fortgesetzt.' ;;
+    es:domain_reserved_notice) printf 'Dirección remota reservada; continuando la instalación.' ;;
+    fr:domain_reserved_notice) printf 'Adresse distante réservée ; poursuite de l’installation.' ;;
+    hi:domain_reserved_notice) printf 'रिमोट पता आरक्षित हो गया; सेटअप आगे बढ़ रहा है।' ;;
+    ar:domain_reserved_notice) printf 'تم حجز عنوان الوصول عن بُعد؛ جارٍ متابعة الإعداد.' ;;
+    zh-Hans:domain_reserved_notice) printf '远程访问地址已预留；正在继续安装。' ;;
+    *:domain_reserved_notice) printf 'Remote address reserved; continuing setup.' ;;
+    de:resume_conflict_local_only) printf 'Das bestehende Remote-Arbeitsverzeichnis (%s) kann nicht mit --local-only / STACKKIT_LOCAL_ONLY=1 fortgesetzt werden. Ohne --local-only erneut starten oder ein anderes Arbeitsverzeichnis wählen.' "$_t_value" ;;
+    es:resume_conflict_local_only) printf 'No se puede reanudar un espacio de trabajo remoto (%s) con --local-only / STACKKIT_LOCAL_ONLY=1. Vuelve a ejecutar sin --local-only o elige otro directorio.' "$_t_value" ;;
+    fr:resume_conflict_local_only) printf 'Impossible de reprendre un espace de travail distant (%s) avec --local-only / STACKKIT_LOCAL_ONLY=1. Relancez sans --local-only ou choisissez un autre répertoire.' "$_t_value" ;;
+    hi:resume_conflict_local_only) printf 'मौजूदा रिमोट कार्यस्थान (%s) को --local-only / STACKKIT_LOCAL_ONLY=1 के साथ जारी नहीं किया जा सकता। बिना --local-only के फिर चलाएँ या दूसरा कार्यस्थान चुनें।' "$_t_value" ;;
+    ar:resume_conflict_local_only) printf 'لا يمكن استئناف مساحة عمل الوصول عن بُعد (%s) مع --local-only / STACKKIT_LOCAL_ONLY=1. أعد التشغيل دون --local-only أو اختر مساحة عمل أخرى.' "$_t_value" ;;
+    zh-Hans:resume_conflict_local_only) printf '无法使用 --local-only / STACKKIT_LOCAL_ONLY=1 恢复现有的远程工作目录（%s）。请去掉 --local-only 重新运行，或选择其他工作目录。' "$_t_value" ;;
+    *:resume_conflict_local_only) printf 'Cannot resume existing remote workspace (%s) with --local-only / STACKKIT_LOCAL_ONLY=1. Re-run without --local-only to continue, or choose another workspace.' "$_t_value" ;;
+    de:resume_conflict_domain) printf 'Das bestehende Arbeitsverzeichnis (%s) widerspricht der angegebenen Domain %s. Ohne DOMAIN erneut starten oder ein anderes Arbeitsverzeichnis wählen.' "$_t_value" "${3:-}" ;;
+    es:resume_conflict_domain) printf 'El espacio de trabajo existente (%s) entra en conflicto con el dominio indicado %s. Vuelve a ejecutar sin DOMAIN o elige otro directorio.' "$_t_value" "${3:-}" ;;
+    fr:resume_conflict_domain) printf 'L’espace de travail existant (%s) est en conflit avec le domaine indiqué %s. Relancez sans DOMAIN ou choisissez un autre répertoire.' "$_t_value" "${3:-}" ;;
+    hi:resume_conflict_domain) printf 'मौजूदा कार्यस्थान (%s) दिए गए डोमेन %s से टकराता है। DOMAIN के बिना फिर चलाएँ या दूसरा कार्यस्थान चुनें।' "$_t_value" "${3:-}" ;;
+    ar:resume_conflict_domain) printf 'تتعارض مساحة العمل الحالية (%s) مع النطاق المحدّد %s. أعد التشغيل دون DOMAIN أو اختر مساحة عمل أخرى.' "$_t_value" "${3:-}" ;;
+    zh-Hans:resume_conflict_domain) printf '现有工作目录（%s）与指定的域名 %s 冲突。请不带 DOMAIN 重新运行，或选择其他工作目录。' "$_t_value" "${3:-}" ;;
+    *:resume_conflict_domain) printf 'Existing workspace (%s) conflicts with requested domain %s. Re-run without DOMAIN or choose another workspace.' "$_t_value" "${3:-}" ;;
+    de:reach_enabling) printf 'Fernzugriff wird aktiviert...' ;;
+    es:reach_enabling) printf 'Activando el acceso remoto...' ;;
+    fr:reach_enabling) printf 'Activation de l’accès à distance...' ;;
+    hi:reach_enabling) printf 'रिमोट पहुँच सक्रिय की जा रही है...' ;;
+    ar:reach_enabling) printf 'جارٍ تفعيل الوصول عن بُعد...' ;;
+    zh-Hans:reach_enabling) printf '正在启用远程访问...' ;;
+    *:reach_enabling) printf 'Enabling remote access...' ;;
+    de:reach_running) printf 'Fernzugriff-Connector läuft.' ;;
+    es:reach_running) printf 'El conector de acceso remoto está en ejecución.' ;;
+    fr:reach_running) printf 'Le connecteur d’accès à distance est actif.' ;;
+    hi:reach_running) printf 'रिमोट पहुँच कनेक्टर चल रहा है।' ;;
+    ar:reach_running) printf 'موصّل الوصول عن بُعد قيد التشغيل.' ;;
+    zh-Hans:reach_running) printf '远程访问连接器正在运行。' ;;
+    *:reach_running) printf 'Remote access connector is running.' ;;
+    de:reach_failed) printf 'Der Fernzugriff konnte nicht aktiviert werden. Netzwerkverbindung prüfen und den Installer erneut starten; Hilfe: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    es:reach_failed) printf 'No se pudo activar el acceso remoto. Comprueba la conexión de red y vuelve a ejecutar el instalador; ayuda: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    fr:reach_failed) printf 'Impossible d’activer l’accès à distance. Vérifiez la connexion réseau puis relancez l’installateur ; aide : https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    hi:reach_failed) printf 'रिमोट पहुँच सक्रिय नहीं हो सकी। नेटवर्क कनेक्शन जाँचें और इंस्टॉलर दोबारा चलाएँ; सहायता: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    ar:reach_failed) printf 'تعذّر تفعيل الوصول عن بُعد. تحقّق من الاتصال بالشبكة وأعد تشغيل المثبّت؛ المساعدة: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    zh-Hans:reach_failed) printf '无法启用远程访问。请检查网络连接后重新运行安装程序；帮助：https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    *:reach_failed) printf 'Could not enable remote access. Check network connectivity and re-run the installer, or see https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    de:https_waiting) printf 'Warte auf verifizierte HTTPS-Antwort des Homelabs (bis zu %s s)...' "$_t_value" ;;
+    es:https_waiting) printf 'Esperando una respuesta HTTPS verificada del homelab (hasta %s s)...' "$_t_value" ;;
+    fr:https_waiting) printf 'Attente d’une réponse HTTPS vérifiée du homelab (jusqu’à %s s)...' "$_t_value" ;;
+    hi:https_waiting) printf 'होमलैब से सत्यापित HTTPS उत्तर की प्रतीक्षा की जा रही है (%s सेकंड तक)...' "$_t_value" ;;
+    ar:https_waiting) printf 'بانتظار استجابة HTTPS موثّقة من الـ homelab (حتى %s ثانية)...' "$_t_value" ;;
+    zh-Hans:https_waiting) printf '正在等待 Homelab 的已验证 HTTPS 响应（最多 %s 秒）...' "$_t_value" ;;
+    *:https_waiting) printf 'Waiting for a verified HTTPS response from your homelab (up to %ss)...' "$_t_value" ;;
+    de:https_live) printf 'Verifizierte HTTPS-Antwort vom Homelab erhalten.' ;;
+    es:https_live) printf 'Respuesta HTTPS verificada recibida del homelab.' ;;
+    fr:https_live) printf 'Réponse HTTPS vérifiée reçue du homelab.' ;;
+    hi:https_live) printf 'होमलैब से सत्यापित HTTPS उत्तर प्राप्त हुआ।' ;;
+    ar:https_live) printf 'تم استلام استجابة HTTPS موثّقة من الـ homelab.' ;;
+    zh-Hans:https_live) printf '已收到来自 Homelab 的已验证 HTTPS 响应。' ;;
+    *:https_live) printf 'Verified HTTPS response received from your homelab.' ;;
+    de:https_timeout) printf 'Der Fernzugriff ist aktiv, aber das Homelab hat innerhalb von %s s nicht über verifiziertes HTTPS geantwortet (%s). Die Zertifikatsausstellung kann einige Minuten dauern; den Installer in Kürze erneut starten. Hilfe: https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    es:https_timeout) printf 'El acceso remoto está activo, pero el homelab no respondió por HTTPS verificado en %s s (%s). La emisión del certificado puede tardar unos minutos; vuelve a ejecutar el instalador en breve. Ayuda: https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    fr:https_timeout) printf 'L’accès à distance est actif, mais le homelab n’a pas répondu en HTTPS vérifié sous %s s (%s). L’émission du certificat peut prendre quelques minutes ; relancez l’installateur sous peu. Aide : https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    hi:https_timeout) printf 'रिमोट पहुँच सक्रिय है, लेकिन होमलैब ने %s सेकंड में सत्यापित HTTPS उत्तर नहीं दिया (%s)। प्रमाणपत्र जारी होने में कुछ मिनट लग सकते हैं; थोड़ी देर बाद इंस्टॉलर दोबारा चलाएँ। सहायता: https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    ar:https_timeout) printf 'الوصول عن بُعد مفعّل، لكن الـ homelab لم يستجب عبر HTTPS موثّق خلال %s ثانية (%s). قد يستغرق إصدار الشهادة بضع دقائق؛ أعد تشغيل المثبّت بعد قليل. المساعدة: https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    zh-Hans:https_timeout) printf '远程访问已启用，但 Homelab 在 %s 秒内未通过已验证的 HTTPS 响应（%s）。边缘证书签发可能需要几分钟，请稍后重新运行安装程序完成验证。帮助：https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    *:https_timeout) printf 'Remote access is enabled, but your homelab did not answer over verified HTTPS within %ss (%s). Edge certificate issuance can take a few minutes; re-run this installer shortly to verify and finish. Help: https://docs.kombify.io/stackkits/install-in-10-minutes' "$_t_value" "${3:-}" ;;
+    de:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT muss eine positive ganze Zahl in Sekunden sein (erhalten: %s).' "$_t_value" ;;
+    es:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT debe ser un número entero positivo de segundos (recibido: %s).' "$_t_value" ;;
+    fr:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT doit être un entier positif en secondes (reçu : %s).' "$_t_value" ;;
+    hi:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT सेकंड में एक धनात्मक पूर्णांक होना चाहिए (प्राप्त: %s)।' "$_t_value" ;;
+    ar:https_timeout_invalid) printf 'يجب أن يكون STACKKIT_EDGE_TLS_TIMEOUT عددًا صحيحًا موجبًا بالثواني (القيمة المستلمة: %s).' "$_t_value" ;;
+    zh-Hans:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT 必须是正整数秒（当前值：%s）。' "$_t_value" ;;
+    *:https_timeout_invalid) printf 'STACKKIT_EDGE_TLS_TIMEOUT must be a positive integer number of seconds (got %s).' "$_t_value" ;;
+    de:owner_activate_failed) printf 'Der einmalige Owner-Passkey-Link konnte nicht erstellt werden. Den Installer erneut starten, sobald alle Dienste laufen; Hilfe: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    es:owner_activate_failed) printf 'No se pudo preparar el enlace único de clave de acceso del propietario. Vuelve a ejecutar el instalador cuando los servicios estén listos; ayuda: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    fr:owner_activate_failed) printf 'Impossible de préparer le lien unique de clé d’accès du propriétaire. Relancez l’installateur une fois les services prêts ; aide : https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    hi:owner_activate_failed) printf 'मालिक का एक-बार का पासकी लिंक तैयार नहीं किया जा सका। सेवाएँ चलने पर इंस्टॉलर दोबारा चलाएँ; सहायता: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    ar:owner_activate_failed) printf 'تعذّر تجهيز رابط مفتاح المرور لمرة واحدة للمالك. أعد تشغيل المثبّت بعد استقرار الخدمات؛ المساعدة: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    zh-Hans:owner_activate_failed) printf '无法生成一次性所有者通行密钥链接。请在服务就绪后重新运行安装程序；帮助：https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    *:owner_activate_failed) printf 'Could not prepare the one-time Owner passkey link. Re-run this installer once services are healthy, or see https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    de:domain_enrolling_notice) printf 'Keine eigene Domain angegeben; registriere automatischen Fernzugriff über kombify Me.' ;;
+    es:domain_enrolling_notice) printf 'No se indicó un dominio propio; registrando acceso remoto automático con kombify Me.' ;;
+    fr:domain_enrolling_notice) printf 'Aucun domaine personnalisé fourni ; inscription de l’accès à distance automatique avec kombify Me.' ;;
+    hi:domain_enrolling_notice) printf 'कोई कस्टम डोमेन नहीं दिया गया; kombify Me के साथ स्वचालित रिमोट पहुँच पंजीकृत की जा रही है।' ;;
+    ar:domain_enrolling_notice) printf 'لم يُحدَّد نطاق مخصص؛ جارٍ تسجيل الوصول عن بُعد التلقائي عبر kombify Me.' ;;
+    zh-Hans:domain_enrolling_notice) printf '未提供自定义域名；正在通过 kombify Me 自动注册远程访问。' ;;
+    *:domain_enrolling_notice) printf 'No custom domain given; enrolling automatic remote access with kombify Me.' ;;
+    de:domain_private_notice) printf 'Ausdrücklicher Nur-lokal-Modus: es wird *.lab.home ohne Fernzugriff verwendet.' ;;
+    es:domain_private_notice) printf 'Modo solo local explícito: se usa *.lab.home sin acceso remoto.' ;;
+    fr:domain_private_notice) printf 'Mode local uniquement explicite : utilisation de *.lab.home sans accès à distance.' ;;
+    hi:domain_private_notice) printf 'स्पष्ट केवल-स्थानीय मोड: बिना रिमोट पहुँच के *.lab.home उपयोग हो रहा है।' ;;
+    ar:domain_private_notice) printf 'وضع محلي فقط صريح: يُستخدم *.lab.home دون وصول عن بُعد.' ;;
+    zh-Hans:domain_private_notice) printf '已显式选择仅本地模式：使用 *.lab.home，不启用远程访问。' ;;
+    *:domain_private_notice) printf 'Explicit local-only mode: using *.lab.home with no remote access.' ;;
     de:deploy_notice) printf 'Die Bereitstellung startet jetzt; mit STACKKIT_SKIP_APPLY=1 stoppt sie nach generate.' ;;
     es:deploy_notice) printf 'Desplegando ahora; con STACKKIT_SKIP_APPLY=1 se detiene tras generate.' ;;
     fr:deploy_notice) printf 'Déploiement en cours ; STACKKIT_SKIP_APPLY=1 arrête après generate.' ;;
@@ -233,6 +509,54 @@ workspace_spec_kit() {
       return 0
     fi
   done
+}
+
+workspace_spec_domain() {
+  _spec="${1:-}"
+  [ -f "$_spec" ] || return 0
+  # Match compact or pretty-printed JSON ("domain": { "base": "..." })
+  _d=$(tr -d '\r\n\t ' < "$_spec" | grep -o '"domain":{"base":"[^"]*"' | head -1 | sed -E 's/.*"base":"([^"]+)".*/\1/' || true)
+  if [ -z "$_d" ]; then
+    # Match nested YAML:
+    #   domain:
+    #     base: example.com
+    _d=$(awk '
+      /^[[:space:]]*domain:[[:space:]]*$/ { in_dom=1; next }
+      in_dom && /^[[:space:]]*base:[[:space:]]*/ {
+        sub(/^[[:space:]]*base:[[:space:]]*/, "")
+        gsub(/["'\''[:space:]]/, "")
+        print
+        exit
+      }
+      in_dom && /^[^[:space:]]/ { in_dom=0 }
+    ' "$_spec" || true)
+  fi
+  if [ -z "$_d" ]; then
+    _d=$(sed -nE 's/^[[:space:]]*domain:[[:space:]]*([A-Za-z0-9.-]+)[[:space:]]*$/\1/p' "$_spec" | head -1 || true)
+  fi
+  printf '%s' "$_d"
+}
+
+resolve_managed_address_parent() {
+  _mode="${1:-required}"
+  if [ -n "${STACKKIT_MANAGED_DOMAIN:-}" ]; then
+    return 0
+  fi
+  _parent=""
+  if command -v stackkit >/dev/null 2>&1 && stackkit reach registration --help 2>&1 | grep -qw defaults; then
+    _parent=$(stackkit reach registration defaults --field address-parent 2>/dev/null | tr -d '\r\n' || true)
+  fi
+  if [ -z "$_parent" ] && [ -f "${_INSTALL_SCRIPT_DIR:-}/foundation/architecture_v2.cue" ]; then
+    _parent=$(sed -n 's/^#ManagedAddressParentDomainV1:[[:space:]]*"\([^"]*\)"[[:space:]]*$/\1/p' "${_INSTALL_SCRIPT_DIR}/foundation/architecture_v2.cue" | head -1)
+  fi
+  if [ -z "$_parent" ]; then
+    if [ "$_mode" = "optional" ]; then
+      return 1
+    fi
+    die "$(t cli_too_old_managed)"
+  fi
+  STACKKIT_MANAGED_DOMAIN="$_parent"
+  return 0
 }
 
 # `stackkit init` replaces an existing StackSpec only under compare-and-swap
@@ -366,6 +690,22 @@ HOMELAB_DIR="${HOMELAB_DIR:-$HOME/my-homelab}"
 info "$(t workspace_label): $HOMELAB_DIR"
 installer_workspace_begin
 
+LOCAL_ONLY=0
+if [ "$CLI_LOCAL_ONLY" = "1" ]; then
+  LOCAL_ONLY=1
+  STACKKIT_LOCAL_ONLY=1
+  export STACKKIT_LOCAL_ONLY
+else
+  _raw_local_only=$(printf '%s' "${STACKKIT_LOCAL_ONLY:-}" | tr '[:upper:]' '[:lower:]')
+  case "$_raw_local_only" in
+    ""|0|false|no) LOCAL_ONLY=0 ;;
+    1|true|yes) LOCAL_ONLY=1 ;;
+    *) die "Unsupported STACKKIT_LOCAL_ONLY '${STACKKIT_LOCAL_ONLY:-}'. Expected 0 or 1." ;;
+  esac
+fi
+
+SIGN_IN_ORIGIN="${STACKKIT_SIGN_IN_ORIGIN:-}"
+
 RESUME_EXISTING=0
 RESUME_INCOMPLETE=0
 if workspace_has_deployment_intent; then
@@ -479,6 +819,27 @@ EOF
 }
 
 stop_on_hypervisor_host
+if [ "$RESUME_EXISTING" = "1" ]; then
+  _pre_existing_domain=$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")
+  _pre_existing_domain_lower=$(printf '%s' "$_pre_existing_domain" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
+  _pre_req_domain_lower=$(printf '%s' "$DOMAIN_VALUE" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
+  if [ "$LOCAL_ONLY" = "1" ]; then
+    if [ -z "$_pre_existing_domain_lower" ]; then
+      die "$(t resume_conflict_unparsed)"
+    fi
+    if [ "$_pre_existing_domain_lower" != "lab.home" ]; then
+      die "$(t resume_conflict_local_only "$_pre_existing_domain")"
+    fi
+  fi
+  if [ -n "$_pre_req_domain_lower" ]; then
+    if [ -z "$_pre_existing_domain_lower" ]; then
+      die "$(t resume_conflict_unparsed)"
+    fi
+    if [ "$_pre_req_domain_lower" != "$_pre_existing_domain_lower" ]; then
+      die "$(t resume_conflict_domain "$_pre_existing_domain" "$DOMAIN_VALUE")"
+    fi
+  fi
+fi
 installer_save_inputs
 
 # --- Step 1: Install CLI + basement-kit definitions -------------------------------
@@ -507,11 +868,38 @@ if [ "$RESUME_EXISTING" = "1" ]; then
       installer_run_entry "${STACKKIT_CLOUD_INSTALL_URL:-https://cloud.stackkit.cc}"
       exit $?
       ;;
-    *) die "Cannot resume this workspace through the Basement installer. Inspect stackkit validate; use the entrypoint for its saved kit." ;;
+    *) die "Cannot resume this workspace through the Basement installer; use the installer for its saved kit. Guide: https://docs.kombify.io/guides/stackkits/troubleshooting" ;;
   esac
+  _existing_domain=$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")
+  _existing_domain_lower=$(printf '%s' "$_existing_domain" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
+  _req_domain_lower=$(printf '%s' "$DOMAIN_VALUE" | tr '[:upper:]' '[:lower:]' | sed 's/\.$//')
+  if [ "$LOCAL_ONLY" = "1" ]; then
+    if [ -z "$_existing_domain_lower" ]; then
+      die "$(t resume_conflict_unparsed)"
+    fi
+    if [ "$_existing_domain_lower" != "lab.home" ]; then
+      die "$(t resume_conflict_local_only "$_existing_domain")"
+    fi
+  fi
+  if [ -n "$_req_domain_lower" ]; then
+    if [ -z "$_existing_domain_lower" ]; then
+      die "$(t resume_conflict_unparsed)"
+    fi
+    if [ "$_req_domain_lower" != "$_existing_domain_lower" ]; then
+      die "$(t resume_conflict_domain "$_existing_domain" "$DOMAIN_VALUE")"
+    fi
+  fi
 fi
 
 if [ "$RESUME_EXISTING" != "1" ]; then
+  if [ "$LOCAL_ONLY" = "1" ]; then
+    if [ "$PLACEMENT" = "cloud" ]; then
+      die "$(t local_only_cloud_kit)"
+    fi
+    case "$DETECTED_ENV" in
+      vps|cloud) die "$(t local_only_public_server)" ;;
+    esac
+  fi
   installer_require_vps_opt_in "$DOMAIN_VALUE" || exit 1
   if [ "$PLACEMENT" = "cloud" ]; then
     SELECTED_KIT="cloud-kit"
@@ -536,29 +924,51 @@ if [ "$RESUME_EXISTING" != "1" ]; then
     esac
   fi
 
-  if [ -z "$DOMAIN_VALUE" ]; then
-    if [ "$SELECTED_KIT" = "cloud-kit" ]; then
-      DOMAIN_VALUE="kombify.me"
-      info "$(t domain_public_notice)"
-    else
-      DOMAIN_VALUE=$(cd "$HOMELAB_DIR" && stackkit reach registration domain) || die "Could not verify the saved kombify Me registration. The install domain has not been chosen."
-      if [ -n "$DOMAIN_VALUE" ]; then
-        case "$DOMAIN_VALUE" in
-          *[!a-z0-9.-]*) die "The CLI did not return a valid kombify Me installation domain." ;;
-        esac
-        printf '%s\n' "$DOMAIN_VALUE" | grep -Eq '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.kombify\.me$' || die "The CLI did not return a valid kombify Me installation domain."
-        info "$(t domain_verified_notice "$DOMAIN_VALUE")"
-      else
-        DOMAIN_VALUE="lab.home"
-        info "$(t domain_private_notice)"
-      fi
+  # Collect owner email before managed-address enrollment so Me registration
+  # uses the same email without asking twice and resume keeps it in the journal.
+  collect_owner_identity
+  installer_save_inputs
+
+  if [ "$SELECTED_KIT" = "cloud-kit" ]; then
+    if [ -z "$DOMAIN_VALUE" ]; then
+      resolve_managed_address_parent required
+      DOMAIN_VALUE="$STACKKIT_MANAGED_DOMAIN"
+      info "$(t domain_public_notice "$STACKKIT_MANAGED_DOMAIN")"
     fi
-  fi
-  # A bare "home" is a public suffix no browser shares a login session across;
-  # StackKits refuses it, so an old DOMAIN=home maps to the lab.home default.
-  if [ "$SELECTED_KIT" = "basement-kit" ] && [ "$DOMAIN_VALUE" = "home" ]; then
-    DOMAIN_VALUE="lab.home"
-    info "DOMAIN=home is a public suffix without shared logins; using lab.home"
+  else
+    _domain_lower=$(printf '%s' "$DOMAIN_VALUE" | tr '[:upper:]' '[:lower:]')
+    if [ "$LOCAL_ONLY" = "1" ] && [ -n "$_domain_lower" ] && [ "$_domain_lower" != "lab.home" ]; then
+      die "$(t local_only_domain_conflict "$DOMAIN_VALUE")"
+    fi
+    if [ "$LOCAL_ONLY" = "1" ] || [ "$_domain_lower" = "lab.home" ]; then
+      LOCAL_ONLY=1
+      DOMAIN_VALUE="lab.home"
+      # Never leave a previous Me registration behind on a local-only run
+      # (zero outbound calls).
+      if [ -f "$HOMELAB_DIR/.stackkit/custody/kombify-me/registration.json" ]; then
+        warn "Removed the saved local kombify Me registration for local-only mode without contacting kombify Me; any previously allocated address stays reserved until retired by email."
+      fi
+      rm -f "$HOMELAB_DIR/.stackkit/custody/kombify-me/registration.json" "$HOMELAB_DIR/.stackkit/custody/kombify-me/enrollment-ed25519.key"
+      info "$(t domain_private_notice)"
+    elif [ -z "$DOMAIN_VALUE" ]; then
+      resolve_managed_address_parent required
+      if ! stackkit reach registration --help 2>&1 | grep -qw enroll; then
+        die "$(t cli_too_old_managed)"
+      fi
+      _enroll_name="${STACK_NAME:-$(basename "$HOMELAB_DIR")}"
+      _managed_domain_re=$(printf '%s' "$STACKKIT_MANAGED_DOMAIN" | sed 's/\./\\./g')
+      if can_prompt; then
+        info "$(t domain_enrolling_notice)"
+        DOMAIN_VALUE=$(cd "$HOMELAB_DIR" && stackkit reach registration enroll --email "$ADMIN_EMAIL" --name "$_enroll_name" --wait) || exit 1
+      else
+        DOMAIN_VALUE=$(cd "$HOMELAB_DIR" && stackkit reach registration enroll --email "$ADMIN_EMAIL" --name "$_enroll_name" --non-interactive) || exit 1
+      fi
+      case "$DOMAIN_VALUE" in
+        *[!a-z0-9.-]*) die "$(t invalid_managed_domain "$STACKKIT_MANAGED_DOMAIN")" ;;
+      esac
+      printf '%s\n' "$DOMAIN_VALUE" | grep -Eq "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.${_managed_domain_re}\$" || die "$(t invalid_managed_domain "$STACKKIT_MANAGED_DOMAIN")"
+      info "$(t domain_reserved_notice)"
+    fi
   fi
 fi
 
@@ -607,8 +1017,17 @@ else
   # Materialize the release catalog defaults as explicit native intent.
   # Existing workspaces above keep their persisted alternatives and adapters.
   set -- init "$SELECTED_KIT" --catalog-defaults --non-interactive --owner-source=local
-  if [ -n "$DOMAIN_VALUE" ]; then
+  if [ "$LOCAL_ONLY" = "1" ]; then
+    if stackkit init --help 2>&1 | grep -q -- '--local-only'; then
+      set -- "$@" --local-only
+    else
+      set -- "$@" --domain lab.home
+    fi
+  elif [ -n "$DOMAIN_VALUE" ]; then
     set -- "$@" --domain "$DOMAIN_VALUE"
+  fi
+  if [ -n "$SIGN_IN_ORIGIN" ]; then
+    set -- "$@" --sign-in-origin "$SIGN_IN_ORIGIN"
   fi
   if [ -n "$STACK_NAME" ]; then
     set -- "$@" --name "$STACK_NAME"
@@ -637,10 +1056,9 @@ run_stackkit() {
 }
 
 report_stackkit_failure() {
-  err "stackkit $* failed."
-  echo "  Retry in $HOMELAB_DIR: stackkit apply"
-  echo "  Inspect: stackkit verify --json"
-  echo "  Logs:    stackkit logs latest --json"
+  err "Installation step failed ($*)."
+  echo "  Re-run this installer with the same workspace ($HOMELAB_DIR) after resolving the issue above."
+  echo "  Troubleshooting guide: https://docs.kombify.io/guides/stackkits/troubleshooting"
   exit 1
 }
 
@@ -682,7 +1100,7 @@ ensure_docker() {
       return 0
     fi
   fi
-  die "Docker is installed but not reachable. Re-login (docker group membership) or start the daemon, then continue: cd $HOMELAB_DIR && stackkit generate && stackkit apply"
+  die "Docker is installed but not reachable. Start the Docker service or sign in again so Docker group access takes effect, then re-run this installer. Help: https://docs.kombify.io/guides/stackkits/troubleshooting"
 }
 
 # provision_storage_roots: the Core host-bootstrap executor creates the
@@ -774,8 +1192,8 @@ if [ "$PREFLIGHT_STATUS" -eq 3 ]; then
   echo ""
   err "This host cannot run the StackKit; nothing was applied."
   echo ""
-  echo "  To attempt the rollout anyway (it may fail on the same condition):"
-  echo "    cd $HOMELAB_DIR && STACKKIT_PREFLIGHT=skip stackkit apply --auto-approve"
+  echo "  Resolve the host requirements reported above on this server, then re-run this installer."
+  echo "  Guide: https://docs.kombify.io/guides/stackkits/before-you-start"
   echo ""
   exit 3
 fi
@@ -795,12 +1213,10 @@ if [ "${STACKKIT_SKIP_APPLY:-}" = "1" ]; then
   echo ""
   ok "$(t deploy_skip_notice)"
   installer_journal_write state prepared
-  echo "  Continue manually:"
-  echo "    cd $HOMELAB_DIR"
-  echo "    stackkit plan"
-  echo "    stackkit apply"
+  echo "  Deployment intent is saved in $HOMELAB_DIR."
+  echo "  Re-run this installer without skipping apply when ready to deploy."
+  echo "  Guide: https://docs.kombify.io/stackkits/install-in-10-minutes"
   echo ""
-  echo "  Project directory: $HOMELAB_DIR"
   exit 0
 fi
 info "$(t deploy_notice)"
@@ -843,9 +1259,9 @@ if [ "$(id -u)" -ne 0 ] && [ "${SELECTED_KIT:-}" != "cloud-kit" ]; then
     APPLY_STATUS=$?
     sudo -n chown -R "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
   else
-    warn "Apply changes host firewall, sshd and fail2ban and needs root."
-    echo "  No passwordless sudo found. Re-run the installer as root, or run:"
-    echo "    cd $HOMELAB_DIR && sudo -E env HOME=\$HOME stackkit apply --auto-approve"
+    warn "Apply configures the host firewall, SSH hardening and fail2ban, which require administrator privileges."
+    echo "  If this step fails without passwordless administrator access, re-run this installer as root or with administrator privileges."
+    echo "  Guide: https://docs.kombify.io/stackkits/install-in-10-minutes"
     run_stackkit apply --auto-approve
     APPLY_STATUS=$?
   fi
@@ -860,11 +1276,8 @@ if [ "$APPLY_STATUS" -eq 3 ]; then
   err "This host cannot run the StackKit."
   echo ""
   echo "  The findings above are from host admission; nothing was applied."
-  echo "  Re-check them at any time:"
-  echo "    cd $HOMELAB_DIR && stackkit host preflight"
-  echo ""
-  echo "  To attempt the rollout anyway (it may fail on the same condition):"
-  echo "    cd $HOMELAB_DIR && STACKKIT_PREFLIGHT=skip stackkit apply --auto-approve"
+  echo "  Resolve the reported host requirements on this server, then re-run this installer."
+  echo "  Guide: https://docs.kombify.io/guides/stackkits/before-you-start"
   echo ""
   exit 3
 fi
@@ -873,20 +1286,10 @@ if [ "$APPLY_STATUS" -ne 0 ]; then
   echo ""
   err "The rollout did not complete."
   echo ""
-  echo "  What ran, and what failed:"
-  echo "    cd $HOMELAB_DIR && stackkit verify --json"
-  echo "    cd $HOMELAB_DIR && stackkit logs latest --json"
+  echo "  Resolve the error reported above, then re-run this installer with the same workspace ($HOMELAB_DIR)."
+  echo "  Re-running is safe: it keeps everything that already succeeded and converges the same plan."
+  echo "  Troubleshooting guide: https://docs.kombify.io/guides/stackkits/troubleshooting"
   echo ""
-  if [ "${SELECTED_KIT:-}" = "cloud-kit" ]; then
-    echo "  Re-run the installer; it prepares this host and converges the same plan:"
-    echo "    curl -sSL https://base.stackkit.cc | sh"
-  else
-    echo "  Applying again is safe: it converges the same plan and keeps what"
-    echo "  already succeeded."
-    echo "    cd $HOMELAB_DIR && stackkit apply --auto-approve"
-  fi
-  echo ""
-  echo "  Project directory: $HOMELAB_DIR"
   exit "$APPLY_STATUS"
 fi
 
@@ -895,38 +1298,213 @@ fi
 # the remaining cases and must never fail the install.
 run_stackkit network watch enable >/dev/null 2>&1 || true
 
-# --- Done: print access summary -----------------------------------------------
+DOMAIN_EFFECTIVE=$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")
+[ -n "$DOMAIN_EFFECTIVE" ] || die "Could not determine the applied homelab domain from $HOMELAB_DIR/stack-spec.yaml."
+
+run_privileged_stackkit() {
+  if [ "$(id -u)" -eq 0 ]; then
+    run_stackkit "$@"
+  else
+    _sk_bin="$(command -v stackkit 2>/dev/null)"
+    if [ -n "$_sk_bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      sudo -n -E env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@"
+      _rc=$?
+      sudo -n chown -R "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
+      return "$_rc"
+    fi
+    run_stackkit "$@"
+  fi
+}
+
+parse_edge_tls_timeout() {
+  _raw="${STACKKIT_EDGE_TLS_TIMEOUT:-240}"
+  case "$_raw" in
+    ''|*[!0-9]*)
+      die "$(t https_timeout_invalid "$_raw")"
+      ;;
+  esac
+  # Strip leading zeros so values like "08" are valid decimal in POSIX $((...)).
+  _norm=$(printf '%s' "$_raw" | sed 's/^0*//')
+  if [ -z "$_norm" ]; then
+    die "$(t https_timeout_invalid "$_raw")"
+  fi
+  printf '%s' "$_norm"
+}
+
+wait_for_verified_https() {
+  _probe_url="$1"
+  _expect_body="$2"
+  _deadline="$3"
+  _last_diag="no response yet"
+  while :; do
+    _now=$(date +%s)
+    _remaining=$((_deadline - _now))
+    if [ "$_remaining" -le 0 ]; then
+      break
+    fi
+    _curl_max=10
+    if [ "$_remaining" -lt "$_curl_max" ]; then
+      _curl_max="$_remaining"
+    fi
+    _body_file=$(mktemp 2>/dev/null || mktemp -t stackkit-https-body)
+    _err_file=$(mktemp 2>/dev/null || mktemp -t stackkit-https-err)
+    set +e
+    _http_code=$(curl -sS --max-time "$_curl_max" -o "$_body_file" --write-out '%{http_code}' "$_probe_url" 2>"$_err_file")
+    _curl_rc=$?
+    set -e
+    _curl_err=$(tr '\r\n' ' ' < "$_err_file" | cut -c1-160)
+    if [ "$_curl_rc" -eq 0 ]; then
+      if [ "$_http_code" = "200" ]; then
+        if [ -z "$_expect_body" ] || grep -Fq "$_expect_body" "$_body_file"; then
+          rm -f "$_body_file" "$_err_file"
+          return 0
+        fi
+        _last_diag="HTTP 200 without expected homelab response body"
+      else
+        _last_diag="HTTP ${_http_code}"
+      fi
+    else
+      if [ -n "$_curl_err" ]; then
+        _last_diag="curl exit ${_curl_rc}: ${_curl_err}"
+      else
+        _last_diag="curl exit ${_curl_rc}"
+      fi
+    fi
+    rm -f "$_body_file" "$_err_file"
+    _now=$(date +%s)
+    _remaining=$((_deadline - _now))
+    if [ "$_remaining" -le 0 ]; then
+      break
+    fi
+    _sleep_for=5
+    if [ "$_remaining" -lt "$_sleep_for" ]; then
+      _sleep_for="$_remaining"
+    fi
+    sleep "$_sleep_for"
+  done
+  HTTPS_LAST_DIAG="$_last_diag"
+  return 1
+}
+
+# Extract a string field from the "data" object of stackkit.command-result/v1 JSON.
+json_data_string_field() {
+  _json_input="$1"
+  _field="$2"
+  printf '%s' "$_json_input" | tr -d '\r\n' | sed -E 's/.*"data"[[:space:]]*:[[:space:]]*\{//' | grep -o "\"${_field}\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true
+}
+
+# For a managed remote-access homelab (not local-only), enable tunnel-mode reach
+# and wait until the homelab itself answers over verified HTTPS before finishing.
+if [ "${SELECTED_KIT:-}" = "basement-kit" ] && [ "$LOCAL_ONLY" != "1" ] && [ "$DOMAIN_EFFECTIVE" != "lab.home" ]; then
+  if ! resolve_managed_address_parent optional; then
+    if [ -f "$HOMELAB_DIR/.stackkit/custody/kombify-me/registration.json" ]; then
+      die "$(t cli_too_old_managed)"
+    fi
+  fi
+  if [ -n "${STACKKIT_MANAGED_DOMAIN:-}" ]; then
+    case "$DOMAIN_EFFECTIVE" in
+      *."$STACKKIT_MANAGED_DOMAIN")
+        info "$(t reach_enabling)"
+        installer_phase reach-enable
+        if ! run_privileged_stackkit reach enable --kombify-me; then
+          err "$(t reach_failed)"
+          exit 1
+        fi
+        ok "  $(t reach_running)"
+        installer_phase wait-edge-tls
+        _edge_hub_base="https://base.${DOMAIN_EFFECTIVE}"
+        _edge_signin_base="https://id.${DOMAIN_EFFECTIVE}"
+        if [ -f "$HOMELAB_DIR/.stackkit/access.json" ]; then
+          _acc_hub=$(grep -o '"hubUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$HOMELAB_DIR/.stackkit/access.json" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
+          [ -n "$_acc_hub" ] && _edge_hub_base="$_acc_hub"
+          _acc_signin=$(grep -o '"signInOriginUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$HOMELAB_DIR/.stackkit/access.json" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
+          [ -n "$_acc_signin" ] && _edge_signin_base="$_acc_signin"
+        fi
+        _edge_hub_base="${_edge_hub_base%/}"
+        _edge_signin_base="${_edge_signin_base%/}"
+        _edge_timeout=$(parse_edge_tls_timeout)
+        _edge_deadline=$(( $(date +%s) + _edge_timeout ))
+        info "$(t https_waiting "$_edge_timeout")"
+        HTTPS_LAST_DIAG=""
+        if ! wait_for_verified_https "${_edge_hub_base}/device/" '/device/app.js' "$_edge_deadline"; then
+          err "$(t https_timeout "$_edge_timeout" "$HTTPS_LAST_DIAG")"
+          exit 1
+        fi
+        if [ -n "$_edge_signin_base" ]; then
+          HTTPS_LAST_DIAG=""
+          if ! wait_for_verified_https "${_edge_signin_base}/.well-known/openid-configuration" '"issuer"' "$_edge_deadline"; then
+            err "$(t https_timeout "$_edge_timeout" "$HTTPS_LAST_DIAG")"
+            exit 1
+          fi
+        fi
+        ok "  $(t https_live)"
+        ;;
+    esac
+  fi
+fi
+
+# --- Done: verify, activate Owner passkey, mark complete, print summary -------
 
 installer_phase verify
 run_stackkit_step verify
-installer_complete
-
-DOMAIN_EFFECTIVE="lab.home"
-if [ -f "$HOMELAB_DIR/stack-spec.yaml" ]; then
-  _d=$(grep -o '"domain":{"base":"[^"]*"' "$HOMELAB_DIR/stack-spec.yaml" | head -1 | sed -E 's/.*"base":"([^"]+)".*/\1/' || true)
-  [ -n "$_d" ] && DOMAIN_EFFECTIVE="$_d"
-fi
 
 DASH_URL="https://base.${DOMAIN_EFFECTIVE}"
 AUTH_URL="https://auth.${DOMAIN_EFFECTIVE}"
-ID_URL="https://id.${DOMAIN_EFFECTIVE}"
 
 ACCESS_JSON="$HOMELAB_DIR/.stackkit/access.json"
 SETUP_URL=""
 CA_FINGERPRINT=""
 LINUX_PROFILE_SHA256=""
 HUB_URL=""
+SIGN_IN_URL=""
 if [ -f "$ACCESS_JSON" ]; then
   SETUP_URL=$(grep -o '"setupUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   CA_FINGERPRINT=$(grep -o '"caFingerprint"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   LINUX_PROFILE_SHA256=$(grep -o '"linuxProfileSha256"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   HUB_URL=$(grep -o '"hubUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
+  SIGN_IN_URL=$(grep -o '"signInOriginUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
 fi
 
-SERVER_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "YOUR_SERVER_IP")
+OWNER_ACTIVATION_STATUS=""
+OWNER_ACTIVATION_URL=""
+if run_stackkit user owner status --help >/dev/null 2>&1; then
+  _status_err=$(mktemp 2>/dev/null || mktemp -t stackkit-owner-status-err)
+  set +e
+  _status_json=$(run_stackkit user owner status --json 2>"$_status_err")
+  _status_rc=$?
+  set -e
+  rm -f "$_status_err"
+  if [ "$_status_rc" -eq 0 ]; then
+    OWNER_ACTIVATION_STATUS=$(json_data_string_field "$_status_json" "status")
+  fi
+fi
+if [ "$OWNER_ACTIVATION_STATUS" != "active" ] && run_stackkit user owner activate --help >/dev/null 2>&1; then
+  _act_err=$(mktemp 2>/dev/null || mktemp -t stackkit-owner-activate-err)
+  set +e
+  _act_json=$(run_stackkit user owner activate --owner-approve --json 2>"$_act_err")
+  _act_rc=$?
+  set -e
+  if [ "$_act_rc" -ne 0 ]; then
+    err "$(t owner_activate_failed)"
+    if [ -s "$_act_err" ]; then
+      sed 's/^/  /' "$_act_err" >&2
+    fi
+    rm -f "$_act_err"
+    exit 1
+  fi
+  rm -f "$_act_err"
+  OWNER_ACTIVATION_STATUS=$(json_data_string_field "$_act_json" "status")
+  OWNER_ACTIVATION_URL=$(json_data_string_field "$_act_json" "activationURL")
+  if [ "$OWNER_ACTIVATION_STATUS" != "active" ] && [ -z "$OWNER_ACTIVATION_URL" ]; then
+    err "$(t owner_activate_failed)"
+    exit 1
+  fi
+fi
+
+installer_complete
 
 echo ""
-ok "Your homelab is running!"
+ok "$(t summary_running)"
 echo ""
 printf '\033[38;5;208m'
 if [ -n "$SETUP_URL" ]; then
@@ -937,34 +1515,37 @@ if [ -n "$SETUP_URL" ]; then
   echo "    $CA_FINGERPRINT"
   echo "    Linux adapter SHA-256 (compare the downloaded file before running sudo):"
   echo "    $LINUX_PROFILE_SHA256"
-  echo "    Then register your Owner passkey (Next steps) and sign in on that device."
+  echo "    Then open the Owner passkey link below and sign in on that device."
   echo ""
 fi
-echo "  Dashboard:  ${HUB_URL:-$DASH_URL}"
+echo "  $(t summary_address):  ${HUB_URL:-$DASH_URL}"
 printf '\033[0m'
 echo ""
-echo "  Core services:"
-echo "    ${HUB_URL:-$DASH_URL}    Base hub"
-echo "    ${AUTH_URL}    Authentication"
-echo "    ${ID_URL}    Identity (PocketID)"
+echo "  $(t summary_core_services):"
+echo "    ${HUB_URL:-$DASH_URL}    $(t summary_base_hub)"
+echo "    ${AUTH_URL}    $(t summary_auth)"
+if [ -n "$SIGN_IN_URL" ]; then
+  echo "    ${SIGN_IN_URL}    $(t summary_sign_in_origin)"
+fi
 echo ""
-echo "  Initial admin login: PocketID passkey (no shared admin password)"
+echo "  $(t summary_passkey_login)"
 if [ -n "${ADMIN_EMAIL:-}" ]; then
-  echo "    Owner email: ${ADMIN_EMAIL}"
+  echo "    $(t summary_owner_email): ${ADMIN_EMAIL}"
 fi
 if [ -n "${OWNER_USERNAME:-}" ]; then
-  echo "    Login username: ${OWNER_USERNAME}"
+  echo "    $(t summary_owner_username): ${OWNER_USERNAME}"
 fi
 echo ""
-echo "  Next steps:"
-if [ "${BOOTSTRAP_OWNER:-}" = "true" ]; then
-  echo "    1. On this server run: cd $HOMELAB_DIR && stackkit setup identity --owner-approve"
-  echo "       Open the one-time passkey link it prints on a device that trusts the homelab CA."
+echo "  $(t summary_next_steps):"
+if [ -n "$OWNER_ACTIVATION_URL" ]; then
+  echo "    1. $(t summary_owner_link)"
+  echo "       ${OWNER_ACTIVATION_URL}"
+elif [ "$OWNER_ACTIVATION_STATUS" = "active" ]; then
+  echo "    1. $(t summary_owner_signin "${HUB_URL:-$DASH_URL}")"
 else
-  echo "    1. Create your PocketID admin passkey at ${ID_URL}/setup"
+  echo "    1. $(t summary_owner_open "${HUB_URL:-$DASH_URL}")"
 fi
-echo "    2. Sign in at ${AUTH_URL}"
-echo "    3. Open ${HUB_URL:-$DASH_URL} and protect the hub after owner setup"
+echo "    2. $(t summary_enroll_device "${HUB_URL:-$DASH_URL}")"
 echo ""
 if [ -z "$SETUP_URL" ]; then
   case "$DOMAIN_EFFECTIVE" in
@@ -973,36 +1554,19 @@ if [ -z "$SETUP_URL" ]; then
       ;;
     *.local|*.lab|*.lan|*.home|*.internal|*.test|home|homelab)
       echo "  Second-device setup is unavailable; do not try the private names yet."
-      echo "  On the server, repair it with: stackkit -C \"$HOMELAB_DIR\" verify client-trust --export"
+      echo "  See https://docs.kombify.io/stackkits/install-in-10-minutes for local-only setup steps."
       ;;
     *)
-      echo "  Second device: open ${HUB_URL:-$DASH_URL}; public DNS and HTTPS need no client setup."
-      echo "  If it does not open, check the selected public reach mode and DNS on the server."
+      echo "  $(t summary_public_live "${HUB_URL:-$DASH_URL}")"
       ;;
   esac
   echo ""
 fi
-echo "  Commands:"
-echo "    stackkit logs latest --json  Inspect local rollout evidence"
-echo "    Moving this server to another network? Run: stackkit network wifi add --ssid <name> --password-stdin"
-echo "    before the move; it re-binds itself after the move."
-echo "    cat $ACCESS_JSON             Read service URLs and setup evidence"
-echo ""
-echo "  Uninstall: deletes ALL StackKits projects and application volumes on this host."
-echo "    Back up needed data first. This is not limited to the project directory."
-echo "    Review the scope, then confirm interactively:"
-printf "    (cd -- '"
-printf '%s' "$HOMELAB_DIR" | sed "s/'/'\\\\''/g"
-printf "' && stackkit remove)\n"
-echo "    Only after explicitly consenting to that deletion, run without a prompt:"
-printf "    (cd -- '"
-printf '%s' "$HOMELAB_DIR" | sed "s/'/'\\\\''/g"
-printf "' && stackkit remove --auto-approve)\n"
-echo ""
 if [ -f "$ACCESS_JSON" ]; then
-  echo "  Machine-readable access summary:"
+  echo "  $(t summary_access_json):"
   echo "    $ACCESS_JSON"
   echo ""
 fi
-echo "  Project directory: $HOMELAB_DIR"
+echo "  $(t summary_project_dir): $HOMELAB_DIR"
+echo "  $(t summary_guide): https://docs.kombify.io/stackkits/install-in-10-minutes"
 echo ""

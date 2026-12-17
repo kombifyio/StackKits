@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
 
 // CanonicalDir is the repo-relative path to the canonical template source.
@@ -38,9 +40,10 @@ var Kits = []Kit{{Slug: "basement-kit"}, {Slug: "cloud-kit"}}
 
 // Sentinel tokens substituted in the canonical source.
 const (
-	sentinelSlug         = "__KIT_SLUG__"          // -> "basement-kit"
-	sentinelDisplay      = "__KIT_DISPLAY__"       // -> "Basement Kit"
-	sentinelDisplayUpper = "__KIT_DISPLAY_UPPER__" // -> "BASEMENT KIT"
+	sentinelSlug                 = "__KIT_SLUG__"               // -> "basement-kit"
+	sentinelDisplay              = "__KIT_DISPLAY__"            // -> "Basement Kit"
+	sentinelDisplayUpper         = "__KIT_DISPLAY_UPPER__"      // -> "BASEMENT KIT"
+	sentinelManagedAddressParent = "__MANAGED_ADDRESS_PARENT__" // -> foundation.ManagedAddressParentDomain
 )
 
 // boxBorder is the vertical bar used by the ASCII architecture-summary boxes in
@@ -80,7 +83,11 @@ func RenderBytes(slug string, content []byte) []byte {
 	displayName := DisplayName(slug)
 	displayUpper := strings.ToUpper(displayName)
 	for i, line := range lines {
+		if strings.Contains(line, sentinelManagedAddressParent) {
+			line = strings.ReplaceAll(line, sentinelManagedAddressParent, foundation.ManagedAddressParentDomain)
+		}
 		if !strings.Contains(line, "__KIT_") {
+			lines[i] = line
 			continue
 		}
 		hasUpper := strings.Contains(line, sentinelDisplayUpper)

@@ -44,13 +44,13 @@
       "volumes": [
         {
           "source": "euro-office-data",
-          "target": "/var/www/onlyoffice/Data",
+          "target": "/var/www/euro-office/Data",
           "type": "volume",
           "backup": true
         },
         {
           "source": "euro-office-logs",
-          "target": "/var/log/onlyoffice",
+          "target": "/var/log/euro-office/documentserver",
           "type": "volume",
           "backup": false
         }

@@ -133,8 +133,9 @@ Contract: foundation.#ModuleContract & {
 }
 
 // AppModuleV3 is the #AppModuleV3 declaration of guacamole (ADR-0055 Phase 2A).
+// Standalone `remote` is retired from ArchitectureV2Catalog under D-2026-12-16-02,
+// so the legacy golden fixture carries the pinned image references directly.
 AppModuleV3: foundation.#AppModuleV3 & {
-	let _images = foundation.AppModuleV3CatalogImages["stackkits-guacamole-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-guacamole-runtime"
 	workloadRef:    "remote"
@@ -161,7 +162,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			id:        "guacd"
 			role:      "application"
 			lifecycle: "daemon"
-			image:     _images["guacd"]
+			image: {ref: "docker.io/guacamole/guacd:1.6.0", digest: "sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"}
 			environment: {}
 			secretEnvironment: {}
 			networks: ["guacamole-internal"]
@@ -174,7 +175,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			id:        "guacamole"
 			role:      "application"
 			lifecycle: "daemon"
-			image:     _images["guacamole"]
+			image: {ref: "docker.io/guacamole/guacamole:1.6.0", digest: "sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40"}
 			command: ["/bin/sh", "-ec", "set +x; set -eu; umask 077; [ \"$GUACAMOLE_HOME\" = /dev/shm/stackkits-guacamole ]; [ \"$(stat -f -c %T /dev/shm)\" = tmpfs ]; [ \"$STACKKITS_OWNER_PASSWORD_FILE\" = /run/secrets/owner-password ]; [ -s \"$STACKKITS_OWNER_PASSWORD_FILE\" ]; [ -n \"$STACKKITS_REMOTE_CONNECTION_XML\" ]; [ ! -L \"$GUACAMOLE_HOME\" ]; mkdir -p \"$GUACAMOLE_HOME\"; chmod 700 \"$GUACAMOLE_HOME\"; sum=$(sha256sum < \"$STACKKITS_OWNER_PASSWORD_FILE\"); hash=${sum%% *}; [ \"${#hash}\" = 64 ]; case \"$hash\" in *[!0-9a-f]*) exit 1 ;; esac; mapping=$(mktemp \"$GUACAMOLE_HOME/.user-mapping.XXXXXX\"); trap 'rm -f \"$mapping\"' EXIT HUP INT TERM; printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><user-mapping><authorize username=\"owner\" password=\"%s\" encoding=\"sha256\">%s</authorize></user-mapping>\\n' \"$hash\" \"$STACKKITS_REMOTE_CONNECTION_XML\" > \"$mapping\"; chmod 600 \"$mapping\"; mv -f \"$mapping\" \"$GUACAMOLE_HOME/user-mapping.xml\"; trap - EXIT HUP INT TERM; unset hash sum mapping STACKKITS_REMOTE_CONNECTION_XML STACKKITS_OWNER_PASSWORD_FILE; exec /opt/guacamole/bin/entrypoint.sh"]
 			dependsOn: ["guacd"]
 			environment: {

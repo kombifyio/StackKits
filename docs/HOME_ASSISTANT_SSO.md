@@ -1,8 +1,10 @@
 # Smart Home sign-in
 
 Implementation status: source and deterministic authentication boundaries are
-implemented. Real Home Assistant startup, browser/native-client sign-in, private
-CA trust and restore qualification remain pending.
+implemented. Historical guest runs passed native startup/backup/restore at
+`v0.39.7` (`rq02lz6q8s`) and candidate OIDC/restore (`0d0wngrtrc`), while
+current-release standalone restore, browser/native-client sign-in and private
+CA trust qualification remain pending.
 
 Smart Home keeps Home Assistant 2026.9.4 and packages `auth_oidc` 1.2.1 with the
 reviewed StackKits owner-binding patch. The extension, private dependencies and

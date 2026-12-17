@@ -311,24 +311,24 @@ import "list"
 	_alternativesUnique: list.UniqueItems(alternatives) & true
 }
 
-// The owner-accepted main use cases, including Marketplace (2026-10-10),
-// keyed by id. Several catalog slugs share one main use case
-// until their compatibility migrations merge them (files + documents, dev +
-// remote); network has no catalog entry yet.
+// The owner-accepted main intents (D-2026-12-16-02), keyed by id.
+// Layer-3 application use cases map 1:1 to their catalog slug (11 intents).
+// Layer-1/Layer-2 user-selectable platform services (`network`, `wiki`) are
+// grouped under `platform` and cataloged alongside proxy, tunnel and VPN
+// choices in `foundation/platform_catalog.cue`.
 #MainUseCaseTitles: {
-	wiki:              "Wiki"
-	photos:            "Photos"
-	"documents-files": "Documents & Files"
-	vault:             "Vault"
-	media:             "Media"
-	"smart-home":      "Smart Home"
-	dev:               "Dev"
-	mail:              "Mail"
-	game:              "Game"
-	network:           "Network"
-	automation:        "Automation"
-	ai:                "AI"
-	marketplace:       "Marketplace"
+	photos:       "Photos"
+	files:        "Documents & Files"
+	vault:        "Vault"
+	media:        "Media"
+	"smart-home": "Smart Home"
+	dev:          "Dev"
+	mail:         "Mail"
+	game:         "Game"
+	automation:   "Automation"
+	ai:           "AI"
+	marketplace:  "Marketplace"
+	platform:     "Platform Services (L1/L2)"
 }
 
 #MainUseCase: {
@@ -341,6 +341,7 @@ import "list"
 	displayName: string & =~"^.+$"
 	description: string & =~"^.+$"
 	owner:       "stackkits"
+	layer:       #UseCaseLayer | *"application"
 	components: [ComponentID=#UseCaseSlug]: #UseCaseCatalogComponent & {id: ComponentID}
 
 	// The main use case this entry is grouped under on consumer surfaces. Set
@@ -430,12 +431,13 @@ UseCaseCatalog: #UseCaseCatalog & {
 		"smart-home": {
 			slug:        "smart-home"
 			displayName: "Smart Home"
-			description: "Home automation built around Home Assistant and its own apps and interface. Optional add-ons connect Zigbee, MQTT and ESPHome devices."
+			description: "We recommend Home Assistant for guided device setup and Assist. Choose openHAB for its bindings and rules. Both run on a private route."
 			owner:       "stackkits"
 			mainUseCase: id: "smart-home"
 			docs: "/guides/stackkits/use-cases/smart-home"
 			components: {
 				"home-assistant": {id: "home-assistant", name: "Home Assistant", role: "primary", kind: "application"}
+				openhab: {id: "openhab", name: "openHAB", role: "alternative", kind: "application"}
 				mosquitto: {id: "mosquitto", name: "Eclipse Mosquitto", role: "supporting", kind: "service"}
 				zigbee2mqtt: {id: "zigbee2mqtt", name: "Zigbee2MQTT", role: "supporting", kind: "application"}
 				esphome: {id: "esphome", name: "ESPHome", role: "supporting", kind: "application"}
@@ -480,14 +482,35 @@ UseCaseCatalog: #UseCaseCatalog & {
 					realization: "recorded"
 				},
 				{
-					id:          "network-discovery"
-					name:        "Find devices on your network"
+					id:          "lan-discovery"
+					name:        "Allow discovery on the home network"
 					kind:        "toggle"
 					group:       "access"
 					depth:       "advanced"
-					help:        "Discover lights, speakers and hubs on the home network automatically."
-					default:     true
-					realization: "recorded"
+					help:        "Allow local discovery for the selected Matter Server or Apple Home bridge on this home node. Home Assistant stays on its private bridge."
+					default:     false
+					realization: "install"
+				},
+				{
+					id:          "matter-server"
+					name:        "Local Matter Server"
+					kind:        "toggle"
+					group:       "features"
+					depth:       "advanced"
+					help:        "Add Matter Server to a new Home Assistant Container on a home node. Enable home network discovery first, then pair devices in Home Assistant."
+					default:     false
+					realization: "install"
+				},
+				{
+					id:          "homekit-bridge-ip"
+					name:        "Apple Home bridge address"
+					kind:        "text"
+					group:       "access"
+					depth:       "advanced"
+					help:        "Leave blank to keep the bridge off. With home discovery enabled, enter this node’s private IPv4 address to announce the bridge on that interface and accept Apple Home connections on TCP 21064."
+					default:     ""
+					placeholder: "192.168.1.20"
+					realization: "install"
 				},
 				{
 					id:          "mqtt-broker"
@@ -521,6 +544,16 @@ UseCaseCatalog: #UseCaseCatalog & {
 					default:     false
 					realization: "install"
 					workloadRef: "smart-home-esphome"
+				},
+				{
+					id:          "kombify-notify"
+					name:        "Companion Feed notices"
+					kind:        "toggle"
+					group:       "features"
+					depth:       "advanced"
+					help:        "Add the opt-in notify.kombify action so Home Assistant automations can send short notices through the local node agent."
+					default:     false
+					realization: "install"
 				},
 			]
 		}
@@ -711,7 +744,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		media: {
 			slug:        "media"
 			displayName: "Media Library"
-			description: "Private media library and streaming for your household's own collection."
+			description: "Private media library and streaming for your household's own collection. We recommend Jellyfin: StackKits prepares its administrator and it stays fully open source. Choose Emby for its own TV and mobile apps; you complete Emby's first-run wizard yourself and some client features need an Emby Premiere licence."
 			owner:       "stackkits"
 			mainUseCase: id: "media"
 			docs: "/guides/stackkits/use-cases/media"
@@ -778,7 +811,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 		vault: {
 			slug:        "vault"
 			displayName: "Password Vault"
-			description: "Private password and secure-note vault. You stay in control of its updates and recovery."
+			description: "Private password and secure-note vault. You stay in control of its updates and recovery. We recommend Vaultwarden for a personal vault with official Bitwarden clients. Choose Passbolt CE when a household shares secrets as a team; you complete Passbolt's own first-administrator registration in its browser extension."
 			owner:       "stackkits"
 			mainUseCase: id: "vault"
 			docs: "/guides/stackkits/use-cases/vault"
@@ -803,13 +836,12 @@ UseCaseCatalog: #UseCaseCatalog & {
 		files: {
 			slug:        "files"
 			displayName: "File Storage and Documents"
-			description: "Private file storage and sharing: Cloudreve by default, Nextcloud or kombify Paperwork as alternatives, with optional office editing and a document archive."
+			description: "We recommend Cloudreve for file sharing, Nextcloud with Euro-Office for collaborative editing and Paperless-ngx for OCR. Choose OpenCloud for filesystem storage or Papra for a lightweight archive."
 			owner:       "stackkits"
-			mainUseCase: id: "documents-files"
+			mainUseCase: id: "files"
 			docs: "/guides/stackkits/use-cases/documents-and-files"
-			// Owner direction 2026-09-25: Nextcloud and Paperwork are Documents &
-			// Files alternatives; Euro-Office adds browser office editing and
-			// Paperless-ngx the document archive.
+			// The archive runs independently of the store. Only Nextcloud can
+			// share the private editor network with Euro-Office.
 			components: {
 				cloudreve: {id: "cloudreve", name: "Cloudreve", role: "primary", kind: "application"}
 				nextcloud: {id: "nextcloud", name: "Nextcloud", role: "alternative", kind: "application"}
@@ -819,6 +851,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 				paperwork: {id: "paperwork", name: "kombify Paperwork", role: "alternative", kind: "connector"}
 				"euro-office": {id: "euro-office", name: "Euro-Office", role: "supporting", kind: "application"}
 				"paperless-ngx": {id: "paperless-ngx", name: "Paperless-ngx", role: "supporting", kind: "application"}
+				papra: {id: "papra", name: "Papra", role: "supporting", kind: "application"}
 			}
 			settings: [
 				{
@@ -838,7 +871,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					kind:        "toggle"
 					group:       "features"
 					depth:       "summary"
-					help:        "Add Euro-Office to edit documents, spreadsheets and presentations in the browser. It connects to Nextcloud through the Euro-Office app."
+					help:        "Add Euro-Office to edit documents, spreadsheets and presentations in the browser. Requires Nextcloud (files=nextcloud) on the same node and connects through the eurooffice app with custodied JWT."
 					default:     false
 					realization: "install"
 					workloadRef: "files-office"
@@ -858,6 +891,30 @@ UseCaseCatalog: #UseCaseCatalog & {
 					realization: "recorded"
 				},
 			]
+			capabilities: [
+				{
+					id:       "storage"
+					name:     "File storage"
+					help:     "Store and share files with Cloudreve or choose Nextcloud to use Euro-Office."
+					required: true
+					default: {id: "cloudreve", name: "Cloudreve", realization: "install", workloadRef: "files", alternativeRef: "cloudreve"}
+					alternative: {id: "nextcloud", name: "Nextcloud", note: "Select Nextcloud for editing in the browser. OpenCloud is available through --use-case-alternative files=opencloud", realization: "install", workloadRef: "files", alternativeRef: "nextcloud"}
+				},
+				{
+					id:   "office"
+					name: "Browser office editing"
+					help: "Connect Euro-Office to Nextcloud on the same node and verify the editor connection."
+					requires: ["storage"]
+					default: {id: "euro-office", name: "Euro-Office", note: "Requires files.storage=nextcloud on the same node. The editor uses a private network and signed requests.", realization: "install", workloadRef: "files-office", alternativeRef: "euro-office"}
+				},
+				{
+					id: "archive"
+					name: "Document archive"
+					help: "Add an independent archive for scanned documents. We recommend Paperless-ngx for OCR and search. Choose Papra to run one container with SQLite."
+					default: {id: "paperless-ngx", name: "Paperless-ngx", realization: "install", workloadRef: "documents", alternativeRef: "paperless-ngx"}
+					alternative: {id: "papra", name: "Papra", note: "Local document storage and full-text search on a private route.", realization: "install", workloadRef: "documents", alternativeRef: "papra"}
+				},
+			]
 		}
 		ai: {
 			slug:        "ai"
@@ -875,6 +932,8 @@ UseCaseCatalog: #UseCaseCatalog & {
 				docling: {id: "docling", name: "Docling", role: "supporting", kind: "application"}
 				comfyui: {id: "comfyui", name: "ComfyUI", role: "supporting", kind: "application"}
 				hermes: {id: "hermes", name: "Hermes Agent", role: "supporting", kind: "application"}
+				paperclip: {id: "paperclip", name: "Paperclip", role: "supporting", kind: "application"}
+				litellm: {id: "litellm", name: "LiteLLM", role: "supporting", kind: "application"}
 				speechkit: {id: "speechkit", name: "kombify SpeechKit", role: "supporting", kind: "application"}
 				qdrant: {id: "qdrant", name: "Qdrant", role: "supporting", kind: "application"}
 			}
@@ -996,13 +1055,10 @@ UseCaseCatalog: #UseCaseCatalog & {
 			// of SpeechKit #638 yet and ghcr.io/kombifyio/speechkit-server is
 			// not publicly pullable. The flip is documented in
 			// docs/use-case-expansion/ai-agents.md.
-			// Owner decision 2026-10-14 (AI use-case review section 4): four
-			// bundles, each a goal a person has for AI at home. A module two
-			// bundles need (web search) is installed once. Speech, agent
-			// harness and agent control plane sit in no bundle: they stay in
-			// the catalog but setup no longer offers them. Creative studio has
-			// no GPU condition: ComfyUI runs on the CPU, on an NVIDIA GPU or,
-			// opted in, through external providers.
+			// D-2026-12-16-02: Private AI keeps Inference, Chat/RAG/Vectors,
+			// Creative Studio, Personal Assistant (Hermes) and Agent Control
+			// Plane (Paperclip). Coding agent harnesses (T3 Code / Workbench
+			// host, OpenCode, OpenHands) moved to the `dev` use case.
 			bundles: [
 				{
 					id:   "local-ai"
@@ -1018,7 +1074,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					name: "My private Chat"
 					help: "Write, ask and think with an AI without your data leaving the house."
 					examples: ["Draft an email, translate or summarise", "Ask questions with web search", "Ask questions about your own PDFs, with one account per family member"]
-					capabilities: ["chat", "web-search", "document-parsing"]
+					capabilities: ["chat", "web-search", "document-parsing", "vectors"]
 					defaults: ["chat"]
 					enabledByDefault: true
 				},
@@ -1038,6 +1094,16 @@ UseCaseCatalog: #UseCaseCatalog & {
 					capabilities: ["assistant", "web-search"]
 					defaults: ["assistant"]
 					advanced: true
+				},
+				{
+					id:   "agent-teams"
+					name: "Agent control plane"
+					help: "Organise your personal agents, budgets, approvals and tasks in a gVisor-isolated control plane."
+					examples: ["Assign bounded tasks and budgets to Hermes", "Review and approve agent actions in one place"]
+					capabilities: ["agent-control-plane"]
+					defaults: ["agent-control-plane"]
+					advanced:        true
+					requiresSandbox: true
 				},
 			]
 			capabilities: [
@@ -1100,20 +1166,6 @@ UseCaseCatalog: #UseCaseCatalog & {
 					alternative: {id: "openbot", name: "OpenBot", note: "Supervised AI coworker with its own workspace; needs a paid CopilotKit Intelligence plan to self-host", realization: "recorded"}
 				},
 				{
-					id:   "agent-harness"
-					name: "Agent harness"
-					help: "Task and coding agents that run only inside isolated workspaces."
-					requires: ["inference"]
-					// OpenHands installs as the add-on workload ai-harness in a
-					// gVisor-isolated container; the host needs the runsc runtime
-					// (stackkit host remediate --apply gvisor-runsc). Goose stays
-					// recorded: it ships a desktop app, a CLI and the goosed
-					// companion server, but no self-hostable multi-user web
-					// surface or official container image for a node workload.
-					default: {id: "openhands", name: "OpenHands", note: "Runs in a gVisor sandbox; the host needs the runsc runtime", realization: "install", workloadRef: "ai-harness", alternativeRef: "openhands"}
-					alternative: {id: "goose", name: "Goose", note: "Desktop app and CLI; no self-hostable web surface yet", realization: "recorded"}
-				},
-				{
 					id:   "agent-control-plane"
 					name: "Agent control plane"
 					help: "Organizes agents, their budgets and approvals."
@@ -1159,42 +1211,107 @@ UseCaseCatalog: #UseCaseCatalog & {
 		dev: {
 			slug:        "dev"
 			displayName: "Developer Platform"
-			description: "Private source control and developer collaboration, plus optional agent and build tooling."
+			description: "Agent-first software engineering: private Git hosting, CI/CD workflows, coding agent orchestrators and sandboxed harnesses, and KVM-gated test emulators."
 			owner:       "stackkits"
 			mainUseCase: id: "dev"
 			docs: "/guides/stackkits/use-cases/development"
 			components: {
-				"workbench-host": {id: "workbench-host", name: "Workbench host", role: "supporting", kind: "application"}
-				gitea: {id: "gitea", name: "Gitea", role: "primary", kind: "application"}
-				forgejo: {id: "forgejo", name: "Forgejo", role: "alternative", kind: "application"}
+				gitea:            {id: "gitea", name: "Gitea", role: "primary", kind: "application"}
+				forgejo:          {id: "forgejo", name: "Forgejo", role: "alternative", kind: "application"}
+				"workbench-host": {id: "workbench-host", name: "Workbench host (T3 Code)", role: "supporting", kind: "application"}
+				opencode:         {id: "opencode", name: "OpenCode Server", role: "supporting", kind: "application"}
+				openhands:        {id: "openhands", name: "OpenHands", role: "supporting", kind: "application"}
+				woodpecker:       {id: "woodpecker", name: "Woodpecker CI", role: "supporting", kind: "application"}
+				"forgejo-runner": {id: "forgejo-runner", name: "Forgejo Actions Runner", role: "supporting", kind: "application"}
+				redroid:          {id: "redroid", name: "Redroid (Android)", role: "supporting", kind: "application"}
+				"dockur-windows": {id: "dockur-windows", name: "Windows Test VM (dockur/windows)", role: "supporting", kind: "application"}
+				browserless:      {id: "browserless", name: "Browserless / Playwright", role: "supporting", kind: "application"}
 			}
 			settings: [
-				{id: "workbench-host", name: "Workbench host", kind: "toggle", group: "features", depth: "summary", help: "Run agent work through Connect with the Desktop switched off.", default: false, realization: "install", workloadRef: "dev-workbench"},
+				{id: "workbench-host", name: "Workbench host (T3 Code)", kind: "toggle", group: "features", depth: "summary", help: "Run coding agent orchestration through Connect with the Desktop switched off.", default: false, realization: "install", workloadRef: "dev-workbench"},
+			]
+			// D-2026-12-16-02: Dev is realigned away from traditional IDEs and
+			// Guacamole remote desktops toward Git, CI/CD, agent CLIs and
+			// orchestrators (T3 Code/Workbench host, OpenCode, OpenHands) and
+			// KVM-gated Windows, Android and browser test environments.
+			bundles: [
 				{
-					id:          "ci-runners"
-					name:        "CI runners"
-					kind:        "toggle"
-					group:       "features"
-					depth:       "summary"
-					help:        "Run build and test pipelines on this Node."
-					default:     false
-					realization: "recorded"
+					id:   "source-control"
+					name: "Private Git"
+					help: "Host private Git repositories on your own node with Gitea or Forgejo."
+					examples: ["Keep private repositories and LFS data under local custody", "Optionally deploy Git repos through Marketplace (Coolify)"]
+					capabilities: ["git"]
+					defaults: ["git"]
+					required: true
+				},
+				{
+					id:   "agentic-dev"
+					name: "Agent CLIs & Orchestrators"
+					help: "Run coding agent orchestrators and sandboxed harnesses beside your repositories."
+					examples: ["Drive multi-agent coding sessions through T3 Code / Workbench host or sandboxed OpenCode Server", "Run autonomous coding tasks inside a gVisor-isolated OpenHands sandbox"]
+					capabilities: ["agent-orchestrator", "agent-harness"]
+					defaults: ["agent-orchestrator"]
+					requiresSandbox: true
+				},
+				{
+					id:   "ci-and-testing"
+					name: "CI/CD & Test Emulators"
+					help: "Self-hosted build pipelines and ephemeral Windows, Android and browser test targets."
+					examples: ["Run host-Docker-socket-free CI workflows with Woodpecker CI or Forgejo Actions Runner", "Verify mobile, desktop and web apps on Linux KVM-hosted test emulators and Browserless"]
+					capabilities: ["ci-workflows", "test-devices", "browser-testing"]
+					defaults: ["ci-workflows"]
+					advanced: true
 				},
 			]
-		}
-		documents: {
-			slug:        "documents"
-			displayName: "Documents"
-			description: "Private document archive with Paperless-ngx: upload or scan documents, read their text (OCR) and search them."
-			owner:       "stackkits"
-			mainUseCase: id: "documents-files"
-			docs: "/guides/stackkits/use-cases/documents-and-files"
-			components: "paperless-ngx": {id: "paperless-ngx", name: "Paperless-ngx", role: "primary", kind: "application"}
+			capabilities: [
+				{
+					id:       "git"
+					name:     "Source control"
+					help:     "Self-hosted private Git forge with HTTPS custody."
+					required: true
+					default: {id: "gitea", name: "Gitea", realization: "install", workloadRef: "dev", alternativeRef: "gitea"}
+					alternative: {id: "forgejo", name: "Forgejo", note: "Community-governed Git forge alternative", realization: "install", workloadRef: "dev", alternativeRef: "forgejo"}
+				},
+				{
+					id:   "agent-orchestrator"
+					name: "Agent orchestrator"
+					help: "Headless coding agent CLI and session orchestrator (T3 Code / Workbench host by default, OpenCode selectable; D-2026-11-13-10, D-2026-12-16-02)."
+					default: {id: "workbench-host", name: "T3 Code / Workbench host", note: "Pinned headless Workbench Cloud Linux host (`t3 serve`)", realization: "install", workloadRef: "dev-workbench", alternativeRef: "workbench-host"}
+					alternative: {id: "opencode", name: "OpenCode Server", note: "Model-agnostic open-source coding agent server (`opencode serve`) running under gVisor (`runsc`)", realization: "install", workloadRef: "dev-workbench", alternativeRef: "opencode"}
+				},
+				{
+					id:   "agent-harness"
+					name: "Sandboxed coding harness"
+					help: "Autonomous coding agent running inside an isolated workspace with no host Docker socket."
+					default: {id: "openhands", name: "OpenHands", note: "Runs in a gVisor sandbox; the host needs the runsc runtime", realization: "install", workloadRef: "ai-harness", alternativeRef: "openhands"}
+					alternative: {id: "goose", name: "Goose", note: "CLI and companion server; no self-hostable multi-user web surface yet", realization: "recorded", pending: "waiting for self-hostable container release"}
+				},
+				{
+					id:   "ci-workflows"
+					name: "Self-hosted CI/CD"
+					help: "Host-Docker-socket-free build and test pipelines isolated under gVisor (`runsc`)."
+					default: {id: "woodpecker", name: "Woodpecker CI", note: "Woodpecker CI v3 control plane paired with a gVisor-isolated local-backend agent (no host Docker socket)", realization: "install", workloadRef: "dev-ci", alternativeRef: "woodpecker"}
+					alternative: {id: "forgejo-runner", name: "Forgejo Actions Runner", note: "GitHub Actions-compatible runner executing in gVisor host mode (`docker_host: \"-\"`, no host Docker socket)", realization: "install", workloadRef: "dev-ci", alternativeRef: "forgejo-runner"}
+				},
+				{
+					id:   "test-devices"
+					name: "Windows & Android test emulators"
+					help: "Ephemeral KVM-accelerated OS and device emulators with non-backed-up disks on Linux hosts with verified /dev/kvm."
+					default: {id: "redroid", name: "Redroid (Android)", note: "Ephemeral Android 16 container over private ADB; fails closed without Linux /dev/kvm and binder/ashmem", realization: "install", workloadRef: "dev-test-devices", alternativeRef: "redroid"}
+					alternative: {id: "dockur-windows", name: "Windows Test VM (dockur/windows)", note: "Ephemeral KVM Windows VM with built-in Web-VNC behind forward-auth; fails closed without Linux /dev/kvm", realization: "install", workloadRef: "dev-test-devices", alternativeRef: "dockur-windows"}
+				},
+				{
+					id:   "browser-testing"
+					name: "Headless browser test grid"
+					help: "Isolated Chromium/Playwright browser pool for CI and agent verification (standard container, no /dev/kvm required)."
+					default: {id: "browserless", name: "Browserless / Playwright", note: "Stateless headless Chromium grid reachable over private HTTPS/WebSocket with custody token auth", realization: "install", workloadRef: "dev-browser-testing", alternativeRef: "browserless"}
+				},
+			]
 		}
 		mail: {
 			slug:        "mail"
 			displayName: "Private Mail"
-			description: "Private webmail through Roundcube for a mailbox you already have at another provider. It sets up no mail server and changes no DNS or MX records (the settings that route your domain's mail)."
+			description: "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02)."
 			owner:       "stackkits"
 			mainUseCase: id: "mail"
 			docs: "/guides/stackkits/use-cases/mail"
@@ -1203,23 +1320,17 @@ UseCaseCatalog: #UseCaseCatalog & {
 				// D-2026-11-13-20: Until its self-hostable edition's image is
 				// published, Paperwork binds the hosted instance; nothing is deployed on the Node.
 				paperwork: {id: "paperwork", name: "kombify Paperwork", role: "alternative", kind: "connector"}
+				stalwart: {id: "stalwart", name: "Stalwart Mail Server", role: "supporting", kind: "application"}
 			}
+			capabilities: [{
+				id:       "node-role"
+				name:     "Mail on this node"
+				help:     "Choose Roundcube for an existing mailbox. To host mail too, create a separate Cloud Kit on a dedicated node with a fixed public IPv4 and select Stalwart there. Publish the DNS records after setup."
+				required: true
+				default: {id: "roundcube", name: "Roundcube Webmail", realization: "install", workloadRef: "mail", alternativeRef: "roundcube"}
+				alternative: {id: "stalwart", name: "Stalwart Mail Server", note: "Dedicated Cloud node only. Keep the webmail client on another node.", realization: "install", workloadRef: "mail-server", alternativeRef: "stalwart"}
+			}]
 			settings: [
-				{
-					id:    "hosting"
-					name:  "Mail hosting"
-					kind:  "choice"
-					group: "backend"
-					depth: "summary"
-					help:  "Keep your mailbox at your current provider, or run your own mail server on a dedicated Cloud node."
-					options: [
-						{id: "existing", name: "Existing provider", note: "No mail server and no DNS or MX changes"},
-						{id: "stalwart", name: "Stalwart", note: "Own mail server: SMTP, IMAP and JMAP in one service"},
-						{id: "mailcow", name: "mailcow", note: "Own mail suite with SOGo webmail, calendar and contacts"},
-					]
-					default:     "existing"
-					realization: "recorded"
-				},
 				{
 					id:          "mail-domain"
 					name:        "Mail domain"
@@ -1233,30 +1344,15 @@ UseCaseCatalog: #UseCaseCatalog & {
 				},
 			]
 		}
-		// ADR-0046: the own mail server is a second, separately selectable
-		// part of the Mail main use case next to the mail client.
-		"mail-server": {
-			slug:        "mail-server"
-			displayName: "Own Mail Server"
-			description: "Your own mail server on a dedicated Cloud node through Stalwart: mailboxes for your domain, with sending (SMTP) and mailbox access (IMAP). StackKits shows you the DNS records to publish; it never changes DNS."
-			owner:       "stackkits"
-			mainUseCase: id: "mail"
-			docs: "/guides/stackkits/use-cases/mail"
-			components: {
-				stalwart: {id: "stalwart", name: "Stalwart Mail Server", role: "primary", kind: "application"}
-				mailcow: {id: "mailcow", name: "mailcow", role: "alternative", kind: "application"}
-			}
-		}
 		game: {
 			slug:        "game"
 			displayName: "Game Server"
-			description: "Self-hosted game servers for friends and family through Calagopus (or Pelican or Pterodactyl), with curated Minecraft Java, Paper and Bedrock, Terraria and Valheim profiles."
+			description: "Self-hosted game servers for friends and family through Calagopus (or Pterodactyl), with curated Minecraft Java, Paper and Bedrock, Terraria and Valheim profiles."
 			owner:       "stackkits"
 			mainUseCase: id: "game"
 			docs: "/guides/stackkits/use-cases/game"
 			components: {
 				calagopus: {id: "calagopus", name: "Calagopus Panel", role: "primary", kind: "application"}
-				pelican: {id: "pelican", name: "Pelican Panel", role: "alternative", kind: "application"}
 				pterodactyl: {id: "pterodactyl", name: "Pterodactyl", role: "alternative", kind: "application"}
 			}
 			settings: [
@@ -1276,25 +1372,31 @@ UseCaseCatalog: #UseCaseCatalog & {
 				},
 			]
 		}
+		// D-2026-12-16-02: Layer-2 user-selectable platform service (see also
+		// foundation/platform_catalog.cue `dns-filter`).
 		network: {
-			slug: "network", displayName: "Network", description: "DNS filtering with AdGuard Home (blocks unwanted domains) for the devices you choose. Your existing home DNS setup and each device's own DNS choice stay as they are.", owner: "stackkits", mainUseCase: id: "network", docs: "/guides/stackkits/use-cases/network"
-			components: "adguard-home": {id: "adguard-home", name: "AdGuard Home", role: "primary", kind: "application"}
-		}
-		remote: {
-			slug:        "remote"
-			displayName: "Remote Desktop"
-			description: "Private remote desktop you can open in a web browser."
+			slug:        "network"
+			displayName: "DNS Filtering (Platform)"
+			description: PlatformCatalog.entries["dns-filter"].description
 			owner:       "stackkits"
-			mainUseCase: id: "dev"
-			docs: "/guides/stackkits/use-cases/development"
-			components: guacamole: {id: "guacamole", name: "Apache Guacamole", role: "primary", kind: "application"}
-			// Stateless by design: GUACAMOLE_HOME is tmpfs, connections come from the
-			// StackSpec and destination credentials are prompted, never stored.
-			notApplicable: "setup-network-auth-data-backup": reason: "No persistent user data: Guacamole runs from tmpfs with connections rendered from the StackSpec and prompted destination credentials; the owner password is node custody; setup is the declared owner-login check."
+			layer:       "platform"
+			mainUseCase: id: "platform"
+			docs:        "/guides/stackkits/use-cases/network"
+			components: "adguard-home": {id: "adguard-home", name: "AdGuard Home", role: "primary", kind: "application"}
+			components: pihole: {id: "pihole", name: "Pi-hole", role: "alternative", kind: "application"}
 		}
+		// D-2026-12-16-02: Layer-2 user-selectable platform service (see also
+		// foundation/platform_catalog.cue `it-wiki`).
 		wiki: {
-			slug: "wiki", displayName: "Personal IT Wiki", description: "The source of truth for personal IT, on this server as one SQLite Wiki file.", owner: "stackkits", mainUseCase: id: "wiki", docs: "/guides/stackkits/use-cases/wiki"
+			slug:        "wiki"
+			displayName: "Personal IT Wiki (Platform)"
+			description: PlatformCatalog.entries["it-wiki"].description
+			owner:       "stackkits"
+			layer:       "platform"
+			mainUseCase: id: "platform"
+			docs:        "/guides/stackkits/use-cases/wiki"
 			components: wiki: {id: "wiki", name: "kombify Wiki", role: "primary", kind: "application"}
+			components: dokuwiki: {id: "dokuwiki", name: "DokuWiki", role: "alternative", kind: "application"}
 		}
 
 	}

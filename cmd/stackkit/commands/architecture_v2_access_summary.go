@@ -45,6 +45,11 @@ type architectureV2AccessPlan struct {
 	Capabilities []struct {
 		ID string `json:"id"`
 	} `json:"capabilities"`
+	Identity struct {
+		Origin struct {
+			Host string `json:"host"`
+		} `json:"origin"`
+	} `json:"identity"`
 	Modules []architectureV2AccessModule `json:"modules"`
 }
 
@@ -187,11 +192,13 @@ func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding arc
 	if mode := strings.TrimSpace(projection.Network.Configuration.TLS.DefaultMode); mode == "internal" || mode == "public" || models.IsKombifyMeDomain(domain) {
 		protocol = "https"
 	}
+	signInOriginURL := signInOriginURLForDomain(protocol, domain, strings.TrimSpace(projection.Identity.Origin.Host))
 	summary := &accessSummary{
 		SchemaVersion: architectureV2AccessSchemaVersion, StackID: projection.StackID,
 		PlanHash: binding.PlanHash, ApplyResultHash: binding.ApplyResultHash,
 		StackKit: projection.Kit.Slug, StackKitVersion: projection.Kit.Version, Mode: "native-v2", Domain: domain,
-		GeneratedAt: binding.AppliedAt.UTC(),
+		SignInOriginURL: signInOriginURL,
+		GeneratedAt:     binding.AppliedAt.UTC(),
 	}
 	for _, capability := range projection.Capabilities {
 		if capability.ID == "private-remote-access" {

@@ -10,6 +10,7 @@ var governedPeerNetworks = map[string]struct {
 	component string
 	networks  []selectedPaaSPeerNetwork
 }{
+	euroofficeWorkloadModuleID:        {component: "euro-office", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "files", NetworkRef: "nextcloud-internal"}}},
 	mosquittoWorkloadModuleID:         {component: "mosquitto", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "smart-home", NetworkRef: "home-assistant-internal"}}},
 	immichPublicProxyWorkloadModuleID: {component: "immich-public-proxy", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}}},
 	immichKioskWorkloadModuleID:       {component: "immich-kiosk", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}}},
@@ -33,6 +34,9 @@ var governedPeerNetworks = map[string]struct {
 	// Only the SpeechKit server joins the private AI network (Ollama for
 	// Assist, the chat module as its client); its provider sidecars do not.
 	speechKitWorkloadModuleID: {component: "speechkit", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}}},
+	// Forgejo Actions Runner joins Forgejo's internal network so first-start
+	// registration and job polling reach http://forgejo:3000 privately.
+	forgejoRunnerWorkloadModuleID: {component: "forgejo-runner", networks: []selectedPaaSPeerNetwork{{WorkloadRef: "dev", NetworkRef: "forgejo-internal"}}},
 }
 
 // validatePeerNetworks accepts a component's peer networks only when they are

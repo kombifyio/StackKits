@@ -32,6 +32,8 @@ type cueAuthority struct {
 	// useCaseCapabilities is the embedded product projection of
 	// UseCaseCatalog capability modules, keyed by use case. Filesystem and
 	// contract-fixture authorities do not carry it.
+	platformCatalog     usecasecatalog.PlatformCatalog
+	pickerUseCases      []usecasecatalog.UseCase
 	useCaseCapabilities map[string][]usecasecatalog.Capability
 	// moduleLoads is the declared load (ADR-0037 vocabulary) of each module per
 	// compute profile, projected from the same use-case fits; absent for a

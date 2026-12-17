@@ -26,11 +26,12 @@ services:
             passbolt-mariadb:
                 condition: service_started
         environment:
+            APP_FULL_BASE_URL: https://vault.home.example
             DATASOURCES_DEFAULT_DATABASE: passbolt
             DATASOURCES_DEFAULT_HOST: passbolt-mariadb
             DATASOURCES_DEFAULT_PASSWORD: ${STACKKIT_SECRET_PASSBOLT_DATASOURCES_DEFAULT_PASSWORD:?required}
             DATASOURCES_DEFAULT_USERNAME: passbolt
-            PASSBOLT_REGISTRATION_PUBLIC: "false"
+            PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED: "false"
             PASSBOLT_SSL_FORCE: "false"
         volumes:
             - passbolt-gpg:/etc/passbolt/gpg

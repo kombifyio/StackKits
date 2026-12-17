@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
 
@@ -49,7 +50,7 @@ func parseOpenTofuOutputValuesStackAction(raw string) map[string]string {
 func stackKitOutputsFromOpenTofuStackAction(resp stackActionResponse, values map[string]string) *stackActionStackKitOutputs {
 	loginURL := firstRuntimeOutputStackAction(values, "tinyauth_login_url", "paas_url", "coolify_url", "dashboard_url", "homepage_url")
 	if loginURL == "" {
-		loginURL = "https://" + stackSlugStackAction(resp.StackName, resp.StackID) + ".kombify.me"
+		loginURL = "https://" + stackSlugStackAction(resp.StackName, resp.StackID) + "." + foundation.ManagedAddressParentDomain
 	}
 	ownerEmail := firstRuntimeOutputStackAction(values, "coolify_admin_email", "admin_email")
 	ownerUsername := ownerEmail

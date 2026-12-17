@@ -76,6 +76,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-game-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-game-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-game-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-game-kombify-session.rule: Host(`game.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-game-kombify-session.service: stackkit-game
+            traefik.http.routers.stackkit-game-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-game-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-game-remote.entrypoints: remote
             traefik.http.routers.stackkit-game-remote.rule: Host(`game.home.example`)
             traefik.http.routers.stackkit-game-remote.service: stackkit-game

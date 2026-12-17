@@ -47,6 +47,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-kiosk-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-kiosk-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-kiosk-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-kiosk-kombify-session.rule: Host(`kiosk.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-kiosk-kombify-session.service: stackkit-kiosk
+            traefik.http.routers.stackkit-kiosk-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-kiosk-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-kiosk-remote.entrypoints: remote
             traefik.http.routers.stackkit-kiosk-remote.rule: Host(`kiosk.home.example`)
             traefik.http.routers.stackkit-kiosk-remote.service: stackkit-kiosk

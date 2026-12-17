@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-15T10:01:53Z",
+  "generated_at": "2026-12-17T07:35:41Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -1656,6 +1656,19 @@
   ],
   "modules": [
     {
+      "slug": "activepieces",
+      "display_name": "Activepieces",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Self-hosted visual workflow editor (Activepieces 0.95.0 Community Edition, MIT core, with PostgreSQL 18 and Valkey). Runs on home and cloud kits with Deno code sandbox (SANDBOX_CODE_ONLY), private editor route, deterministic 32-hex custody encryption key, and telemetry/cloud auth disabled by default.",
+      "contract_hash": "05bd3c465a827766d3faebd5c1a2d9e627ab130fab36f7cdcf2eac528bc62541",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "adguard-home",
       "display_name": "AdGuard Home",
       "version": "0.1.0",
@@ -1702,6 +1715,19 @@
       "layer": "L3-application",
       "description": "Audiobook and podcast server with mobile apps and progress sync.",
       "contract_hash": "b6c69a079343424190b3f24962bbe72c3acf8725b100048ec9a6383a5a820845",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
+      "slug": "browserless",
+      "display_name": "Browserless / Playwright",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Stateless headless Chromium/Playwright browser test grid (standard container, no /dev/kvm required) authenticated by custody TOKEN on a private HTTPS/WebSocket route.",
+      "contract_hash": "806ec62b7cd7b043d3a4cd7e5b3e4accc317104df56a23387026d6d6ae5f3e80",
       "supported_contexts": [
         "local",
         "cloud",
@@ -1803,6 +1829,19 @@
       "core": true
     },
     {
+      "slug": "dockur-windows",
+      "display_name": "Windows Test VM (dockur/windows)",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Ephemeral KVM Windows test VM with built-in Web-VNC behind private forward-auth; requires verified Linux /dev/kvm and uses an ephemeral non-backed-up disk.",
+      "contract_hash": "32facff392c331f5263b2d295e6a15687aa59d373b92c767ed0c51d38fb91bd9",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "docling",
       "display_name": "Docling",
       "version": "0.1.0",
@@ -1828,6 +1867,19 @@
         "pi"
       ],
       "core": true
+    },
+    {
+      "slug": "dokuwiki",
+      "display_name": "DokuWiki",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "File-based wiki with revision history and search. No kombify Wiki replication or native MCP.",
+      "contract_hash": "0ce7b190fb34371f9808b4896e13a8fd9fc9b5c0f15677b137af3b7f8ce5a419",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
     },
     {
       "slug": "dozzle",
@@ -1861,8 +1913,8 @@
       "display_name": "Ente Photos",
       "version": "0.1.0",
       "layer": "L3-application",
-      "description": "End-to-end encrypted photo library: Ente museum API server, Ente web apps and PostgreSQL. Needs an S3-compatible bucket for photo objects.",
-      "contract_hash": "247f90ca8688c6a206a26ab7ad216b377aaf1edf79f20b207551fbd145298431",
+      "description": "End-to-end encrypted photo library with Ente Museum API, Ente Web apps, PostgreSQL, same-host S3 object storage and a multi-endpoint gateway.",
+      "contract_hash": "67ccf7e96c9fbd2b45899aeb13090bced3b2ba7447f16094224611bccd863c21",
       "supported_contexts": [
         "local",
         "cloud",
@@ -1902,6 +1954,19 @@
       "layer": "L3-application",
       "description": "Forgejo community Git forge (Gitea fork) with pull requests, issues, packages and Actions.",
       "contract_hash": "94829daf25b28b6d041221719b7215c752effa0582d9f8570f1de7fd7cbfad32",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
+      "slug": "forgejo-runner",
+      "display_name": "Forgejo Actions Runner",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Forgejo Actions Runner executing inside a gVisor (`runsc`) sandbox with Docker disabled (`docker_host: \"-\"`) and zero host Docker socket exposure.",
+      "contract_hash": "9bae6149ca1d5d98557f3aad26728dbddedf1c0e8f3ff1bd0e80ec7654301199",
       "supported_contexts": [
         "local",
         "cloud",
@@ -2151,6 +2216,19 @@
       ]
     },
     {
+      "slug": "n8n",
+      "display_name": "n8n",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Self-hosted visual workflow editor (n8n 3.6.4 with PostgreSQL 18) on owner-operated home hardware. Sustainable Use License (owner hardware only, not a kombify-managed offering); private editor route, custody encryption key and telemetry disabled by default.",
+      "contract_hash": "12cbb7f49cd9396762eba66ed490823f607d291c57ada5787b2e2cd2f533cc3b",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "navidrome",
       "display_name": "Navidrome",
       "version": "0.1.0",
@@ -2168,14 +2246,27 @@
       "display_name": "Nextcloud",
       "version": "1.0.0",
       "layer": "L3-application",
-      "description": "Document management and collaboration suite for the files use case",
-      "contract_hash": "171411bf0bcb0a536c0ac38b11d14213fb744b9942d9d6c6508d4a390031256e",
+      "description": "Document management and collaboration with PostgreSQL 18 and Valkey 9",
+      "contract_hash": "5799c9698f907eb2d2143b64b05cf7f70903d14e2a177c0f2ebce4088d7baa94",
       "supported_contexts": [
         "local",
         "cloud",
         "pi"
       ],
       "core": true
+    },
+    {
+      "slug": "ntfy-live",
+      "display_name": "ntfy live relay",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Explicit live-only ntfy notification relay for connected clients. Disables persistent cache, SQL stores, native accounts, Web Push and attachments; optional administrator-only private route.",
+      "contract_hash": "d7babe2836ed6e64ec579ca8496afabbabccd084b65c59d1dbaca3686bf21cc6",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
     },
     {
       "slug": "ollama",
@@ -2218,6 +2309,32 @@
       "core": true
     },
     {
+      "slug": "opencode",
+      "display_name": "OpenCode Server",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Sandboxed OpenCode Server (`opencode serve`) coding agent orchestrator running under gVisor (`runsc`) with persistent state/workspace and no host Docker socket.",
+      "contract_hash": "decc0e2a2c00a78ed4091345c40a84954f22fc20fb8a38dbbfdbb93423a2295e",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
+      "slug": "openhab",
+      "display_name": "openHAB",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "An independent home automation hub for rules and bindings. Bridged networking needs explicit device addresses.",
+      "contract_hash": "c0b2c29e9eb033419c213915634eed4091beea3292ec4c621655c409953ef126",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "openhands",
       "display_name": "OpenHands",
       "version": "0.1.0",
@@ -2257,12 +2374,25 @@
       ]
     },
     {
+      "slug": "papra",
+      "display_name": "Papra",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Single-container document archive with local disk storage, SQLite full-text search and built-in OCR. Private use only; no Paperless-ngx data import.",
+      "contract_hash": "fb462556f03b656f6b5cfbe90530cc41846c6fc67607c5a9bda788f10899415a",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "passbolt",
       "display_name": "Passbolt CE",
       "version": "0.1.0",
       "layer": "L3-application",
-      "description": "Passbolt Community Edition: team password manager with end-to-end encryption and browser extensions, backed by MariaDB.",
-      "contract_hash": "afd30efd0fed2fe9631d5b72993bca855bbbd306f1b836e669cea545a4631d06",
+      "description": "Passbolt Community Edition team password manager with end-to-end encryption and browser extensions, backed by MariaDB.",
+      "contract_hash": "44b0956b864b4535be4727fd4aa8e64b251b8ad79d2a4c4f9ca801abccf76aa7",
       "supported_contexts": [
         "local",
         "cloud",
@@ -2276,6 +2406,19 @@
       "layer": "L3-application",
       "description": "Pelican Panel and Wings upstream catalog (upstream beta), a Game platform alternative. The native-v2 game workload owns executable configuration, owner bootstrap and the governed Wings lifecycle-owner approval (ADR-0043, ADR-0048).",
       "contract_hash": "4a067ff3422910d34a9151fb3078023fd750cd0341e12a9f8282228857adfecd",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
+      "slug": "pihole",
+      "display_name": "Pi-hole",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Opt-in filtered DNS on port 53535 for a trusted home LAN. No router, DHCP, NTP or host DNS changes.",
+      "contract_hash": "3e87de342ea3982a2b5b669c665ffa26103490ca07d8c0998a51b0589a8029a4",
       "supported_contexts": [
         "local",
         "cloud",
@@ -2316,6 +2459,19 @@
       "layer": "L3-application",
       "description": "Qdrant vector store for the chat module's knowledge base on the private AI network: collections persist in a backed-up volume, every request needs the API key from owner custody, no egress and no route.",
       "contract_hash": "b6a111ef2a52f2573c39dc19f91a4f5896729881d759324067aa5f25cec9dda8",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
+      "slug": "redroid",
+      "display_name": "Redroid (Android)",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Ephemeral Redroid Android 16 container over private ADB; requires verified Linux /dev/kvm and Android binder/ashmem kernel support and uses an ephemeral non-backed-up disk.",
+      "contract_hash": "3e03f7ec52ef4b34a1274793312e5e5dab4e036e8a779735a000ca2c2a76515c",
       "supported_contexts": [
         "local",
         "cloud",
@@ -2540,6 +2696,19 @@
       ]
     },
     {
+      "slug": "woodpecker",
+      "display_name": "Woodpecker CI",
+      "version": "0.1.0",
+      "layer": "L3-application",
+      "description": "Host-Docker-socket-free Woodpecker CI v3 control plane paired with a gVisor (`runsc`) local-backend agent.",
+      "contract_hash": "d981fc179f0e9cba8df3990d4b72c131551b7b8ee00c6506ee0405e6f0728fa7",
+      "supported_contexts": [
+        "local",
+        "cloud",
+        "pi"
+      ]
+    },
+    {
       "slug": "workbench-host",
       "display_name": "Workbench headless host",
       "version": "0.1.0",
@@ -2639,7 +2808,10 @@
         {
           "service_group_slug": "dev-platform",
           "role": "optional",
-          "selected_module_slug": "gitea"
+          "selected_module_slug": "gitea",
+          "alternative_module_slugs": [
+            "forgejo"
+          ]
         },
         {
           "service_group_slug": "file-sharing",
@@ -2653,12 +2825,16 @@
         },
         {
           "service_group_slug": "game-server",
-          "role": "optional"
+          "role": "optional",
+          "selected_module_slug": "calagopus",
+          "alternative_module_slugs": [
+            "pterodactyl"
+          ]
         },
         {
           "service_group_slug": "mail-server",
           "role": "optional",
-          "selected_module_slug": "stalwart"
+          "selected_module_slug": "roundcube"
         },
         {
           "service_group_slug": "media-streaming",
@@ -2723,7 +2899,7 @@
           "kind": "default",
           "is_default": true,
           "spec_hash": "23424987f6fd7dc188d7f5e8e834b4ffe3c8d05751b72b8fecd4ee2cce1a79c6",
-          "kit_definition_hash": "d87f7602823818f4a7457eac6cbbea210210a920747504e70b767692ac8b8865",
+          "kit_definition_hash": "c6a6a5d9d42b1b133f7aa5e772400b458f437db044265d84a857f69a18ba4c7d",
           "module_contract_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         }
       ]
@@ -2740,7 +2916,7 @@
           "slug": "default",
           "kind": "default",
           "is_default": true,
-          "kit_definition_hash": "ffb7fce233adb5af742c8e29bbf6180f0a76d9c10b509f8788ad0e1797ed0ecc"
+          "kit_definition_hash": "85057d2a595054c59bdf6f3f6347fa219c8acc7129ddd718769c3646b7eda28c"
         }
       ]
     },

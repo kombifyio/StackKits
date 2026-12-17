@@ -5,6 +5,8 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
 
 func (c *Compiler) buildInstall(spec *specView, resolved *resolution) (map[string]any, error) {
@@ -332,6 +334,46 @@ func buildRoute(profile *profileView, spec *specView, resolved *resolution, modu
 		if value, present := intent[optional]; present {
 			route[optional] = value
 		}
+	}
+	if moduleRef == enteorigins.ModuleRef {
+		hostValue, hostErr := stringField(intent, routePath, "host")
+		if hostErr != nil {
+			return nil, nil, nil, hostErr
+		}
+		pathValue, pathErr := stringField(intent, routePath, "path")
+		if pathErr != nil {
+			return nil, nil, nil, pathErr
+		}
+		tlsRequired, tlsReqErr := boolFieldDefault(resolvedTLS, routePath+".tls", "required", false)
+		if tlsReqErr != nil {
+			return nil, nil, nil, tlsReqErr
+		}
+		tlsMode, tlsModeErr := stringField(resolvedTLS, routePath+".tls", "mode")
+		if tlsModeErr != nil {
+			return nil, nil, nil, tlsModeErr
+		}
+		policyExposure, policyErr := stringField(resolvedAccess, routePath+".access", "policyExposure")
+		if policyErr != nil {
+			return nil, nil, nil, policyErr
+		}
+		if !enteorigins.IsAllowedPolicyExposure(policyExposure) {
+			return nil, nil, nil, fail(ErrProfileMismatch, routePath+".access.policyExposure", "Ente Photos only admits local-only or remote-private policy exposure")
+		}
+		origins, origErr := enteorigins.ValidateRoute(enteorigins.RouteInput{
+			Host:        hostValue,
+			Path:        pathValue,
+			Port:        port,
+			Protocol:    protocol,
+			Exposure:    exposure,
+			IngressAuth: endpoint.ingressAuth,
+			TLSRequired: tlsRequired,
+			TLSMode:     tlsMode,
+		})
+		if origErr != nil {
+			return nil, nil, nil, fail(ErrProfileMismatch, routePath, "%v", origErr)
+		}
+		route["host"] = origins.PhotosHost
+		route["path"] = enteorigins.RequiredPath
 	}
 	return route, backendPool, healthGate, nil
 }

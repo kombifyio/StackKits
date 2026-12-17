@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 )
@@ -79,6 +81,24 @@ func wikiRegistryDirectory(args []string, directory string) (string, error) {
 		return "", err
 	}
 	defer tx.Close()
+	// Both alternatives share stackkit-wiki-<node>. Bind pull authority to
+	// the actual single pinned service, even when old registry files remain.
+	compose, meta, err := tx.ReadStableBounded("compose.yaml", standaloneComposeOutputMax)
+	if err != nil || meta == nil || !meta.Mode().IsRegular() {
+		return "", errors.New("Wiki Compose custody is unavailable")
+	}
+	var document standaloneComposeDocument
+	decoderYAML := yaml.NewDecoder(bytes.NewReader(compose))
+	decoderYAML.KnownFields(true)
+	if decoderYAML.Decode(&document) != nil || decoderYAML.Decode(new(any)) != io.EOF || document.Name != args[2] || len(document.Services) != 1 {
+		return "", errors.New("Wiki Compose custody differs from its single service project")
+	}
+	if service, ok := document.Services["dokuwiki"]; ok && admittedWikiImage("stackkits-dokuwiki-runtime", service.Image) {
+		return "", nil
+	}
+	if !admittedWikiImage("stackkits-wiki-runtime", document.Services["wiki"].Image) {
+		return "", errors.New("Wiki Compose image is not an admitted release")
+	}
 	data, info, err := tx.ReadStableBounded("files/config.json", 64<<10)
 	if err != nil || info == nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
 		return "", errors.New("Wiki registry custody must be a private regular file")
@@ -106,6 +126,15 @@ func wikiRegistryDirectory(args []string, directory string) (string, error) {
 		return "", errWikiPullGrantExpired
 	}
 	return filepath.Join(directory, "files"), nil
+}
+
+func admittedWikiImage(module, image string) bool {
+	for _, release := range architecturev2renderer.AdmittedWorkloadReleases(module) {
+		if image == release.Ref+"@"+release.Digest {
+			return true
+		}
+	}
+	return false
 }
 
 // Expiry prevents registry access, while Docker can still use its exact pinned

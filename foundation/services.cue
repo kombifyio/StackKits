@@ -254,7 +254,7 @@ package foundation
 	required:    false
 	enabled:     true // Mandatory passkey identity default; the engine refuses to disable PocketID (internal/cue/bridge.go)
 	image:       "ghcr.io/pocket-id/pocket-id"
-	tag:         "v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+	tag:         "v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
 	description: "OIDC identity provider with passkey authentication. Manage users and SSO clients."
 	needs: ["traefik"]
 
@@ -263,13 +263,13 @@ package foundation
 
 	network: {
 		ports: [
-			{host: 4003, container: 80, protocol: "tcp", description: "Web UI"},
+			{host: 4003, container: 1411, protocol: "tcp", description: "Web UI"},
 		]
 		traefik: {
 			enabled: true
 			rule:    "Host(`id.{{.domain}}`)"
 			tls:     true
-			port:    80
+			port:    1411
 		}
 	}
 
@@ -281,24 +281,31 @@ package foundation
 	volumes: [
 		{
 			source:      "pocketid-data"
-			target:      "/app/backend/data"
+			target:      "/app/data"
 			type:        "volume"
 			backup:      true
 			description: "PocketID database and config"
 		},
+		{
+			source:      "pocketid-cache"
+			target:      "/app/cache"
+			type:        "volume"
+			backup:      false
+			description: "Rebuildable Pocket ID cache"
+		},
 	]
 
 	environment: {
-		"TZ":             "Europe/Berlin"
-		"PUBLIC_APP_URL": "https://id.{{.domain}}"
-		"TRUST_PROXY":    "true"
+		"TZ":          "Europe/Berlin"
+		"APP_URL":     "https://id.{{.domain}}"
+		"TRUST_PROXY": "true"
 	}
 
 	healthCheck: {
 		enabled: true
 		http: {
-			path:   "/api/health"
-			port:   80
+			path:   "/healthz"
+			port:   1411
 			scheme: "http"
 		}
 		interval:    "30s"
@@ -318,7 +325,7 @@ package foundation
 		"traefik.http.routers.pocketid.entrypoints":               "websecure"
 		"traefik.http.routers.pocketid.rule":                      "Host(`id.{{.domain}}`)"
 		"traefik.http.routers.pocketid.tls.certresolver":          "letsencrypt"
-		"traefik.http.services.pocketid.loadbalancer.server.port": "80"
+		"traefik.http.services.pocketid.loadbalancer.server.port": "1411"
 		// Layer classification
 		"stackkit.layer":      "2-platform"
 		"stackkit.managed-by": "terraform"

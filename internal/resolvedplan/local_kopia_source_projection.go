@@ -3,6 +3,7 @@ package resolvedplan
 import (
 	"encoding/json"
 	"fmt"
+	"net/netip"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
@@ -226,6 +227,10 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 		if err != nil {
 			return nil, nil, err
 		}
+		activeComponents := make(map[string]struct{}, len(components))
+		for _, component := range components {
+			activeComponents[component.ComponentRef] = struct{}{}
+		}
 		for _, nodeRef := range nodeRefs {
 			siteRef, exists := nodeSites[nodeRef]
 			if !exists {
@@ -246,6 +251,9 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 				Components:     append([]localbackuppolicy.ApplicationRuntimeComponent(nil), components...),
 			})
 			for _, allocation := range selected {
+				if _, active := activeComponents[allocation.componentRef]; !active {
+					continue
+				}
 				applications = append(applications, localbackuppolicy.ApplicationVolume{
 					WorkloadRef: workloadRef, SiteRef: siteRef, NodeRef: nodeRef,
 					ComposeProject: localbackuppolicy.ApplicationComposeProjectName(workloadRef, nodeRef),
@@ -388,9 +396,9 @@ func localKopiaRuntimeComponents(module map[string]any, path string) ([]localbac
 	return components, nil
 }
 
-// localKopiaModuleSettingOn reports whether a render unit of the module sets
-// the owner setting to true, the value the workload renderer gates on; an
-// absent setting is off.
+// localKopiaModuleSettingOn reports whether a render unit of the module enables
+// the owner setting: true for boolean toggles, or a canonical RFC 1918 IPv4
+// address for homekit-bridge-ip; an absent or empty setting is off.
 func localKopiaModuleSettingOn(module map[string]any, setting string) bool {
 	units, _ := module["renderUnits"].([]any)
 	for _, raw := range units {
@@ -398,6 +406,13 @@ func localKopiaModuleSettingOn(module map[string]any, setting string) bool {
 		values, _ := unit["values"].(map[string]any)
 		if enabled, _ := values[setting].(bool); enabled {
 			return true
+		}
+		if setting == "homekit-bridge-ip" {
+			if ip, _ := values[setting].(string); ip != "" {
+				if addr, err := netip.ParseAddr(ip); err == nil && addr.Is4() && addr.IsPrivate() && addr.String() == ip {
+					return true
+				}
+			}
 		}
 	}
 	return false

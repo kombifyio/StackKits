@@ -12,10 +12,12 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/hostcustody"
+	"github.com/kombifyio/stackkits/internal/installer"
 	"github.com/kombifyio/stackkits/internal/lancert"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/internal/remotereach"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 )
 
@@ -67,27 +69,56 @@ func newReachRegistrationCommand() *cobra.Command {
 	set.Flags().StringVar(&api, "api", mereach.DefaultAPI, "kombify Me API root")
 	_ = set.MarkFlagRequired("base")
 	_ = set.MarkFlagRequired("key-file")
+	var removeLocalOnly bool
 	remove := &cobra.Command{
-		Use: "remove", Short: "Delete the Me registration key from Owner custody", Args: cobra.NoArgs, SilenceUsage: true,
+		Use: "remove", Short: "Revoke the Me enrollment at kombify Me and delete the registration and Ed25519 key from Owner custody", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if err := mereach.RemoveRegistration(getWorkDir()); err != nil {
-				return err
+			if removeLocalOnly {
+				if err := mereach.RemoveRegistration(getWorkDir()); err != nil {
+					return err
+				}
+				fmt.Fprintln(cmd.OutOrStdout(), "Me registration removed locally from Owner custody (remote enrollment untouched).")
+				return nil
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "Me registration removed from Owner custody.")
+			ctx, cancel := context.WithTimeout(commandContext(cmd), 20*time.Second)
+			defer cancel()
+			res, err := mereach.RevokeAndRemoveRegistration(ctx, getWorkDir(), nil)
+			if err != nil {
+				return fmt.Errorf("reach: could not revoke enrollment at kombify Me (rerun when online, or pass --local-only to clear only local files): %w", err)
+			}
+			switch {
+			case res.Legacy:
+				fmt.Fprintln(cmd.OutOrStdout(), "Legacy Me registration removed from Owner custody.")
+			case res.AlreadyAbsent:
+				fmt.Fprintln(cmd.OutOrStdout(), "Me registration was already absent or revoked at kombify Me and was removed from Owner custody.")
+			case res.BaseDeleted:
+				fmt.Fprintf(cmd.OutOrStdout(), "Me enrollment %s revoked at kombify Me (base deleted) and removed from Owner custody.\n", res.EnrollmentID)
+			default:
+				fmt.Fprintf(cmd.OutOrStdout(), "Me enrollment %s revoked at kombify Me and removed from Owner custody.\n", res.EnrollmentID)
+			}
 			return nil
 		},
 	}
+	remove.Flags().BoolVar(&removeLocalOnly, "local-only", false, "Delete only local custody files without revoking the enrollment at kombify Me")
 	domain := &cobra.Command{
 		Use: "domain", Short: "Print the verified registration domain, or nothing if not registered", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			registration, err := mereach.LoadRegistration(getWorkDir())
+			registration, err := mereach.LoadStoredRegistration(getWorkDir())
 			if errors.Is(err, mereach.ErrNoRegistration) {
 				return nil
 			}
 			if err != nil {
 				return err
 			}
-			if strings.TrimRight(registration.API, "/") != mereach.DefaultAPI {
+			if registration.Status == mereach.StatusPendingVerification || registration.Base == "" {
+				lang := installer.ResolveLanguage("")
+				return mereach.Decision4GuidancePendingLang(
+					lang,
+					mereach.ErrRegistrationPending,
+					installer.Msg(lang, "me_verification_pending"),
+				)
+			}
+			if strings.TrimRight(registration.API, "/") != strings.TrimRight(mereach.DefaultAPI, "/") {
 				return errors.New("reach: the install domain requires a registration issued by kombify Me")
 			}
 			ctx, cancel := context.WithTimeout(commandContext(cmd), 20*time.Second)
@@ -106,7 +137,116 @@ func newReachRegistrationCommand() *cobra.Command {
 			return err
 		},
 	}
-	command.AddCommand(set, remove, domain)
+	var enrollEmail, enrollName, enrollAPI string
+	var enrollWait, enrollNonInteractive, enrollJSON bool
+	var enrollTimeout time.Duration
+	enroll := &cobra.Command{
+		Use:   "enroll",
+		Short: "Register this homelab at kombify Me, wait for email verification and allocate <base>.kombify.me",
+		Long: "Starts or resumes self-hosted kombify Me enrollment with Ed25519 proof of possession and the owner email " +
+			"(no kombify account needed), stores the Ed25519 enrollment key and kbi_ key 0600 in Owner custody after " +
+			"registration succeeds, polls until the emailed verification link activates the enrollment, allocates " +
+			"<base>.kombify.me, and prints the verified install domain.",
+		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			root := getWorkDir()
+			email := strings.TrimSpace(enrollEmail)
+			if email == "" {
+				if owner, err := localevidence.LoadOwnerCustody(root); err == nil {
+					email = strings.TrimSpace(owner.PocketID.Email)
+				}
+			}
+			if email == "" {
+				email = strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_EMAIL"))
+			}
+			name := strings.TrimSpace(enrollName)
+			if name == "" {
+				name, _ = architectureV2InitName(root)
+			}
+			apiRoot := strings.TrimSpace(enrollAPI)
+			timeout := enrollTimeout
+			if !cmd.Flags().Changed("timeout") {
+				if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_TIMEOUT")); raw != "" {
+					if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+						timeout = parsed
+					}
+				}
+			}
+			pollInterval := 3 * time.Second
+			if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_POLL_INTERVAL")); raw != "" {
+				if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
+					pollInterval = parsed
+				}
+			}
+			lang := installer.ResolveLanguage("")
+			result, err := mereach.Enroll(commandContext(cmd), root, mereach.EnrollOptions{
+				Email:          email,
+				HomelabName:    name,
+				API:            apiRoot,
+				AcceptLanguage: lang,
+				NonInteractive: enrollNonInteractive,
+				Wait:           enrollWait && !enrollNonInteractive,
+				PollInterval:   pollInterval,
+				Timeout:        timeout,
+				OnPending: func(targetEmail string) {
+					fmt.Fprintln(cmd.ErrOrStderr(), installer.Msg(lang, "me_verify_click", targetEmail))
+				},
+			})
+			if err != nil {
+				return err
+			}
+			if enrollJSON {
+				return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", map[string]any{
+					"domain": result.Domain,
+					"base":   result.Registration.Base,
+					"status": result.Registration.Status,
+					"reused": result.Reused,
+				})
+			}
+			_, err = fmt.Fprintln(cmd.OutOrStdout(), result.Domain)
+			return err
+		},
+	}
+	enroll.Flags().StringVar(&enrollEmail, "email", "", "Owner email address for kombify Me verification")
+	enroll.Flags().StringVar(&enrollName, "name", "", "Homelab label used to allocate <base>.kombify.me")
+	enroll.Flags().StringVar(&enrollAPI, "api", mereach.DefaultAPI, "kombify Me API root")
+	enroll.Flags().BoolVar(&enrollWait, "wait", true, "Wait for email verification and continue automatically once verified")
+	enroll.Flags().DurationVar(&enrollTimeout, "timeout", 10*time.Minute, "Maximum time to wait for email verification")
+	enroll.Flags().BoolVar(&enrollNonInteractive, "non-interactive", false, "Fail closed if no verified registration is staged")
+	enroll.Flags().BoolVar(&enrollJSON, "json", false, "Emit JSON")
+	var defaultsField string
+	var defaultsJSON bool
+	defaults := &cobra.Command{
+		Use:   "defaults",
+		Short: "Print the compiled managed address parent, sign-in parent and Me API base",
+		Args:  cobra.NoArgs, SilenceUsage: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			values := map[string]any{
+				"addressParent": mereach.Zone,
+				"signInParent":  mereach.SignInParentDomain,
+				"meApiBase":     mereach.DefaultAPI,
+			}
+			if defaultsJSON {
+				return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", values)
+			}
+			switch strings.TrimSpace(defaultsField) {
+			case "", "address-parent":
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), mereach.Zone)
+				return err
+			case "sign-in-parent":
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), mereach.SignInParentDomain)
+				return err
+			case "me-api":
+				_, err := fmt.Fprintln(cmd.OutOrStdout(), mereach.DefaultAPI)
+				return err
+			default:
+				return fmt.Errorf("reach: unknown defaults field %q (expected address-parent, sign-in-parent or me-api)", defaultsField)
+			}
+		},
+	}
+	defaults.Flags().StringVar(&defaultsField, "field", "address-parent", "Field to print: address-parent, sign-in-parent or me-api")
+	defaults.Flags().BoolVar(&defaultsJSON, "json", false, "Emit JSON")
+	command.AddCommand(set, remove, domain, enroll, defaults)
 	return command
 }
 
@@ -162,12 +302,8 @@ func reachDomain(root string) (string, error) {
 // reservedHomelabName is a special-use name no public DNS, certificate or
 // reach path carries (lab.home included).
 func reservedHomelabName(name string) bool {
-	for _, suffix := range []string{"localhost", "local", "internal", "arpa", "test", "invalid", "example", "home", "lan"} {
-		if name == suffix || strings.HasSuffix(name, "."+suffix) {
-			return true
-		}
-	}
-	return false
+	_, source := resolvedplan.ResolveIdentityOrigin(name, "")
+	return source == "local-only" || source == "reserved-name"
 }
 
 func requireReachHost() error {
@@ -224,6 +360,10 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		client := mereach.Client{Registration: registration}
 		me = client
 		if _, err := client.EnableTunnel(ctx); err != nil {
+			var apiErr *mereach.APIError
+			if errors.As(err, &apiErr) && apiErr.IsPlanEntitlementRefusal() {
+				return fmt.Errorf("reach: kombify Me refused tunnel ingress (me_ingress_plan_required): %s", apiErr.PlanEntitlementGuidance())
+			}
 			return fmt.Errorf("reach: enable tunnel mode at kombify Me: %w", err)
 		}
 		view, delivered, err := client.DeliverToken(ctx, time.Now)

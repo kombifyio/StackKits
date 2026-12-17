@@ -247,20 +247,22 @@ func planDigest(p *adoptionPlan, req AdoptionRequest) string {
 		}
 	}
 	return hash(struct {
-		ContainerID         string
-		Application         *contract.Application
-		HiddenKeys          []string
-		SecretKeys          []string
-		Rows                []AdoptionRow
-		Source              *nativehost.OwnAdoptionMount
-		ServiceSources      map[string]nativehost.OwnAdoptionMount
-		Originals           []AdoptionOriginalContainer
-		AdoptComposeProject bool
-		HTTPService         string
-		Installation        contract.Installation
-		HelperImage         string
-		Offline             bool
-	}{p.result.ContainerID, p.result.Application, p.result.HiddenKeys, p.result.SecretKeys, rows, p.source, p.serviceSources, p.originals, req.AdoptComposeProject, req.HTTPService, req.Installation, req.HelperImage, req.Offline})
+		ContainerID           string
+		Application           *contract.Application
+		HiddenKeys            []string
+		SecretKeys            []string
+		Rows                  []AdoptionRow
+		Source                *nativehost.OwnAdoptionMount
+		ServiceSources        map[string]nativehost.OwnAdoptionMount
+		Originals             []AdoptionOriginalContainer
+		AdoptComposeProject   bool
+		HTTPService           string
+		SecurityObservability bool
+		MonitoringIntegration bool
+		Installation          contract.Installation
+		HelperImage           string
+		Offline               bool
+	}{p.result.ContainerID, p.result.Application, p.result.HiddenKeys, p.result.SecretKeys, rows, p.source, p.serviceSources, p.originals, req.AdoptComposeProject, req.HTTPService, req.SecurityObservability, req.MonitoringIntegration, req.Installation, req.HelperImage, req.Offline})
 }
 
 func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionDocker, req AdoptionRequest, hooks AdoptionHooks) (AdoptionResult, error) {
@@ -281,6 +283,7 @@ func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionD
 			result := emptyAdoptionResult("adopt")
 			result.Checkpoint, result.Name, result.ContainerID, result.Outcome, result.Admissible = &prior, prior.Name, prior.ContainerID, "adopted", true
 			result.PlanDigest = prior.PlanDigest
+			result.SourceImage, result.SourceImages, result.IntegrationOptions = prior.SourceImage, prior.SourceImages, prior.IntegrationOptions
 			if !prior.RetainUntil.IsZero() {
 				result.RetainUntil = &prior.RetainUntil
 			}
@@ -313,7 +316,7 @@ func adopt(ctx context.Context, workspace string, docker nativehost.OwnAdoptionD
 		result.Outcome = "refused"
 		return result, errors.New("the plan is not admissible; see the refused rows (nothing was stopped)")
 	}
-	checkpoint := AdoptionCheckpoint{APIVersion: adoptionCheckpointVersion, Name: app.Name, ContainerID: result.ContainerID, ComposeProject: p.composeProject, PlanDigest: req.PlanDigest, OperationID: req.OperationID, OriginalRunning: p.running, OriginalRestartPolicy: p.restart, Phase: "stopping-original", At: time.Now().UTC()}
+	checkpoint := AdoptionCheckpoint{APIVersion: adoptionCheckpointVersion, Name: app.Name, ContainerID: result.ContainerID, ComposeProject: p.composeProject, PlanDigest: req.PlanDigest, OperationID: req.OperationID, OriginalRunning: p.running, OriginalRestartPolicy: p.restart, Phase: "stopping-original", SourceImage: result.SourceImage, SourceImages: result.SourceImages, IntegrationOptions: result.IntegrationOptions, At: time.Now().UTC()}
 	if result.Data != nil {
 		checkpoint.DataSource, checkpoint.DataVolume = result.Data.Source, result.Data.Volume
 	}
@@ -626,6 +629,7 @@ func verifyAdoption(ctx context.Context, workspace string, docker nativehost.Own
 		return result, err
 	}
 	result.Checkpoint, result.Name, result.ContainerID = &checkpoint, checkpoint.Name, checkpoint.ContainerID
+	result.SourceImage, result.SourceImages, result.IntegrationOptions = checkpoint.SourceImage, checkpoint.SourceImages, checkpoint.IntegrationOptions
 	if !checkpoint.RetainUntil.IsZero() {
 		result.RetainUntil = &checkpoint.RetainUntil
 	}
@@ -642,6 +646,12 @@ func verifyAdoption(ctx context.Context, workspace string, docker nativehost.Own
 	}
 	app := record.Bundle.Application
 	result.Application = &app
+	if app.IntegrationOptions != nil {
+		result.IntegrationOptions = app.IntegrationOptions
+	}
+	if app.AdoptedFrom != nil && app.AdoptedFrom.SourceImage != "" {
+		result.SourceImage = app.AdoptedFrom.SourceImage
+	}
 	result.OutboundInternet = app.OutboundEnabled()
 	if app.PublishedPorts != nil {
 		result.PublishedPorts = app.PublishedPorts

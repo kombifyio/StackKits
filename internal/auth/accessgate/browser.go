@@ -19,20 +19,32 @@ import (
 // device. A third-party app sends its per-device app pass in HeaderAppPass on
 // the routes the Owner opened to apps away.
 const (
-	// LaunchPath is reserved on every gated host for the launch exchange.
+	// LaunchPath is reserved on every gated host for the device-bound launch exchange.
 	LaunchPath = "/.well-known/stackkit/launch"
+	// KombifyLaunchPath is reserved on user-route hosts for the device-less
+	// kombify-account browser launch exchange (D-2026-12-16-08). Vault-only and
+	// privileged hosts refuse it fail-closed before any launcher runs.
+	KombifyLaunchPath = "/.well-known/stackkit/kombify-launch"
 	// DBSCRegisterPath and DBSCRefreshPath are the browser-native device-bound
 	// session endpoints (identity.HomeDBSCHandler), reserved on every gated host.
 	// They answer 2xx bodies a forward-auth call cannot carry, so the gate only
 	// lets them through to the Gate listener, which authenticates them itself.
 	DBSCRegisterPath = "/.well-known/stackkit/dbsc/register"
 	DBSCRefreshPath  = "/.well-known/stackkit/dbsc/refresh"
-	// SessionCookie is the gate's per-host browser session.
+	// SessionCookie is the gate's per-host device-backed browser session.
 	SessionCookie = "__Host-stackkit-session"
-	// LaunchStateCookie binds a launch to the browser the gate sent to the Hub.
+	// KombifySessionCookie is the gate's per-host device-less kombify-account
+	// browser session (D-2026-12-16-08). Keeping it separate from SessionCookie
+	// ensures a kombify launch on a mixed host never overwrites a passkey/Vault
+	// session and never presents a kombify token to VerifyBrowserSession or DBSC.
+	KombifySessionCookie = "__Host-stackkit-kombify-session"
+	// LaunchStateCookie binds a Hub launch round-trip to the browser the gate
+	// redirected to the Hub. The gate mints it before the user chooses between
+	// homelab passkey and kombify sign-in at the Hub and clears it on exchange.
 	LaunchStateCookie = "__Host-stackkit-launch"
 
-	launchStateLifetime = 5 * time.Minute
+	launchStateLifetime       = 5 * time.Minute
+	kombifySessionMaxLifetime = time.Hour
 )
 
 // BrowserLauncher is the gate's seam to the Hub launch (internal/identity).
@@ -53,6 +65,21 @@ type LaunchRequest struct {
 	State      string
 	Target     string
 	Home       bool
+}
+
+// KombifyBrowserLauncher exchanges a device-less kombify-account launch code
+// for a host-scoped kombify-account session (capped at 1 h, no DBSC).
+type KombifyBrowserLauncher interface {
+	CompleteKombifyLaunch(ctx context.Context, launch KombifyLaunchRequest) (string, time.Duration, error)
+}
+
+// KombifyLaunchRequest is one device-less kombify-account launch exchange.
+type KombifyLaunchRequest struct {
+	Host   string
+	Code   string
+	State  string
+	Target string
+	Home   bool
 }
 
 // SessionRegistrar is an optional seam of the launcher: the browser-native
@@ -121,6 +148,60 @@ func (g *Gate) completeLaunch(ctx context.Context, request Request, host string,
 	return decision
 }
 
+// completeKombifyLaunch exchanges a device-less kombify-account launch code on
+// an admitted AuthenticationHuman user route. Vault and privileged hosts are
+// refused before this runs, and mixed hosts refuse any target path outside
+// KombifySessionAllowed. Sessions are capped at 1 hour and never offer DBSC.
+func (g *Gate) completeKombifyLaunch(ctx context.Context, request Request, host string, remote bool) Decision {
+	if g.kombifyLauncher == nil {
+		return deny(http.StatusForbidden, ReasonBrowserSessionsUnavailable)
+	}
+	_, rawQuery, _ := strings.Cut(request.URI, "?")
+	query, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return deny(http.StatusBadRequest, ReasonLaunchMalformed)
+	}
+	values := map[string]string{}
+	for _, name := range []string{"state", "code", "target"} {
+		if len(query[name]) != 1 || query[name][0] == "" {
+			return deny(http.StatusBadRequest, ReasonLaunchMalformed)
+		}
+		values[name] = query[name][0]
+	}
+	if !validLaunchTarget(values["target"], host) {
+		return deny(http.StatusBadRequest, ReasonLaunchMalformed)
+	}
+	parsedTarget, err := url.Parse(values["target"])
+	if err != nil {
+		return deny(http.StatusBadRequest, ReasonLaunchMalformed)
+	}
+	targetPath := parsedTarget.Path
+	if targetPath == "" {
+		targetPath = "/"
+	}
+	targetRoute, found := g.table.Lookup(host, targetPath)
+	if !found || !targetRoute.KombifySessionAllowed(targetPath) || (remote && targetRoute.Exposure == ExposureLocalOnly) {
+		return deny(http.StatusForbidden, ReasonLaunchHostRefused)
+	}
+	state, ok := singleCookie(request.Header, LaunchStateCookie)
+	if !ok || subtle.ConstantTimeCompare([]byte(state), []byte(values["state"])) != 1 {
+		return deny(http.StatusForbidden, ReasonLaunchStateMismatch)
+	}
+	session, lifetime, err := g.kombifyLauncher.CompleteKombifyLaunch(ctx, KombifyLaunchRequest{
+		Host: host, Code: values["code"], State: values["state"], Target: values["target"], Home: !remote,
+	})
+	if err != nil || session == "" || lifetime <= 0 {
+		return deny(http.StatusUnauthorized, ReasonLaunchRefused)
+	}
+	if lifetime > kombifySessionMaxLifetime {
+		lifetime = kombifySessionMaxLifetime
+	}
+	return Decision{Status: http.StatusFound, Reason: ReasonBrowserSessionStarted, Redirect: values["target"], Cookies: []*http.Cookie{
+		hostCookie(KombifySessionCookie, session, lifetime),
+		hostCookie(LaunchStateCookie, "", -1),
+	}}
+}
+
 // validLaunchTarget admits only an absolute https URL on exactly host with no
 // userinfo, fragment, backslashes, control characters or non-canonical path.
 func validLaunchTarget(target, host string) bool {
@@ -171,6 +252,25 @@ func (g *Gate) hostTakesBrowserSessions(host string, remote bool) bool {
 	return false
 }
 
+// hostTakesKombifySessions admits hosts that serve a reachable
+// AuthenticationHuman PrivilegeUser route on this listener; personal Vault,
+// privileged hosts, local-only hosts on the remote listener, and LAN calls on
+// a Cloud core without a LAN listener always return false.
+func (g *Gate) hostTakesKombifySessions(host string, remote bool) bool {
+	if !remote && !g.table.LANListener {
+		return false
+	}
+	for _, route := range g.table.Routes {
+		if route.Host != host || !route.KombifySessionAllowed(route.Path) {
+			continue
+		}
+		if !remote || route.Exposure != ExposureLocalOnly {
+			return true
+		}
+	}
+	return false
+}
+
 // sendToHub answers a navigation without a session: to the Hub's launch page
 // for this exact URL, with a fresh launch state cookie on this host. Any other
 // request gets the plain denial.
@@ -199,7 +299,7 @@ func (g *Gate) sendToHub(request Request, host, method string, reason Reason) De
 // answer stays the same 401; only the stable reason code differs, so a routed
 // denial is never mistaken for a browser that carried no session at all.
 func refusedSessionReason(request Request, method string, reason Reason) Reason {
-	if !hasCookie(request.Header, SessionCookie) {
+	if !hasCookie(request.Header, SessionCookie) && !hasCookie(request.Header, KombifySessionCookie) {
 		return reason
 	}
 	switch strings.ToUpper(method) {
@@ -239,6 +339,32 @@ func (g *Gate) browserSession(ctx context.Context, host string, request Request)
 	}
 	principal, err := g.browsers.VerifyBrowserSession(ctx, host, request.HTTP)
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
+}
+
+// kombifySession returns the device-less principal of a kombify-account
+// browser session on an admitted AuthenticationHuman user route. It enforces
+// the same cross-origin state-change guard as browserSession and refuses any
+// principal that claims a device or another auth method.
+func (g *Gate) kombifySession(ctx context.Context, route Route, host, path string, request Request) (Principal, bool) {
+	if !route.KombifySessionAllowed(path) || g.kombifySessions == nil || request.HTTP == nil {
+		return Principal{}, false
+	}
+	switch strings.ToUpper(request.Method) {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+	default:
+		if site := request.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
+			return Principal{}, false
+		}
+	}
+	principal, err := g.kombifySessions.VerifyKombifySession(ctx, host, request.HTTP)
+	if err != nil || principal.Subject == "" || principal.Device != "" || principal.AuthMethod != AuthMethodKombifyAccount {
+		return Principal{}, false
+	}
+	now := g.now()
+	if principal.ExpiresAt.IsZero() || !now.Before(principal.ExpiresAt) || principal.ExpiresAt.After(now.Add(kombifySessionMaxLifetime)) {
+		return Principal{}, false
+	}
+	return principal, true
 }
 
 // appPass returns the principal of the request's app pass on a route the

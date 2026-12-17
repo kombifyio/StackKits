@@ -53,6 +53,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-speech-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-speech-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-speech-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-speech-kombify-session.rule: Host(`speech.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-speech-kombify-session.service: stackkit-speech
+            traefik.http.routers.stackkit-speech-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-speech-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-speech-remote.entrypoints: remote
             traefik.http.routers.stackkit-speech-remote.rule: Host(`speech.home.example`)
             traefik.http.routers.stackkit-speech-remote.service: stackkit-speech

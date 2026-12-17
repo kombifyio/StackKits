@@ -102,6 +102,7 @@ type architectureV2InitInput struct {
 	ModuleProfiles        map[string]architecturev2.ModuleProfileOverride `json:"module_profiles,omitempty" jsonschema:"explicit profiles keyed by selected module ID"`
 	UseCases              []string                                        `json:"use_cases,omitempty" jsonschema:"selected optional use-case IDs"`
 	DataCapacityDemands   map[string]architecturev2.DataCapacityIntent    `json:"data_capacity,omitempty" jsonschema:"explicit new-data budget inputs per selected data binding; CUE computes the requirement"`
+	PlatformServices      map[string]string                               `json:"platform_services,omitempty" jsonschema:"service to installable option ID from stackkit_platform_catalog; reach and VPN require separate activation"`
 	UseCaseAlternatives   map[string]string                               `json:"use_case_alternatives,omitempty" jsonschema:"explicit alternative for every selected and required use case"`
 	Platform              string                                          `json:"platform,omitempty" jsonschema:"declared workload runtime adapter"`
 	OwnerEmail            string                                          `json:"owner_email,omitempty" jsonschema:"email address of the person who becomes the first owner of the homelab; required on a fresh workspace, optional only when this workspace already has an established owner"`
@@ -214,6 +215,16 @@ func (a *App) apiEndpoint(ctx context.Context, req *mcp.CallToolRequest, in endp
 
 func (a *App) getOpenAPISpec(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	return TextResult(openAPISpec()), nil, nil
+}
+
+func (a *App) platformCatalog(_ context.Context, _ *mcp.CallToolRequest, in struct {
+	Kit string `json:"kit,omitempty"`
+}) (*mcp.CallToolResult, any, error) {
+	catalog, err := architecturev2.EmbeddedPlatformCatalog(in.Kit)
+	if err != nil {
+		return nil, nil, err
+	}
+	return JSONResult(catalog), catalog, nil
 }
 
 func (a *App) useCaseComputeTiers(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -477,7 +488,7 @@ func (a *App) stateConsole(ctx context.Context, req *mcp.CallToolRequest, _ stru
 		},
 		"domain_options": []map[string]string{
 			{"id": "local", "domain": models.DomainHomeLab},
-			{"id": "managed", "domain": "kombify.me"},
+			{"id": "managed", "domain": models.DomainKombifyMe},
 			{"id": "custom", "domain": "<custom-domain>"},
 		},
 		"stackkits": []map[string]string{
@@ -740,6 +751,9 @@ func (a *App) stackkitInitV2(ctx context.Context, req *mcp.CallToolRequest, in a
 	args = appendOptionalFlag(args, "--platform", in.Platform)
 	for _, id := range in.UseCases {
 		args = append(args, "--use-case", id)
+	}
+	for _, id := range sortedProfileKeys(in.PlatformServices) {
+		args = append(args, "--platform-service", id+"="+in.PlatformServices[id])
 	}
 	for _, id := range sortedProfileKeys(in.UseCaseAlternatives) {
 		args = append(args, "--use-case-alternative", id+"="+in.UseCaseAlternatives[id])

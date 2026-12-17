@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
 
 var sessionHostPattern = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$`)
@@ -38,12 +40,13 @@ func (t SessionTopology) ValidateTransitionFrom(before SessionTopology) error {
 	if err := t.Validate(); err != nil {
 		return err
 	}
+	managedParent := foundation.ManagedAddressParentDomain
 	zone := strings.TrimPrefix(t.TinyAuthHost, "auth.")
-	label := strings.TrimSuffix(zone, ".kombify.me")
+	label := strings.TrimSuffix(zone, "."+managedParent)
 	if t.PocketIDHost != before.PocketIDHost || zone == t.TinyAuthHost ||
-		t.HubHost != "base."+zone || zone != label+".kombify.me" ||
+		t.HubHost != "base."+zone || zone != label+"."+managedParent ||
 		!prefixPattern.MatchString(label) || len(label) > 63 {
-		return fmt.Errorf("session routes must retain PocketID and share one private kombify.me installation zone")
+		return fmt.Errorf("session routes must retain PocketID and share one private %s installation zone", managedParent)
 	}
 	return nil
 }
@@ -91,12 +94,13 @@ func BindSessionZone(canonical []byte, zone string) ([]byte, error) {
 	if kit["slug"] != "cloud-kit" || platform["management"] != "standalone" || len(workloads) != 1 || core["alternative"] != "standalone-compose" {
 		return nil, fmt.Errorf("cloud_session_transition_unsupported: session route transition requires an installed standalone core-only Cloud kit")
 	}
+	managedParent := foundation.ManagedAddressParentDomain
 	network, _ := spec["network"].(map[string]any)
 	domain, _ := network["domain"].(map[string]any)
-	if domain["base"] != "kombify.me" || domain["subdomainPrefix"] == nil {
-		return nil, fmt.Errorf("cloud_session_transition_unsupported: session route transition requires the retained flat kombify.me layout")
+	if domain["base"] != managedParent || domain["subdomainPrefix"] == nil {
+		return nil, fmt.Errorf("cloud_session_transition_unsupported: session route transition requires the retained flat %s layout", managedParent)
 	}
-	zoneDomain := zone + ".kombify.me"
+	zoneDomain := zone + "." + managedParent
 	routes, _ := spec["routes"].(map[string]any)
 	if len(routes) != 3 {
 		return nil, fmt.Errorf("cloud_session_transition_unsupported: session route transition requires exactly the three core public routes")

@@ -29,15 +29,16 @@ const (
 )
 
 type migrateCLIOptions struct {
-	targetKit      string
-	completeWith   string
-	inventoryPath  string
-	outputPath     string
-	specOutput     string
-	format         string
-	force          bool
-	bootstrapLevel bool
-	inPlace        bool
+	targetKit            string
+	completeWith         string
+	inventoryPath        string
+	outputPath           string
+	specOutput           string
+	format               string
+	force                bool
+	bootstrapLevel       bool
+	adminConsolePolicies bool
+	inPlace              bool
 }
 
 type migrationResult struct {
@@ -165,6 +166,9 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
   # Cut a pre-cutover StackSpec v2 over to install.bootstrapLevel (stdout only)
   stackkit migrate stack-spec.yaml --bootstrap-level
 
+  # Move pre-change Marketplace, Runtipi and Dokploy initial access policies from user to admin
+  stackkit migrate stack-spec.yaml --admin-console-policies --in-place
+
   # Replace the spec in place after a backup snapshot, then generate and apply
   stackkit migrate stack-spec.yaml --bootstrap-level --in-place`,
 		Args: cobra.MaximumNArgs(1),
@@ -180,7 +184,8 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
 	cmd.Flags().StringVar(&options.format, "format", "json", "Machine-readable output format: json or yaml")
 	cmd.Flags().BoolVar(&options.force, "force", false, "Atomically replace an existing migration result output; canonical StackSpec output requires a new path")
 	cmd.Flags().BoolVar(&options.bootstrapLevel, "bootstrap-level", false, "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated)")
-	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
+	cmd.Flags().BoolVar(&options.adminConsolePolicies, "admin-console-policies", false, "Move pre-change Marketplace (Coolify), Runtipi and Dokploy initial access policies from privilege user to admin")
+	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level or --admin-console-policies: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
 	return cmd
 }
 
@@ -193,6 +198,9 @@ func runMigrate(cmd *cobra.Command, args []string, options *migrateCLIOptions, w
 	}
 	if options.bootstrapLevel {
 		return runMigrateBootstrapLevel(cmd, args, options, wd)
+	}
+	if options.adminConsolePolicies {
+		return runMigrateAdminConsolePolicies(cmd, args, options, wd)
 	}
 	if !migrationNeedsOutputSession(options.outputPath, options.specOutput) {
 		return runMigrateLocked(cmd, args, options, wd)

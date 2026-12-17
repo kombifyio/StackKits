@@ -59,6 +59,7 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 	var registry struct {
 		Entries map[string]struct {
 			Slug          string               `json:"slug"`
+			Layer         string               `json:"layer"`
 			DisplayName   string               `json:"displayName"`
 			Description   string               `json:"description"`
 			Components    map[string]Component `json:"components"`
@@ -86,6 +87,9 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		return sourceCatalog{}, err
 	}
 	result := sourceCatalog{Packages: map[string]map[string]any{}, Workloads: map[string]map[string]any{}, AddOnWorkloads: map[string][]map[string]any{}, Lifecycles: map[string]map[string]any{}, Modules: map[string]bool{}, NotApplicable: map[string]map[string]string{}, RuntimeEvidence: map[string]string{}}
+	if err := decodeCUEExpression(foundationVal, "foundation", "PlatformCatalog", &result.PlatformCatalog); err != nil {
+		return sourceCatalog{}, err
+	}
 	for key, entry := range registry.Entries {
 		if key != entry.Slug {
 			return sourceCatalog{}, fmt.Errorf("catalog key %q differs from slug %q", key, entry.Slug)
@@ -112,7 +116,7 @@ func loadSource(root string, release ReleaseIdentity) (sourceCatalog, error) {
 		if err := validateOnboarding(key, components, settings, entry.Templates, entry.FirstSteps); err != nil {
 			return sourceCatalog{}, err
 		}
-		result.UseCases = append(result.UseCases, UseCase{ID: key, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Templates: entry.Templates, FirstSteps: entry.FirstSteps, Docs: entry.Docs})
+		result.UseCases = append(result.UseCases, UseCase{ID: key, Layer: entry.Layer, Title: entry.DisplayName, Description: entry.Description, Components: components, MainUseCase: entry.MainUseCase, Settings: settings, Capabilities: entry.Capabilities, Bundles: entry.Bundles, Templates: entry.Templates, FirstSteps: entry.FirstSteps, Docs: entry.Docs})
 		if len(entry.NotApplicable) > 0 {
 			result.NotApplicable[key] = map[string]string{}
 			for gateID, exception := range entry.NotApplicable {

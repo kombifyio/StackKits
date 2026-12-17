@@ -11,6 +11,17 @@ import (
 // setup for the same resource supersedes that uncertainty. The caller must
 // observe that resource before completing such a setup successfully.
 func (store Store) MarkSetupCreateDispatch(contract Contract, id, intent string) (bool, error) {
+	return store.markSetupCreateDispatch(contract, id, intent, false)
+}
+
+// MarkFirstOwnerRegistration allows a single registration attempt for the
+// instance. A verified owner or an uncertain create rules out another sign-up,
+// even if a later setup uses different credentials or a new operation ID.
+func (store Store) MarkFirstOwnerRegistration(contract Contract, id, intent string) (bool, error) {
+	return store.markSetupCreateDispatch(contract, id, intent, true)
+}
+
+func (store Store) markSetupCreateDispatch(contract Contract, id, intent string, firstOwner bool) (bool, error) {
 	allowed := false
 	_, err := store.mutate(contract, func(state *State) error {
 		op := currentOperation(*state)
@@ -26,6 +37,9 @@ func (store Store) MarkSetupCreateDispatch(contract Contract, id, intent string)
 				continue
 			}
 			if previous.Status == StatusSucceeded {
+				if firstOwner {
+					return nil
+				}
 				break
 			}
 			if previous.Dispatched {

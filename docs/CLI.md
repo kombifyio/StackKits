@@ -46,15 +46,19 @@ installer:
 env STACKKIT_RELEASE_VERSION=v0.62.16 sh -c 'curl -sSL https://base.stackkit.cc | sh'
 ```
 
-For local-server beta tests, run the command in the shell of the target server
-itself, for example through SSH, the server console, or an on-server agent. The
-default generated URLs are Owner-CA HTTPS at `*.lab.home`. The access manifest gives
-a compatible device client the exact scoped resolver and public Owner-CA root;
-the client applies them after explicit OS approval. The user is never asked to
-edit router/DHCP DNS, a hosts file, or a parallel `.local`/`.localhost` alias.
-Remote reach needs no VPN; the optional VPN add-on (`stackkit vpn`) adds network-level
-reach to the site address beside the standard reach paths, is never a default and never
-realizes `private-remote-access`. Manifest presence alone does not prove that another
+For home-server installs, run the command in the shell of the target server
+itself, for example through SSH, the server console, or an on-server agent. By
+default, Basement Kit registers `<base>.kombify.me` with kombify Me (no kombify
+account required, one email verification click), enables remote reach, waits for
+verified HTTPS, and prints a one-time Owner passkey link. Passing `--local-only`
+or `STACKKIT_LOCAL_ONLY=1` explicitly chooses Owner-CA HTTPS at `*.lab.home`
+with zero outbound calls; in that mode the access manifest gives a compatible
+device client the exact scoped resolver and public Owner-CA root for OS-approved
+enrollment. The user is never asked to edit router/DHCP DNS, a hosts file, or a
+parallel `.local`/`.localhost` alias. Remote reach needs no VPN; the optional
+VPN add-on (`stackkit vpn`) adds network-level reach to the site address beside
+the standard reach paths, is never a default and never realizes
+`private-remote-access`. Manifest presence alone does not prove that another
 device completed enrollment.
 
 For the full process taxonomy, including website prompting, one-line install,
@@ -1458,13 +1462,15 @@ publication succeeds.
 Report and spec paths must differ, remain beneath the working directory, and
 cannot both be stdout aliases. The legacy input remains unchanged.
 
-Native builds reject raw v1 operational commands and have no v1 generator; after migration, retry the native workflow with `--spec <stack-spec.v2.json>`.
+Native builds reject raw v1 operational commands and have no v1 generator; after migration, retry the native workflow with `--spec <stack-spec.v2.json>`. For pre-change v2 StackSpecs with Marketplace (Coolify or Runtipi) or Dokploy initial access policies carrying privilege `user`, run `stackkit migrate stack-spec.yaml --admin-console-policies --in-place` to move those policies to `admin`.
 
 ### `stackkit reach`
 
 Remote reach of a home server's Basement core (root; `IDENTITY-STACKKITS.md` "Remote reach and LAN names"). A local-only homelab (`lab.home`) has none.
 
-- `reach registration set --base <base> --key-file <file>` keeps the homelab's own kombify Me registration key in Owner custody; `reach registration remove` deletes it.
+- `reach registration enroll [--email <email>] [--name <name>] [--wait] [--non-interactive] [--json]` starts or resumes self-hosted kombify Me enrollment with Ed25519 proof of possession (`POST /auth/challenge` -> signed `POST /auth/register`, no kombify account required), stores the Ed25519 enrollment key `0600` in Owner custody, polls `GET /auth/me` until `enrollment.status` is `active` (refreshing the verification mail on interactive resume, or automatically starting a fresh enrollment on 401/410/expired/revoked), allocates `<base>.kombify.me`, and prints the verified install domain. `reach registration remove` revokes the key-bound enrollment at kombify Me (`DELETE /auth/enrollments/{id}`) before deleting both the registration and its Ed25519 enrollment key from Owner custody (`--local-only` skips remote revocation).
+- `reach registration defaults [--field address-parent|sign-in-parent|me-api] [--json]` prints the compiled managed address parent, managed sign-in parent, and kombify Me API base from the foundation authority.
+- `reach registration set --base <base> --key-file <file>` stages an existing kombify Me registration key in Owner custody; `reach registration domain` verifies a saved registration; `reach registration remove` revokes and deletes it.
 - `reach enable --kombify-me | --wallet-item <tenant>/<item> | --owner-token-file <file>` runs the Cloudflare Tunnel connector on `stackkit-remote-connector`, which reaches only `http://stackkit-remote-listener.internal:8000`. It refuses to start unless that network holds only the remote router and the Home firewall isolates its bridge. With `--kombify-me` Me's tunnel must lead exactly to the remote listener, and the token arrives sealed to this node.
 - `reach status [--json]` shows the connector and Me's Cloudflare read-back; `reach disable` stops the connector, deletes its token and, in tunnel mode, has Me remove tunnel and DNS records; a node that holds the LAN certificate then publishes its LAN address again.
 - `reach lan-certificate issue --issuer zerossl|gts --eab-kid <kid> --eab-hmac-file <file>` first publishes the node's private site address for `lan.<base>.kombify.me` at Me (DNS-only, read back before anything is ordered; never a public address), then obtains the certificate through Me's DNS-01 responder, with the key generated and kept on the node. `status` shows it; `remove` deletes it and has Me remove the LAN address. The identity signer renews it and republishes the address, which Me removes with every tunnel teardown and with the base; a refused or unpublished address stops issuance and renewal before anything is ordered.
@@ -1518,7 +1524,7 @@ Keys and codes are read from a file or standard input, never from an argument. S
 
 ### `stackkit setup identity`
 
-`setup identity --owner-approve [--target <dir>] [--backup-target] [--wait 15m] [--json]` finishes the identity bootstrap of an applied Authority in order: the Owner passkey on the identity origin `stackkit init` fixed (it prints the activation link and waits), the Home trust, the recovery key and code shown once with the first recovery set, and the Owner's first device enrolled at home in the Hub (`https://base.<domain>/device/`). Steps that are done are skipped, so it can be rerun after an interruption. `stackkit init` refuses a reserved domain (for example `home.lan`) as identity origin; without `--domain` a Basement Kit is the local-only `lab.home`.
+`setup identity --owner-approve [--target <dir>] [--backup-target] [--wait 15m] [--json]` finishes the identity bootstrap of an applied Authority in order: the Owner passkey on the sign-in origin `stackkit init` recorded (it prints the activation link and waits; passkeys bind to the sign-in host), the Home trust, the recovery key and code shown once with the first recovery set, and the Owner's first device enrolled at home in the Hub (`https://base.<domain>/device/`). Steps that are done are skipped, so it can be rerun after an interruption. `stackkit init` refuses a reserved domain (for example `home.lan`) as sign-in origin; without `--domain`, Basement Kit defaults to remote access via kombify Me unless `--local-only` (`STACKKIT_LOCAL_ONLY=1`) is explicitly chosen for `lab.home`.
 
 ### `stackkit cluster`
 
@@ -1747,7 +1753,11 @@ pinned authority, and, once an authority is pinned, any unsigned delivery
   root.
 
 `backup target recipient` and `backup target import --sealed` use the same
-recipient and ledger.
+recipient and ledger, and so does `federation link import --tenant-ref <tenant>
+--file <envelope.json> --owner-approve`: it opens a signed
+`federation-fabric-import` delivery into this node's inter-site link custody
+(see SECURITY.md "Sealed host delivery") and writes nothing when any check
+fails; the next apply creates or reconciles the link interface.
 
 ### `stackkit host updates` and `stackkit host reboot`
 

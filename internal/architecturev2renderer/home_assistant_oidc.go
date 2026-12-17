@@ -38,6 +38,12 @@ func validateHomeAssistantOIDC(module string, component selectedPaaSRuntimeCompo
 		}
 		return nil
 	}
+	if component.ID == homeAssistantMatterServerComponentID || component.ID == homeAssistantMatterSocketInitComponentID || component.ID == homeAssistantHomeKitComponentID {
+		if component.HomeAssistantOIDC != nil || component.HomeIdentityAccess != nil || component.PocketIDClient != nil {
+			return fail(ErrInvalidPlan, path, "Home Assistant companion receives no OIDC or home identity client")
+		}
+		return nil
+	}
 	want := &HomeAssistantOIDCDescriptor{Version: hassoidc.Version, SHA256: hassoidc.SHA256, Patch: hassoidc.PatchVersion, PatchSHA256: hassoidc.PatchSHA256, AiofilesSHA256: hassoidc.AiofilesSHA256, JoseRFCSHA256: hassoidc.JoseRFCSHA256}
 	access := &selectedPaaSHomeIdentityAccess{CABundleTarget: "/etc/stackkit/ca-bundle.pem", CABundleEnvironment: []string{"SSL_CERT_FILE"}}
 	client := &selectedPaaSPocketIDClient{Public: true, CallbackPath: "/auth/oidc/callback", Environment: map[string]string{}, Configuration: &selectedPaaSPocketIDClientConfiguration{Target: "/config/stackkit-oidc.yaml", Body: homeAssistantOIDCConfiguration}}

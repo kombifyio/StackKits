@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -101,6 +102,117 @@ func applyHomeIdentityAccess(
 		service.Environment[name] = access.CABundleTarget
 	}
 	return nil
+}
+
+const devCIFabricTrustCABundleTarget = "/etc/stackkit/ca-bundle.pem"
+
+// applyDevCIFabricTrust wires bidirectional Basement Step-CA TLS trust and
+// sibling host-gateway routing between self-hosted Dev CI (Woodpecker server +
+// agent) and the sibling Git forge (Gitea or Forgejo) on Home cores so OAuth
+// token exchange, API calls, Git smart HTTP checkout, and outgoing forge
+// webhooks verify the private Home CA and reach the node's Traefik router.
+func applyDevCIFabricTrust(
+	workspace string,
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+	component architecturev2renderer.ApplicationDeliveryComponentDescriptor,
+	service *standaloneComposeService,
+	configFiles map[string][]byte,
+) error {
+	if !standaloneComposeHomeCore(bundle.Route.CoreModuleRef) {
+		return nil
+	}
+	switch bundle.ModuleRef {
+	case "stackkits-woodpecker-runtime":
+		if component.ID != "woodpecker-server" && component.ID != "woodpecker-agent" {
+			return nil
+		}
+		if err := mountDevCIFabricCABundle(workspace, service, configFiles, component.ID == "woodpecker-agent"); err != nil {
+			return err
+		}
+		// Only map the sibling local forge (dev.<domain>) to host-gateway;
+		// external custom forge URLs (e.g. https://git.custom.example) must
+		// resolve via normal DNS rather than pointing back at this host.
+		if forgeHost := woodpeckerForgeHostname(bundle); forgeHost != "" && forgeHost == siblingDevForgeHostname(bundle.Route.Host) {
+			service.ExtraHosts = append(service.ExtraHosts, forgeHost+":host-gateway")
+		}
+	case "stackkits-gitea-runtime", "stackkits-forgejo-runtime":
+		if component.ID != "gitea" && component.ID != "forgejo" {
+			return nil
+		}
+		if err := mountDevCIFabricCABundle(workspace, service, configFiles, false); err != nil {
+			return err
+		}
+		if ciHost := siblingDevCIHostname(bundle.Route.Host); ciHost != "" {
+			service.ExtraHosts = append(service.ExtraHosts, ciHost+":host-gateway")
+			if service.Environment == nil {
+				service.Environment = map[string]string{}
+			}
+			if bundle.ModuleRef == "stackkits-gitea-runtime" {
+				service.Environment["GITEA__webhook__ALLOWED_HOST_LIST"] = "external," + ciHost
+			} else {
+				service.Environment["FORGEJO__webhook__ALLOWED_HOST_LIST"] = "external," + ciHost
+			}
+		}
+	}
+	return nil
+}
+
+func mountDevCIFabricCABundle(
+	workspace string,
+	service *standaloneComposeService,
+	configFiles map[string][]byte,
+	includeGitCA bool,
+) error {
+	caBundle, err := homeIdentityCABundle(workspace)
+	if err != nil {
+		return err
+	}
+	rel := architecturev2renderer.StandaloneComposeConfigRelPath(devCIFabricTrustCABundleTarget)
+	configFiles[rel] = caBundle
+	mount := "./" + rel + ":" + devCIFabricTrustCABundleTarget + ":ro"
+	if !slices.ContainsFunc(service.Volumes, func(v any) bool { return fmt.Sprint(v) == mount }) {
+		service.Volumes = append(service.Volumes, mount)
+	}
+	if service.Environment == nil {
+		service.Environment = map[string]string{}
+	}
+	service.Environment["SSL_CERT_FILE"] = devCIFabricTrustCABundleTarget
+	if includeGitCA {
+		service.Environment["GIT_SSL_CAINFO"] = devCIFabricTrustCABundleTarget
+	}
+	return nil
+}
+
+func woodpeckerForgeHostname(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) string {
+	for _, c := range bundle.Components {
+		if c.ID != "woodpecker-server" {
+			continue
+		}
+		for _, key := range []string{"WOODPECKER_GITEA_URL", "WOODPECKER_FORGEJO_URL"} {
+			if raw := strings.TrimSpace(c.Environment[key]); raw != "" {
+				if parsed, err := url.Parse(raw); err == nil && parsed.Hostname() != "" {
+					return parsed.Hostname()
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func siblingDevForgeHostname(routeHost string) string {
+	dot := strings.IndexByte(routeHost, '.')
+	if dot <= 0 || dot >= len(routeHost)-1 {
+		return ""
+	}
+	return "dev" + routeHost[dot:]
+}
+
+func siblingDevCIHostname(routeHost string) string {
+	dot := strings.IndexByte(routeHost, '.')
+	if dot <= 0 || dot >= len(routeHost)-1 {
+		return ""
+	}
+	return "dev-ci" + routeHost[dot:]
 }
 
 // applyPocketIDClientEnvironment renders the component's sign-in settings

@@ -13,8 +13,107 @@ import (
 	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/zclconf/go-cty/cty"
 
+	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/secretexec"
 )
+
+const (
+	nativeDockerHomeKitBridgeUser        = "1000:1000"
+	nativeDockerHomeKitCapDropAll        = "ALL"
+	nativeDockerHomeKitSecurityOpt       = "no-new-privileges:true"
+	nativeDockerHomeKitSocketVolumeMount = "home-assistant-homekit-socket:/run/stackkit-homekit"
+	nativeDockerHomeKitLANIPEnv          = "HOMEKIT_LAN_IP"
+	nativeDockerHomeKitMemoryLimit       = "128m"
+	nativeDockerHomeKitMemoryReservation = "32m"
+)
+
+func isNativeDockerHomeKitBridge(moduleRef, serviceName string) bool {
+	return moduleRef == homeAssistantWorkloadModuleID && serviceName == engine.HomeAssistantHomeKitComponentID
+}
+
+func nativeDockerHostNetworkAdmitted(moduleRef, serviceName string) bool {
+	return isNativeDockerHomeKitBridge(moduleRef, serviceName) ||
+		engine.TraitAdmitted(engine.TraitHostNetwork, moduleRef, serviceName)
+}
+
+// validateHomeKitBridgeService enforces the closed Stage 2 native contract
+// for the opt-in Home Assistant HomeKit Bridge LAN announcer. Every deviation
+// fails closed so host networking, capabilities, security options, read-only
+// rootfs and non-root user admission stay strictly bounded to this service.
+func (r *nativeDockerRender) validateHomeKitBridgeService(servicePath string, service WorkloadComposeService) error {
+	homeAssistant, hasHA := r.document.Services[homeAssistantWorkloadUnitID]
+	wantImage := homeAssistantImageRef + "@" + homeAssistantImageDigest
+	if !hasHA || r.oneShot[homeAssistantWorkloadUnitID] || homeAssistant.NetworkMode != "" ||
+		service.Image != wantImage || service.Image != homeAssistant.Image {
+		return fail(ErrRendererFailure, servicePath+".image", "HomeKit Bridge requires the bridge-isolated Home Assistant service with the same pinned image")
+	}
+	if r.oneShot[engine.HomeAssistantHomeKitComponentID] || (service.Restart != "" && service.Restart != "unless-stopped") {
+		return fail(ErrRendererFailure, servicePath+".restart", "HomeKit Bridge must be a daemon with unless-stopped restart policy")
+	}
+	if service.NetworkMode != "host" || len(service.Networks) != 0 || len(service.Ports) != 0 ||
+		len(service.Devices) != 0 || len(service.ExtraHosts) != 0 || len(service.Secrets) != 0 ||
+		service.StopSignal != "" || service.Init != nil {
+		return fail(ErrRendererFailure, servicePath, "HomeKit Bridge admits only host networking with no networks, ports, devices, extra hosts, secrets, stop signal or init")
+	}
+	if err := r.validateHomeKitBridgeTopology(servicePath, service); err != nil {
+		return err
+	}
+	return validateHomeKitBridgeRuntime(servicePath, service)
+}
+
+func (r *nativeDockerRender) validateHomeKitBridgeTopology(servicePath string, service WorkloadComposeService) error {
+	dep, hasDep := service.DependsOn[homeAssistantWorkloadUnitID]
+	if len(service.DependsOn) != 1 || !hasDep || (dep.Condition != "service_started" && dep.Condition != "service_healthy") {
+		return fail(ErrRendererFailure, servicePath+".depends_on", "HomeKit Bridge must depend only on home-assistant")
+	}
+	if len(service.Volumes) != 1 {
+		return fail(ErrRendererFailure, servicePath+".volumes", "HomeKit Bridge admits only the private homekit socket volume")
+	}
+	if mount, ok := service.Volumes[0].(string); !ok || mount != nativeDockerHomeKitSocketVolumeMount {
+		return fail(ErrRendererFailure, servicePath+".volumes", "HomeKit Bridge admits only %q", nativeDockerHomeKitSocketVolumeMount)
+	}
+	rawIP, hasIP := service.Environment[nativeDockerHomeKitLANIPEnv]
+	if len(service.Environment) != 1 || !hasIP || nativeSecretReferencePattern.MatchString(rawIP) {
+		return fail(ErrRendererFailure, servicePath+".environment", "HomeKit Bridge admits only literal HOMEKIT_LAN_IP")
+	}
+	lanIP, err := unescapeComposeLiteral(rawIP)
+	if err != nil || !engine.ValidHomeKitLANIP(lanIP) {
+		return fail(ErrRendererFailure, servicePath+".environment."+nativeDockerHomeKitLANIPEnv, "HOMEKIT_LAN_IP must be a canonical RFC1918 IPv4 literal")
+	}
+	if !slices.Equal(service.CapDrop, []string{nativeDockerHomeKitCapDropAll}) ||
+		!slices.Equal(service.SecurityOpt, []string{nativeDockerHomeKitSecurityOpt}) ||
+		service.User != nativeDockerHomeKitBridgeUser || !service.ReadOnly {
+		return fail(ErrRendererFailure, servicePath, "HomeKit Bridge requires cap_drop [ALL], security_opt [no-new-privileges:true], user 1000:1000 and read_only true")
+	}
+	return nil
+}
+
+func validateHomeKitBridgeRuntime(servicePath string, service WorkloadComposeService) error {
+	if len(service.Command) != 0 {
+		return fail(ErrRendererFailure, servicePath+".command", "HomeKit Bridge admits no command")
+	}
+	wantEntrypoint := engine.HomeAssistantHomeKitEntrypoint()
+	gotEntrypoint, err := unescapeComposeLiteralList(service.Entrypoint)
+	if err != nil || len(wantEntrypoint) == 0 || !slices.Equal(gotEntrypoint, wantEntrypoint) {
+		return fail(ErrRendererFailure, servicePath+".entrypoint", "HomeKit Bridge entrypoint differs from the pinned Python announcer")
+	}
+	wantHealth := engine.HomeAssistantHomeKitHealthCommand()
+	if service.Healthcheck == nil || len(service.Healthcheck.Test) < 2 || service.Healthcheck.Test[0] != "CMD" || len(wantHealth) == 0 {
+		return fail(ErrRendererFailure, servicePath+".healthcheck", "HomeKit Bridge requires the pinned CMD health check")
+	}
+	gotHealth, err := unescapeComposeLiteralList(service.Healthcheck.Test[1:])
+	if err != nil || !slices.Equal(gotHealth, wantHealth) {
+		return fail(ErrRendererFailure, servicePath+".healthcheck", "HomeKit Bridge health check differs from the pinned command")
+	}
+	if service.Deploy == nil || service.Deploy.Resources.Limits == nil || service.Deploy.Resources.Reservations == nil ||
+		service.Deploy.Resources.Limits.Memory != nativeDockerHomeKitMemoryLimit ||
+		service.Deploy.Resources.Limits.CPUs != "" || len(service.Deploy.Resources.Limits.Devices) != 0 ||
+		service.Deploy.Resources.Reservations.Memory != nativeDockerHomeKitMemoryReservation ||
+		service.Deploy.Resources.Reservations.CPUs != "" || len(service.Deploy.Resources.Reservations.Devices) != 0 {
+		return fail(ErrRendererFailure, servicePath+".deploy", "HomeKit Bridge requires 128m/32m memory bounds")
+	}
+	return nil
+}
 
 type nativePort struct {
 	number   int
@@ -286,6 +385,7 @@ func nativeServiceConfigDigest(service WorkloadComposeService) ([32]byte, error)
 		return [32]byte{}, err
 	}
 	added := WorkloadComposeService{
+		CapDrop: service.CapDrop, SecurityOpt: service.SecurityOpt, ReadOnly: service.ReadOnly,
 		Command: service.Command, Entrypoint: service.Entrypoint, DependsOn: service.DependsOn,
 		StopSignal: service.StopSignal, Init: service.Init, Healthcheck: service.Healthcheck, Secrets: service.Secrets,
 		Devices: service.Devices, User: service.User,
@@ -300,13 +400,25 @@ func nativeServiceConfigDigest(service WorkloadComposeService) ([32]byte, error)
 	return sha256.Sum256(encoded), nil
 }
 
-func nativeLiteralList(values []string) (cty.Value, error) {
-	list := make([]cty.Value, 0, len(values))
+func unescapeComposeLiteralList(values []string) ([]string, error) {
+	literals := make([]string, 0, len(values))
 	for _, value := range values {
 		literal, err := unescapeComposeLiteral(value)
 		if err != nil {
-			return cty.NilVal, err
+			return nil, err
 		}
+		literals = append(literals, literal)
+	}
+	return literals, nil
+}
+
+func nativeLiteralList(values []string) (cty.Value, error) {
+	literals, err := unescapeComposeLiteralList(values)
+	if err != nil {
+		return cty.NilVal, err
+	}
+	list := make([]cty.Value, 0, len(literals))
+	for _, literal := range literals {
 		list = append(list, cty.StringVal(literal))
 	}
 	return cty.ListVal(list), nil

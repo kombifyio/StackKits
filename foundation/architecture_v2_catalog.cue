@@ -760,6 +760,9 @@ _architectureV2SmartHomeInfrastructure: #WorkloadInfrastructureV1 & {
 		allocations: [{
 			componentRef: "home-assistant", volumeRef: "config", target:                                "/config"
 			class:        "persistent", backup:        true, dataClasses: ["personal"], dataBindingRef: "smart-home"
+		}, {
+			componentRef: "matter-server", volumeRef: "data", target:                                  "/data"
+			class:        "persistent", backup:       true, dataClasses: ["personal"], dataBindingRef: "smart-home"
 		}]
 	}
 	dataBinding: {
@@ -1122,7 +1125,13 @@ _architectureV2WorkloadContracts: [
 			// standard Ente client signup after first start.
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
+				settings: {
+					allowedRefs: ["disable-registration"]
+					requiredRefs: []
+					descriptors: [
+						{key: "disable-registration", type: "boolean", label: "Disable new account registration"},
+					]
+				}
 				secretInputs: {
 					allowedRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
 					requiredRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"]
@@ -1200,9 +1209,10 @@ _architectureV2WorkloadContracts: [
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
-			// The upstream image installs Nextcloud with administrator owner from
-			// custody on first start; no setup action is needed.
-			setup: {mode: "manual", owner: "operator", actionRefs: []}
+			// The upstream image initializes Nextcloud with administrator owner
+			// from custody on first start; nextcloud-owner-login observes that
+			// existing administrator read-only without changing passwords or users.
+			setup: {mode: "on-demand", owner: "module", actionRefs: ["nextcloud-owner-login"]}
 			inputs: {
 				settings: {allowedRefs: [], requiredRefs: []}
 				secretInputs: {
@@ -1452,18 +1462,18 @@ _architectureV2WorkloadContracts: [
 			infrastructure: _architectureV2HermesInfrastructure
 		}]
 	},
-	// Private AI agent harness (docs/use-case-expansion/ai-agents.md),
-	// selected through the agent-harness capability module. The agent writes
-	// and runs code inside its own container, which the node runs under the
-	// gVisor runtime; a node without that runtime is refused before install.
+	// Agentic Dev sandboxed harness (D-2026-12-16-02; moved from Private AI to
+	// Dev), selected through the Dev agent-harness capability module. The agent
+	// writes and runs code inside its own container under gVisor; a node without
+	// runsc is refused before install.
 	#WorkloadContractV2 & {
 		metadata: {
 			id:          "ai-harness"
 			version:     "1.0.0"
-			description: "OpenHands task and coding agent whose shell, editor and automations run inside one gVisor-isolated container with its own workspace volume and the node's Ollama as model endpoint, selected with the Private AI agent-harness module. Reached only on a private route behind the kit's login."
+			description: "OpenHands task and coding agent whose shell, editor and automations run inside one gVisor-isolated container with its own workspace volume and the node's Ollama as model endpoint, selected with the Dev agent-harness module. Reached only on a private route behind the kit's login."
 		}
 		kind:       "application"
-		useCaseRef: "ai"
+		useCaseRef: "dev"
 		functionalCapabilities: ["agent-harness"]
 		supportedSiteKinds: ["home", "cloud"]
 		dataClasses: ["personal"]
@@ -1820,10 +1830,10 @@ _architectureV2WorkloadContracts: [
 		metadata: {
 			id:          "documents"
 			version:     "1.0.0"
-			description: "Self-hosted document management through upstream Paperless-ngx, selected independently from kit architecture capabilities."
+			description: "Optional private Files archive with Paperless-ngx for OCR and search or Papra for lightweight storage."
 		}
 		kind:       "application"
-		useCaseRef: "documents"
+		useCaseRef: "files"
 		functionalCapabilities: ["document-ingestion", "ocr", "document-search", "document-management"]
 		supportedSiteKinds: ["home", "cloud"]
 		dataClasses: ["personal"]
@@ -1859,13 +1869,13 @@ _architectureV2WorkloadContracts: [
 				}
 			}
 			infrastructure: _architectureV2DocumentsInfrastructure
-		}]
+		}, SingleServiceApplications.papra.alternative]
 	},
 	#WorkloadContractV2 & {
 		metadata: {
 			id:          "game"
 			version:     "1.0.0"
-			description: "Self-hosted game servers through a Panel and its Wings node daemon with curated Minecraft profiles: Calagopus by default, Pelican or Pterodactyl as alternatives (ADR-0043, ADR-0048)."
+			description: "Self-hosted game servers through a Panel and its Wings node daemon with curated Minecraft profiles: Calagopus by default, Pterodactyl as alternative (ADR-0043, ADR-0048, D-2026-12-16-02)."
 		}
 		kind:       "application"
 		useCaseRef: "game"
@@ -1906,30 +1916,6 @@ _architectureV2WorkloadContracts: [
 				}
 			}
 			infrastructure: _architectureV2CalagopusGameInfrastructure
-		}, {
-			id:          "pelican"
-			providerRef: "stackkits-pelican"
-			moduleRef:   "stackkits-pelican-runtime"
-			route: {serviceRef: "game", healthRef: "pelican-panel-http"}
-			runtime: {
-				allowedKinds: ["container"]
-				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["standalone-compose"]
-				defaultAdapterRef: "standalone-compose"
-				defaultFallbackAdapterRefs: []
-				compatibility: [
-					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-				]
-			}
-			setup: {mode: "on-demand", owner: "module", actionRefs: ["pelican-game-server-setup"]}
-			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
-				secretInputs: {
-					allowedRefs:  _architectureV2PelicanSecretSlots
-					requiredRefs: _architectureV2PelicanSecretSlots
-				}
-			}
-			infrastructure: _architectureV2PelicanGameInfrastructure
 		}, {
 			id:          "pterodactyl"
 			providerRef: "stackkits-pterodactyl"
@@ -2004,8 +1990,9 @@ _architectureV2WorkloadContracts: [
 			infrastructure: _architectureV2MailInfrastructure
 		}]
 	},
-	// ADR-0046: the own mail server is a separate optional workload grouped
-	// under the Mail main use case; it never changes the mail client selection.
+	// ADR-0046 & D-2026-12-16-02: the own mail server is a separate optional
+	// workload consolidated under the Mail use case; it never changes the
+	// client-first default selection.
 	#WorkloadContractV2 & {
 		metadata: {
 			id:          "mail-server"
@@ -2013,7 +2000,7 @@ _architectureV2WorkloadContracts: [
 			description: "Own mail server: Stalwart receives and sends mail for the owner's domain on a dedicated public Cloud node. DNS records are printed for the owner, never created."
 		}
 		kind:       "application"
-		useCaseRef: "mail-server"
+		useCaseRef: "mail"
 		functionalCapabilities: ["mail-server", "mailbox-hosting", "smtp-delivery", "imap-access"]
 		// Cloud only (ADR-0046 amendment 2026-09-25): home publication is
 		// home-outbound through an external fabric, so a home node cannot be
@@ -2113,8 +2100,10 @@ _architectureV2WorkloadContracts: [
 				]
 			}
 			// Emby's first-run wizard creates the administrator behind the
-			// TinyAuth forward-auth gate; StackKits holds no Emby credential.
-			setup: {mode: "manual", owner: "operator", actionRefs: []}
+			// forward-auth gate; StackKits verifies it and the owner-custodied
+			// libraries with the owner's explicit credentials, and never
+			// stores an Emby credential or completes the wizard.
+			setup: {mode: "on-demand", owner: "module", actionRefs: ["emby-owner-bootstrap"]}
 			inputs: {
 				settings: {allowedRefs: [], requiredRefs: []}
 				secretInputs: {allowedRefs: [], requiredRefs: []}
@@ -2255,7 +2244,7 @@ _architectureV2WorkloadContracts: [
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
-			setup: {mode: "manual", owner: "operator", actionRefs: []}
+			setup: {mode: "on-demand", owner: "module", actionRefs: ["nextcloud-euro-office-setup"]}
 			inputs: {
 				settings: {allowedRefs: [], requiredRefs: []}
 				secretInputs: {allowedRefs: ["jwt-secret"], requiredRefs: ["jwt-secret"]}
@@ -2475,11 +2464,19 @@ _architectureV2WorkloadContracts: [
 			}
 			setup: {mode: "on-demand", owner: "module", actionRefs: ["home-assistant-owner-bootstrap"]}
 			inputs: {
-				settings: {allowedRefs: ["kombify-notify"], requiredRefs: []}
+				settings: {
+					allowedRefs: ["kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
+					requiredRefs: []
+					descriptors: [
+						{key: "lan-discovery", type: "boolean", label: "Home LAN discovery"},
+						{key: "matter-server", type: "boolean", label: "Matter Server"},
+						{key: "homekit-bridge-ip", type: "string", label: "Private IPv4 address for Apple Home"},
+					]
+				}
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 			infrastructure: _architectureV2SmartHomeInfrastructure
-		}], _architectureV2HomeAssistantInstanceAlternatives])
+		}, SingleServiceApplications.openhab.alternative], _architectureV2HomeAssistantInstanceAlternatives])
 	},
 ]
 
@@ -2487,10 +2484,10 @@ _architectureV2ApplicationLifecycleContracts: [
 	#ApplicationLifecycleContractV1 & {metadata: {id: "media-music", version: "1.0.0", description: "Music streaming add-on of the media use case."}, workloadRef: "media-music", useCaseRef: "media", packageRef: "media", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "media-audiobooks", version: "1.0.0", description: "Audiobook and podcast add-on of the media use case."}, workloadRef: "media-audiobooks", useCaseRef: "media", packageRef: "media", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "smart-home-esphome", version: "1.0.0", description: "ESPHome add-on of the smart-home use case."}, workloadRef: "smart-home-esphome", useCaseRef: "smart-home", packageRef: "smart-home", lifecycle: #StandardUseCaseLifecycle},
-	#ApplicationLifecycleContractV1 & {metadata: {id: "files-office", version: "1.0.0", description: "Office editing add-on of the files use case."}, workloadRef: "files-office", useCaseRef: "files", packageRef: "files", lifecycle: #StandardUseCaseLifecycle},
+	#ApplicationLifecycleContractV1 & {metadata: {id: "files-office", version: "1.0.0", description: "Office editing add-on of the files use case."}, workloadRef: "files-office", useCaseRef: "files", packageRef: "files", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "smart-home-mqtt", version: "1.0.0", description: "MQTT broker add-on of the smart-home use case."}, workloadRef: "smart-home-mqtt", useCaseRef: "smart-home", packageRef: "smart-home", lifecycle: #StandardUseCaseLifecycle},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-image-video", version: "1.0.0", description: "Image and video add-on of the Private AI use case."}, workloadRef: "ai-image-video", useCaseRef: "ai", packageRef: "ai", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
-	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-harness", version: "1.0.0", description: "Agent harness add-on of the Private AI use case."}, workloadRef: "ai-harness", useCaseRef: "ai", packageRef: "ai", lifecycle: #StandardUseCaseLifecycle},
+	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-harness", version: "1.0.0", description: "Sandboxed coding agent harness add-on of the Dev use case (D-2026-12-16-02)."}, workloadRef: "ai-harness", useCaseRef: "dev", packageRef: "dev", lifecycle: #StandardUseCaseLifecycle},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-control-plane", version: "1.0.0", description: "Agent control-plane add-on of the Private AI use case."}, workloadRef: "ai-control-plane", useCaseRef: "ai", packageRef: "ai", lifecycle: #StandardUseCaseLifecycle},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-speech", version: "1.0.0", description: "Speech add-on of the Private AI use case."}, workloadRef: "ai-speech", useCaseRef: "ai", packageRef: "ai", lifecycle: #StandardUseCaseLifecycle},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "ai-assistant", version: "1.0.0", description: "Personal assistant add-on of the Private AI use case."}, workloadRef: "ai-assistant", useCaseRef: "ai", packageRef: "ai", lifecycle: #StandardUseCaseLifecycle},
@@ -2504,19 +2501,19 @@ _architectureV2ApplicationLifecycleContracts: [
 	#ApplicationLifecycleContractV1 & {metadata: {id: "photos-tools", version: "1.0.0", description: "Library maintenance add-on of the photos use case."}, workloadRef: "photos-tools", useCaseRef: "photos", packageRef: "photos", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "dev", version: "1.0.0", description: "Private Git lifecycle; CI runners are a separate selection."}, workloadRef: "dev", useCaseRef: "dev", packageRef: "dev", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {
-		metadata: {id: "game", version: "1.0.0", description: "Owner-controlled game platform lifecycle (Calagopus, Pelican or Pterodactyl); game servers are created by the owner-approved setup action (ADR-0043, ADR-0048)."}
+		metadata: {id: "game", version: "1.0.0", description: "Owner-controlled game platform lifecycle (Calagopus or Pterodactyl); game servers are created by the owner-approved setup action (ADR-0043, ADR-0048, D-2026-12-16-02)."}
 		workloadRef: "game", useCaseRef: "game", packageRef: "game"
 		lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 	},
-	#ApplicationLifecycleContractV1 & {metadata: {id: "documents", version: "1.0.0", description: "Owner-controlled Paperless-ngx document lifecycle using the shared application operations."}, workloadRef: "documents", useCaseRef: "documents", packageRef: "documents", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
+	#ApplicationLifecycleContractV1 & {metadata: {id: "documents", version: "1.0.0", description: "Lifecycle of the selected Paperless-ngx or Papra document archive in Files."}, workloadRef: "documents", useCaseRef: "files", packageRef: "files", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {
 		metadata: {id: "mail", version: "1.0.0", description: "Owner-controlled Roundcube webmail lifecycle; the mailbox stays with the owner's external provider and is verified by the owner-approved setup action."}
 		workloadRef: "mail", useCaseRef: "mail", packageRef: "mail"
 		lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 	},
 	#ApplicationLifecycleContractV1 & {
-		metadata: {id: "mail-server", version: "1.0.0", description: "Owner-controlled Stalwart mail server lifecycle; the mail domain and first mailbox are created by the owner-approved setup action (ADR-0046)."}
-		workloadRef: "mail-server", useCaseRef: "mail-server", packageRef: "mail-server"
+		metadata: {id: "mail-server", version: "1.0.0", description: "Owner-controlled Stalwart mail server lifecycle consolidated under the Mail use case (ADR-0046, D-2026-12-16-02)."}
+		workloadRef: "mail-server", useCaseRef: "mail", packageRef: "mail"
 		lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 	},
 	#ApplicationLifecycleContractV1 & {
@@ -7464,7 +7461,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                 "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:a19ad8dbc0cd14c9e2820b781dddd56c99a1827ea8b62ad3f5a7b588eb119ed5"
+			contractHash:    "sha256:40477c1fea40ed3b119935629e8a939624b6cedd3479a8c76c0bd5b9a89ae291"
 			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
 			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
 			outputs: ["platform/cloud-core/compose.yaml"]
@@ -7474,7 +7471,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                               "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:1efd816b1d9aa513d11d14b51523a03b86a60cc9ec5712837a5c9dd647d98074"
+			contractHash:    "sha256:c190b53cd0907df22b36c6c699c6d5d16321e8c9cbeed43605f03f5f7d22cb35"
 			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
 			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
 			outputs: ["platform/cloud-core/main.tf"]
@@ -7484,7 +7481,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                            "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:4c44465797f2503fc3fecb55976682e474fd0bedcb32d06ba27f5bde96ec13aa"
+			contractHash:    "sha256:6fca830893c220f541bec828f6792b1eef132d91220c2ce53de23e945bfda313"
 			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
 			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
 			outputs: ["platform/cloud-core/main.tf", "platform/cloud-core/stack.tm.hcl"]
@@ -7578,7 +7575,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:2f592a32d21ac1ee1cb15bb6a4c2a8e68437dfb20ec07e68854c47a87c7ca383"
+			contractHash:    "sha256:bf4fc6e98d27993f3399d18703e37483d794c8585cc3a57db24c3d2b1903ec1a"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7590,7 +7587,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:3766914e4cb610a1ceedb8a178adbcd63aa69c98e1d7e351241bfcafc84703ec"
+			contractHash:    "sha256:c0b05d08f5ba62075d3fe60ff54f926bfb35e67ad6f3c09804a7751a9ab2cfd7"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7602,7 +7599,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:4a89aa2352c5f2aced3d211f1a0cc1c34f617baf9cde794ff96e527c5b0895a5"
+			contractHash:    "sha256:7beba99f8221816fc76ae4bc9402674efaf0d6386993921c8d9e0befc86e735b"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7730,12 +7727,15 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "pocketid", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.54.16-ge69395ae48ceb1bb0d68afad9c056d1ab197672f"
-						digest: "sha256:29cea360af1927520af5d5ee545ccbafb4ea1fb76060c52a067201148c905e9c"
+						ref:    "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091"
+						digest: "sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"
 					}
 					dependsOn: [], networkRefs: ["basement-core"]
-					volumes: [{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true}]
-					health: {kind: "http", path: "/health", port: 1411}
+					volumes: [
+						{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true},
+						{id: "pocketid-cache", target: "/app/cache", class: "cache", backup: false},
+					]
+					health: {kind: "command", command: ["/app/pocket-id", "healthcheck"]}
 					resources: {memoryLimit: "512m"}
 				},
 				{
@@ -7860,7 +7860,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                    "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:125e9a0c0d55fa2cc00ed1e190806b06b6a509fc5ec7f403d0b38487492a4510"
+				contractHash:    "sha256:1408ae08bb5b9f642000bf66b9ad1ce173997862f67cb0518dc8719790d955a5"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7873,7 +7873,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                  "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:a82786a8241b2f980127436d0aeb38f433ed392ac40fdb73474a0dcf38e92a5a"
+				contractHash:    "sha256:442d0875ac9626a4b50aafd059462005b1b4d26e437d446fdbc55609b8372cdf"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7886,7 +7886,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                               "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:ed1459c44aa1d00800bb367b8f232249c297e8ed25cafe667b17bbf16173cc4c"
+				contractHash:    "sha256:a4f47f9597d47b63343f4903e54f351b7b3ac39ecfcad0b5f53b36e88c105a06"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -8081,12 +8081,15 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "pocketid", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.54.16-ge69395ae48ceb1bb0d68afad9c056d1ab197672f"
-						digest: "sha256:29cea360af1927520af5d5ee545ccbafb4ea1fb76060c52a067201148c905e9c"
+						ref:    "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091"
+						digest: "sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"
 					}
 					dependsOn: [], networkRefs: ["basement-core"]
-					volumes: [{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true}]
-					health: {kind: "http", path: "/health", port: 1411}
+					volumes: [
+						{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true},
+						{id: "pocketid-cache", target: "/app/cache", class: "cache", backup: false},
+					]
+					health: {kind: "command", command: ["/app/pocket-id", "healthcheck"]}
 					resources: {memoryLimit: "512m"}
 				},
 				{
@@ -8155,7 +8158,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:5ffeec9bd7bff1cb0e8572865b6d1028218d92f8f40eea6ba24fcb349e888228"
+				contractHash:    "sha256:7c06ef8e3e9795850ab66a573b040a8f4645b9ec8223c29e05d75f0bcb9c14e2"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -8168,7 +8171,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:4eeeec234cec83b6b358c16daedf53c8bbd3e96b21411a933143abb5b58364f5"
+				contractHash:    "sha256:fec7a53fc00e33ff1f4a84fe794568ba968efee9375d2e7d2b29a6d335831059"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -8181,7 +8184,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:a97141a34ab5ab9ab11739ff7de82389c0d2234be5476cb74866bf9b043d02fd"
+				contractHash:    "sha256:d3f70c2e11bb9af0e32bda8222d64c2fb8031940762a29031f9b84cda47f58c0"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -8701,15 +8704,16 @@ _architectureV2Modules: list.Concat([[
 						"export ENTE_DB_PASSWORD=\"$(cat \"$STACKKIT_DB_PASSWORD_FILE\")\"; export ENTE_KEY_ENCRYPTION=\"$(cat \"$STACKKIT_ENCRYPTION_KEY_FILE\")\"; export ENTE_KEY_HASH=\"$(cat \"$STACKKIT_HASH_KEY_FILE\")\"; export ENTE_JWT_SECRET=\"$(cat \"$STACKKIT_JWT_SECRET_FILE\")\"; export ENTE_S3_B2_EU_CEN_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ENTE_S3_B2_EU_CEN_SECRET=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec ./museum",
 					]
 					environment: {
-						ENTE_DB_HOST:                "ente-postgres"
-						ENTE_DB_PORT:                "5432"
-						ENTE_DB_NAME:                "ente_db"
-						ENTE_DB_USER:                "pguser"
-						ENTE_DB_SSLMODE:             "disable"
-						ENTE_S3_ARE_LOCAL_BUCKETS:   "false"
-						ENTE_S3_USE_PATH_STYLE_URLS: "true"
-						ENTE_S3_B2_EU_CEN_REGION:    "eu-central-1"
-						ENTE_S3_B2_EU_CEN_BUCKET:    "ente-photos"
+						ENTE_DB_HOST:                       "ente-postgres"
+						ENTE_DB_PORT:                       "5432"
+						ENTE_DB_NAME:                       "ente_db"
+						ENTE_DB_USER:                       "pguser"
+						ENTE_DB_SSLMODE:                    "disable"
+						ENTE_INTERNAL_DISABLE_REGISTRATION: "false"
+						ENTE_S3_ARE_LOCAL_BUCKETS:          "false"
+						ENTE_S3_USE_PATH_STYLE_URLS:        "true"
+						ENTE_S3_B2_EU_CEN_REGION:           "eu-central-1"
+						ENTE_S3_B2_EU_CEN_BUCKET:           "ente-photos"
 					}
 					secretFiles: [
 						{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
@@ -8766,8 +8770,8 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/ente-photos/bundle/v1.json"
 			version:      "1.0.0"
-			contractHash: "sha256:440129dce7de499b4422b49b7fb314466a6574af1325c9081f5918a0aa5b316a"
-			publicInputRefs: ["delivery-route"]
+			contractHash: "sha256:b3179ff5a453e5514018775927d8fffa75f9396900ff78a47caa365476fc7795"
+			publicInputRefs: ["delivery-route", "disable-registration"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
 				valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null
@@ -8785,7 +8789,7 @@ _architectureV2Modules: list.Concat([[
 				requiredPrivilege: "user"
 				ingressAuth:       "native"
 				allowedIngressProtocols: ["https"]
-				allowedExposures: ["local", "remote-private", "public"]
+				allowedExposures: ["local", "remote-private"]
 				originSelector: "control-authority-site"
 				healthRef:      "ente-photos-http"
 				data: {
@@ -8798,21 +8802,21 @@ _architectureV2Modules: list.Concat([[
 		renderVariants: [
 			{
 				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:440129dce7de499b4422b49b7fb314466a6574af1325c9081f5918a0aa5b316a"
+				contractHash: "sha256:b3179ff5a453e5514018775927d8fffa75f9396900ff78a47caa365476fc7795"
 				unitRefs: ["ente-gateway"], artifactRefs: ["ente-photos-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "disable-registration"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:440129dce7de499b4422b49b7fb314466a6574af1325c9081f5918a0aa5b316a"
+				contractHash: "sha256:b3179ff5a453e5514018775927d8fffa75f9396900ff78a47caa365476fc7795"
 				unitRefs: ["ente-gateway"], artifactRefs: ["ente-photos-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "disable-registration"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
 			},
 			{
 				id:           "terramate", target: "terramate", rendererRef: "stackkit"
 				contractHash: _architectureV2TerramateStackHashes.workload
 				unitRefs: ["ente-gateway", "terramate-stack"], artifactRefs: ["ente-photos-workload-bundle", _architectureV2EntePhotosTerramateStack.contract.id]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "disable-registration"], secretInputRefs: ["database-password", "encryption-key", "hash-key", "jwt-secret", "s3-access-key", "s3-secret-key"], planInputRefs: []
 			},
 		]
 		realizationSupport: _architectureV2EntePhotosSupport
@@ -8848,9 +8852,11 @@ _architectureV2Modules: list.Concat([[
 				{
 					id: "nextcloud", role: "application", lifecycle: "daemon"
 					image: {
-						ref:    "docker.io/library/nextcloud:35.0.1-apache"
-						digest: "sha256:276547e033df451770dbf9c0065929e5ea179a613b1884bd3fa807ba1c2703e7"
+						ref:    "docker.io/library/nextcloud:35.0.3-apache"
+						digest: "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
 					}
+					// The upstream busybox crontab runs cron.php as www-data every five minutes.
+					entrypoint: ["/bin/sh", "-ec", "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"]
 					dependsOn: ["nextcloud-postgres", "nextcloud-valkey"]
 					networkRefs: ["nextcloud-internal"]
 					environment: {
@@ -8866,6 +8872,18 @@ _architectureV2Modules: list.Concat([[
 						POSTGRES_PASSWORD:        "database-password"
 						NEXTCLOUD_ADMIN_PASSWORD: "owner-password"
 					}
+					homeIdentityAccess: {caBundleTarget: "/etc/stackkit/ca-bundle.pem", caBundleEnvironment: ["SSL_CERT_FILE", "CURL_CA_BUNDLE"]}
+					pocketIDClient: {
+						callbackURLs: ["{{origin}}/apps/oidc_login/oidc", "{{origin}}/index.php/apps/oidc_login/oidc"]
+						environment: {
+							OVERWRITECLIURL: "{{origin}}"
+						}
+					}
+					companionEnvironment: [{
+						workloadRef:    "files-office"
+						alternativeRef: "euro-office"
+						environment: {}
+					}]
 					volumes: [for allocation in _architectureV2FilesNextcloudInfrastructure.storageAllocation.allocations if allocation.componentRef == "nextcloud" {
 						id: allocation.volumeRef, target: allocation.target, class: allocation.class, backup: allocation.backup
 					}]
@@ -8881,7 +8899,7 @@ _architectureV2Modules: list.Concat([[
 					volumes: [for allocation in _architectureV2FilesNextcloudInfrastructure.storageAllocation.allocations if allocation.componentRef == "nextcloud-postgres" {
 						id: allocation.volumeRef, target: allocation.target, class: allocation.class, backup: allocation.backup
 					}]
-					health: {kind: "command", command: ["pg_isready", "-U", "nextcloud", "-d", "nextcloud"]}
+					health: {kind: "command", command: ["pg_isready", "-h", "127.0.0.1", "-U", "nextcloud", "-d", "nextcloud"]}
 					resources: {memoryLimit: "1g", memoryReservation: "256m"}
 				},
 				{
@@ -8901,15 +8919,18 @@ _architectureV2Modules: list.Concat([[
 			id: "nextcloud", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/nextcloud/bundle/v2.json", version: "2.0.0"
-			contractHash: "sha256:ef3b156d4f5cf1602a6be71753c70d14ef0e28bbe5b5d096d5985ca4f61c3b4d"
-			publicInputRefs: ["delivery-route"]
-			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
+			contractHash: "sha256:1a7d204cb33fd3b338bcd4956485352b840fb97372b1d8f1a205df57deb7028d"
+			publicInputRefs: ["delivery-route", "companions"]
+			inputBindings: [
+				{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null},
+				{targetRef: "companions", sourceRef: "workloads.companions", valueType: "workload-companion-list-v1", cardinality: "list", required: false, defaultValue: []},
+			]
 			secretInputRefs: ["database-password", "owner-password"]
 			outputs: ["workloads/nextcloud/bundle.json"]
 			placement: {scope: "node-local", cardinality: "one-per-node"}
 			serviceEndpoints: [{
 				serviceRef:        "files", upstreamProtocol: "http", targetPort: 80
-				requiredPrivilege: "user", ingressAuth:       "forward-auth", allowedIngressProtocols: ["https"]
+				requiredPrivilege: "user", ingressAuth:       "native", allowedIngressProtocols: ["https"]
 				allowedExposures: ["local", "remote-private", "public"]
 				originSelector: "control-authority-site", healthRef: "nextcloud-http"
 				data: {bindingRef: _architectureV2FilesNextcloudInfrastructure.dataBinding.bindingRef, requiredClasses: _architectureV2FilesNextcloudInfrastructure.dataBinding.classes, locality: _architectureV2FilesNextcloudInfrastructure.dataBinding.locality}
@@ -8920,19 +8941,19 @@ _architectureV2Modules: list.Concat([[
 				id:           "compose", target: "compose", rendererRef: "stackkit"
 				contractHash: "sha256:efac52c8e5f859db1840d54bf3b18d1f1f9b58fe14a52c01d7a63476b6481a56"
 				unitRefs: ["nextcloud"], artifactRefs: ["nextcloud-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
 				contractHash: "sha256:b5726cb7e278a8a0d3b083e83c41f107a8c08b200b7989c02ebc52da8bebb430"
 				unitRefs: ["nextcloud"], artifactRefs: ["nextcloud-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
 			},
 			{
 				id:           "terramate", target: "terramate", rendererRef: "stackkit"
 				contractHash: _architectureV2TerramateStackHashes.workload
 				unitRefs: ["nextcloud", "terramate-stack"], artifactRefs: ["nextcloud-workload-bundle", _architectureV2NextcloudTerramateStack.contract.id]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["database-password", "owner-password"], planInputRefs: []
 			},
 		]
 		realizationSupport: _architectureV2NextcloudSupport
@@ -9162,7 +9183,7 @@ _architectureV2Modules: list.Concat([[
 		metadata: {
 			id:          "stackkits-passbolt-runtime"
 			version:     "1.0.0"
-			description: "Passbolt Community Edition with MariaDB on one owner-selected node; server keys and encrypted secrets stay on that node."
+			description: "Passbolt Community Edition with MariaDB on one owner-selected node. Server keys and encrypted secrets stay on that node."
 		}
 		role:        "workload"
 		providerRef: "stackkits-passbolt"
@@ -9187,11 +9208,11 @@ _architectureV2Modules: list.Concat([[
 					command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/docker-entrypoint.sh"]
 					networkRefs: ["passbolt-internal"]
 					environment: {
-						DATASOURCES_DEFAULT_HOST:     "passbolt-mariadb"
-						DATASOURCES_DEFAULT_USERNAME: "passbolt"
-						DATASOURCES_DEFAULT_DATABASE: "passbolt"
-						PASSBOLT_SSL_FORCE:           "false"
-						PASSBOLT_REGISTRATION_PUBLIC: "false"
+						DATASOURCES_DEFAULT_HOST:                   "passbolt-mariadb"
+						DATASOURCES_DEFAULT_USERNAME:               "passbolt"
+						DATASOURCES_DEFAULT_DATABASE:               "passbolt"
+						PASSBOLT_SSL_FORCE:                         "false"
+						PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED: "false"
 					}
 					secretEnvironment: DATASOURCES_DEFAULT_PASSWORD: "database-password"
 					volumes: [for allocation in _architectureV2VaultPassboltInfrastructure.storageAllocation.allocations if allocation.componentRef == "passbolt" {
@@ -10836,7 +10857,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/litellm/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:52affac6da7461ff9f872ca9451b5d737d1259585208afe892a6eae7819527b9"
+			contractHash: "sha256:6ca3fac0ed82c8abb85e28c74acaf2acfe2fd9a346b2b4d7c4540af5bd1b000e"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -11174,7 +11195,7 @@ _architectureV2Modules: list.Concat([[
 		provides: []
 		supportedSiteKinds: ["home", "cloud"]
 		nodeSelection: {
-			authority: "control-authority-site"
+			authority: "any"
 			requiredRoles: ["worker"]
 		}
 		computeProfiles:       _architectureV2ForgejoComputeProfiles
@@ -11218,6 +11239,15 @@ _architectureV2Modules: list.Concat([[
 					"ownerEnvironment": {
 						"STACKKITS_OWNER_EMAIL": "email"
 					}
+					// Activate Forgejo Actions automatically when the governed
+					// Forgejo Actions Runner companion joins forgejo-internal.
+					"companionEnvironment": [{
+						"workloadRef":    "dev-ci"
+						"alternativeRef": "forgejo-runner"
+						"environment": {
+							"FORGEJO__actions__ENABLED": "true"
+						}
+					}]
 					// The governed command reads the owner password from its custody
 					// file; the value never enters the container environment.
 					"secretFiles": [{
@@ -11254,11 +11284,14 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/forgejo/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:f11a62408becef9070eade164bc03b8322b28161053e9a8225f35ccebcb7d9c5"
-			publicInputRefs: ["delivery-route"]
+			contractHash: "sha256:2a7b84ee77be14e05ee67fd995012317d8a53b87d006a2d008e4360284627da4"
+			publicInputRefs: ["delivery-route", "companions"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
 				valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null
+			}, {
+				targetRef: "companions", sourceRef:                   "workloads.companions"
+				valueType: "workload-companion-list-v1", cardinality: "list", required: false, defaultValue: []
 			}]
 			secretInputRefs: ["owner-password"]
 			outputs: ["workloads/forgejo/bundle.json"]
@@ -11274,7 +11307,7 @@ _architectureV2Modules: list.Concat([[
 				ingressAuth:       "forward-auth"
 				allowedIngressProtocols: ["https"]
 				allowedExposures: ["local", "remote-private", "public"]
-				originSelector: "control-authority-site"
+				originSelector: "single-site"
 				healthRef:      "forgejo-http"
 				data: {
 					bindingRef:      _architectureV2DevForgejoInfrastructure.dataBinding.bindingRef
@@ -11288,19 +11321,19 @@ _architectureV2Modules: list.Concat([[
 				id:           "compose", target: "compose", rendererRef: "stackkit"
 				contractHash: "sha256:efac52c8e5f859db1840d54bf3b18d1f1f9b58fe14a52c01d7a63476b6481a56"
 				unitRefs: ["forgejo"], artifactRefs: ["forgejo-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["owner-password"], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
 				contractHash: "sha256:b5726cb7e278a8a0d3b083e83c41f107a8c08b200b7989c02ebc52da8bebb430"
 				unitRefs: ["forgejo"], artifactRefs: ["forgejo-workload-bundle"]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["owner-password"], planInputRefs: []
 			},
 			{
 				id:           "terramate", target: "terramate", rendererRef: "stackkit"
 				contractHash: _architectureV2TerramateStackHashes.workload
 				unitRefs: ["forgejo", "terramate-stack"], artifactRefs: ["forgejo-workload-bundle", _architectureV2ForgejoTerramateStack.contract.id]
-				publicInputRefs: ["delivery-route"], secretInputRefs: ["owner-password"], planInputRefs: []
+				publicInputRefs: ["delivery-route", "companions"], secretInputRefs: ["owner-password"], planInputRefs: []
 			},
 		]
 		realizationSupport: _architectureV2ForgejoSupport
@@ -12580,11 +12613,15 @@ _architectureV2Modules: list.Concat([[
 				}
 				dependsOn: []
 				networkRefs: ["euro-office-internal"]
-				environment: {JWT_ENABLED: "true"}
+				peerNetworks: [{workloadRef: "files", networkRef: "nextcloud-internal"}]
+				environment: {
+					ALLOW_PRIVATE_IP_ADDRESS: "true"
+					JWT_ENABLED:              "true"
+					JWT_HEADER:               "Authorization"
+				}
 				secretEnvironment: {JWT_SECRET: "jwt-secret"}
 				volumes: [for allocation in _architectureV2EuroofficeInfrastructure.storageAllocation.allocations {
 					id: allocation.volumeRef, target: allocation.target, class: allocation.class, backup: allocation.backup
-					if allocation.volumeRef == "library" {readOnly: true}
 				}]
 				health: {kind: "http", path: "/healthcheck", port: 80}
 				resources: {memoryLimit: "4g", memoryReservation: "2g"}
@@ -12597,7 +12634,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/euro-office/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:bbf85f2b87212aa50c874c5cdf7d00025525c2dd992579d511b52e5f975ac11f"
+			contractHash: "sha256:bd9ae2ef7a2afddd43ee5a76bf12f6242c457fe77ab07a1df01fa1dae4f33566"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -13383,6 +13420,92 @@ _architectureV2Modules: list.Concat([[
 				}]
 				health: {kind: "http", path: "/", port: 8123}
 				resources: {memoryLimit: "2g", memoryReservation: "512m"}
+			}, {
+				// Opt-in one-shot initializer (requires lan-discovery=true and
+				// matter-server=true on a Home site). Sets 1000:1000 0700 on
+				// the isolated named socket volume before matter-server or
+				// home-assistant starts so unprivileged matterjs-server can
+				// bind /run/matter-server/ws.sock without host root or races.
+				id:               "matter-socket-init", role: "database-init", lifecycle: "one-shot"
+				enabledBySetting: "matter-server"
+				image: {
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
+					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+				}
+				dependsOn: []
+				networkRefs: ["home-assistant-internal"]
+				command: [
+					"/bin/sh",
+					"-ec",
+					"test -d /run/matter-server && test ! -L /run/matter-server && chown 1000:1000 /run/matter-server && chmod 0700 /run/matter-server",
+				]
+				volumes: [{
+					id:         "socket"
+					target:     "/run/matter-server"
+					class:      "cache"
+					backup:     false
+					sharedFrom: {componentRef: "matter-server", volumeRef: "socket"}
+				}]
+				health: {kind: "completion"}
+				resources: {memoryLimit: "64m", memoryReservation: "16m"}
+			}, {
+				// Opt-in home-only Matter.js Server companion (requires
+				// lan-discovery=true and matter-server=true on a Home site).
+				// Runs in host networking for IPv6/mDNS Matter discovery while
+				// binding its unauthenticated WebSocket control socket
+				// exclusively to the private Unix socket (/run/matter-server/ws.sock)
+				// shared only with Home Assistant's container-local loopback
+				// adapter, with zero TCP listeners and the dashboard disabled.
+				id:               "matter-server", role: "application", lifecycle: "daemon"
+				enabledBySetting: "matter-server"
+				image: {
+					ref:    "ghcr.io/matter-js/matterjs-server:1.6.1"
+					digest: "sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7"
+				}
+				dependsOn: ["matter-socket-init"]
+				networkRefs: []
+				hostNetwork: true
+				environment: {
+					DISABLE_DASHBOARD: "true"
+					LISTEN_ADDRESS:    "/run/matter-server/ws.sock"
+					LOG_LEVEL:         "info"
+					NODE_OPTIONS:      "--max-old-space-size=512"
+					STORAGE_PATH:      "/data"
+				}
+				volumes: list.Concat([
+					[for allocation in _architectureV2SmartHomeInfrastructure.storageAllocation.allocations if allocation.componentRef == "matter-server" {
+						id: allocation.volumeRef, target: allocation.target, class: allocation.class, backup: allocation.backup
+					}],
+					[{id: "socket", target: "/run/matter-server", class: "cache", backup: false}],
+				])
+				health: {kind: "command", command: ["/usr/local/bin/healthcheck.sh"]}
+				resources: {memoryLimit: "512m", memoryReservation: "128m"}
+			}, {
+				// Only the announcer can reach the home LAN. The renderer binds
+				// its fixed program and one owner-selected RFC 1918 IPv4 address
+				// after explicit opt-in (lan-discovery=true + homekit-bridge-ip).
+				id: "homekit-bridge-lan", role: "application", lifecycle: "daemon"
+				enabledBySetting: "homekit-bridge-ip"
+				image: {
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
+					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+				}
+				dependsOn: ["home-assistant"]
+				networkRefs: []
+				hostNetwork: true
+				volumes: [{
+					id: "homekit-socket", target: "/run/stackkit-homekit", class: "cache", backup: false
+					sharedFrom: {componentRef: "home-assistant", volumeRef: "homekit-socket"}
+				}]
+				health: {
+					kind: "command"
+					command: [
+						"/bin/sh",
+						"-ec",
+						"kill -0 1 && test -d /run/stackkit-homekit && test ! -L /run/stackkit-homekit && test -r /run/stackkit-homekit && test -w /run/stackkit-homekit && test -x /run/stackkit-homekit",
+					]
+				}
+				resources: {memoryLimit: "128m", memoryReservation: "32m"}
 			}]
 		}
 		renderUnits: [{
@@ -13392,8 +13515,8 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/home-assistant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:87348b292aedf743aa74162c79943ab479b52fc6850d823e07d44aa9463e30b4"
-			publicInputRefs: ["delivery-route", "kombify-notify"]
+			contractHash: "sha256:85be8df2aa557985d08768758c912d0696f863166b8c77f88988596ed3b9221b"
+			publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
 				valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null
@@ -13425,19 +13548,19 @@ _architectureV2Modules: list.Concat([[
 				id:           "compose", target: "compose", rendererRef: "stackkit"
 				contractHash: "sha256:158d52e1794a9dddf5a1b6ca134c51f115a6d721b1afea22f8b89add28108695"
 				unitRefs: ["home-assistant"], artifactRefs: ["home-assistant-workload-bundle"]
-				publicInputRefs: ["delivery-route", "kombify-notify"], secretInputRefs: [], planInputRefs: []
+				publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"], secretInputRefs: [], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
 				contractHash: "sha256:d15f978c9b540c10de3c1cd311a97aed52f5bf4eef99c75ecda2c5cc0e718fb5"
 				unitRefs: ["home-assistant"], artifactRefs: ["home-assistant-workload-bundle"]
-				publicInputRefs: ["delivery-route", "kombify-notify"], secretInputRefs: [], planInputRefs: []
+				publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"], secretInputRefs: [], planInputRefs: []
 			},
 			{
 				id:           "terramate", target: "terramate", rendererRef: "stackkit"
 				contractHash: _architectureV2TerramateStackHashes.workload
 				unitRefs: ["home-assistant", "terramate-stack"], artifactRefs: ["home-assistant-workload-bundle", _architectureV2HomeAssistantTerramateStack.contract.id]
-				publicInputRefs: ["delivery-route", "kombify-notify"], secretInputRefs: [], planInputRefs: []
+				publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"], secretInputRefs: [], planInputRefs: []
 			},
 		]
 		realizationSupport: _architectureV2HomeAssistantSupport
@@ -13520,7 +13643,7 @@ _architectureV2Modules: list.Concat([[
 		provides: []
 		supportedSiteKinds: ["home", "cloud"]
 		nodeSelection: {
-			authority: "control-authority-site"
+			authority: "any"
 			requiredRoles: ["worker"]
 		}
 		runtimeAdapter: {
@@ -14076,7 +14199,7 @@ _architectureV2InternalHomeWorkloadRefs: *[] | [...string]
 // ArchitectureV2RoutelessAddOnWorkloadRefs are optional add-on workloads that
 // use internal networks or an explicit upstream transport; kits give them no
 // initial route.
-ArchitectureV2RoutelessAddOnWorkloadRefs: ["ai-search", "ai-documents", "ai-speech", "ai-vectors", "dev-workbench"]
+ArchitectureV2RoutelessAddOnWorkloadRefs: ["ai-search", "ai-documents", "ai-speech", "ai-vectors"]
 
 // ArchitectureV2InternalHomeWorkloadRefs lets the home kits offer the optional
 // internal-only workloads without naming them in public sources.
@@ -14084,11 +14207,11 @@ ArchitectureV2InternalHomeWorkloadRefs: _architectureV2InternalHomeWorkloadRefs
 
 ArchitectureV2Catalog: #ArchitectureV2CatalogContract & {
 	capabilities: [for contract in _architectureV2Capabilities {#CapabilityContract & contract}]
-	providers: [for contract in list.Concat([_architectureV2Providers, _architectureV2MarketplaceProviders, _architectureV2DokployProviders, _architectureV2HomeAssistantInstanceProviders, _architectureV2GuacamoleProviders, _architectureV2NtfyLiveProviders, _architectureV2WorkbenchHostProviders, _architectureV2WikiProviders, _architectureV2AdguardHomeProviders, _architectureV2InternalProviders]) {#CapabilityProvider & contract}]
+	providers: [for contract in list.Concat([_architectureV2Providers, _architectureV2MarketplaceProviders, _architectureV2DokployProviders, _architectureV2HomeAssistantInstanceProviders, _architectureV2NtfyLiveProviders, _architectureV2N8nProviders, _architectureV2ActivepiecesProviders, _architectureV2WorkbenchHostProviders, _architectureV2OpenCodeProviders, _architectureV2DevCIProviders, _architectureV2DevTestEmulatorProviders, _architectureV2WikiProviders, _architectureV2AdguardHomeProviders, _architectureV2SingleServiceProviders, _architectureV2InternalProviders]) {#CapabilityProvider & contract}]
 	addons: [for contract in _architectureV2AddOns {#AddOnContract & contract}]
-	modules: [for contract in list.Concat([_architectureV2Modules, _architectureV2MarketplaceModules, _architectureV2KomodoBootstrapModules, _architectureV2DokployModules, _architectureV2HomeAssistantInstanceModules, _architectureV2GuacamoleModules, _architectureV2NtfyLiveModules, _architectureV2WorkbenchHostModules, _architectureV2WikiModules, _architectureV2AdguardHomeModules, _architectureV2InternalModules]) {#ModuleContractV2 & contract}]
-	workloads: list.Concat([_architectureV2WorkloadContracts, _architectureV2MarketplaceWorkloads, _architectureV2GuacamoleWorkloads, _architectureV2NtfyLiveWorkloads, _architectureV2WorkbenchHostWorkloads, _architectureV2WikiWorkloads, _architectureV2AdguardHomeWorkloads, _architectureV2InternalWorkloadContracts])
-	applicationLifecycles: list.Concat([_architectureV2ApplicationLifecycleContracts, _architectureV2GuacamoleLifecycles, _architectureV2NtfyLiveLifecycles, _architectureV2WorkbenchHostLifecycles, _architectureV2WikiLifecycles, _architectureV2AdguardHomeLifecycles, _architectureV2MarketplaceLifecycles, _architectureV2InternalApplicationLifecycleContracts])
+	modules: [for contract in list.Concat([_architectureV2Modules, _architectureV2MarketplaceModules, _architectureV2KomodoBootstrapModules, _architectureV2DokployModules, _architectureV2HomeAssistantInstanceModules, _architectureV2NtfyLiveModules, _architectureV2N8nModules, _architectureV2ActivepiecesModules, _architectureV2WorkbenchHostModules, _architectureV2OpenCodeModules, _architectureV2DevCIModules, _architectureV2DevTestEmulatorModules, _architectureV2WikiModules, _architectureV2AdguardHomeModules, _architectureV2SingleServiceModules, _architectureV2InternalModules]) {#ModuleContractV2 & contract}]
+	workloads: list.Concat([_architectureV2WorkloadContracts, _architectureV2MarketplaceWorkloads, _architectureV2NtfyLiveWorkloads, _architectureV2N8nWorkloads, _architectureV2WorkbenchHostWorkloads, _architectureV2DevCIWorkloads, _architectureV2DevTestEmulatorWorkloads, _architectureV2WikiWorkloads, _architectureV2AdguardHomeWorkloads, _architectureV2InternalWorkloadContracts])
+	applicationLifecycles: list.Concat([_architectureV2ApplicationLifecycleContracts, _architectureV2NtfyLiveLifecycles, _architectureV2N8nLifecycles, _architectureV2WorkbenchHostLifecycles, _architectureV2DevCILifecycles, _architectureV2DevTestEmulatorLifecycles, _architectureV2WikiLifecycles, _architectureV2AdguardHomeLifecycles, _architectureV2MarketplaceLifecycles, _architectureV2InternalApplicationLifecycleContracts])
 	privilegedInterfaceApprovals: [for contract in _architectureV2PrivilegedInterfaceApprovals {#PrivilegedInterfaceApprovalV2 & contract}]
 	rilActionExecutors: [for contract in _architectureV2RILActionExecutors {#RILActionExecutorContractV1 & contract}]
 	rilActionPrimitives: list.Concat([

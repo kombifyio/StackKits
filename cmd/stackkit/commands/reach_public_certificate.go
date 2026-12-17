@@ -11,6 +11,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/lancert"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/publiccert"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/acme"
 )
@@ -100,6 +101,11 @@ func newReachPublicCertificateCommand() *cobra.Command {
 				}
 				eab = &acme.ExternalAccountBinding{KID: eabKID, Key: key}
 			}
+			if strings.TrimSpace(contactEmail) == "" {
+				if owner, ownerErr := localevidence.LoadOwnerCustody(root); ownerErr == nil {
+					contactEmail = strings.TrimSpace(owner.PocketID.Email)
+				}
+			}
 			state, err := publiccert.Issue(commandContext(cmd), root, directory, eab, contactEmail)
 			if eab != nil {
 				clear(eab.Key)
@@ -110,7 +116,8 @@ func newReachPublicCertificateCommand() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "Public certificate for %s issued by %s, valid until %s (sha256 %s).\n",
 				strings.Join(state.Names, ", "), state.Issuer, state.NotAfter, state.CertificateSHA256)
 			if localevidence.PublicRouterCertificateServes(root, time.Now()) {
-				fmt.Fprintln(cmd.OutOrStdout(), "Run stackkit apply: the router then serves it for id."+domain+" and every other host (the identity signer renews it).")
+				signInHost, _ := resolvedplan.IdentityOriginOf(domain)
+				fmt.Fprintln(cmd.OutOrStdout(), "Run stackkit apply: the router then serves it for "+signInHost+" and every other host (the identity signer renews it).")
 			}
 			return nil
 		},

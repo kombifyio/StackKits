@@ -271,9 +271,9 @@ package foundation
 #PocketIDConfig: {
 	enabled: bool | *false
 	// Pin matches modules/pocketid/module.cue and the release pre-pull list.
-	version:       string | *"v2.16.0@sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+	version:       string | *"v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
 	image:         string | *"ghcr.io/pocket-id/pocket-id"
-	port:          uint16 & >0 & <=65535 | *3000
+	port:          uint16 & >0 & <=65535 | *1411
 	installMethod: #InstallMethod | *"container"
 	publicAppUrl:  string
 	database: {
@@ -315,8 +315,9 @@ package foundation
 		tls:     bool | *true
 	}
 	storage: {
-		dataVolume: string | *"pocketid-data"
-		backup:     bool | *true
+		dataVolume:  string | *"pocketid-data"
+		cacheVolume: string | *"pocketid-cache"
+		backup:      bool | *true
 	}
 	resources?: #ResourceLimits
 }

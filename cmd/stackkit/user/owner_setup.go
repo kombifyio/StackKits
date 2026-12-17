@@ -78,10 +78,15 @@ func newOwnerSetupCommand(api householdAPI) *cobra.Command {
 				if recoveryErr != nil {
 					return recoveryErr
 				}
-				movedAt, moved := time.Time{}, false
-				if service, serviceErr := localowner.NewService(root); serviceErr == nil {
-					movedAt, moved = service.IdentityOriginMovedAt()
+				local, err := localowner.NewService(root)
+				if err != nil {
+					return err
 				}
+				movedAt, err := local.IdentityOriginMovedAt()
+				if err != nil {
+					return err
+				}
+				moved := !movedAt.IsZero()
 				// A recovery set binds the identity origin it was written under:
 				// after a move only a set of the current origin counts.
 				// Recovery is done only once a written set binds the current
@@ -104,13 +109,10 @@ func newOwnerSetupCommand(api householdAPI) *cobra.Command {
 				if bindingErr != nil && !errors.Is(bindingErr, localevidence.ErrOwnerRuntimeBindingMissing) {
 					return bindingErr
 				}
-				devices, devicesErr := identity.ListHomeDevices(root)
-				ownerDevice := false
-				if devicesErr == nil && bindingErr == nil {
-					for _, device := range devices {
-						if device.AccountSubject == binding.PocketIDSubject && !device.Revoked && device.Approval.PendingUntil == nil && (!moved || device.EnrolledAt.After(movedAt)) {
-							ownerDevice = true
-						}
+				var ownerDevice bool
+				if bindingErr == nil {
+					if _, ownerDevice, err = identity.CurrentOwnerDevice(root, binding.PocketIDSubject, time.Now()); err != nil {
+						return err
 					}
 				}
 				mark(&steps[3], ownerDevice, "an Owner device is enrolled", "sign in to the Homelab Hub with the Owner passkey (a device enrolled before an identity origin move belongs to the old origin; stackkit device bootstrap prints where)")
@@ -130,4 +132,30 @@ func writeOwnerSetup(cmd *cobra.Command, steps []ownerSetupStep) error {
 		}
 	}
 	return nil
+}
+
+// Include only readiness facts in the ordinary Guard status response. A
+// missing observation stays absent, distinct from a known incomplete step.
+func addOwnerReadiness(cmd *cobra.Command, activation localowner.OwnerActivation, data map[string]any) {
+	root, err := workspaceRoot(cmd)
+	if err != nil || activation.Status != localowner.OwnerActivationActive || activation.Origin == "" {
+		return
+	}
+	address, err := localevidence.LocalIdentityRuntimeAddress(root)
+	if err != nil || address.PocketIDOrigin() != activation.Origin {
+		return
+	}
+	if companion, err := identity.HomeCompanionEnrollmentAddress(root); err == nil {
+		data["companionAddress"] = companion
+	}
+	if recovery, err := identity.LoadRecoveryStatus(root); err == nil {
+		data["recoveryReady"] = identity.RecoverySetReadinessFor(recovery, activation.Origin).Ready
+	}
+	binding, err := localevidence.LoadOwnerRuntimeBinding(root)
+	if err != nil || binding.PocketIDSubject == "" {
+		return
+	}
+	if _, ready, err := identity.CurrentOwnerDevice(root, binding.PocketIDSubject, time.Now()); err == nil {
+		data["ownerDeviceReady"] = ready
+	}
 }

@@ -4,7 +4,19 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
+
+// ManagedAddressParentDomain is the single Go parameter naming the managed
+// parent domain for automatic homelab addresses (from foundation/architecture_v2.cue).
+var ManagedAddressParentDomain = foundation.ManagedAddressParentDomain
+
+// ManagedSignInParentDomain is the single Go parameter naming the dedicated
+// parent domain for managed homelab sign-in origins (from foundation/architecture_v2.cue).
+// DefaultSignInOriginHost keeps the shipped id.<domainBase> derivation until
+// the managed sign-in name service exists.
+var ManagedSignInParentDomain = foundation.ManagedSignInParentDomain
 
 // Compiler owns an immutable governed catalog and produces ResolvedPlan v1.
 // It is safe for concurrent use after construction.
@@ -362,6 +374,9 @@ func (c *Compiler) buildPlan(profile *profileView, spec *specView, resolved *res
 		return nil, err
 	}
 	if err := applySandboxRuntimeAdmission(contracts.modules, spec.nodes); err != nil {
+		return nil, err
+	}
+	if err := applyHostKernelCapabilityAdmission(contracts.modules, spec.nodes); err != nil {
 		return nil, err
 	}
 	privilegedInterfaceApprovals, err := c.resolvePrivilegedInterfaceApprovals(contracts.modules, deployment.gates)
@@ -1544,11 +1559,21 @@ func buildIdentity(profile *profileView, spec *specView) (map[string]any, error)
 	if err != nil {
 		return nil, err
 	}
+	explicitSignInOrigin := ""
+	if identitySpec, ok := spec.originalSpec["identity"].(map[string]any); ok {
+		if raw, ok := identitySpec["signInOrigin"].(string); ok {
+			explicitSignInOrigin = strings.TrimSpace(raw)
+		}
+	}
+	if err := ValidateExplicitSignInOrigin(domainBase, explicitSignInOrigin); err != nil {
+		return nil, fail(ErrInvalidInput, "spec.identity.signInOrigin", "%v", err)
+	}
+	origin := identityOrigin(domainBase, explicitSignInOrigin)
 	identity := map[string]any{
 		"humanAuthoritySiteRef":   spec.authoritySiteRef,
 		"possessionBoundSessions": true,
 		"lanLocationIsIdentity":   false,
-		"origin":                  identityOrigin(domainBase),
+		"origin":                  origin,
 	}
 	if spec.deviceEnrollment != nil {
 		device, err := cloneObject(spec.deviceEnrollment, true)
@@ -1574,26 +1599,82 @@ func buildIdentity(profile *profileView, spec *specView) (map[string]any, error)
 	return identity, nil
 }
 
-// identityOrigin derives the Pocket ID host, and with it the passkey relying
-// party, from the homelab's name (#IdentityOriginV1, homelab identity target
-// §5): a kombify.me name or an own domain serves id.<name> with publicly
-// trusted certificates; lab.home exists only for a homelab declared
-// local-only and uses the homelab root; a special-use or reserved name never
-// carries a publicly trusted certificate.
-func identityOrigin(domainBase string) map[string]any {
-	origin := map[string]any{"name": domainBase, "host": "id." + domainBase}
-	lower := strings.ToLower(domainBase)
-	switch {
-	case lower == "lab.home":
-		origin["source"], origin["certificates"] = "local-only", "homelab-root"
-	case identityOriginReservedName(lower):
-		origin["source"], origin["certificates"] = "reserved-name", "homelab-root"
-	case strings.HasSuffix(lower, ".kombify.me"):
-		origin["source"], origin["certificates"] = "kombify-me", "publicly-trusted"
-	default:
-		origin["source"], origin["certificates"] = "own-domain", "publicly-trusted"
+// DefaultSignInOriginHost is the single place deriving a homelab's sign-in
+// host when spec.identity.signInOrigin is not explicitly supplied. Moving the
+// sign-in origin to ManagedSignInParentDomain (kombifyid.com) or an
+// identity-key hash changes this one function (and #IdentityOriginV1 in
+// foundation/architecture_v2.cue).
+func DefaultSignInOriginHost(domainBase string) string {
+	return "id." + strings.TrimSuffix(strings.TrimSpace(domainBase), ".")
+}
+
+// ValidateExplicitSignInOrigin enforces that an explicit sign-in origin matches
+// what DefaultSignInOriginHost derives. Until router and certificate renderers
+// serve a separate sign-in host, every differing host is refused fail-closed.
+func ValidateExplicitSignInOrigin(domainBase, explicitSignInOrigin string) error {
+	explicit := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(explicitSignInOrigin), "."))
+	if explicit == "" {
+		return nil
 	}
-	return origin
+	if !strings.Contains(explicit, ".") || strings.ContainsAny(explicit, " \t\r\n/:@") {
+		return fmt.Errorf("%q is not a valid sign-in origin host (expected a DNS host such as id.example.com)", explicit)
+	}
+	if _, source := ResolveIdentityOrigin(domainBase, explicit); source == "reserved-name" {
+		return fmt.Errorf("%q cannot be the sign-in origin: a reserved name never carries a publicly trusted certificate", explicit)
+	}
+	normalizedBase := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domainBase), "."))
+	if normalizedBase != "" {
+		derived := strings.ToLower(DefaultSignInOriginHost(normalizedBase))
+		if explicit != derived {
+			return fmt.Errorf("sign-in origin %q is not supported for homelab %q in this release; only the derived sign-in origin %q is served", explicit, normalizedBase, derived)
+		}
+	}
+	return nil
+}
+
+// ClassifyIdentityOrigin derives the sign-in host, its source (kombify-me,
+// own-domain, local-only or reserved-name) and certificate class
+// (publicly-trusted or homelab-root) strictly from the resolved sign-in host,
+// not from domainBase (#IdentityOriginV1, homelab identity target §5).
+func ClassifyIdentityOrigin(domainBase, explicitSignInOrigin string) (host, source, certificates string) {
+	host = strings.TrimSuffix(strings.TrimSpace(explicitSignInOrigin), ".")
+	if host == "" {
+		host = DefaultSignInOriginHost(domainBase)
+	}
+	lowerHost := strings.ToLower(host)
+	managedAddressSuffix := "." + strings.ToLower(ManagedAddressParentDomain)
+	managedSignInSuffix := "." + strings.ToLower(ManagedSignInParentDomain)
+	switch {
+	case lowerHost == "id.lab.home" || lowerHost == "lab.home":
+		return host, "local-only", "homelab-root"
+	case identityOriginReservedName(lowerHost):
+		return host, "reserved-name", "homelab-root"
+	case strings.HasSuffix(lowerHost, managedAddressSuffix) || strings.HasSuffix(lowerHost, managedSignInSuffix):
+		return host, "kombify-me", "publicly-trusted"
+	default:
+		return host, "own-domain", "publicly-trusted"
+	}
+}
+
+// identityOrigin derives the Pocket ID host, and with it the passkey relying
+// party (#IdentityOriginV1, homelab identity target §5). An explicit sign-in
+// origin input takes precedence over the default derivation so service
+// addresses remain decoupled from the homelab's sign-in origin.
+func identityOrigin(domainBase, explicitSignInOrigin string) map[string]any {
+	host, source, certificates := ClassifyIdentityOrigin(domainBase, explicitSignInOrigin)
+	return map[string]any{
+		"name":         domainBase,
+		"host":         host,
+		"source":       source,
+		"certificates": certificates,
+	}
+}
+
+// ResolveIdentityOrigin returns the sign-in host and source for domainBase
+// with an optional explicit sign-in origin override.
+func ResolveIdentityOrigin(domainBase, explicitSignInOrigin string) (host, source string) {
+	host, source, _ = ClassifyIdentityOrigin(domainBase, explicitSignInOrigin)
+	return host, source
 }
 
 // IdentityOriginOf is the identity origin a homelab name gives: the Pocket ID
@@ -1601,8 +1682,7 @@ func identityOrigin(domainBase string) map[string]any {
 // exactly as the compiler derives it (#IdentityOriginV1). Init uses it to
 // decide the origin before any passkey binds to it.
 func IdentityOriginOf(domainBase string) (host, source string) {
-	origin := identityOrigin(domainBase)
-	return origin["host"].(string), origin["source"].(string)
+	return ResolveIdentityOrigin(domainBase, "")
 }
 
 // identityOriginReservedName mirrors #IdentityOriginReservedNamePattern.
@@ -1644,7 +1724,10 @@ func (c *Compiler) buildData(profile *profileView, spec *specView, resolved *res
 		if bindingRef == "" {
 			continue
 		}
-		if _, exists := bindings[bindingRef]; exists {
+		if existing, exists := bindings[bindingRef]; exists {
+			if err := requireCloudSitesBoundByData(spec, workload, bindingRef, existing); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		if defaultAuthority == "per-workload" {
@@ -1663,13 +1746,45 @@ func (c *Compiler) buildData(profile *profileView, spec *specView, resolved *res
 		if err != nil {
 			return nil, err
 		}
-		bindings[bindingRef] = map[string]any{
+		binding := map[string]any{
 			"classes": stringSliceAny(classes), "primarySiteRef": authoritySites[0],
 			"replicaSiteRefs": []any{}, "cloudCopyAllowed": false,
 		}
+		if err := requireCloudSitesBoundByData(spec, workload, bindingRef, binding); err != nil {
+			return nil, err
+		}
+		bindings[bindingRef] = binding
 	}
 	data["bindings"] = bindings
 	return data, nil
+}
+
+// requireCloudSitesBoundByData refuses a data-bearing workload whose resolved
+// placement reaches a cloud site that its data binding does not name as the
+// primary or a replica site. Only a named site is subject to the binding's
+// cloud-copy policy (the person's consent), so an unnamed cloud site would hold
+// the data without it, whoever wrote the placement.
+func requireCloudSitesBoundByData(spec *specView, workload *resolvedWorkloadSelection, bindingRef string, rawBinding any) error {
+	path := "spec.data.bindings." + bindingRef
+	binding, err := asObject(rawBinding, path)
+	if err != nil {
+		return err
+	}
+	primary, err := stringField(binding, path, "primarySiteRef")
+	if err != nil {
+		return err
+	}
+	replicas, err := stringListField(binding, path, "replicaSiteRefs", false)
+	if err != nil {
+		return err
+	}
+	for _, site := range spec.sites {
+		if site.kind != "cloud" || !contains(workload.siteRefs, site.id) || site.id == primary || contains(replicas, site.id) {
+			continue
+		}
+		return fail(ErrProfileMismatch, path, "data-bearing workload %q is placed on cloud site %q, which its data binding does not name; a cloud placement requires the binding's cloud-copy consent", workload.id, site.id)
+	}
+	return nil
 }
 
 func (c *Compiler) workloadDataBindingRef(workload *resolvedWorkloadSelection) (string, error) {

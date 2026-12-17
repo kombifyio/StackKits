@@ -156,8 +156,16 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(passboltWorkload.contract, passboltWorkload); err != nil {
 		return nil, err
 	}
-	ntfyLive := newAIAddOnWorkloadBundleRenderer(ntfyLiveWorkload())
+	ntfyLive := newSingleContainerWorkloadBundleRenderer(ntfyLiveWorkload())
 	if err := registry.Register(ntfyLive.contract, ntfyLive); err != nil {
+		return nil, err
+	}
+	n8nWorkload := newN8nWorkloadBundleRenderer()
+	if err := registry.Register(n8nWorkload.contract, n8nWorkload); err != nil {
+		return nil, err
+	}
+	activepiecesWorkload := newActivepiecesWorkloadBundleRenderer()
+	if err := registry.Register(activepiecesWorkload.contract, activepiecesWorkload); err != nil {
 		return nil, err
 	}
 	opencloudWorkload := newOpencloudWorkloadBundleRenderer()
@@ -234,14 +242,32 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(immichPowerToolsWorkload.contract, immichPowerToolsWorkload); err != nil {
 		return nil, err
 	}
-	for _, workload := range []aiAddOnWorkload{searxngWorkload(), tikaWorkload(), doclingWorkload(), litellmWorkload(), qdrantWorkload(), workbenchHostWorkload()} {
-		renderer := newAIAddOnWorkloadBundleRenderer(workload)
+	for _, app := range PrivateServices() {
+		workload, err := app.recipe()
+		if err != nil {
+			return nil, err
+		}
+		renderer := newSingleContainerWorkloadBundleRenderer(workload)
 		if err := registry.Register(renderer.contract, renderer); err != nil {
 			return nil, err
 		}
 	}
+	for _, workload := range []singleContainerWorkload{searxngWorkload(), tikaWorkload(), doclingWorkload(), litellmWorkload(), qdrantWorkload(), workbenchHostWorkload(), opencodeWorkload(), forgejoRunnerWorkload(), dockurWindowsWorkload(), browserlessWorkload()} {
+		renderer := newSingleContainerWorkloadBundleRenderer(workload)
+		if err := registry.Register(renderer.contract, renderer); err != nil {
+			return nil, err
+		}
+	}
+	woodpeckerWorkload := newWoodpeckerWorkloadBundleRenderer()
+	if err := registry.Register(woodpeckerWorkload.contract, woodpeckerWorkload); err != nil {
+		return nil, err
+	}
+	redroidWorkload := newRedroidWorkloadBundleRenderer()
+	if err := registry.Register(redroidWorkload.contract, redroidWorkload); err != nil {
+		return nil, err
+	}
 	if len(AdmittedWorkloadReleases(wikiWorkloadModuleID)) > 0 {
-		renderer := newAIAddOnWorkloadBundleRenderer(wikiWorkload())
+		renderer := newSingleContainerWorkloadBundleRenderer(wikiWorkload())
 		if err := registry.Register(renderer.contract, renderer); err != nil {
 			return nil, err
 		}

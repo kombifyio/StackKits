@@ -165,7 +165,7 @@ func cloudSessionTopology(unit RenderUnit) (addressplan.SessionTopology, error) 
 	if topology == before {
 		return topology, topology.Validate()
 	}
-	if unit.ModuleID() != cloudStandaloneCoreModuleID || domain != "kombify.me" || prefix == "" {
+	if unit.ModuleID() != cloudStandaloneCoreModuleID || domain != managedOriginCertificateZone || prefix == "" {
 		return topology, fmt.Errorf("Cloud core route override requires the standalone session transition")
 	}
 	return topology, topology.ValidateTransitionFrom(before)

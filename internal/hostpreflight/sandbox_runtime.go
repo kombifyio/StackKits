@@ -77,7 +77,7 @@ func CheckSandboxRuntimeRegistered(registered []string, requirements []SandboxRu
 		if requirement.Runtime == "runsc" {
 			remediation = append(remediation,
 				"Install gVisor and register its runsc runtime with Docker: sudo stackkit host remediate --apply gvisor-runsc --yes (Debian and Ubuntu), or follow https://gvisor.dev/docs/user_guide/install/ and add runsc with runtimeArgs [\"--network=host\"] to the runtimes of /etc/docker/daemon.json, then restart Docker.",
-				"Or turn the module off: re-author with --use-case-capability ai.agent-harness=off or ai.agent-control-plane=off.")
+				"Or turn the module off: re-author with --use-case-capability dev.agent-harness=off or ai.agent-control-plane=off.")
 		}
 	}
 	if len(problems) == 0 {

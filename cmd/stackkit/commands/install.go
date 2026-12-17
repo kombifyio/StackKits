@@ -42,6 +42,7 @@ Exposes the three user-facing onboarding axes:
 
 	cmd.Flags().StringVar(&opts.Kit, "kit", "", "Kit to install: basement-kit, cloud-kit, or modern-homelab")
 	cmd.Flags().StringVar(&opts.AddressZone, "address-zone", "", "Address zone: custom-domain, kombify-me, or local-only")
+	cmd.Flags().BoolVar(&opts.LocalOnly, "local-only", false, "Explicitly choose local-only mode (lab.home, LAN only, no remote access)")
 	cmd.Flags().StringVar(&opts.Domain, "domain", "", "Zone domain (e.g. example.com, demo.kombify.me, or lab.home)")
 	cmd.Flags().StringVar(&opts.BootstrapLevel, "bootstrap-level", "", "Application setup depth: clean, identity or tailored (default tailored, recorded as system_default)")
 	cmd.Flags().StringVar(&opts.Timezone, "timezone", "", "Host timezone for system.timezone (IANA name; default UTC)")

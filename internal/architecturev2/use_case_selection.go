@@ -10,6 +10,39 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 )
 
+// GroupSelectedApplications maps an authored workload selection to its
+// owning use cases. A companion may have an unrelated name (for example
+// documents belongs to files). Unknown choices grant no product interfaces.
+func GroupSelectedApplications(selected map[string]string) (map[string]map[string]string, error) {
+	authority, err := loadEmbeddedAuthority()
+	if err != nil {
+		return nil, err
+	}
+	groups := make(map[string]map[string]string)
+	for id, choice := range selected {
+		workload := authority.workloadsByID[id]
+		ref, _ := workload["useCaseRef"].(string)
+		if ref == "" {
+			continue
+		}
+		if choice == "" {
+			choice, _ = workload["defaultAlternative"].(string)
+		}
+		alternatives, _ := workload["alternatives"].([]any)
+		for _, raw := range alternatives {
+			alternative, _ := raw.(map[string]any)
+			if choice != "" && alternative["id"] == choice {
+				if groups[ref] == nil {
+					groups[ref] = make(map[string]string)
+				}
+				groups[ref][id] = choice
+				break
+			}
+		}
+	}
+	return groups, nil
+}
+
 // SelectedUseCaseWorkloads returns only currently selected members of one
 // product use case, including its selected companion workloads. Membership
 // comes from the embedded CUE catalog, never a slug prefix or initial defaults.

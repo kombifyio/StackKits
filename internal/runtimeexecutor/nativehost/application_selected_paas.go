@@ -21,7 +21,15 @@ const (
 	SelectedPaaSApplicationWiki              SelectedPaaSApplication = "wiki"
 	SelectedPaaSApplicationAdguardHome       SelectedPaaSApplication = "adguard-home"
 	SelectedPaaSApplicationNtfyLive          SelectedPaaSApplication = "ntfy-live"
+	SelectedPaaSApplicationN8n               SelectedPaaSApplication = "n8n"
+	SelectedPaaSApplicationActivepieces      SelectedPaaSApplication = "activepieces"
 	SelectedPaaSApplicationWorkbenchHost     SelectedPaaSApplication = "workbench-host"
+	SelectedPaaSApplicationOpenCode          SelectedPaaSApplication = "opencode"
+	SelectedPaaSApplicationWoodpecker        SelectedPaaSApplication = "woodpecker"
+	SelectedPaaSApplicationForgejoRunner     SelectedPaaSApplication = "forgejo-runner"
+	SelectedPaaSApplicationRedroid           SelectedPaaSApplication = "redroid"
+	SelectedPaaSApplicationDockurWindows     SelectedPaaSApplication = "dockur-windows"
+	SelectedPaaSApplicationBrowserless       SelectedPaaSApplication = "browserless"
 	SelectedPaaSApplicationOpencloud         SelectedPaaSApplication = "opencloud"
 	SelectedPaaSApplicationGuacamole         SelectedPaaSApplication = "guacamole"
 	SelectedPaaSApplicationGitea             SelectedPaaSApplication = "gitea"
@@ -91,6 +99,9 @@ type selectedPaaSApplicationSpec struct {
 	dockerLifecycleOwner bool
 	// entryComponent names the routed component when it differs from unitRef.
 	entryComponent string
+	// healthKind overrides the default "http" module health postcondition (used
+	// for unrouted TCP device workloads such as Redroid ADB).
+	healthKind string
 }
 
 func selectedPaaSApplicationSpecFor(application SelectedPaaSApplication) (selectedPaaSApplicationSpec, bool) {
@@ -421,9 +432,49 @@ func selectedPaaSApplicationSpecFor(application SelectedPaaSApplication) (select
 			d, err := architecturev2renderer.ParseWorkbenchHostWorkloadBundle(content)
 			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
 		}}, true
+	case SelectedPaaSApplicationOpenCode:
+		return selectedPaaSApplicationSpec{name: "OpenCode", providerRef: "stackkits-opencode", moduleRef: "stackkits-opencode-runtime", unitRef: "opencode", workloadRef: "dev-workbench", artifactRef: "opencode-workload-bundle", outputRef: "workloads/opencode/bundle.json", healthRef: "opencode-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.OpenCodeWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseOpenCodeWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationWoodpecker:
+		return selectedPaaSApplicationSpec{name: "Woodpecker CI", providerRef: "stackkits-woodpecker", moduleRef: "stackkits-woodpecker-runtime", unitRef: "woodpecker", entryComponent: "woodpecker-server", workloadRef: "dev-ci", artifactRef: "woodpecker-workload-bundle", outputRef: "workloads/woodpecker/bundle.json", healthRef: "woodpecker-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.WoodpeckerWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseWoodpeckerWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationForgejoRunner:
+		return selectedPaaSApplicationSpec{name: "Forgejo Runner", providerRef: "stackkits-forgejo-runner", moduleRef: "stackkits-forgejo-runner-runtime", unitRef: "forgejo-runner", workloadRef: "dev-ci", artifactRef: "forgejo-runner-workload-bundle", outputRef: "workloads/forgejo-runner/bundle.json", healthRef: "forgejo-runner-http", expectedStatuses: []int{200, 404}, rendererContract: architecturev2renderer.ForgejoRunnerWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseForgejoRunnerWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationRedroid:
+		return selectedPaaSApplicationSpec{name: "Redroid", providerRef: "stackkits-redroid", moduleRef: "stackkits-redroid-runtime", unitRef: "redroid", workloadRef: "dev-test-devices", artifactRef: "redroid-workload-bundle", outputRef: "workloads/redroid/bundle.json", healthRef: "redroid-adb", healthKind: "tcp", rendererContract: architecturev2renderer.RedroidWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseRedroidWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationDockurWindows:
+		return selectedPaaSApplicationSpec{name: "dockur/windows", providerRef: "stackkits-dockur-windows", moduleRef: "stackkits-dockur-windows-runtime", unitRef: "dockur-windows", workloadRef: "dev-test-devices", artifactRef: "dockur-windows-workload-bundle", outputRef: "workloads/dockur-windows/bundle.json", healthRef: "dockur-windows-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.DockurWindowsWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseDockurWindowsWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationBrowserless:
+		return selectedPaaSApplicationSpec{name: "Browserless", providerRef: "stackkits-browserless", moduleRef: "stackkits-browserless-runtime", unitRef: "browserless", workloadRef: "dev-browser-testing", artifactRef: "browserless-workload-bundle", outputRef: "workloads/browserless/bundle.json", healthRef: "browserless-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.BrowserlessWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseBrowserlessWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
 	case SelectedPaaSApplicationNtfyLive:
 		return selectedPaaSApplicationSpec{name: "ntfy live notifications", providerRef: "stackkits-ntfy-live", moduleRef: "stackkits-ntfy-live-runtime", unitRef: "ntfy-live", workloadRef: "automation-notifications", artifactRef: "ntfy-live-workload-bundle", outputRef: "workloads/ntfy-live/bundle.json", healthRef: "ntfy-live-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.NtfyLiveWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
 			d, err := architecturev2renderer.ParseNtfyLiveWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationN8n:
+		return selectedPaaSApplicationSpec{name: "n8n workflows", providerRef: "stackkits-n8n", moduleRef: "stackkits-n8n-runtime", unitRef: "n8n", workloadRef: "automation-workflows", artifactRef: "n8n-workload-bundle", outputRef: "workloads/n8n/bundle.json", healthRef: "n8n-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.N8nWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseN8nWorkloadBundle(content)
+			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+		}}, true
+	case SelectedPaaSApplicationActivepieces:
+		return selectedPaaSApplicationSpec{name: "Activepieces workflows", providerRef: "stackkits-activepieces", moduleRef: "stackkits-activepieces-runtime", unitRef: "activepieces", workloadRef: "automation-workflows", artifactRef: "activepieces-workload-bundle", outputRef: "workloads/activepieces/bundle.json", healthRef: "activepieces-http", expectedStatuses: []int{200}, rendererContract: architecturev2renderer.ActivepiecesWorkloadBundleRendererContract, parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+			d, err := architecturev2renderer.ParseActivepiecesWorkloadBundle(content)
 			return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
 		}}, true
 	case SelectedPaaSApplicationOpencloud:
@@ -469,7 +520,6 @@ func selectedPaaSApplicationSpecFor(application SelectedPaaSApplication) (select
 				}, err
 			},
 		}, true
-
 	case SelectedPaaSApplicationJellyfin:
 		return selectedPaaSApplicationSpec{
 			name: "Jellyfin", providerRef: "stackkits-jellyfin", moduleRef: jellyfinWorkloadModuleRef,
@@ -514,6 +564,25 @@ func selectedPaaSApplicationSpecFor(application SelectedPaaSApplication) (select
 			},
 		}, true
 	default:
+		for _, app := range architecturev2renderer.PrivateServices() {
+			if app.Slug != string(application) {
+				continue
+			}
+			contract, err := app.RendererContract()
+			if err != nil {
+				return selectedPaaSApplicationSpec{}, false
+			}
+			return selectedPaaSApplicationSpec{
+				name: app.Name, providerRef: "stackkits-" + app.Slug, moduleRef: app.ModuleID(),
+				unitRef: app.Slug, workloadRef: app.Workload, artifactRef: app.Slug + "-workload-bundle",
+				outputRef: "workloads/" + app.Slug + "/bundle.json", healthRef: app.Slug + "-http", expectedStatuses: []int{200},
+				rendererContract: func() architecturev2renderer.RendererContract { return contract },
+				parse: func(content []byte) (selectedPaaSApplicationIdentity, error) {
+					d, err := app.Parse(content)
+					return selectedPaaSApplicationIdentity{workloadRef: d.WorkloadRef, moduleRef: d.ModuleRef, siteRef: d.SiteRef, nodeRef: d.NodeRef, instanceRef: d.InstanceRef}, err
+				},
+			}, true
+		}
 		spec, ok := internalSelectedPaaSApplications[application]
 		return spec, ok
 	}
@@ -661,11 +730,15 @@ func (spec selectedPaaSApplicationSpec) validate(
 	if spec.entryComponent != "" {
 		entryComponent = spec.entryComponent
 	}
+	expectedEntryHealthKind := "http"
+	if spec.healthKind == "tcp" && bundle.Route.ID == "" {
+		expectedEntryHealthKind = "command"
+	}
 	if identity.workloadRef != target.WorkloadRef || identity.moduleRef != target.ModuleRef ||
 		identity.siteRef != binding.SiteRef || identity.nodeRef != binding.NodeRef || identity.instanceRef != instanceRef ||
 		bundle.WorkloadRef != identity.workloadRef || bundle.ModuleRef != identity.moduleRef ||
 		bundle.SiteRef != identity.siteRef || bundle.NodeRef != identity.nodeRef || bundle.InstanceRef != identity.instanceRef ||
-		!found || entry.ID != entryComponent || entry.HealthKind != "http" ||
+		!found || entry.ID != entryComponent || entry.HealthKind != expectedEntryHealthKind ||
 		target.ImageRef != entry.ImageRef || target.ImageDigest != entry.ImageDigest {
 		return selectedPaaSValidatedRequest{}, fmt.Errorf("%s workload bundle differs from the authorized runtime target", spec.name)
 	}
@@ -719,15 +792,19 @@ func (spec selectedPaaSApplicationSpec) validateHealth(
 	entry architecturev2renderer.ApplicationDeliveryComponentDescriptor,
 ) error {
 	moduleHealthID := "module-" + spec.moduleRef + "-" + spec.healthRef
+	wantHealthKind := spec.healthKind
+	if wantHealthKind == "" {
+		wantHealthKind = "http"
+	}
 	moduleHealth := 0
 	for _, requirement := range health {
 		if requirement.TargetKind == "module" {
 			if requirement.RequirementID != moduleHealthID || requirement.RuntimeRequirementID != "" ||
 				requirement.SourceRef != spec.healthRef || requirement.ContractHash != authority.HealthContractHash ||
-				requirement.Phase != "continuous" || requirement.Kind != "http" || requirement.TargetRef != spec.moduleRef ||
+				requirement.Phase != "continuous" || requirement.Kind != wantHealthKind || requirement.TargetRef != spec.moduleRef ||
 				requirement.Probe != nil || requirement.RouteRef != "" || requirement.BackendPoolRef != "" ||
 				!slices.Equal(requirement.SiteRefs, target.SiteRefs) || !slices.Equal(requirement.NodeRefs, target.NodeRefs) {
-				return fmt.Errorf("health target is not the exact %s HTTP postcondition", spec.name)
+				return fmt.Errorf("health target is not the exact %s postcondition", spec.name)
 			}
 			moduleHealth++
 			continue

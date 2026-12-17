@@ -226,14 +226,24 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-searxng-runtime", goPrefix: "searxng"},
 	{moduleID: "stackkits-tika-runtime", goPrefix: "tika"},
 	{moduleID: "stackkits-ntfy-live-runtime", goPrefix: "ntfyLive"},
+	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8n"},
+	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8nPostgres", componentRef: "n8n-postgres"},
+	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepieces"},
+	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepiecesPostgres", componentRef: "activepieces-postgres"},
+	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepiecesValkey", componentRef: "activepieces-valkey"},
 	{moduleID: "stackkits-workbench-host-runtime", goPrefix: "workbenchHost"},
+	{moduleID: "stackkits-opencode-runtime", goPrefix: "opencode"},
+	{moduleID: "stackkits-woodpecker-runtime", goPrefix: "woodpecker"},
+	{moduleID: "stackkits-woodpecker-runtime", goPrefix: "woodpeckerAgent", componentRef: "woodpecker-agent"},
+	{moduleID: "stackkits-forgejo-runner-runtime", goPrefix: "forgejoRunner"},
+	{moduleID: "stackkits-redroid-runtime", goPrefix: "redroid"},
+	{moduleID: "stackkits-dockur-windows-runtime", goPrefix: "dockurWindows"},
+	{moduleID: "stackkits-browserless-runtime", goPrefix: "browserless"},
 	{moduleID: "stackkits-docling-runtime", goPrefix: "docling"},
 	{moduleID: "stackkits-litellm-runtime", goPrefix: "litellm"},
 	{moduleID: "stackkits-qdrant-runtime", goPrefix: "qdrant"},
 	{moduleID: "stackkits-gitea-runtime", goPrefix: "gitea"},
-	{moduleID: "stackkits-guacamole-runtime", goPrefix: "guacamole", componentRef: "guacamole"},
 	{moduleID: "stackkits-adguard-home-runtime", goPrefix: "adguardHome"},
-	{moduleID: "stackkits-guacamole-runtime", goPrefix: "guacd", componentRef: "guacd"},
 	{moduleID: "stackkits-forgejo-runtime", goPrefix: "forgejo"},
 	{moduleID: "stackkits-paperless-runtime", goPrefix: "paperless"},
 	{moduleID: "stackkits-paperless-runtime", goPrefix: "paperlessPostgres", componentRef: "paperless-postgres"},
@@ -273,6 +283,7 @@ type catalogRendererModule struct {
 }
 
 type catalogRendererComponent struct {
+	raw        json.RawMessage
 	ID         string       `json:"id"`
 	Image      catalogImage `json:"image"`
 	Command    []string     `json:"command"`
@@ -400,6 +411,9 @@ func writeRendererWorkloadImageConstants(repoRoot, relativeOutput string, images
 		source.WriteString("\n// workloadEntryReleases lists, per catalog module, its entry component and\n// its default entry image first, then every release the catalog has tested.\nvar workloadEntryReleases = map[string]workloadEntryRelease{\n")
 		source.Write(releases.Bytes())
 		source.WriteString("}\n")
+		if err := writeServiceComponents(&source, modules, include); err != nil {
+			return err
+		}
 	}
 	formatted, err := format.Source(source.Bytes())
 	if err != nil {

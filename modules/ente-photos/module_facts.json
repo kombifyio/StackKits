@@ -3,8 +3,8 @@
   "layer": "L3-application",
   "slug": "ente-photos",
   "displayName": "Ente Photos",
-  "description": "End-to-end encrypted photo library: Ente museum API server, Ente web apps and PostgreSQL. Needs an S3-compatible bucket for photo objects.",
-  "rationale": "Owner direction 2026-09-25: Ente Photos is a Photos alternative to Immich.",
+  "description": "End-to-end encrypted photo library with Ente Museum API, Ente Web apps, PostgreSQL, same-host S3 object storage and a multi-endpoint gateway.",
+  "rationale": "Owner direction from 2026-09-25 designating Ente Photos as an explicit Photos alternative to Immich.",
   "requires": {
     "infrastructure": {
       "docker": true,
@@ -12,25 +12,144 @@
       "minMemory": "1g"
     }
   },
+  "presentation": {
+    "guideUrl": "https://docs.kombify.io/guides/stackkits/use-cases/photos",
+    "clients": [
+      {
+        "platform": "android",
+        "kind": "store",
+        "url": "https://play.google.com/store/apps/details?id=io.ente.photos"
+      },
+      {
+        "platform": "ios",
+        "kind": "store",
+        "url": "https://apps.apple.com/app/id1542026904"
+      },
+      {
+        "platform": "windows",
+        "kind": "download",
+        "url": "https://ente.com/download/desktop"
+      },
+      {
+        "platform": "macos",
+        "kind": "download",
+        "url": "https://ente.com/download/desktop"
+      },
+      {
+        "platform": "linux",
+        "kind": "download",
+        "url": "https://ente.com/download/desktop"
+      }
+    ],
+    "vendor": {
+      "name": "Ente",
+      "website": "https://ente.com",
+      "docs": "https://ente.com/help",
+      "license": "AGPL-3.0"
+    }
+  },
   "services": [
     {
       "type": "application",
       "required": false,
-      "name": "museum",
-      "image": "ghcr.io/ente/server",
-      "tag": "163f45c26f130090abed03649530f53d2d976565",
+      "name": "ente-gateway",
+      "imageSource": {
+        "moduleRef": "stackkits-ente-photos-runtime",
+        "componentRef": "ente-gateway"
+      },
+      "needs": [
+        "ente-web",
+        "ente-museum",
+        "ente-s3"
+      ],
       "networks": [
         "ente-internal"
       ],
       "routed": true,
       "traefik": {
-        "rule": "Host(`photos-api.{{.domain}}`)",
+        "rule": "Host(`photos.{{.domain}}`)",
         "port": 8080
       },
       "accessPolicy": {
-        "outerAuth": "tinyauth-pocketid",
+        "outerAuth": "self",
         "appAuth": "self-auth",
-        "ownerBootstrap": "Ente has no OIDC or proxy-header login: TinyAuth forward-auth (Pocket ID) guards the web app and API; Ente accounts stay app-local because they hold the end-to-end encryption keys."
+        "ownerBootstrap": "Ente handles authentication natively across photos, photos-accounts, photos-api and photos-s3 because mobile and desktop clients cannot pass interactive TinyAuth forward-auth. Accounts remain app-local with client-side end-to-end encryption keys, and the first registered user becomes administrator when internal.admins is unset."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/stackkit-healthz",
+        "port": 8080
+      },
+      "resources": {
+        "memory": "16m",
+        "memoryMax": "128m"
+      },
+      "volumes": [
+        {
+          "source": "ente-gateway-config",
+          "target": "/etc/nginx/conf.d",
+          "type": "volume",
+          "backup": false
+        }
+      ],
+      "upstream": {
+        "registryImage": "docker.io/library/nginx"
+      }
+    },
+    {
+      "type": "application",
+      "required": false,
+      "name": "ente-web",
+      "imageSource": {
+        "moduleRef": "stackkits-ente-photos-runtime",
+        "componentRef": "ente-web"
+      },
+      "needs": [
+        "ente-museum"
+      ],
+      "networks": [
+        "ente-internal"
+      ],
+      "healthCheck": {
+        "type": "http",
+        "path": "/",
+        "port": 3000
+      },
+      "resources": {
+        "memory": "64m",
+        "memoryMax": "384m"
+      },
+      "upstream": {
+        "github": "ente-io/ente",
+        "registryImage": "ghcr.io/ente/web"
+      }
+    },
+    {
+      "type": "application",
+      "required": false,
+      "name": "ente-museum",
+      "imageSource": {
+        "moduleRef": "stackkits-ente-photos-runtime",
+        "componentRef": "ente-museum"
+      },
+      "needs": [
+        "ente-postgres",
+        "ente-s3"
+      ],
+      "networks": [
+        "ente-internal"
+      ],
+      "environment": {
+        "ENTE_DB_HOST": "ente-postgres",
+        "ENTE_DB_NAME": "ente_db",
+        "ENTE_DB_PORT": "5432",
+        "ENTE_DB_SSLMODE": "disable",
+        "ENTE_DB_USER": "pguser",
+        "ENTE_INTERNAL_DISABLE_REGISTRATION": "false",
+        "ENTE_S3_ARE_LOCAL_BUCKETS": "false",
+        "ENTE_S3_B2_EU_CEN_BUCKET": "ente-photos",
+        "ENTE_S3_B2_EU_CEN_REGION": "eu-central-1",
+        "ENTE_S3_USE_PATH_STYLE_URLS": "true"
       },
       "healthCheck": {
         "type": "http",
@@ -38,8 +157,8 @@
         "port": 8080
       },
       "resources": {
-        "memory": "256m",
-        "memoryMax": "1g"
+        "memory": "128m",
+        "memoryMax": "768m"
       },
       "volumes": [
         {
@@ -55,58 +174,31 @@
       }
     },
     {
-      "type": "application",
-      "required": false,
-      "name": "web",
-      "image": "ghcr.io/ente/web",
-      "tag": "1a623f325ad9b6ba68e23c1298eb6cf4486f27c8",
-      "networks": [
-        "ente-internal"
-      ],
-      "routed": true,
-      "traefik": {
-        "rule": "Host(`photos.{{.domain}}`)",
-        "port": 3000
-      },
-      "accessPolicy": {
-        "outerAuth": "tinyauth-pocketid",
-        "appAuth": "self-auth",
-        "ownerBootstrap": "Ente web app behind TinyAuth forward-auth (Pocket ID); Ente accounts stay app-local."
-      },
-      "healthCheck": {
-        "type": "http",
-        "path": "/",
-        "port": 3000
-      },
-      "resources": {
-        "memory": "128m",
-        "memoryMax": "512m"
-      },
-      "upstream": {
-        "github": "ente-io/ente",
-        "registryImage": "ghcr.io/ente/web"
-      }
-    },
-    {
       "type": "database",
       "required": false,
-      "name": "postgres",
-      "image": "docker.io/library/postgres",
-      "tag": "17.6-alpine",
+      "name": "ente-postgres",
+      "imageSource": {
+        "moduleRef": "stackkits-ente-photos-runtime",
+        "componentRef": "ente-postgres"
+      },
       "networks": [
         "ente-internal"
       ],
+      "environment": {
+        "POSTGRES_DB": "ente_db",
+        "POSTGRES_USER": "pguser"
+      },
       "healthCheck": {
         "type": "command",
         "command": "pg_isready -U pguser -d ente_db"
       },
       "resources": {
-        "memory": "256m",
-        "memoryMax": "1g"
+        "memory": "128m",
+        "memoryMax": "512m"
       },
       "volumes": [
         {
-          "source": "ente-postgres",
+          "source": "ente-postgres-database",
           "target": "/var/lib/postgresql/data",
           "type": "volume",
           "backup": true
@@ -114,7 +206,39 @@
       ],
       "upstream": {
         "github": "postgres/postgres",
-        "registryImage": "postgres"
+        "registryImage": "docker.io/library/postgres"
+      }
+    },
+    {
+      "type": "application",
+      "required": false,
+      "name": "ente-s3",
+      "imageSource": {
+        "moduleRef": "stackkits-ente-photos-runtime",
+        "componentRef": "ente-s3"
+      },
+      "networks": [
+        "ente-internal"
+      ],
+      "healthCheck": {
+        "type": "command",
+        "command": "nc -z 127.0.0.1 7070"
+      },
+      "resources": {
+        "memory": "64m",
+        "memoryMax": "256m"
+      },
+      "volumes": [
+        {
+          "source": "ente-s3-objects",
+          "target": "/data/s3",
+          "type": "volume",
+          "backup": true
+        }
+      ],
+      "upstream": {
+        "github": "versity/versitygw",
+        "registryImage": "docker.io/versity/versitygw"
       }
     }
   ]

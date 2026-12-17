@@ -229,51 +229,8 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 				return HouseholdUser{}, errors.New("localowner: household removal lacks subject custody")
 			}
 		} else {
-			user, err := client.GetUser(ctx, state.PocketIDSubject)
-			if err != nil && !errors.Is(err, pocketid.ErrNotFound) {
-				return HouseholdUser{}, errors.New("localowner: household removal subject readback failed")
-			}
-			// The bound subject's local access ends first; the chain is
-			// idempotent, so a retry after any later failure repeats it.
-			if chainErr := chain(ctx, state.PocketIDSubject); chainErr != nil {
-				return HouseholdUser{}, fmt.Errorf("localowner: household removal chain: %w", chainErr)
-			}
-			if errors.Is(err, pocketid.ErrNotFound) && state.CreationPending && state.CreationAttempted && !state.RemovalAttempted {
-				// An uncertain POST may still commit. Absence is not a delete
-				// receipt until its reserved subject has actually been observed.
-				return HouseholdUser{}, errors.New("localowner: household creation outcome is unknown; removal remains pending")
-			}
-			if err == nil {
-				if err := validateProjectedSubject(user, state.PocketIDSubject, binding.PocketIDSubject); err != nil {
-					return HouseholdUser{}, err
-				}
-				if state.RemovalAttempted {
-					return HouseholdUser{}, errors.New("localowner: household deletion outcome is unknown; retry UUID readback only")
-				}
-				// This exact UUID readback proves the earlier create committed.
-				// Save that proof with the delete attempt so a lost DELETE
-				// response can finish from absence without the old create fence.
-				snapshot, e := fenced.GetMembership(ctx, state.PocketIDSubject)
-				if e != nil {
-					return HouseholdUser{}, e
-				}
-				state.CreationPending = false
-				state.RemovalAttempted = true
-				if err := persist(); err != nil {
-					return HouseholdUser{}, err
-				}
-				if err := fenced.DeleteMembership(ctx, *snapshot); err != nil && !errors.Is(err, pocketid.ErrNotFound) {
-					if errors.Is(err, pocketid.ErrMembershipConflict) {
-						state.RemovalAttempted = false
-						if e := persist(); e != nil {
-							return HouseholdUser{}, e
-						}
-					}
-					return HouseholdUser{}, errors.New("localowner: household bound-subject deletion failed")
-				}
-				if _, err := client.GetUser(ctx, state.PocketIDSubject); !errors.Is(err, pocketid.ErrNotFound) {
-					return HouseholdUser{}, errors.New("localowner: household deletion is not confirmed")
-				}
+			if err := withdrawProjectedSubject(ctx, &state, binding.PocketIDSubject, client, fenced, chain, persist); err != nil {
+				return HouseholdUser{}, err
 			}
 		}
 		state.CreationPending = false
@@ -348,4 +305,72 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 		return HouseholdUser{}, err
 	}
 	return member, nil
+}
+
+// withdrawProjectedSubject validates the bound member before the local
+// revocation chain and the provider deletion, including on uncertain retries.
+func withdrawProjectedSubject(ctx context.Context, state *householdProjectionState, ownerSubject string,
+	client pocketIDOwnerClient, fenced pocketIDMembershipClient, chain HouseholdRemovalChain, persist func() error,
+) error {
+	if state.PocketIDSubject == "" || state.PocketIDSubject == ownerSubject {
+		return errors.New("localowner: household removal requires a bound non-owner subject")
+	}
+	user, err := client.GetUser(ctx, state.PocketIDSubject)
+	if err != nil && !errors.Is(err, pocketid.ErrNotFound) {
+		return errors.New("localowner: household removal subject readback failed")
+	}
+	// A member can have gained a privileged group since the grant.
+	// Confirm both the current subject and the exact snapshot used
+	// for conditional deletion before withdrawing devices or apps.
+	var snapshot *pocketid.MembershipSnapshot
+	if err == nil {
+		if err := validateProjectedSubject(user, state.PocketIDSubject, ownerSubject); err != nil {
+			return err
+		}
+		if !state.RemovalAttempted {
+			snapshot, err = fenced.GetMembership(ctx, state.PocketIDSubject)
+			if err != nil {
+				return err
+			}
+			if snapshot == nil || validateProjectedSubject(&snapshot.User, state.PocketIDSubject, ownerSubject) != nil {
+				return errors.New("localowner: household membership changed before removal")
+			}
+		}
+	}
+	// The bound subject's local access ends first; the chain is
+	// idempotent, so a retry after any later failure repeats it.
+	if chainErr := chain(ctx, state.PocketIDSubject); chainErr != nil {
+		return fmt.Errorf("localowner: household removal chain: %w", chainErr)
+	}
+	if errors.Is(err, pocketid.ErrNotFound) && state.CreationPending && state.CreationAttempted && !state.RemovalAttempted {
+		// An uncertain POST may still commit. Absence is not a delete
+		// receipt until its reserved subject has actually been observed.
+		return errors.New("localowner: household creation outcome is unknown; removal remains pending")
+	}
+	if err == nil {
+		if state.RemovalAttempted {
+			return errors.New("localowner: household deletion outcome is unknown; retry UUID readback only")
+		}
+		// This exact UUID readback proves the earlier create committed.
+		// Save that proof with the delete attempt so a lost DELETE
+		// response can finish from absence without the old create fence.
+		state.CreationPending = false
+		state.RemovalAttempted = true
+		if err := persist(); err != nil {
+			return err
+		}
+		if err := fenced.DeleteMembership(ctx, *snapshot); err != nil && !errors.Is(err, pocketid.ErrNotFound) {
+			if errors.Is(err, pocketid.ErrMembershipConflict) {
+				state.RemovalAttempted = false
+				if e := persist(); e != nil {
+					return e
+				}
+			}
+			return errors.New("localowner: household bound-subject deletion failed")
+		}
+		if _, err := client.GetUser(ctx, state.PocketIDSubject); !errors.Is(err, pocketid.ErrNotFound) {
+			return errors.New("localowner: household deletion is not confirmed")
+		}
+	}
+	return nil
 }

@@ -47,6 +47,7 @@ func newDeviceBootstrapCommand() *cobra.Command {
 			result := map[string]any{"bootstrap": bootstrap}
 			if address, addressErr := identity.HomeCompanionEnrollmentAddress(getWorkDir()); addressErr == nil {
 				result["companionAddress"] = address
+				result["companionLink"] = identity.HomeCompanionEnrollmentLink(address)
 			}
 			return writeDeviceJSON(cmd.OutOrStdout(), result)
 		},

@@ -1,8 +1,8 @@
 package architecturev2
 
 import (
-	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/capacityfit"
@@ -16,6 +16,7 @@ import (
 type PickerWorkload struct {
 	ID          string
 	Title       string
+	Layer       string
 	Alternative string
 	Module      capacityfit.Module
 	Default     bool
@@ -24,6 +25,7 @@ type PickerWorkload struct {
 type UseCasePickerCatalog struct {
 	Required []PickerWorkload
 	Optional []PickerWorkload
+	Platform []PickerWorkload
 }
 
 // EmbeddedUseCasePickerCatalog filters the hash-verified use-case projection
@@ -45,34 +47,7 @@ func EmbeddedUseCasePickerCatalog(kit, nodeRef string) (UseCasePickerCatalog, er
 	if !found {
 		return result, fmt.Errorf("embedded product authority has no kit definition for %q", kit)
 	}
-	manifest, err := readEmbeddedManifest()
-	if err != nil {
-		return result, err
-	}
-	path, err := cleanBundleRelativePath(manifest.Documents["computeTierFits"])
-	if err != nil {
-		return result, err
-	}
-	data, err := embeddedBundleFS.ReadFile(embeddedProductBundleRoot + "/" + path)
-	if err != nil {
-		return result, err
-	}
-	var document struct {
-		UseCases []usecasecatalog.UseCase `json:"useCases"`
-	}
-	if err := json.Unmarshal(data, &document); err != nil {
-		return result, err
-	}
-	policy, _ := definition["workloads"].(map[string]any)
-	groups := map[string][]string{}
-	for _, group := range []string{"required", "defaults", "optional", "forbidden"} {
-		values, _ := policy[group].([]any)
-		for _, value := range values {
-			if id, ok := value.(string); ok {
-				groups[group] = append(groups[group], id)
-			}
-		}
-	}
+	groups := pickerWorkloadGroups(definition)
 	for _, id := range groups["required"] {
 		entry, err := pickerWorkload(authority.catalog, id, id, nodeRef)
 		if err != nil {
@@ -80,7 +55,7 @@ func EmbeddedUseCasePickerCatalog(kit, nodeRef string) (UseCasePickerCatalog, er
 		}
 		result.Required = append(result.Required, entry)
 	}
-	for _, useCase := range document.UseCases {
+	for _, useCase := range authority.pickerUseCases {
 		id := useCase.ID
 		if slices.Contains(groups["required"], id) || slices.Contains(groups["forbidden"], id) ||
 			(!slices.Contains(groups["optional"], id) && !slices.Contains(groups["defaults"], id)) {
@@ -91,7 +66,13 @@ func EmbeddedUseCasePickerCatalog(kit, nodeRef string) (UseCasePickerCatalog, er
 			return result, err
 		}
 		entry.Default = slices.Contains(groups["defaults"], id)
-		result.Optional = append(result.Optional, entry)
+		if useCase.Layer == "platform" {
+			entry.Layer = "platform"
+			result.Platform = append(result.Platform, entry)
+		} else {
+			entry.Layer = "application"
+			result.Optional = append(result.Optional, entry)
+		}
 	}
 	if len(result.Required) == 0 || len(result.Optional) == 0 {
 		return result, fmt.Errorf("kit %q has no required Core or selectable main use cases", kit)
@@ -128,4 +109,47 @@ func pickerWorkload(catalog resolvedplan.Catalog, id, title, nodeRef string) (Pi
 		return entry, nil
 	}
 	return entry, fmt.Errorf("picker workload %q is absent from the product catalog", id)
+}
+
+// EmbeddedPlatformCatalog returns the manifest-verified projection, optionally
+// limited to an admitted kit. It needs no inventory or source checkout.
+func EmbeddedPlatformCatalog(kit string) (usecasecatalog.PlatformCatalog, error) {
+	a, err := loadEmbeddedAuthority()
+	if err != nil {
+		return usecasecatalog.PlatformCatalog{}, err
+	}
+	c := a.platformCatalog
+	if c.APIVersion != usecasecatalog.PlatformSchema {
+		return usecasecatalog.PlatformCatalog{}, fmt.Errorf("embedded platform catalog is unavailable")
+	}
+	if kit != "" {
+		if _, ok := a.definitions[stackspecmigration.KitProfile(kit)]; !ok {
+			return usecasecatalog.PlatformCatalog{}, fmt.Errorf("unknown kit %q", kit)
+		}
+	}
+	c.Entries = maps.Clone(c.Entries)
+	for id, entry := range c.Entries {
+		if kit != "" && !slices.Contains(entry.Kits, kit) {
+			delete(c.Entries, id)
+			continue
+		}
+		entry.Kits = slices.Clone(entry.Kits)
+		entry.Alternatives = slices.Clone(entry.Alternatives)
+		c.Entries[id] = entry
+	}
+	return c, nil
+}
+
+func pickerWorkloadGroups(definition resolvedplan.KitDefinition) map[string][]string {
+	policy, _ := definition["workloads"].(map[string]any)
+	groups := map[string][]string{}
+	for _, group := range []string{"required", "defaults", "optional", "forbidden"} {
+		values, _ := policy[group].([]any)
+		for _, value := range values {
+			if id, ok := value.(string); ok {
+				groups[group] = append(groups[group], id)
+			}
+		}
+	}
+	return groups
 }

@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:dfacf8840729eee02e45bea166aa8581e93f7245c30e356493adc15713095f50",
+  "contentDigest": "sha256:09a095306eef1ccbdb1b4117c46ab3eca233511cb2e1fab3421c3fccf3164ab4",
   "operations": [
     {
       "command": [
@@ -327,11 +327,70 @@
           "name": "action"
         },
         {
-          "description": "Application DNS name without own-",
+          "description": "Application DNS name without own- (required for lifecycle actions; optional override for --from-container)",
           "flag": "--name",
           "kind": "string",
-          "name": "name",
-          "required": true
+          "name": "name"
+        },
+        {
+          "description": "Stack it: existing container ID or name to inspect, plan, adopt, verify, restore or release",
+          "flag": "--from-container",
+          "kind": "string",
+          "name": "from_container"
+        },
+        {
+          "description": "Stack it adoption phase with --from-container",
+          "enum": [
+            "inspect",
+            "plan",
+            "adopt",
+            "verify"
+          ],
+          "flag": "--phase",
+          "kind": "string",
+          "name": "phase"
+        },
+        {
+          "description": "Stack it: exact adoption plan digest returned by --phase plan; required for --phase adopt",
+          "flag": "--plan-digest",
+          "kind": "string",
+          "name": "plan_digest"
+        },
+        {
+          "description": "Stack it: adopt all services (2..8) of the container's Compose project together as homelab.own-application/v3",
+          "flag": "--adopt-compose-project",
+          "kind": "boolean",
+          "name": "adopt_compose_project"
+        },
+        {
+          "description": "Stack it (--adopt-compose-project): Compose service that serves the routed HTTP port",
+          "flag": "--http-service",
+          "kind": "string",
+          "name": "http_service"
+        },
+        {
+          "description": "Stack it: within 7 days of adoption, remove the rebuilt application and start the original container again",
+          "flag": "--restore-original",
+          "kind": "boolean",
+          "name": "restore_original"
+        },
+        {
+          "description": "Stack it: remove the stopped original container after adoption; volumes and bind sources stay",
+          "flag": "--release-original",
+          "kind": "boolean",
+          "name": "release_original"
+        },
+        {
+          "description": "Opt into Guard update \u0026 CVE observability and vulnerability notifications for this stacked application (default false)",
+          "flag": "--enable-security-observability",
+          "kind": "boolean",
+          "name": "security_observability"
+        },
+        {
+          "description": "Opt into native integration with the active monitoring stack (Uptime Kuma / OTel hooks, default false)",
+          "flag": "--enable-monitoring-integration",
+          "kind": "boolean",
+          "name": "monitoring_integration"
         },
         {
           "description": "Local Homelab own-application/v1, v2 or v3 JSON file; custody references only",
@@ -430,7 +489,7 @@
         "--json",
         "--owner-approve"
       ],
-      "description": "Use to run one extra container image, or one Compose project of several containers, beside the homelab. Dry-run the exact action to review Compose, routing and backup, then repeat it with the returned digest; remove keeps data unless deletion is explicit.",
+      "description": "Use to run one extra container image, run a Compose project of several containers, or adopt an existing container/Compose project via Stack it (--from-container). Dry-run the exact action or plan the adoption to review Compose, routing, backup and opt-in integrations, then repeat with the returned digest; remove keeps data unless deletion is explicit.",
       "destructive": true,
       "id": "stackkit.app.own",
       "idempotent": true,
@@ -2606,6 +2665,115 @@
       "ownerApproval": true,
       "title": "Set up application",
       "toolName": "stackkit_setup"
+    },
+    {
+      "arguments": [
+        {
+          "description": "workspace-relative private stackkit.smart-home-integration-request/v1 JSON (mode 0600)",
+          "flag": "--integration-file",
+          "kind": "string",
+          "name": "integration_file",
+          "required": true
+        },
+        {
+          "description": "workspace-relative private metadata-only Home Assistant connector ensure request JSON",
+          "flag": "--request-file",
+          "kind": "string",
+          "name": "connector_request_file"
+        },
+        {
+          "description": "exact stable connector setup operation identity paired with connector_request_file",
+          "flag": "--operation-id",
+          "kind": "string",
+          "name": "operation_id"
+        },
+        {
+          "description": "standalone Standard Mode private Home Assistant owner file (mutually exclusive with connector_request_file)",
+          "flag": "--credentials-file",
+          "kind": "string",
+          "name": "owner_access_file"
+        }
+      ],
+      "command": [
+        "setup",
+        "smart-home-integrations",
+        "configure",
+        "--json",
+        "--owner-approve"
+      ],
+      "description": "Use after inspecting prerequisites to run one owner-approved native Home Assistant integration config flow (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) or resume a consent flow and verify live readback. Never automates personal logins or writes to Loxone.",
+      "destructive": false,
+      "id": "stackkit.smart-home.integrations.configure",
+      "idempotent": false,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Configure Smart Home integration",
+      "toolName": "stackkit_smart_home_integrations_configure"
+    },
+    {
+      "arguments": [
+        {
+          "description": "ecosystem filter: all, smartthings, loxone, knx, google-home, apple-homekit or matter",
+          "enum": [
+            "all",
+            "smartthings",
+            "loxone",
+            "knx",
+            "google-home",
+            "apple-homekit",
+            "matter"
+          ],
+          "flag": "--ecosystem",
+          "kind": "string",
+          "name": "ecosystem"
+        },
+        {
+          "description": "workspace-relative private metadata-only Home Assistant connector ensure request JSON",
+          "flag": "--request-file",
+          "kind": "string",
+          "name": "connector_request_file"
+        },
+        {
+          "description": "exact stable connector setup operation identity paired with connector_request_file",
+          "flag": "--operation-id",
+          "kind": "string",
+          "name": "operation_id"
+        },
+        {
+          "description": "standalone Standard Mode private Home Assistant owner file (mutually exclusive with connector_request_file)",
+          "flag": "--credentials-file",
+          "kind": "string",
+          "name": "owner_access_file"
+        },
+        {
+          "description": "workspace-relative private Loxone Miniserver access file (defaults to .stackkit/loxone-credential.json)",
+          "flag": "--loxone-credential-file",
+          "kind": "string",
+          "name": "loxone_access_file"
+        },
+        {
+          "description": "run an explicit read-only HTTPS GET /data/LoxAPP3.json structure count check",
+          "flag": "--probe-loxone",
+          "kind": "boolean",
+          "name": "probe_loxone"
+        }
+      ],
+      "command": [
+        "setup",
+        "smart-home-integrations",
+        "inspect",
+        "--json"
+      ],
+      "description": "Use to read verified per-ecosystem Smart Home state (SmartThings, Loxone, KNX, Google Home, Apple HomeKit, Matter), prerequisites, active flows and external limitations; read-only.",
+      "destructive": false,
+      "id": "stackkit.smart-home.integrations.inspect",
+      "idempotent": true,
+      "mutation": false,
+      "openWorld": false,
+      "ownerApproval": false,
+      "title": "Inspect Smart Home integrations",
+      "toolName": "stackkit_smart_home_integrations_inspect"
     },
     {
       "command": [

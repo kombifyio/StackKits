@@ -68,6 +68,12 @@ const (
 	OperationSSHHostCertificate = "ssh-host-certificate"
 	OperationPaperworkSignIn    = "paperwork-sign-in-import"
 	OperationPaperworkSignOut   = "paperwork-sign-in-remove"
+	// OperationFederationFabricImport delivers this node's half of a Modern
+	// Homelab inter-site WireGuard link (FederationFabricCustody): its private
+	// key and the public handles of its peer. DeliveryRef names the fabric and
+	// ItemVersion is monotonic per fabric, so a renewal or a key rotation is a
+	// newer version and an older one is refused.
+	OperationFederationFabricImport = "federation-fabric-import"
 
 	// MaxLifetime bounds how long one sealed delivery stays openable.
 	MaxLifetime = 15 * time.Minute
@@ -108,6 +114,9 @@ var operations = map[string]OperationSpec{
 	OperationSSHHostCertificate: {MaxPlaintextBytes: MaxPlaintextBytes, AuthoritySigned: true},
 	OperationPaperworkSignIn:    {MaxPlaintextBytes: MaxPlaintextBytes, AuthoritySigned: true, Secret: true},
 	OperationPaperworkSignOut:   {MaxPlaintextBytes: MaxPlaintextBytes, AuthoritySigned: true},
+	// The link key decides which peer this node trusts with its service, so
+	// a delivery must come from the pinned delivering authority.
+	OperationFederationFabricImport: {MaxPlaintextBytes: MaxPlaintextBytes, AuthoritySigned: true, Secret: true},
 }
 
 // LookupOperation returns the contract of a known operation. An unknown
@@ -147,6 +156,35 @@ type WalletItemRemove struct{}
 // OpenSSH host certificate line for a key this server already holds.
 type SSHHostCertificate struct {
 	Certificate string `json:"certificate"`
+}
+
+// FederationFabricCustodySchema names the plaintext of
+// OperationFederationFabricImport.
+const FederationFabricCustodySchema = "stackkit.federation-fabric-custody/v1"
+
+// FederationFabricCustody is the plaintext of OperationFederationFabricImport:
+// one node's half of the inter-site link. LocalPrivateKey is the raw 32-byte
+// X25519 key (base64 in JSON, so it decodes into bytes the receiver clears);
+// LocalPublicKey is its public key, which the node recomputes before it
+// accepts the delivery. Everything else is public link metadata.
+type FederationFabricCustody struct {
+	Schema                string `json:"schema"`
+	StackID               string `json:"stackId"`
+	BindingHash           string `json:"bindingHash"`
+	FabricRef             string `json:"fabricRef"`
+	CustodyAttestationRef string `json:"custodyAttestationRef"`
+	SiteKind              string `json:"siteKind"`
+	LocalPrivateKey       []byte `json:"localPrivateKey"`
+	LocalPublicKey        string `json:"localPublicKey"`
+	LocalAddress          string `json:"localAddress"`
+	ListenPort            uint16 `json:"listenPort,omitempty"`
+	PeerPublicKey         string `json:"peerPublicKey"`
+	PeerAddress           string `json:"peerAddress"`
+	PeerEndpoint          string `json:"peerEndpoint,omitempty"`
+	OriginServerName      string `json:"originServerName"`
+	OriginSocket          string `json:"originSocket"`
+	PeerRef               string `json:"peerRef,omitempty"`
+	ServicePort           uint16 `json:"servicePort"`
 }
 
 // Context is the exact scope a delivery is sealed for. Every field is bound

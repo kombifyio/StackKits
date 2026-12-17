@@ -32,6 +32,9 @@ func init() {
 	if accessgate.LaunchPath != identity.HomeLaunchPath || accessgate.HeaderAppPass != identity.HomeAppPassHeader || accessgate.HeaderAppOIDC != identity.HomeAppOIDCHeader {
 		panic("stackkit-server: the Access Gate and the identity verifier must agree on the launch path and app credential headers")
 	}
+	if accessgate.KombifyLaunchPath != identity.HomeKombifyLaunchPath || accessgate.KombifySessionCookie != identity.HomeKombifySessionCookie {
+		panic("stackkit-server: the Access Gate and the identity verifier must agree on the kombify launch path and session cookie")
+	}
 }
 
 // loadAccessGateTable reads and validates the route table. A missing or
@@ -85,6 +88,20 @@ func accessGateLaunchHosts(table accessgate.Table) []string {
 	return hosts
 }
 
+// accessGateKombifyLaunchHosts are the hosts with an AuthenticationHuman
+// PrivilegeUser route that admits kombify-account sessions (excludes Vault and
+// every privileged route).
+func accessGateKombifyLaunchHosts(table accessgate.Table) []string {
+	hosts := []string{}
+	for _, route := range table.Routes {
+		if route.KombifySessionAllowed(route.Path) && !slices.Contains(hosts, route.Host) {
+			hosts = append(hosts, route.Host)
+		}
+	}
+	slices.Sort(hosts)
+	return hosts
+}
+
 // newAccessGateServer is the Access Gate listener. It answers the routers'
 // forward-auth calls only and carries no API key, CORS or other route: the
 // router reaches it inside the core network, and no host port publishes it.
@@ -93,6 +110,10 @@ func newAccessGateServer(baseDir, listen string, table accessgate.Table) (*http.
 		Devices: identityDeviceVerifier{root: baseDir}, Browsers: identityBrowserSessions{root: baseDir},
 		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir},
 		AppOIDC: identityAppOIDCSessions{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
+	}
+	if identity.HomeKombifySignInFeatureEnabled() {
+		options.KombifySessions = identityKombifySessions{root: baseDir}
+		options.KombifyLauncher = identityKombifyLauncher{root: baseDir}
 	}
 	baseGate, err := accessgate.New(table, options)
 	if err != nil {
@@ -154,6 +175,7 @@ func newAccessGateServer(baseDir, listen string, table accessgate.Table) (*http.
 	})
 	mux := http.NewServeMux()
 	mux.Handle(accessgate.PathLAN, handler)
+	mux.Handle(accessgate.PathLANSession, handler)
 	mux.Handle(accessgate.PathRemote, handler)
 	// The DBSC endpoints answer 2xx bodies, which a forward-auth call cannot
 	// carry; a router per gated host sends them here (identity.HomeDBSCHandler).
@@ -213,7 +235,9 @@ func (v identityDeviceVerifier) VerifyDeviceProof(_ context.Context, proof acces
 	if err != nil {
 		return accessgate.Principal{}, err
 	}
-	return withHouseholdGroups(v.root, accessgate.Principal{Subject: result.Subject, Device: result.Device, ExpiresAt: result.ExpiresAt}), nil
+	return withHouseholdGroups(v.root, accessgate.Principal{
+		Subject: result.Subject, Device: result.Device, AuthMethod: accessgate.AuthMethodDeviceProof, ExpiresAt: result.ExpiresAt,
+	}), nil
 }
 
 // identityBrowserSessions verifies the gate's per-host session cookie. The
@@ -239,7 +263,56 @@ func (s identityBrowserSessions) VerifyBrowserSession(_ context.Context, host st
 	if err != nil {
 		return accessgate.Principal{}, err
 	}
-	return withHouseholdGroups(s.root, accessgate.Principal{Subject: session.Account, Device: session.Device, ExpiresAt: session.ExpiresAt}), nil
+	return withHouseholdGroups(s.root, accessgate.Principal{
+		Subject: session.Account, Device: session.Device, AuthMethod: accessgate.AuthMethodHomelabPasskey, ExpiresAt: session.ExpiresAt,
+	}), nil
+}
+
+// identityKombifySessions verifies the gate's separate device-less kombify
+// session cookie. It never sets Principal.Device.
+type identityKombifySessions struct{ root string }
+
+func (s identityKombifySessions) VerifyKombifySession(_ context.Context, host string, request *http.Request) (accessgate.Principal, error) {
+	var value string
+	count := 0
+	for _, cookie := range request.Cookies() {
+		if cookie.Name == accessgate.KombifySessionCookie {
+			value, count = cookie.Value, count+1
+		}
+	}
+	if count != 1 {
+		return accessgate.Principal{}, identity.ErrHomeAccessDenied
+	}
+	verifier, err := identity.HomeVerifierFor(s.root)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	session, err := verifier.VerifyHomeKombifySession(value, host)
+	if err != nil {
+		return accessgate.Principal{}, err
+	}
+	return withHouseholdGroups(s.root, accessgate.Principal{
+		Subject: session.Account, AuthMethod: accessgate.AuthMethodKombifyAccount, ExpiresAt: session.ExpiresAt,
+	}), nil
+}
+
+// identityKombifyLauncher exchanges single-use kombify launch codes for 1-hour
+// device-less sessions without DBSC.
+type identityKombifyLauncher struct{ root string }
+
+func (l identityKombifyLauncher) CompleteKombifyLaunch(_ context.Context, launch accessgate.KombifyLaunchRequest) (string, time.Duration, error) {
+	verifier, err := identity.HomeVerifierFor(l.root)
+	if err != nil {
+		return "", 0, err
+	}
+	value, session, err := verifier.ExchangeHomeKombifyLaunch(identity.HomeKombifyLaunchExchange{
+		Host: launch.Host, Code: launch.Code, State: launch.State, Target: launch.Target,
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	slog.Info("kombify browser session started", "host", launch.Host, "expiresAt", session.ExpiresAt)
+	return value, session.ExpiresAt.Sub(session.IssuedAt), nil
 }
 
 // identityLauncher sends browsers to the Hub and exchanges its launch proofs.
@@ -287,7 +360,9 @@ func (a identityAppPasses) VerifyAppPass(_ context.Context, host, pass string) (
 	if err != nil {
 		return accessgate.Principal{}, err
 	}
-	return withHouseholdGroups(a.root, accessgate.Principal{Subject: record.Account, Device: record.Device, ExpiresAt: record.ExpiresAt}), nil
+	return withHouseholdGroups(a.root, accessgate.Principal{
+		Subject: record.Account, Device: record.Device, AuthMethod: accessgate.AuthMethodAppPass, ExpiresAt: record.ExpiresAt,
+	}), nil
 }
 
 // identityAppOIDCSessions verifies Hub-issued, device-bound Pocket ID app OIDC
@@ -303,7 +378,9 @@ func (a identityAppOIDCSessions) VerifyAppOIDCSession(_ context.Context, host, c
 	if err != nil {
 		return accessgate.Principal{}, err
 	}
-	return withHouseholdGroups(a.root, accessgate.Principal{Subject: record.Account, Device: record.Device, ExpiresAt: record.ExpiresAt}), nil
+	return withHouseholdGroups(a.root, accessgate.Principal{
+		Subject: record.Account, Device: record.Device, AuthMethod: accessgate.AuthMethodAppOIDC, ExpiresAt: record.ExpiresAt,
+	}), nil
 }
 
 // identityAgentEnvelopes verifies a Gateway-signed agent envelope against the
@@ -324,7 +401,9 @@ func (a identityAgentEnvelopes) VerifyAgentEnvelope(_ context.Context, request a
 		"jti", principal.JTI, "cap", principal.Capability, "target", request.Target)
 	// The verifier accepts an envelope until exp plus the leeway; the gate's
 	// admission uses the same limit, so an ID is never spent and then refused.
-	return withHouseholdGroups(a.root, accessgate.Principal{Subject: principal.Account, ExpiresAt: principal.ExpiresAt.Add(identity.HomeAgentEnvelopeLeeway)}), nil
+	return withHouseholdGroups(a.root, accessgate.Principal{
+		Subject: principal.Account, AuthMethod: accessgate.AuthMethodAgentEnvelope, ExpiresAt: principal.ExpiresAt.Add(identity.HomeAgentEnvelopeLeeway),
+	}), nil
 }
 
 // identityMCPAgentEnvelopes is the /mcp side of the agent class: it verifies

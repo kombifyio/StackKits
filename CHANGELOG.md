@@ -1,5 +1,29 @@
 # Changelog
 
+- Added: Forgejo and DokuWiki can run on the Cloud site of a Modern Homelab. `stackkit init modern-homelab` takes `--workload-site <workload>=<site>` and `--cloud-data <workload>`; a Cloud-placed application gets a public route behind the Access Gate with an enrolled device, and its data is kept on the Cloud only with that consent. Every other application stays at home, and the compiler refuses any spec that puts an application's data on the Cloud site without the consent binding. The use-case catalog marks the two modules `cloudEligible` (platform-zfxjx0.7).
+- Changed: a Basement Kit or Cloud Kit homelab that runs Forgejo or DokuWiki recreates that one container once at its next update; its data volumes are kept and nothing else changes. A Basement Kit owner who enables public publishing can now also publish DokuWiki, behind the Access Gate, as for Forgejo (platform-zfxjx0.7).
+
+- Changed: Modern Homelab can be created without publishing a Home application through the Cloud edge. Its initial spec and `default-spec.yaml` carry no publication, no publication flow and no public access policy, and `service-publication` is now an optional capability. The compiler enables it when `bridge.publications` is not empty, so a spec with publications resolves to the same plan as before. It refuses a spec that disables the capability while publishing, or enables it without a publication (platform-zfxjx0.7).
+
+- Added: `stackkit monitoring reconcile --json` (Advanced operations catalog `monitoring.reconcile`) registers each stacked own application whose owner chose the monitoring integration with the node's running Uptime Kuma and removes the monitor of every other one, touching only monitors it created; it takes no target or URL input (platform-zfxjx0.5).
+
+- Added: `stackkit federation link import` opens a signed `federation-fabric-import` host delivery into a Modern Homelab node's inter-site link custody and checks it fully before writing anything. On apply the link owner creates or reconciles the WireGuard interface from that custody, cleans up an interface it could not configure, refuses tunnel addresses an existing route covers, and the Cloud host firewall admits the link port (platform-zfxjx0.3).
+
+- Added: `stackkit app own --from-container` (Stack it) and post-adoption `app own --action update` support explicit opt-in `--enable-security-observability` and `--enable-monitoring-integration` flags (default false), preserve upstream `sourceImage` references in adoption/custody state, declare `own-application.remove` in the Advanced operations catalog, and expose `--from-container` Stack it flags on the standalone MCP `stackkit_own_application` tool (platform-zfxjx0.1).
+
+- Files now offers Nextcloud with Euro-Office for collaborative editing and a separate choice of Paperless-ngx or Papra for archiving. The kit-specific application list shows which private services need a different route before setup.
+
+- Basement Kit can select Pi-hole for DNS filtering. Basement Kit and Modern Homelab can select DokuWiki for personal documentation. AdGuard Home and kombify Wiki remain the defaults.
+
+- Added: Owner setup provides a pinned Companion link and checks current device readiness (platform-jsnuml.2, platform-jsnuml.4).
+
+- Fixed: Household invitations report the confirmed replacement apps. Household management excludes owner and admin identities before changing grants, enrollment or withdrawing access (platform-jsnuml.1, platform-jsnuml.8).
+
+- StackKits now lists platform services from the embedded catalog and accepts explicit choices during native initialization. Tunnel and VPN activation stays separate.
+
+- Added: public `automation-workflows` workload with self-hosted **n8n** `3.6.4` + PostgreSQL 18 (owner-hardware default, Sustainable Use License / `managed_app_fit: false`; `kombify-StackKits-a4it`) and **Activepieces** `0.95.0` Community Edition + PostgreSQL 18 + Valkey 9 (MIT-core alternative, `AP_EDITION=ce`, `SANDBOX_CODE_ONLY`, deterministic 32-hex custody `AP_ENCRYPTION_KEY`; `kombify-StackKits-zibt`) across `basement-kit`, `modern-homelab` and `cloud-kit`, with private native-auth HTTPS routes, telemetry disabled, custody-backed secrets, Kopia backup/restore coverage, OpenTofu/Terramate stacks, `#AppModuleV3` parity and live container backup/restore verification.
+- Fixed: completed `automation-notifications` (`ntfy-live`) with its `modules/ntfy-live` `#AppModuleV3` module and upstream Watch coordinates, Modern Homelab kit availability, corrected public `GuideURL` (`use-cases/automation-live/agent/ntfy-live/SKILL.md`), operator verification/rollback guidance and reconciled Automation product documentation (`kombify-StackKits-6mc9`).
+
 - An approved isolated application drill now records owner-signed photo volume and sample readbacks after cleanup. Backup status checks the retained copy and keeps older results historical. (platform-9ph400.1.3)
 
 - Added: `stackkit binary-capabilities` now declares when restarts of adopted applications respect explicit stops and the current container state (platform-m09kf.13.18.5.14.2).
@@ -385,6 +409,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Mail can now initialize Stalwart alone on a dedicated Cloud node. Roundcube remains the default. Both Coolify trust modes require the cookie scrubber. CLI and MCP now list the same four operations and report public scope names in `agentScopes` instead of `agentToken.scopes`.
+
 - Added owner-reviewed enrollment, withdrawal and fresh enrollment for managed Home Assistant. The local key stays on the server. On a supported version the owner can also approve setup of a missing MCP Server with Assist. Each agent still needs its own permission.
 
 - Changed: public Windows CLI archives are Authenticode-signed before publish (platform-03vmev). `publish-oss.yml` signs `stackkit.exe`, `stackkit-server.exe`, `stackkit-mcp.exe` and `stackkit-content-bridge.exe` inside the Windows amd64 zips and refreshes `checksums.txt`. `tofu.exe` and `terramate.exe` stay unsigned.
@@ -570,6 +596,302 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.66.17 (2026-12-17)
+
+### Added
+
+* **modern-homelab:** forgejo and dokuwiki can run on the Cloud site with the person's data consent
+
+## 0.66.16 (2026-12-17)
+
+### Added
+
+* **modern-homelab:** create a Modern Homelab without publications
+
+## 0.66.15 (2026-12-17)
+
+### Added
+
+* **stack-it:** opt-in package CVE assessment and Uptime Kuma registration for stacked applications
+
+## 0.66.14 (2026-12-17)
+
+### Added
+
+* **access:** default remote-private access across all kits
+* **modern-homelab:** founding behind a default-off flag, fail-closed gates and fabric groundwork
+
+## 0.66.13 (2026-12-17)
+
+### Added
+
+* **stack-it:** opt-in observability/monitoring toggles, update/CVE wiring fixes, remove action & local MCP
+
+## 0.66.12 (2026-12-16)
+
+### Added
+
+* **hub,routing:** wire Hub kombify sign-in UI and LAN kombify-session Traefik routers ( slice 6)
+
+## 0.66.11 (2026-12-16)
+
+### Added
+
+* **identity:** add kombify-account Authority verifier and device-less sessions ( slice 4)
+
+### Fixed
+
+* **installer,compat:** restore base-install access summary check and add dev_marker
+
+## 0.66.10 (2026-12-16)
+
+### Added
+
+* **compat:** enable Rack KVM scenario dispatch for all 11 L3 use cases
+* **identity:** add independent Owner-approved kombify sign-in custody policy ( slice 3)
+
+### Fixed
+
+* **release,compat:** unblock Delivery v2, harden apt-get update retries, and fix rack-kvm gh usage
+
+## 0.66.9 (2026-12-16)
+
+### Added
+
+* **accessgate:** enforce fail-closed AuthMethod ceiling and Vault exclusion ( slice 1)
+* **installer:** make kombify.me remote access the default and local-only explicit
+
+## 0.66.8 (2026-12-16)
+
+### Added
+
+* **identity:** state that the homelab keeps its own passkey in Hub sign-in and security docs
+
+## 0.66.7 (2026-12-16)
+
+### Added
+
+* **ai:** harden Private AI, Paperclip control plane, skills and boundary coverage
+* **stackkits:** scope game and marketplace agent interfaces to selected alternatives
+
+## 0.66.6 (2026-12-16)
+
+### Added
+
+* **media,vault,automation:** complete Emby, Passbolt CE and n8n/Activepieces rollout
+
+## 0.66.5 (2026-12-16)
+
+### Added
+
+* **smart-home:** complete Smart Home integrations, Matter Server and opt-in HomeKit Bridge
+
+## 0.66.4 (2026-12-16)
+
+### Added
+
+* **photos:** complete Ente Photos module, lockdown and private HTTPS origin contract
+
+## 0.66.3 (2026-12-16)
+
+### Added
+
+* **files:** configure Nextcloud, Euro-Office and private archives
+
+## 0.66.2 (2026-12-16)
+
+### Added
+
+* **media,smart-home:** close SK-M3 product, contract and compat-projection gaps
+
+### Fixed
+
+* **rollout:** remove empty staging directory when workspace identity changes
+
+## 0.66.1 (2026-12-16)
+
+### Fixed
+
+* **ci:** keep application facts stable across isolated proof commits
+
+## 0.66.0 (2026-12-16)
+
+### Added
+
+* **automation:** add Activepieces MIT visual workflow alternative
+* **automation:** add public n8n workflows and complete ntfy-live parity
+* **coolify:** add Layer-3 deploy seam, kombify-agent-apps bootstrap, live executor, custom domains and MCP
+* **dev:** implement agent-first Dev use case
+* **homegraph:** suggest network devices from the paired Home Assistant registry
+* **homelab,os-compat:** admit standalone media and smart-home on rack-kvm and fix harness drift
+* **homelab:** add fail-closed workbench-device-key lane integration
+* **homelab:** admit Ed25519 service-auth pair without requiring shared secret
+* **homelab:** bound runtime inventory retention and offload OSS waits to fleet
+* **homelab:** isolate Windows package and offline first-start journeys
+* **homelab:** photo-library-scoped backup coverage and restore-drill evidence
+* **homelab:** prepare an offline-locked Esprimo inventory lane
+* **hub:** explain device approvals and open available services
+* **hub:** prepare owner recovery and recheck authorized service routes
+* **identity:** guide owner setup and scope household access through enrollment
+* **journeys:** run one live Homelab prerequisite without provisioning
+* **marketplace:** align use-case package, gate evaluation and internal docs
+* **marketplace:** wire isolated-extension-vm trust boundary, scrubber custody and transition guards
+* offer Pi-hole and DokuWiki as private platform services
+* **ownappfirewall:** add per-app IPv4 egressAllowlist for isolated Homelab MCP containers
+* **pocketid:** atomic cutover to Pocket ID v3.0.0 with qualified CAS image
+* separate platform services from application choices in StackKits and Homelab
+* **smart-home:** add private openHAB setup and scope agent clients by catalog choice
+* **stackkits:** authorize tested automatic updates at the node
+* **stackkits:** consolidate game and marketplace delivery and dedicated Mail authoring
+* **stackkits:** declare adopted application stop protection
+* **stackkits:** measure installed applications before an update proposal
+* **stackkits:** observe running applications by verified release capability
+* **use-cases:** consolidate L3 use cases, realign Dev, add L1/L2 platform catalog
+
+### Fixed
+
+* **backup:** classify a Docker start killed at its own bound and settle it by exact state, never a second start
+* **catalog:** bound CUE exports and align Marketplace selection across StackKits and the Homelab Wiki
+* **ci:** isolate origin access from private Go module reads during evidence projection
+* **ci:** switch golden-image module reads to module-reader App and align workflow pin
+* **delivery:** allow changed Homelab installers on the same UTC day
+* **deps:** update golang.org/x/net to v0.64.0 with go.sum [security]
+* **deps:** update internal products
+* **deps:** update internal products
+* **homelab,cue:** decouple backup tx, add reconciler backoff, SQL replay guard, fail-closed CUE snapshot
+* **homelab:** adopt authenticated Local restart producer
+* **homelab:** align service publication with the reviewed Render app inputs
+* **homelab:** digest-pin caddy:2.11.2-alpine in accessgate caddy_live_test.go
+* **homelab:** repin render-release-fallback to named delivery-build secret and remove inherit exception
+* **marketplace:** point catalog docs field to /guides/stackkits/use-cases/marketplace
+* **pocketid:** follow v3 /signup/setup redirect in CAS qualification
+* **release:** confine website/public lookup fence in check-markdown-links
+* **release:** reject markdown links escaping export root in check-markdown-links
+* **stackkits:** check local Core package before managed updates and rollback
+* **stackkits:** hold managed updates when Guard cannot publish applied state
+* **stackkits:** recover interrupted automatic updates from signed progress
+* **stackkits:** regenerate application facts for the Pocket ID cutover
+* **stackkits:** restore release data and documentation checks
+* **stackkits:** verify running images across automatic update and rollback
+
+
+
+## 0.65.19 (2026-12-16)
+
+### Added
+
+* **hub:** prepare owner recovery and recheck authorized service routes
+
+## 0.65.18 (2026-12-16)
+
+### Added
+
+* **hub:** explain device approvals and open available services
+* offer Pi-hole and DokuWiki as private platform services
+* **smart-home:** add private openHAB setup and scope agent clients by catalog choice
+
+## 0.65.17 (2026-12-16)
+
+### Added
+
+* **identity:** guide owner setup and scope household access through enrollment
+
+## 0.65.16 (2026-12-16)
+
+### Added
+
+* **stackkits:** consolidate game and marketplace delivery and dedicated Mail authoring
+
+### Fixed
+
+* **ci:** switch golden-image module reads to module-reader App and align workflow pin
+
+## 0.65.15 (2026-12-16)
+
+### Added
+
+* separate platform services from application choices in StackKits and Homelab
+
+## 0.65.14 (2026-12-16)
+
+### Added
+
+* **use-cases:** consolidate L3 use cases, realign Dev, add L1/L2 platform catalog
+
+## 0.65.13 (2026-12-16)
+
+### Fixed
+
+* **ci:** isolate origin access from private Go module reads during evidence projection
+
+## 0.65.12 (2026-12-16)
+
+### Fixed
+
+* **catalog:** bound CUE exports and align Marketplace selection across StackKits and the Homelab Wiki
+
+## 0.65.11 (2026-12-16)
+
+### Added
+
+* **automation:** add Activepieces MIT visual workflow alternative
+* **automation:** add public n8n workflows and complete ntfy-live parity
+
+## 0.65.10 (2026-12-16)
+
+### Added
+
+* **homelab,os-compat:** admit standalone media and smart-home on rack-kvm and fix harness drift
+* **marketplace:** wire isolated-extension-vm trust boundary, scrubber custody and transition guards
+
+### Fixed
+
+* **marketplace:** point catalog docs field to /guides/stackkits/use-cases/marketplace
+
+## 0.65.9 (2026-12-16)
+
+### Added
+
+* **coolify:** add Layer-3 deploy seam, kombify-agent-apps bootstrap, live executor, custom domains and MCP
+
+## 0.65.8 (2026-12-16)
+
+### Added
+
+* **marketplace:** align use-case package, gate evaluation and internal docs
+
+## 0.65.7 (2026-12-15)
+
+### Added
+
+* **homelab:** admit Ed25519 service-auth pair without requiring shared secret
+* **homelab:** bound runtime inventory retention and offload OSS waits to fleet
+* **homelab:** prepare an offline-locked Esprimo inventory lane
+
+### Fixed
+
+* **delivery:** allow changed Homelab installers on the same UTC day
+* **deps:** update golang.org/x/net to v0.64.0 with go.sum [security]
+* **stackkits:** regenerate application facts for the Pocket ID cutover
+
+## 0.65.6 (2026-12-15)
+
+### Added
+
+* **ownappfirewall:** add per-app IPv4 egressAllowlist for isolated Homelab MCP containers
+* **pocketid:** atomic cutover to Pocket ID v3.0.0 with qualified CAS image
+
+### Fixed
+
+* **backup:** classify a Docker start killed at its own bound and settle it by exact state, never a second start
+
+## 0.65.5 (2026-12-15)
+
+### Fixed
+
+* **homelab:** digest-pin caddy:2.11.2-alpine in accessgate caddy_live_test.go
+* **homelab:** repin render-release-fallback to named delivery-build secret and remove inherit exception
 
 ## 0.65.4 (2026-12-15)
 

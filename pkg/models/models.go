@@ -4,6 +4,8 @@ package models
 import (
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
 
 // KitAudience values classify a kit for the consumer/prosumer versus business
@@ -142,9 +144,9 @@ const (
 	PlatformFallbackDisabled          = "disabled"
 	PlatformFallbackStandaloneCompose = "standalone-compose"
 
-	// Domain constants
-	DomainKombifyMe = "kombify.me"
-	DomainHomelab   = "homelab"
+	// Domain constants — managed domain parameters and Me API base come from
+	// the single CUE source in foundation/architecture_v2.cue.
+	DomainHomelab = "homelab"
 	// DomainHomeLab keeps the historical constant name for compatibility. The
 	// canonical local deployment domain is resolved by the scoped device profile
 	// installed during Home device enrollment. It never relies on .localhost,
@@ -201,9 +203,24 @@ const (
 	BootstrapPhaseVerified       = "verified"
 )
 
+var (
+	// DomainKombifyMe is the managed parent domain for automatic homelab
+	// addresses, loaded from foundation/architecture_v2.cue via
+	// foundation/managed_domains.go.
+	DomainKombifyMe = foundation.ManagedAddressParentDomain
+)
+
 // IsKombifyMeDomain returns true for the managed kombify.me shared domain.
 func IsKombifyMeDomain(domain string) bool {
 	return strings.EqualFold(domain, DomainKombifyMe)
+}
+
+// IsManagedAddressDomain reports whether domain is the managed address parent
+// or one of its subdomains (e.g. <base>.kombify.me).
+func IsManagedAddressDomain(domain string) bool {
+	lower := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(domain), "."))
+	parent := strings.ToLower(DomainKombifyMe)
+	return lower == parent || strings.HasSuffix(lower, "."+parent)
 }
 
 // NeedsSyntheticAdminEmail reports whether the configured admin identity is only

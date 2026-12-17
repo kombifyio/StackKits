@@ -39,19 +39,26 @@ type WorkloadComposeServiceSecret struct {
 
 // WorkloadComposeService is one container of a workload project.
 type WorkloadComposeService struct {
-	MACAddress   string            `yaml:"mac_address,omitempty"`
-	Sysctls      map[string]string `yaml:"sysctls,omitempty"`
-	CapDrop      []string          `yaml:"cap_drop,omitempty"`
-	CapAdd       []string          `yaml:"cap_add,omitempty"`
-	SecurityOpt  []string          `yaml:"security_opt,omitempty"`
-	PidsLimit    int               `yaml:"pids_limit,omitempty"`
-	MemLimit     string            `yaml:"mem_limit,omitempty"`
-	MemSwapLimit string            `yaml:"memswap_limit,omitempty"`
-	CPUs         string            `yaml:"cpus,omitempty"`
-	DNS          []string          `yaml:"dns,omitempty"`
-	Image        string            `yaml:"image"`
-	PullPolicy   string            `yaml:"pull_policy,omitempty"`
-	Restart      string            `yaml:"restart,omitempty"`
+	MACAddress string            `yaml:"mac_address,omitempty"`
+	Sysctls    map[string]string `yaml:"sysctls,omitempty"`
+	CapDrop    []string          `yaml:"cap_drop,omitempty"`
+	CapAdd     []string          `yaml:"cap_add,omitempty"`
+	// Privileged is set only for governed Android container init (Redroid under
+	// HostKernelCapabilityAndroidBinder) that must mount binderfs and fusectl.
+	Privileged bool `yaml:"privileged,omitempty"`
+	// ReadOnly mounts the container root filesystem read-only; admitted only
+	// for the strict Home Assistant HomeKit Bridge companion. The json omitempty
+	// tag keeps the Stage 2 native service config digest unchanged when false.
+	ReadOnly     bool     `yaml:"read_only,omitempty" json:"ReadOnly,omitempty"`
+	SecurityOpt  []string `yaml:"security_opt,omitempty"`
+	PidsLimit    int      `yaml:"pids_limit,omitempty"`
+	MemLimit     string   `yaml:"mem_limit,omitempty"`
+	MemSwapLimit string   `yaml:"memswap_limit,omitempty"`
+	CPUs         string   `yaml:"cpus,omitempty"`
+	DNS          []string `yaml:"dns,omitempty"`
+	Image        string   `yaml:"image"`
+	PullPolicy   string   `yaml:"pull_policy,omitempty"`
+	Restart      string   `yaml:"restart,omitempty"`
 	// Runtime names a registered OCI runtime other than the daemon default
 	// (gVisor's runsc for the governed agent harness).
 	Runtime     string                               `yaml:"runtime,omitempty"`
@@ -63,8 +70,10 @@ type WorkloadComposeService struct {
 	DependsOn   map[string]WorkloadComposeDependency `yaml:"depends_on,omitempty"`
 	Environment map[string]string                    `yaml:"environment,omitempty"`
 	Volumes     []any                                `yaml:"volumes,omitempty"`
-	// NetworkMode is "host" only for the governed LAN announcer, which then
-	// joins no network; every other service names at least one network.
+	// NetworkMode is "host" only for governed LAN-discovery components
+	// (such as the LAN announcer, opt-in home-only Matter Server, or opt-in
+	// private HomeKit Bridge companion), which then join no Docker network;
+	// every other service names at least one.
 	NetworkMode string   `yaml:"network_mode,omitempty"`
 	Networks    []string `yaml:"networks,omitempty"`
 	Ports       []string `yaml:"ports,omitempty"`

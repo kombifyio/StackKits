@@ -91,6 +91,7 @@ func (a *App) Server() *mcp.Server {
 	}
 	if a.opts.Modes["actions"] || a.opts.Modes["server"] {
 		a.addWiki(server)
+		a.addCoolify(server)
 	}
 	return server
 }
@@ -243,6 +244,7 @@ func (a *App) addDocs(server *mcp.Server) {
 	mcp.AddTool(server, mcpTool("stackkit_api_endpoint", "Use after stackkit_api_overview to read one endpoint: parameters, request and response shape.", true, false, true), a.apiEndpoint)
 	mcp.AddTool(server, mcpTool("stackkit_get_openapi_spec", "Use only when you need the full OpenAPI document; it is large. Prefer stackkit_api_overview and stackkit_api_endpoint.", true, false, true), a.getOpenAPISpec)
 	mcp.AddTool(server, mcpTool("stackkit_application_delivery_compatibility", "Use before adopting or delivering an existing application. Returns which apps work with Coolify, Komodo and standalone Compose.", true, false, true), a.applicationDeliveryCompatibility)
+	mcp.AddTool(server, mcpTool("stackkit_platform_catalog", "List Layer 1/2 services, defaults, alternatives and activation requirements from the embedded StackKits release.", true, false, true), a.platformCatalog)
 	mcp.AddTool(server, mcpTool("stackkit_use_case_compute_tiers", "Legacy v2alpha1 facts only. For new work use stackkit_module_profiles; there is no kit-wide compute tier.", true, false, true), a.useCaseComputeTiers)
 	mcp.AddTool(server, mcpTool("stackkit_module_profiles", "Use before choosing module resource profiles. Lists each module's compute, storage and accelerator profiles; unknown axes stay unknown and nothing is recommended.", true, false, true), a.moduleProfiles)
 	mcp.AddTool(server, mcpTool("stackkit_install_plan", "Use first when the user wants a new homelab. Returns the ordered, safe BaseKit install steps. Ask the user for the email address of the person who becomes the first owner; the plan shows where it goes.", true, false, true), a.installPlan)

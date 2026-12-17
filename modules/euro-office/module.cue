@@ -73,13 +73,13 @@ Contract: foundation.#ModuleContract & {
 		volumes: [
 			{
 				source: "euro-office-data"
-				target: "/var/www/onlyoffice/Data"
+				target: "/var/www/euro-office/Data"
 				type:   "volume"
 				backup: true
 			},
 			{
 				source: "euro-office-logs"
-				target: "/var/log/onlyoffice"
+				target: "/var/log/euro-office/documentserver"
 				type:   "volume"
 				backup: false
 			},
@@ -116,17 +116,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-euro-office-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-euro-office-runtime"
-	workloadRef:    "documents"
+	workloadRef:    "files-office"
 	alternativeRef: "euro-office"
 	release:        "v9.3.4-hotfix.1"
 	entryComponent: "euro-office"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "office"
+		serviceRef:        "files-office"
 		targetPort:        80
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
+		ingressAuth:       "native"
 		healthRef:         "euro-office-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
@@ -151,7 +151,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["euro-office"]
 			environment: {
-				JWT_ENABLED: "true"
+				ALLOW_PRIVATE_IP_ADDRESS: "true"
+				JWT_ENABLED:              "true"
+				JWT_HEADER:               "Authorization"
 			}
 			secretEnvironment: {
 				JWT_SECRET: "jwt-secret"
@@ -163,7 +165,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/healthcheck", port: 80}
 			resources: {memoryLimit: "4g", memoryReservation: "2g"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "files", networkRef: "nextcloud-internal"}]
+			}
 		},
 	]
 }

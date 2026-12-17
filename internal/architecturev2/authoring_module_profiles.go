@@ -7,6 +7,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
+	"github.com/kombifyio/stackkits/internal/usecasecatalog"
 )
 
 // ModuleProfileOverride is typed authoring intent, never an inventory-derived
@@ -138,12 +139,14 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 		selectedModules[moduleID] = true
 		minimumTLSVersion, _ := alternative["minimumTLSVersion"].(string)
 		result[id] = useCaseWorkloadSelection{
-			MinimumTLSVersion: minimumTLSVersion,
-			ServiceEndpoint:   selectedWorkloadServiceEndpoint(module, alternative),
-			ModuleRef:         moduleID,
-			Alternative:       alternativeID, RuntimeAdapterRef: adapter,
+			MinimumTLSVersion:    minimumTLSVersion,
+			ServiceEndpoint:      selectedWorkloadServiceEndpoint(module, alternative),
+			ExternalControlPlane: externalControlPlaneOnly(alternative),
+			ModuleRef:            moduleID,
+			Alternative:          alternativeID, RuntimeAdapterRef: adapter,
 			RequiredSecretRefs: workloadAlternativeRequiredSecretRefs(contract, alternativeID),
 			PlatformManagement: platformManagement,
+			CloudEligible:      usecasecatalog.CloudEligibleModule(module),
 			HoldsNoData:        workloadContractHoldsNoData(contract),
 		}
 		if id == "cloud-core" {

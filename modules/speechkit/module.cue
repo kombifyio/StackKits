@@ -250,7 +250,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		ingressAuth:       "forward-auth"
 		healthRef:         "speechkit-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
 		"server-token": purpose: "Custody secret slot server-token for speechkit"

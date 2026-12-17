@@ -28,10 +28,17 @@ const (
 	// Immich administrator; its result records the issued key, not an account.
 	ImmichAddOnAPIKeyActionRef   = "immich-add-on-api-key"
 	ImmichAddOnAPIKeyPreparation = "immich-api-key-issued"
-	NtfyLiveDeliveryActionRef    = "ntfy-live-delivery-check"
-	NtfyLiveDeliveryPreparation  = "ntfy-live-delivery-verified"
-	AdguardHomePolicyActionRef   = "adguard-home-policy-check"
-	AdguardHomePolicyPreparation = "adguard-home-policy-verified"
+	// NextcloudEuroOfficeSetupActionRef installs/configures the pinned upstream
+	// eurooffice Nextcloud connector app and verifies the live DocumentServer
+	// connection; its receipt records only non-secret URLs, versions and check facts.
+	NextcloudEuroOfficeSetupActionRef = "nextcloud-euro-office-setup"
+	NextcloudEuroOfficePreparation    = "nextcloud-euro-office-connected"
+	NtfyLiveDeliveryActionRef         = "ntfy-live-delivery-check"
+	NtfyLiveDeliveryPreparation       = "ntfy-live-delivery-verified"
+	AdguardHomePolicyActionRef        = "adguard-home-policy-check"
+	AdguardHomePolicyPreparation      = "adguard-home-policy-verified"
+	PiholeFilterListsActionRef        = "pihole-filter-lists-check"
+	PiholeFilterListsPreparation      = "pihole-filter-lists-verified"
 	// ComfyUIModelDownloadActionRef installs a reviewed model preset. ComfyUI
 	// has no accounts, so no administrator login is verified; the result
 	// records the preset (Preparation "model-preset-<id>").
@@ -77,11 +84,58 @@ type HomeAssistantMQTTObservation struct {
 	Integration          appsetup.HomeAssistantMQTTEvidence `json:"integration"`
 }
 
+// EmbyOwnerObservation is the credential-free readback of the verified Emby
+// administrator and library readiness. No password or access token enters it;
+// it records only the observed library count and whether the owner-custodied
+// read-only media folder is bound to a library. Playback is never claimed.
+type EmbyOwnerObservation struct {
+	LibraryCount     int  `json:"libraryCount"`
+	MediaFolderBound bool `json:"mediaFolderBound"`
+}
+
+// NextcloudEuroOfficeObservation binds the verified upstream eurooffice
+// connector configuration and live round-trip check to the Nextcloud artifact
+// admitted by the same Plan and signed Apply as the files-office setup.
+// No JWT secret or credential ever enters this structure.
+type NextcloudEuroOfficeObservation struct {
+	NextcloudWorkloadRef    string `json:"nextcloudWorkloadRef"`
+	NextcloudArtifactDigest string `json:"nextcloudArtifactDigest"`
+	ConnectorAppID          string `json:"connectorAppId"`
+	ConnectorVersion        string `json:"connectorVersion"`
+	DocumentServerURL       string `json:"documentServerUrl"`
+	DocumentServerInternal  string `json:"documentServerInternalUrl"`
+	StorageURL              string `json:"storageUrl"`
+	JWTHeader               string `json:"jwtHeader"`
+	DocumentServerVersion   string `json:"documentServerVersion"`
+	InstalledFresh          bool   `json:"installedFresh"`
+	ExistingPreserved       bool   `json:"existingPreserved"`
+	ConnectionCheckVerified bool   `json:"connectionCheckVerified"`
+}
+
+// NextcloudOIDCObservation binds the verified upstream oidc_login provider
+// setup, CA bundle path, and live PKCE login-initiation check to the applied
+// files=nextcloud workload. No client secret ever enters this structure.
+type NextcloudOIDCObservation struct {
+	AppID              string `json:"appId"`
+	AppVersion         string `json:"appVersion"`
+	ProviderIdentifier string `json:"providerIdentifier"`
+	ClientID           string `json:"clientId"`
+	DiscoveryEndpoint  string `json:"discoveryEndpoint"`
+	CallbackURL        string `json:"callbackUrl"`
+	CABundlePath       string `json:"caBundlePath"`
+	InstalledFresh     bool   `json:"installedFresh"`
+	ExistingPreserved  bool   `json:"existingPreserved"`
+	LoginFlowVerified  bool   `json:"loginFlowVerified"`
+}
+
 // SetupResult is a secret-free observation of the application API. It is
 // evidence for the existing application lifecycle, not a second setup state.
 type SetupResult struct {
 	HomeAssistantMQTT      *HomeAssistantMQTTObservation      `json:"homeAssistantMqtt,omitempty"`
 	HomeAssistantConnector *HomeAssistantConnectorObservation `json:"homeAssistantConnector,omitempty"`
+	EmbyOwner              *EmbyOwnerObservation              `json:"embyOwner,omitempty"`
+	NextcloudEuroOffice    *NextcloudEuroOfficeObservation    `json:"nextcloudEuroOffice,omitempty"`
+	NextcloudOIDC          *NextcloudOIDCObservation          `json:"nextcloudOidc,omitempty"`
 	APIVersion             string                             `json:"apiVersion"`
 	Authority              Authority                          `json:"authority"`
 	WorkloadRef            string                             `json:"workloadRef"`
@@ -236,6 +290,8 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 					run.authenticated = true
 					run.HomeAssistantConnector = result.HomeAssistantConnector
 					run.HomeAssistantMQTT = result.HomeAssistantMQTT
+					run.NextcloudEuroOffice = result.NextcloudEuroOffice
+					run.NextcloudOIDC = result.NextcloudOIDC
 				} else {
 					run.Message = "setup receipt belongs to an earlier Plan or Apply"
 				}
@@ -249,6 +305,8 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 						} else {
 							run.Message = "Vaultwarden owner invitation is prepared; owner email confirmation is not recorded"
 						}
+					} else if result.ActionRef == appsetup.OpenHABOwnerBootstrapAction {
+						run.Message = "openHAB administrator login is verified; finish the regional, location and add-on wizard in Main UI, then re-run setup without allowFirstOwnerRegistration to verify completion"
 					} else {
 						run.Message = "owner login is verified; app onboarding remains open"
 					}
@@ -263,6 +321,23 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 func (store Store) readSetupResult(contract Contract, operation Operation, evidence Evidence) (SetupResult, error) {
 	result, _, err := store.readSetupResultBytes(contract, operation, evidence)
 	return result, err
+}
+
+// ReadSetupOperationResult returns the verified setup-result receipt attached
+// to one setup operation, or ok=false when the operation recorded no setup-result
+// evidence (for example older synthetic or degraded operations).
+func (store Store) ReadSetupOperationResult(contract Contract, operation Operation) (SetupResult, bool, error) {
+	for _, evidence := range operation.Evidence {
+		if evidence.Kind != "setup-result" {
+			continue
+		}
+		result, err := store.readSetupResult(contract, operation, evidence)
+		if err != nil {
+			return SetupResult{}, false, err
+		}
+		return result, true, nil
+	}
+	return SetupResult{}, false, nil
 }
 
 // ExportSetupResult returns the exact immutable signed bytes after the same
@@ -370,16 +445,67 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 			return errors.New("Home Assistant connector observation differs from the verified setup deployment")
 		}
 	}
+	if office := result.NextcloudEuroOffice; office != nil {
+		if result.WorkloadRef != "files-office" || result.ActionRef != NextcloudEuroOfficeSetupActionRef ||
+			office.NextcloudWorkloadRef != "files" || !digestPattern.MatchString(office.NextcloudArtifactDigest) ||
+			office.ConnectorAppID != appsetup.EuroOfficeConnectorAppID || strings.TrimSpace(office.ConnectorVersion) == "" ||
+			!strings.HasPrefix(office.DocumentServerURL, "https://") ||
+			office.DocumentServerInternal != appsetup.EuroOfficeInternalURL ||
+			office.StorageURL != appsetup.NextcloudInternalStorageURL ||
+			office.JWTHeader != appsetup.EuroOfficeJWTHeader ||
+			strings.TrimSpace(office.DocumentServerVersion) == "" ||
+			!office.ConnectionCheckVerified || office.InstalledFresh == office.ExistingPreserved {
+			return errors.New("Nextcloud Euro-Office observation does not prove its verified connector configuration")
+		}
+	}
+	if result.ActionRef == appsetup.NextcloudOwnerLoginAction && result.NextcloudOIDC == nil {
+		return errors.New("Nextcloud owner setup is missing Pocket ID sign-in verification")
+	}
+	if oidc := result.NextcloudOIDC; oidc != nil {
+		if result.WorkloadRef != "files" || result.ActionRef != appsetup.NextcloudOwnerLoginAction ||
+			oidc.AppID != appsetup.NextcloudOIDCAppID || strings.TrimSpace(oidc.AppVersion) == "" ||
+			oidc.ProviderIdentifier != appsetup.NextcloudOIDCProviderID ||
+			oidc.ClientID != appsetup.NextcloudOIDCClientID ||
+			!strings.HasPrefix(oidc.DiscoveryEndpoint, "https://") ||
+			!strings.HasPrefix(oidc.CallbackURL, "https://") ||
+			oidc.CABundlePath != appsetup.NextcloudOIDCCABundlePath ||
+			!oidc.LoginFlowVerified || oidc.InstalledFresh == oidc.ExistingPreserved {
+			return errors.New("Nextcloud OIDC observation does not prove its verified Pocket ID sign-in configuration")
+		}
+	}
 	if result.APIVersion != SetupResultAPIVersion || result.Authority != authorityFromContract(contract) || result.WorkloadRef != contract.WorkloadRef ||
 		!operationIDPattern.MatchString(result.OperationID) || !contractIDPattern.MatchString(result.ActionRef) || !digestPattern.MatchString(result.ApplyResultHash) || !digestPattern.MatchString(result.ArtifactDigest) ||
 		result.InstanceRef == "" || result.ApplicationVersion == "" || result.AccountRef == "" || result.VerifiedAt.IsZero() ||
-		(!result.AdminLoginVerified && result.ActionRef != ComfyUIModelDownloadActionRef && result.ActionRef != OllamaModelsActionRef && result.ActionRef != NtfyLiveDeliveryActionRef) {
+		(!result.AdminLoginVerified && result.ActionRef != ComfyUIModelDownloadActionRef && result.ActionRef != OllamaModelsActionRef && result.ActionRef != NtfyLiveDeliveryActionRef && result.ActionRef != NextcloudEuroOfficeSetupActionRef) {
 		return errors.New("application setup result is incomplete or differs from the admitted authority")
 	}
+	if result.EmbyOwner != nil && result.ActionRef != appsetup.EmbyOwnerBootstrapAction {
+		return errors.New("Emby observations require the Emby administrator check")
+	}
 	switch result.ActionRef {
+	case appsetup.EmbyOwnerBootstrapAction:
+		if result.WorkloadRef != "media" || result.Preparation != "" || result.EmailVerification != "" || !result.Initialized ||
+			!result.AdminLoginVerified || !result.OnboardingComplete || result.ApplicationVersion != appsetup.EmbyPinnedVersion ||
+			result.EmbyOwner == nil || result.EmbyOwner.LibraryCount < 1 || !result.EmbyOwner.MediaFolderBound {
+			return errors.New("Emby setup requires a verified administrator and a consistent library observation")
+		}
+		return nil
+	case NextcloudEuroOfficeSetupActionRef:
+		if result.WorkloadRef != "files-office" || result.AccountRef != "connector:eurooffice" ||
+			result.Preparation != NextcloudEuroOfficePreparation || !result.Initialized ||
+			result.AdminLoginVerified || !result.OnboardingComplete || result.EmailVerification != "" ||
+			result.NextcloudEuroOffice == nil {
+			return errors.New("Nextcloud Euro-Office setup result has an invalid preparation state")
+		}
+		return nil
 	case AdguardHomePolicyActionRef:
 		if result.WorkloadRef != "network" || result.AccountRef != "owner" || result.Preparation != AdguardHomePolicyPreparation || !result.Initialized || !result.AdminLoginVerified || result.OnboardingComplete || result.EmailVerification != "" {
 			return errors.New("Network setup result does not prove its installed selected-client policy")
+		}
+		return nil
+	case PiholeFilterListsActionRef:
+		if result.WorkloadRef != "network" || result.AccountRef != "owner" || result.Preparation != PiholeFilterListsPreparation || !result.Initialized || !result.AdminLoginVerified || result.OnboardingComplete || result.EmailVerification != "" {
+			return errors.New("Network Pi-hole setup result does not prove its verified owner session and read-back policy")
 		}
 		return nil
 	case NtfyLiveDeliveryActionRef:

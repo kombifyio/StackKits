@@ -76,6 +76,9 @@ type Requirements struct {
 	// SandboxRuntimes are the components that run under a registered sandbox
 	// runtime (gVisor); empty for every plan without the agent harness.
 	SandboxRuntimes []SandboxRuntimeRequirement `json:"sandboxRuntimes,omitempty"`
+	// HostKernelCapabilities are the Linux kernel device interfaces required by
+	// selected ephemeral test emulators (kvm, android-binder).
+	HostKernelCapabilities []HostKernelCapabilityRequirement `json:"hostKernelCapabilities,omitempty"`
 }
 
 // Declared reports whether the kit supplied a usable floor.
@@ -162,6 +165,9 @@ type Facts struct {
 	Baseline       *Baseline                       `json:"baseline,omitempty"`
 	// Accelerators are observed only when a selected profile needs a GPU.
 	Accelerators []hostconformance.AcceleratorFacts `json:"accelerators,omitempty"`
+	// KVM records observed Linux /dev/kvm and Android binder/ashmem state when
+	// a KVM-gated test emulator is evaluated.
+	KVM hostconformance.KVMHostFacts `json:"kvm,omitempty"`
 }
 
 // Check is one performed admission check.

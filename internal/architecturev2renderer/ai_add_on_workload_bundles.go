@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"maps"
 	"reflect"
+	"slices"
+	"strings"
 )
 
 // Private AI add-ons (docs/use-case-expansion/ai-agents.md): stateless
@@ -19,8 +21,8 @@ const (
 	qdrantWorkloadModuleID  = "stackkits-qdrant-runtime"
 )
 
-// aiAddOnWorkload is the closed contract of one Private AI add-on bundle.
-type aiAddOnWorkload struct {
+// singleContainerWorkload binds one private application to an exact component graph.
+type singleContainerWorkload struct {
 	kind           string
 	name           string
 	moduleID       string
@@ -37,18 +39,26 @@ type aiAddOnWorkload struct {
 	// for the stateless ones, whose endpoint declares no data.
 	dataBinding string
 	// Optional recipe-owned boundaries retain existing AI defaults.
+	serviceSchema     string
 	schemaBoundary    string
 	requiredPrivilege string
 	ingressAuth       string
+	routeOriginEnv    string
+	// cloudSite is the recipe's Cloud-site admission (private services only):
+	// the endpoint selects its one placed site and may be published.
+	cloudSite bool
 }
 
-func (w aiAddOnWorkload) templateRef() string {
+func (w singleContainerWorkload) templateRef() string {
 	return "builtin://workloads/" + w.unitID + "/bundle/v2.json"
 }
 
-func (w aiAddOnWorkload) outputRef() string { return "workloads/" + w.unitID + "/bundle.json" }
+func (w singleContainerWorkload) outputRef() string { return "workloads/" + w.unitID + "/bundle.json" }
 
-func (w aiAddOnWorkload) contract() RendererContract {
+func (w singleContainerWorkload) contract() RendererContract {
+	if w.serviceSchema != "" {
+		return workloadBundleContract(w.templateRef(), "2.0.0", w.serviceSchema)
+	}
 	secretMaterial := "not-included"
 	if len(w.secretRefs) > 0 {
 		secretMaterial = "references-only"
@@ -66,8 +76,8 @@ func (w aiAddOnWorkload) contract() RendererContract {
 	return workloadBundleContract(w.templateRef(), "2.0.0", schema)
 }
 
-func searxngWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func searxngWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "SearxngWorkloadBundle", name: "SearXNG", moduleID: searxngWorkloadModuleID, unitID: "searxng",
 		workloadRef: "ai-search", alternativeRef: "searxng", release: searxngRelease,
 		imageRef: searxngImageRef, imageDigest: searxngImageDigest, port: 8080, secretRefs: []string{"searxng-secret"},
@@ -87,8 +97,8 @@ func searxngWorkload() aiAddOnWorkload {
 	}
 }
 
-func tikaWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func tikaWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "TikaWorkloadBundle", name: "Tika", moduleID: tikaWorkloadModuleID, unitID: "tika",
 		workloadRef: "ai-documents", alternativeRef: "tika", release: tikaRelease,
 		imageRef: tikaImageRef, imageDigest: tikaImageDigest, port: 9998,
@@ -103,8 +113,8 @@ func tikaWorkload() aiAddOnWorkload {
 	}
 }
 
-func doclingWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func doclingWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "DoclingWorkloadBundle", name: "Docling", moduleID: doclingWorkloadModuleID, unitID: "docling",
 		workloadRef: "ai-documents", alternativeRef: "docling", release: doclingRelease,
 		imageRef: doclingImageRef, imageDigest: doclingImageDigest, port: 5001,
@@ -126,8 +136,8 @@ func doclingWorkload() aiAddOnWorkload {
 // kit's browser login, so its route uses LiteLLM's own authentication: the
 // master key from custody guards every model route. It stays private (local
 // or remote-private, never public), has no egress and holds no data.
-func litellmWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func litellmWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "LitellmWorkloadBundle", name: "LiteLLM", moduleID: litellmWorkloadModuleID, unitID: "litellm",
 		workloadRef: "ai-gateway", alternativeRef: "litellm", release: litellmRelease,
 		imageRef: litellmImageRef, imageDigest: litellmImageDigest, port: 4000, secretRefs: []string{"master-key"},
@@ -154,8 +164,8 @@ func litellmWorkload() aiAddOnWorkload {
 // API (6333) with the API key from custody. It is the one add-on that keeps
 // owner data (the collections), so its storage volume is a backup source. It
 // has no egress, publishes no port and is never routed publicly.
-func qdrantWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func qdrantWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "QdrantWorkloadBundle", name: "Qdrant", moduleID: qdrantWorkloadModuleID, unitID: "qdrant",
 		workloadRef: "ai-vectors", alternativeRef: "qdrant", release: qdrantRelease,
 		imageRef: qdrantImageRef, imageDigest: qdrantImageDigest, port: 6333, secretRefs: []string{"api-key"},
@@ -180,9 +190,8 @@ func TikaWorkloadBundleRendererContract() RendererContract    { return tikaWorkl
 func DoclingWorkloadBundleRendererContract() RendererContract { return doclingWorkload().contract() }
 func QdrantWorkloadBundleRendererContract() RendererContract  { return qdrantWorkload().contract() }
 
-// AIAddOnWorkloadBundleDescriptor is the closed runtime artifact of one
-// Private AI add-on accepted by the selected-PaaS executor.
-type AIAddOnWorkloadBundleDescriptor struct {
+// SingleContainerWorkloadBundleDescriptor is the credential-free runtime identity of a private service.
+type SingleContainerWorkloadBundleDescriptor struct {
 	WorkloadRef string
 	ModuleRef   string
 	Release     string
@@ -193,36 +202,36 @@ type AIAddOnWorkloadBundleDescriptor struct {
 	Route       ApplicationDeliveryRouteDescriptor
 }
 
-func ParseSearxngWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseSearxngWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return searxngWorkload().parse(data)
 }
 
-func ParseTikaWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseTikaWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return tikaWorkload().parse(data)
 }
 
-func ParseDoclingWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseDoclingWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return doclingWorkload().parse(data)
 }
 
-func ParseLitellmWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseLitellmWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return litellmWorkload().parse(data)
 }
 
-func ParseQdrantWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseQdrantWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return qdrantWorkload().parse(data)
 }
 
-type aiAddOnWorkloadBundleRenderer struct {
-	workload aiAddOnWorkload
+type singleContainerWorkloadBundleRenderer struct {
+	workload singleContainerWorkload
 	contract RendererContract
 }
 
-func newAIAddOnWorkloadBundleRenderer(workload aiAddOnWorkload) aiAddOnWorkloadBundleRenderer {
-	return aiAddOnWorkloadBundleRenderer{workload: workload, contract: workload.contract()}
+func newSingleContainerWorkloadBundleRenderer(workload singleContainerWorkload) singleContainerWorkloadBundleRenderer {
+	return singleContainerWorkloadBundleRenderer{workload: workload, contract: workload.contract()}
 }
 
-func (r aiAddOnWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
+func (r singleContainerWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -237,11 +246,11 @@ func (r aiAddOnWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit Rend
 	return []UnitOutput{{Ref: r.workload.outputRef(), Bytes: append(data, '\n')}}, nil
 }
 
-func (w aiAddOnWorkload) parse(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func (w singleContainerWorkload) parse(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	path := w.unitID + "WorkloadBundle"
 	var bundle selectedPaaSWorkloadBundle
 	if err := decodeStrict(data, &bundle); err != nil {
-		return AIAddOnWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed "+w.name+" workload bundle", err)
+		return SingleContainerWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed "+w.name+" workload bundle", err)
 	}
 	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != w.kind ||
 		bundle.Workload.Ref != w.workloadRef || bundle.Workload.AlternativeRef != w.alternativeRef ||
@@ -249,23 +258,35 @@ func (w aiAddOnWorkload) parse(data []byte) (AIAddOnWorkloadBundleDescriptor, er
 		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != w.unitID ||
 		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
 		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return AIAddOnWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "%s", "workload or ownership identity differs from the closed "+w.name+" "+w.release+" contract")
+		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "%s", "workload or ownership identity differs from the closed "+w.name+" "+w.release+" contract")
+	}
+	if w.serviceSchema != "" && (len(bundle.ConfigFiles) > 0 || bundle.DaemonSocketPath != "" || len(bundle.ComputeProfile) > 0 ||
+		bundle.OfflineBundle != nil || bundle.LocalNetwork != nil || bundle.DataProfile != "") {
+		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "private application admits only its catalog component")
 	}
 	if !w.validSecretRefs(bundle.SecretRefs) {
-		return AIAddOnWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires only the declared opaque secret references")
+		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires only the declared opaque secret references")
 	}
-	if err := w.validateComponents(bundle.Components, path+".components"); err != nil {
-		return AIAddOnWorkloadBundleDescriptor{}, err
-	}
-	if err := w.validateServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return AIAddOnWorkloadBundleDescriptor{}, err
-	}
+	var routeOrigin string
 	if bundle.DeliveryRoute != nil {
 		if err := w.validateRoute(*bundle.DeliveryRoute, path+".deliveryRoute"); err != nil {
-			return AIAddOnWorkloadBundleDescriptor{}, err
+			return SingleContainerWorkloadBundleDescriptor{}, err
+		}
+		if w.routeOriginEnv != "" {
+			root, err := applicationHTTPSRootURL(bundle.DeliveryRoute)
+			if err != nil {
+				return SingleContainerWorkloadBundleDescriptor{}, err
+			}
+			routeOrigin = strings.TrimSuffix(root, "/")
 		}
 	}
-	descriptor := AIAddOnWorkloadBundleDescriptor{
+	if err := w.validateComponents(bundle.Components, path+".components", true, routeOrigin); err != nil {
+		return SingleContainerWorkloadBundleDescriptor{}, err
+	}
+	if err := w.validateServiceEndpoint(bundle.Route, path+".route"); err != nil {
+		return SingleContainerWorkloadBundleDescriptor{}, err
+	}
+	descriptor := SingleContainerWorkloadBundleDescriptor{
 		WorkloadRef: w.workloadRef, ModuleRef: w.moduleID, Release: w.release,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
 		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
@@ -282,7 +303,7 @@ func (w aiAddOnWorkload) parse(data []byte) (AIAddOnWorkloadBundleDescriptor, er
 	return descriptor, nil
 }
 
-func (w aiAddOnWorkload) validateUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
+func (w singleContainerWorkload) validateUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
 	path := "resolvedPlan.modules." + w.moduleID + ".renderUnits." + w.unitID
 	if unit.ModuleID() != w.moduleID || unit.ID() != w.unitID {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", w.moduleID, w.unitID)
@@ -315,11 +336,23 @@ func (w aiAddOnWorkload) validateUnit(unit RenderUnit, contract RendererContract
 	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
 	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, w.moduleID, w.workloadRef, w.port, path+".inputs")
+	var deliveryRoute *applicationDeliveryRoute
+	var settings map[string]json.RawMessage
+	var err error
+	if len(w.component.LANListeners) != 0 {
+		deliveryRoute, settings, err = validateApplicationDeliveryInputsWithSettings(unit, w.moduleID, w.workloadRef, w.port, []string{"lan-listener"}, path+".inputs")
+	} else {
+		deliveryRoute, err = validateApplicationDeliveryRouteInput(unit, w.moduleID, w.workloadRef, w.port, path+".inputs")
+	}
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
-	if deliveryRoute != nil && deliveryRoute.Exposure == "public" {
+	if deliveryRoute != nil && w.serviceSchema != "" {
+		if err := w.validateRoute(*deliveryRoute, path+".inputs"); err != nil {
+			return selectedPaaSWorkloadBundle{}, err
+		}
+	}
+	if deliveryRoute != nil && deliveryRoute.Exposure == "public" && !w.cloudSite {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "%s", w.name+" is never published")
 	}
 	secretRefs := map[string]string{}
@@ -346,8 +379,26 @@ func (w aiAddOnWorkload) validateUnit(unit RenderUnit, contract RendererContract
 	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
 		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
 	}
-	if err := w.validateComponents(components, path+".runtime.components"); err != nil {
+	if err := w.validateComponents(components, path+".runtime.components", false, ""); err != nil {
 		return selectedPaaSWorkloadBundle{}, err
+	}
+	if w.routeOriginEnv != "" && deliveryRoute != nil {
+		root, err := applicationHTTPSRootURL(deliveryRoute)
+		if err != nil {
+			return selectedPaaSWorkloadBundle{}, err
+		}
+		if components[0].Environment == nil {
+			components[0].Environment = map[string]string{}
+		}
+		components[0].Environment[w.routeOriginEnv] = strings.TrimSuffix(root, "/")
+	}
+	if len(w.component.LANListeners) != 0 {
+		if err := validateDeclaredLANRights(w.moduleID, components[0], path); err != nil {
+			return selectedPaaSWorkloadBundle{}, err
+		}
+		if err := materializeLANRights(&components[0], settings, path+".inputs"); err != nil {
+			return selectedPaaSWorkloadBundle{}, err
+		}
 	}
 	var endpoints []selectedPaaSServiceEndpoint
 	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
@@ -370,7 +421,7 @@ func (w aiAddOnWorkload) validateUnit(unit RenderUnit, contract RendererContract
 	return bundle, nil
 }
 
-func (w aiAddOnWorkload) validSecretRefs(refs map[string]string) bool {
+func (w singleContainerWorkload) validSecretRefs(refs map[string]string) bool {
 	if w.moduleID == wikiWorkloadModuleID && refs["registry-auth"] != WikiRegistrySecretRef {
 		return false
 	}
@@ -385,29 +436,54 @@ func (w aiAddOnWorkload) validSecretRefs(refs map[string]string) bool {
 	return true
 }
 
-// validateComponents admits exactly the governed component: the add-on image,
-// its private network, the peer join to the private AI network and, for a
-// stateful add-on, its declared volumes (no published ports, no host rights).
-func (w aiAddOnWorkload) validateComponents(components []selectedPaaSRuntimeComponent, path string) error {
+// Rendering requires the full declaration. A rendered bundle may omit the
+// complete opt-in listener pair, never add or change a port or protocol.
+func (w singleContainerWorkload) validateComponents(components []selectedPaaSRuntimeComponent, path string, rendered bool, routeOrigin string) error {
 	if len(components) != 1 {
 		return fail(ErrInvalidPlan, path, "%s", w.name+" runtime graph differs from the closed "+w.release+" contract")
 	}
 	actual := components[0]
+	if err := validateSandboxRuntime(w.moduleID, actual, path); err != nil {
+		return err
+	}
+	if err := validateHostKernelCapabilities(w.moduleID, actual, path); err != nil {
+		return err
+	}
+	if err := validateStopBehavior(w.moduleID, actual, path); err != nil {
+		return err
+	}
 	if err := validatePeerNetworks(w.moduleID, actual, path); err != nil {
 		return err
 	}
 	expected := w.component
+	expected.Environment = maps.Clone(w.component.Environment)
+	if rendered && w.routeOriginEnv != "" && routeOrigin != "" {
+		if expected.Environment == nil {
+			expected.Environment = map[string]string{}
+		}
+		expected.Environment[w.routeOriginEnv] = routeOrigin
+	}
+	if rendered && len(actual.LANListeners) == 0 {
+		expected.LANListeners = nil
+	}
 	if !sameEnvironment(actual.Environment, expected.Environment) || !sameEnvironment(actual.SecretEnvironment, expected.SecretEnvironment) {
 		return fail(ErrInvalidPlan, path, "%s", w.name+" environment differs from the closed "+w.release+" contract")
 	}
 	actual.Environment, actual.SecretEnvironment = maps.Clone(expected.Environment), maps.Clone(expected.SecretEnvironment)
+	// Resolution sorts volume declarations by ID. Compare the entire set
+	// without mutating the plan or relying on CUE source order.
+	if len(expected.Volumes) > 1 {
+		byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
+		actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
+		expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
+	}
 	if !reflect.DeepEqual(actual, expected) {
 		return fail(ErrInvalidPlan, path, "%s", w.name+" runtime graph differs from the closed "+w.release+" contract")
 	}
 	return nil
 }
 
-func (w aiAddOnWorkload) validateServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
+func (w singleContainerWorkload) validateServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
 	privilege := w.requiredPrivilege
 	if privilege == "" {
 		privilege = "user"
@@ -415,12 +491,16 @@ func (w aiAddOnWorkload) validateServiceEndpoint(endpoint selectedPaaSServiceEnd
 	if w.ingressAuth != "" && endpoint.IngressAuth != w.ingressAuth {
 		return fail(ErrInvalidPlan, path, "private service ingress authentication differs from its recipe")
 	}
+	originSelector, exposures := "control-authority-site", []string{"local", "remote-private"}
+	if w.cloudSite {
+		originSelector, exposures = "single-site", []string{"local", "remote-private", "public"}
+	}
 	if endpoint.ServiceRef != w.workloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != w.port ||
-		endpoint.RequiredPrivilege != privilege || endpoint.OriginSelector != "control-authority-site" ||
+		endpoint.RequiredPrivilege != privilege || endpoint.OriginSelector != originSelector ||
 		endpoint.HealthRef != w.unitID+"-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) ||
 		!w.validData(endpoint) ||
 		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
+		!sameStringSet(endpoint.AllowedExposures, exposures) {
 		return fail(ErrInvalidPlan, path, "%s", "route authority differs from the governed private "+w.name+" endpoint")
 	}
 	return nil
@@ -428,7 +508,7 @@ func (w aiAddOnWorkload) validateServiceEndpoint(endpoint selectedPaaSServiceEnd
 
 // validData admits no data declaration on a stateless add-on and exactly the
 // personal-data binding on a stateful one.
-func (w aiAddOnWorkload) validData(endpoint selectedPaaSServiceEndpoint) bool {
+func (w singleContainerWorkload) validData(endpoint selectedPaaSServiceEndpoint) bool {
 	if w.dataBinding == "" {
 		return endpoint.Data.BindingRef == "" && len(endpoint.Data.RequiredClasses) == 0
 	}
@@ -436,14 +516,14 @@ func (w aiAddOnWorkload) validData(endpoint selectedPaaSServiceEndpoint) bool {
 		exactStringList(endpoint.Data.RequiredClasses, []string{"personal"})
 }
 
-func (w aiAddOnWorkload) validateRoute(route applicationDeliveryRoute, path string) error {
+func (w singleContainerWorkload) validateRoute(route applicationDeliveryRoute, path string) error {
 	if w.ingressAuth != "" && (route.IngressAuth != w.ingressAuth || route.Protocol != "https" || route.UpstreamProtocol != "http" || !route.TLS.Required) {
 		return fail(ErrInvalidPlan, path, "private service route differs from its authenticated HTTPS recipe")
 	}
 	if err := validateParsedApplicationDeliveryRoute(route, w.moduleID, w.workloadRef, w.port, path); err != nil {
 		return err
 	}
-	if route.Exposure == "public" {
+	if route.Exposure == "public" && !w.cloudSite {
 		return fail(ErrInvalidPlan, path, "%s", w.name+" is never published")
 	}
 	return nil

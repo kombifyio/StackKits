@@ -76,7 +76,7 @@ func (s *Service) PrepareApplicationAdoption(raw []byte, workload, siteRef, node
 	}
 	bindings[ref] = map[string]any{"classes": classes, "primarySiteRef": siteRef}
 	authoring, _ := definition["authoring"].(map[string]any)
-	if err := projectInitialWorkloadAccess(spec, authoring, map[string]useCaseWorkloadSelection{workload: selection}); err != nil {
+	if err := projectInitialWorkloadAccess(spec, authoring, map[string]useCaseWorkloadSelection{workload: selection}, initialCloudPlacement{}); err != nil {
 		return StackSpecValidation{}, err
 	}
 	candidate, err := resolvedplan.CanonicalJSON(spec)

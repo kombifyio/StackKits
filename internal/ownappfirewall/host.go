@@ -51,14 +51,19 @@ type Guard struct {
 }
 
 // New observes the host for the static policy of a firewalled application.
-// Without outbound Internet the policy is ingress-only and needs no host facts:
-// no uplink, gateway or route inventory, so a disconnected host can still run
-// an application that only publishes ports.
-func New(ctx context.Context, network string, outbound bool) (*Guard, error) {
-	if !outbound {
-		return &Guard{Policy: IngressPolicy(network), run: Run}, nil
+// Without outbound Internet the policy is ingress-only (plus any explicitly
+// allowlisted egress targets) and needs no host facts: no uplink, gateway or
+// route inventory, so a disconnected host can still run an application that
+// only publishes ports or talks to declared LAN targets.
+func New(ctx context.Context, network string, outbound bool, allowlist ...AllowTarget) (*Guard, error) {
+	cleanAllow, err := ValidateAllowlist(allowlist)
+	if err != nil {
+		return nil, err
 	}
-	p := Policy{Network: network}
+	if !outbound {
+		return &Guard{Policy: Policy{Network: network, IngressOnly: true, EgressAllowlist: cleanAllow}, run: Run}, nil
+	}
+	p := Policy{Network: network, EgressAllowlist: cleanAllow}
 	seen := map[string]bool{}
 	interfaces, err := net.Interfaces()
 	if err != nil {
@@ -224,6 +229,13 @@ func (g *Guard) owned(ctx context.Context, family string) (bool, error) {
 	return false, errors.New("own application firewall: refusing foreign table ownership")
 }
 func (g *Guard) Apply(ctx context.Context) (Receipt, error) {
+	cleanAllow, err := ValidateAllowlist(g.Policy.EgressAllowlist)
+	if err != nil {
+		return Receipt{}, err
+	}
+	if len(g.Policy.EgressAllowlist) > 0 && !reflect.DeepEqual(cleanAllow, g.Policy.EgressAllowlist) {
+		return Receipt{}, errors.New("own application firewall: egress allowlist must be canonically sorted")
+	}
 	script := ""
 	for _, family := range []string{"inet", "bridge"} {
 		present, err := g.owned(ctx, family)
@@ -271,8 +283,14 @@ func (g *Guard) Apply(ctx context.Context) (Receipt, error) {
 	}
 	complete := rules >= 50 && sets == 1
 	if g.Policy.IngressOnly {
-		// 3 inet chains of 3 rules, the bridge IPv6 rule and 3 peer rules.
-		complete = rules == ingressRules && sets == 0
+		// 3 inet chains of 3 rules, the bridge IPv6 rule and 3 peer rules, plus
+		// 4 hard-deny guards + len(EgressAllowlist) allow rules in before_nat
+		// and after_nat when an explicit allowlist is present.
+		expectedRules := ingressRules
+		if len(g.Policy.EgressAllowlist) > 0 {
+			expectedRules += 8 + 2*len(g.Policy.EgressAllowlist)
+		}
+		complete = rules == expectedRules && sets == 0
 	}
 	if !complete || chains != 5 || tables != 2 {
 		return Receipt{}, errors.New("own application firewall: incomplete kernel apply acknowledgement")

@@ -3,6 +3,7 @@ package architecturev2
 import (
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,11 +40,16 @@ type AuthoringOverrides struct {
 	APIVersion string
 	Name       string
 	DomainBase string
+	// SignInOrigin is an optional explicit sign-in origin host separate from
+	// network.domain.base; omitted derives from the single sign-in origin rule.
+	SignInOrigin string
 	// Platform selects the workload runtime adapter (e.g. coolify, komodo,
 	// standalone-compose) for every workload chosen via UseCases. It is
 	// validated against each selected alternative's runtime.allowedAdapterRefs
 	// and requires at least one use case.
 	Platform string
+	// PlatformServices is independent of the application runtime adapter.
+	PlatformServices map[string]string
 	// EnableCapabilities is appended to capabilities.enable (optional
 	// capability IDs declared by the kit, e.g. lan-dns). The resolver
 	// rejects capabilities the kit does not declare.
@@ -87,6 +93,14 @@ type AuthoringOverrides struct {
 	// the CUE defaults.
 	Timezone string
 	Locale   string
+	// WorkloadSites places a selected workload on a site of the initial spec
+	// (workload ID -> site ref). CloudDataConsent names the workloads whose
+	// data the person consents to keep on a cloud site. Both are v2alpha2 only
+	// and accepted only by a kit whose authoring contract declares
+	// selectedWorkloadAccess.cloudSite; that projection then writes the Cloud
+	// route shape and, only with consent, the cloud-copy data policy.
+	WorkloadSites    map[string]string
+	CloudDataConsent []string
 }
 
 // InitialStackSpecAuthoring exposes only the workflow metadata a CLI or UI
@@ -132,6 +146,14 @@ func (s *Service) MaterializeInitialStackSpec(profile stackspecmigration.KitProf
 	nativeProfiles, err := nativeModuleProfileAuthoring(overrides)
 	if err != nil {
 		return StackSpecValidation{}, err
+	}
+	if len(overrides.PlatformServices) != 0 {
+		if !nativeProfiles {
+			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "--platform-service requires stackkit/v2alpha2", nil)
+		}
+		if err := s.authority.resolvePlatformServices(string(profile), &overrides); err != nil {
+			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
+		}
 	}
 	overrides, err = resolveUseCaseCapabilities(s.authority.useCaseCapabilities, s.authority.catalog, overrides)
 	if err != nil {
@@ -273,17 +295,21 @@ func resolveUseCaseWorkloadSelections(
 }
 
 type useCaseWorkloadSelection struct {
-	MinimumTLSVersion  string
-	ServiceEndpoint    map[string]any
-	ModuleRef          string
-	CoreServiceRefs    []string
-	Alternative        string
-	RuntimeAdapterRef  string
-	RequiredSecretRefs []string
-	PlatformManagement string
+	MinimumTLSVersion    string
+	ServiceEndpoint      map[string]any
+	ExternalControlPlane bool
+	ModuleRef            string
+	CoreServiceRefs      []string
+	Alternative          string
+	RuntimeAdapterRef    string
+	RequiredSecretRefs   []string
+	PlatformManagement   string
 	// HoldsNoData marks a workload contract that declares no data classes;
 	// its private route needs no data binding.
 	HoldsNoData bool
+	// CloudEligible is the selected module's Cloud-site eligibility, the
+	// predicate the use-case catalog exports as cloudEligible.
+	CloudEligible bool
 }
 
 func containsStringValue(values []string, want string) bool {
@@ -545,15 +571,27 @@ func materializeInitialStackSpec(
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "apply metadata.name override: "+err.Error(), err)
 		}
 	}
+	if signInOrigin := strings.TrimSpace(overrides.SignInOrigin); signInOrigin != "" {
+		spec["identity"] = map[string]any{"signInOrigin": signInOrigin}
+	}
 	if strings.TrimSpace(overrides.DomainBase) != "" {
 		if err := setNestedString(spec, overrides.DomainBase, "network", "domain", "base"); err != nil {
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "apply network.domain.base override: "+err.Error(), err)
 		}
 		// lab.home is the identity origin only of a homelab declared
 		// local-only; a kombify.me name or an own domain serves id.<name>, so
-		// the kit's lab.home placement does not carry over to a named homelab.
+		// the kit's lab.home placement does not carry over to a named homelab
+		// and user-tier access defaults to remote-private.
 		if strings.TrimSpace(overrides.DomainBase) != "lab.home" && !dataProfile.FullLocal() {
 			delete(spec, "placement")
+			if access, ok := spec["access"].(map[string]any); ok {
+				if homePrivate, ok := access["home-private"].(map[string]any); ok &&
+					homePrivate["privilege"] == "user" && homePrivate["exposure"] == "local-only" {
+					homePrivate["exposure"] = "remote-private"
+					homePrivate["authentication"] = "human+device"
+					homePrivate["enrolledDeviceRequired"] = true
+				}
+			}
 		}
 		if profile == stackspecmigration.KitProfileCloud {
 			if _, declared := spec["routes"]; declared {
@@ -563,8 +601,8 @@ func materializeInitialStackSpec(
 			}
 		}
 		if profile == stackspecmigration.KitProfileModern {
-			if err := projectModernInitialPublicationHost(spec, overrides.DomainBase); err != nil {
-				return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "project Modern initial publication host: "+err.Error(), err)
+			if err := projectModernInitialPublicationHosts(spec, overrides.DomainBase); err != nil {
+				return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "project Modern initial publication hosts: "+err.Error(), err)
 			}
 		}
 	}
@@ -572,6 +610,10 @@ func materializeInitialStackSpec(
 		if err := appendNestedStringList(spec, overrides.EnableCapabilities, "capabilities", "enable"); err != nil {
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "apply capabilities.enable override: "+err.Error(), err)
 		}
+	}
+	cloudPlacement, err := authorInitialCloudPlacement(spec, authoring, overrides, nativeProfiles, workloadSelections)
+	if err != nil {
+		return StackSpecValidation{}, err
 	}
 	if len(workloadSelections) > 0 {
 		workloads, _ := spec["workloads"].(map[string]any)
@@ -584,7 +626,7 @@ func materializeInitialStackSpec(
 				continue
 			}
 			selection := workloadSelections[id]
-			siteRef, err := initialWorkloadSiteRef(spec, id)
+			siteRef, err := initialWorkloadSiteRef(spec, id, cloudPlacement.sites)
 			if err != nil {
 				return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "derive initial workload placement: "+err.Error(), err)
 			}
@@ -603,6 +645,11 @@ func materializeInitialStackSpec(
 			if existing, exists := workloads[id].(map[string]any); exists {
 				entry = existing
 				entry["alternative"] = selection.Alternative
+				// An explicit site choice replaces the initial spec's placement;
+				// the kit's seed never overrides it.
+				if _, chosen := cloudPlacement.sites[id]; chosen {
+					entry["placement"] = map[string]any{"siteRefs": []any{siteRef}, "nodeRefs": []any{}, "requiresRoles": []any{}}
+				}
 			}
 			if strings.TrimSpace(selection.RuntimeAdapterRef) != "" {
 				entry["runtimeAdapterRef"] = selection.RuntimeAdapterRef
@@ -624,12 +671,18 @@ func materializeInitialStackSpec(
 		}
 	}
 	if nativeProfiles {
-		if err := projectInitialWorkloadAccess(spec, authoring, workloadSelections); err != nil {
+		if err := projectInitialWorkloadAccess(spec, authoring, workloadSelections, cloudPlacement); err != nil {
+			if failure, ok := err.(*ResolveError); ok && failure.Code == ErrInvalidStackSpec {
+				return StackSpecValidation{}, failure
+			}
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "project selected workload access: "+err.Error(), err)
 		}
 	}
 	if err := applyInitialDataCapacityIntent(spec, workloadSelections, overrides.DataCapacityDemands, nativeProfiles); err != nil {
 		return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "author data capacity: "+err.Error(), err)
+	}
+	if len(overrides.PlatformServices) > 0 {
+		spec["platformServices"] = overrides.PlatformServices
 	}
 	candidate, err := resolvedplan.CanonicalJSON(spec)
 	if err != nil {
@@ -648,7 +701,12 @@ func materializeInitialStackSpec(
 	return validation, nil
 }
 
-func initialWorkloadSiteRef(spec map[string]any, workloadID string) (string, error) {
+// initialWorkloadSiteRef returns the caller's explicit site choice first, then
+// the workload's data binding site, then the default data authority.
+func initialWorkloadSiteRef(spec map[string]any, workloadID string, chosen map[string]string) (string, error) {
+	if siteRef, ok := chosen[workloadID]; ok {
+		return requireInitialSite(spec, siteRef)
+	}
 	data, _ := spec["data"].(map[string]any)
 	if bindings, ok := data["bindings"].(map[string]any); ok {
 		if binding, ok := bindings[workloadID].(map[string]any); ok {
@@ -703,20 +761,28 @@ func projectCloudInitialPublicRouteHosts(spec map[string]any, domainBase string)
 	return nil
 }
 
-func projectModernInitialPublicationHost(spec map[string]any, domainBase string) error {
+func projectModernInitialPublicationHosts(spec map[string]any, domainBase string) error {
 	bridge, ok := spec["bridge"].(map[string]any)
 	if !ok || bridge == nil {
 		return fmt.Errorf("bridge is not an object")
 	}
 	publications, ok := bridge["publications"].([]any)
-	if !ok || len(publications) != 1 {
-		return fmt.Errorf("bridge.publications does not contain the one compiler-owned default")
+	if !ok {
+		return fmt.Errorf("bridge.publications is not a list")
 	}
-	publication, ok := publications[0].(map[string]any)
-	if !ok || publication == nil || publication["serviceRef"] != "photos" {
-		return fmt.Errorf("bridge.publications[0] is not the compiler-owned photos publication")
+	// The initial intent may publish nothing; each publication it carries is
+	// served under its service name on the chosen domain.
+	for index, rawPublication := range publications {
+		publication, ok := rawPublication.(map[string]any)
+		if !ok || publication == nil {
+			return fmt.Errorf("bridge.publications[%d] is not an object", index)
+		}
+		serviceRef, ok := publication["serviceRef"].(string)
+		if !ok || strings.TrimSpace(serviceRef) == "" {
+			return fmt.Errorf("bridge.publications[%d] has no serviceRef", index)
+		}
+		publication["host"] = serviceRef + "." + strings.TrimSpace(domainBase)
 	}
-	publication["host"] = "photos." + strings.TrimSpace(domainBase)
 	return nil
 }
 
@@ -1049,4 +1115,35 @@ func workloadSecretReference(workloadRef, slot string) string {
 		return architecturev2renderer.WikiRegistrySecretRef
 	}
 	return fmt.Sprintf("secret://workloads/%s/%s", workloadRef, slot)
+}
+
+// Use the same alternative, placement, capacity and access checks as other
+// native workloads. Do not retain a second copy of their selection in intent.
+func (a *cueAuthority) resolvePlatformServices(kit string, o *AuthoringOverrides) error {
+	o.UseCases = slices.Clone(o.UseCases)
+	o.UseCaseAlternatives = maps.Clone(o.UseCaseAlternatives)
+	if o.UseCaseAlternatives == nil {
+		o.UseCaseAlternatives = map[string]string{}
+	}
+	choices := o.PlatformServices
+	o.PlatformServices = map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(choices)) {
+		option, err := a.platformCatalog.Select(kit, id, choices[id])
+		if err != nil {
+			return err
+		}
+		workload := option.WorkloadRef
+		if workload == "" {
+			o.PlatformServices[id] = option.ID
+			continue
+		}
+		if other, ok := o.UseCaseAlternatives[workload]; ok && other != option.ID {
+			return fmt.Errorf("platform service %s conflicts with %s=%s", id, workload, other)
+		}
+		if !slices.Contains(o.UseCases, workload) {
+			o.UseCases = append(o.UseCases, workload)
+		}
+		o.UseCaseAlternatives[workload] = option.ID
+	}
+	return nil
 }

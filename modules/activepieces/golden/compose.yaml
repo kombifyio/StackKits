@@ -1,0 +1,200 @@
+name: stackkit-automation-workflows-main
+services:
+    activepieces:
+        image: ghcr.io/activepieces/activepieces:0.95.0@sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 1g
+                reservations:
+                    memory: 256m
+        command:
+            - pw="$$(cat "$$STACKKIT_DB_PASSWORD_FILE")"; jwt="$$(cat "$$STACKKIT_JWT_SECRET_FILE")"; hash="$$(sha256sum "$$STACKKIT_ENCRYPTION_KEY_FILE")"; key="$$(printf '%s' "$$hash" | cut -c1-32)"; [ -n "$$pw" ] && [ -n "$$jwt" ] && [ "$${#key}" -eq 32 ]; export AP_POSTGRES_PASSWORD="$$pw" AP_JWT_SECRET="$$jwt" AP_ENCRYPTION_KEY="$$key"; exec tini -- ./docker-entrypoint.sh
+        entrypoint:
+            - /bin/sh
+            - -ec
+        depends_on:
+            activepieces-postgres:
+                condition: service_started
+            activepieces-valkey:
+                condition: service_started
+        environment:
+            AP_CLOUD_AUTH_ENABLED: "false"
+            AP_CONFIG_PATH: /root/.activepieces
+            AP_CONTAINER_TYPE: WORKER_AND_APP
+            AP_DB_TYPE: POSTGRES
+            AP_EDITION: ce
+            AP_EXECUTION_MODE: SANDBOX_CODE_ONLY
+            AP_FILE_STORAGE_LOCATION: DB
+            AP_FRONTEND_URL: https://automation-workflows.home.example/
+            AP_PORT: "80"
+            AP_POSTGRES_DATABASE: activepieces
+            AP_POSTGRES_HOST: activepieces-postgres
+            AP_POSTGRES_PORT: "5432"
+            AP_POSTGRES_USERNAME: activepieces
+            AP_REDIS_HOST: activepieces-valkey
+            AP_REDIS_PORT: "6379"
+            AP_REDIS_TYPE: STANDALONE
+            AP_TELEMETRY_ENABLED: "false"
+            STACKKIT_DB_PASSWORD_FILE: /run/secrets/database-password
+            STACKKIT_ENCRYPTION_KEY_FILE: /run/secrets/encryption-key
+            STACKKIT_JWT_SECRET_FILE: /run/secrets/jwt-secret
+        volumes:
+            - activepieces-data:/root/.activepieces
+        networks:
+            - activepieces-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::80
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: automation-workflows-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-automation-workflows
+            io.stackkit.route.id: automation-workflows-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "80"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-automation-workflows-remote.entrypoints: remote
+            traefik.http.routers.stackkit-automation-workflows-remote.rule: Host(`automation-workflows.home.example`)
+            traefik.http.routers.stackkit-automation-workflows-remote.service: stackkit-automation-workflows
+            traefik.http.routers.stackkit-automation-workflows.entrypoints: websecure
+            traefik.http.routers.stackkit-automation-workflows.rule: Host(`automation-workflows.home.example`)
+            traefik.http.routers.stackkit-automation-workflows.tls: "true"
+            traefik.http.routers.stackkit-automation-workflows.tls.certresolver: stackkits
+            traefik.http.services.stackkit-automation-workflows.loadbalancer.server.port: "80"
+            traefik.http.services.stackkit-automation-workflows.loadbalancer.server.scheme: http
+        secrets:
+            - source: activepieces-database-password
+              target: /run/secrets/database-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: activepieces-encryption-key
+              target: /run/secrets/encryption-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: activepieces-jwt-secret
+              target: /run/secrets/jwt-secret
+              uid: "0"
+              gid: "0"
+              mode: 256
+    activepieces-postgres:
+        image: docker.io/library/postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -500
+        deploy:
+            resources:
+                limits:
+                    memory: 512m
+                reservations:
+                    memory: 128m
+        environment:
+            POSTGRES_DB: activepieces
+            POSTGRES_PASSWORD_FILE: /run/secrets/database-password
+            POSTGRES_USER: activepieces
+        volumes:
+            - activepieces-postgres-database:/var/lib/postgresql
+        networks:
+            - activepieces-internal
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+        healthcheck:
+            test:
+                - CMD
+                - pg_isready
+                - -U
+                - activepieces
+                - -d
+                - activepieces
+            interval: 10s
+            timeout: 5s
+            retries: 12
+            start_period: 10s
+        secrets:
+            - source: activepieces-postgres-database-password
+              target: /run/secrets/database-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+    activepieces-valkey:
+        image: docker.io/valkey/valkey:9-alpine@sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -250
+        deploy:
+            resources:
+                limits:
+                    memory: 256m
+                reservations:
+                    memory: 64m
+        command:
+            - valkey-server
+        volumes:
+            - activepieces-valkey-cache:/data
+        networks:
+            - activepieces-internal
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+        healthcheck:
+            test:
+                - CMD
+                - valkey-cli
+                - ping
+            interval: 10s
+            timeout: 5s
+            retries: 12
+            start_period: 10s
+networks:
+    activepieces-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    activepieces-data: {}
+    activepieces-postgres-database: {}
+    activepieces-valkey-cache: {}
+secrets:
+    activepieces-database-password:
+        environment: STACKKIT_SECRET_ACTIVEPIECES_FILE_DATABASE_PASSWORD
+    activepieces-encryption-key:
+        environment: STACKKIT_SECRET_ACTIVEPIECES_FILE_ENCRYPTION_KEY
+    activepieces-jwt-secret:
+        environment: STACKKIT_SECRET_ACTIVEPIECES_FILE_JWT_SECRET
+    activepieces-postgres-database-password:
+        environment: STACKKIT_SECRET_ACTIVEPIECES_POSTGRES_FILE_DATABASE_PASSWORD

@@ -40,15 +40,24 @@ type bootstrapLevelMigrationResult struct {
 }
 
 func validateBootstrapLevelMigrationFlags(options *migrateCLIOptions) error {
-	if !options.bootstrapLevel {
+	if options.bootstrapLevel && options.adminConsolePolicies {
+		return errors.New("--bootstrap-level and --admin-console-policies are exclusive; run one v2-to-v2 cutover at a time")
+	}
+	activeFlag := ""
+	switch {
+	case options.bootstrapLevel:
+		activeFlag = "--bootstrap-level"
+	case options.adminConsolePolicies:
+		activeFlag = "--admin-console-policies"
+	default:
 		if options.inPlace {
-			return errors.New("--in-place is valid only with --bootstrap-level")
+			return errors.New("--in-place is valid only with --bootstrap-level or --admin-console-policies")
 		}
 		return nil
 	}
 	for name, value := range map[string]string{"--target-kit": options.targetKit, "--complete-with": options.completeWith, "--inventory": options.inventoryPath} {
 		if strings.TrimSpace(value) != "" {
-			return fmt.Errorf("--bootstrap-level is a v2-to-v2 cutover and cannot be combined with %s", name)
+			return fmt.Errorf("%s is a v2-to-v2 cutover and cannot be combined with %s", activeFlag, name)
 		}
 	}
 	if options.inPlace && strings.TrimSpace(options.specOutput) != "" {

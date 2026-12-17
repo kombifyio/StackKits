@@ -35,14 +35,36 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 		return NativeActionDescription{Title: "Audiobook owner and library setup", CredentialFields: []string{"username", "password"}, CredentialsFile: ".stackkit/setup/media-audiobooks-owner.json", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/audiobook-library/SKILL.md"}, true
 	case NavidromeOwnerBootstrapAction:
 		return NativeActionDescription{Title: "Music owner and library setup", CredentialFields: []string{"username", "password"}, CredentialsFile: ".stackkit/setup/media-music-owner.json", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/music-library/SKILL.md"}, true
+	case DokuWikiOwnerBootstrapAction:
+		return NativeActionDescription{
+			Title:                        "Wiki (DokuWiki) owner setup",
+			CredentialFields:             []string{"username", "password", "email", "displayName"},
+			CredentialsFile:              ".stackkit/setup/wiki-owner.json",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/wiki/agent/file-wiki/SKILL.md",
+			SupportsOnboardingCompletion: false,
+		}, true
 	case AdguardHomePolicyAction:
 		return NativeActionDescription{Title: "Selected-client DNS policy check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/network/agent/dns-policy/SKILL.md"}, true
+	case PiholeFilterListsAction:
+		return NativeActionDescription{Title: "Pi-hole filter and DHCP policy check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/network/agent/filter-lists/SKILL.md"}, true
 	case NtfyLiveDeliveryAction:
-		return NativeActionDescription{Title: "Live notification delivery check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/automation/agent/ntfy-live/SKILL.md"}, true
+		return NativeActionDescription{Title: "Live notification delivery check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/automation-live/agent/ntfy-live/SKILL.md"}, true
 	case GuacamoleOwnerLoginAction:
 		return NativeActionDescription{Title: "Remote owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/remote/agent/owner-setup/SKILL.md"}, true
 	case PaperlessOwnerLoginAction:
-		return NativeActionDescription{Title: "Documents owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/documents/agent/owner-setup/SKILL.md"}, true
+		return NativeActionDescription{Title: "Paperless-ngx owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/paperless-setup/SKILL.md"}, true
+	case PapraOwnerBootstrapAction:
+		return NativeActionDescription{
+			Title:                        "Documents (Papra) owner setup",
+			CredentialFields:             []string{"email", "password", "displayName"},
+			CredentialsFile:              ".stackkit/setup/documents-owner.json",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/papra-archive/SKILL.md",
+			SupportsOnboardingCompletion: false,
+		}, true
+	case NextcloudOwnerLoginAction:
+		return NativeActionDescription{Title: "Nextcloud owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/nextcloud-office/SKILL.md"}, true
+	case NextcloudEuroOfficeSetupAction:
+		return NativeActionDescription{Title: "Nextcloud Euro-Office connector setup", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/files/agent/nextcloud-office/SKILL.md"}, true
 	case GiteaOwnerLoginAction, ForgejoOwnerLoginAction:
 		return NativeActionDescription{Title: "Dev owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/dev/agent/owner-setup/SKILL.md"}, true
 	case "jellyfin-owner-bootstrap":
@@ -50,8 +72,19 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			Title:                        "Media owner setup",
 			CredentialFields:             []string{"username", "password"},
 			CredentialsFile:              ".stackkit/setup/media-owner.json",
-			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/owner-setup/SKILL.md#owner-setup",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/owner-setup/SKILL.md#jellyfin-administrator",
 			SupportsOnboardingCompletion: true,
+		}, true
+	case EmbyOwnerBootstrapAction:
+		// Emby's first-run wizard creates the administrator; StackKits only
+		// verifies it and the owner-custodied libraries with explicit owner
+		// credentials. Onboarding completion is the owner's own step.
+		return NativeActionDescription{
+			Title:                        "Media (Emby) owner setup",
+			CredentialFields:             []string{"username", "password"},
+			CredentialsFile:              ".stackkit/setup/media-owner.json",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/media/agent/emby-setup/SKILL.md#emby-administrator",
+			SupportsOnboardingCompletion: false,
 		}, true
 	case "cloudreve-owner-bootstrap":
 		return NativeActionDescription{
@@ -84,6 +117,14 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			CredentialsFile:              ".stackkit/setup/home-assistant-owner.json",
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/smart-home/agent/homelab-mcp/SKILL.md#owner-setup",
 			SupportsOnboardingCompletion: true,
+		}, true
+	case OpenHABOwnerBootstrapAction:
+		return NativeActionDescription{
+			Title:                        "Smart Home (openHAB) owner setup",
+			CredentialFields:             []string{"username", "password"},
+			CredentialsFile:              ".stackkit/setup/openhab-owner.json",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/smart-home/agent/openhab-bindings/SKILL.md#first-owner-setup-and-verification",
+			SupportsOnboardingCompletion: false,
 		}, true
 	case "pterodactyl-game-server-setup", "pelican-game-server-setup", "calagopus-game-server-setup":
 		return NativeActionDescription{
@@ -125,7 +166,7 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			Title:                        "Mail domain and first mailbox",
 			CredentialFields:             []string{"domain", "localPart", "password", "requestCertificate"},
 			CredentialsFile:              ".stackkit/setup/mail-server.json",
-			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/mail-server/agent/mail-server/SKILL.md#set-up-the-mail-domain",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/mail/agent/mail-server/SKILL.md#set-up-the-mail-domain",
 			SupportsOnboardingCompletion: false,
 		}, true
 	case "vault-owner-invite":

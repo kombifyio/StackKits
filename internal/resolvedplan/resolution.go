@@ -139,7 +139,37 @@ func initializeCapabilitySelection(profile *profileView, spec *specView) (map[st
 	if err := applyExplicitCapabilities(profile, enable, enabled, allowed, forbidden, disabled); err != nil {
 		return nil, nil, nil, nil, err
 	}
+	if err := selectServicePublication(spec, enabled, allowed, disabled); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	return enabled, allowed, forbidden, disabled, nil
+}
+
+const servicePublicationCapability = "service-publication"
+
+// selectServicePublication derives the publication capability from the
+// bridge intent of a kit that declares it: publications select it, and a
+// selected capability without a publication has nothing to realize.
+func selectServicePublication(spec *specView, enabled, allowed, disabled map[string]struct{}) error {
+	if _, declared := allowed[servicePublicationCapability]; !declared {
+		return nil
+	}
+	publications, err := objectListOptional(spec.bridge, "publications")
+	if err != nil {
+		return err
+	}
+	_, isDisabled := disabled[servicePublicationCapability]
+	if len(publications) > 0 {
+		if isDisabled {
+			return fail(ErrProfileMismatch, "spec.capabilities.disable", "capability %q cannot be disabled while spec.bridge.publications is not empty", servicePublicationCapability)
+		}
+		enabled[servicePublicationCapability] = struct{}{}
+		return nil
+	}
+	if _, selected := enabled[servicePublicationCapability]; selected {
+		return fail(ErrProfileMismatch, "spec.bridge.publications", "capability %q requires at least one publication", servicePublicationCapability)
+	}
+	return nil
 }
 
 func validateDisabledCapabilities(profile *profileView, disable []string, allowed map[string]struct{}) (map[string]struct{}, error) {

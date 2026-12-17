@@ -68,14 +68,14 @@ variable "enable_pocketid" {
 
 variable "pocketid_static_api_key" {
   type        = string
-  description = "PocketID v2 STATIC_API_KEY (admin bootstrap token; persisted by stackkit generate)"
+  description = "PocketID STATIC_API_KEY (admin bootstrap token; persisted by stackkit generate)"
   sensitive   = true
   default     = ""
 }
 
 variable "pocketid_encryption_key" {
   type        = string
-  description = "PocketID v2 ENCRYPTION_KEY (>=16 raw bytes; persisted by stackkit generate)"
+  description = "PocketID ENCRYPTION_KEY (>=16 raw bytes; persisted by stackkit generate)"
   sensitive   = true
   default     = ""
 }
@@ -161,17 +161,17 @@ variable "dashboard_title" {
 
 locals {
   domains = {
-    traefik   = "traefik.${var.domain}"
-    auth      = "auth.${var.domain}"
-    id        = "id.${var.domain}"
-    whoami    = "whoami.${var.domain}"
-    base      = "base.${var.domain}"
+    traefik = "traefik.${var.domain}"
+    auth    = "auth.${var.domain}"
+    id      = "id.${var.domain}"
+    whoami  = "whoami.${var.domain}"
+    base    = "base.${var.domain}"
   }
 
-  install_dir = "/opt/stackkit"
-  config_dir  = "/opt/stackkit/config"
-  bin_dir     = "/opt/stackkit/bin"
-  data_dir    = "/opt/stackkit/data"
+  install_dir                       = "/opt/stackkit"
+  config_dir                        = "/opt/stackkit/config"
+  bin_dir                           = "/opt/stackkit/bin"
+  data_dir                          = "/opt/stackkit/data"
   pocketid_app_url_effective        = var.pocketid_app_url != "" ? var.pocketid_app_url : "http://${local.domains.id}"
   pocketid_internal_oidc_origin     = "http://127.0.0.1:3082"
   pocketid_encryption_key_effective = var.pocketid_encryption_key != "" ? var.pocketid_encryption_key : random_password.pocketid_encryption_key.result
@@ -509,6 +509,7 @@ resource "null_resource" "tinyauth_start" {
 # =============================================================================
 
 resource "null_resource" "pocketid_install" {
+  triggers   = { version = "3.0.0" }
   count      = var.enable_pocketid ? 1 : 0
   depends_on = [null_resource.system_prep]
 
@@ -518,10 +519,10 @@ resource "null_resource" "pocketid_install" {
       echo "=== Installing Pocket ID ==="
 
       ARCH_DL=$(cat ${local.install_dir}/.arch)
-      POCKETID_VERSION="2.16.0"
+      POCKETID_VERSION="${self.triggers.version}"
       case "$ARCH_DL" in
-        amd64) POCKETID_SHA256="4ba26810e8d2c2d46aea42d8e960cb457cf8bc36cc009446a18d7d856abd3aa7" ;;
-        arm64) POCKETID_SHA256="b27adab8f84262b6903d7ff21247c22b11fa318dd16e81b8aafdc84bac823003" ;;
+        amd64) POCKETID_SHA256="7934564c1f2818a34024fe0d377587a36e458530718579c8c397faa5d22c2750" ;;
+        arm64) POCKETID_SHA256="4bb4cf051533b54fc61ad77169bc7d89e5a42dc5c11dcada993cea2e44f9c28a" ;;
         *) echo "Unsupported Pocket ID architecture: $ARCH_DL" >&2; exit 1 ;;
       esac
       POCKETID_ASSET="pocket-id_linux_$ARCH_DL"
@@ -561,11 +562,10 @@ resource "local_file" "pocketid_service" {
     # Environment
     Environment=PORT=3082
     Environment=APP_URL=${local.pocketid_app_url_effective}
-    Environment=DB_PROVIDER=sqlite
+    Environment=TRUST_PROXY=true
     Environment=DB_CONNECTION_STRING=data/pocket-id.db
     Environment=ENCRYPTION_KEY=${local.pocketid_encryption_key_effective}
     Environment=STATIC_API_KEY=${var.pocketid_static_api_key}
-    Environment=UPLOAD_PATH=data/uploads
 
     # Security hardening
     NoNewPrivileges=true
@@ -591,6 +591,7 @@ resource "local_file" "pocketid_service" {
 }
 
 resource "null_resource" "pocketid_start" {
+  triggers   = { installation = null_resource.pocketid_install[0].id }
   count      = var.enable_pocketid ? 1 : 0
   depends_on = [null_resource.pocketid_install, local_file.pocketid_service, null_resource.traefik_start]
 
@@ -609,18 +610,17 @@ resource "null_resource" "pocketid_tinyauth_oidc_client" {
   count = var.enable_pocketid && var.tinyauth_oidc_enabled ? 1 : 0
 
   triggers = {
+    api_version  = "v3"
     client_id    = var.tinyauth_oidc_client_id
     callback_url = "${var.tinyauth_app_url}/api/oauth/callback/pocketid"
     app_url      = var.tinyauth_app_url
   }
 
   provisioner "local-exec" {
-    command = <<-EOT
-      set -eu
-      payload_file="$(mktemp)"
-      secret_file="$(mktemp)"
-      trap 'rm -f "$payload_file" "$secret_file"' EXIT
-      printf '%s\n' '${jsonencode({
+    environment = {
+      ORIGIN    = "${local.pocketid_internal_oidc_origin}"
+      CLIENT_ID = var.tinyauth_oidc_client_id
+      CLIENT_PAYLOAD = jsonencode({
         id                       = var.tinyauth_oidc_client_id
         name                     = "StackKits TinyAuth"
         callbackURLs             = ["${var.tinyauth_app_url}/api/oauth/callback/pocketid"]
@@ -629,36 +629,47 @@ resource "null_resource" "pocketid_tinyauth_oidc_client" {
         pkceEnabled              = true
         requiresReauthentication = false
         isGroupRestricted        = true
-      })}' > "$payload_file"
-      printf '%s\n' '${jsonencode({secret = var.tinyauth_oidc_client_secret})}' > "$secret_file"
-
+      })
+      CLIENT_SECRET_PAYLOAD = jsonencode({ secret = var.tinyauth_oidc_client_secret })
+      ADMIN_HEADER          = "X-API-Key: ${var.pocketid_static_api_key}"
+    }
+    command = <<-EOT
+      set -eu
       for i in $(seq 1 60); do
-        if curl -fsS "${local.pocketid_internal_oidc_origin}/healthz" >/dev/null 2>&1; then
+        if curl -fsS "$ORIGIN/healthz" >/dev/null 2>&1; then
           break
         fi
         sleep 2
       done
-      if ! curl -fsS "${local.pocketid_internal_oidc_origin}/healthz" >/dev/null 2>&1; then
+      if ! curl -fsS "$ORIGIN/healthz" >/dev/null 2>&1; then
         echo "PocketID did not become healthy for TinyAuth OIDC client registration" >&2
         exit 1
       fi
 
-      if curl -fsS -H "X-API-Key: ${var.pocketid_static_api_key}" "${local.pocketid_internal_oidc_origin}/api/oidc/clients/${var.tinyauth_oidc_client_id}" >/dev/null; then
-        curl -fsS -X PUT -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @"$payload_file" "${local.pocketid_internal_oidc_origin}/api/oidc/clients/${var.tinyauth_oidc_client_id}" >/dev/null
-        echo "PocketID TinyAuth OIDC client policy converged"
-      else
-        curl -fsS -X POST -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @"$payload_file" "${local.pocketid_internal_oidc_origin}/api/oidc/clients" >/dev/null
-        echo "PocketID TinyAuth OIDC client registered"
-      fi
+      clients="$ORIGIN/api/admin/clients"
+      client="$clients/$CLIENT_ID"
+      # Only a missing client permits creation. Keep credentials out of argv.
+      admin() {
+        printf '%s\n' "$ADMIN_HEADER" | curl -sS -H @- "$@"
+      }
+      write_json() {
+        admin -f -H "Content-Type: application/json" -X "$1" --data @"$2" "$3" >/dev/null
+      }
+      payload_file="$(mktemp)"
+      trap 'rm -f "$payload_file"' EXIT
+      printf '%s\n' "$CLIENT_PAYLOAD" > "$payload_file"
+      status="$(admin -o /dev/null -w '%%{http_code}' "$client")"
+      case "$status" in
+        200) write_json PUT "$payload_file" "$client" ;;
+        404) write_json POST "$payload_file" "$clients" ;;
+        *) echo "PocketID client lookup failed (HTTP $status)" >&2; exit 1 ;;
+      esac
 
-      secrets="$(curl -fsS -H "X-API-Key: ${var.pocketid_static_api_key}" "${local.pocketid_internal_oidc_origin}/api/oidc/clients/${var.tinyauth_oidc_client_id}/secrets")"
+      secrets="$(admin -f "$client/secrets")"
       if [ "$secrets" = "[]" ]; then
-        curl -fsS -X POST -H "Content-Type: application/json" -H "X-API-Key: ${var.pocketid_static_api_key}" --data @"$secret_file" "${local.pocketid_internal_oidc_origin}/api/oidc/clients/${var.tinyauth_oidc_client_id}/secrets" >/dev/null
-        echo "PocketID TinyAuth OIDC client secret custodied"
+        printf '%s\n' "$CLIENT_SECRET_PAYLOAD" > "$payload_file"
+        write_json POST "$payload_file" "$client/secrets"
       fi
-
-      rm -f "$payload_file" "$secret_file"
-      trap - EXIT
     EOT
   }
 

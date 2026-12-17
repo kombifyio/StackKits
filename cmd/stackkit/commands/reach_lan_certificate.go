@@ -75,6 +75,11 @@ func newReachLANCertificateCommand() *cobra.Command {
 				}
 				eab = &acme.ExternalAccountBinding{KID: eabKID, Key: key}
 			}
+			if strings.TrimSpace(contactEmail) == "" {
+				if owner, ownerErr := localevidence.LoadOwnerCustody(root); ownerErr == nil {
+					contactEmail = strings.TrimSpace(owner.PocketID.Email)
+				}
+			}
 			uid, gid, err := localevidence.StackKitServerOwner(root)
 			if err != nil {
 				return err

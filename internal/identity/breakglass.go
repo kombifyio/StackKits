@@ -137,6 +137,7 @@ type RecoveryNotice struct {
 	Origin     string     `json:"origin"`
 	RequestID  string     `json:"requestId,omitempty"`
 	EligibleAt *time.Time `json:"eligibleAt,omitempty"`
+	ExpiresAt  *time.Time `json:"expiresAt,omitempty"`
 	// CertificateExpiresAt is the expiry of the public-names certificate a
 	// renewal-failing notice warns about.
 	CertificateExpiresAt *time.Time `json:"certificateExpiresAt,omitempty"`
@@ -801,8 +802,14 @@ func addRecoveryNotice(root string, state *recoveryState, kind, origin string, r
 		notice.Devices = ownerDevicePinIDs(root, subject, now)
 	}
 	if request != nil {
-		eligible := request.EligibleAt
-		notice.RequestID, notice.EligibleAt = request.ID, &eligible
+		eligible, expiry := request.EligibleAt, request.ExpiresAt
+		notice.RequestID = request.ID
+		if !eligible.IsZero() {
+			notice.EligibleAt = &eligible
+		}
+		if !expiry.IsZero() {
+			notice.ExpiresAt = &expiry
+		}
 	}
 	state.Notices = append(state.Notices, notice)
 	if extra := len(state.Notices) - recoveryNoticeLimit; extra > 0 {

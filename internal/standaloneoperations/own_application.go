@@ -3,11 +3,20 @@ package standaloneoperations
 func init() {
 	catalog = append(catalog, Contract{
 		ID: "stackkit.app.own", ToolName: "stackkit_own_application", Title: "Operate an own application",
-		Description: "Use to run one extra container image, or one Compose project of several containers, beside the homelab. Dry-run the exact action to review Compose, routing and backup, then repeat it with the returned digest; remove keeps data unless deletion is explicit.",
+		Description: "Use to run one extra container image, run a Compose project of several containers, or adopt an existing container/Compose project via Stack it (--from-container). Dry-run the exact action or plan the adoption to review Compose, routing, backup and opt-in integrations, then repeat with the returned digest; remove keeps data unless deletion is explicit.",
 		Command:     []string{"app", "own", "--json", "--owner-approve"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true,
 		Arguments: []Argument{
 			enumFlagArg("action", "--action", "Exact lifecycle action", "render", "create", "update", "rollback", "start", "stop", "restart", "remove", "status", "logs", "discard-checkpoint"),
-			requiredFlagArg("name", ArgumentString, "--name", "Application DNS name without own-"),
+			flagArg("name", ArgumentString, "--name", "Application DNS name without own- (required for lifecycle actions; optional override for --from-container)"),
+			flagArg("from_container", ArgumentString, "--from-container", "Stack it: existing container ID or name to inspect, plan, adopt, verify, restore or release"),
+			enumFlagArg("phase", "--phase", "Stack it adoption phase with --from-container", "inspect", "plan", "adopt", "verify"),
+			flagArg("plan_digest", ArgumentString, "--plan-digest", "Stack it: exact adoption plan digest returned by --phase plan; required for --phase adopt"),
+			flagArg("adopt_compose_project", ArgumentBoolean, "--adopt-compose-project", "Stack it: adopt all services (2..8) of the container's Compose project together as homelab.own-application/v3"),
+			flagArg("http_service", ArgumentString, "--http-service", "Stack it (--adopt-compose-project): Compose service that serves the routed HTTP port"),
+			flagArg("restore_original", ArgumentBoolean, "--restore-original", "Stack it: within 7 days of adoption, remove the rebuilt application and start the original container again"),
+			flagArg("release_original", ArgumentBoolean, "--release-original", "Stack it: remove the stopped original container after adoption; volumes and bind sources stay"),
+			flagArg("security_observability", ArgumentBoolean, "--enable-security-observability", "Opt into Guard update & CVE observability and vulnerability notifications for this stacked application (default false)"),
+			flagArg("monitoring_integration", ArgumentBoolean, "--enable-monitoring-integration", "Opt into native integration with the active monitoring stack (Uptime Kuma / OTel hooks, default false)"),
 			flagArg("document_file", ArgumentString, "--document", "Local Homelab own-application/v1, v2 or v3 JSON file; custody references only"),
 			flagArg("installation_file", ArgumentString, "--installation-file", "Offline context for dry_run only; never admitted for a live mutation"),
 			flagArg("dry_run", ArgumentBoolean, "--dry-run", "Review inputs and render with no Docker, custody writes or machine access"),

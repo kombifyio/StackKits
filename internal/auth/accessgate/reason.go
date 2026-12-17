@@ -44,6 +44,7 @@ const (
 	ReasonAgentEnvelopeUnverified    Reason = "agent_envelope_unverified"
 	ReasonPrincipalInvalid           Reason = "principal_invalid"
 	ReasonPrincipalExpired           Reason = "principal_expired"
+	ReasonAuthMethodRefused          Reason = "auth_method_refused"
 	ReasonGroupDenied                Reason = "group_denied"
 	ReasonGroupMembershipUnverified  Reason = "group_membership_unverified"
 	ReasonBrowserSessionsUnavailable Reason = "browser_sessions_unavailable"
@@ -98,6 +99,7 @@ var (
 		ReasonAgentEnvelopeUnverified,
 		ReasonPrincipalInvalid,
 		ReasonPrincipalExpired,
+		ReasonAuthMethodRefused,
 		ReasonGroupDenied,
 		ReasonGroupMembershipUnverified,
 		ReasonBrowserSessionsUnavailable,

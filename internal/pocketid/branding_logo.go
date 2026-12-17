@@ -1,12 +1,12 @@
 package pocketid
 
-// Login logo and favicon (Pocket ID v2.16.0 application images):
+// Login logo and favicon (Pocket ID v3.0.0 application assets):
 //
-//   - PUT /api/application-images/logo?light=true|false and
-//     PUT /api/application-images/favicon take a multipart "file"; the file
+//   - PUT /api/admin/application-assets/logo?light=true|false and
+//     PUT /api/admin/application-assets/favicon take a multipart "file"; the file
 //     name's extension selects the type. An SVG is stored unchanged: metadata
 //     stripping only rewrites JPEG, PNG and WebP.
-//   - GET /api/application-images/logo?light=...&default=false returns the
+//   - GET /api/application-assets/logo?light=...&default=false returns the
 //     stored bytes, or 404 when no custom logo is set (default=true would fall
 //     back to the bundled Pocket ID logo). The favicon has no bundled default.
 //
@@ -41,9 +41,9 @@ type brandingImage struct {
 // brandingLogoImages are the application images the logo replaces: the light
 // and dark login logo and the favicon.
 var brandingLogoImages = []brandingImage{
-	{put: "/api/application-images/logo?light=true", get: "/api/application-images/logo?light=true&default=false"},
-	{put: "/api/application-images/logo?light=false", get: "/api/application-images/logo?light=false&default=false"},
-	{put: "/api/application-images/favicon", get: "/api/application-images/favicon?default=false"},
+	{put: "/api/admin/application-assets/logo?light=true", get: "/api/application-assets/logo?light=true&default=false"},
+	{put: "/api/admin/application-assets/logo?light=false", get: "/api/application-assets/logo?light=false&default=false"},
+	{put: "/api/admin/application-assets/favicon", get: "/api/application-assets/favicon?default=false"},
 }
 
 func validateBrandingLogo(svg []byte) error {

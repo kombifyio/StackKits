@@ -240,15 +240,12 @@ func BootstrapHomeAssistantOwner(
 		return result, errors.New("Home Assistant login did not resolve to an owner administrator")
 	}
 
-	var config homeAssistantConfig
-	if err := homeAssistantJSONRequest(ctx, client, baseURL, http.MethodGet, "/api/config", nil, accessToken, &config); err != nil {
-		return result, fmt.Errorf("Home Assistant config readback failed: %w", err)
-	}
-	if strings.TrimSpace(config.Version) == "" || config.Version != expectedVersion || observedVersion != expectedVersion {
+	if observedVersion != expectedVersion {
 		return result, fmt.Errorf("Home Assistant version readback did not match expected version %q", expectedVersion)
 	}
-	if !strings.EqualFold(strings.TrimSpace(config.State), "RUNNING") {
-		return result, fmt.Errorf("Home Assistant server is not running after owner login")
+	config, err := waitHomeAssistantOwnerReady(ctx, client, baseURL, accessToken, expectedVersion)
+	if err != nil {
+		return result, err
 	}
 
 	if changeOnly {
@@ -522,6 +519,35 @@ type homeAssistantConfig struct {
 	State      string   `json:"state"`
 	Version    string   `json:"version"`
 	Components []string `json:"components"`
+}
+
+// Home Assistant serves onboarding before all components have started.
+// Recheck only the authenticated config. Never repeat a login or create an
+// owner while waiting for the same, version-pinned server to become ready.
+func waitHomeAssistantOwnerReady(ctx context.Context, client *http.Client, baseURL, accessToken, expectedVersion string) (homeAssistantConfig, error) {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	for {
+		var config homeAssistantConfig
+		if err := homeAssistantJSONRequest(ctx, client, baseURL, http.MethodGet, "/api/config", nil, accessToken, &config); err != nil {
+			return homeAssistantConfig{}, fmt.Errorf("Home Assistant config readback failed: %w", err)
+		}
+		if config.Version != expectedVersion || config.Version == "" {
+			return homeAssistantConfig{}, fmt.Errorf("Home Assistant version readback did not match expected version %q", expectedVersion)
+		}
+		switch strings.ToUpper(strings.TrimSpace(config.State)) {
+		case "RUNNING":
+			return config, nil
+		case "NOT_RUNNING", "STARTING":
+			select {
+			case <-ctx.Done():
+				return homeAssistantConfig{}, fmt.Errorf("waiting for Home Assistant startup: %w", ctx.Err())
+			case <-time.After(time.Second):
+			}
+		default:
+			return homeAssistantConfig{}, errors.New("Home Assistant server is not running after owner login")
+		}
+	}
 }
 
 type homeAssistantWSGreeting struct {

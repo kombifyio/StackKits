@@ -13,6 +13,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -112,7 +113,14 @@ func backupRunFailureReason(err error) (string, bool) {
 	if _, restoring := restoreActivationFailureReason(err); restoring {
 		return "", false
 	}
-	return "backup_run_failed_in_" + strings.ReplaceAll(stage.Stage, "-", "_"), true
+	step := strings.ReplaceAll(stage.Stage, "-", "_")
+	// A Docker CLI killed at its own bound left the daemon outcome unknown;
+	// name that apart from a failure the daemon or another process reported.
+	// Only the named step's own cause counts, never a sibling joined beside it.
+	if errors.Is(stage.Err, docker.ErrCommandBoundEnded) {
+		return "backup_run_outcome_unknown_in_" + step, true
+	}
+	return "backup_run_failed_in_" + step, true
 }
 
 // Preserve the existing product classifications without exposing error fields.

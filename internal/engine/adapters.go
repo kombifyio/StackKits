@@ -35,6 +35,7 @@ type Adapter struct {
 var adapters = map[string]Adapter{
 	"setup/cloudreve-owner-bootstrap":      {Ref: "setup/cloudreve-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (cloudreve_owner.go)"},
 	"setup/immich-owner-bootstrap":         {Ref: "setup/immich-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (immich_owner.go)"},
+	"setup/jellyfin-owner-bootstrap":       {Ref: "setup/jellyfin-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (jellyfin_owner.go)"},
 	"setup/home-assistant-owner-bootstrap": {Ref: "setup/home-assistant-owner-bootstrap", Kind: AdapterSetup, Owner: "internal/appsetup (home_assistant_owner.go)"},
 	// Native v2 backups stop the workload's containers, snapshot the volumes
 	// crash-consistently and start them again (internal/backupexec).

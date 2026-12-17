@@ -428,7 +428,7 @@ func New() Catalog {
 		}, append(append(applicationOperations(), applicationTransferReceiveEntry(), applicationTransferConfigurationEntry(),
 			applicationUpdateInspectionEntry(), applicationReleaseObservationEntry(),
 			applicationReleaseUpdateEntry(advancedcapability.OperationApplicationReleaseUpdate),
-			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic)), append(applicationReleaseCloseEntries(), ownApplicationOperations()...)...)...),
+			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic)), append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...)...)...),
 	}
 	slices.SortFunc(catalog.Operations, func(a, b Operation) int { return cmp.Compare(a.Operation, b.Operation) })
 	return catalog
@@ -494,6 +494,8 @@ func placeholders() []Placeholder {
 		{Name: "homeGraphFile", Description: "Workspace-relative private home graph sync request (stackkit.home-graph-sync-request/v1, at most 512 KiB)."},
 		{Name: "homeGraphAdoptionFile", Description: "Workspace-relative private home graph adoption request (at most 512 KiB)."},
 		{Name: "homeGraphDocumentFile", Description: "Workspace-relative private kombify.home_graph.v1 document (at most 512 KiB)."},
+		{Name: "smartHomeEcosystem", Description: "Smart Home ecosystem filter.", Pattern: `^(all|smartthings|loxone|knx|google-home|apple-homekit|matter)$`},
+		{Name: "smartHomeIntegrationFile", Description: "Workspace-relative private stackkit.smart-home-integration-request/v1 JSON (mode 0600, at most 64 KiB)."},
 		{Name: "ownerFile", Description: "Workspace-relative private native application Owner grant file."},
 		{Name: "anchorId", Description: "Existing snapshot-anchor ID in local custody."},
 		{Name: "archiveSha256", Description: "Exact transfer ciphertext digest from the source receipt.", Pattern: sha},

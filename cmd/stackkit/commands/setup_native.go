@@ -34,6 +34,7 @@ type nativeSetupOptions struct {
 	credentialsFile, operationID                  string
 	mediaFile                                     string
 	mediaLibraryCreate                            func() (bool, error)
+	papraFirstOwnerRegister                       func() (bool, error)
 	ownerApproved, completeOnboarding, outputJSON bool
 	degradeOnFailure                              bool
 	connectorRequest                              *appsetup.HomeAssistantConnectorRequest
@@ -41,6 +42,7 @@ type nativeSetupOptions struct {
 	recordConnectorDispatch                       func() error
 	connectorDependencies                         *homeAssistantConnectorDependencies
 	homeAssistantMQTT                             *homeAssistantMQTTSetup
+	nextcloudEuroOffice                           *nextcloudEuroOfficeSetup
 	// automaticPlanBinding is set only by the automatic Tier-2 setup. It binds
 	// the run to the exact applied plan its bootstrap levels were read from and
 	// re-checks the workload's applied level under the execution lock; an
@@ -71,7 +73,7 @@ func newSetupCommand() *cobra.Command {
 	command.Flags().BoolVar(&options.ownerApproved, "owner-approve", false, "Approve this Plan-bound application setup")
 	command.Flags().BoolVar(&options.completeOnboarding, "complete-onboarding", false, "Complete the app user and administrator onboarding after verifying the owner login")
 	command.Flags().BoolVar(&options.outputJSON, "json", false, "Emit the secret-free verified setup result")
-	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newSetupWorkbenchHostReleaseCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newLoxoneImportCommand(), newSetupIdentityCommand())
+	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newSetupWorkbenchHostReleaseCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newLoxoneImportCommand(), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand())
 	return command
 }
 
@@ -104,8 +106,18 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: installed selected-client DNS policy and owner API access verified. Client DNS reachability still needs a query from the intended client.\nPlan: %s\n", workload, result.Authority.PlanHash)
 		return err
 	}
+	if result.Preparation == applicationlifecycle.PiholeFilterListsPreparation {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: Pi-hole custodied owner login verified and installed filter, resolver and DHCP policy read back; no policy was changed. Client DNS reachability and LAN-side filtering still need a query from the intended client.\nPlan: %s\n", workload, result.Authority.PlanHash)
+		return err
+	}
 	if result.Preparation == applicationlifecycle.NtfyLiveDeliveryPreparation {
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: ntfy delivered the live check and retained no replay. Durable delivery and application accounts are not configured.\nPlan: %s\n", workload, result.Authority.PlanHash)
+		return err
+	}
+	if result.Preparation == applicationlifecycle.NextcloudEuroOfficePreparation && result.NextcloudEuroOffice != nil {
+		obs := result.NextcloudEuroOffice
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: Nextcloud %s connector %s configured for %s (DocumentServer %s) and verified via occ eurooffice:documentserver --check.\nPlan: %s\n",
+			workload, obs.ConnectorAppID, obs.ConnectorVersion, obs.DocumentServerURL, obs.DocumentServerVersion, result.Authority.PlanHash)
 		return err
 	}
 	if result.Preparation == "immich-api-key-issued" {
@@ -126,6 +138,16 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s setup preparation %q recorded; owner email confirmation is verified. Complete the owner's encrypted account setup in the official client.\nPlan: %s\n", workload, result.Preparation, result.Authority.PlanHash)
+		return err
+	}
+	if result.NextcloudOIDC != nil {
+		obs := result.NextcloudOIDC
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s owner login verified; Nextcloud %s %s configured for Pocket ID (%s) with verified PKCE login flow (%s). Onboarding complete: %t\nPlan: %s\n",
+			workload, obs.AppID, obs.AppVersion, obs.ClientID, obs.CallbackURL, result.OnboardingComplete, result.Authority.PlanHash)
+		return err
+	}
+	if result.ActionRef == appsetup.OpenHABOwnerBootstrapAction && !result.OnboardingComplete {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s owner login verified. Onboarding complete: false\nComplete openHAB's regional, location and add-on wizard in Main UI behind the private route, then re-run setup without allowFirstOwnerRegistration to verify.\nPlan: %s\n", workload, result.Authority.PlanHash)
 		return err
 	}
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s owner login verified. Onboarding complete: %t\nPlan: %s\n", workload, result.OnboardingComplete, result.Authority.PlanHash)
@@ -202,6 +224,12 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 					defer func() { options.homeAssistantMQTT.Request.Password = "" }()
 				}
 			}
+			if setup.ActionRefs[0] == appsetup.NextcloudEuroOfficeSetupAction {
+				options.nextcloudEuroOffice, err = nextcloudAppliedEuroOffice(current, deployment)
+				if err != nil {
+					return err
+				}
+			}
 			store := applicationlifecycle.Store{Workspace: workspace}
 			intent := options.connectorIntent
 			if options.mediaFile != "" {
@@ -214,6 +242,13 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 				}
 				hash := sha256.Sum256(raw)
 				intent = "sha256:" + hex.EncodeToString(hash[:])
+			}
+			if setup.ActionRefs[0] == appsetup.PapraOwnerBootstrapAction {
+				var err error
+				intent, err = papraFirstOwnerIntent(deployment)
+				if err != nil {
+					return err
+				}
 			}
 			// A reviewed connector command has one immutable job ID. Never
 			// resume an earlier attempt as a new change. The Guard reconciles
@@ -249,6 +284,11 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if options.mediaFile != "" {
 				options.mediaLibraryCreate = func() (bool, error) {
 					return store.MarkSetupCreateDispatch(contract, operationID, intent)
+				}
+			}
+			if setup.ActionRefs[0] == appsetup.PapraOwnerBootstrapAction {
+				options.papraFirstOwnerRegister = func() (bool, error) {
+					return store.MarkFirstOwnerRegistration(contract, operationID, intent)
 				}
 			}
 			fail := func(cause error) error {
@@ -331,6 +371,9 @@ func saveNativeOwnerSetupResult(store applicationlifecycle.Store, contract appli
 		EmailVerification: observed.EmailVerification, VerifiedAt: time.Now().UTC(),
 		HomeAssistantConnector: observed.HomeAssistantConnector,
 		HomeAssistantMQTT:      observed.HomeAssistantMQTT,
+		EmbyOwner:              observed.EmbyOwner,
+		NextcloudEuroOffice:    observed.NextcloudEuroOffice,
+		NextcloudOIDC:          observed.NextcloudOIDC,
 	}
 	evidence, err := store.SaveSetupResult(contract, result)
 	return result, evidence, err
@@ -365,7 +408,7 @@ func beginNativeSetupWithIntent(store applicationlifecycle.Store, contract appli
 			}
 			if operation.Status == applicationlifecycle.StatusFailed ||
 				operation.Status == applicationlifecycle.StatusBootstrapDegraded ||
-				operation.Status == applicationlifecycle.StatusSkippedCleanRollout {
+				(operation.Status == applicationlifecycle.StatusSkippedCleanRollout && operation.IntentDigest == intent) {
 				_, err := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operation.ID, Status: applicationlifecycle.StatusRunning, Now: time.Now().UTC()})
 				return operation.ID, err
 			}
@@ -379,6 +422,17 @@ func beginNativeSetupWithIntent(store applicationlifecycle.Store, contract appli
 	}
 	_, err = store.Begin(contract, applicationlifecycle.BeginRequest{ID: requested, IntentDigest: intent, Stage: "setup", OperationRef: "stackkit.setup", Now: time.Now().UTC()})
 	return requested, err
+}
+
+// Keep the registration intent stable across plan and credential changes.
+// Papra cannot distinguish an empty database from a failed login.
+func papraFirstOwnerIntent(deployment nativehost.SelectedPaaSWorkloadDeployment) (string, error) {
+	raw, err := json.Marshal([]string{"papra-first-owner/v1", deployment.InstanceRef, deployment.SiteRef, deployment.NodeRef})
+	if err != nil {
+		return "", err
+	}
+	hash := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(hash[:]), nil
 }
 
 func readNativeSetupCredentialJSON(workspace, path string, value any) error {

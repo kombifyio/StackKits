@@ -3,6 +3,8 @@ package nextcloud
 
 import "github.com/kombifyio/stackkits/foundation"
 
+_runtimeImages: foundation.ArchitectureV2ModuleImages["stackkits-nextcloud-runtime"]
+
 Contract: foundation.#ModuleContract & {
 	placementSupport: {
 		managed_app_fit:  false
@@ -13,10 +15,10 @@ Contract: foundation.#ModuleContract & {
 		displayName: "Nextcloud"
 		version:     "1.0.0"
 		layer:       "L3-application"
-		description: "Document management and collaboration suite for the files use case"
+		description: "Document management and collaboration with PostgreSQL 18 and Valkey 9"
 		// Opt-in: curated Files alternative for standard/high tiers; Cloudreve
 		// is the release default for the files route.
-		maturity: "opt-in"
+		maturity:      "opt-in"
 		testScenarios: ["SK-S1", "SK-S2", "SK-S3"]
 	}
 
@@ -29,7 +31,7 @@ Contract: foundation.#ModuleContract & {
 		services: {
 			traefik: {
 				minVersion: "3.0"
-				provides: ["reverse-proxy"]
+				provides:   ["reverse-proxy"]
 			}
 		}
 		infrastructure: {
@@ -95,111 +97,209 @@ Contract: foundation.#ModuleContract & {
 		}
 	}
 
-	services: nextcloud: foundation.#ServiceDefinition & {
-		name:        "nextcloud"
-		displayName: "Files"
-		description: "Document management and file sharing backed by Nextcloud"
-		type:        "storage"
-		image:       "nextcloud"
-		tag:         "35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
-		upstream: {
-			github: {repo: "nextcloud/server"}
-			pinLine: "30-apache"
-		}
-		required: false
-		status:   "implemented"
-		needs: ["traefik"]
+	services: {
+		nextcloud: foundation.#ServiceDefinition & {
+			name:        "nextcloud"
+			displayName: "Files"
+			description: "Document management and file sharing backed by Nextcloud"
+			type:        "storage"
+			image:       _runtimeImages["nextcloud"].image
+			tag:         _runtimeImages["nextcloud"].tag
+			required:    false
+			status:      "implemented"
+			needs:       ["nextcloud-postgres", "nextcloud-valkey"]
 
-		placement: {
-			nodeType: "all"
-			strategy: "single"
-		}
+			placement: {
+				nodeType: "all"
+				strategy: "single"
+			}
 
-		network: {
-			traefik: {
+			network: {
+				traefik: {
+					enabled: true
+					rule:    "Host(`files.{{.domain}}`)"
+					port:    80
+				}
+				networks: ["nextcloud-internal"]
+			}
+
+			accessPolicy: {
+				outerAuth:      "self"
+				appAuth:        "oidc-sso"
+				ownerBootstrap: "Nextcloud image auto-configures the first admin from StackKit admin credentials; the oidc_login app registers Pocket ID (https://id.{{.domain}}) as the OIDC provider."
+			}
+
+			upstream: {
+				github: repo:    "nextcloud/server"
+				registry: image: "docker.io/library/nextcloud"
+				track:   "minor"
+				pinLine: "35-apache"
+			}
+
+			volumes: [
+				{
+					source:      "nextcloud-html"
+					target:      "/var/www/html"
+					type:        "volume"
+					backup:      true
+					description: "Nextcloud app, config, and user data"
+				},
+			]
+
+			environment: {
+				NEXTCLOUD_ADMIN_USER: "owner"
+				OVERWRITEPROTOCOL:    "https"
+				POSTGRES_DB:          "nextcloud"
+				POSTGRES_HOST:        "nextcloud-postgres"
+				POSTGRES_USER:        "nextcloud"
+				REDIS_HOST:           "nextcloud-valkey"
+				TRUSTED_PROXIES:      "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+			}
+
+			healthCheck: {
 				enabled: true
-				rule:    "Host(`files.{{.domain}}`)"
-				port:    80
+				http: {
+					path:   "/status.php"
+					port:   80
+					scheme: "http"
+				}
+				interval: "30s"
+				timeout:  "10s"
+				retries:  5
 			}
-			networks: ["base_net"]
-		}
 
-		accessPolicy: {
-			// Owner direction 2026-09-25: sign-in maps to Pocket ID. Nextcloud
-			// supports OIDC natively (user_oidc), so its desktop and mobile
-			// clients log in through Pocket ID instead of a forward-auth wall.
-			outerAuth:      "self"
-			appAuth:        "oidc-sso"
-			ownerBootstrap: "Nextcloud image auto-configures the first admin from StackKit admin credentials; the user_oidc app registers Pocket ID (https://id.{{.domain}}) as the OIDC provider."
-		}
-
-		volumes: [
-			{
-				source:      "nextcloud-html"
-				target:      "/var/www/html"
-				type:        "volume"
-				backup:      true
-				description: "Nextcloud app, config, and user data"
-			},
-			{
-				source:      "nextcloud-db"
-				target:      "/var/lib/mysql"
-				type:        "volume"
-				backup:      true
-				description: "Nextcloud MariaDB data"
-			},
-		]
-
-		healthCheck: {
-			enabled: true
-			http: {
-				path:   "/status.php"
-				port:   80
-				scheme: "http"
+			config: {
+				serviceGroup: "files"
+				routeRole:    "files"
+				replacementContract: {
+					stableRouteKey:        "files"
+					stableLocalSlug:       "files"
+					requiredCapabilities:  ["files", "document-storage"]
+					bootstrapRequirements: ["create-first-admin", "trusted-domain-config"]
+					note:                  "Nextcloud is an alternative implementation for the same files route."
+				}
 			}
-			interval: "30s"
-			timeout:  "10s"
-			retries:  5
-		}
 
-		config: {
-			serviceGroup: "files"
-			routeRole:    "files"
-			replacementContract: {
-				stableRouteKey:  "files"
-				stableLocalSlug: "files"
-				requiredCapabilities: ["files", "document-storage"]
-				bootstrapRequirements: ["create-first-admin", "trusted-domain-config"]
-				note: "Nextcloud is an alternative implementation for the same files route."
+			resources: {
+				memory:    "512m"
+				memoryMax: "3g"
 			}
+
+			security: {
+				noNewPrivileges: true
+				capDrop:         ["ALL"]
+			}
+
+			labels: {
+				"traefik.enable":                                           "true"
+				"traefik.http.routers.nextcloud.rule":                      "Host(`files.{{.domain}}`)"
+				"traefik.http.routers.nextcloud.entrypoints":               "web"
+				"traefik.http.services.nextcloud.loadbalancer.server.port": "80"
+				"stackkit.layer":                                           "3-application"
+				"stackkit.managed-by":                                      "selected-paas"
+			}
+
+			subdomain: {key: "files", nested: "files", flat: "files"}
+
+			dashboard: {icon: "&#128193;", order: 60, section: "Applications", badge: "L3 \u00b7 Files", enableVar: "enable_files"}
+			output:    {url: "https://files.{{.domain}}", description: "Nextcloud file management"}
 		}
+		"nextcloud-postgres": foundation.#ServiceDefinition & {
+			name:     "nextcloud-postgres"
+			type:     "database"
+			image:    _runtimeImages["nextcloud-postgres"].image
+			tag:      _runtimeImages["nextcloud-postgres"].tag
+			required: false
+			status:   "implemented"
 
-		resources: {
-			memory:    "1g"
-			memoryMax: "3g"
-			cpus:      1.5
+			network: networks: ["nextcloud-internal"]
+
+			upstream: {
+				github: repo:    "postgres/postgres"
+				registry: image: "docker.io/library/postgres"
+				track: "minor"
+			}
+
+			volumes: [
+				{
+					source:      "nextcloud-postgres-database"
+					target:      "/var/lib/postgresql"
+					type:        "volume"
+					backup:      true
+					description: "Nextcloud PostgreSQL 18 data"
+				},
+			]
+
+			environment: {
+				POSTGRES_DB:   "nextcloud"
+				POSTGRES_USER: "nextcloud"
+			}
+
+			healthCheck: {
+				enabled:  true
+				command:  "pg_isready -h 127.0.0.1 -U nextcloud -d nextcloud"
+				interval: "30s"
+				timeout:  "10s"
+				retries:  3
+			}
+
+			resources: {
+				memory:    "256m"
+				memoryMax: "1g"
+			}
+
+			security: {
+				noNewPrivileges: true
+				capDrop:         ["ALL"]
+			}
+
+			output: description: "Nextcloud database (internal)"
 		}
+		"nextcloud-valkey": foundation.#ServiceDefinition & {
+			name:     "nextcloud-valkey"
+			type:     "cache"
+			image:    _runtimeImages["nextcloud-valkey"].image
+			tag:      _runtimeImages["nextcloud-valkey"].tag
+			required: false
+			status:   "implemented"
 
-		security: {
-			noNewPrivileges: true
-			capDrop: ["ALL"]
-		}
+			network: networks: ["nextcloud-internal"]
 
-		labels: {
-			"traefik.enable":                                           "true"
-			"traefik.http.routers.nextcloud.rule":                      "Host(`files.{{.domain}}`)"
-			"traefik.http.routers.nextcloud.entrypoints":               "web"
-			"traefik.http.services.nextcloud.loadbalancer.server.port": "80"
-			"stackkit.layer":                                           "3-application"
-			"stackkit.managed-by":                                      "selected-paas"
-		}
+			upstream: {
+				github: repo:    "valkey-io/valkey"
+				registry: image: "docker.io/valkey/valkey"
+				track: "minor"
+			}
 
-		subdomain: {key: "files", nested: "files", flat: "files"}
-		dashboard: {icon: "&#128193;", order: 60, section: "Applications", badge: "L3 \u00b7 Files", enableVar: "enable_files"}
+			volumes: [
+				{
+					source:      "nextcloud-valkey-cache"
+					target:      "/data"
+					type:        "volume"
+					backup:      false
+					description: "Nextcloud Valkey cache data"
+				},
+			]
 
-		output: {
-			url:         "https://files.{{.domain}}"
-			description: "Nextcloud file management"
+			healthCheck: {
+				enabled:  true
+				command:  "valkey-cli ping"
+				interval: "30s"
+				timeout:  "10s"
+				retries:  3
+			}
+
+			resources: {
+				memory:    "64m"
+				memoryMax: "256m"
+			}
+
+			security: {
+				noNewPrivileges: true
+				capDrop:         ["ALL"]
+			}
+
+			output: description: "Nextcloud cache (internal)"
 		}
 	}
 }
@@ -211,18 +311,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-nextcloud-runtime"
 	workloadRef:    "files"
 	alternativeRef: "nextcloud"
-	release:        "35.0.1-apache"
+	release:        "35.0.3-apache"
 	entryComponent: "nextcloud"
-	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	delivery:       {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle:      {}
 	route: {
 		serviceRef:        "files"
 		targetPort:        80
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
+		ingressAuth:       "native"
 		healthRef:         "nextcloud-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures:  ["local", "remote-private", "public"]
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for nextcloud"
@@ -241,11 +341,17 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	}
 	components: [
 		{
-			id:        "nextcloud"
-			role:      "application"
-			lifecycle: "daemon"
-			image:     _images["nextcloud"]
-			dependsOn: ["nextcloud-postgres", "nextcloud-valkey"]
+			id:                  "nextcloud"
+			role:                "application"
+			lifecycle:           "daemon"
+			image:               _images["nextcloud"]
+			entrypoint:          ["/bin/sh", "-ec", "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"]
+			dependsOn:           ["nextcloud-postgres", "nextcloud-valkey"]
+			dependsOnConditions: {"nextcloud-postgres": "service_healthy", "nextcloud-valkey": "service_healthy"}
+			environmentFromRoute: {
+				NEXTCLOUD_TRUSTED_DOMAINS: "https-authority"
+				OVERWRITEHOST:             "https-authority"
+			}
 			environment: {
 				NEXTCLOUD_ADMIN_USER: "owner"
 				OVERWRITEPROTOCOL:    "https"
@@ -262,11 +368,19 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "html", target: "/var/www/html", class: "persistent", backup: true},
 			]
-			networks: ["nextcloud-internal"]
-			health: {kind: "http", path: "/status.php", port: 80}
+			networks:  ["nextcloud-internal"]
+			health:    {kind: "http", path: "/status.php", port: 80}
 			resources: {memoryLimit: "3g", memoryReservation: "512m"}
-			labels: {}
-			traits: {}
+			labels:    {}
+			traits: {
+				homeIdentityAccess: {caBundleTarget: "/etc/stackkit/ca-bundle.pem", caBundleEnvironment: ["SSL_CERT_FILE", "CURL_CA_BUNDLE"]}
+				pocketIDClient: {
+					callbackURLs: ["{{origin}}/apps/oidc_login/oidc", "{{origin}}/index.php/apps/oidc_login/oidc"]
+					environment: {
+						OVERWRITECLIURL: "{{origin}}"
+					}
+				}
+			}
 		},
 		{
 			id:        "nextcloud-postgres"
@@ -283,28 +397,28 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "database", target: "/var/lib/postgresql", class: "persistent", backup: true},
 			]
-			networks: ["nextcloud-internal"]
-			health: {kind: "command", command: ["pg_isready", "-U", "nextcloud", "-d", "nextcloud"]}
+			networks:  ["nextcloud-internal"]
+			health:    {kind: "command", command: ["pg_isready", "-h", "127.0.0.1", "-U", "nextcloud", "-d", "nextcloud"]}
 			resources: {memoryLimit: "1g", memoryReservation: "256m"}
-			labels: {}
-			traits: {}
+			labels:    {}
+			traits:    {}
 		},
 		{
-			id:        "nextcloud-valkey"
-			role:      "cache"
-			lifecycle: "daemon"
-			image:     _images["nextcloud-valkey"]
-			command: ["valkey-server"]
-			environment: {}
+			id:                "nextcloud-valkey"
+			role:              "cache"
+			lifecycle:         "daemon"
+			image:             _images["nextcloud-valkey"]
+			command:           ["valkey-server"]
+			environment:       {}
 			secretEnvironment: {}
 			volumes: [
 				{id: "cache", target: "/data", class: "cache"},
 			]
-			networks: ["nextcloud-internal"]
-			health: {kind: "command", command: ["valkey-cli", "ping"]}
+			networks:  ["nextcloud-internal"]
+			health:    {kind: "command", command: ["valkey-cli", "ping"]}
 			resources: {memoryLimit: "256m", memoryReservation: "64m"}
-			labels: {}
-			traits: {}
+			labels:    {}
+			traits:    {}
 		},
 	]
 }

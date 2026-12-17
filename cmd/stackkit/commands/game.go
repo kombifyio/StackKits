@@ -26,7 +26,7 @@ func newGameCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "game",
 		Short: "Operate the owner's game servers on the installed Game workload",
-		Long:  "List game servers and run the routine owner operations (power, allow list) through the Panel (Calagopus, Pelican or Pterodactyl) of the applied Game workload. Creating a server is `stackkit setup game`.",
+		Long:  "List game servers and run the routine owner operations (power, allow list) through the Panel (Calagopus or Pterodactyl) of the applied Game workload. Creating a server is `stackkit setup game`.",
 	}
 	list := &cobra.Command{
 		Use: "list", Short: "List the owner's game servers with state and port", Args: cobra.NoArgs,

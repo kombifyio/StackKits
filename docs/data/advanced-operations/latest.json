@@ -226,6 +226,15 @@
       "description": "Workspace-relative private kombify.home_graph.v1 document (at most 512 KiB)."
     },
     {
+      "name": "smartHomeEcosystem",
+      "description": "Smart Home ecosystem filter.",
+      "pattern": "^(all|smartthings|loxone|knx|google-home|apple-homekit|matter)$"
+    },
+    {
+      "name": "smartHomeIntegrationFile",
+      "description": "Workspace-relative private stackkit.smart-home-integration-request/v1 JSON (mode 0600, at most 64 KiB)."
+    },
+    {
       "name": "ownerFile",
       "description": "Workspace-relative private native application Owner grant file."
     },
@@ -1259,6 +1268,127 @@
       }
     },
     {
+      "operation": "application.smart-home.integrations.configure",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Execute one owner-approved native Home Assistant integration setup step (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) via existing connector custody with immediate per-ecosystem readback; never automates personal logins or writes to Loxone.",
+      "command": "stackkit setup smart-home-integrations configure",
+      "argv": [
+        "setup",
+        "smart-home-integrations",
+        "configure",
+        "--workload",
+        "smart-home",
+        "--request-file",
+        "{connectorRequestFile}",
+        "--operation-id",
+        "{operationId}",
+        "--integration-file",
+        "{smartHomeIntegrationFile}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "connectorRequestFile",
+          "schemaVersion": "stackkit.home-assistant-connector-request/v1",
+          "schema": "schemas/stackkit-home-assistant-connector-request-v1.schema.json",
+          "description": "The ensure request of the active Home Assistant connector; external resource and revision are correlation only."
+        },
+        {
+          "placeholder": "smartHomeIntegrationFile",
+          "schemaVersion": "stackkit.smart-home-integration-request/v1",
+          "schema": "schemas/stackkit-smart-home-integration-request-v1.schema.json",
+          "description": "Closed mode-0600 per-ecosystem configuration document kept on the node."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.smart-home-integrations-result/v1",
+          "schema": "schemas/stackkit-smart-home-integrations-result-v1.schema.json",
+          "description": "Configuration outcome (configured, preserved, or consent_required with OAuth URL) plus live per-ecosystem readback."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application.smart-home.integrations.inspect",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Inspect verified per-ecosystem Smart Home integration state (SmartThings, Loxone direct read-only, KNX, Google Home exposure/SDK/Nest, Apple HomeKit Bridge/Device, Matter), prerequisites, active flows and external limitations via existing connector custody; read-only.",
+      "command": "stackkit setup smart-home-integrations inspect",
+      "argv": [
+        "setup",
+        "smart-home-integrations",
+        "inspect",
+        "--workload",
+        "smart-home",
+        "--request-file",
+        "{connectorRequestFile}",
+        "--operation-id",
+        "{operationId}",
+        "--json"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--ecosystem",
+            "{smartHomeEcosystem}"
+          ],
+          "description": "Narrow inspection to one ecosystem (all, smartthings, loxone, knx, google-home, apple-homekit, matter)."
+        },
+        {
+          "argv": [
+            "--probe-loxone"
+          ],
+          "description": "Run an explicit read-only HTTPS GET /data/LoxAPP3.json structure count check against the node-local Loxone credential."
+        }
+      ],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "connectorRequestFile",
+          "schemaVersion": "stackkit.home-assistant-connector-request/v1",
+          "schema": "schemas/stackkit-home-assistant-connector-request-v1.schema.json",
+          "description": "The ensure request of the active Home Assistant connector; external resource and revision are correlation only."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.smart-home-integrations-result/v1",
+          "schema": "schemas/stackkit-smart-home-integrations-result-v1.schema.json",
+          "description": "Verified per-ecosystem and per-path readback without secret values."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "application.stack",
       "status": "available",
       "sinceRelease": "pending",
@@ -1327,6 +1457,18 @@
             "{httpService}"
           ],
           "description": "Compose service name to route HTTP traffic to when adopting a multi-service Compose project."
+        },
+        {
+          "argv": [
+            "--enable-security-observability"
+          ],
+          "description": "Opt into Guard update and CVE vulnerability observability for this stacked application."
+        },
+        {
+          "argv": [
+            "--enable-monitoring-integration"
+          ],
+          "description": "Opt into native integration with the active monitoring stack."
         }
       ],
       "mutates": true,
@@ -1416,6 +1558,18 @@
             "{httpService}"
           ],
           "description": "Compose service name to route HTTP traffic to when adopting a multi-service Compose project."
+        },
+        {
+          "argv": [
+            "--enable-security-observability"
+          ],
+          "description": "Opt into Guard update and CVE vulnerability observability for this stacked application."
+        },
+        {
+          "argv": [
+            "--enable-monitoring-integration"
+          ],
+          "description": "Opt into native integration with the active monitoring stack."
         }
       ],
       "mutates": false,
@@ -1804,6 +1958,41 @@
       }
     },
     {
+      "operation": "monitoring.reconcile",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Converge the node's Uptime Kuma to the stacked own applications that chose the monitoring integration: add or update one HTTP monitor each (TLS verification stays on unless the route's issuer is the node's own certificate authority) and remove every other monitor StackKits created, including the last one. Without a running Kuma, or with a Kuma that has its own login enabled, nothing changes and each application reports not registered with the reason.",
+      "command": "stackkit monitoring reconcile",
+      "argv": [
+        "monitoring",
+        "reconcile",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.command-result/v1",
+          "schema": "schemas/stackkit-command-result-v1.schema.json",
+          "description": "data is stackkit.monitoring-reconcile/v1: monitoring (uptime-kuma or none), status (reconciled, monitoring_not_active, monitoring_auth_required, monitoring_unreachable, monitoring_ambiguous, monitoring_failed), applications [{name, registered, reasonCode}], added, updated, removed."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "own-application.backup",
       "status": "available",
       "sinceRelease": "pending",
@@ -2100,6 +2289,50 @@
       }
     },
     {
+      "operation": "own-application.remove",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Remove the own application from the node after owner review; its named volume is retained in backup unless deletion is explicitly approved with a decision receipt.",
+      "command": "stackkit app own",
+      "argv": [
+        "app",
+        "own",
+        "--name",
+        "{ownApplicationName}",
+        "--action",
+        "remove",
+        "--review-digest",
+        "{reviewDigest}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.own-application-result/v1",
+          "schema": "internal/ownapplication/state.go",
+          "description": "Raw own-application result (no command-result envelope): outcome reviewed, observed, observation_unavailable, started, stopped or restarted, or refused, pending or denied with reason; the signed record, review digest and, for logs, redacted text."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "own-application.restart",
       "status": "available",
       "sinceRelease": "pending",
@@ -2169,7 +2402,7 @@
       "operation": "own-application.review",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Review start, stop, restart or rollback: returns the review digest bound to the current signed record, installation and, for a firewalled application, the freshly observed host rules. Changes nothing.",
+      "summary": "Review start, stop, restart, rollback or remove: returns the review digest bound to the current signed record, installation and, for a firewalled application, the freshly observed host rules. Changes nothing.",
       "command": "stackkit app own",
       "argv": [
         "app",

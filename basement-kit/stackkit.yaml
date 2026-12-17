@@ -341,47 +341,29 @@ application:
     alternatives: []
     description: "Local AI/LLM inference"
   dev:
-    role: optional            # SK-M5 draft; opt-in until Gitea and CI modules pass the promotion gate.
+    role: optional            # Agent-first Dev: Git, CI/CD, agent orchestrators/harnesses and KVM test emulators (D-2026-12-16-02).
     package: dev
     defaultTool: gitea
-    alternatives: []
-    description: "Self-hosted Git and CI/CD"
+    alternatives: [forgejo]
+    description: "Self-hosted Git, CI/CD workflows, coding agent orchestrators and test emulators"
   mail:
-    role: optional            # Post-1.0 catalog intent; no selectable Stalwart module exists.
+    role: optional            # Client-first mail (Roundcube default) with optional Cloud Stalwart server add-on (D-2026-12-16-02).
     package: mail
-    defaultTool: stalwart
+    defaultTool: roundcube
     alternatives: []
-    description: "Self-hosted email server"
+    description: "Client-first private webmail with optional Cloud mail server"
   game:
-    role: optional            # Post-1.0 catalog intent; no default implementation is selected.
+    role: optional            # Calagopus default with Pterodactyl alternative (D-2026-12-16-02).
     package: game
-    defaultTool: null
-    alternatives: []
+    defaultTool: calagopus
+    alternatives: [pterodactyl]
     description: "Game server hosting"
-  remote:
-    role: optional            # SK-M5 draft; opt-in until the Guacamole module passes the promotion gate.
-    package: remote
-    defaultTool: guacamole
-    alternatives: []
-    description: "Remote desktop access"
-  documents:
-    role: optional            # Native kit selection lists it optional with empty defaults.
-    package: documents
-    defaultTool: paperless-ngx
-    alternatives: []
-    description: "Document archive with OCR and search"
-  network:
-    role: optional            # Native kit selection lists it optional with empty defaults.
-    package: network
-    defaultTool: adguard-home
-    alternatives: []
-    description: "DNS filtering for selected clients"
   marketplace:
-    role: optional            # Native kit selection lists it optional with empty defaults.
+    role: optional            # Coolify 4.7.5+ sole Layer-3 Marketplace engine (D-2026-12-16-02).
     package: marketplace
-    defaultTool: null
+    defaultTool: coolify
     alternatives: []
-    description: "Optional application store"
+    description: "Optional Layer-3 application store and custom-apps extensibility"
 
 # Foundation services (L1, always present for the BaseKit public beta).
 foundation:
@@ -421,6 +403,10 @@ platform:
   dashboard:
     role: default
     alternatives: []
+  adguard-home:
+    role: optional
+    alternatives: []
+    description: "Optional Layer-2 selected-client DNS filtering without taking over LAN DNS or DHCP (D-2026-12-16-02)."
 
 # Feature flags
 features:

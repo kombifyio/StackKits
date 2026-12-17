@@ -145,6 +145,12 @@
           "pattern": "^sha256:[a-f0-9]{64}$",
           "description": "Registry manifest digest the original ran."
         },
+        "sourceImage": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[^\\u0000\\r\\n]+$",
+          "description": "Original upstream image reference observed before digest-pinning."
+        },
         "volumes": {
           "type": "array",
           "maxItems": 1,
@@ -198,6 +204,21 @@
           }
         }
       }
+    },
+    "integrationOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "securityObservability": {
+          "type": "boolean",
+          "default": false
+        },
+        "monitoringIntegration": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "description": "Explicit opt-in integrations chosen for this own application (both default to false)."
     }
   },
   "description": "Closed v4 own-application intent: one container StackKits rebuilt from an observed container it did not install (Stack it). The v2 single-container form plus adoptedFrom and publishedPorts. Created only by stackkit app own --from-container; adoptedFrom and publishedPorts are immutable except that update may clear publishedPorts."

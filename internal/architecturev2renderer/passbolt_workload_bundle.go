@@ -93,6 +93,9 @@ func ParsePassboltWorkloadBundle(data []byte) (PassboltWorkloadBundleDescriptor,
 	if err := validatePassboltServiceEndpoint(bundle.Route, path+".route"); err != nil {
 		return PassboltWorkloadBundleDescriptor{}, err
 	}
+	if strings.TrimSpace(bundle.Target.SiteRef) == "" || strings.TrimSpace(bundle.Target.NodeRef) == "" || strings.TrimSpace(bundle.Target.InstanceRef) == "" {
+		return PassboltWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".target", "Passbolt requires an exact site, node, and instance target")
+	}
 	descriptor := PassboltWorkloadBundleDescriptor{
 		WorkloadRef: "vault", ModuleRef: passboltWorkloadModuleID, Release: passboltRelease,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
@@ -102,6 +105,9 @@ func ParsePassboltWorkloadBundle(data []byte) (PassboltWorkloadBundleDescriptor,
 		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
 			ID: component.ID, Lifecycle: component.Lifecycle, ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
 		}
+	}
+	if err := applySelectedPaaSReleaseOverride(descriptor.ModuleRef, bundle.Workload.EntryComponent, &descriptor.Release, descriptor.Components, bundle.Workload.ReleaseOverride, path+".workload.releaseOverride"); err != nil {
+		return PassboltWorkloadBundleDescriptor{}, err
 	}
 	return descriptor, nil
 }
@@ -178,7 +184,12 @@ func validatePassboltWorkloadUnit(unit RenderUnit, contract RendererContract) (s
 	// builds links by appending paths, so it takes the origin without a slash.
 	for index := range components {
 		if components[index].ID == passboltWorkloadUnitID {
-			components[index].Environment["APP_FULL_BASE_URL"] = strings.TrimSuffix(origin, "/")
+			env := make(map[string]string, len(components[index].Environment)+1)
+			for key, value := range components[index].Environment {
+				env[key] = value
+			}
+			env["APP_FULL_BASE_URL"] = strings.TrimSuffix(origin, "/")
+			components[index].Environment = env
 		}
 	}
 	bundle := selectedPaaSWorkloadBundle{APIVersion: "stackkit.workload-bundle/v2", Kind: "PassboltWorkloadBundle", SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute}
@@ -196,7 +207,8 @@ func validatePassboltRuntimeComponents(components []selectedPaaSRuntimeComponent
 	}
 	seen := map[string]bool{}
 	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || len(c.Entrypoint) != 0 || len(c.OwnerEnvironment) != 0 || !exactStringList(c.NetworkRefs, []string{"passbolt-internal"}) {
+		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || len(c.Entrypoint) != 0 || len(c.OwnerEnvironment) != 0 ||
+			!exactStringList(c.NetworkRefs, []string{"passbolt-internal"}) || passboltComponentHasUnsupportedPrivileges(c) {
 			return nil, fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
 		}
 		seen[c.ID] = true
@@ -204,7 +216,7 @@ func validatePassboltRuntimeComponents(components []selectedPaaSRuntimeComponent
 		case "passbolt":
 			expected := map[string]string{
 				"DATASOURCES_DEFAULT_HOST": "passbolt-mariadb", "DATASOURCES_DEFAULT_USERNAME": "passbolt",
-				"DATASOURCES_DEFAULT_DATABASE": "passbolt", "PASSBOLT_SSL_FORCE": "false", "PASSBOLT_REGISTRATION_PUBLIC": "false",
+				"DATASOURCES_DEFAULT_DATABASE": "passbolt", "PASSBOLT_SSL_FORCE": "false", "PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED": "false",
 			}
 			if routeOrigin != "" {
 				expected["APP_FULL_BASE_URL"] = strings.TrimSuffix(routeOrigin, "/")
@@ -220,7 +232,7 @@ func validatePassboltRuntimeComponents(components []selectedPaaSRuntimeComponent
 			if c.Role != "database" || len(c.Command) != 0 || c.Image.Ref != passboltMariaDBImageRef || c.Image.Digest != passboltMariaDBImageDigest || len(c.DependsOn) != 0 ||
 				!reflect.DeepEqual(c.Environment, map[string]string{"MARIADB_DATABASE": "passbolt", "MARIADB_USER": "passbolt"}) ||
 				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"MARIADB_PASSWORD": "database-password", "MARIADB_ROOT_PASSWORD": "database-root-password"}) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"healthcheck.sh", "--connect", "--innodb_initialized"}) ||
+				c.Health.Kind != "command" || c.Health.Path != "" || c.Health.Port != 0 || !exactStringList(c.Health.Command, []string{"healthcheck.sh", "--connect", "--innodb_initialized"}) ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/mysql", true) {
 				return nil, fail(ErrInvalidPlan, path, "MariaDB image, credentials or persistent data differs")
 			}
@@ -253,6 +265,18 @@ func selectedPaaSUnitHasDaemonAuthority(unit RenderUnit) bool {
 	_, hasDaemonEngine := unit.DaemonEngine()
 	_, hasDaemonSocket := unit.DaemonSocketPath()
 	return hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket
+}
+
+func passboltComponentHasUnsupportedPrivileges(c selectedPaaSRuntimeComponent) bool {
+	return c.StopSignal != "" || c.Init || c.EnabledBySetting != "" || c.SandboxRuntime != "" ||
+		c.RouteHostLoopback || c.DockerLifecycleOwner != nil ||
+		len(c.PublishedPorts) != 0 || len(c.RouteHostEnvironment) != 0 || c.AcmeTLSALPNPort != 0 ||
+		len(c.LANListeners) != 0 || c.HostNetwork || c.DevicePassthrough != nil || len(c.Devices) != 0 ||
+		c.Accelerator != nil || len(c.PeerNetworks) != 0 ||
+		len(c.CompanionEnvironment) != 0 || len(c.CompanionSecretEnvironment) != 0 ||
+		c.HomeIdentityAccess != nil || c.PocketIDClient != nil ||
+		c.JellyfinSSOPlugin != nil || c.HomeAssistantOIDC != nil || c.HomeAssistantNotify != nil ||
+		len(c.SecretFiles) != 0 || len(c.RestoreActivationEnvironment) != 0
 }
 
 // passboltCommand waits for MariaDB before Passbolt's install and migrations.

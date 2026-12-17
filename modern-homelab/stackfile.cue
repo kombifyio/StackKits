@@ -93,7 +93,6 @@ Definition: foundation.#ProductKitDefinition & {
 			"site-cloud",
 			"site-federation",
 			"inter-site-link",
-			"service-publication",
 			"host-local-internet-firewall",
 			"internet-host-hardening",
 			"public-edge",
@@ -119,10 +118,12 @@ Definition: foundation.#ProductKitDefinition & {
 			"bridge-observability",
 		]])
 		defaults: []
-		optional: ["lan-discovery", "lan-dns", "internal-pki", "private-admin-mesh", "failure-domain-placement", "telemetry-collection", "availability-ha"]
+		// service-publication is selected only when bridge.publications is not
+		// empty; the compiler enables it from the publications themselves.
+		optional: ["service-publication", "lan-discovery", "lan-dns", "internal-pki", "private-admin-mesh", "failure-domain-placement", "telemetry-collection", "availability-ha"]
 		forbidden: ["cloud-enrollment-authority", "broad-lan-route-advertisement"]
 	}
-	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "game", "mail", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
+	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "game", "mail", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "automation-workflows", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench", "dev-ci", "dev-test-devices", "dev-browser-testing"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
 	accessDefaults: {
 		publicRoutesDefaultClosed: true
 		lanLocationIsIdentity:     false
@@ -261,9 +262,23 @@ Definition: foundation.#ProductKitDefinition & {
 			enableCapabilities: ["internal-pki"]
 			route: {exposure: "local", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
-				user: {exposure: "local-only", authentication: "human", privilege: "user"}
+				user: {exposure: "remote-private", authentication: "human+device", privilege: "user"}
+				// Administrator-only application endpoints (the ntfy live relay).
+				// Server administration and the vault stay on the LAN listener
+				// unless the Owner opts in.
+				admin: {exposure: "local-only", authentication: "human+device", privilege: "admin"}
 				// The vault stays on the LAN listener unless the Owner opts in.
 				vault: {exposure: "local-only", authentication: "human+device", privilege: "vault"}
+			}
+			// A workload placed on the Cloud site gets the Cloud Kit shape: a public
+			// route behind the remote Access Gate with an enrolled device. Admin and
+			// vault endpoints have no Cloud policy and stay at home.
+			cloudSite: {
+				route: {exposure: "public", protocol: "https", port: 443, path: "/"}
+				accessPolicies: {
+					user: {exposure: "public", authentication: "human+device", privilege: "user", enrolledDeviceRequired: true}
+				}
+				enableCapabilities: []
 			}
 		}
 		standaloneOwner: {
@@ -344,25 +359,17 @@ Definition: foundation.#ProductKitDefinition & {
 					nodeRefs: ["home-main"]
 				}
 			}
-			// The required service-publication and outbound-control-agent
-			// capabilities always select these two modules, and each declares a
-			// compute profile. Native v2alpha2 resolves no profile implicitly, so
-			// the initial intent selects the declared profile explicitly. Both
-			// profiles are experimental until a Modern lane run measures them.
+			// The required outbound-control-agent capability always selects this
+			// module, and it declares a compute profile. Native v2alpha2 resolves
+			// no profile implicitly, so the initial intent selects the declared
+			// profile explicitly. The profile is experimental until a Modern lane
+			// run measures it. The initial intent publishes no Home application,
+			// so the service-publication modules are not selected.
 			modules: {
-				"stackkits-bridge-publication-runtime": computeProfile:       "standard"
 				"stackkits-federation-control-agent-runtime": computeProfile: "standard"
 			}
 			availability: {}
 			deviceEnrollment: {mode: "person", authoritySiteRef: "home"}
-			access: "owner-device": {
-				exposure:               "public"
-				privilege:              "user"
-				authentication:         "human+device"
-				enrolledDeviceRequired: true
-				ownerStepUpRequired:    false
-				allowedMethods: ["GET", "HEAD"]
-			}
 			partitionPolicy: {
 				onCloudLoss:                     "local-continues"
 				onLinkLoss:                      "local-continues"
@@ -377,46 +384,10 @@ Definition: foundation.#ProductKitDefinition & {
 					trafficMode: "policy-scoped"
 					peerSiteRefs: ["home", "cloud"]
 				}
-				publications: [{
-					serviceRef:    "photos"
-					sourceSiteRef: "home"
-					edgeSiteRef:   "cloud"
-					host:          "photos.example.invalid"
-					protocol:      "https"
-					port:          443
-					path:          "/"
-					defaultClosed: true
-					tls: {
-						required:   true
-						mode:       "terminate-at-edge"
-						minVersion: "TLS1.3"
-					}
-					auth: {
-						required:  true
-						policyRef: "owner-device"
-					}
-					origin: {
-						identityRef:  "photos-origin"
-						mtlsRequired: true
-					}
-					rateLimit: {
-						enabled:       true
-						requests:      120
-						windowSeconds: 60
-					}
-				}]
+				publications: []
 				policy: {
 					defaultDeny: true
-					allowedFlows: [{
-						fromSiteRef: "cloud"
-						toSiteRef:   "home"
-						serviceRef:  "photos"
-						protocol:    "http"
-						ports: [2283]
-						methods: ["GET", "HEAD"]
-						dataClasses: ["personal"]
-						serviceIdentityRequired: true
-					}]
+					allowedFlows: []
 					allowRFC1918Transit:            false
 					cloudMayEnrollDevices:          false
 					cloudMayIssueDeviceCredentials: false

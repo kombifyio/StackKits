@@ -1,29 +1,44 @@
 // Package pocketid is a thin HTTP client for the PocketID admin API.
 //
-// API surface notes (verified against pocket-id/pocket-id v2.16.0,
-// commit bb05e6922444c33eec87466919f1bcf105967825):
+// API surface notes (verified against pocket-id/pocket-id v3.0.0, commit
+// f7e174f, release 2026-12-10, and its upgrade guide at
+// https://pocket-id.org/docs/setup/upgrade-to-v3):
 //
 //   - Auth header is `X-API-Key` (case-insensitive). PocketID does NOT use
-//     `Authorization: Bearer`. JWT cookies and API keys are accepted by the
-//     same admin endpoints.
+//     `Authorization: Bearer`. Browser sessions, personal API keys and the
+//     static API key are accepted by the same endpoints; the static key holds
+//     every admin scope and none that act on an account.
 //   - Bootstrap is solved by the `STATIC_API_KEY` env variable on the
-//     PocketID container (added in v1229, ships in v2+). When set, PocketID
-//     auto-creates a "Static API User" admin on first request and accepts
+//     PocketID container (PR #1229, ships in v2+). When set, PocketID accepts
 //     that env value as a valid `X-API-Key` indefinitely. There is no
 //     `/api/setup` endpoint and no first-run wizard exposed via the JSON API
-//     in the WebAuthn-only v2 line; the UI flow instead requires registering
-//     a passkey through the browser.
+//     in the WebAuthn-only line; the UI flow instead requires registering a
+//     passkey through the browser.
 //   - Health endpoint is `/healthz` (returns 204), NOT `/api/health`.
+//   - v3 moved every administration route under `/api/admin/`: users
+//     (`/api/admin/users`), user groups (`/api/admin/user-groups`), clients
+//     (`/api/admin/clients`, the former `/api/oidc/clients`), application
+//     configuration (`/api/admin/application-configuration`), custom claims
+//     (`/api/admin/custom-claims`) and application assets
+//     (`/api/admin/application-assets`). The public reads the sign-in and
+//     consent pages use are `/api/application-configuration`,
+//     `/api/application-assets/*` and `/api/clients/:id/logo`. The sign-in
+//     endpoints (`/api/oidc/token`, `/api/oidc/userinfo`) did not move.
 //   - Group membership is keyed by group ID, not name:
-//     `PUT /api/user-groups/:id/users` with `{"userIds":[...]}`.
+//     `PUT /api/admin/users/:id/user-groups` with `{"userGroupIds":[...]}`.
+//     v3 reads the same set at `GET /api/admin/users/:id/groups`.
 //   - `CreateUser` requires `firstName` plus a valid email if email is set.
-//   - OIDC client registration accepts `callbackURLs` (camelCase). The
-//     client secret is created in a separate call: `POST /api/oidc/clients/:id/secrets`.
-//     StackKits supplies the secret value so it can place the same one-time
-//     response into owner custody without depending on server-side generation.
+//   - Client registration accepts `callbackURLs` (camelCase) and refuses a
+//     plain `http://` callback that is not loopback unless
+//     `ALLOW_INSECURE_CALLBACK_URLS=true`. The client secret is created in a
+//     separate call: `POST /api/admin/clients/:id/secrets`. StackKits supplies
+//     the secret value so it can place the same one-time response into owner
+//     custody without depending on server-side generation.
+//   - Errors are `application/problem+json`; the status codes this client
+//     branches on (404, 409) are unchanged.
 //
 // Given those findings, BootstrapInitialAdmin is implemented as a
-// verification call against `GET /api/users` using the configured
+// verification call against `GET /api/admin/users` using the configured
 // admin token. If the token works, bootstrap is considered already
 // complete and we return ErrAlreadyBootstrapped (the canonical
 // "static-api-key path is already provisioned" signal). Callers
@@ -100,7 +115,7 @@ func NewClient(baseURL, adminToken string) *Client {
 // when set must be a valid address. FirstName is recommended (PocketID
 // stores it as a non-nullable column). IsAdmin grants admin scope.
 type CreateUserRequest struct {
-	// Pocket ID v2.16.0 accepts a caller-chosen UUID. Projection custody
+	// Pocket ID v3.0.0 accepts a caller-chosen UUID. Projection custody
 	// persists it before creation so an uncertain response can be read by ID.
 	ID            string   `json:"id,omitempty"`
 	Username      string   `json:"username"`
@@ -141,31 +156,39 @@ type SMTPConfiguration struct {
 	TLS      string
 }
 
+// emailVerificationRequired is the v3 application-configuration value that
+// holds back an account without a verified address until it confirms the
+// mailed token. Admins and accounts without an email are never held back.
+const emailVerificationRequired = "required"
+
 type appConfigVariable struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
 }
 
-// pocketID216ApplicationConfigKeys is the full replacement document exposed
-// by the pinned v2.16 API. Requiring every key prevents a partial or masked
-// read from resetting unrelated identity settings on PUT.
-var pocketID216ApplicationConfigKeys = []string{
-	"appName", "sessionDuration", "homePageUrl", "emailsVerified", "disableAnimations",
+// pocketID300ApplicationConfigKeys is the full replacement document exposed
+// by the pinned v3.0.0 admin API (GET/PUT /api/admin/application-configuration).
+// It is the complete AppConfigModel field set of that release, in source order.
+// Requiring every key prevents a partial or masked read from resetting
+// unrelated identity settings on PUT.
+var pocketID300ApplicationConfigKeys = []string{
+	"appName", "sessionDuration", "homePageUrl", "emailsVerified", "appearance",
 	"allowOwnAccountEdit", "allowUserSignups", "signupDefaultUserGroupIDs", "signupDefaultCustomClaims",
-	"accentColor", "requireUserEmail", "smtpHost", "smtpPort", "smtpFrom", "smtpUser", "smtpPassword",
-	"smtpTls", "smtpSkipCertVerify", "ldapEnabled", "ldapUrl", "ldapBindDn", "ldapBindPassword", "ldapBase",
-	"ldapUserSearchFilter", "ldapUserGroupSearchFilter", "ldapSkipCertVerify", "ldapAttributeUserUniqueIdentifier",
-	"ldapAttributeUserUsername", "ldapAttributeUserEmail", "ldapAttributeUserFirstName", "ldapAttributeUserLastName",
-	"ldapAttributeUserDisplayName", "ldapAttributeUserProfilePicture", "ldapAttributeGroupMember",
+	"requireUserEmail", "smtpEnabled", "smtpHost", "smtpPort", "smtpFrom", "smtpUser", "smtpPassword",
+	"smtpTls", "smtpSkipCertVerify", "emailVerification", "ldapEnabled", "ldapUrl", "ldapBindDn",
+	"ldapBindPassword", "ldapBase", "ldapUserSearchFilter", "ldapUserGroupSearchFilter", "ldapSkipCertVerify",
+	"ldapAttributeUserUniqueIdentifier", "ldapAttributeUserUsername", "ldapAttributeUserEmail",
+	"ldapAttributeUserFirstName", "ldapAttributeUserLastName", "ldapAttributeUserDisplayName",
+	"ldapAttributeUserProfilePicture", "ldapAttributeUserLanguage", "ldapAttributeGroupMember",
 	"ldapAttributeGroupUniqueIdentifier", "ldapAttributeGroupName", "ldapAdminGroupName", "ldapSoftDeleteUsers",
-	"webauthnUserVerification", "webauthnAllowSyncedPasskeys", "webauthnAuthenticatorAttachment",
-	"emailOneTimeAccessAsAdminEnabled", "emailOneTimeAccessAsUnauthenticatedEnabled", "emailLoginNotificationEnabled",
-	"emailApiKeyExpirationEnabled", "emailVerificationEnabled", "cimdUrlAllowlist",
+	"ldapAllowProfilePictureOverride", "webauthnUserVerification", "webauthnAllowSyncedPasskeys",
+	"webauthnAuthenticatorAttachment", "webauthnAttestation", "emailLoginCodes", "emailLoginCodesForAdmins",
+	"deviceLoginEnabled", "cimdUrlAllowlist", "autoCreateClientSecret", "enabledFeatures",
 }
 
 // ConfigureEmailVerificationSMTP preserves PocketID's complete current
 // application configuration while replacing the bounded SMTP and email
-// verification values. PocketID v2.16 exposes a full-replacement API, so a
+// verification values. PocketID v3.0.0 exposes a full-replacement API, so a
 // partial request would reset unrelated identity policy to defaults.
 func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPConfiguration) error {
 	host := strings.TrimSpace(smtp.Host)
@@ -196,7 +219,7 @@ func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPCo
 	if err != nil {
 		return err
 	}
-	if err := refuseMaskedConfiguration(current, "smtpPassword"); err != nil {
+	if err := refuseUnexpectedMask(current); err != nil {
 		return fmt.Errorf("configure email verification: %w", err)
 	}
 	current["smtpHost"] = host
@@ -206,27 +229,41 @@ func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPCo
 	current["smtpPassword"] = password
 	current["smtpTls"] = tls
 	current["smtpSkipCertVerify"] = "false"
+	// v3 sends no mail unless smtpEnabled is on; the upgrade carries a v2
+	// installation's SMTP setup over to it, a fresh install starts off.
+	current["smtpEnabled"] = "true"
 	current["requireUserEmail"] = "true"
 	current["emailsVerified"] = "false"
-	current["emailVerificationEnabled"] = "true"
+	// v3 replaced the v2 emailVerificationEnabled boolean with this
+	// disabled|optional|required enum. "required" is the v2 enabling
+	// behaviour: an account without a verified address and without admin
+	// access is held back until it confirms the mailed token. Admins are never
+	// held back, so the owner always reaches activation.
+	current["emailVerification"] = emailVerificationRequired
+
+	// v3 never answers a stored secret. The readable fields must come back as
+	// sent, and smtpPassword comes back as the mask that proves a secret is
+	// stored (an empty value when none is), so the plaintext is not part of the
+	// expectation: comparing it would fail a save that succeeded.
+	expected := emailVerificationExpectation(current)
 
 	var saved []appConfigVariable
-	if err := c.do(ctx, http.MethodPut, "/api/application-configuration", current, &saved); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/admin/application-configuration", current, &saved); err != nil {
 		return fmt.Errorf("configure email verification: %w", err)
 	}
-	if err := verifyEmailConfiguration(saved, current); err != nil {
+	if err := verifyEmailConfiguration(saved, expected); err != nil {
 		return err
 	}
 	readback, err := c.readApplicationConfiguration(ctx)
 	if err != nil {
 		return err
 	}
-	return verifyEmailConfigurationMap(readback, current)
+	return verifyEmailConfigurationMap(readback, expected)
 }
 
 func (c *Client) readApplicationConfiguration(ctx context.Context) (map[string]string, error) {
 	var variables []appConfigVariable
-	if err := c.do(ctx, http.MethodGet, "/api/application-configuration/all", nil, &variables); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/admin/application-configuration", nil, &variables); err != nil {
 		return nil, fmt.Errorf("read PocketID application configuration: %w", err)
 	}
 	configuration := make(map[string]string, len(variables))
@@ -239,10 +276,10 @@ func (c *Client) readApplicationConfiguration(ctx context.Context) (map[string]s
 		}
 		configuration[variable.Key] = variable.Value
 	}
-	if len(configuration) != len(pocketID216ApplicationConfigKeys) {
+	if len(configuration) != len(pocketID300ApplicationConfigKeys) {
 		return nil, errors.New("read PocketID application configuration: pinned field set differs")
 	}
-	for _, required := range pocketID216ApplicationConfigKeys {
+	for _, required := range pocketID300ApplicationConfigKeys {
 		if _, ok := configuration[required]; !ok {
 			return nil, errors.New("read PocketID application configuration: pinned field set is incomplete")
 		}
@@ -264,9 +301,30 @@ func verifyEmailConfiguration(variables []appConfigVariable, expected map[string
 	return verifyEmailConfigurationMap(actual, expected)
 }
 
+// emailVerificationReadableKeys are the settings a save writes and reads back as
+// they were sent. smtpPassword is not one of them: it is a secret, and only its
+// readback form can be checked.
+var emailVerificationReadableKeys = []string{
+	"smtpEnabled", "smtpHost", "smtpPort", "smtpFrom", "smtpUser", "smtpTls",
+	"smtpSkipCertVerify", "requireUserEmail", "emailsVerified", "emailVerification",
+}
+
+// Verify the SMTP update and preservation of the existing LDAP credential.
+// Pocket ID only reports whether each secret is set.
+func emailVerificationExpectation(sent map[string]string) map[string]string {
+	expected := make(map[string]string, len(emailVerificationReadableKeys)+len(sensitiveApplicationConfigKeys))
+	for _, key := range emailVerificationReadableKeys {
+		expected[key] = sent[key]
+	}
+	for _, key := range sensitiveApplicationConfigKeys {
+		expected[key] = storedSecretReadback(sent[key])
+	}
+	return expected
+}
+
 func verifyEmailConfigurationMap(actual, expected map[string]string) error {
-	for _, key := range []string{"smtpHost", "smtpPort", "smtpFrom", "smtpUser", "smtpPassword", "smtpTls", "smtpSkipCertVerify", "requireUserEmail", "emailsVerified", "emailVerificationEnabled"} {
-		if actual[key] != expected[key] {
+	for key, value := range expected {
+		if got, ok := actual[key]; !ok || got != value {
 			return errors.New("configure email verification: PocketID readback differs from the owner-approved settings")
 		}
 	}
@@ -287,7 +345,7 @@ func (c *Client) ListUserWebAuthnCredentials(ctx context.Context, userID string)
 		return nil, errors.New("list user WebAuthn credentials: subject is invalid")
 	}
 	var credentials []WebAuthnCredential
-	if err := c.do(ctx, http.MethodGet, "/api/users/"+userID+"/webauthn-credentials", nil, &credentials); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/admin/users/"+userID+"/webauthn-credentials", nil, &credentials); err != nil {
 		return nil, fmt.Errorf("list user WebAuthn credentials: %w", err)
 	}
 	return credentials, nil
@@ -304,7 +362,7 @@ func (c *Client) FindUsersByUsername(ctx context.Context, username string) ([]Us
 	var response struct {
 		Data []User `json:"data"`
 	}
-	path := "/api/users?search=" + url.QueryEscape(username) + "&pagination%5Blimit%5D=100"
+	path := "/api/admin/users?search=" + url.QueryEscape(username) + "&pagination%5Blimit%5D=100"
 	if err := c.do(ctx, http.MethodGet, path, nil, &response); err != nil {
 		return nil, fmt.Errorf("find user %q: %w", username, err)
 	}
@@ -317,10 +375,11 @@ func (c *Client) FindUsersByUsername(ctx context.Context, username string) ([]Us
 	return result, nil
 }
 
-// ListUsers returns every current user page. Pocket ID v2.16 clamps requests
-// past the end back to the final page, so pagination metadata determines when
-// to stop. Duplicate subjects or a changing collection fail closed.
-// https://github.com/pocket-id/pocket-id/blob/v2.16.0/backend/internal/utils/list_request_util.go
+// ListUsers returns every current user page. Pocket ID v3.0.0 clamps a request
+// past the end back to the final page and caps the page size at 100, so
+// pagination metadata determines when to stop. Duplicate subjects or a changing
+// collection fail closed.
+// https://github.com/pocket-id/pocket-id/blob/v3.0.0/backend/internal/utils/list_request_util.go
 func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
 	result := make([]User, 0)
 	seen := map[string]bool{}
@@ -334,7 +393,7 @@ func (c *Client) ListUsers(ctx context.Context) ([]User, error) {
 				TotalItems  int64 `json:"totalItems"`
 			} `json:"pagination"`
 		}
-		path := fmt.Sprintf("/api/users?pagination%%5Blimit%%5D=100&pagination%%5Bpage%%5D=%d&sort%%5Bcolumn%%5D=username&sort%%5Bdirection%%5D=asc", page)
+		path := fmt.Sprintf("/api/admin/users?pagination%%5Blimit%%5D=100&pagination%%5Bpage%%5D=%d&sort%%5Bcolumn%%5D=username&sort%%5Bdirection%%5D=asc", page)
 		if err := c.do(ctx, http.MethodGet, path, nil, &response); err != nil {
 			return nil, fmt.Errorf("list users: %w", err)
 		}
@@ -380,7 +439,7 @@ func (c *Client) DeleteUser(ctx context.Context, userID string) error {
 	if userID == "" || strings.ContainsAny(userID, "/?#") {
 		return errors.New("delete user: subject is invalid")
 	}
-	if err := c.do(ctx, http.MethodDelete, "/api/users/"+userID, nil, nil); err != nil {
+	if err := c.do(ctx, http.MethodDelete, "/api/admin/users/"+userID, nil, nil); err != nil {
 		return fmt.Errorf("delete user %q: %w", userID, err)
 	}
 	return nil
@@ -393,7 +452,7 @@ func (c *Client) GetUser(ctx context.Context, userID string) (*User, error) {
 		return nil, errors.New("get user: subject is invalid")
 	}
 	var user User
-	if err := c.do(ctx, http.MethodGet, "/api/users/"+userID, nil, &user); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/admin/users/"+userID, nil, &user); err != nil {
 		return nil, fmt.Errorf("get user %q: %w", userID, err)
 	}
 	return &user, nil
@@ -431,7 +490,7 @@ func (c *Client) UpdateUserGroups(ctx context.Context, userID string, groupIDs [
 		UserGroupIDs []string `json:"userGroupIds"`
 	}{UserGroupIDs: normalized}
 	var user User
-	if err := c.do(ctx, http.MethodPut, "/api/users/"+userID+"/user-groups", body, &user); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/admin/users/"+userID+"/user-groups", body, &user); err != nil {
 		return nil, fmt.Errorf("update user %q groups: %w", userID, err)
 	}
 	return &user, nil
@@ -452,7 +511,7 @@ type userCreateResp struct {
 // (including server-assigned ID).
 func (c *Client) CreateUser(ctx context.Context, req CreateUserRequest) (*User, error) {
 	var resp userCreateResp
-	if err := c.do(ctx, http.MethodPost, "/api/users", req, &resp); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api/admin/users", req, &resp); err != nil {
 		return nil, fmt.Errorf("create user %q: %w", req.Username, err)
 	}
 	user := &User{
@@ -478,7 +537,7 @@ func (c *Client) AddUserToGroup(ctx context.Context, userID, groupID string) err
 	body := struct {
 		UserGroupIDs []string `json:"userGroupIds"`
 	}{UserGroupIDs: []string{groupID}}
-	path := fmt.Sprintf("/api/users/%s/user-groups", userID)
+	path := fmt.Sprintf("/api/admin/users/%s/user-groups", userID)
 	if err := c.do(ctx, http.MethodPut, path, body, nil); err != nil {
 		return fmt.Errorf("add user %s to group %s: %w", userID, groupID, err)
 	}
@@ -514,7 +573,7 @@ type UserGroup struct {
 //	409 Conflict -> already exists (idempotent for callers)
 func (c *Client) CreateUserGroup(ctx context.Context, req CreateUserGroupRequest) (*UserGroup, error) {
 	var resp UserGroup
-	if err := c.do(ctx, http.MethodPost, "/api/user-groups", req, &resp); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api/admin/user-groups", req, &resp); err != nil {
 		var httpErr *HTTPError
 		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusConflict {
 			return nil, ErrAlreadyExists
@@ -535,7 +594,7 @@ func (c *Client) GetGroupIDByName(ctx context.Context, name string) (string, err
 		Data []groupItem `json:"data"`
 	}
 	var resp page
-	path := "/api/user-groups?search=" + name
+	path := "/api/admin/user-groups?search=" + url.QueryEscape(name)
 	if err := c.do(ctx, http.MethodGet, path, nil, &resp); err != nil {
 		return "", fmt.Errorf("list user-groups: %w", err)
 	}
@@ -572,7 +631,7 @@ func (c *Client) CreateOneTimeAccessToken(ctx context.Context, userID string, tt
 	var resp struct {
 		Token string `json:"token"`
 	}
-	path := fmt.Sprintf("/api/users/%s/one-time-access-token", userID)
+	path := fmt.Sprintf("/api/admin/users/%s/one-time-access-token", userID)
 	if err := c.do(ctx, http.MethodPost, path, body, &resp); err != nil {
 		return "", fmt.Errorf("create one-time-access-token for %s: %w", userID, err)
 	}
@@ -583,25 +642,34 @@ func (c *Client) CreateOneTimeAccessToken(ctx context.Context, userID string, tt
 }
 
 // RetireOneTimeAccessToken makes a previously issued one-time-access token
-// unusable. PocketID v2.16 has no revocation endpoint and keeps a token
-// redeemable until it is exchanged or its TTL ends, so the only way to retire
-// a superseded link is to redeem it here: the exchange atomically deletes the
-// token, and the session it returns is discarded unread. PocketID records the
-// exchange as a one-time-access sign-in in its audit log.
+// unusable. Pocket ID has no revocation endpoint and keeps a token redeemable
+// until it is exchanged or its TTL ends, so the only way to retire a superseded
+// link is to redeem it here: the exchange atomically deletes the token, and the
+// session it returns is discarded unread. Pocket ID records the exchange as a
+// one-time-access sign-in in its audit log.
 //
 // A 401 means the token was already consumed or has expired, which is the
 // wanted end state. The token is a secret: it never appears in an error.
 //
-// Endpoint: `POST /api/one-time-access-token/:token` (unauthenticated).
+// Endpoint: `POST /api/one-time-access-token` with `{"token":"<code>"}`
+// (unauthenticated). v3 moved the code out of the path and now stores only its
+// hash, so the body carries the code in clear exactly once.
 func (c *Client) RetireOneTimeAccessToken(ctx context.Context, token string) error {
 	if strings.TrimSpace(token) == "" {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
-		c.BaseURL+"/api/one-time-access-token/"+url.PathEscape(token), nil)
+	body, err := json.Marshal(struct {
+		Token string `json:"token"`
+	}{Token: token})
 	if err != nil {
 		return errors.New("retire one-time-access-token: build request failed")
 	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		c.BaseURL+"/api/one-time-access-token", bytes.NewReader(body))
+	if err != nil {
+		return errors.New("retire one-time-access-token: build request failed")
+	}
+	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	httpClient := *c.HTTP
 	httpClient.Jar = nil
@@ -668,7 +736,7 @@ type OIDCClient struct {
 	Secret                              string                `json:"-"`
 }
 
-// Settings preserves client policy replaced by PocketID v2.7 and v2.16 PUT.
+// Settings preserves client policy replaced by a PocketID v3.0.0 PUT.
 // Groups and client secrets have separate endpoints and are never recreated.
 func (c OIDCClient) Settings() RegisterClientRequest {
 	return RegisterClientRequest{
@@ -689,7 +757,7 @@ func (c *Client) GetOIDCClient(ctx context.Context, clientID string) (*OIDCClien
 		return nil, errors.New("get oidc client: id is invalid")
 	}
 	var client OIDCClient
-	if err := c.do(ctx, http.MethodGet, "/api/oidc/clients/"+clientID, nil, &client); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/admin/clients/"+clientID, nil, &client); err != nil {
 		var httpErr *HTTPError
 		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
 			return nil, ErrNotFound
@@ -719,7 +787,7 @@ func (c *Client) CreateOIDCClientSecret(ctx context.Context, clientID string) (s
 	var response struct {
 		Secret string `json:"secret"`
 	}
-	if err := c.do(ctx, http.MethodPost, "/api/oidc/clients/"+clientID+"/secrets", request, &response); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api/admin/clients/"+clientID+"/secrets", request, &response); err != nil {
 		return "", fmt.Errorf("create secret for oidc client %s: %w", clientID, err)
 	}
 	if response.Secret != secret {
@@ -743,7 +811,7 @@ func (c *Client) UpdateOIDCClientAllowedUserGroups(
 		UserGroupIDs []string `json:"userGroupIds"`
 	}{UserGroupIDs: append([]string(nil), groupIDs...)}
 	var client OIDCClient
-	if err := c.do(ctx, http.MethodPut, "/api/oidc/clients/"+clientID+"/allowed-user-groups", body, &client); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/admin/clients/"+clientID+"/allowed-user-groups", body, &client); err != nil {
 		return nil, fmt.Errorf("update oidc client %s groups: %w", clientID, err)
 	}
 	return &client, nil
@@ -755,7 +823,7 @@ func (c *Client) UpdateOIDCClientAllowedUserGroups(
 // raw value â€” record it; PocketID will not return it again.
 func (c *Client) RegisterOIDCClient(ctx context.Context, req RegisterClientRequest) (*OIDCClient, error) {
 	var client OIDCClient
-	if err := c.do(ctx, http.MethodPost, "/api/oidc/clients", req, &client); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/api/admin/clients", req, &client); err != nil {
 		return nil, fmt.Errorf("register oidc client %q: %w", req.Name, err)
 	}
 	if req.ID != "" && client.ID != req.ID {
@@ -839,7 +907,7 @@ func (c *Client) BootstrapInitialAdmin(ctx context.Context, _, _, _ string) (str
 			"(provision STATIC_API_KEY on the PocketID container)")
 	}
 	// A trivial authenticated request: list users with limit=1.
-	if err := c.do(ctx, http.MethodGet, "/api/users?pagination[limit]=1", nil, nil); err != nil {
+	if err := c.do(ctx, http.MethodGet, "/api/admin/users?pagination[limit]=1", nil, nil); err != nil {
 		return "", fmt.Errorf("verify admin token: %w", err)
 	}
 	return c.AdminToken, ErrAlreadyBootstrapped
@@ -928,7 +996,7 @@ func (c *Client) UpdateOIDCClient(ctx context.Context, clientID string, req Regi
 	}
 	req.ID = ""
 	var client OIDCClient
-	if err := c.do(ctx, http.MethodPut, "/api/oidc/clients/"+clientID, req, &client); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/admin/clients/"+clientID, req, &client); err != nil {
 		return nil, fmt.Errorf("update oidc client %s: %w", clientID, err)
 	}
 	return &client, nil
@@ -999,10 +1067,10 @@ func (c *Client) membershipRequest(ctx context.Context, method, id, tag string, 
 	if !validMembershipSubject(id) || (method != http.MethodGet && !membershipTag(id, tag)) {
 		return nil, errors.New("pocketid: invalid membership binding")
 	}
-	path := "/api/users/" + id + "/membership"
+	path := "/api/admin/users/" + id + "/membership"
 	var reader io.Reader
 	if method == http.MethodPut {
-		path = "/api/users/" + id + "/user-groups"
+		path = "/api/admin/users/" + id + "/user-groups"
 		ids := slices.Clone(groups)
 		slices.Sort(ids)
 		ids = slices.Compact(ids)
@@ -1020,7 +1088,7 @@ func (c *Client) membershipRequest(ctx context.Context, method, id, tag string, 
 		reader = bytes.NewReader(body)
 	}
 	if method == http.MethodDelete {
-		path = "/api/users/" + id
+		path = "/api/admin/users/" + id
 	}
 	req, e := http.NewRequestWithContext(ctx, method, c.BaseURL+path, reader)
 	if e != nil {

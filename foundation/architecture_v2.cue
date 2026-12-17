@@ -601,27 +601,49 @@ import (
 	newSessions:                     "fail-closed"
 }
 
+// Single source of truth for managed homelab domain parameters and the kombify
+// Me API root. CUE contracts reference these definitions directly, Go embeds
+// this file in foundation/managed_domains.go, and shell installers read the
+// compiled values from the installed stackkit CLI.
+//
+// The three values are intentionally separate:
+//   - #ManagedAddressParentDomainV1: parent zone for automatic homelab names
+//   - #ManagedSignInParentDomainV1:  dedicated parent zone for managed sign-in origins
+//   - #KombifyMeAPIBaseV1:           pinned kombify Me API root (independent of parent zone)
+#ManagedAddressParentDomainV1: "kombify.me"
+#ManagedSignInParentDomainV1:  "kombifyid.com"
+#KombifyMeAPIBaseV1:           "https://kombify.me/_kombify/api/v1"
+
 // #IdentityOriginV1 is the Pocket ID host and with it the passkey relying
-// party (homelab identity target §5, §14.2). It is derived from the homelab
-// name: a kombify.me name or an own domain serves id.<name> with publicly
-// trusted certificates from setup; lab.home exists only for a homelab
-// declared local-only and uses the homelab root. A special-use or reserved
-// name (localhost, local, internal, arpa, test, invalid, example, home, lan)
-// can never carry a publicly trusted certificate: it is classified
-// reserved-name and setup refuses it as an identity origin. Changing the
-// origin later means re-registering passkeys (stackkit migrate-domain).
+// party (homelab identity target §5, §14.2). It carries its own host field so
+// moving the sign-in origin to a dedicated auth domain (#ManagedSignInParentDomainV1)
+// or identity-key hash is one edit; when omitted, host defaults from name.
+// Source and certificates are classified from host, not from name. lab.home
+// exists only for a homelab declared local-only and uses the homelab root. A
+// special-use or reserved name (localhost, local, internal, arpa, test, invalid,
+// example, home, lan) can never carry a publicly trusted certificate: it is
+// classified reserved-name and setup refuses it as an identity origin.
 #IdentityOriginV1: {
 	name:         #DNSNameV2
-	host:         "id.\(name)"
+	host:         #DNSNameV2 | *"id.\(name)"
 	source:       "kombify-me" | "own-domain" | "local-only" | "reserved-name"
 	certificates: "publicly-trusted" | "homelab-root"
 
-	let _lower = strings.ToLower(name)
-	let _localOnly = _lower == "lab.home"
-	let _reserved = _lower =~ #IdentityOriginReservedNamePattern
+	let _lowerName = strings.ToLower(name)
+	let _lowerHost = strings.ToLower(host)
+	let _derivedHost = "id.\(_lowerName)"
+	// This release serves only the derived sign-in origin host; any differing
+	// explicit host is refused fail-closed until renderers and certificates
+	// support a separate sign-in origin.
+	_hostMatchesDerived: (_lowerHost == _derivedHost) & true
+	let _localOnly = _lowerHost == "id.lab.home" || _lowerHost == "lab.home"
+	let _reserved = _lowerHost =~ #IdentityOriginReservedNamePattern
+	let _managedAddressSuffix = "\\." + strings.Replace(#ManagedAddressParentDomainV1, ".", "\\.", -1) + "$"
+	let _managedSignInSuffix = "\\." + strings.Replace(#ManagedSignInParentDomainV1, ".", "\\.", -1) + "$"
 	if _localOnly {
-		source:       "local-only"
-		certificates: "homelab-root"
+		_localOnlyRequiresLocalHomelab: (_lowerName == "lab.home") & true
+		source:                         "local-only"
+		certificates:                   "homelab-root"
 	}
 	if !_localOnly && _reserved {
 		source:       "reserved-name"
@@ -629,9 +651,15 @@ import (
 	}
 	if !_localOnly && !_reserved {
 		certificates: "publicly-trusted"
-		if _lower =~ "\\.kombify\\.me$" {source: "kombify-me"}
-		if _lower !~ "\\.kombify\\.me$" {source: "own-domain"}
+		if (_lowerHost =~ _managedAddressSuffix || _lowerHost =~ _managedSignInSuffix) {source: "kombify-me"}
+		if (_lowerHost !~ _managedAddressSuffix && _lowerHost !~ _managedSignInSuffix) {source: "own-domain"}
 	}
+}
+
+// #StackSpecIdentityV1 holds the homelab's optional explicit sign-in origin
+// input, separate from network.domain.base where services are addressed.
+#StackSpecIdentityV1: {
+	signInOrigin?: #DNSNameV2
 }
 
 // Special-use and reserved suffixes that no public certificate authority
@@ -1661,6 +1689,29 @@ _stackBrandAccentHexV1: {
 	}
 	if apiVersion == #ArchitectureAPIVersionV2Alpha2 {
 		install: computeTier?: _|_
+		// Workload-backed choices live only in workloads. The remaining
+		// preferences cannot grant access, publish a route or start a connector.
+		platformServices?: close({
+			for id, entry in PlatformCatalog.entries
+			if list.Contains(entry.kits, kit.slug)
+			if entry.default.workloadRef == _|_ {
+				"\(id)"?: or([for opt in list.Concat([[entry.default], entry.alternatives])
+					if opt.realization == "install" {opt.id}])
+			}
+		})
+		if platformServices != _|_ if platformServices["remote-access"] != _|_ {
+			let choice = platformServices["remote-access"]
+			let _managedDomainPattern = strings.Replace(#ManagedAddressParentDomainV1, ".", "\\.", -1)
+			if choice == "kombify-me" {
+				network: domain: base: =~"(?i)^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.\(_managedDomainPattern)$"
+			}
+			if choice == "cloudflare-tunnel" {
+				network: domain: base: !~"(?i)(^|\\.)\(_managedDomainPattern)$" & !~"(?i)\(#IdentityOriginReservedNamePattern)"
+			}
+			if placement != _|_ if placement.mode == "local-only" {
+				platformServices: "remote-access": or([for opt in PlatformCatalog.entries["remote-access"].alternatives if opt.activation == "vpn" {opt.id}])
+			}
+		}
 	}
 	generation: #GenerationIntentV2
 	system: #SystemIntentV2 | *{}
@@ -1671,6 +1722,7 @@ _stackBrandAccentHexV1: {
 	// storage root". cloud-kit and modern-homelab both shipped that way.
 	storage:    #StorageIntentV2
 	network:    #NetworkIntentV2
+	identity?:  #StackSpecIdentityV1
 	container?: #ContainerRuntimeIntentV2
 
 	sites: [...#SiteSpec] & list.MinItems(1)
@@ -1710,6 +1762,14 @@ _stackBrandAccentHexV1: {
 	// serves id.<name> with publicly trusted certificates instead.
 	if strings.ToLower(network.domain.base) == "lab.home" {
 		placement: #PlacementIntent & {mode: "local-only"}
+	}
+	if identity != _|_ if identity.signInOrigin != _|_ {
+		if network.domain.subdomainPrefix != _|_ {
+			_signInOriginMatchesDerived: (strings.ToLower(identity.signInOrigin) == "\(strings.ToLower(network.domain.subdomainPrefix))-id.\(strings.ToLower(network.domain.base))") & true
+		}
+		if network.domain.subdomainPrefix == _|_ {
+			_signInOriginMatchesDerived: (strings.ToLower(identity.signInOrigin) == "id.\(strings.ToLower(network.domain.base))") & true
+		}
 	}
 
 	// A local-only homelab has no remote reach path (target §8: kombify.me
@@ -1989,6 +2049,20 @@ _stackBrandAccentHexV1: {
 			path:     string & =~"^/"
 		}
 		accessPolicies: [string]: #AccessPolicyV2
+		// cloudSite is the initial route, access and capability projection of a
+		// workload the caller places on a site of kind cloud. Only a kit that
+		// declares it accepts a per-workload site choice; Cloud placement of a
+		// data-holding workload additionally requires the person's consent.
+		cloudSite?: {
+			route: {
+				exposure: #ServiceExposureV2
+				protocol: "https"
+				port:     int & >=1 & <=65535
+				path:     string & =~"^/"
+			}
+			accessPolicies: [string]: #AccessPolicyV2
+			enableCapabilities: [...#ContractID]
+		}
 	}
 
 	_requiredOverridesUnique: list.UniqueItems(requiredOverrides) & true
@@ -2412,7 +2486,8 @@ _stackBrandAccentHexV1: {
 // enforces (homelab identity target §7, §8). Network location is never
 // identity: a request is allowed only for a Homelab account, directly or as
 // the subject an agent acts for, plus an enrolled device of that account
-// where the policy asks for one. The safe default is local-only.
+// where the policy asks for one. User-tier routes default to remote-private;
+// privileged routes stay local-only unless the Owner sets ownerRemoteOptIn.
 #ApplicationAudienceV1: {
 	schema:  "stackkit.application-audience/v1"
 	members: "owner" | "household"
@@ -3884,10 +3959,11 @@ _servicePublicationShape: {
 	dependsOn: [...#ContractID] | *[]
 	networkRefs: [...#ContractID]
 	// hostNetwork runs the component in the host's network namespace, for a
-	// LAN announcer whose mDNS multicast never leaves a bridge network. It
-	// carries no network, published port or listener of its own; renderers
-	// admit it only for their governed announcer component (the SpeechKit
-	// mDNS announcer), never as a generic right.
+	// governed LAN-discovery component whose IPv6/mDNS multicast never leaves
+	// a bridge network. It carries no network, published port or listener of
+	// its own; renderers admit it only for governed components (the SpeechKit
+	// mDNS announcer and the opt-in home-only Home Assistant Matter Server
+	// companion), never as a generic right.
 	hostNetwork?: true
 	if hostNetwork == _|_ {networkRefs: list.MinItems(1)}
 	if hostNetwork != _|_ {networkRefs: [], egress?: _|_, lanListeners?: _|_, publishedPorts?: _|_, peerNetworks?: _|_}
@@ -3911,8 +3987,15 @@ _servicePublicationShape: {
 	// writes. The host must have registered the runtime; admission refuses a
 	// node whose inventory does not record it. Renderers admit it only for
 	// their governed agent-executing component (the agent harness, the agent
-	// control plane), never as a generic right.
+	// control plane, OpenCode, CI workers), never as a generic right.
 	sandboxRuntime?: "runsc"
+	// hostKernelCapabilities names Linux kernel device interfaces that a
+	// governed ephemeral test-emulator component requires directly from the
+	// host ("kvm" for /dev/kvm virtualization; "android-binder" for Android
+	// binderfs/binder + ashmem/memfd used by Redroid). Host preflight and
+	// compiler admission fail closed when absent; renderers admit each only
+	// for its governed test-emulator component.
+	hostKernelCapabilities?: [...("kvm" | "android-binder" | "tun")] & list.MinItems(1)
 	// Bind existing local owner identity without fabricating a credential.
 	ownerEnvironment?: [string]: "email"
 	// ADR-0043 game-node fields. Renderers admit each only for the one module
@@ -7665,6 +7748,9 @@ _otlpTransportPostureV1: {
 		// Container runtimes the node's Docker daemon has registered (runc,
 		// runsc, ...). Present only when the daemon was observed.
 		containerRuntimes?: [...(string & =~"^[a-z][a-z0-9._-]*$")]
+		// Linux host kernel device interfaces observed on the node (kvm,
+		// android-binder). Present only when the host was observed.
+		hostKernelCapabilities?: [...("kvm" | "android-binder" | "tun")]
 		externalHostBinding?:    #ExternalHostBindingV1
 		hostConformanceReceipt?: #HostConformanceReceiptV1
 		runtimeDaemons: {

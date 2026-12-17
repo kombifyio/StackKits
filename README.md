@@ -25,24 +25,30 @@ rollout on its own row, separately from the operating systems, so read that row
 before you plan the host. The installer asks for your email address, shows the
 use-case selection and starts the services.
 
-**The result:** services running on your hardware and a Hub you sign in to with
-a passkey you create yourself. The installer prints a **Second device** address
-for a phone or laptop on the same network; the walkthrough below takes you from
-that page to the signed-in Hub.
+**The result:** services running on your hardware, automatic remote access on
+`<base>.kombify.me` (verified HTTPS), and a clickable one-time passkey link so
+you can sign in from home or on the go without typing another command. If you
+explicitly choose local-only mode (`--local-only` / `STACKKIT_LOCAL_ONLY=1`),
+the installer prints a **Second device** address for a phone or laptop on the
+same home network instead.
 
 ![Photos running in the homelab after setup](https://docs.kombify.io/images/guides/photos/immich/web-01-photo.webp)
 
 ## Address zones and Public Beta scope
 
-The Public Beta default is Basement Kit on a home network. On a detected public
-VPS the full installer stops unless you provide an explicit domain,
-`STACKKIT_PLACEMENT=cloud`, or an existing `kbi_` kombify.me key.
+The standard home-server default is Basement Kit with automatic remote access on
+`<base>.kombify.me` (no kombify account required — just one click on the
+verification link sent to your owner email). User-tier services are reachable
+privately away from home (`remote-private`, identity- and device-bound), while
+privileged routes (admin, identity, secrets, vault, recovery) stay LAN-bound
+unless you explicitly opt in. On a detected public VPS the full installer stops
+unless you provide an explicit domain or `STACKKIT_PLACEMENT=cloud`.
 
 | Zone | Addresses | What you get |
 | --- | --- | --- |
-| Local only | `*.lab.home` | Home/LAN default. Uses a local owner CA and resolver; needs neither a domain nor a kombify account. |
+| Remote access (default) | `<service>.<zone>.kombify.me` | Home-server default. The installer enrolls with kombify Me using your owner email, waits for one verification click, enables tunnel reach, and verifies HTTPS before finishing. |
 | Custom domain (Preview) | `*.example.com` | Pass `DOMAIN=example.com` with your own domain and DNS. Kit-Traefik requests public ACME certificates. |
-| kombify.me (opt-in) | `<service>.<zone>.kombify.me` | Pass `DOMAIN=<zone>.kombify.me` for an install zone allocated to you, or the `kbi_` key that matched it. The shared `kombify.me` parent is not an allocated name: init refuses it, because one login cookie cannot be isolated across tenants. Use `stackkit connect` with a kombify account and enable a reach path for the services you want to expose. `STACKKIT_PLACEMENT=cloud` explicitly selects Cloud Kit Preview. |
+| Local only (explicit) | `*.lab.home` | Pass `--local-only` or `STACKKIT_LOCAL_ONLY=1`. Uses a local owner CA and resolver with no outbound registration, no tunnel, and no remote access. |
 
 Three use cases are selected by default:
 
@@ -58,21 +64,24 @@ The full Files, Photos and Vault journey is in scope on Ubuntu 24.04 LTS amd64
 KVM only. Check [Compatibility](https://stackkit.cc/compatibility) for evidence
 on the exact release.
 
-On your phone or laptop, join the same home network and open the **Second device**
-address printed by the installer (`http://<server-LAN-IP>/device/setup`). This page
-opens without DNS or certificate setup. Choose your device type and follow its
-two steps: configure homelab DNS and approve the public homelab CA after comparing
-its SHA-256 fingerprint with the install terminal. On Linux, also compare the
-whole downloaded adapter file’s SHA-256 with the installer’s Linux adapter digest
-before running it with sudo. It has instructions for iPhone,
-Android, Windows, macOS and Linux. Then run `stackkit setup identity --owner-approve`
-on the server and open the one-time Pocket ID passkey link it prints on that device;
-after the passkey exists, open the HTTPS Hub and sign in. The address is also `secondDevice.setupUrl`
-in `.stackkit/access.json`, and the Hub links back to setup. No router change or
-kombify account is required for this private home mode. Custom-domain and
-kombify.me installations use the printed HTTPS Hub directly, with no client DNS
-or CA setup; they need the domain or the kombify.me registration and a reach
-path.
+On the default remote-access install (`<zone>.kombify.me`) or a custom-domain
+install, open the one-time Owner passkey link printed by the installer. Public
+DNS and HTTPS need no custom DNS or CA profile; enroll each device at the Hub
+(`/device/`) for private remote access to your apps. Passkeys bind to the
+sign-in host, so changing it later requires re-registering passkeys.
+
+If you explicitly chose local-only mode (`--local-only` or
+`STACKKIT_LOCAL_ONLY=1`), join the same home network on your phone or laptop and
+open the **Second device** address printed by the installer
+(`http://<server-LAN-IP>/device/setup`). This page opens without DNS or
+certificate setup. Choose your device type and follow its two steps: configure
+homelab DNS and approve the public homelab CA after comparing its SHA-256
+fingerprint with the install terminal. On Linux, also compare the whole
+downloaded adapter file’s SHA-256 with the installer’s Linux adapter digest
+before running it with sudo. Then open the one-time passkey link printed by the
+installer on that device and sign in at the HTTPS Hub. The address is also
+`secondDevice.setupUrl` in `.stackkit/access.json`, and the Hub links back to
+setup. No router change or kombify account is required.
 
 For Vault, configure SMTP with trusted TLS in Pocket ID. In the stack workspace
 run `stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json`.
@@ -105,15 +114,17 @@ packages, all three `stackkit-*.sh` installers and `checksums.txt`.
 
 ### Installation auf Deutsch
 
-Public Beta startet im Heimnetz mit Basement Kit und `*.lab.home`, ohne eigene
-Domain oder kombify-Konto. Auf einem erkannten öffentlichen VPS (Preview) stoppt
-die Installation ohne ausdrückliche Auswahl. Setze `DOMAIN=example.com` für
-deine eigene Domain (ACME Preview). Alternativ kannst du mit
-`DOMAIN=<zone>.kombify.me` für eine dir zugewiesene Install-Zone, mit dem dazu
-passenden `kbi_`-Schlüssel oder mit `STACKKIT_PLACEMENT=cloud` Cloud-Zugriff
-wählen. Die gemeinsame Elternzone `kombify.me` ist kein zugewiesener Name;
-`stackkit init` lehnt sie ab. Für `kombify.me` brauchst du ein kombify-Konto und
-`stackkit connect`. Cloud Kit ist Preview und wird nicht automatisch gewählt.
+Standardmäßig startet Basement Kit auf einem Heimserver mit automatischem
+Fernzugriff über `<zone>.kombify.me` — ohne eigene Domain und ohne
+kombify-Konto. Der Installer registriert dein Homelab mit deiner E-Mail-Adresse
+bei kombify Me, wartet auf deinen einen Klick auf den Bestätigungslink, aktiviert
+den Tunnel-Fernzugriff, prüft das öffentliche HTTPS-Zertifikat und gibt deinen
+einmaligen Passkey-Link aus. Für einen ausdrücklichen Nur-lokal-Betrieb ohne
+Fernzugriff starte mit `--local-only` oder `STACKKIT_LOCAL_ONLY=1`
+(`*.lab.home`). Auf einem erkannten öffentlichen VPS (Preview) stoppt die
+Installation ohne ausdrückliche Auswahl: setze `DOMAIN=example.com` für deine
+eigene Domain (ACME Preview) oder `STACKKIT_PLACEMENT=cloud` für Cloud Kit
+Preview.
 
 Die Basis ohne Apps wird auf Linux-amd64-KVM-Gästen geprüft: Ubuntu 26.04 LTS,
 Ubuntu 24.04 LTS, Debian 13 und Debian 12. Der vollständige Ablauf für Dateien

@@ -1,9 +1,15 @@
 // Package media defines the Media Library use case package.
 //
-// Native Architecture v2 ships digest-pinned Jellyfin with its own standard or
-// high module profile, independently of the Core profile. Only the retained
-// v2alpha1 low graph omits Media. This package does not claim the retired
-// add-on's unimplemented *arr services.
+// Under D-2026-12-16-02, Media is one consolidated Layer-3 application use
+// case with Jellyfin (default) and Emby as executable primary alternatives,
+// plus independently selectable Navidrome (media-music) and Audiobookshelf
+// (media-audiobooks) companion workloads. Each workload runs on its own
+// standard or high module profile, independently of the Core profile. Only the
+// retained v2alpha1 low graph omits Media. This package does not claim the
+// retired add-on's unimplemented *arr services. Jellyfin has an owner-approved
+// setup action with bundled Pocket ID SSO. Emby's first-run wizard is the
+// owner's own step, after which StackKits verifies the existing administrator
+// and read-only /media library binding without storing an Emby credential.
 package media
 
 import "github.com/kombifyio/stackkits/foundation"
@@ -17,7 +23,7 @@ Package: foundation.#UseCasePackage & {
 		layer:       "application"
 		category:    "media"
 		lifecycle:   "beta"
-		description: "Private household media library and streaming intent centered on the existing opt-in Jellyfin module."
+		description: "Private household media library and streaming intent centered on Jellyfin (default) or Emby, with optional Navidrome music and Audiobookshelf audiobook companions."
 	}
 
 	selection: {
@@ -26,22 +32,37 @@ Package: foundation.#UseCasePackage & {
 			moduleSlug: "jellyfin"
 			role:       "primary"
 			required:   true
-			rationale:  "Jellyfin owns video playback; separately selected Navidrome and Audiobookshelf add music and audiobook libraries."
+			rationale:  "Jellyfin owns open-source video playback with owner-approved setup and Pocket ID SSO. Separately selected Navidrome and Audiobookshelf add music and audiobook libraries."
 			capabilities: ["media-server", "video-stream"]
 		}
-		alternatives: []
+		// Architecture v2 ships Emby as the second native alternative of the
+		// media workload. Its first-run wizard creates the administrator
+		// behind the forward-auth gate. StackKits then verifies the existing
+		// administrator and libraries on demand. The default stays Jellyfin,
+		// and an existing installation keeps its selection.
+		alternatives: [{
+			moduleSlug: "emby"
+			role:       "primary"
+			required:   false
+			rationale:  "Emby is the alternative media server with its own native TV and mobile apps, where some client features need an Emby Premiere licence. Its first administrator is created in Emby's own first-run wizard and then verified by StackKits."
+			capabilities: ["media-server", "video-stream"]
+		}]
 	}
 
 	defaultRuntimeProfile: "self-hosted-media"
 	runtimeProfiles: "self-hosted-media": {
 		displayName: "Self-hosted Media Library"
-		description: "StackKits deploys digest-pinned Jellyfin through the explicitly selected runtime with its own standard or high module profile, independently of the Core profile. The retained v2alpha1 low graph omits Media."
+		description: "StackKits deploys the digest-pinned selected media server (Jellyfin by default, Emby as the alternative) through the explicitly selected runtime with its own standard or high module profile, independently of the Core profile. The retained v2alpha1 low graph omits Media."
 		realization: "oss"
 		placementModes: ["local-only", "standard"]
 		managedServerlessEligible: false
 		requiresControlPlane:      false
 		requiresLocalBridge:       false
-		notes: ["Media storage is Owner-custodied; this package does not claim the removed add-on's Sonarr, Radarr, Prowlarr, or Bazarr services."]
+		notes: [
+			"Media storage is Owner-custodied. This package does not claim the removed add-on's Sonarr, Radarr, Prowlarr or Bazarr services.",
+			"For Jellyfin, StackKits prepares or verifies the administrator with the jellyfin-owner-bootstrap action, finishes startup onboarding when requested and configures the bundled Pocket ID SSO plugin. Libraries, household accounts and playback stay owner-managed.",
+			"For Emby, StackKits verifies the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media folder binding with the emby-owner-bootstrap action. StackKits stores no Emby credential, never completes the wizard and never accepts a licence. Libraries, household accounts and playback stay owner-managed.",
+		]
 	}
 
 	committed: [
@@ -58,14 +79,14 @@ Package: foundation.#UseCasePackage & {
 	computeTiers: {
 		low: {
 			included: false
-			reason:   "Jellyfin library + transcode is not on the Basement low graph. Needs a lite substitution before it can be included."
+			reason:   "Jellyfin library and transcode are not on the Basement low graph. A lite substitution is needed before inclusion."
 		}
 		standard: {
 			included:   true
 			moduleSlug: "jellyfin"
 			functions: ["media-server", "video-stream"]
 			load: {residency: "always-on", baseline: "idle-resident", burst: "interactive"}
-			notes: ["Library waits; playback and transcode are the spike. Catalog alternative jellyfin on standard/high."]
+			notes: ["Library waits while playback and transcode drive bursts. Catalog alternative jellyfin runs on standard and high."]
 		}
 		high: {
 			included:   true
@@ -80,22 +101,49 @@ Package: foundation.#UseCasePackage & {
 		moduleSlug: "jellyfin"
 		role:       "primary"
 		required:   true
-		rationale:  "The opt-in Jellyfin module owns the primary video library; supporting workloads are selected independently."
+		rationale:  "The opt-in Jellyfin module owns the primary video library while supporting workloads are selected independently."
+		capabilities: ["media-server", "video-stream"]
+	}
+	tools: emby: {
+		moduleSlug: "emby"
+		role:       "primary"
+		required:   false
+		rationale:  "Pinned Emby ships with its backed-up configuration volume and owner-custodied read-only library mount as its own native media workload alternative."
 		capabilities: ["media-server", "video-stream"]
 	}
 	tools: navidrome: {
 		moduleSlug: "navidrome"
-		role: "supporting"
-		required: false
-		rationale: "The separately selected media-music workload streams the owner-custodied music directory through Navidrome."
+		role:       "supporting"
+		required:   false
+		rationale:  "The separately selected media-music workload streams the owner-custodied music directory through Navidrome."
 		capabilities: ["music-stream"]
 	}
 	tools: audiobookshelf: {
 		moduleSlug: "audiobookshelf"
-		role: "supporting"
-		required: false
-		rationale: "The separately selected media-audiobooks workload owns audiobook listening and progress over the owner-custodied library."
+		role:       "supporting"
+		required:   false
+		rationale:  "The separately selected media-audiobooks workload owns audiobook listening and progress over the owner-custodied library."
 		capabilities: ["audiobook-stream", "podcast-library"]
+	}
+
+	connectors: stackkit: {
+		kind:      "stackkit"
+		name:      "stackkit"
+		owner:     "stackkit"
+		endpoint:  "/mcp"
+		transport: "streamable-http"
+		auth:      "stackkit-mcp-token"
+		capabilities: ["lifecycle", "setup", "evidence"]
+	}
+
+	// Jellyfin only. Emby has no persistent credential or agent-operated API in
+	// StackKits; its bounded owner-setup verification uses ephemeral owner
+	// credentials.
+	productApis: jellyfin: {
+		protocol: "rest"
+		basePath: "/"
+		auth:     "jellyfin-auth"
+		purpose:  "HTTP health, administrator bootstrap, library scan, and Pocket ID SSO configuration for Jellyfin."
 	}
 
 	setup: {
@@ -103,46 +151,114 @@ Package: foundation.#UseCasePackage & {
 		drops: [{
 			name:        "jellyfin-owner-bootstrap"
 			policy:      "on_demand"
-			description: "Prepare or verify the native Jellyfin administrator using private owner credentials. Explicit completion closes the startup wizard; library, household and playback choices remain owner-managed."
+			description: "Prepare or verify the native Jellyfin administrator using private owner credentials, finish startup onboarding when requested and configure the bundled Pocket ID SSO plugin. Library, household and playback choices remain owner-managed."
 		}, {
-			name: "navidrome-owner-bootstrap"
-			policy: "on_demand"
-			description: "Prepare or verify the exact Navidrome administrator and its admitted read-only music library, then request the native scan."
+			name:        "navidrome-owner-bootstrap"
+			policy:      "on_demand"
+			description: "Prepare or verify the exact Navidrome administrator and its admitted read-only /music library, then request the native scan."
 		}, {
-			name: "audiobookshelf-owner-bootstrap"
-			policy: "on_demand"
-			description: "Prepare or verify the exact Audiobookshelf administrator, reuse or create the admitted read-only audiobook library, then request the native scan."
+			name:        "audiobookshelf-owner-bootstrap"
+			policy:      "on_demand"
+			description: "Prepare or verify the exact Audiobookshelf administrator, configure Pocket ID OIDC, reuse or create the admitted read-only /audiobooks library, then request the native scan."
+		}, {
+			// The emby alternative's first-run wizard is the owner's own step.
+			// This action only verifies the administrator the owner already
+			// created and the private library readiness. It never creates a
+			// user, completes the wizard or accepts a licence.
+			name:        "emby-owner-bootstrap"
+			policy:      "on_demand"
+			description: "Verify the administrator the owner created in Emby's first-run wizard and the owner-custodied read-only /media library binding. StackKits stores no Emby credential, never completes the wizard and never accepts a licence."
 		}]
 	}
 
+	// Each alternative carries its own health reference in Architecture v2.
+	// The package lists both so no reader assumes the default server.
 	evidence: {
-		healthChecks: ["jellyfin-http"]
-		required: ["route", "backup", "runtime-owner", "removal"]
+		healthChecks: ["jellyfin-http", "emby-http"]
+		required: ["route", "auth", "backup", "owner-bootstrap", "runtime-owner", "removal"]
 	}
 
 	lifecycle: foundation.#StandardUseCaseLifecycle & {
 		stages: setup: {}
 	}
 
+	// `productAlternatives` keeps Jellyfin-specific UI modules and config
+	// baseline metadata off Emby and companion-only selections. Every skill,
+	// API and CLI helper declares explicit `alternatives` so only selected
+	// primary or companion workloads project into `.stackkit/agent-surface.json`.
 	agentSurface: {
-		equipPolicy: "on-generate"
-		lifecycleMcp: {}
+		productAlternatives: ["jellyfin"]
+		equipPolicy:         "on-generate"
+		lifecycleMcp:        {}
 		productMcps: []
 		skills: [{
-			id:       "owner-setup"
-			audience: "product-user"
-			source:   "stackkits"
-			path:     "use-cases/media/agent/owner-setup/SKILL.md"
-		}, {id: "music-library", audience: "stack-operator", source: "stackkits", path: "use-cases/media/agent/music-library/SKILL.md"}, {id: "audiobook-library", audience: "stack-operator", source: "stackkits", path: "use-cases/media/agent/audiobook-library/SKILL.md"}]
+			id:           "owner-setup"
+			alternatives: ["jellyfin"]
+			audience:     "product-user"
+			source:       "stackkits"
+			path:         "use-cases/media/agent/owner-setup/SKILL.md"
+		}, {
+			id:           "emby-setup"
+			alternatives: ["emby"]
+			audience:     "product-user"
+			source:       "stackkits"
+			path:         "use-cases/media/agent/emby-setup/SKILL.md"
+		}, {
+			id:           "music-library"
+			alternatives: ["navidrome"]
+			audience:     "stack-operator"
+			source:       "stackkits"
+			path:         "use-cases/media/agent/music-library/SKILL.md"
+		}, {
+			id:           "audiobook-library"
+			alternatives: ["audiobookshelf"]
+			audience:     "stack-operator"
+			source:       "stackkits"
+			path:         "use-cases/media/agent/audiobook-library/SKILL.md"
+		}]
+		// Each REST API entry applies only while its owning workload is
+		// selected. Emby has no entry because its bounded owner-setup
+		// verification uses ephemeral owner credentials and holds no
+		// persistent Emby credential or API key to hand to an agent.
 		apis: [{
-			id:       "jellyfin"
-			protocol: "rest"
-			purpose:  "HTTP health and library access. Jellyfin has no native product MCP."
-			auth:     "jellyfin-auth"
-		}, {id: "navidrome", protocol: "rest", purpose: "Native administrator/library setup and Subsonic-compatible music playback. No native product MCP.", auth: "navidrome-self-auth"}, {id: "audiobookshelf", protocol: "rest", purpose: "Native administrator/library setup, audiobook streaming and per-user listening progress. No native product MCP.", auth: "audiobookshelf-self-auth"}]
+			id:           "jellyfin"
+			alternatives: ["jellyfin"]
+			protocol:     "rest"
+			purpose:      "HTTP health, administrator bootstrap, SSO setup and library access for the jellyfin alternative only. Jellyfin has no native product MCP."
+			auth:         "jellyfin-auth"
+		}, {
+			id:           "navidrome"
+			alternatives: ["navidrome"]
+			protocol:     "rest"
+			purpose:      "Native administrator and library setup plus Subsonic-compatible music playback when the media-music add-on is selected. Navidrome has no native product MCP."
+			auth:         "navidrome-self-auth"
+		}, {
+			id:           "audiobookshelf"
+			alternatives: ["audiobookshelf"]
+			protocol:     "rest"
+			purpose:      "Native administrator and library setup, Pocket ID OIDC configuration, audiobook streaming and listening progress when the media-audiobooks add-on is selected. Audiobookshelf has no native product MCP."
+			auth:         "audiobookshelf-self-auth"
+		}]
 		cliHelpers: [{
-			command: "stackkit agent mcp-config"
-			purpose: "Print the stackkit lifecycle MCP client connection."
+			alternatives: ["jellyfin"]
+			command:      "stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --complete-onboarding --json"
+			purpose:      "Prepare or verify the Jellyfin administrator, complete startup onboarding and bind Pocket ID SSO. Add --media-file media-import/<file> only when using the named library volume."
+		}, {
+			alternatives: ["emby"]
+			command:      "stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --json"
+			purpose:      "After completing Emby's first-run wizard on the private Media route and binding /media or a subfolder, verify the administrator and read-only library without storing credentials. Omit --complete-onboarding and --media-file."
+		}, {
+			alternatives: ["navidrome"]
+			command:      "stackkit setup media-music --credentials-file .stackkit/setup/media-music-owner.json --owner-approve --json"
+			purpose:      "Prepare or verify the Navidrome administrator and read-only /music library, then request a native scan. Omit --complete-onboarding."
+		}, {
+			alternatives: ["audiobookshelf"]
+			command:      "stackkit setup media-audiobooks --credentials-file .stackkit/setup/media-audiobooks-owner.json --owner-approve --json"
+			purpose:      "Prepare or verify the Audiobookshelf administrator, configure Pocket ID OIDC, bind /audiobooks and request a native scan. Omit --complete-onboarding."
+		}, {
+			alternatives: ["jellyfin", "emby", "navidrome", "audiobookshelf"]
+			command:      "stackkit agent mcp-config"
+			purpose:      "Print the stackkit lifecycle MCP client connection."
 		}]
 		configBaseline: {
 			status: "omitted"
@@ -155,7 +271,7 @@ Package: foundation.#UseCasePackage & {
 			targetDashboard: "media"
 			autoPlace:       "auto_with_undo"
 			primary:         true
-			titleKey: "stackkit.media.stage.title"
+			titleKey:        "stackkit.media.stage.title"
 			dataBinding: {
 				mode:   "model_free"
 				source: "media.space"
@@ -171,12 +287,12 @@ Package: foundation.#UseCasePackage & {
 				targetId:    "media.player"
 			}]
 		}, {
-			id:              "media-live-card"
-			surface:         "a2ui_card"
-			moduleType:      "a2ui.media_card"
-			autoPlace:       "picker_only"
-			primary:         false
-			titleKey: "stackkit.media.card.title"
+			id:         "media-live-card"
+			surface:    "a2ui_card"
+			moduleType: "a2ui.media_card"
+			autoPlace:  "picker_only"
+			primary:    false
+			titleKey:   "stackkit.media.card.title"
 			dataBinding: {
 				mode:   "model_free"
 				source: "media.space"

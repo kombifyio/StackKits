@@ -1,0 +1,58 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "browserless",
+  "displayName": "Browserless / Playwright",
+  "description": "Stateless headless Chromium/Playwright browser test grid (standard container, no /dev/kvm required) authenticated by custody TOKEN on a private HTTPS/WebSocket route.",
+  "rationale": "Dev browser-testing capability default (D-2026-12-16-02).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": false,
+      "minMemory": "1g"
+    }
+  },
+  "services": [
+    {
+      "name": "browserless",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "browserless-internal"
+      ],
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`dev-browser-testing.{{.domain}}`)",
+        "port": 3000
+      },
+      "accessPolicy": {
+        "outerAuth": "self",
+        "appAuth": "self-auth",
+        "reason": "Playwright/WebSocket clients authenticate natively with the custody TOKEN on a private route; never published."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/.well-known/appspecific/com.chrome.devtools.json",
+        "port": 3000
+      },
+      "resources": {
+        "memory": "1g",
+        "memoryMax": "2g"
+      },
+      "upstream": {
+        "github": "browserless/browserless",
+        "registryImage": "ghcr.io/browserless/chromium"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-browserless-runtime",
+        "componentRef": "browserless"
+      },
+      "environment": {
+        "HOST": "0.0.0.0",
+        "PORT": "3000",
+        "CONCURRENT": "4",
+        "TIMEOUT": "60000"
+      }
+    }
+  ]
+}

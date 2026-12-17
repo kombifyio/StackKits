@@ -84,9 +84,9 @@ _architectureV2DokployModules: [{
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		outputs: ["platform/dokploy/bootstrap.json"]
 		placement: {scope: "node-local", cardinality: "one-per-node"}
-		// The UI route is authored with the first Dokploy workload. TinyAuth admits
-		// only declared hosts; household members pass it but hold no Dokploy account.
-		serviceEndpoints: [{serviceRef: "dokploy", upstreamProtocol: "http", targetPort: 3000, requiredPrivilege: "user", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "dokploy-ui-ready", data: {bindingRef: "dokploy", requiredClasses: ["secret"], locality: "primary-site"}}]
+		// The UI route is authored with the first Dokploy workload. Dokploy is a
+		// node administration console and stays LAN-bound unless the Owner opts in.
+		serviceEndpoints: [{serviceRef: "dokploy", upstreamProtocol: "http", targetPort: 3000, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "dokploy-ui-ready", data: {bindingRef: "dokploy", requiredClasses: ["secret"], locality: "primary-site"}}]
 	}]
 	realizationSupport: {
 		contractVersion: "1.0.0"

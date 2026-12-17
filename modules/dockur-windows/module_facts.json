@@ -1,0 +1,58 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "dockur-windows",
+  "displayName": "Windows Test VM (dockur/windows)",
+  "description": "Ephemeral KVM Windows test VM with built-in Web-VNC behind private forward-auth; requires verified Linux /dev/kvm and uses an ephemeral non-backed-up disk.",
+  "rationale": "Dev test-devices capability alternative (D-2026-12-16-02).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": false,
+      "minMemory": "4g"
+    }
+  },
+  "services": [
+    {
+      "name": "dockur-windows",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "dockur-windows-internal"
+      ],
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`dev-test-devices.{{.domain}}`)",
+        "port": 8006
+      },
+      "accessPolicy": {
+        "outerAuth": "tinyauth-pocketid",
+        "appAuth": "none",
+        "reason": "Built-in Web-VNC is guarded by private admin forward-auth and never exposed publicly."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/",
+        "port": 8006
+      },
+      "resources": {
+        "memory": "4g",
+        "memoryMax": "6g"
+      },
+      "upstream": {
+        "github": "dockur/windows",
+        "registryImage": "ghcr.io/dockur/windows"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-dockur-windows-runtime",
+        "componentRef": "dockur-windows"
+      },
+      "environment": {
+        "VERSION": "11",
+        "RAM_SIZE": "4G",
+        "CPU_CORES": "2",
+        "DISK_SIZE": "32G"
+      }
+    }
+  ]
+}

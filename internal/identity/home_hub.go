@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/clientsetup"
 	"github.com/kombifyio/stackkits/internal/localowner"
 )
@@ -58,6 +59,13 @@ type homeHubConfig struct {
 	CredentialWindow int    `json:"credentialSeconds"`
 	// LaunchHosts are the only hosts the Hub signs a launch proof for.
 	LaunchHosts []string `json:"launchHosts"`
+	// KombifyLaunchHosts are the AuthenticationHuman PrivilegeUser hosts that
+	// admit kombify-account sessions (never Vault or privileged hosts).
+	KombifyLaunchHosts []string `json:"kombifyLaunchHosts,omitempty"`
+	// KombifySignInEnabled is true only when BOTH the runtime feature flag and
+	// the Owner's custody policy (kombify-signin-policy.json) are enabled.
+	KombifySignInEnabled bool   `json:"kombifySignInEnabled,omitempty"`
+	KombifySignInNodeID  string `json:"kombifySignInNodeId,omitempty"`
 	// AppHosts are the hosts the Owner opened to app passes away.
 	AppHosts []string `json:"appHosts"`
 	// AppOIDCHosts are the hosts the Hub binds Pocket ID app OIDC sessions for.
@@ -100,14 +108,22 @@ type HomeHubOptions struct {
 	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.
 	LaunchHosts []string
+	// KombifyLaunchHosts are the AuthenticationHuman PrivilegeUser hosts that
+	// admit kombify-account sessions (excludes Vault and privileged hosts).
+	KombifyLaunchHosts []string
 	// AdditionalLaunchHosts supplies signed local application routes at request time.
 	AdditionalLaunchHosts func() ([]string, error)
+	// AdditionalKombifyLaunchHosts supplies signed local user-only hosts at request time.
+	AdditionalKombifyLaunchHosts func() ([]string, error)
+	// ServiceRoutes loads the same signed local route table used by the Gate.
+	ServiceRoutes func() (accessgatetable.Table, error)
 }
 
 // RegisterHomeHubRoutes mounts the Hub shell, its configuration and code
 // exchange, and every device-facing identity route on mux.
 func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptions) {
 	assets, _ := fs.Sub(homeHubAssets, "hub")
+	registerHomeHubServices(mux, root, options)
 	registerHomeJoinedStateRoute(mux, root)
 	mux.HandleFunc("GET "+homeHubConfigPath, func(w http.ResponseWriter, _ *http.Request) {
 		config, err := loadHomeHubConfig(root, options)
@@ -140,9 +156,10 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, map[string]string{"idToken": token})
 	})
+	registerHomeKombifySignInRoutes(mux, root, options)
 	mux.HandleFunc("GET "+HomeHubPathPrefix+"{file...}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
-		if name == "" || name == "launch" || name == strings.TrimPrefix(localowner.HomeDeviceCallbackPath, HomeHubPathPrefix) {
+		if name == "" || name == "launch" || name == "kombify/callback" || name == strings.TrimPrefix(localowner.HomeDeviceCallbackPath, HomeHubPathPrefix) {
 			name = "index.html"
 		}
 		raw, err := fs.ReadFile(assets, path.Clean(name))
@@ -232,7 +249,113 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 	if key, keyErr := loadHomePushVAPIDPublicKey(root); keyErr == nil {
 		config.VAPIDPublicKey = key
 	}
+	if HomeKombifySignInFeatureEnabled() {
+		if active, ok := HomeKombifySignInActive(root); ok {
+			allowed, err := resolvedKombifyLaunchHosts(options)
+			if err == nil && len(allowed) > 0 {
+				config.KombifySignInEnabled = true
+				config.KombifySignInNodeID = active.Link.Key.Aud
+				config.KombifyLaunchHosts = allowed
+			}
+		}
+	}
 	return config, nil
+}
+
+func resolvedKombifyLaunchHosts(options HomeHubOptions) ([]string, error) {
+	hosts := append([]string{}, options.KombifyLaunchHosts...)
+	if options.AdditionalKombifyLaunchHosts != nil {
+		extra, err := options.AdditionalKombifyLaunchHosts()
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range extra {
+			if !slices.Contains(hosts, h) {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	slices.Sort(hosts)
+	return hosts, nil
+}
+
+func registerHomeKombifySignInRoutes(mux *http.ServeMux, root string, options HomeHubOptions) {
+	mux.HandleFunc("POST "+HomeKombifySignInStartPath, func(w http.ResponseWriter, r *http.Request) {
+		if !HomeKombifySignInFeatureEnabled() {
+			denyHomeIdentity(w, http.StatusForbidden, "kombify_signin_disabled", false)
+			return
+		}
+		hub, ok := homeHubOrigin(root)
+		if !ok || r.Header.Get("Origin") != hub {
+			denyHomeIdentity(w, http.StatusForbidden, "origin_refused", false)
+			return
+		}
+		var body struct {
+			Host   string `json:"host"`
+			Target string `json:"target"`
+			State  string `json:"state"`
+		}
+		if !decodeHomeJSON(r.Body, homeHubMaxBodyBytes, &body, false) {
+			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
+			return
+		}
+		allowed, err := resolvedKombifyLaunchHosts(options)
+		if err != nil {
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "routes_unavailable", true)
+			return
+		}
+		challenge, err := StartHomeKombifySignIn(root, HomeKombifySignInStartRequest{
+			Host:         body.Host,
+			Target:       body.Target,
+			State:        body.State,
+			Proof:        r.Header.Get("DPoP"),
+			AllowedHosts: allowed,
+		}, time.Now())
+		switch {
+		case errors.Is(err, ErrHomeKombifySignInDisabled):
+			denyHomeIdentity(w, http.StatusForbidden, "kombify_signin_disabled", false)
+		case errors.Is(err, ErrHomeKombifySignInRateLimited):
+			denyHomeIdentity(w, http.StatusTooManyRequests, "rate_limited", true)
+		case err != nil:
+			denyHomeIdentity(w, http.StatusUnauthorized, "kombify_signin_refused", false)
+		default:
+			writeHomeIdentityJSON(w, http.StatusOK, challenge)
+		}
+	})
+	mux.HandleFunc("POST "+HomeKombifySignInCompletePath, func(w http.ResponseWriter, r *http.Request) {
+		if !HomeKombifySignInFeatureEnabled() {
+			denyHomeIdentity(w, http.StatusForbidden, "kombify_signin_disabled", false)
+			return
+		}
+		hub, ok := homeHubOrigin(root)
+		if !ok || r.Header.Get("Origin") != hub {
+			denyHomeIdentity(w, http.StatusForbidden, "origin_refused", false)
+			return
+		}
+		var body struct {
+			Nonce     string `json:"nonce"`
+			Assertion string `json:"assertion"`
+		}
+		if !decodeHomeJSON(r.Body, homeHubMaxBodyBytes, &body, false) {
+			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
+			return
+		}
+		redirect, err := CompleteHomeKombifySignIn(root, HomeKombifySignInCompleteRequest{
+			Nonce:     body.Nonce,
+			Assertion: body.Assertion,
+			Proof:     r.Header.Get("DPoP"),
+		}, time.Now())
+		switch {
+		case errors.Is(err, ErrHomeKombifySignInDisabled):
+			denyHomeIdentity(w, http.StatusForbidden, "kombify_signin_disabled", false)
+		case errors.Is(err, ErrHomeKombifySignInRateLimited):
+			denyHomeIdentity(w, http.StatusTooManyRequests, "rate_limited", true)
+		case err != nil:
+			denyHomeIdentity(w, http.StatusUnauthorized, "kombify_signin_refused", false)
+		default:
+			writeHomeIdentityJSON(w, http.StatusOK, redirect)
+		}
+	})
 }
 
 // homeHubHost serves only the Hub host. The routers send nothing else here; a

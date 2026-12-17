@@ -1,10 +1,12 @@
 package commands
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
@@ -13,15 +15,14 @@ import (
 // Native --kit previews use the embedded CUE catalog instead.
 func kitOptionalUseCases() []choice {
 	return []choice{
-		{Key: "files", Display: "Files", Description: "File storage and sharing (Cloudreve)", IsDefault: true},
+		{Key: "files", Display: "Files & Documents", Description: "File storage, sharing and optional Paperless-ngx archive (Cloudreve)", IsDefault: true},
 		{Key: "photos", Display: "Photos", Description: "Photo gallery and memories (Immich)", IsDefault: true},
 		{Key: "vault", Display: "Vault", Description: "Password management (Vaultwarden)", IsDefault: true},
 		{Key: "media", Display: "Media", Description: "Media streaming (Jellyfin)"},
 		{Key: "smart-home", Display: "Smart Home", Description: "Home automation (Home Assistant)"},
-		{Key: "ai", Display: "Private AI", Description: "Local chat (Ollama and Open WebUI)"},
-		{Key: "dev", Display: "Developer Platform", Description: "Private Git hosting (Gitea)"},
-		{Key: "documents", Display: "Documents", Description: "Document OCR and search (Paperless-ngx)"},
-		{Key: "mail", Display: "Mail", Description: "Webmail for your existing mailbox (Roundcube)"},
+		{Key: "ai", Display: "Private AI", Description: "Local models, chat, assistants and Paperclip (Ollama and Open WebUI)"},
+		{Key: "dev", Display: "Developer Platform", Description: "Self-hosted Git, CI/CD, agent orchestrators and test emulators (Gitea/Forgejo)"},
+		{Key: "mail", Display: "Mail", Description: "Client-first webmail with optional Cloud Stalwart server (Roundcube)"},
 	}
 }
 
@@ -98,7 +99,21 @@ func init() {
 	useCasesPickCmd.Flags().StringVar(&useCasesKit, "kit", "", "Preview main use cases admitted by this kit at standard profiles; observe this host by default")
 	useCasesPickCmd.Flags().StringVar(&useCasesInventory, "inventory", "", "Read capacity from this Inventory instead of observing the local host; requires --kit and --node")
 	useCasesPickCmd.Flags().StringVar(&useCasesNode, "node", "", "Explicit Inventory node for the kit capacity preview")
-	useCasesCmd.AddCommand(useCasesPickCmd)
+	var kit string
+	platform := &cobra.Command{
+		Use: "platform", Short: "Print the embedded Layer 1/2 platform catalog as JSON", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			catalog, err := architecturev2.EmbeddedPlatformCatalog(kit)
+			if err != nil {
+				return err
+			}
+			encoder := json.NewEncoder(cmd.OutOrStdout())
+			encoder.SetIndent("", "  ")
+			return encoder.Encode(catalog)
+		},
+	}
+	platform.Flags().StringVar(&kit, "kit", "", "Limit platform services to this kit")
+	useCasesCmd.AddCommand(useCasesPickCmd, platform, newUseCasesListCommand())
 	rootCmd.AddCommand(useCasesCmd)
 }
 

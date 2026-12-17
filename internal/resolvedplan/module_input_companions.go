@@ -218,6 +218,8 @@ func validateWorkloadCompanionPlacement(workloads, modules []any) error {
 		order = append(order, id)
 	}
 	peersByModule := map[string][]string{}
+	peerNetworksByModule := map[string][]struct{ workloadRef, networkRef string }{}
+	networksByModule := map[string][]string{}
 	for index, raw := range modules {
 		path := fmt.Sprintf("modules[%d]", index)
 		module, err := asObject(raw, path)
@@ -238,19 +240,42 @@ func validateWorkloadCompanionPlacement(workloads, modules []any) error {
 			if !ok {
 				continue
 			}
+			netRefs, _ := component["networkRefs"].([]any)
+			for _, rawNet := range netRefs {
+				if netRef, _ := rawNet.(string); netRef != "" && !slices.Contains(networksByModule[id], netRef) {
+					networksByModule[id] = append(networksByModule[id], netRef)
+				}
+			}
 			peers, _ := component["peerNetworks"].([]any)
 			for _, rawPeer := range peers {
 				peer, ok := rawPeer.(map[string]any)
 				if !ok {
 					return fmt.Errorf("%s peer network is not an object", path)
 				}
-				if ref, _ := peer["workloadRef"].(string); ref != "" {
+				ref, _ := peer["workloadRef"].(string)
+				netRef, _ := peer["networkRef"].(string)
+				if ref != "" {
 					peersByModule[id] = append(peersByModule[id], ref)
+					peerNetworksByModule[id] = append(peerNetworksByModule[id], struct{ workloadRef, networkRef string }{workloadRef: ref, networkRef: netRef})
 				}
 			}
 		}
 	}
 	for _, id := range order {
+		if moduleByWorkload[id] == "stackkits-euro-office-runtime" {
+			if _, selected := nodesByWorkload["files"]; !selected {
+				return fail(ErrContractConflict, "spec.workloads."+id,
+					"add-on workload %q (Euro-Office) requires workload %q with alternative %q on the same node; select files=nextcloud or omit %q",
+					id, "files", "nextcloud", id)
+			}
+			for _, peer := range peerNetworksByModule[moduleByWorkload[id]] {
+				if peer.workloadRef == "files" && peer.networkRef != "" && !slices.Contains(networksByModule[moduleByWorkload["files"]], peer.networkRef) {
+					return fail(ErrContractConflict, "spec.workloads."+id,
+						"add-on workload %q (Euro-Office) joins network %q of workload %q, which is provided by alternative %q (not %q); select files=nextcloud or omit %q",
+						id, peer.networkRef, peer.workloadRef, "nextcloud", moduleByWorkload["files"], id)
+				}
+			}
+		}
 		for _, peerRef := range sortStringsUnique(peersByModule[moduleByWorkload[id]]) {
 			primary, selected := nodesByWorkload[peerRef]
 			if !selected || peerRef == id {

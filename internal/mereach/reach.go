@@ -10,7 +10,10 @@ package mereach
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -23,14 +26,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/hostcustody"
 )
 
+var (
+	// Zone is the shared managed parent domain of every homelab base, loaded
+	// from foundation/architecture_v2.cue (#ManagedAddressParentDomainV1) via
+	// foundation/managed_domains.go.
+	Zone = foundation.ManagedAddressParentDomain
+	// SignInParentDomain is the dedicated managed sign-in parent domain, loaded
+	// from foundation/architecture_v2.cue (#ManagedSignInParentDomainV1) via
+	// foundation/managed_domains.go.
+	SignInParentDomain = foundation.ManagedSignInParentDomain
+	// DefaultAPI is Me's pinned public API root, loaded from
+	// foundation/architecture_v2.cue (#KombifyMeAPIBaseV1) independently of Zone.
+	DefaultAPI = foundation.KombifyMeAPIBase
+)
+
 const (
-	// Zone is the shared parent of every homelab base.
-	Zone = "kombify.me"
-	// DefaultAPI is Me's public API root.
-	DefaultAPI = "https://kombify.me/_kombify/api/v1"
 	// RemoteListenerIngress is the only ingress tunnel mode may carry: the
 	// Access Gate's remote entrypoint on the connector network.
 	RemoteListenerIngress = "http://stackkit-remote-listener.internal:8000"
@@ -38,14 +52,27 @@ const (
 	registrationAPIVersion = "stackkit.kombify-me-registration/v1"
 	custodyDirName         = "kombify-me"
 	registrationName       = "registration.json"
+	enrollmentKeyName      = "enrollment-ed25519.key"
 	maxResponseBytes       = 256 << 10
+
+	// StatusActive identifies a verified Me registration with an allocated base.
+	StatusActive = "active"
+	// StatusPendingVerification identifies a Me registration whose verification
+	// email has not been clicked yet.
+	StatusPendingVerification = "pending_verification"
 )
 
 var (
-	baseLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
-	apiKey    = regexp.MustCompile(`^kbi_[A-Za-z0-9_-]{16,128}$`)
+	baseLabel         = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
+	apiKey            = regexp.MustCompile(`^kbi_[A-Za-z0-9_-]{16,128}$`)
+	deviceFingerprint = regexp.MustCompile(`^[a-f0-9]{12}$`)
+	publicKeyB64URL   = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
+	signatureB64URL   = regexp.MustCompile(`^[A-Za-z0-9_-]{86}$`)
+	challengeNonceHex = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	// ErrNoRegistration reports a homelab without a Me registration in custody.
-	ErrNoRegistration = errors.New("mereach: no Me registration in custody; run 'sudo stackkit reach registration set'")
+	ErrNoRegistration = errors.New("mereach: no Me registration in custody; run 'stackkit reach registration enroll' or 'stackkit reach registration set'")
+	// ErrRegistrationPending reports a saved Me registration awaiting email verification.
+	ErrRegistrationPending = errors.New("mereach: Me registration is awaiting email verification")
 )
 
 // BaseOf returns the Me base of a homelab domain <base>.kombify.me.
@@ -58,20 +85,79 @@ func BaseOf(domain string) (string, bool) {
 	return base, true
 }
 
-// Registration is the homelab's own Me registration: its base and the
-// registration key Me answered once.
+// Registration is the homelab's own Me registration: its base, its Ed25519
+// proof-of-possession enrollment metadata, and the registration key Me
+// answered once. Pre-migration legacy registrations (without EnrollmentID /
+// PublicKey) continue to load unchanged. While awaiting email verification,
+// Base may be empty and Status is StatusPendingVerification; LoadRegistration
+// refuses pending entries fail-closed until verified and allocated.
 type Registration struct {
-	APIVersion string `json:"apiVersion"`
-	Base       string `json:"base"`
-	API        string `json:"api"`
-	APIKey     string `json:"apiKey"`
+	APIVersion        string `json:"apiVersion"`
+	Base              string `json:"base,omitempty"`
+	API               string `json:"api"`
+	APIKey            string `json:"apiKey"`
+	UserID            string `json:"userId,omitempty"`
+	EnrollmentID      string `json:"enrollmentId,omitempty"`
+	PublicKey         string `json:"publicKey,omitempty"`
+	KeyLabel          string `json:"keyLabel,omitempty"`
+	DeviceFingerprint string `json:"deviceFingerprint,omitempty"`
+	Email             string `json:"email,omitempty"`
+	HomelabName       string `json:"homelabName,omitempty"`
+	Status            string `json:"status,omitempty"`
 }
 
 func custodyDir(workspace string) string {
 	return filepath.Join(workspace, ".stackkit", "custody", custodyDirName)
 }
 
-// SaveRegistration stores the registration 0600 in Owner custody.
+func enrollmentKeyPath(workspace string) string {
+	return filepath.Join(custodyDir(workspace), enrollmentKeyName)
+}
+
+func saveEnrollmentPrivateKey(workspace string, privateKey ed25519.PrivateKey) error {
+	if len(privateKey) != ed25519.PrivateKeySize {
+		return errors.New("mereach: invalid Ed25519 enrollment private key")
+	}
+	pkcs8, err := x509.MarshalPKCS8PrivateKey(privateKey)
+	if err != nil {
+		return fmt.Errorf("mereach: marshal Ed25519 enrollment key: %w", err)
+	}
+	block := pem.EncodeToMemory(&pem.Block{
+		Type:  "PRIVATE KEY",
+		Bytes: pkcs8,
+	})
+	return writePrivate(enrollmentKeyPath(workspace), block)
+}
+
+func loadEnrollmentPrivateKey(workspace string) (ed25519.PrivateKey, error) {
+	raw, err := os.ReadFile(enrollmentKeyPath(workspace))
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		return nil, errors.New("mereach: enrollment key in custody is not valid PEM")
+	}
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		return nil, fmt.Errorf("mereach: parse enrollment key in custody: %w", err)
+	}
+	key, ok := parsed.(ed25519.PrivateKey)
+	if !ok || len(key) != ed25519.PrivateKeySize {
+		return nil, errors.New("mereach: enrollment key in custody is not Ed25519")
+	}
+	return key, nil
+}
+
+func removeEnrollmentPrivateKey(workspace string) error {
+	err := os.Remove(enrollmentKeyPath(workspace))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// SaveRegistration stores a verified, base-bound registration 0600 in Owner custody.
 func SaveRegistration(workspace string, registration Registration) error {
 	if !baseLabel.MatchString(registration.Base) || !apiKey.MatchString(registration.APIKey) {
 		return errors.New("mereach: the registration needs a base label and a kbi_ registration key")
@@ -80,6 +166,12 @@ func SaveRegistration(workspace string, registration Registration) error {
 		return err
 	}
 	registration.APIVersion = registrationAPIVersion
+	if registration.Status == "" {
+		registration.Status = StatusActive
+	}
+	if registration.Status != StatusActive {
+		return errors.New("mereach: SaveRegistration requires an active registration")
+	}
 	raw, err := json.Marshal(registration)
 	if err != nil {
 		return err
@@ -87,8 +179,37 @@ func SaveRegistration(workspace string, registration Registration) error {
 	return writePrivate(filepath.Join(custodyDir(workspace), registrationName), raw)
 }
 
-// LoadRegistration reads the registration from Owner custody.
-func LoadRegistration(workspace string) (Registration, error) {
+// SavePendingRegistration stores a pending verification registration 0600 in
+// Owner custody so resume continues with the one-time API key and Ed25519
+// custody key after the person clicks the emailed verification link.
+func SavePendingRegistration(workspace string, registration Registration) error {
+	if !apiKey.MatchString(registration.APIKey) {
+		return errors.New("mereach: a pending registration needs a kbi_ key")
+	}
+	if !publicKeyB64URL.MatchString(registration.PublicKey) && !deviceFingerprint.MatchString(registration.DeviceFingerprint) {
+		return errors.New("mereach: a pending registration needs an Ed25519 public key (or legacy device fingerprint)")
+	}
+	if strings.TrimSpace(registration.Email) == "" {
+		return errors.New("mereach: a pending registration needs the owner email address")
+	}
+	if err := validAPI(registration.API); err != nil {
+		return err
+	}
+	if registration.Base != "" && !baseLabel.MatchString(registration.Base) {
+		return errors.New("mereach: invalid base label on pending registration")
+	}
+	registration.APIVersion = registrationAPIVersion
+	registration.Status = StatusPendingVerification
+	raw, err := json.Marshal(registration)
+	if err != nil {
+		return err
+	}
+	return writePrivate(filepath.Join(custodyDir(workspace), registrationName), raw)
+}
+
+// LoadStoredRegistration reads either a pending or an active registration from
+// Owner custody without assuming verification is complete.
+func LoadStoredRegistration(workspace string) (Registration, error) {
 	raw, err := os.ReadFile(filepath.Join(custodyDir(workspace), registrationName))
 	if errors.Is(err, os.ErrNotExist) {
 		return Registration{}, ErrNoRegistration
@@ -98,35 +219,75 @@ func LoadRegistration(workspace string) (Registration, error) {
 	}
 	var registration Registration
 	if json.Unmarshal(raw, &registration) != nil || registration.APIVersion != registrationAPIVersion ||
-		!baseLabel.MatchString(registration.Base) || !apiKey.MatchString(registration.APIKey) || validAPI(registration.API) != nil {
+		!apiKey.MatchString(registration.APIKey) || validAPI(registration.API) != nil {
 		return Registration{}, errors.New("mereach: the Me registration in custody is invalid")
+	}
+	switch registration.Status {
+	case "", StatusActive:
+		if !baseLabel.MatchString(registration.Base) {
+			return Registration{}, errors.New("mereach: the Me registration in custody is invalid")
+		}
+		registration.Status = StatusActive
+	case StatusPendingVerification:
+		if registration.Base != "" && !baseLabel.MatchString(registration.Base) {
+			return Registration{}, errors.New("mereach: the pending Me registration in custody is invalid")
+		}
+		if registration.PublicKey != "" && !publicKeyB64URL.MatchString(registration.PublicKey) {
+			return Registration{}, errors.New("mereach: the pending Me registration public key is invalid")
+		}
+		if registration.DeviceFingerprint != "" && !deviceFingerprint.MatchString(registration.DeviceFingerprint) {
+			return Registration{}, errors.New("mereach: the pending Me registration fingerprint is invalid")
+		}
+	default:
+		return Registration{}, errors.New("mereach: the Me registration in custody has an unknown status")
 	}
 	return registration, nil
 }
 
-// RemoveRegistration deletes the registration from custody.
-func RemoveRegistration(workspace string) error {
-	err := os.Remove(filepath.Join(custodyDir(workspace), registrationName))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// LoadRegistration reads an active, base-bound registration from Owner custody.
+// Pending registrations fail closed with ErrRegistrationPending.
+func LoadRegistration(workspace string) (Registration, error) {
+	registration, err := LoadStoredRegistration(workspace)
+	if err != nil {
+		return Registration{}, err
 	}
-	return err
+	if registration.Status != StatusActive || !baseLabel.MatchString(registration.Base) {
+		return Registration{}, ErrRegistrationPending
+	}
+	return registration, nil
 }
 
-// validAPI admits Me's https API root, or plain http only on a loopback or
-// private development address (a local Me Worker).
+// RemoveRegistration deletes the registration and its Ed25519 enrollment
+// custody key together from Owner custody.
+func RemoveRegistration(workspace string) error {
+	regErr := os.Remove(filepath.Join(custodyDir(workspace), registrationName))
+	if errors.Is(regErr, os.ErrNotExist) {
+		regErr = nil
+	}
+	keyErr := removeEnrollmentPrivateKey(workspace)
+	if regErr != nil {
+		return regErr
+	}
+	return keyErr
+}
+
+// validAPI pins Me calls to DefaultAPI (from foundation/architecture_v2.cue)
+// or a loopback address for local development Workers and tests. Arbitrary
+// remote hosts are rejected fail-closed so enrollment and keys cannot be
+// diverted.
 func validAPI(raw string) error {
-	parsed, err := url.Parse(raw)
+	normalized := strings.TrimRight(strings.TrimSpace(raw), "/")
+	parsed, err := url.Parse(normalized)
 	if err != nil || parsed.Host == "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
 		return errors.New("mereach: the Me API must be an absolute URL without query, fragment or credentials")
 	}
-	if parsed.Scheme == "https" {
+	if strings.EqualFold(normalized, strings.TrimRight(DefaultAPI, "/")) {
 		return nil
 	}
-	if address, err := netip.ParseAddr(parsed.Hostname()); err == nil && parsed.Scheme == "http" && address.IsLoopback() {
+	if address, err := netip.ParseAddr(parsed.Hostname()); err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && address.IsLoopback() {
 		return nil
 	}
-	return errors.New("mereach: the Me API must use https (plain http only for a development Worker on loopback)")
+	return fmt.Errorf("mereach: the Me API must be %s (loopback only for local development Workers)", DefaultAPI)
 }
 
 // Client calls Me with the homelab's own registration key.
@@ -135,16 +296,112 @@ type Client struct {
 	HTTP         *http.Client
 }
 
-// APIError is Me's error answer.
+// UserGuidance is the structured user guidance object carried by Gateway
+// protected-route denial envelopes (protected-route-denial.ts).
+type UserGuidance struct {
+	Title     string   `json:"title,omitempty"`
+	Body      string   `json:"body,omitempty"`
+	NextSteps []string `json:"next_steps,omitempty"`
+}
+
+// APIError is Me's or Gateway's error answer.
 type APIError struct {
-	Status    int
-	Code      string `json:"error_code"`
-	Message   string `json:"error"`
-	Retryable bool   `json:"retryable"`
+	Status       int
+	Code         string        `json:"error_code"`
+	Reason       string        `json:"reason,omitempty"`
+	ReasonCode   string        `json:"reason_code,omitempty"`
+	Message      string        `json:"error"`
+	Detail       string        `json:"detail,omitempty"`
+	UserGuidance *UserGuidance `json:"user_guidance,omitempty"`
+	Retryable    bool          `json:"retryable"`
+	DecodeErr    error         `json:"-"`
+}
+
+func parseAPIError(status int, raw []byte) *APIError {
+	apiErr := &APIError{Status: status}
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		apiErr.Message = http.StatusText(status)
+		return apiErr
+	}
+	if err := json.Unmarshal(trimmed, apiErr); err != nil {
+		apiErr.DecodeErr = err
+		apiErr.Message = fmt.Sprintf("unreadable error response (%s)", http.StatusText(status))
+		return apiErr
+	}
+	if strings.TrimSpace(apiErr.Code) == "" && strings.TrimSpace(apiErr.ReasonCode) != "" {
+		apiErr.Code = strings.TrimSpace(apiErr.ReasonCode)
+	}
+	return apiErr
+}
+
+// IsPlanEntitlementRefusal reports Gateway's me_ingress_plan_required denial.
+func (e *APIError) IsPlanEntitlementRefusal() bool {
+	if e == nil {
+		return false
+	}
+	for _, field := range []string{e.Code, e.ReasonCode, e.Reason} {
+		if strings.EqualFold(strings.TrimSpace(field), "me_ingress_plan_required") {
+			return true
+		}
+	}
+	return strings.Contains(strings.ToLower(e.Message), "me_ingress_plan_required") ||
+		strings.Contains(strings.ToLower(e.Detail), "me_ingress_plan_required")
+}
+
+// PlanEntitlementGuidance returns Gateway's own user_guidance (title, body,
+// next_steps) without inventing alternate policy wording.
+func (e *APIError) PlanEntitlementGuidance() string {
+	if e == nil {
+		return ""
+	}
+	if e.UserGuidance != nil {
+		var parts []string
+		if title := strings.TrimSpace(e.UserGuidance.Title); title != "" {
+			parts = append(parts, title)
+		}
+		if body := strings.TrimSpace(e.UserGuidance.Body); body != "" {
+			parts = append(parts, body)
+		}
+		for _, step := range e.UserGuidance.NextSteps {
+			if trimmed := strings.TrimSpace(step); trimmed != "" {
+				parts = append(parts, "- "+trimmed)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n")
+		}
+	}
+	for _, part := range []string{strings.TrimSpace(e.Detail), strings.TrimSpace(e.Message)} {
+		if part != "" {
+			return part
+		}
+	}
+	return e.Error()
+}
+
+// IsQuotaExceeded reports Me's 429 quota/cap refusal (distinct from rate limits).
+func (e *APIError) IsQuotaExceeded() bool {
+	if e == nil || e.Status != http.StatusTooManyRequests {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(e.Code), "quota_exceeded") || strings.EqualFold(strings.TrimSpace(e.ReasonCode), "quota_exceeded") {
+		return true
+	}
+	msg := strings.ToLower(e.Message)
+	return strings.Contains(msg, "limit reached") || strings.Contains(msg, "quota")
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("kombify Me answered %d %s: %s", e.Status, e.Code, e.Message)
+	code := strings.TrimSpace(e.Code)
+	msg := strings.TrimSpace(e.Message)
+	if e.DecodeErr != nil {
+		return fmt.Sprintf("kombify Me answered %d: %s", e.Status, msg)
+	}
+	if code == "" {
+		return fmt.Sprintf("kombify Me answered %d: %s", e.Status, msg)
+	}
+	return fmt.Sprintf("kombify Me answered %d %s: %s", e.Status, code, msg)
 }
 
 // DNSRecord is one record of the tunnel view.
@@ -233,8 +490,7 @@ func (c Client) do(ctx context.Context, method, path string, body any, out any) 
 			}
 			return nil
 		}
-		apiErr := &APIError{Status: response.StatusCode}
-		_ = json.Unmarshal(raw, apiErr)
+		apiErr := parseAPIError(response.StatusCode, raw)
 		if !apiErr.Retryable {
 			return apiErr
 		}

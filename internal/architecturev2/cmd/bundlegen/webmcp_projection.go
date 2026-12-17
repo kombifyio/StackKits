@@ -28,10 +28,11 @@ type webMCPProjectionDocument struct {
 }
 
 type computeTierFitsDocument struct {
-	SchemaVersion string                   `json:"schemaVersion"`
-	SourceSchema  string                   `json:"sourceSchema"`
-	UseCases      []usecasecatalog.UseCase `json:"useCases"`
-	ContentDigest string                   `json:"contentDigest"`
+	PlatformCatalog usecasecatalog.PlatformCatalog `json:"platformCatalog"`
+	SchemaVersion   string                         `json:"schemaVersion"`
+	SourceSchema    string                         `json:"sourceSchema"`
+	UseCases        []usecasecatalog.UseCase       `json:"useCases"`
+	ContentDigest   string                         `json:"contentDigest"`
 }
 
 type operationsDocument struct {
@@ -44,7 +45,7 @@ type operationsDocument struct {
 // and returns deterministic, redacted JSON documents. No generated bundle
 // bytes or browser code are involved in this projection.
 func generateWebMCPProjectionDocuments(repoRoot string) ([]webMCPProjectionDocument, error) {
-	useCases, err := usecasecatalog.LoadUseCaseComputeTiers(repoRoot)
+	useCases, platform, err := usecasecatalog.LoadPickerCatalogs(repoRoot)
 	if err != nil {
 		return nil, fmt.Errorf("load use-case compute-tier authority: %w", err)
 	}
@@ -58,9 +59,10 @@ func generateWebMCPProjectionDocuments(repoRoot string) ([]webMCPProjectionDocum
 		}
 	}
 	compute := computeTierFitsDocument{
-		SchemaVersion: computeTierFitsSchema,
-		SourceSchema:  usecasecatalog.UseCaseSchema,
-		UseCases:      useCases,
+		PlatformCatalog: platform,
+		SchemaVersion:   computeTierFitsSchema,
+		SourceSchema:    usecasecatalog.UseCaseSchema,
+		UseCases:        useCases,
 	}
 	if err := validatePublicProjectionValue(compute); err != nil {
 		return nil, fmt.Errorf("validate compute-tier projection: %w", err)

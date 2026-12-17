@@ -14,7 +14,7 @@ import (
 )
 
 // The identity bootstrap order of the homelab identity target (§5, §9,
-// §14.2): init fixed the identity origin before any passkey exists; this
+// §14.2): init recorded the identity origin before any passkey exists; this
 // command then takes the applied Authority through the Owner passkey on that
 // origin, the Home trust, the recovery key and code (shown once) with the
 // first recovery set, and the Owner's first device enrolled at home in the
@@ -33,6 +33,7 @@ type identitySetupResult struct {
 	// the current identity origin; nothing reports recovery complete before.
 	RecoveryReady    bool     `json:"recoveryReady"`
 	HubURL           string   `json:"hubUrl"`
+	CompanionLink    string   `json:"companionLink,omitempty"`
 	FirstOwnerDevice string   `json:"firstOwnerDevice"`
 	NextSteps        []string `json:"nextSteps"`
 	Error            string   `json:"error,omitempty"`
@@ -47,7 +48,7 @@ func newSetupIdentityCommand() *cobra.Command {
 		Short: "Finish the identity bootstrap: Owner passkey, recovery key and code, first Owner device",
 		Long: `Finish the homelab identity bootstrap on the applied Authority, in order:
 
-  1. the Owner passkey on the identity origin init fixed (the activation link
+  1. the Owner passkey on the identity origin recorded during init (the activation link
      is printed and the command waits for the passkey);
   2. the Owner-signed Home trust that every passkey and device check uses;
   3. the recovery key and recovery code, shown exactly once, and the first
@@ -168,12 +169,18 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 		}
 	}
 
+	if address, addressErr := identity.HomeCompanionEnrollmentAddress(root); addressErr == nil {
+		result.CompanionLink = identity.HomeCompanionEnrollmentLink(address)
+		if !quiet {
+			_, _ = fmt.Fprintln(out, "Open on your phone to review the Homelab address in Companion:", result.CompanionLink)
+		}
+	}
 	if result.FirstOwnerDevice, err = awaitFirstOwnerDevice(ctx, root, trust.PocketID.Subject, result.HubURL, out, wait); err != nil {
 		return result, err
 	}
 	result.NextSteps = []string{
 		"stackkit backup schedule enable --owner-approve (scheduled backups also write the recovery set)",
-		"stackkit user add <name> --owner-approve for each household member; members enroll their own devices in the Hub",
+		"invite each person with explicit app access, for example stackkit user add <name> --email <email> --app photos --owner-approve",
 	}
 	readiness, err := identity.LoadRecoverySetReadiness(root)
 	if err != nil {
@@ -225,14 +232,9 @@ func awaitOwnerPasskey(ctx context.Context, service *localowner.Service, out io.
 
 func awaitFirstOwnerDevice(ctx context.Context, root, owner, hub string, out io.Writer, wait time.Duration) (string, error) {
 	find := func() string {
-		devices, err := identity.ListHomeDevices(root)
-		if err != nil {
-			return ""
-		}
-		for _, device := range devices {
-			if device.AccountSubject == owner && device.Active(time.Now()) {
-				return device.Name
-			}
+		device, ok, err := identity.CurrentOwnerDevice(root, owner, time.Now())
+		if err == nil && ok {
+			return device.Name
 		}
 		return ""
 	}

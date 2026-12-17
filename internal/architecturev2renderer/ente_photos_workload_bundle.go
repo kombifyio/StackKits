@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
 
 const (
-	entePhotosWorkloadModuleID    = "stackkits-ente-photos-runtime"
+	entePhotosWorkloadModuleID    = engine.EntePhotosModuleRef
 	entePhotosWorkloadRef         = "photos"
 	entePhotosWorkloadUnitID      = "ente-gateway"
 	entePhotosWorkloadTemplateRef = "builtin://workloads/ente-photos/bundle/v1.json"
@@ -19,21 +22,27 @@ const (
 	entePhotosWorkloadOutputRef   = "workloads/ente-photos/bundle.json"
 	entePhotosHTTPPort            = 8080
 	entePhotosGatewayConfigPath   = "/etc/nginx/conf.d/default.conf"
+
+	// EntePhotosDisableRegistrationSettingRef is the governed boolean workload
+	// setting that locks new account registration after initial enrollment.
+	EntePhotosDisableRegistrationSettingRef = engine.EntePhotosDisableRegistrationSettingRef
+	entePhotosDisableRegistrationEnvVar     = engine.EntePhotosDisableRegistrationEnvVar
 )
 
-const entePhotosWorkloadRendererSchema = `stackkit.workload-bundle/v2|EntePhotosWorkloadBundle|application-adapter|route:authority-bound-module-route-v1:multi-endpoint:web,accounts,api,s3|provider-lifecycle:not-owned|components:ente-gateway,ente-web,ente-museum,ente-postgres,ente-s3|health:http-stackkit-healthz-8080|secret-material:not-included|custody-files:museum,s3|cors:same-domain`
+const entePhotosWorkloadRendererSchema = `stackkit.workload-bundle/v2|EntePhotosWorkloadBundle|application-adapter|route:authority-bound-module-route-v1:multi-endpoint:web,accounts,api,s3:private-only|provider-lifecycle:not-owned|components:ente-gateway,ente-web,ente-museum,ente-postgres,ente-s3|health:http-stackkit-healthz-8080|secret-material:not-included|custody-files:museum,s3|cors:same-domain|registration:disable-registration:owner-setting-bool:default-false`
 
 // EntePhotosWorkloadBundleDescriptor is the closed, credential-free runtime
 // artifact accepted by the selected application adapter.
 type EntePhotosWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
+	WorkloadRef         string
+	ModuleRef           string
+	Release             string
+	SiteRef             string
+	NodeRef             string
+	InstanceRef         string
+	DisableRegistration bool
+	Components          []SelectedPaaSWorkloadComponentDescriptor
+	Route               ApplicationDeliveryRouteDescriptor
 }
 
 // EntePhotosEndpoints holds the authoritative hosts derived from the primary
@@ -48,17 +57,17 @@ type EntePhotosEndpoints struct {
 // EntePhotosEndpointsForHost derives the sibling hosts on the same authoritative
 // base domain from the primary Photos route host (e.g. photos.example.test ->
 // photos-accounts.example.test, photos-api.example.test, photos-s3.example.test).
+// All validation and lowercase normalization live in internal/enteorigins.
 func EntePhotosEndpointsForHost(host string) (EntePhotosEndpoints, error) {
-	trimmed := strings.TrimSpace(host)
-	label, rest, ok := strings.Cut(trimmed, ".")
-	if !ok || label == "" || rest == "" || strings.ContainsAny(trimmed, " \t\r\n/\\$;\"'`") {
-		return EntePhotosEndpoints{}, fail(ErrInvalidPlan, "ente-photos.deliveryRoute.host", "Ente Photos requires a valid multi-label route host")
+	origins, err := enteorigins.DeriveHosts(host)
+	if err != nil {
+		return EntePhotosEndpoints{}, fail(ErrInvalidPlan, "ente-photos.deliveryRoute.host", "%v", err)
 	}
 	return EntePhotosEndpoints{
-		PhotosHost:   trimmed,
-		AccountsHost: label + "-accounts." + rest,
-		APIHost:      label + "-api." + rest,
-		S3Host:       label + "-s3." + rest,
+		PhotosHost:   origins.PhotosHost,
+		AccountsHost: origins.AccountsHost,
+		APIHost:      origins.APIHost,
+		S3Host:       origins.S3Host,
 	}, nil
 }
 
@@ -130,9 +139,17 @@ func ParseEntePhotosWorkloadBundle(data []byte) (EntePhotosWorkloadBundleDescrip
 		bundle.Workload.Ref != entePhotosWorkloadRef || bundle.Workload.AlternativeRef != "ente-photos" ||
 		bundle.Workload.ModuleRef != entePhotosWorkloadModuleID || bundle.Workload.Release != enteMuseumRelease ||
 		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != entePhotosWorkloadUnitID ||
+		bundle.Workload.ReleaseOverride != nil ||
+		bundle.DataProfile != "" || bundle.OfflineBundle != nil || bundle.LocalNetwork != nil ||
+		len(bundle.ComputeProfile) != 0 || bundle.DaemonSocketPath != "" ||
 		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
 		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
 		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Ente Photos contract")
+	}
+	if bundle.Target.SiteRef == "" || strings.TrimSpace(bundle.Target.SiteRef) != bundle.Target.SiteRef ||
+		bundle.Target.NodeRef == "" || strings.TrimSpace(bundle.Target.NodeRef) != bundle.Target.NodeRef ||
+		bundle.Target.InstanceRef == "" || strings.TrimSpace(bundle.Target.InstanceRef) != bundle.Target.InstanceRef {
+		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".target", "Ente Photos requires an exact site, node, and instance target")
 	}
 	if !validEntePhotosSecretRefs(bundle.SecretRefs) {
 		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires exact opaque Ente Photos secret references")
@@ -143,15 +160,21 @@ func ParseEntePhotosWorkloadBundle(data []byte) (EntePhotosWorkloadBundleDescrip
 	if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, entePhotosWorkloadModuleID, entePhotosWorkloadRef, entePhotosHTTPPort, path+".deliveryRoute"); err != nil {
 		return EntePhotosWorkloadBundleDescriptor{}, err
 	}
+	if !slices.Contains(bundle.DeliveryRoute.OriginSiteRefs, bundle.Target.SiteRef) || !slices.Contains(bundle.DeliveryRoute.OriginNodeRefs, bundle.Target.NodeRef) {
+		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".target", "Ente Photos bundle target drifted from delivery route origin placement")
+	}
 	endpoints, err := entePhotosRouteEndpoints(bundle.DeliveryRoute)
 	if err != nil {
 		return EntePhotosWorkloadBundleDescriptor{}, err
+	}
+	if bundle.DeliveryRoute.Host != endpoints.PhotosHost {
+		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute.host", "Ente Photos rendered delivery route host must be lowercase normalized")
 	}
 	expectedConfig := entePhotosGatewayConfigFiles(endpoints)
 	if !reflect.DeepEqual(bundle.ConfigFiles, expectedConfig) {
 		return EntePhotosWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "Ente Photos gateway configuration differs from the governed route projection")
 	}
-	components, err := validateEntePhotosRuntimeComponents(bundle.Components, &endpoints, path+".components")
+	components, disableRegistration, err := validateEntePhotosRuntimeComponents(bundle.Components, &endpoints, path+".components")
 	if err != nil {
 		return EntePhotosWorkloadBundleDescriptor{}, err
 	}
@@ -161,7 +184,8 @@ func ParseEntePhotosWorkloadBundle(data []byte) (EntePhotosWorkloadBundleDescrip
 	descriptor := EntePhotosWorkloadBundleDescriptor{
 		WorkloadRef: entePhotosWorkloadRef, ModuleRef: entePhotosWorkloadModuleID, Release: enteMuseumRelease,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(components)), Route: bundle.DeliveryRoute.descriptor(),
+		DisableRegistration: disableRegistration,
+		Components:          make([]SelectedPaaSWorkloadComponentDescriptor, len(components)), Route: bundle.DeliveryRoute.descriptor(),
 	}
 	for index, component := range components {
 		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
@@ -195,12 +219,20 @@ func validateEntePhotosWorkloadUnit(unit RenderUnit, contract RendererContract) 
 	if selectedPaaSUnitHasDaemonAuthority(unit) {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "application adapter receives no daemon or socket authority")
 	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, entePhotosWorkloadModuleID, entePhotosWorkloadRef, entePhotosHTTPPort, path+".inputs")
+	deliveryRoute, settings, err := validateApplicationDeliveryInputsWithSettings(
+		unit, entePhotosWorkloadModuleID, entePhotosWorkloadRef, entePhotosHTTPPort,
+		[]string{EntePhotosDisableRegistrationSettingRef},
+		path+".inputs",
+	)
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
 	if deliveryRoute == nil {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Ente Photos requires a declared delivery route")
+	}
+	disableRegistration, err := parseOptionalBoolSetting(settings, EntePhotosDisableRegistrationSettingRef, path+".inputs")
+	if err != nil {
+		return selectedPaaSWorkloadBundle{}, err
 	}
 	if !sameStringSet(unit.SecretInputRefs(), entePhotosSecretSlots) {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Ente Photos requires exact database, encryption, hash, JWT, and S3 secret slots")
@@ -224,7 +256,7 @@ func validateEntePhotosWorkloadUnit(unit RenderUnit, contract RendererContract) 
 	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
 		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode component graph", err)
 	}
-	components, err = validateEntePhotosRuntimeComponents(components, nil, path+".runtime.components")
+	components, _, err = validateEntePhotosRuntimeComponents(components, nil, path+".runtime.components")
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
@@ -239,6 +271,13 @@ func validateEntePhotosWorkloadUnit(unit RenderUnit, contract RendererContract) 
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
+	if !slices.Contains(deliveryRoute.OriginSiteRefs, siteRef) || !slices.Contains(deliveryRoute.OriginNodeRefs, nodeRef) {
+		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Ente Photos render target drifted from delivery route origin placement")
+	}
+	normalizedRoute := *deliveryRoute
+	normalizedRoute.Host = routeEndpoints.PhotosHost
+	normalizedRoute.Path = enteorigins.RequiredPath
+	deliveryRoute = &normalizedRoute
 	for index := range components {
 		switch components[index].ID {
 		case "ente-web":
@@ -250,11 +289,15 @@ func validateEntePhotosWorkloadUnit(unit RenderUnit, contract RendererContract) 
 			if components[index].Environment == nil {
 				components[index].Environment = map[string]string{}
 			}
+			components[index].Environment[entePhotosDisableRegistrationEnvVar] = strconv.FormatBool(disableRegistration)
 			components[index].Environment["ENTE_S3_B2_EU_CEN_ENDPOINT"] = "https://" + routeEndpoints.S3Host
 			components[index].Environment["ENTE_APPS_ACCOUNTS"] = "https://" + routeEndpoints.AccountsHost
 			components[index].Environment["ENTE_WEBAUTHN_RPID"] = routeEndpoints.AccountsHost
 			components[index].Environment["ENTE_WEBAUTHN_RPORIGINS"] = "https://" + routeEndpoints.AccountsHost
 		}
+	}
+	if _, _, err := validateEntePhotosRuntimeComponents(components, &routeEndpoints, path+".runtime.components"); err != nil {
+		return selectedPaaSWorkloadBundle{}, err
 	}
 	bundle := selectedPaaSWorkloadBundle{
 		APIVersion:    "stackkit.workload-bundle/v2",
@@ -274,15 +317,57 @@ func validateEntePhotosWorkloadUnit(unit RenderUnit, contract RendererContract) 
 }
 
 func entePhotosRouteEndpoints(route *applicationDeliveryRoute) (EntePhotosEndpoints, error) {
-	origin, err := applicationHTTPSRootURL(route)
+	if route == nil {
+		return EntePhotosEndpoints{}, fail(ErrInvalidPlan, "ente-photos.deliveryRoute", "Ente Photos requires a declared delivery route")
+	}
+	origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+		Host:        route.Host,
+		Path:        route.Path,
+		Port:        route.Port,
+		Protocol:    route.Protocol,
+		Exposure:    route.Exposure,
+		IngressAuth: route.IngressAuth,
+		TLSRequired: route.TLS.Required,
+		TLSMode:     route.TLS.Mode,
+	})
 	if err != nil {
+		return EntePhotosEndpoints{}, fail(ErrInvalidPlan, "ente-photos.deliveryRoute", "%v", err)
+	}
+	if err := validateEntePhotosDeliveryRouteAccess(route.Access, "ente-photos.deliveryRoute.access"); err != nil {
 		return EntePhotosEndpoints{}, err
 	}
-	parsed, err := url.Parse(origin)
-	if err != nil || parsed.Hostname() == "" {
-		return EntePhotosEndpoints{}, fail(ErrInvalidPlan, "ente-photos.deliveryRoute", "route origin has no host")
+	return EntePhotosEndpoints{
+		PhotosHost:   origins.PhotosHost,
+		AccountsHost: origins.AccountsHost,
+		APIHost:      origins.APIHost,
+		S3Host:       origins.S3Host,
+	}, nil
+}
+
+func validateEntePhotosDeliveryRouteAccess(raw json.RawMessage, path string) error {
+	var access map[string]any
+	if err := json.Unmarshal(raw, &access); err != nil || access == nil {
+		return fail(ErrInvalidPlan, path, "Ente Photos route access must be a JSON object")
 	}
-	return EntePhotosEndpointsForHost(parsed.Hostname())
+	if rawPolicy, exists := access["policyExposure"]; exists {
+		policy, ok := rawPolicy.(string)
+		if !ok || !enteorigins.IsAllowedPolicyExposure(policy) {
+			return fail(ErrInvalidPlan, path+".policyExposure", "Ente Photos only admits local-only or remote-private policy exposure")
+		}
+	}
+	if rawExposure, exists := access["exposure"]; exists {
+		exposure, ok := rawExposure.(string)
+		if !ok || !enteorigins.IsAllowedExposure(exposure) {
+			return fail(ErrInvalidPlan, path+".exposure", "Ente Photos only admits local or remote-private exposure")
+		}
+	}
+	if rawMode, exists := access["mode"]; exists {
+		mode, ok := rawMode.(string)
+		if !ok || (!enteorigins.IsAllowedExposure(mode) && !enteorigins.IsAllowedPolicyExposure(mode)) {
+			return fail(ErrInvalidPlan, path+".mode", "Ente Photos only admits private access modes")
+		}
+	}
+	return nil
 }
 
 func entePhotosGatewayConfigFiles(endpoints EntePhotosEndpoints) []selectedPaaSConfigFile {
@@ -346,6 +431,9 @@ server {
     location / {
         proxy_pass http://ente-museum:8080;
         proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
         proxy_set_header Host $http_host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $remote_addr;
@@ -359,6 +447,8 @@ server {
     client_max_body_size 0;
     proxy_buffering off;
     proxy_request_buffering off;
+    proxy_read_timeout 3600s;
+    proxy_send_timeout 3600s;
     location / {
         if ($request_method = OPTIONS) {
             add_header Access-Control-Allow-Origin $ente_cors_origin always;
@@ -381,26 +471,27 @@ server {
 `, endpoints.PhotosHost, endpoints.AccountsHost, endpoints.PhotosHost, endpoints.AccountsHost, endpoints.APIHost, endpoints.S3Host)
 }
 
-func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeComponent, endpoints *EntePhotosEndpoints, path string) ([]selectedPaaSRuntimeComponent, error) {
+func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeComponent, endpoints *EntePhotosEndpoints, path string) ([]selectedPaaSRuntimeComponent, bool, error) {
 	if len(components) != 5 {
-		return nil, fail(ErrInvalidPlan, path, "requires ente-gateway, ente-web, ente-museum, ente-postgres and ente-s3")
+		return nil, false, fail(ErrInvalidPlan, path, "requires ente-gateway, ente-web, ente-museum, ente-postgres and ente-s3")
 	}
 	seen := map[string]bool{}
+	disableRegistration := false
 	for _, c := range components {
 		if seen[c.ID] || c.Lifecycle != "daemon" || len(c.OwnerEnvironment) != 0 ||
 			!exactStringList(c.NetworkRefs, []string{"ente-internal"}) || c.HomeIdentityAccess != nil || c.PocketIDClient != nil {
-			return nil, fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
+			return nil, false, fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
 		}
 		seen[c.ID] = true
 		switch c.ID {
 		case "ente-gateway":
 			if c.Role != "application" || c.Egress || len(c.Entrypoint) != 0 || len(c.Command) != 0 ||
 				c.Image.Ref != enteGatewayImageRef || c.Image.Digest != enteGatewayImageDigest ||
-				!exactStringList(c.DependsOn, []string{"ente-web", "ente-museum", "ente-s3"}) ||
+				!sameStringSet(c.DependsOn, []string{"ente-web", "ente-museum", "ente-s3"}) ||
 				len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 || len(c.SecretFiles) != 0 ||
 				c.Health.Kind != "http" || c.Health.Path != "/stackkit-healthz" || c.Health.Port != entePhotosHTTPPort || len(c.Health.Command) != 0 ||
 				len(c.Volumes) != 1 || c.Volumes[0].ID != "config" || c.Volumes[0].Target != "/etc/nginx/conf.d" || c.Volumes[0].Class != "cache" || c.Volumes[0].Backup || c.Volumes[0].ReadOnly || c.Volumes[0].HostPath != "" || c.Volumes[0].SelfPath || c.Volumes[0].SharedFrom != nil {
-				return nil, fail(ErrInvalidPlan, path, "Ente Photos gateway image, dependencies, health or config mount differs")
+				return nil, false, fail(ErrInvalidPlan, path, "Ente Photos gateway image, dependencies, health or config mount differs")
 			}
 		case "ente-web":
 			expectedEnv := map[string]string{}
@@ -413,21 +504,28 @@ func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeCompone
 				!equalStringMaps(c.Environment, expectedEnv) || len(c.SecretEnvironment) != 0 || len(c.SecretFiles) != 0 ||
 				c.Health.Kind != "http" || c.Health.Path != "/" || c.Health.Port != 3000 || len(c.Health.Command) != 0 ||
 				len(c.Volumes) != 0 {
-				return nil, fail(ErrInvalidPlan, path, "Ente Web image, API origin or health differs")
+				return nil, false, fail(ErrInvalidPlan, path, "Ente Web image, API origin or health differs")
 			}
 		case "ente-museum":
 			expectedEnv := map[string]string{
-				"ENTE_DB_HOST":                "ente-postgres",
-				"ENTE_DB_PORT":                "5432",
-				"ENTE_DB_NAME":                "ente_db",
-				"ENTE_DB_USER":                "pguser",
-				"ENTE_DB_SSLMODE":             "disable",
-				"ENTE_S3_ARE_LOCAL_BUCKETS":   "false",
-				"ENTE_S3_USE_PATH_STYLE_URLS": "true",
-				"ENTE_S3_B2_EU_CEN_REGION":    "eu-central-1",
-				"ENTE_S3_B2_EU_CEN_BUCKET":    "ente-photos",
+				"ENTE_DB_HOST":                      "ente-postgres",
+				"ENTE_DB_PORT":                      "5432",
+				"ENTE_DB_NAME":                      "ente_db",
+				"ENTE_DB_USER":                      "pguser",
+				"ENTE_DB_SSLMODE":                   "disable",
+				entePhotosDisableRegistrationEnvVar: "false",
+				"ENTE_S3_ARE_LOCAL_BUCKETS":         "false",
+				"ENTE_S3_USE_PATH_STYLE_URLS":       "true",
+				"ENTE_S3_B2_EU_CEN_REGION":          "eu-central-1",
+				"ENTE_S3_B2_EU_CEN_BUCKET":          "ente-photos",
 			}
 			if endpoints != nil {
+				rawDisable, ok := c.Environment[entePhotosDisableRegistrationEnvVar]
+				if !ok || (rawDisable != "false" && rawDisable != "true") {
+					return nil, false, fail(ErrInvalidPlan, path, "Ente Museum requires exact %s=false or true", entePhotosDisableRegistrationEnvVar)
+				}
+				disableRegistration = rawDisable == "true"
+				expectedEnv[entePhotosDisableRegistrationEnvVar] = rawDisable
 				expectedEnv["ENTE_S3_B2_EU_CEN_ENDPOINT"] = "https://" + endpoints.S3Host
 				expectedEnv["ENTE_APPS_ACCOUNTS"] = "https://" + endpoints.AccountsHost
 				expectedEnv["ENTE_WEBAUTHN_RPID"] = endpoints.AccountsHost
@@ -440,7 +538,7 @@ func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeCompone
 				!slices.Equal(c.SecretFiles, enteMuseumSecretFiles) ||
 				c.Health.Kind != "http" || c.Health.Path != "/ping" || c.Health.Port != 8080 || len(c.Health.Command) != 0 ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "data", "/data", true) {
-				return nil, fail(ErrInvalidPlan, path, "Ente Museum image, secrets, database, S3 or persistence differs")
+				return nil, false, fail(ErrInvalidPlan, path, "Ente Museum image, secrets, database, S3 or persistence differs")
 			}
 		case "ente-postgres":
 			if c.Role != "database" || c.Egress || len(c.Entrypoint) != 0 || len(c.Command) != 0 ||
@@ -450,7 +548,7 @@ func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeCompone
 				len(c.SecretFiles) != 0 ||
 				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "pguser", "-d", "ente_db"}) ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql/data", true) {
-				return nil, fail(ErrInvalidPlan, path, "Ente PostgreSQL image, credentials or persistent data differs")
+				return nil, false, fail(ErrInvalidPlan, path, "Ente PostgreSQL image, credentials or persistent data differs")
 			}
 		case "ente-s3":
 			if c.Role != "application" || c.Egress || !slices.Equal(c.Entrypoint, enteS3Entrypoint) || !slices.Equal(c.Command, enteS3Command) ||
@@ -459,13 +557,25 @@ func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeCompone
 				!slices.Equal(c.SecretFiles, enteS3SecretFiles) ||
 				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"sh", "-c", "nc -z 127.0.0.1 7070"}) ||
 				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "objects", "/data/s3", true) {
-				return nil, fail(ErrInvalidPlan, path, "Ente S3 object storage image, credentials or persistence differs")
+				return nil, false, fail(ErrInvalidPlan, path, "Ente S3 object storage image, credentials or persistence differs")
 			}
 		default:
-			return nil, fail(ErrInvalidPlan, path, "unknown Ente Photos component")
+			return nil, false, fail(ErrInvalidPlan, path, "unknown Ente Photos component")
 		}
 	}
-	return components, nil
+	return components, disableRegistration, nil
+}
+
+func parseOptionalBoolSetting(settings map[string]json.RawMessage, key, path string) (bool, error) {
+	raw, set := settings[key]
+	if !set {
+		return false, nil
+	}
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed != "true" && trimmed != "false" {
+		return false, fail(ErrInvalidPlan, path+"."+key, "setting %q must be a boolean", key)
+	}
+	return trimmed == "true", nil
 }
 
 func equalStringMaps(a, b map[string]string) bool {
@@ -485,7 +595,7 @@ func validateEntePhotosServiceEndpoint(endpoint selectedPaaSServiceEndpoint, pat
 		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" || endpoint.HealthRef != "ente-photos-http" ||
 		endpoint.IngressAuth != "native" || endpoint.Data.BindingRef != entePhotosWorkloadRef || endpoint.Data.Locality != "primary-site" ||
 		!exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) || !exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
+		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
 		return fail(ErrInvalidPlan, path, "Ente Photos route authority differs")
 	}
 	return nil

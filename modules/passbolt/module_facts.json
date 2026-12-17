@@ -3,8 +3,8 @@
   "layer": "L3-application",
   "slug": "passbolt",
   "displayName": "Passbolt CE",
-  "description": "Passbolt Community Edition: team password manager with end-to-end encryption and browser extensions, backed by MariaDB.",
-  "rationale": "Vault alternative to Vaultwarden.",
+  "description": "Passbolt Community Edition team password manager with end-to-end encryption and browser extensions, backed by MariaDB.",
+  "rationale": "Private team Vault alternative to Vaultwarden.",
   "requires": {
     "infrastructure": {
       "docker": true,
@@ -12,30 +12,68 @@
       "minMemory": "512m"
     }
   },
+  "presentation": {
+    "guideUrl": "https://docs.kombify.io/guides/stackkits/use-cases/vault",
+    "clients": [
+      {
+        "platform": "android",
+        "kind": "store",
+        "url": "https://play.google.com/store/apps/details?id=com.passbolt.mobile.android"
+      },
+      {
+        "platform": "ios",
+        "kind": "store",
+        "url": "https://apps.apple.com/app/id1569629432"
+      },
+      {
+        "platform": "windows",
+        "kind": "store",
+        "url": "https://apps.microsoft.com/detail/9pfxs2wvkvpb"
+      }
+    ],
+    "vendor": {
+      "name": "Passbolt",
+      "website": "https://www.passbolt.com",
+      "docs": "https://help.passbolt.com",
+      "license": "AGPL-3.0"
+    }
+  },
   "services": [
     {
       "type": "application",
       "required": false,
       "name": "passbolt",
-      "image": "docker.io/passbolt/passbolt",
-      "tag": "5.16.0-1-ce",
+      "imageSource": {
+        "moduleRef": "stackkits-passbolt-runtime",
+        "componentRef": "passbolt"
+      },
+      "needs": [
+        "passbolt-mariadb"
+      ],
       "networks": [
-        "vault-internal"
+        "passbolt-internal"
       ],
       "routed": true,
       "traefik": {
         "rule": "Host(`vault.{{.domain}}`)",
-        "port": 80
+        "port": 8080
       },
       "accessPolicy": {
         "outerAuth": "tinyauth-pocketid",
         "appAuth": "self-auth",
-        "ownerBootstrap": "Passbolt CE has no SSO (SSO is a Passbolt Pro feature): TinyAuth forward-auth (Pocket ID) guards the web app; Passbolt accounts keep their own keys."
+        "ownerBootstrap": "Passbolt CE has no SSO (SSO is a Passbolt Pro feature). TinyAuth forward-auth (Pocket ID) guards the web app, and Passbolt accounts keep their own OpenPGP keys."
+      },
+      "environment": {
+        "DATASOURCES_DEFAULT_DATABASE": "passbolt",
+        "DATASOURCES_DEFAULT_HOST": "passbolt-mariadb",
+        "DATASOURCES_DEFAULT_USERNAME": "passbolt",
+        "PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED": "false",
+        "PASSBOLT_SSL_FORCE": "false"
       },
       "healthCheck": {
         "type": "http",
         "path": "/healthcheck/status.json",
-        "port": 80
+        "port": 8080
       },
       "resources": {
         "memory": "256m",
@@ -63,12 +101,18 @@
     {
       "type": "database",
       "required": false,
-      "name": "mariadb",
-      "image": "docker.io/library/mariadb",
-      "tag": "11.8.3",
+      "name": "passbolt-mariadb",
+      "imageSource": {
+        "moduleRef": "stackkits-passbolt-runtime",
+        "componentRef": "passbolt-mariadb"
+      },
       "networks": [
-        "vault-internal"
+        "passbolt-internal"
       ],
+      "environment": {
+        "MARIADB_DATABASE": "passbolt",
+        "MARIADB_USER": "passbolt"
+      },
       "healthCheck": {
         "type": "command",
         "command": "healthcheck.sh --connect --innodb_initialized"
@@ -79,7 +123,7 @@
       },
       "volumes": [
         {
-          "source": "passbolt-db",
+          "source": "passbolt-mariadb-database",
           "target": "/var/lib/mysql",
           "type": "volume",
           "backup": true

@@ -3,6 +3,7 @@ package architecturev2
 import (
 	"errors"
 	"fmt"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"strings"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
@@ -95,6 +96,15 @@ func NewProductHomeAssistantSelectedPaaSRegistration(
 	return newProductApplicationSelectedPaaSRegistration(
 		nativehost.SelectedPaaSApplicationHomeAssistant, runtimeVersion, runtimeAdapterRef, runtimeAdapterModuleRef, operations,
 	)
+}
+
+// NewProductPrivateServiceRegistration uses the same closed selector, health
+// contract and custody checks as the other standalone applications.
+func NewProductPrivateServiceRegistration(app architecturev2renderer.PrivateService, version, adapter, module string, operations nativehost.SelectedPaaSWorkloadOperations) (ProductRuntimeOwnerRegistration, error) {
+	if _, err := app.RendererContract(); err != nil {
+		return ProductRuntimeOwnerRegistration{}, err
+	}
+	return newProductApplicationSelectedPaaSRegistration(nativehost.SelectedPaaSApplication(app.Slug), version, adapter, module, operations)
 }
 
 func newProductApplicationSelectedPaaSRegistration(

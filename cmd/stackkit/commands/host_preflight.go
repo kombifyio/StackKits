@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -90,6 +91,7 @@ func evaluateHostPreflightForRequest(ctx context.Context, workspace, kitSlug str
 	}
 	requirements.Accelerators = hostPreflightAcceleratorRequirements(workspace)
 	requirements.SandboxRuntimes = hostPreflightSandboxRuntimeRequirements(workspace)
+	requirements.HostKernelCapabilities = hostPreflightHostKernelCapabilityRequirements(workspace)
 	request.ObserveAccelerators = len(requirements.Accelerators) > 0
 	facts := hostpreflight.Observe(ctx, request)
 	report := hostpreflight.Evaluate(facts, requirements, kitSlug, policy)
@@ -156,6 +158,71 @@ func refuseUnpreparedSandboxHost(ctx context.Context, workspace string, rawSpec 
 	return &exitCodeError{code: ExitCodeHostBlocked, err: fmt.Errorf(
 		"%s: %s; nothing was applied. %s", check.ID, check.Summary, strings.Join(check.Remediation, " "),
 	)}
+}
+
+// refuseUnpreparedHostKernelCapabilities refuses a local Apply before plan
+// resolution when a selected KVM-gated test emulator (Redroid, dockur/windows)
+// requires Linux /dev/kvm or Android binder/ashmem that this host lacks.
+func refuseUnpreparedHostKernelCapabilities(_ context.Context, workspace string, rawSpec []byte, options architectureV2ExecutionCLIOptions) error {
+	if strings.TrimSpace(options.inventoryPath) != "" || architectureV2WorkspaceIsMember(workspace) {
+		return nil
+	}
+	policy, err := resolveHostPreflightPolicy(options.preflightPolicy)
+	if err != nil || policy == hostpreflight.PolicySkip {
+		return nil
+	}
+	requirements := hostKernelCapabilityRequirementsFromSpec(rawSpec)
+	if len(requirements) == 0 {
+		return nil
+	}
+	release := ""
+	if raw, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
+		release = strings.TrimSpace(string(raw))
+	}
+	checks := hostpreflight.CheckHostKernelCapabilitiesAvailable(runtime.GOOS, hostconformance.ObserveKVMHostFacts(release), requirements)
+	for _, check := range checks {
+		if check.Status == hostpreflight.StatusBlocked {
+			return &exitCodeError{code: ExitCodeHostBlocked, err: fmt.Errorf(
+				"%s: %s; nothing was applied. %s", check.ID, check.Summary, strings.Join(check.Remediation, " "),
+			)}
+		}
+	}
+	return nil
+}
+
+func hostPreflightHostKernelCapabilityRequirements(workspace string) []hostpreflight.HostKernelCapabilityRequirement {
+	loaded, err := config.NewLoader(workspace).ReadStackSpecDocument(specFile)
+	if err != nil {
+		return nil
+	}
+	return hostKernelCapabilityRequirementsFromSpec(loaded.Document.Raw)
+}
+
+func hostKernelCapabilityRequirementsFromSpec(rawSpec []byte) []hostpreflight.HostKernelCapabilityRequirement {
+	var view struct {
+		Modules map[string]struct {
+			Enabled *bool `yaml:"enabled"`
+		} `yaml:"modules"`
+	}
+	if err := yaml.Unmarshal(rawSpec, &view); err != nil {
+		return nil
+	}
+	var result []hostpreflight.HostKernelCapabilityRequirement
+	for moduleID, intent := range view.Modules {
+		if intent.Enabled != nil && !*intent.Enabled {
+			continue
+		}
+		module, err := architecturev2.EmbeddedCatalogModule(moduleID)
+		if err != nil {
+			continue
+		}
+		result = append(result, hostpreflight.HostKernelCapabilityRequirementsFromModule(moduleID, module)...)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].ModuleRef+result[i].ComponentRef+result[i].Capability <
+			result[j].ModuleRef+result[j].ComponentRef+result[j].Capability
+	})
+	return result
 }
 
 // hostPreflightSandboxRuntimeRequirements projects the sandbox runtimes of the

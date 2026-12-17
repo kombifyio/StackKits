@@ -215,7 +215,7 @@ lists each revocation-registry artifact and what the chain did for it.`,
 }
 
 func writeOwnerActivation(cmd *cobra.Command, activation localowner.OwnerActivation, includeURL bool) error {
-	data := map[string]string{"status": string(activation.Status), "origin": activation.Origin}
+	data := map[string]any{"status": string(activation.Status), "origin": activation.Origin}
 	if !activation.ExpiresAt.IsZero() {
 		data["expiresAt"] = activation.ExpiresAt.UTC().Format(time.RFC3339)
 	}
@@ -223,6 +223,9 @@ func writeOwnerActivation(cmd *cobra.Command, activation localowner.OwnerActivat
 		data["activationURL"] = activation.SetupURL
 	}
 	if jsonOutput(cmd) {
+		if !includeURL {
+			addOwnerReadiness(cmd, activation, data)
+		}
 		return writeJSON(cmd, data)
 	}
 	_, err := fmt.Fprintln(cmd.OutOrStdout(), activation.Status)

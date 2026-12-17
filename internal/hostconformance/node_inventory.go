@@ -43,6 +43,9 @@ type NodeInventoryFacts struct {
 	// registered; nil when the daemon was not observed. A module that runs a
 	// component under gVisor is admitted only on a node that records runsc.
 	ContainerRuntimes []string
+	// HostKernelCapabilities are the Linux kernel interfaces directly probed on
+	// the node (kvm, android-binder); nil when not observed.
+	HostKernelCapabilities []string
 }
 
 // RuntimeDaemonFacts is one observed container daemon on the local node.
@@ -166,6 +169,7 @@ func ObserveNodeInventory(ctx context.Context, probe LocalProbe) (NodeInventoryF
 		DockerDaemon:                observeLocalDockerDaemon(ctx, source),
 		Accelerators:                ObserveAccelerators(ctx, source),
 		ContainerRuntimes:           ObserveContainerRuntimes(ctx, source),
+		HostKernelCapabilities:      ObserveHostKernelCapabilities(source),
 	}, nil
 }
 
@@ -241,6 +245,10 @@ func MergeNodeInventoryFacts(inventory resolvedplan.InventoryFacts, nodeRef stri
 	if facts.ContainerRuntimes != nil {
 		node["containerRuntimes"] = containerRuntimesDocument(facts.ContainerRuntimes)
 	}
+	delete(node, "hostKernelCapabilities")
+	if facts.HostKernelCapabilities != nil {
+		node["hostKernelCapabilities"] = hostKernelCapabilitiesDocument(facts.HostKernelCapabilities)
+	}
 	if strings.TrimSpace(observedSiteKind) != "" {
 		node["observedSiteKind"] = observedSiteKind
 	}
@@ -277,6 +285,9 @@ func validateNodeInventoryFacts(facts NodeInventoryFacts) error {
 		return err
 	}
 	if err := validateContainerRuntimeFacts(facts.ContainerRuntimes); err != nil {
+		return err
+	}
+	if err := validateHostKernelCapabilityFacts(facts.HostKernelCapabilities); err != nil {
 		return err
 	}
 	if facts.StorageCapacity != nil {

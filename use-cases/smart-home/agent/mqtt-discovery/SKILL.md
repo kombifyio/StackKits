@@ -1,6 +1,6 @@
 ---
 name: smart-home-mqtt-discovery
-description: Operate an explicitly selected native Mosquitto broker and bind the admitted Home Assistant and Zigbee2MQTT integration through upstream interfaces.
+description: Operate a selected Mosquitto broker and connect clients through the configured home hub.
 ---
 
 # Smart Home MQTT discovery
@@ -8,6 +8,8 @@ description: Operate an explicitly selected native Mosquitto broker and bind the
 Verify the current Plan selects smart-home-mqtt=mosquitto before broker operations. Home Assistant, MQTT and Zigbee2MQTT are separate optional workloads. Use the existing native lifecycle MCP/CLI and validate/generate the saved choices. Never install a second broker or create a Kombify device bridge.
 
 The broker consumes its mqtt-password slot from encrypted node custody through the existing private secret-file delivery. Preserve that reference during retry. Client credentials belong in a private upstream client configuration, not arguments, tool outputs or generated artifacts. Verify authenticated publish/subscribe and anonymous denial; an HTTP systree response does not prove MQTT delivery. Retained application messages and the broker persistence file must survive a graceful restart.
+
+For `smart-home=openhab`, use the upstream MQTT binding and configure a broker Thing with the operator's reachable broker address. Keep the Home Assistant link off. Verify the Thing is online and confirm a supervised, non-retained test message in both directions. Skip the Home Assistant setup and discovery steps below.
 
 The MQTT listener is private to its module network unless the Plan explicitly declares lan-listener. For a broker on the same node as the selected native Home Assistant, explicitly save `workloads.smart-home-mqtt.settings.home-assistant-link: true`, regenerate and apply both workloads. This admits Mosquitto onto Home Assistant's private network; it does not publish TCP1883. Preserve existing broker-only selections without that setting. Do not infer LAN access from a dashboard route or enable TCP1883 publicly. HTTPS dashboard ingress does not encrypt MQTT transport. A different Compose project cannot use an assumed mosquitto service hostname without this admitted network connection.
 

@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
 
 // resolvedServiceEndpoint is catalog-owned service identity plus the exact
@@ -563,6 +565,9 @@ func validateServiceEndpointAccess(endpoint resolvedServiceEndpoint, access map[
 		return err
 	}
 	if privilege != endpoint.requiredPrivilege {
+		if endpoint.requiredPrivilege == "admin" && privilege == "user" {
+			return fail(ErrProfileMismatch, path+".privilege", "service endpoint %q requires privilege %q, got %q (migrate pre-cutover specs with `stackkit migrate --admin-console-policies`)", endpoint.serviceRef, endpoint.requiredPrivilege, privilege)
+		}
 		return fail(ErrProfileMismatch, path+".privilege", "service endpoint %q requires privilege %q, got %q", endpoint.serviceRef, endpoint.requiredPrivilege, privilege)
 	}
 	return nil
@@ -604,6 +609,58 @@ func validateResolvedRouteEndpoint(route map[string]any, routePath string, endpo
 	}
 	if err := validateServiceEndpointAccess(endpoint, access, routePath+".access"); err != nil {
 		return err
+	}
+	if endpoint.moduleRef == enteorigins.ModuleRef {
+		hostValue, hostErr := stringField(route, routePath, "host")
+		if hostErr != nil {
+			return hostErr
+		}
+		pathValue, pathErr := stringField(route, routePath, "path")
+		if pathErr != nil {
+			return pathErr
+		}
+		portValue, portErr := intField(route, routePath, "port")
+		if portErr != nil {
+			return portErr
+		}
+		tlsObj, tlsErr := objectField(route, routePath, "tls")
+		if tlsErr != nil {
+			return tlsErr
+		}
+		tlsRequired, tlsReqErr := boolFieldDefault(tlsObj, routePath+".tls", "required", false)
+		if tlsReqErr != nil {
+			return tlsReqErr
+		}
+		tlsMode, tlsModeErr := stringField(tlsObj, routePath+".tls", "mode")
+		if tlsModeErr != nil {
+			return tlsModeErr
+		}
+		policyExposure, policyErr := stringField(access, routePath+".access", "policyExposure")
+		if policyErr != nil {
+			return policyErr
+		}
+		if !enteorigins.IsAllowedPolicyExposure(policyExposure) {
+			return fmt.Errorf("%s.access.policyExposure only admits local-only or remote-private for Ente Photos", routePath)
+		}
+		if !hasIngressAuth {
+			return fmt.Errorf("%s.ingressAuth must explicitly declare native for Ente Photos", routePath)
+		}
+		origins, origErr := enteorigins.ValidateRoute(enteorigins.RouteInput{
+			Host:        hostValue,
+			Path:        pathValue,
+			Port:        portValue,
+			Protocol:    protocol,
+			Exposure:    exposure,
+			IngressAuth: ingressAuth,
+			TLSRequired: tlsRequired,
+			TLSMode:     tlsMode,
+		})
+		if origErr != nil {
+			return fmt.Errorf("%s %w", routePath, origErr)
+		}
+		if hostValue != origins.PhotosHost {
+			return fmt.Errorf("%s.host %q must be lowercase normalized (%q)", routePath, hostValue, origins.PhotosHost)
+		}
 	}
 	healthGateRef, err := stringField(route, routePath, "healthGateRef")
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 	"gopkg.in/yaml.v3"
 )
 
@@ -198,16 +199,19 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 	}
 	for _, route := range values.TinyAuthRouteACLs {
-		if route.ModuleRef == unit.ModuleID() || route.CoreModuleRef != unit.ModuleID() || route.Host == "" {
+		if route.ModuleRef == unit.ModuleID() || route.CoreModuleRef != unit.ModuleID() {
+			continue
+		}
+		if route.ModuleRef != entePhotosWorkloadModuleID && route.Host == "" {
 			continue
 		}
 		host := strings.ToLower(strings.TrimSpace(route.Host))
 		routePath := route.Path
-		if routePath == "" {
+		if route.ModuleRef != entePhotosWorkloadModuleID && routePath == "" {
 			routePath = "/"
 		}
 		ingressAuth := route.IngressAuth
-		if ingressAuth == "" {
+		if route.ModuleRef != entePhotosWorkloadModuleID && ingressAuth == "" {
 			ingressAuth = accessgatetable.IngressNative
 		}
 		if route.Access.Audience != nil {
@@ -215,23 +219,36 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 				return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "invalid application audience")
 			}
 		}
-		next := accessGateRouteFromAccess(route.ID, host, routePath, route.ServiceRef, ingressAuth, route.Access)
-		duplicate := false
-		for _, existing := range table.Routes {
-			if existing.Host != next.Host || existing.Path != next.Path || existing.ExactPath {
-				continue
-			}
-			// Two routes on one router rule (a LAN route and the remote route of
-			// the same policy) share one gate decision; differing ones are
-			// ambiguous and refused.
-			existing.ID = next.ID
-			if !reflect.DeepEqual(existing, next) {
-				return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "route %q shares its host and path with a route of different access", route.ID)
-			}
-			duplicate = true
+		projected, err := accessGateProjectedRoutes(route, host, ingressAuth, path)
+		if err != nil {
+			return accessgatetable.Table{}, err
 		}
-		if !duplicate {
-			table.Routes = append(table.Routes, next)
+		if route.ModuleRef == entePhotosWorkloadModuleID {
+			routePath = enteorigins.RequiredPath
+			ingressAuth = enteorigins.RequiredIngressAuth
+		}
+		for _, target := range projected {
+			next := accessGateRouteFromAccess(target.id, target.host, routePath, route.ServiceRef, ingressAuth, route.Access)
+			duplicate := false
+			for _, existing := range table.Routes {
+				if existing.Host == next.Host && existing.Path == next.Path && !existing.ExactPath {
+					// Two routes on one router rule (a LAN route and the remote route of
+					// the same policy) share one gate decision; differing ones are
+					// ambiguous and refused.
+					existing.ID = next.ID
+					if !reflect.DeepEqual(existing, next) {
+						return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "route %q shares its host and path with a route of different access", target.id)
+					}
+					duplicate = true
+					continue
+				}
+				if existing.ID == next.ID {
+					return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "route %q collides with an existing Access Gate route id", target.id)
+				}
+			}
+			if !duplicate {
+				table.Routes = append(table.Routes, next)
+			}
 		}
 	}
 	sort.Slice(table.Routes, func(i, j int) bool { return table.Routes[i].ID < table.Routes[j].ID })
@@ -239,6 +256,49 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		return accessgatetable.Table{}, wrap(ErrInvalidPlan, path, "the Access Gate cannot enforce the plan's routes exactly", err)
 	}
 	return table, nil
+}
+
+type projectedAccessGateRoute struct {
+	id   string
+	host string
+}
+
+// accessGateProjectedRoutes returns the exact host(s) governed by one route.
+// Only stackkits-ente-photos-runtime projects sibling origins: its web
+// accounts, Museum API, and S3 object-store hosts derived from the primary
+// Photos host via internal/enteorigins, strictly for private native-auth HTTPS
+// port-443 root-path routes with exact owner route policy parity.
+func accessGateProjectedRoutes(route rawPublicServiceRouteV4, host, ingressAuth, path string) ([]projectedAccessGateRoute, error) {
+	if route.ModuleRef != entePhotosWorkloadModuleID {
+		return []projectedAccessGateRoute{{id: route.ID, host: host}}, nil
+	}
+	if !enteorigins.IsAllowedPolicyExposure(route.Access.PolicyExposure) {
+		return nil, fail(ErrInvalidPlan, path, "Ente Photos route %q only admits local-only or remote-private access projection", route.ID)
+	}
+	if route.Access.Exposure != "" && !enteorigins.IsAllowedExposure(route.Access.Exposure) {
+		return nil, fail(ErrInvalidPlan, path, "Ente Photos route %q access exposure %q is not private", route.ID, route.Access.Exposure)
+	}
+	origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+		Host:        route.Host,
+		Path:        route.Path,
+		Port:        route.Port,
+		Protocol:    route.Protocol,
+		Exposure:    route.Exposure,
+		IngressAuth: route.IngressAuth,
+		TLSRequired: route.TLS.Required,
+		TLSMode:     route.TLS.Mode,
+	})
+	if err != nil {
+		return nil, wrap(ErrInvalidPlan, path, "derive Ente Photos sibling hosts for Access Gate", err)
+	}
+	projected := []projectedAccessGateRoute{{id: route.ID, host: origins.PhotosHost}}
+	for _, sibling := range origins.Siblings() {
+		projected = append(projected, projectedAccessGateRoute{
+			id:   route.ID + "-" + sibling.Suffix,
+			host: sibling.Host,
+		})
+	}
+	return projected, nil
 }
 
 func sameGateAccess(left, right rawPublicRouteAccessV2) bool {

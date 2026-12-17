@@ -57,7 +57,7 @@ if _architectureV2WikiPublication != null {
 		evidence: ["wiki-selected-paas-runtime-contract"]
 	}]
 	_architectureV2WikiWorkloads: [#WorkloadContractV2 & {
-		metadata: {id: "wiki", version: "1.0.0", description: "Personal IT Wiki: one SQLite file, local reader and native MCP. Replica connection stays off until the account bundle route is admitted."}
+		metadata: {id: "wiki", version: "1.0.0", description: PlatformCatalog.entries["it-wiki"].description}
 		kind: "application", useCaseRef: "wiki", functionalCapabilities: ["wiki-read", "wiki-search", "wiki-graph"], supportedSiteKinds: ["home", "cloud"], dataClasses: ["personal"]
 		defaultAlternative: "wiki"
 		computeTiers: {low: {included: false, reason: "No independently measured low variant."}, standard: {included: true, alternativeID: "wiki"}, high: {included: false, reason: "No named measured high capability; standard is not copied as high."}}
@@ -68,10 +68,10 @@ if _architectureV2WikiPublication != null {
 			setup: {mode: "manual", owner: "operator", actionRefs: []}
 			infrastructure: _architectureV2WikiInfrastructure
 			inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"], requiredRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"]}}
-		}]
+		}, SingleServiceApplications.dokuwiki.alternative]
 	}]
 	_architectureV2WikiLifecycles: [#ApplicationLifecycleContractV1 & {
-		metadata: {id: "wiki", version: "1.0.0", description: "Personal IT Wiki: one SQLite file, local reader and native MCP. Replica connection stays off until the account bundle route is admitted."}
+		metadata: {id: "wiki", version: "1.0.0", description: PlatformCatalog.entries["it-wiki"].description}
 		workloadRef: "wiki", useCaseRef: "wiki", packageRef: "wiki", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 	}]
 	_architectureV2WikiSupport: #ModuleRealizationSupportV2 & {

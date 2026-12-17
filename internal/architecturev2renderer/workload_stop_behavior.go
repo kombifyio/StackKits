@@ -16,6 +16,8 @@ var governedStopBehavior = map[string]struct {
 	// t3 runs as PID 1 and spawns shells and agent CLIs; the engine's init reaps
 	// their orphans and forwards SIGTERM.
 	workbenchHostWorkloadModuleID: {component: "workbench-host", init: true},
+	// opencode serve spawns coding agent subshells; init reaps orphans.
+	opencodeWorkloadModuleID: {component: "opencode", init: true},
 }
 
 // validateStopBehavior admits a stop signal or init only as the exact

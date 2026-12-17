@@ -4,8 +4,8 @@ import "strings"
 
 // The explicit ntfy-live alternative forwards only to connected subscribers.
 // It is not a fallback for durable notification delivery or native accounts.
-func ntfyLiveWorkload() aiAddOnWorkload {
-	return aiAddOnWorkload{
+func ntfyLiveWorkload() singleContainerWorkload {
+	return singleContainerWorkload{
 		kind: "NtfyLiveWorkloadBundle", name: "ntfy live notifications", moduleID: "stackkits-ntfy-live-runtime", unitID: "ntfy-live",
 		workloadRef: "automation-notifications", alternativeRef: "ntfy-live", release: strings.TrimPrefix(ntfyLiveRelease, "v"),
 		imageRef: ntfyLiveImageRef, imageDigest: ntfyLiveImageDigest, port: 80,
@@ -24,6 +24,6 @@ func ntfyLiveWorkload() aiAddOnWorkload {
 }
 
 func NtfyLiveWorkloadBundleRendererContract() RendererContract { return ntfyLiveWorkload().contract() }
-func ParseNtfyLiveWorkloadBundle(data []byte) (AIAddOnWorkloadBundleDescriptor, error) {
+func ParseNtfyLiveWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return ntfyLiveWorkload().parse(data)
 }

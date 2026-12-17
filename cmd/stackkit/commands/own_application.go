@@ -42,6 +42,10 @@ func newOwnApplicationCommand() *cobra.Command {
 		if adoption.phase != "" || adoption.planDigest != "" || adoption.adoptComposeProject || adoption.httpService != "" {
 			return fail(ownAppReasonInvalidRequest, errors.New("--phase, --plan-digest, --adopt-compose-project and --http-service belong to --from-container"))
 		}
+		integrationChanged := cmd.Flags().Changed("enable-security-observability") || cmd.Flags().Changed("enable-monitoring-integration")
+		if integrationChanged && action != "update" {
+			return fail(ownAppReasonInvalidRequest, errors.New("--enable-security-observability and --enable-monitoring-integration belong to --from-container or --action update"))
+		}
 		if imageTag != "" && (action != "update" || document != "" || secretsFile != "" || resolvedImagesFile != "" || installationFile != "") {
 			return fail(ownAppReasonInvalidRequest, errors.New("--image-tag is a tag update of the application's own image: --action update without --document, --secrets-file, --resolved-images-file or --installation-file"))
 		}
@@ -93,7 +97,22 @@ func newOwnApplicationCommand() *cobra.Command {
 			if a.IsAdopted() && action == "create" {
 				return fail(ownAppReasonDocumentInvalid, errors.New("a homelab.own-application/v4 application is created only by --from-container adoption"))
 			}
+			if integrationChanged {
+				applyOwnApplicationIntegrationFlags(cmd, &a, adoption)
+			}
 			req.Application = &a
+		} else if integrationChanged && action == "update" && imageTag == "" {
+			state, e := ownapplication.Load(getWorkDir())
+			if e != nil {
+				return fail(ownAppReasonCustody, e)
+			}
+			record, exists := state.Applications[name]
+			if !exists || record.State == "removed" {
+				return fail(ownAppReasonActionRefused, errors.New("own application is absent"))
+			}
+			updated := record.Bundle.Application
+			applyOwnApplicationIntegrationFlags(cmd, &updated, adoption)
+			req.Application = &updated
 		}
 		if resolvedImagesFile != "" {
 			raw, e := readOwnApplicationDocument(resolvedImagesFile)
@@ -225,6 +244,8 @@ func newOwnApplicationCommand() *cobra.Command {
 	c.Flags().StringVar(&adoption.httpService, "http-service", "", "Adoption (--adopt-compose-project): the Compose service that serves the routed HTTP port when multiple candidates exist")
 	c.Flags().IntVar(&adoption.memoryMiB, "memory-mib", 0, "Adoption: memory limit (64..8192 MiB; default the original's limit or 2048)")
 	c.Flags().Float64Var(&adoption.cpus, "cpus", 0, "Adoption: CPU limit (0.1..4; default the original's limit or 2)")
+	c.Flags().BoolVar(&adoption.securityObservability, "enable-security-observability", false, "Opt into Guard update & CVE observability and vulnerability notifications for this stacked application (default false)")
+	c.Flags().BoolVar(&adoption.monitoringIntegration, "enable-monitoring-integration", false, "Opt into native integration with the active monitoring stack (Uptime Kuma / OTel hooks, default false)")
 	addDecisionReceiptFlags(c)
 	c.AddCommand(newOwnApplicationImageTrustCommand())
 	return c
@@ -258,9 +279,28 @@ func ownApplicationDecisionRequest(workspace, name, operationID, reviewDigest st
 type ownApplicationAdoptionFlags struct {
 	container, phase, planDigest, httpService         string
 	release, restore, noOutbound, adoptComposeProject bool
+	securityObservability, monitoringIntegration      bool
 	secretEnv                                         []string
 	httpPort, memoryMiB                               int
 	cpus                                              float64
+}
+
+func applyOwnApplicationIntegrationFlags(cmd *cobra.Command, app *contract.Application, f ownApplicationAdoptionFlags) {
+	var opts contract.IntegrationOptions
+	if app.IntegrationOptions != nil {
+		opts = *app.IntegrationOptions
+	}
+	if cmd.Flags().Changed("enable-security-observability") {
+		opts.SecurityObservability = f.securityObservability
+	}
+	if cmd.Flags().Changed("enable-monitoring-integration") {
+		opts.MonitoringIntegration = f.monitoringIntegration
+	}
+	if opts.SecurityObservability || opts.MonitoringIntegration {
+		app.IntegrationOptions = &opts
+	} else {
+		app.IntegrationOptions = nil
+	}
 }
 
 // runOwnApplicationAdoption runs one phase of "Stack it": an existing
@@ -279,7 +319,7 @@ func runOwnApplicationAdoption(cmd *cobra.Command, f ownApplicationAdoptionFlags
 	if phase == "" {
 		phase = "inspect"
 	}
-	req := ownapplication.AdoptionRequest{Phase: phase, Container: f.container, Name: name, HTTPPort: f.httpPort, HTTPService: f.httpService, AdoptComposeProject: f.adoptComposeProject, NoOutbound: f.noOutbound, MemoryMiB: f.memoryMiB, CPUs: f.cpus, PlanDigest: f.planDigest, OperationID: operation, OwnerApproved: approved, SecretEnv: f.secretEnv}
+	req := ownapplication.AdoptionRequest{Phase: phase, Container: f.container, Name: name, HTTPPort: f.httpPort, HTTPService: f.httpService, AdoptComposeProject: f.adoptComposeProject, NoOutbound: f.noOutbound, MemoryMiB: f.memoryMiB, CPUs: f.cpus, SecurityObservability: f.securityObservability, MonitoringIntegration: f.monitoringIntegration, PlanDigest: f.planDigest, OperationID: operation, OwnerApproved: approved, SecretEnv: f.secretEnv}
 	if f.container == "" {
 		return errors.New("--from-container is required")
 	}

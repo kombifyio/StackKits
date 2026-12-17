@@ -2,10 +2,12 @@ package pocketid
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -13,14 +15,63 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// ErrMaskedSecretConfiguration indicates that replaying a configuration would destroy a masked value.
-var ErrMaskedSecretConfiguration = errors.New("pocketid: application configuration contains a masked value")
+// ErrMaskedSecretConfiguration indicates that a field Pocket ID does not treat
+// as a secret carries its mask, so replaying the document would store the
+// placeholder as the value.
+var ErrMaskedSecretConfiguration = errors.New("pocketid: application configuration masks a field it does not treat as a secret")
+
+// redactedApplicationConfigValue is the placeholder Pocket ID v3.0.0 returns for
+// every non-empty configuration value whose model field carries
+// `sensitive:"true"` (backend/internal/appconfig/model.go: redactedValue). It
+// appears both on GET and on the PUT response, and it is the only evidence the
+// API gives that a secret is stored.
+const redactedApplicationConfigValue = "XXXXXXXXXX"
+
+// sensitiveApplicationConfigKeys mirrors the Pocket ID v3.0.0 AppConfigModel
+// fields tagged `sensitive:"true"`. UpdateAppConfig drops a change to one of
+// them when the request carries the mask ("redacted" in the pinned service), so
+// a full-document replay preserves the stored credential instead of overwriting
+// it with the placeholder.
+var sensitiveApplicationConfigKeys = []string{"smtpPassword", "ldapBindPassword"}
+
+// storedSecretReadback returns the value Pocket ID is required to answer for a
+// secret that holds material: the mask, never the plaintext. An empty secret
+// reads back empty. The pinned release encrypts these values with
+// ENCRYPTION_KEY and never returns them again, so the mask is the whole of the
+// readback evidence.
+func storedSecretReadback(secret string) string {
+	if secret == "" {
+		return ""
+	}
+	return redactedApplicationConfigValue
+}
+
+// refuseUnexpectedMask fails closed when a field Pocket ID does not tag
+// sensitive carries the mask. Every other masked field is safe to replay: the
+// server skips it on PUT and keeps the stored secret. This one would otherwise
+// be written as the literal placeholder.
+func refuseUnexpectedMask(configuration map[string]string) error {
+	for key, value := range configuration {
+		if value == redactedApplicationConfigValue && !sensitiveApplicationConfigKey(key) {
+			return fmt.Errorf("%w: %s", ErrMaskedSecretConfiguration, key)
+		}
+	}
+	return nil
+}
+
+// sensitiveApplicationConfigKey reports whether Pocket ID answers this key as a
+// secret.
+func sensitiveApplicationConfigKey(key string) bool {
+	return slices.Contains(sensitiveApplicationConfigKeys, key)
+}
 
 // ErrBrandingReadbackMismatch indicates that Pocket ID's stored branding fields
 // differ from the expected BrandingConfiguration during VerifyBranding.
 var ErrBrandingReadbackMismatch = errors.New("pocketid: branding readback mismatch")
 
 // BrandingConfiguration selects the non-empty branding fields to update.
+// AccentColor is written into v3's appearance document as its `primary` color,
+// the one color both light and dark mode derive their palette from.
 type BrandingConfiguration struct {
 	AppName     string
 	AccentColor string
@@ -76,15 +127,6 @@ func (c *Client) lockConfiguration(ctx context.Context) (func(), error) {
 	return func() { defer release(); unlock() }, nil
 }
 
-func refuseMaskedConfiguration(configuration map[string]string, replacedKey string) error {
-	for key, value := range configuration {
-		if key != replacedKey && value == "XXXXXXXXXX" {
-			return fmt.Errorf("%w: %s", ErrMaskedSecretConfiguration, key)
-		}
-	}
-	return nil
-}
-
 func disallowedAppNameRune(r rune) bool {
 	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029'
 }
@@ -107,6 +149,10 @@ func validateBrandingConfiguration(branding BrandingConfiguration) (name, accent
 }
 
 // ConfigureBranding preserves all other pinned application configuration fields.
+// It replays the whole document, masked secrets included: Pocket ID keeps a
+// stored smtpPassword or ldapBindPassword when the value it is sent is the mask,
+// so a branding change never overwrites a configured mail or directory
+// credential, and the masked value reads back unchanged.
 func (c *Client) ConfigureBranding(ctx context.Context, branding BrandingConfiguration) error {
 	name, accentColor, err := validateBrandingConfiguration(branding)
 	if err != nil {
@@ -121,7 +167,7 @@ func (c *Client) ConfigureBranding(ctx context.Context, branding BrandingConfigu
 	if err != nil {
 		return err
 	}
-	if err := refuseMaskedConfiguration(current, ""); err != nil {
+	if err := refuseUnexpectedMask(current); err != nil {
 		return fmt.Errorf("configure branding: %w", err)
 	}
 	changed := false
@@ -129,15 +175,21 @@ func (c *Client) ConfigureBranding(ctx context.Context, branding BrandingConfigu
 		current["appName"] = name
 		changed = true
 	}
-	if accentColor != "" && current["accentColor"] != accentColor {
-		current["accentColor"] = accentColor
-		changed = true
+	if accentColor != "" {
+		appearance, err := withAppearancePrimary(current["appearance"], accentColor)
+		if err != nil {
+			return fmt.Errorf("configure branding: %w", err)
+		}
+		if current["appearance"] != appearance {
+			current["appearance"] = appearance
+			changed = true
+		}
 	}
 	if !changed {
 		return nil
 	}
 	var saved []appConfigVariable
-	if err := c.do(ctx, http.MethodPut, "/api/application-configuration", current, &saved); err != nil {
+	if err := c.do(ctx, http.MethodPut, "/api/admin/application-configuration", current, &saved); err != nil {
 		return fmt.Errorf("configure branding: %w", err)
 	}
 	if err := verifyBrandingConfiguration(saved, current); err != nil {
@@ -152,7 +204,7 @@ func (c *Client) ConfigureBranding(ctx context.Context, branding BrandingConfigu
 
 // VerifyBranding reads Pocket ID's pinned application configuration under the
 // configuration lock and returns ErrBrandingReadbackMismatch when the effective
-// appName or accentColor differs from branding.
+// appName or primary appearance color differs from branding.
 func (c *Client) VerifyBranding(ctx context.Context, branding BrandingConfiguration) error {
 	name, accent, err := validateBrandingConfiguration(branding)
 	if err != nil {
@@ -167,10 +219,65 @@ func (c *Client) VerifyBranding(ctx context.Context, branding BrandingConfigurat
 	if err != nil {
 		return err
 	}
-	if (name != "" && actual["appName"] != name) || (accent != "" && actual["accentColor"] != accent) {
+	if name != "" && actual["appName"] != name {
 		return ErrBrandingReadbackMismatch
 	}
+	if accent != "" {
+		primary, err := appearancePrimary(actual["appearance"])
+		if err != nil || primary != accent {
+			return ErrBrandingReadbackMismatch
+		}
+	}
 	return nil
+}
+
+// appearancePrimary returns the `primary` color of the appearance document, or
+// "" when the document does not set one.
+func appearancePrimary(document string) (string, error) {
+	fields, err := appearanceFields(document)
+	if err != nil {
+		return "", err
+	}
+	raw, ok := fields["primary"]
+	if !ok || string(raw) == "null" {
+		return "", nil
+	}
+	var color string
+	if err := json.Unmarshal(raw, &color); err != nil {
+		return "", errors.New("configure branding: appearance primary is not a color string")
+	}
+	return color, nil
+}
+
+// withAppearancePrimary returns the appearance document with its `primary`
+// color replaced, keeping every other appearance field the owner set. Pocket ID
+// fills the fields a stored document leaves out with its own defaults.
+func withAppearancePrimary(document, color string) (string, error) {
+	fields, err := appearanceFields(document)
+	if err != nil {
+		return "", err
+	}
+	encoded, err := json.Marshal(color)
+	if err != nil {
+		return "", errors.New("configure branding: appearance primary is not encodable")
+	}
+	fields["primary"] = encoded
+	merged, err := json.Marshal(fields)
+	if err != nil {
+		return "", errors.New("configure branding: appearance document is not encodable")
+	}
+	return string(merged), nil
+}
+
+func appearanceFields(document string) (map[string]json.RawMessage, error) {
+	fields := map[string]json.RawMessage{}
+	if strings.TrimSpace(document) == "" {
+		return fields, nil
+	}
+	if err := json.Unmarshal([]byte(document), &fields); err != nil || fields == nil {
+		return nil, errors.New("configure branding: appearance is not a JSON object")
+	}
+	return fields, nil
 }
 
 func verifyBrandingConfiguration(variables []appConfigVariable, expected map[string]string) error {

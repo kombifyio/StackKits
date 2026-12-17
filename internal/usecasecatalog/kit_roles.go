@@ -7,12 +7,15 @@ import (
 )
 
 // KitUseCaseRoles returns, per kit directory, the native selection role of
-// every catalog use case the kit's stackfile Definition lists; a required
-// use case counts as default. It is the
-// authority that derived kit metadata (stackkit.yaml) must mirror.
+// every Layer-3 application catalog use case the kit's stackfile Definition
+// lists; a required use case counts as default. Layer-1/Layer-2 platform
+// services (layer == "platform" or "foundation") live under stackkit.yaml
+// `platform:` / `foundation:` rather than `application:` (D-2026-12-16-02).
 func KitUseCaseRoles(root string) (map[string]map[string]string, error) {
 	var registry struct {
-		Entries map[string]struct{} `json:"entries"`
+		Entries map[string]struct {
+			Layer string `json:"layer"`
+		} `json:"entries"`
 	}
 	if err := loadCUE(root, "foundation", "UseCaseCatalog", &registry); err != nil {
 		return nil, err
@@ -38,7 +41,8 @@ func KitUseCaseRoles(root string) (map[string]map[string]string, error) {
 			refs []string
 		}{{"default", kit.Workloads.Required}, {"default", kit.Workloads.Defaults}, {"optional", kit.Workloads.Optional}} {
 			for _, ref := range group.refs {
-				if _, ok := registry.Entries[ref]; !ok {
+				entry, ok := registry.Entries[ref]
+				if !ok || (entry.Layer != "" && entry.Layer != "application") {
 					continue
 				}
 				if previous, ok := roles[ref]; ok && previous != group.role {

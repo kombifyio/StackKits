@@ -54,6 +54,32 @@ type Application struct {
 	// published, kept so LAN host:port clients keep working.
 	AdoptedFrom    *AdoptedFrom    `json:"adoptedFrom,omitempty"`
 	PublishedPorts []PublishedPort `json:"publishedPorts,omitempty"`
+	// EgressAllowlist grants explicit per-target IPv4 egress (LAN or API
+	// host:port/protocol) under the managed own-application firewall without
+	// opening general LAN or Internet access. Belongs to v2 and v4 only.
+	EgressAllowlist []EgressTarget `json:"egressAllowlist,omitempty"`
+	// IntegrationOptions records explicit opt-in integrations chosen for this
+	// own application (both default to false when omitted).
+	IntegrationOptions *IntegrationOptions `json:"integrationOptions,omitempty"`
+}
+
+// IntegrationOptions records explicit opt-in integrations chosen for an own
+// application (at "Stack it" time or updated post-adoption). Both default to
+// false (opt-in).
+type IntegrationOptions struct {
+	SecurityObservability bool `json:"securityObservability,omitempty"`
+	MonitoringIntegration bool `json:"monitoringIntegration,omitempty"`
+}
+
+// MaxEgressAllowlist bounds the number of explicit per-app egress targets.
+const MaxEgressAllowlist = 16
+
+// EgressTarget is one explicit IPv4 destination a firewalled own application
+// may initiate connections to (for example a LAN appliance or MCP backend).
+type EgressTarget struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
 }
 
 // AdoptedFrom records the observed container an adopted application was
@@ -62,6 +88,9 @@ type AdoptedFrom struct {
 	ContainerID string `json:"containerId"`
 	// ImageDigest is the registry manifest digest the original ran.
 	ImageDigest string `json:"imageDigest"`
+	// SourceImage is the original upstream image reference (for example
+	// ghcr.io/org/app:1.2.3) observed before digest-pinning.
+	SourceImage string `json:"sourceImage,omitempty"`
 	// Volumes names the data source copied into the named volume:
 	// volume:<name> or bind:<absolute host path>. At most one.
 	Volumes []string `json:"volumes,omitempty"`
@@ -84,6 +113,7 @@ type PublishedPort struct {
 type Service struct {
 	Name        string            `json:"name"`
 	Image       string            `json:"image"`
+	SourceImage string            `json:"sourceImage,omitempty"`
 	HTTPPort    int               `json:"httpPort,omitempty"`
 	Environment map[string]string `json:"environment,omitempty"`
 	SecretRefs  map[string]string `json:"secretRefs,omitempty"`
@@ -109,12 +139,20 @@ func (a *Application) UnmarshalJSON(raw []byte) error {
 			return errors.New("outboundInternet is a boolean field of homelab.own-application/v2 and v4 only")
 		}
 	}
+	if rawAllow, present := fields["egressAllowlist"]; present {
+		if (value.APIVersion != APIVersionV2 && value.APIVersion != APIVersionV4) || bytes.Equal(bytes.TrimSpace(rawAllow), []byte("null")) {
+			return errors.New("egressAllowlist is a field of homelab.own-application/v2 and v4 only")
+		}
+	}
 	for _, field := range []string{"adoptedFrom", "publishedPorts"} {
 		if raw, present := fields[field]; present {
 			if value.APIVersion != APIVersionV4 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				return fmt.Errorf("%s is a field of homelab.own-application/v4 only", field)
 			}
 		}
+	}
+	if rawIntegration, present := fields["integrationOptions"]; present && bytes.Equal(bytes.TrimSpace(rawIntegration), []byte("null")) {
+		return errors.New("integrationOptions must be an object when present")
 	}
 	*a = Application(value)
 	return nil
@@ -194,11 +232,12 @@ func (a Application) OutboundEnabled() bool {
 
 // Firewalled reports whether the application runs on its managed host
 // firewall bridge instead of an internal-only network: it has outbound
-// Internet, published host ports, or both. Docker publishes no port of a
-// container attached only to an internal network, so published ports without
-// outbound use the same bridge with an ingress-only ruleset.
+// Internet, published host ports, explicit egress allowlist targets, or any
+// combination of them. Docker publishes no port of a container attached only
+// to an internal network, so published ports or allowlist-only egress use the
+// same bridge with default-deny rules.
 func (a Application) Firewalled() bool {
-	return a.OutboundEnabled() || len(a.PublishedPorts) != 0
+	return a.OutboundEnabled() || len(a.PublishedPorts) != 0 || len(a.EgressAllowlist) != 0
 }
 
 // IsAdopted reports whether StackKits rebuilt the application from an
@@ -401,6 +440,9 @@ func (a Application) Validate() error {
 	if err := a.validateAdoption(); err != nil {
 		return err
 	}
+	if err := a.validateEgressAllowlist(); err != nil {
+		return err
+	}
 	if !ValidName(a.Name) || strings.HasPrefix(a.Name, "kombify") || strings.HasPrefix(a.Name, "stackkit") {
 		return errors.New("name must be 1..40 lowercase DNS characters and must not start with kombify or stackkit")
 	}
@@ -497,6 +539,9 @@ func (a Application) validateAdoption() error {
 	if !containerID.MatchString(from.ContainerID) || !digest.MatchString(from.ImageDigest) || !configRef.MatchString(from.OriginalConfigRef) {
 		return errors.New("adoptedFrom requires the 64-hex container ID, the sha256 image digest and a compose: or docker: configuration reference")
 	}
+	if from.SourceImage != "" && (from.SourceImage != strings.TrimSpace(from.SourceImage) || len(from.SourceImage) > 512 || strings.ContainsAny(from.SourceImage, "\x00\r\n")) {
+		return errors.New("adoptedFrom sourceImage must be a bounded single-line image reference")
+	}
 	if len(from.Volumes) > 1 {
 		return errors.New("an adopted container brings at most one data source")
 	}
@@ -535,6 +580,60 @@ func (a Application) validateAdoption() error {
 	return nil
 }
 
+var forbiddenEgressTargetPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("168.63.129.16/32"),
+	netip.MustParsePrefix("224.0.0.0/4"),
+	netip.MustParsePrefix("240.0.0.0/4"),
+}
+
+// ValidateEgressTarget admits one canonical IPv4 host:port/protocol destination
+// for a per-app egress allowlist. Loopback, link-local/metadata, unspecified,
+// multicast, reserved/broadcast and IPv6 addresses are always forbidden.
+func ValidateEgressTarget(t EgressTarget) error {
+	if t.Protocol != "tcp" && t.Protocol != "udp" {
+		return errors.New("egress allowlist protocol must be tcp or udp")
+	}
+	if t.Port < 1 || t.Port > 65535 {
+		return errors.New("egress allowlist port must be 1..65535")
+	}
+	ip, err := netip.ParseAddr(t.Host)
+	if err != nil || !ip.Is4() || ip.String() != t.Host {
+		return errors.New("egress allowlist host must be a canonical IPv4 address")
+	}
+	for _, prefix := range forbiddenEgressTargetPrefixes {
+		if prefix.Contains(ip) {
+			return fmt.Errorf("egress allowlist destination %s is in forbidden range %s", t.Host, prefix)
+		}
+	}
+	return nil
+}
+
+func (a Application) validateEgressAllowlist() error {
+	if len(a.EgressAllowlist) == 0 {
+		return nil
+	}
+	if a.APIVersion != APIVersionV2 && a.APIVersion != APIVersionV4 {
+		return errors.New("egressAllowlist belongs to homelab.own-application/v2 and v4 only")
+	}
+	if len(a.EgressAllowlist) > MaxEgressAllowlist {
+		return fmt.Errorf("egressAllowlist permits at most %d targets", MaxEgressAllowlist)
+	}
+	seen := make(map[EgressTarget]bool, len(a.EgressAllowlist))
+	for _, target := range a.EgressAllowlist {
+		if err := ValidateEgressTarget(target); err != nil {
+			return err
+		}
+		if seen[target] {
+			return errors.New("egressAllowlist targets must be unique")
+		}
+		seen[target] = true
+	}
+	return nil
+}
+
 // validateProject admits a Compose project: a closed set of containers that
 // share the project's private network, exactly one of which serves the routed
 // host. The same refusals as for one container apply to every service.
@@ -563,6 +662,9 @@ func (a Application) validateProject() error {
 		names[s.Name] = true
 		if _, _, err := SplitImage(s.Image); err != nil {
 			return err
+		}
+		if s.SourceImage != "" && (s.SourceImage != strings.TrimSpace(s.SourceImage) || len(s.SourceImage) > 512 || strings.ContainsAny(s.SourceImage, "\x00\r\n")) {
+			return fmt.Errorf("service %s sourceImage must be a bounded single-line image reference", s.Name)
 		}
 		if s.HTTPPort < 0 || s.HTTPPort > 65535 {
 			return errors.New("httpPort must be 1..65535 when declared")

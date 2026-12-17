@@ -143,7 +143,7 @@ func validPrivateAIModelPull(c selectedPaaSRuntimeComponent) bool {
 	return len(c.PublishedPorts) == 0 && len(c.LANListeners) == 0 && c.DevicePassthrough == nil && len(c.Devices) == 0 &&
 		len(c.PeerNetworks) == 0 && !c.RouteHostLoopback && c.DockerLifecycleOwner == nil && len(c.RouteHostEnvironment) == 0 && c.AcmeTLSALPNPort == 0 &&
 		c.HomeIdentityAccess == nil && c.PocketIDClient == nil && c.JellyfinSSOPlugin == nil && c.HomeAssistantOIDC == nil && c.HomeAssistantNotify == nil &&
-		c.StopSignal == "" && !c.Init && c.SandboxRuntime == ""
+		c.StopSignal == "" && !c.Init && c.SandboxRuntime == "" && len(c.HostKernelCapabilities) == 0
 }
 
 func sortedValues(values map[string]string) []string {

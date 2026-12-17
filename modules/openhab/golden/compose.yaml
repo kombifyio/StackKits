@@ -1,0 +1,79 @@
+name: stackkit-smart-home-main
+services:
+    openhab:
+        image: docker.io/openhab/openhab:5.2.5@sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 2g
+                reservations:
+                    memory: 512m
+        environment:
+            OPENHAB_HTTP_PORT: "8080"
+        volumes:
+            - openhab-addons:/openhab/addons
+            - openhab-conf:/openhab/conf
+            - openhab-userdata:/openhab/userdata
+        networks:
+            - openhab-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::8080
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: smart-home-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-smart-home
+            io.stackkit.route.id: smart-home-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8080"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-smart-home-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-smart-home-kombify-session.rule: Host(`smart-home.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-smart-home-kombify-session.service: stackkit-smart-home
+            traefik.http.routers.stackkit-smart-home-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-smart-home-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-smart-home-remote.entrypoints: remote
+            traefik.http.routers.stackkit-smart-home-remote.rule: Host(`smart-home.home.example`)
+            traefik.http.routers.stackkit-smart-home-remote.service: stackkit-smart-home
+            traefik.http.routers.stackkit-smart-home.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-smart-home.rule: Host(`smart-home.home.example`)
+            traefik.http.routers.stackkit-smart-home.tls: "true"
+            traefik.http.routers.stackkit-smart-home.tls.certresolver: stackkits
+            traefik.http.services.stackkit-smart-home.loadbalancer.server.port: "8080"
+            traefik.http.services.stackkit-smart-home.loadbalancer.server.scheme: http
+networks:
+    openhab-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    openhab-addons: {}
+    openhab-conf: {}
+    openhab-userdata: {}

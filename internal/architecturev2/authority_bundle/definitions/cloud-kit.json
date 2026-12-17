@@ -241,6 +241,15 @@
     ],
     "selectedWorkloadAccess": {
       "accessPolicies": {
+        "admin": {
+          "appAccessAway": false,
+          "authentication": "human+device",
+          "enrolledDeviceRequired": true,
+          "exposure": "public",
+          "ownerRemoteOptIn": true,
+          "ownerStepUpRequired": true,
+          "privilege": "admin"
+        },
         "user": {
           "appAccessAway": false,
           "authentication": "human+device",
@@ -276,7 +285,6 @@
         "ai",
         "dev",
         "documents",
-        "remote",
         "game",
         "mail",
         "marketplace",
@@ -899,7 +907,6 @@
       "ai",
       "dev",
       "documents",
-      "remote",
       "game",
       "mail",
       "marketplace",
@@ -910,6 +917,7 @@
       "files-office",
       "smart-home-mqtt",
       "smart-home-zigbee",
+      "automation-workflows",
       "automation-notifications",
       "photos-share",
       "photos-kiosk",
@@ -923,7 +931,9 @@
       "ai-control-plane",
       "ai-gateway",
       "ai-vectors",
-      "dev-workbench"
+      "dev-workbench",
+      "dev-test-devices",
+      "dev-browser-testing"
     ],
     "required": [
       "cloud-core"

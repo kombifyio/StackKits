@@ -18,7 +18,7 @@ Contract: foundation.#ModuleContract & {
 		description: "Open smart-home control plane with native MCP, REST, and WebSocket APIs"
 		core:        false
 		maturity:    "opt-in"
-		testScenarios: []
+		testScenarios: ["SK-S1"]
 	}
 
 	delivery: {
@@ -256,7 +256,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		{componentRef: "home-assistant", target: "/config/stackkits-init.sh", configRendererRef:  "config/home-assistant-init-script"},
 	]
 	backup: {
-		volumes: [{componentRef: "home-assistant", volumeRef: "config"}]
+		volumes: [
+			{componentRef: "home-assistant", volumeRef: "config"},
+			{componentRef: "matter-server", volumeRef: "data"},
+		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
@@ -297,6 +300,93 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				}
 			}
 			homeAssistantNotify: {settingRef: "kombify-notify", target: "/config/stackkit-notify"}
+		}
+	}, {
+		id:               "matter-socket-init"
+		role:             "database-init"
+		lifecycle:        "one-shot"
+		enabledBySetting: "matter-server"
+		image:            foundation.AppModuleV3CatalogImages["stackkits-home-assistant-runtime"]["home-assistant"]
+		command: [
+			"/bin/sh",
+			"-ec",
+			"test -d /run/matter-server && test ! -L /run/matter-server && chown 1000:1000 /run/matter-server && chmod 0700 /run/matter-server",
+		]
+		environment: {}
+		secretEnvironment: {}
+		volumes: [{
+			id:         "socket"
+			target:     "/run/matter-server"
+			class:      "cache"
+			backup:     false
+			sharedFrom: {componentRef: "matter-server", volumeRef: "socket"}
+		}]
+		networks: ["home-assistant-internal"]
+		health: {kind: "completion"}
+		resources: {memoryLimit: "64m", memoryReservation: "16m"}
+		labels: {}
+		traits: {}
+	}, {
+		id:               "matter-server"
+		role:             "application"
+		lifecycle:        "daemon"
+		enabledBySetting: "matter-server"
+		image:            foundation.AppModuleV3CatalogImages["stackkits-home-assistant-runtime"]["matter-server"]
+		dependsOn: ["matter-socket-init"]
+		environment: {
+			DISABLE_DASHBOARD: "true"
+			LISTEN_ADDRESS:    "/run/matter-server/ws.sock"
+			LOG_LEVEL:         "info"
+			NODE_OPTIONS:      "--max-old-space-size=512"
+			STORAGE_PATH:      "/data"
+		}
+		secretEnvironment: {}
+		volumes: [
+			{id: "data", target: "/data", class: "persistent", backup: true},
+			{id: "socket", target: "/run/matter-server", class: "cache", backup: false},
+		]
+		networks: []
+		health: {kind: "command", command: ["/usr/local/bin/healthcheck.sh"], startInterval: "5s"}
+		resources: {memoryLimit: "512m", memoryReservation: "128m"}
+		labels: {}
+		traits: {
+			hostNetwork: true
+		}
+	}, {
+		id:               "homekit-bridge-lan"
+		role:             "application"
+		lifecycle:        "daemon"
+		enabledBySetting: "homekit-bridge-ip"
+		image:            foundation.AppModuleV3CatalogImages["stackkits-home-assistant-runtime"]["home-assistant"]
+		dependsOn: ["home-assistant"]
+		environment: {}
+		secretEnvironment: {}
+		volumes: [{
+			id:         "homekit-socket"
+			target:     "/run/stackkit-homekit"
+			class:      "cache"
+			backup:     false
+			sharedFrom: {componentRef: "home-assistant", volumeRef: "homekit-socket"}
+		}]
+		networks: []
+		health: {
+			kind: "command"
+			command: [
+				"/bin/sh",
+				"-ec",
+				"kill -0 1 && test -d /run/stackkit-homekit && test ! -L /run/stackkit-homekit && test -r /run/stackkit-homekit && test -w /run/stackkit-homekit && test -x /run/stackkit-homekit",
+			]
+		}
+		resources: {memoryLimit: "128m", memoryReservation: "32m"}
+		security: {
+			user:        "1000:1000"
+			capDrop:     ["ALL"]
+			securityOpt: ["no-new-privileges:true"]
+			readOnly:    true
+		}
+		labels: {}
+		traits: {
+			hostNetwork: true
 		}
 	}]
 }

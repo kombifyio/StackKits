@@ -1,0 +1,70 @@
+{
+  "facts_schema_version": "1.0.0",
+  "layer": "L3-application",
+  "slug": "opencode",
+  "displayName": "OpenCode Server",
+  "description": "Sandboxed OpenCode Server (`opencode serve`) coding agent orchestrator running under gVisor (`runsc`) with persistent state/workspace and no host Docker socket.",
+  "rationale": "Dev agent-orchestrator capability alternative (D-2026-12-16-02).",
+  "requires": {
+    "infrastructure": {
+      "docker": true,
+      "persistentStorage": true,
+      "minMemory": "512m"
+    }
+  },
+  "services": [
+    {
+      "name": "opencode",
+      "type": "application",
+      "required": false,
+      "networks": [
+        "opencode-internal"
+      ],
+      "routed": true,
+      "traefik": {
+        "rule": "Host(`dev-workbench.{{.domain}}`)",
+        "port": 4096
+      },
+      "accessPolicy": {
+        "outerAuth": "tinyauth-pocketid",
+        "appAuth": "none",
+        "reason": "OpenCode Server is protected by the kit forward-auth login on a private route and never published."
+      },
+      "healthCheck": {
+        "type": "http",
+        "path": "/global/health",
+        "port": 4096
+      },
+      "resources": {
+        "memory": "512m",
+        "memoryMax": "4g"
+      },
+      "upstream": {
+        "github": "anomalyco/opencode",
+        "registryImage": "ghcr.io/anomalyco/opencode"
+      },
+      "imageSource": {
+        "moduleRef": "stackkits-opencode-runtime",
+        "componentRef": "opencode"
+      },
+      "volumes": [
+        {
+          "source": "opencode-state",
+          "target": "/var/lib/opencode",
+          "backup": true
+        },
+        {
+          "source": "opencode-workspace",
+          "target": "/workspace",
+          "backup": true
+        }
+      ],
+      "environment": {
+        "XDG_DATA_HOME": "/var/lib/opencode/data",
+        "XDG_CONFIG_HOME": "/var/lib/opencode/config",
+        "XDG_STATE_HOME": "/var/lib/opencode/state",
+        "XDG_CACHE_HOME": "/var/cache/opencode"
+      }
+    }
+  ]
+}

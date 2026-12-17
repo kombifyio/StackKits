@@ -9,10 +9,13 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
+	"github.com/kombifyio/stackkits/internal/installer"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/internal/netenv"
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/publicpath"
@@ -82,13 +85,32 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		if err != nil {
 			return err
 		}
+		localOnly, err := resolveInitLocalOnlyFlag()
+		if err != nil {
+			return err
+		}
+		lang := installer.ResolveLanguage("")
 		requestedDomain := strings.TrimSpace(initDomain)
+		if localOnly {
+			if zoneKind != "" && zoneKind != stackspecintent.AddressZoneLocalOnly {
+				return errors.New(installer.Msg(lang, "init_conflict_local_only_zone", zoneKind))
+			}
+			if requestedDomain != "" && !strings.EqualFold(strings.Trim(requestedDomain, "."), stackspecintent.LocalOnlyCanonicalZone) {
+				return errors.New(installer.Msg(lang, "init_conflict_local_only_domain", requestedDomain))
+			}
+			zoneKind = stackspecintent.AddressZoneLocalOnly
+			requestedDomain = stackspecintent.LocalOnlyCanonicalZone
+		}
+		if dataProfile.FullLocal() && zoneKind == "" && requestedDomain == "" {
+			zoneKind = stackspecintent.AddressZoneLocalOnly
+			requestedDomain = stackspecintent.LocalOnlyCanonicalZone
+		}
 		if zoneKind == stackspecintent.AddressZoneLocalOnly && requestedDomain == "" {
 			requestedDomain = stackspecintent.LocalOnlyCanonicalZone
 		}
 		if zoneKind == stackspecintent.AddressZoneLocalOnly && stackkitName == "cloud-kit" {
-			return fmt.Errorf("cloud-kit requires a public address zone (%q or %q); %q is only valid for local-only kits such as basement-kit",
-				stackspecintent.AddressZoneCustomDomain, stackspecintent.AddressZoneKombifyMe, stackspecintent.AddressZoneLocalOnly)
+			return errors.New(installer.Msg(lang, "init_cloud_kit_no_local_only",
+				stackspecintent.AddressZoneCustomDomain, stackspecintent.AddressZoneKombifyMe, stackspecintent.AddressZoneLocalOnly))
 		}
 		if zoneKind == stackspecintent.AddressZoneCustomDomain && requestedDomain == "" {
 			if initNonInteractive {
@@ -105,6 +127,47 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			if requestedDomain == "" {
 				return fmt.Errorf("--address-zone=%s requires a non-empty --domain", stackspecintent.AddressZoneCustomDomain)
 			}
+		}
+		// Standard remote-access default for Basement Kit: when no own domain
+		// and no explicit local-only choice was made, register/resume at
+		// kombify Me and allocate <base>.kombify.me before Init.
+		if stackkitName == "basement-kit" && requestedDomain == "" && (zoneKind == "" || zoneKind == stackspecintent.AddressZoneKombifyMe) {
+			enrollEmail, _, _ := localevidence.ResumeOwnerIdentity(wd, initOwnerEmail, initOwnerUsername, initOwnerDisplayName)
+			if strings.TrimSpace(enrollEmail) == "" {
+				enrollEmail = strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_EMAIL"))
+			}
+			enrollName, _ := architectureV2InitName(wd)
+			timeout := 10 * time.Minute
+			if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_TIMEOUT")); raw != "" {
+				if parsed, parseErr := time.ParseDuration(raw); parseErr == nil && parsed > 0 {
+					timeout = parsed
+				}
+			}
+			pollInterval := 3 * time.Second
+			if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_POLL_INTERVAL")); raw != "" {
+				if parsed, parseErr := time.ParseDuration(raw); parseErr == nil && parsed > 0 {
+					pollInterval = parsed
+				}
+			}
+			lang := installer.ResolveLanguage("")
+			enrolled, enrollErr := mereach.Enroll(commandContext(cmd), wd, mereach.EnrollOptions{
+				Email:          enrollEmail,
+				HomelabName:    enrollName,
+				API:            mereach.DefaultAPI,
+				AcceptLanguage: lang,
+				NonInteractive: initNonInteractive,
+				Wait:           !initNonInteractive,
+				PollInterval:   pollInterval,
+				Timeout:        timeout,
+				OnPending: func(targetEmail string) {
+					fmt.Fprintln(cmd.ErrOrStderr(), installer.Msg(lang, "me_verify_click", targetEmail))
+				},
+			})
+			if enrollErr != nil {
+				return enrollErr
+			}
+			requestedDomain = enrolled.Domain
+			zoneKind = stackspecintent.AddressZoneKombifyMe
 		}
 		var domain string
 		var usedFallback bool
@@ -143,9 +206,13 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 				return fmt.Errorf("%s requires a non-empty --domain authoring override", stackkitName)
 			}
 		}
+		signInOrigin := strings.TrimSpace(initSignInOrigin)
+		if signInOrigin == "" {
+			signInOrigin = strings.TrimSpace(os.Getenv("STACKKIT_SIGN_IN_ORIGIN"))
+		}
 		// The identity origin is decided here, after any prompt and before
 		// any passkey can bind to it.
-		if err := admitArchitectureV2IdentityOrigin(domain); err != nil {
+		if err := admitArchitectureV2IdentityOrigin(domain, signInOrigin); err != nil {
 			return err
 		}
 		// Validate the 3-axis onboarding contract (Workloads/Kit, Address Zone,
@@ -159,6 +226,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 				UseCases:       initUseCases,
 				ZoneKind:       zoneKind,
 				Domain:         domain,
+				SignInOrigin:   signInOrigin,
 				BootstrapLevel: initBootstrapLevel,
 			})
 			if axesErr != nil {
@@ -200,11 +268,23 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		if err != nil {
 			return err
 		}
+		services, err := parseInitSelections("platform-service", initPlatformServices)
+		if err != nil {
+			return err
+		}
 		useCaseCapabilities, err := parseInitCapabilitySelections(initUseCaseCapabilities)
 		if err != nil {
 			return err
 		}
 		dataCapacity, err := parseInitDataCapacity(initDataCapacity)
+		if err != nil {
+			return err
+		}
+		workloadSites, err := parseInitSelections("workload-site", initWorkloadSites)
+		if err != nil {
+			return err
+		}
+		cloudDataConsent, err := parseInitCloudDataConsent(initCloudDataConsent)
 		if err != nil {
 			return err
 		}
@@ -215,12 +295,14 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			APIVersion:           architectureV2InitAPIVersion(),
 			Name:                 name,
 			DomainBase:           domain,
+			SignInOrigin:         signInOrigin,
 			Platform:             platform,
 			EnableCapabilities:   initEnableCapabilities,
 			UseCases:             initUseCases,
 			ComputeTier:          initComputeTier,
 			ModuleProfiles:       moduleProfiles,
 			UseCaseAlternatives:  useCaseAlternatives,
+			PlatformServices:     services,
 			UseCaseCapabilities:  useCaseCapabilities,
 			DataCapacityDemands:  dataCapacity,
 			HardwareProfile:      initHardwareProfile,
@@ -230,6 +312,8 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			BootstrapLevelSource: string(bootstrap.Source),
 			Timezone:             initTimezone,
 			Locale:               initLocale,
+			WorkloadSites:        workloadSites,
+			CloudDataConsent:     cloudDataConsent,
 		})
 		if err != nil {
 			return fmt.Errorf("materialize %s initial StackSpec from CUE authority: %w", stackkitName, err)
@@ -326,6 +410,13 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			printSuccess("Settled privileged access policy %s: %s", ref, result.Settlement.Policies[ref])
 		}
 	}
+	if canonicalAddr, addrErr := architectureV2CanonicalAddress(validation.CanonicalStackSpec); addrErr == nil &&
+		strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(canonicalAddr.Domain), "."), stackspecintent.LocalOnlyCanonicalZone) {
+		// A local-only workspace must never retain an earlier Me registration
+		// in local custody (so background pollers such as ownappfirewall never
+		// call kombify Me). Delete locally only — zero outbound calls.
+		_ = mereach.RemoveRegistration(wd)
+	}
 
 	switch result.Outcome {
 	case stackspecintent.OutcomeCreated:
@@ -408,9 +499,6 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 	}
 	if document, readErr := stackspecmigration.Read(validation.CanonicalStackSpec); readErr == nil && document.Version == stackspecmigration.SourceVersionV2Alpha1 {
 		printWarning("Explicit v2alpha1 compatibility adapter: install.computeTier selects the legacy kit graph. Native v2alpha2 uses module-local profiles.")
-	}
-	if host, source := architectureV2CanonicalIdentityOrigin(validation.CanonicalStackSpec); host != "" {
-		printInfo("Identity origin: https://%s (%s); the Owner passkey binds to it at setup, and changing it later re-registers passkeys (stackkit user migrate-domain)", host, source)
 	}
 	printInfo("Spec hash: %s", result.SpecHash)
 	if authoring.Status == "preview" {
@@ -522,8 +610,11 @@ func validateArchitectureV2InitFlags(cmd *cobra.Command) error {
 	if apiVersion == stackspecmigration.APIVersionV2Alpha2 && strings.TrimSpace(initComputeTier) != "" {
 		return fmt.Errorf("--compute-tier is forbidden by native v2alpha2; use --module-compute-profile for each selected module")
 	}
-	if apiVersion == stackspecmigration.APIVersionV2Alpha1 && len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities) > 0 {
+	if apiVersion == stackspecmigration.APIVersionV2Alpha1 && len(initModuleComputeProfiles)+len(initModuleStorageProfiles)+len(initModuleAcceleratorProfiles)+len(initUseCaseAlternatives)+len(initUseCaseCapabilities)+len(initPlatformServices) > 0 {
 		return fmt.Errorf("module profiles, explicit alternatives and capability modules require --api-version stackkit/v2alpha2")
+	}
+	if apiVersion == stackspecmigration.APIVersionV2Alpha1 && len(initWorkloadSites)+len(initCloudDataConsent) > 0 {
+		return fmt.Errorf("--workload-site and --cloud-data require --api-version stackkit/v2alpha2")
 	}
 	unsupported := architectureV2RefusedInitFlags(cmd)
 	if len(unsupported) == 0 {
@@ -646,29 +737,52 @@ func printArchitectureV2InitSummary(specPath string) {
 
 // admitArchitectureV2IdentityOrigin decides the identity origin before the
 // Owner passkey exists (homelab identity target §5, §14.2): a kombify.me name
-// or an own domain serves id.<name> with publicly trusted certificates, and
-// lab.home is the local-only origin. Any other special-use or reserved name
-// can never carry a publicly trusted certificate, so it is refused here,
-// before a passkey could bind to it. An empty domain keeps the kit default.
-func admitArchitectureV2IdentityOrigin(domain string) error {
+// or an own domain serves a publicly trusted certificate, and lab.home is the
+// local-only origin. Any reserved name is refused, and any explicit sign-in
+// origin whose host differs from DefaultSignInOriginHost(domain) is refused
+// fail-closed because this release serves only the derived sign-in origin.
+func admitArchitectureV2IdentityOrigin(domain, explicitSignInOrigin string) error {
+	lang := installer.ResolveLanguage("")
 	domain = strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
-	if domain == "" {
-		return nil
+	explicitSignInOrigin = strings.ToLower(strings.Trim(strings.TrimSpace(explicitSignInOrigin), "."))
+	if domain != "" {
+		if _, source := resolvedplan.ResolveIdentityOrigin(domain, ""); source == "reserved-name" {
+			return errors.New(installer.Msg(lang, "init_reserved_domain", domain, resolvedplan.ManagedAddressParentDomain))
+		}
 	}
-	if _, source := resolvedplan.IdentityOriginOf(domain); source == "reserved-name" {
-		return fmt.Errorf("%s cannot be the identity origin: passkeys bind to id.%s, and a reserved name never carries a publicly trusted certificate. Use a kombify.me name or your own domain, or omit --domain for the local-only lab.home", domain, domain)
+	if explicitSignInOrigin != "" {
+		if !strings.Contains(explicitSignInOrigin, ".") || strings.ContainsAny(explicitSignInOrigin, " \t\r\n/:@") {
+			return errors.New(installer.Msg(lang, "init_sign_in_origin_invalid", explicitSignInOrigin))
+		}
+		if _, source := resolvedplan.ResolveIdentityOrigin(domain, explicitSignInOrigin); source == "reserved-name" {
+			return errors.New(installer.Msg(lang, "init_sign_in_origin_reserved", explicitSignInOrigin))
+		}
+		if domain != "" {
+			derived := strings.ToLower(resolvedplan.DefaultSignInOriginHost(domain))
+			if explicitSignInOrigin != derived {
+				return errors.New(installer.Msg(lang, "init_sign_in_origin_unsupported", explicitSignInOrigin, domain, derived))
+			}
+		}
+		if err := resolvedplan.ValidateExplicitSignInOrigin(domain, explicitSignInOrigin); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// architectureV2CanonicalIdentityOrigin reads the identity origin init fixed
-// from the canonical StackSpec, the way the compiler derives it.
-func architectureV2CanonicalIdentityOrigin(canonicalStackSpec []byte) (host, source string) {
-	address, err := architectureV2CanonicalAddress(canonicalStackSpec)
-	if err != nil {
-		return "", ""
+func resolveInitLocalOnlyFlag() (bool, error) {
+	if initLocalOnly {
+		return true, nil
 	}
-	return resolvedplan.IdentityOriginOf(address.Domain)
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv("STACKKIT_LOCAL_ONLY")))
+	switch raw {
+	case "", "0", "false", "no":
+		return false, nil
+	case "1", "true", "yes":
+		return true, nil
+	default:
+		return false, fmt.Errorf("invalid STACKKIT_LOCAL_ONLY value %q: expected 1/true or 0/false", os.Getenv("STACKKIT_LOCAL_ONLY"))
+	}
 }
 
 // candidateSpecKit names the Kit of the --candidate-spec file, so adopting an

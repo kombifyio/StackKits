@@ -28,6 +28,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/api"
 	"github.com/kombifyio/stackkits/internal/auth"
 	"github.com/kombifyio/stackkits/internal/auth/cookiescrubber"
@@ -203,21 +204,33 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	appHosts, appOIDCHosts, launchHosts := []string{}, []string{}, []string{}
+	appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts := []string{}, []string{}, []string{}, []string{}
 	var additionalLaunchHosts func() ([]string, error)
+	var additionalKombifyLaunchHosts func() ([]string, error)
+	var serviceRoutes func() (accessgatetable.Table, error)
 	if *accessGateListen != "" {
 		table, tableErr := loadAccessGateTable()
 		if tableErr != nil {
 			slog.Error("access gate configuration rejected", "error", tableErr)
 			os.Exit(1)
 		}
-		appHosts, appOIDCHosts, launchHosts = accessGateAppHosts(table), accessGateAppOIDCHosts(table), accessGateLaunchHosts(table)
+		appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts = accessGateAppHosts(table), accessGateAppOIDCHosts(table), accessGateLaunchHosts(table), accessGateKombifyLaunchHosts(table)
+		serviceRoutes = func() (accessgatetable.Table, error) {
+			return ownapplication.AccessTable(identityRoot, table)
+		}
 		additionalLaunchHosts = func() ([]string, error) {
-			expanded, err := ownapplication.AccessTable(identityRoot, table)
+			expanded, err := serviceRoutes()
 			if err != nil {
 				return nil, err
 			}
 			return accessGateLaunchHosts(expanded), nil
+		}
+		additionalKombifyLaunchHosts = func() ([]string, error) {
+			expanded, err := serviceRoutes()
+			if err != nil {
+				return nil, err
+			}
+			return accessGateKombifyLaunchHosts(expanded), nil
 		}
 		// A join never hands another server a certificate scope over these hosts.
 		if err := identity.RecordHomeAuthorityHosts(identityRoot, accessGateHosts(table)); err != nil {
@@ -231,7 +244,12 @@ func main() {
 		serveAccessGate(gateServer)
 	}
 	if *hubListen != "" {
-		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts, LaunchHosts: launchHosts, AdditionalLaunchHosts: additionalLaunchHosts})
+		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{
+			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts,
+			LaunchHosts: launchHosts, KombifyLaunchHosts: kombifyLaunchHosts,
+			AdditionalLaunchHosts: additionalLaunchHosts, AdditionalKombifyLaunchHosts: additionalKombifyLaunchHosts,
+			ServiceRoutes: serviceRoutes,
+		})
 		if hubErr != nil {
 			slog.Error("hub listener configuration rejected", "error", hubErr)
 			os.Exit(1)

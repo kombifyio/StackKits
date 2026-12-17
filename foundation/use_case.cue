@@ -296,6 +296,9 @@ import (
 // #UseCaseAgentSurfaceV2 describes the local agent handoff and the references
 // for a release-owned hosted pack. It grants no app operations or access.
 #UseCaseAgentSurfaceV2: {
+	// Product clients, APIs, setup helpers and UI bindings may belong to a
+	// specific implementation. Skills use their own per-alternative selectors.
+	productAlternatives?: [...#UseCaseModuleSlug] & list.MinItems(1) & list.UniqueItems
 	version?:     =~"^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"
 	equipPolicy:  "on-generate" | "on-apply" | "manual"
 	lifecycleMcp: #UseCaseLifecycleMCP
@@ -310,6 +313,9 @@ import (
 	// uiModules is additive: a use case without it keeps the same surface.
 	// Each entry binds a first-party kombify UI module that is unlocked with
 	// the agent surface; it grants no app operations or access.
+	// Workload prerequisites apply to this package's UI set only. The
+	// first-party UI module schema stays independent of installation choices.
+	uiModuleRequires?: {[#UseCaseModuleSlug]: #UseCaseModuleSlug}
 	uiModules?: [...#UseCaseUiModuleV1] | *[]
 	_uiModuleIDsUnique: list.UniqueItems([for module in uiModules {module.id}]) & true
 
@@ -347,6 +353,7 @@ import (
 }
 
 #UseCaseAgentAPI: {
+	alternatives?: [...#UseCaseModuleSlug] & list.MinItems(1) & list.UniqueItems
 	id:       =~"^[a-z][a-z0-9-]+$"
 	protocol: "rest" | "websocket" | "webdav" | "s3-compatible"
 	purpose:  string
@@ -401,6 +408,9 @@ import (
 }
 
 #UseCaseCLIHelper: {
+	// Cross-use-case helpers need the explicitly selected companion workload.
+	requires?: {[#UseCaseModuleSlug]: #UseCaseModuleSlug}
+	alternatives?: [...#UseCaseModuleSlug] & list.MinItems(1) & list.UniqueItems
 	command: string
 	purpose: string
 }

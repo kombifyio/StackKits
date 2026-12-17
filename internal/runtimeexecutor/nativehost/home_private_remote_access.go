@@ -72,7 +72,7 @@ func (o osHomePrivateRemoteAccessOperations) RequireReachPath(context.Context) (
 		return HomePrivateRemoteAccessObservation{Path: HomePrivateRemoteAccessPathMeRegistration, Mode: remotereach.ModeKombifyMe, ObservedAt: observedAt}, nil
 	}
 	return HomePrivateRemoteAccessObservation{}, errors.New("a route with exposure remote-private needs a remote reach path, and this node has none: " +
-		"for a kombify.me homelab run 'stackkit reach registration set --base <base> --key-file <file>' and then 'sudo stackkit reach enable --kombify-me'; " +
+		"for a kombify.me homelab run 'stackkit reach registration enroll --email <email>' (or 'stackkit reach registration set --base <base> --key-file <file>') and then 'sudo stackkit reach enable --kombify-me'; " +
 		"for your own Cloudflare Tunnel or a Wallet-delivered token apply once without the remote-private route, run 'sudo stackkit reach enable --owner-token-file <file>' " +
 		"or '--wallet-item <tenant>/<item>', and apply again. Without a reach path the route would be reachable from the LAN only")
 }

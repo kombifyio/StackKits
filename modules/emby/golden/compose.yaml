@@ -45,6 +45,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-media-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-media-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-media-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-media-kombify-session.rule: Host(`media.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-media-kombify-session.service: stackkit-media
+            traefik.http.routers.stackkit-media-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-media-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-media-remote.entrypoints: remote
             traefik.http.routers.stackkit-media-remote.rule: Host(`media.home.example`)
             traefik.http.routers.stackkit-media-remote.service: stackkit-media

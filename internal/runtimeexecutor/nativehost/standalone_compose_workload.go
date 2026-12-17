@@ -25,6 +25,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
+	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 	"github.com/kombifyio/stackkits/internal/imagepreparation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
@@ -92,11 +94,12 @@ type standaloneComposeHTTPProber interface {
 type osStandaloneComposeWorkloadOperations struct {
 	ownFirewallReceipt *ownappfirewall.Receipt
 	ownFirewallRuleset string
-	ownFirewallFactory func(context.Context, string, bool) (*ownappfirewall.Guard, error)
+	ownFirewallFactory func(context.Context, string, bool, ...ownappfirewall.AllowTarget) (*ownappfirewall.Guard, error)
 	workspaceRoot      string
 	preview            bool
 	runner             standaloneComposeProcessRunner
 	prober             standaloneComposeHTTPProber
+	tcpProber          func(context.Context, string) error
 	// ensureOIDCClient registers an application's Pocket ID client; nil uses
 	// the local owner service.
 	ensureOIDCClient func(context.Context, string, localowner.ApplicationOIDCClientRequest) error
@@ -214,7 +217,11 @@ func (o *osStandaloneComposeWorkloadOperations) PrepareWorkloadCompose(
 		if factory == nil {
 			factory = ownappfirewall.New
 		}
-		guard, err := factory(ctx, ownApplicationNetworkName(project.bundle.WorkloadRef, project.bundle.NodeRef), project.bundle.OwnApplicationOutbound)
+		allowlist := make([]ownappfirewall.AllowTarget, 0, len(project.bundle.OwnApplicationEgressAllowlist))
+		for _, target := range project.bundle.OwnApplicationEgressAllowlist {
+			allowlist = append(allowlist, ownappfirewall.AllowTarget{Host: target.Host, Port: target.Port, Protocol: target.Protocol})
+		}
+		guard, err := factory(ctx, ownApplicationNetworkName(project.bundle.WorkloadRef, project.bundle.NodeRef), project.bundle.OwnApplicationOutbound, allowlist...)
 		if err != nil {
 			return NativeWorkloadCompose{}, err
 		}
@@ -311,6 +318,9 @@ func (o *osStandaloneComposeWorkloadOperations) completeWorkloadCompose(ctx cont
 	if project.bundle.OwnApplication {
 		return o.completeOwnApplication(ctx, project)
 	}
+	if project.bundle.Route.ID == "" && project.entry.HealthKind == "command" {
+		return o.waitForApplicationTCP(ctx, project)
+	}
 	return o.waitForApplicationHTTP(ctx, project)
 }
 
@@ -406,6 +416,36 @@ func blockingStandaloneComposeReadiness(
 	return true, nil
 }
 
+func (o *osStandaloneComposeWorkloadOperations) waitForApplicationTCP(ctx context.Context, project standaloneComposeProject) error {
+	if project.bundle.ServicePort <= 0 {
+		return errors.New("standalone unrouted command-health workload requires a declared TCP service port")
+	}
+	portRaw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
+	if err != nil {
+		return fmt.Errorf("standalone Docker Compose TCP readiness port observation failed: %w", err)
+	}
+	address, err := standaloneComposeLoopbackAddress(portRaw)
+	if err != nil {
+		return err
+	}
+	for {
+		probeErr := o.probeTCP(ctx, address)
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("standalone TCP application readiness interrupted: %w", errors.Join(err, probeErr))
+		}
+		if probeErr == nil {
+			return nil
+		}
+		timer := time.NewTimer(time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("standalone TCP application readiness did not complete: %w", errors.Join(ctx.Err(), probeErr))
+		case <-timer.C:
+		}
+	}
+}
+
 func (o *osStandaloneComposeWorkloadOperations) waitForApplicationHTTP(ctx context.Context, project standaloneComposeProject) error {
 	portRaw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
 	if err != nil {
@@ -415,12 +455,13 @@ func (o *osStandaloneComposeWorkloadOperations) waitForApplicationHTTP(ctx conte
 	if err != nil {
 		return err
 	}
+	expectedStatuses := selectedPaaSExpectedHTTPStatusesForModule(project.bundle.ModuleRef)
 	for {
 		status, probeErr := o.prober.Probe(ctx, "http://"+address+project.entry.HealthPath)
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("standalone application readiness interrupted: %w", errors.Join(err, probeErr))
 		}
-		if probeErr == nil && (status == http.StatusOK || status == http.StatusFound) {
+		if probeErr == nil && slices.Contains(expectedStatuses, status) {
 			return o.recordOriginBackend(ctx, project, address)
 		}
 		if probeErr == nil {
@@ -513,18 +554,41 @@ func (o *osStandaloneComposeWorkloadOperations) observePreparedWorkload(ctx cont
 	if err != nil {
 		return SelectedPaaSWorkloadObservation{}, err
 	}
-	portRaw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
-	if err != nil {
-		return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone Docker Compose route port observation failed: %w", err)
-	}
-	address, err := standaloneComposeLoopbackAddress(portRaw)
-	if err != nil {
-		return SelectedPaaSWorkloadObservation{}, err
-	}
 	entry := project.entry
-	status, err := o.prober.Probe(ctx, "http://"+address+entry.HealthPath)
-	if err != nil {
-		return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone workload route health probe failed: %w", err)
+	status := 0
+	method := ""
+	healthPath := ""
+	if entry.HealthKind == "http" {
+		portRaw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone Docker Compose route port observation failed: %w", err)
+		}
+		address, err := standaloneComposeLoopbackAddress(portRaw)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, err
+		}
+		status, err = o.prober.Probe(ctx, "http://"+address+entry.HealthPath)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone workload route health probe failed: %w", err)
+		}
+		method = "GET"
+		healthPath = entry.HealthPath
+	} else if project.bundle.Route.ID == "" && entry.HealthKind == "command" {
+		if project.bundle.ServicePort <= 0 {
+			return SelectedPaaSWorkloadObservation{}, errors.New("standalone unrouted command-health workload requires a declared TCP service port")
+		}
+		portRaw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone Docker Compose TCP service port observation failed: %w", err)
+		}
+		address, err := standaloneComposeLoopbackAddress(portRaw)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, err
+		}
+		if err := o.probeTCP(ctx, address); err != nil {
+			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone workload TCP health probe failed: %w", err)
+		}
+		method = "TCP"
 	}
 	workloadStatus := "running"
 	for _, component := range components {
@@ -548,9 +612,21 @@ func (o *osStandaloneComposeWorkloadOperations) observePreparedWorkload(ctx cont
 			TLSMinVersion: deployment.Route.TLSMinVersion,
 			TLSProfileRef: deployment.Route.TLSProfileRef, TLSIssuerRef: deployment.Route.TLSIssuerRef,
 			TLSOwnerCapabilityRef: deployment.Route.TLSOwnerCapabilityRef,
-			Method:                "GET", Path: entry.HealthPath, Status: "healthy", HTTPStatus: status,
+			Method:                method, Path: healthPath, Status: "healthy", HTTPStatus: status,
 		},
 	}, nil
+}
+
+func (o *osStandaloneComposeWorkloadOperations) probeTCP(ctx context.Context, address string) error {
+	if o != nil && o.tcpProber != nil {
+		return o.tcpProber(ctx, address)
+	}
+	dialer := net.Dialer{Timeout: 3 * time.Second}
+	conn, err := dialer.DialContext(ctx, "tcp", address)
+	if err != nil {
+		return err
+	}
+	return conn.Close()
 }
 
 func (o *osStandaloneComposeWorkloadOperations) ValidateWorkloadObservation(
@@ -637,8 +713,9 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 		return standaloneComposeProject{}, errors.New("standalone workload bundle differs from the authorized deployment")
 	}
 	entry, ok := standaloneComposeComponent(bundle.Components, bundle.EntryComponent)
-	if !ok || entry.HealthKind != "http" || !strings.HasPrefix(entry.HealthPath, "/") ||
-		(bundle.Route.ID != "" && entry.HealthPort != bundle.Route.TargetPort) {
+	unroutedCommandHealth := ok && bundle.Route.ID == "" && entry.HealthKind == "command" && len(entry.HealthCommand) > 0
+	if !ok || (!unroutedCommandHealth && (entry.HealthKind != "http" || !strings.HasPrefix(entry.HealthPath, "/") ||
+		(bundle.Route.ID != "" && entry.HealthPort != bundle.Route.TargetPort))) {
 		return standaloneComposeProject{}, errors.New("standalone workload entry component has no exact HTTP health contract")
 	}
 	if ensureIdentity {
@@ -1009,8 +1086,13 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 		}
 		for _, dependency := range component.DependsOn {
 			condition := "service_started"
-			if lifecycle[dependency] == "one-shot" {
+			switch {
+			case lifecycle[dependency] == "one-shot":
 				condition = "service_completed_successfully"
+			case bundle.ModuleRef == "stackkits-nextcloud-runtime" && component.ID == bundle.EntryComponent:
+				// Nextcloud installs its schema on first boot. Wait for the
+				// final PostgreSQL TCP listener and the Valkey ping first.
+				condition = "service_healthy"
 			}
 			service.DependsOn[dependency] = standaloneComposeDependency{Condition: condition}
 		}
@@ -1122,8 +1204,11 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 			}
 			ref := component.ID + "-" + volume.ID
 			if volume.SharedFromComponent != "" {
-				if !gameNode || component.ID != gameNodeShape.ConfigWriter || !slices.Contains(gameNodeShape.ConfigWriterShares, volume.SharedFromComponent+"/"+volume.SharedFromVolume) {
-					return nil, nil, nil, errors.New("a shared volume is admitted only for the game node bootstrap")
+				matterSocketShare := architecturev2renderer.GovernedHomeAssistantMatterSocketShare(bundle.ModuleRef, component.ID, volume)
+				homeKitSocketShare := architecturev2renderer.GovernedHomeAssistantHomeKitSocketShare(bundle.ModuleRef, component.ID, volume)
+				gameNodeShare := gameNode && component.ID == gameNodeShape.ConfigWriter && slices.Contains(gameNodeShape.ConfigWriterShares, volume.SharedFromComponent+"/"+volume.SharedFromVolume)
+				if !matterSocketShare && !homeKitSocketShare && !gameNodeShare {
+					return nil, nil, nil, errors.New("a shared volume is admitted only for governed inter-component mounts")
 				}
 				ref = volume.SharedFromComponent + "-" + volume.SharedFromVolume
 			}
@@ -1196,6 +1281,24 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 			// root-owned Wings data volume; its image declares www-data.
 			service.User = "0:0"
 		}
+		if bundle.ModuleRef == "stackkits-forgejo-runner-runtime" && component.ID == "forgejo-runner" {
+			// The pinned Forgejo Runner image runs as UID 1000:1000 over
+			// alpine:3.23 without pre-creating /data or /data/cache, so fresh
+			// Docker named volumes start root-owned (0755). Start as root only
+			// to chown /data and /data/cache to 1000:1000, then immediately
+			// drop to UID/GID 1000:1000 via su before registration and daemon
+			// startup (all inside gVisor runsc).
+			service.User = "0:0"
+		}
+		if bundle.ModuleRef == homeAssistantWorkloadModuleRef && component.ID == engine.HomeAssistantHomeKitComponentID {
+			// The opt-in private HomeKit Bridge announcer runs unprivileged
+			// with all capabilities dropped, no-new-privileges and a read-only
+			// root filesystem.
+			service.User = "1000:1000"
+			service.CapDrop = []string{"ALL"}
+			service.SecurityOpt = []string{"no-new-privileges:true"}
+			service.ReadOnly = true
+		}
 		if component.RouteHostLoopback {
 			if !gameNode || component.ID != gameNodeShape.LoopbackComponent || bundle.Route.Host == "" {
 				return nil, nil, nil, errors.New("a loopback route host is admitted only for the game node Panel")
@@ -1210,8 +1313,11 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 			}
 		}
 		if component.ID == bundle.EntryComponent {
-			if !bundle.OwnApplication {
+			unroutedCommandTCP := !bundle.OwnApplication && bundle.Route.ID == "" && component.HealthKind == "command" && bundle.ServicePort > 0
+			if !bundle.OwnApplication && component.HealthKind == "http" && component.HealthPort > 0 {
 				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", component.HealthPort)}
+			} else if unroutedCommandTCP {
+				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", bundle.ServicePort)}
 			}
 			if bundle.Route.ID != "" {
 				if bundle.OwnApplication {
@@ -1246,7 +1352,7 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 					service.Labels["traefik.docker.network"] = ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
 				}
 
-			} else {
+			} else if (component.HealthKind == "http" && component.HealthPort > 0) || unroutedCommandTCP {
 				// Docker cannot bind a published port for a container attached
 				// only to internal networks, so the loopback health port the
 				// observation contract requires would never materialize. Give
@@ -1273,6 +1379,21 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 		for _, device := range component.Devices {
 			service.Devices = append(service.Devices, device.HostPath+":"+device.Target)
 		}
+		for _, capName := range component.HostKernelCapabilities {
+			switch capName {
+			case architecturev2renderer.HostKernelCapabilityKVM:
+				service.Devices = append(service.Devices, "/dev/kvm:/dev/kvm")
+			case architecturev2renderer.HostKernelCapabilityTun:
+				service.Devices = append(service.Devices, "/dev/net/tun:/dev/net/tun")
+				service.CapAdd = append(service.CapAdd, "NET_ADMIN")
+			case architecturev2renderer.HostKernelCapabilityAndroidBinder:
+				// Redroid Android 16 init mounts binderfs (/dev/binderfs),
+				// allocates binder/hwbinder/vndbinder via binder-control, and
+				// mounts fusectl; upstream requires a privileged container.
+				service.Devices = append(service.Devices, "/dev/binder:/dev/binder")
+				service.Privileged = true
+			}
+		}
 		if err := applyComponentAccelerator(component.Accelerator, &service); err != nil {
 			return nil, nil, nil, err
 		}
@@ -1288,6 +1409,9 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 			return nil, nil, nil, err
 		}
 		if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, &service, configFiles); err != nil {
+			return nil, nil, nil, err
+		}
+		if err := applyDevCIFabricTrust(o.workspaceRoot, bundle, component, &service, configFiles); err != nil {
 			return nil, nil, nil, err
 		}
 		if err := applyHomeAssistantNotify(component.HomeAssistantNotify, facts.notify, &service, configFiles); err != nil {
@@ -1315,6 +1439,12 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 	}
 	if len(assignedConfig) != len(bundle.ConfigFiles) {
 		return nil, nil, nil, errors.New("standalone config file is not bound to a workload volume")
+	}
+	if err := validateHomeAssistantMatterRuntime(bundle, &document, configFiles); err != nil {
+		return nil, nil, nil, err
+	}
+	if err := validateHomeAssistantHomeKitRuntime(bundle, &document, configFiles); err != nil {
+		return nil, nil, nil, err
 	}
 	if bundle.DataProfile.FullLocal() {
 		if bundle.LocalNetwork == nil {
@@ -1381,6 +1511,23 @@ func standaloneComposeVolumeOwnsPath(volumes []architecturev2renderer.Applicatio
 	return false
 }
 
+func standaloneComposeKombifySessionEligible(moduleRef string) bool {
+	switch moduleRef {
+	case "",
+		"stackkits-vaultwarden-runtime",
+		"stackkits-passbolt-runtime",
+		"stackkits-coolify-runtime",
+		"stackkits-runtipi-runtime",
+		"stackkits-dokploy-runtime",
+		"stackkits-komodo-runtime",
+		"stackkits-redroid-runtime",
+		"stackkits-ntfy-live-runtime":
+		return false
+	default:
+		return true
+	}
+}
+
 func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDeliveryRouteDescriptor, originServed bool) map[string]string {
 	routingNetwork, _ := standaloneComposeCoreNetwork(route.CoreModuleRef) // validated before render or readback
 	router := "stackkit-" + route.ServiceRef
@@ -1441,6 +1588,27 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 		// session and the route's groups. A native endpoint authenticates itself.
 		if route.IngressAuth == "forward-auth" {
 			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
+			if route.Host != "" && standaloneComposeKombifySessionEligible(route.ModuleRef) {
+				// Optional kombify-account sessions (__Host-stackkit-kombify-session)
+				// on LAN forward-auth user routes go to the dedicated fail-closed
+				// /v1/gate/lan-session middleware (never /v1/gate/lan, never TinyAuth
+				// fallthrough). Priority 1400 sits below gate-launch (2000) and
+				// app-oidc/forge-api (1500) and above the default TinyAuth router.
+				// \x3d avoids an '=' after the comma so standaloneComposeCSVMap
+				// preserves the rule byte-for-byte.
+				kombifyRouter := router + "-kombify-session"
+				labels["traefik.http.routers."+kombifyRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+kombifyRouter+".rule"] = rule + " && HeaderRegexp(`Cookie`,`(?:^|;\\s*)__Host-stackkit-kombify-session\\x3d`)"
+				labels["traefik.http.routers."+kombifyRouter+".priority"] = "1400"
+				labels["traefik.http.routers."+kombifyRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
+				labels["traefik.http.routers."+kombifyRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
 			// Native Vault clients carry a device-bound Hub OIDC session in
 			// Stackkit-App-OIDC instead of a TinyAuth browser cookie. Route those
 			// requests through the LAN Access Gate directly (priority 1500: above
@@ -1462,6 +1630,43 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 					}
 				}
 			}
+			// Self-hosted CI (Woodpecker) performs server-to-server OAuth token
+			// exchange (POST /login/oauth/access_token), token-authenticated
+			// forge API calls (/api/v1/*), and authenticated Git smart HTTP
+			// checkout (/*/info/refs, /*/git-upload-pack) against Gitea/Forgejo,
+			// and receives cryptographically signed forge webhooks at
+			// POST /api/hook. Route only those machine-authenticated endpoints
+			// through the LAN Access Gate without interactive forward-auth while
+			// keeping browser UIs behind TinyAuth. No spaces after commas so
+			// standaloneComposeCSVMap reads the rule back byte-for-byte.
+			if route.Host != "" && (route.ModuleRef == "stackkits-gitea-runtime" || route.ModuleRef == "stackkits-forgejo-runtime") {
+				forgeAPIRouter := router + "-forge-api"
+				labels["traefik.http.routers."+forgeAPIRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+forgeAPIRouter+".rule"] = rule + " && ((Method(`POST`) && Path(`/login/oauth/access_token`)) || (HeaderRegexp(`Authorization`,`.+`) && (PathPrefix(`/api/v1/`) || PathRegexp(`/info/refs$`) || PathRegexp(`/git-upload-pack$`))))"
+				labels["traefik.http.routers."+forgeAPIRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+forgeAPIRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+forgeAPIRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+forgeAPIRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+forgeAPIRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
+			if route.Host != "" && route.ModuleRef == "stackkits-woodpecker-runtime" {
+				webhookRouter := router + "-webhook"
+				labels["traefik.http.routers."+webhookRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+webhookRouter+".rule"] = rule + " && Method(`POST`) && Path(`/api/hook`)"
+				labels["traefik.http.routers."+webhookRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+webhookRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+webhookRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+webhookRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+webhookRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
 		}
 		// Remote listener: the remote router binds the Access Gate to its only
 		// entrypoint for every route, native endpoints included. Only a host
@@ -1480,19 +1685,25 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			}
 		}
 	}
-	if route.ModuleRef == "stackkits-ente-photos-runtime" && route.Host != "" {
-		if endpoints, err := architecturev2renderer.EntePhotosEndpointsForHost(route.Host); err == nil {
-			companions := []struct {
-				suffix string
-				host   string
-			}{
-				{suffix: "accounts", host: endpoints.AccountsHost},
-				{suffix: "api", host: endpoints.APIHost},
-				{suffix: "s3", host: endpoints.S3Host},
+	if route.ModuleRef == enteorigins.ModuleRef {
+		if origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+			Host:        route.Host,
+			Path:        route.Path,
+			Port:        route.Port,
+			Protocol:    route.Protocol,
+			Exposure:    route.Exposure,
+			IngressAuth: route.IngressAuth,
+			TLSRequired: route.TLSRequired,
+			TLSMode:     route.TLSMode,
+		}); err == nil {
+			primaryRule := "Host(`" + origins.PhotosHost + "`)"
+			labels["traefik.http.routers."+router+".rule"] = primaryRule
+			if _, hasRemote := labels["traefik.http.routers."+router+"-remote.rule"]; hasRemote {
+				labels["traefik.http.routers."+router+"-remote.rule"] = primaryRule
 			}
-			for _, companion := range companions {
-				subRouter := router + "-" + companion.suffix
-				subRule := "Host(`" + companion.host + "`)"
+			for _, companion := range origins.Siblings() {
+				subRouter := router + "-" + companion.Suffix
+				subRule := "Host(`" + companion.Host + "`)"
 				labels["traefik.http.routers."+subRouter+".entrypoints"] = entrypoint
 				labels["traefik.http.routers."+subRouter+".rule"] = subRule
 				labels["traefik.http.routers."+subRouter+".service"] = router
@@ -1504,7 +1715,7 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 				}
 				if !standaloneComposeHomeCore(route.CoreModuleRef) {
 					labels["traefik.http.routers."+subRouter+".middlewares"] = "stackkit-access-gate-remote@docker"
-				} else if route.Exposure == "remote-private" || route.Exposure == "public" {
+				} else if route.Exposure == "remote-private" {
 					subRemote := subRouter + "-remote"
 					labels["traefik.http.routers."+subRemote+".entrypoints"] = "remote"
 					labels["traefik.http.routers."+subRemote+".rule"] = subRule
@@ -1633,6 +1844,10 @@ func standaloneComposeReadableConfigFiles(bundle architecturev2renderer.Applicat
 			readable[architecturev2renderer.StandaloneComposeConfigRelPath(access.CABundleTarget)] = true
 		}
 	}
+	if standaloneComposeHomeCore(bundle.Route.CoreModuleRef) &&
+		(bundle.ModuleRef == "stackkits-woodpecker-runtime" || bundle.ModuleRef == "stackkits-gitea-runtime" || bundle.ModuleRef == "stackkits-forgejo-runtime") {
+		readable[architecturev2renderer.StandaloneComposeConfigRelPath(devCIFabricTrustCABundleTarget)] = true
+	}
 	return readable
 }
 
@@ -1709,7 +1924,11 @@ func standaloneComposeArgs(project standaloneComposeProject, operation string) [
 	case "ps":
 		return append(prefix, "ps", "--all", "--no-trunc", "--format", "json")
 	case "port":
-		return append(prefix, "port", project.bundle.EntryComponent, strconv.Itoa(project.entry.HealthPort))
+		port := project.entry.HealthPort
+		if port == 0 {
+			port = project.bundle.ServicePort
+		}
+		return append(prefix, "port", project.bundle.EntryComponent, strconv.Itoa(port))
 	default:
 		return nil
 	}
@@ -1736,7 +1955,19 @@ func (r osStandaloneComposeProcessRunner) Run(
 	args []string,
 	directory string,
 ) ([]byte, error) {
-	return r.RunStreaming(ctx, args, directory, nil)
+	return r.run(ctx, args, directory, nil, nil)
+}
+
+// RunWithInput executes under the same closed process contract as Run while
+// passing stdin directly to the child process (used so secret material such as
+// Nextcloud occ config:import JSON never appears in process arguments or env).
+func (r osStandaloneComposeProcessRunner) RunWithInput(
+	ctx context.Context,
+	args []string,
+	directory string,
+	stdin io.Reader,
+) ([]byte, error) {
+	return r.run(ctx, args, directory, stdin, nil)
 }
 
 // RunStreaming is Run under the same closed process contract that also
@@ -1747,6 +1978,16 @@ func (r osStandaloneComposeProcessRunner) RunStreaming(
 	ctx context.Context,
 	args []string,
 	directory string,
+	live io.Writer,
+) ([]byte, error) {
+	return r.run(ctx, args, directory, nil, live)
+}
+
+func (r osStandaloneComposeProcessRunner) run(
+	ctx context.Context,
+	args []string,
+	directory string,
+	stdin io.Reader,
 	live io.Writer,
 ) ([]byte, error) {
 	routerMutation := ownRouterNetworkMutation(args)
@@ -1782,6 +2023,9 @@ func (r osStandaloneComposeProcessRunner) RunStreaming(
 	}
 	command := exec.CommandContext(ctx, executable, append([]string{"--host", ownLocalDockerEndpoint()}, args...)...)
 	command.Dir = directory
+	if stdin != nil {
+		command.Stdin = stdin
+	}
 	command.Env = []string{"LANG=C", "LC_ALL=C"}
 	if registry != "" {
 		command.Env = append(command.Env, "DOCKER_CONFIG="+registry)

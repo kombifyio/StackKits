@@ -54,8 +54,9 @@ const (
 
 const (
 	LocalOnlyCanonicalZone = "lab.home"
-	KombifyMeParentDomain  = "kombify.me"
 )
+
+var KombifyMeParentDomain = resolvedplan.ManagedAddressParentDomain
 
 var (
 	// ErrSilentDowngradeRefused is returned when a zone transition or fallback
@@ -77,6 +78,7 @@ type AddressZoneOptions struct {
 	ZoneKind        AddressZoneKind
 	Domain          string
 	SubdomainPrefix string
+	SignInOrigin    string
 	PSLActive       bool
 }
 
@@ -87,6 +89,7 @@ type AddressZoneContract struct {
 	Zone                    string          `json:"zone"`
 	SubdomainPrefix         string          `json:"subdomainPrefix,omitempty"`
 	FlatHostLayout          bool            `json:"flatHostLayout,omitempty"`
+	ExplicitSignInOrigin    bool            `json:"explicitSignInOrigin,omitempty"`
 	IdentityHost            string          `json:"identityHost"`
 	AccessGateHost          string          `json:"accessGateHost"`
 	TLSMode                 TLSTrustMode    `json:"tlsMode"`
@@ -110,7 +113,7 @@ func ParseAddressZoneKind(raw string) (AddressZoneKind, error) {
 		return "", nil
 	case string(AddressZoneCustomDomain), "custom", "own-domain":
 		return AddressZoneCustomDomain, nil
-	case string(AddressZoneKombifyMe), "kombify.me":
+	case string(AddressZoneKombifyMe), strings.ToLower(KombifyMeParentDomain):
 		return AddressZoneKombifyMe, nil
 	case string(AddressZoneLocalOnly), "local":
 		return AddressZoneLocalOnly, nil
@@ -151,7 +154,7 @@ func (c AddressZoneContract) Validate() error {
 		if zone == LocalOnlyCanonicalZone {
 			return fmt.Errorf("custom-domain address zone cannot use local-only domain %q", LocalOnlyCanonicalZone)
 		}
-		if _, source := resolvedplan.IdentityOriginOf(zone); source == "reserved-name" {
+		if _, source := resolvedplan.ResolveIdentityOrigin(zone, ""); source == "reserved-name" {
 			return fmt.Errorf("custom-domain address zone %q cannot use a reserved local name", zone)
 		}
 		if c.SubdomainPrefix != "" || c.FlatHostLayout {
@@ -163,8 +166,18 @@ func (c AddressZoneContract) Validate() error {
 		if !c.RequiresOwnDomain || c.TLSMode != TLSTrustACME || c.OwnerCARequired {
 			return errors.New("custom-domain address zone requires own domain with ACME directly on Kit-Traefik")
 		}
-		if c.IdentityHost != "id."+zone || c.AccessGateHost != "auth."+zone {
-			return fmt.Errorf("custom-domain address zone hosts must be id.%s and auth.%s", zone, zone)
+		wantID, _ := resolvedplan.ResolveIdentityOrigin(zone, "")
+		if c.ExplicitSignInOrigin {
+			if err := validateExplicitZoneIdentityHost(zone, wantID, c.IdentityHost); err != nil {
+				return err
+			}
+			if c.AccessGateHost != "auth."+zone {
+				return fmt.Errorf("custom-domain address zone access gate host must be auth.%s", zone)
+			}
+			return nil
+		}
+		if c.IdentityHost != wantID || c.AccessGateHost != "auth."+zone {
+			return fmt.Errorf("custom-domain address zone hosts must be %s and auth.%s", wantID, zone)
 		}
 		return nil
 
@@ -199,7 +212,20 @@ func (c AddressZoneContract) Validate() error {
 				return errors.New("kombify.me zone with active PSL must use zone-parent cookie mode")
 			}
 		}
-		if c.IdentityHost != c.ServiceHost("id") || c.AccessGateHost != c.ServiceHost("auth") {
+		wantID := c.ServiceHost("id")
+		if !c.FlatHostLayout {
+			wantID, _ = resolvedplan.ResolveIdentityOrigin(zone, "")
+		}
+		if c.ExplicitSignInOrigin {
+			if err := validateExplicitZoneIdentityHost(zone, wantID, c.IdentityHost); err != nil {
+				return err
+			}
+			if c.AccessGateHost != c.ServiceHost("auth") {
+				return errors.New("kombify-me access gate host does not match the zone layout")
+			}
+			return nil
+		}
+		if c.IdentityHost != wantID || c.AccessGateHost != c.ServiceHost("auth") {
 			return errors.New("kombify-me identity and access gate hosts do not match the zone layout")
 		}
 		return nil
@@ -220,8 +246,18 @@ func (c AddressZoneContract) Validate() error {
 		if c.TLSMode != TLSTrustOwnerCA || !c.OwnerCARequired || !c.LocalResolverRequired || len(c.ACMEChallenges) > 0 {
 			return errors.New("local-only address zone requires Owner CA and local resolver without public ACME")
 		}
-		if c.IdentityHost != "id."+LocalOnlyCanonicalZone || c.AccessGateHost != "auth."+LocalOnlyCanonicalZone {
-			return errors.New("local-only address zone hosts must be id.lab.home and auth.lab.home")
+		wantID, _ := resolvedplan.ResolveIdentityOrigin(LocalOnlyCanonicalZone, "")
+		if c.ExplicitSignInOrigin {
+			if err := validateExplicitZoneIdentityHost(LocalOnlyCanonicalZone, wantID, c.IdentityHost); err != nil {
+				return err
+			}
+			if c.AccessGateHost != "auth."+LocalOnlyCanonicalZone {
+				return fmt.Errorf("local-only address zone access gate host must be auth.%s", LocalOnlyCanonicalZone)
+			}
+			return nil
+		}
+		if c.IdentityHost != wantID || c.AccessGateHost != "auth."+LocalOnlyCanonicalZone {
+			return fmt.Errorf("local-only address zone hosts must be %s and auth.%s", wantID, LocalOnlyCanonicalZone)
 		}
 		return nil
 
@@ -239,16 +275,18 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 	}
 	domain := normalizeDomain(opts.Domain)
 	prefix := strings.ToLower(strings.TrimSpace(opts.SubdomainPrefix))
+	signInOrigin := normalizeDomain(opts.SignInOrigin)
 
 	if kind == "" {
 		switch {
-		case domain == "" || domain == LocalOnlyCanonicalZone:
+		case domain == "":
+			return AddressZoneContract{}, fmt.Errorf("address zone or domain is required (provide a <base>.%s zone, an own --domain, or choose local-only explicitly with --local-only / --address-zone=%s)", KombifyMeParentDomain, AddressZoneLocalOnly)
+		case domain == LocalOnlyCanonicalZone:
 			kind = AddressZoneLocalOnly
-			domain = LocalOnlyCanonicalZone
 		case isKombifyMeName(domain):
 			kind = AddressZoneKombifyMe
 		default:
-			if _, source := resolvedplan.IdentityOriginOf(domain); source == "reserved-name" {
+			if _, source := resolvedplan.ResolveIdentityOrigin(domain, ""); source == "reserved-name" {
 				return AddressZoneContract{}, fmt.Errorf("%s cannot be an address zone: reserved names never carry publicly trusted certificates; use a custom domain, a kombify.me zone, or %s for local-only", domain, LocalOnlyCanonicalZone)
 			}
 			kind = AddressZoneCustomDomain
@@ -263,10 +301,12 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 		if domain != LocalOnlyCanonicalZone {
 			return AddressZoneContract{}, fmt.Errorf("address zone %q requires domain %q, got %q", AddressZoneLocalOnly, LocalOnlyCanonicalZone, domain)
 		}
+		idHost, _ := resolvedplan.ResolveIdentityOrigin(LocalOnlyCanonicalZone, signInOrigin)
 		contract := AddressZoneContract{
 			Kind:                    AddressZoneLocalOnly,
 			Zone:                    LocalOnlyCanonicalZone,
-			IdentityHost:            "id." + LocalOnlyCanonicalZone,
+			ExplicitSignInOrigin:    signInOrigin != "",
+			IdentityHost:            idHost,
 			AccessGateHost:          "auth." + LocalOnlyCanonicalZone,
 			TLSMode:                 TLSTrustOwnerCA,
 			OwnerCARequired:         true,
@@ -292,10 +332,12 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 		if domain == LocalOnlyCanonicalZone {
 			return AddressZoneContract{}, fmt.Errorf("address zone %q refuses local-only domain %q; use --address-zone=%s", AddressZoneCustomDomain, domain, AddressZoneLocalOnly)
 		}
+		idHost, _ := resolvedplan.ResolveIdentityOrigin(domain, signInOrigin)
 		contract := AddressZoneContract{
 			Kind:                    AddressZoneCustomDomain,
 			Zone:                    domain,
-			IdentityHost:            "id." + domain,
+			ExplicitSignInOrigin:    signInOrigin != "",
+			IdentityHost:            idHost,
 			AccessGateHost:          "auth." + domain,
 			TLSMode:                 TLSTrustACME,
 			ACMEChallenges:          []string{"dns-01", "http-01"},
@@ -335,6 +377,7 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 			Zone:                    domain,
 			SubdomainPrefix:         prefix,
 			FlatHostLayout:          flat,
+			ExplicitSignInOrigin:    signInOrigin != "",
 			TLSMode:                 TLSTrustACME,
 			ACMEChallenges:          []string{"http-01"},
 			OwnerCARequired:         false,
@@ -348,7 +391,13 @@ func ResolveAddressZone(opts AddressZoneOptions) (AddressZoneContract, error) {
 			RequiresInternet:        true,
 			RequiresCloudDependency: false,
 		}
-		contract.IdentityHost = contract.ServiceHost("id")
+		if signInOrigin != "" {
+			contract.IdentityHost, _ = resolvedplan.ResolveIdentityOrigin(domain, signInOrigin)
+		} else if flat {
+			contract.IdentityHost = contract.ServiceHost("id")
+		} else {
+			contract.IdentityHost, _ = resolvedplan.ResolveIdentityOrigin(domain, "")
+		}
 		contract.AccessGateHost = contract.ServiceHost("auth")
 		return contract, contract.Validate()
 
@@ -367,6 +416,9 @@ func AddressZoneFromCanonicalStackSpec(canonical []byte) (AddressZoneContract, e
 				SubdomainPrefix string `json:"subdomainPrefix"`
 			} `json:"domain"`
 		} `json:"network"`
+		Identity struct {
+			SignInOrigin string `json:"signInOrigin"`
+		} `json:"identity"`
 	}
 	if err := json.Unmarshal(canonical, &spec); err != nil {
 		return AddressZoneContract{}, fmt.Errorf("decode canonical StackSpec network domain: %w", err)
@@ -374,7 +426,23 @@ func AddressZoneFromCanonicalStackSpec(canonical []byte) (AddressZoneContract, e
 	return ResolveAddressZone(AddressZoneOptions{
 		Domain:          spec.Network.Domain.Base,
 		SubdomainPrefix: spec.Network.Domain.SubdomainPrefix,
+		SignInOrigin:    spec.Identity.SignInOrigin,
 	})
+}
+
+func validateExplicitZoneIdentityHost(zone, expectedDerivedHost, host string) error {
+	host = normalizeDomain(host)
+	if !validDNSZone(host) {
+		return fmt.Errorf("sign-in origin %q is not a valid DNS host", host)
+	}
+	if _, source := resolvedplan.ResolveIdentityOrigin(zone, host); source == "reserved-name" {
+		return fmt.Errorf("sign-in origin %q cannot use a reserved local name", host)
+	}
+	want := normalizeDomain(expectedDerivedHost)
+	if want != "" && host != want {
+		return fmt.Errorf("sign-in origin %q is not supported for homelab %q in this release; only the derived sign-in origin %q is served", host, zone, want)
+	}
+	return nil
 }
 
 // SecurityPosture captures the Tier-1 security invariants that must never be
@@ -461,6 +529,7 @@ type OnboardingAxesInput struct {
 	ZoneKind        AddressZoneKind
 	Domain          string
 	SubdomainPrefix string
+	SignInOrigin    string
 	PSLActive       bool
 	BootstrapLevel  string
 }
@@ -503,7 +572,7 @@ func ResolveOnboardingAxes(input OnboardingAxesInput) (OnboardingAxes, error) {
 	// fail-closed.
 	if kit == "cloud-kit" {
 		if zoneKind == AddressZoneLocalOnly || domain == LocalOnlyCanonicalZone {
-			return OnboardingAxes{}, fmt.Errorf("cloud-kit requires a public address zone (%q or %q); %q is only valid for local-only kits such as basement-kit", AddressZoneCustomDomain, AddressZoneKombifyMe, AddressZoneLocalOnly)
+			return OnboardingAxes{}, fmt.Errorf("cloud-kit requires a public address zone (%q or %q); %q is only valid when selecting explicit local-only mode on a home kit such as basement-kit", AddressZoneCustomDomain, AddressZoneKombifyMe, AddressZoneLocalOnly)
 		}
 		// Unbound cloud-kit init without an explicit zone/domain stays allowed
 		// only when domain is explicitly kombify.me (allocated later via
@@ -513,16 +582,18 @@ func ResolveOnboardingAxes(input OnboardingAxesInput) (OnboardingAxes, error) {
 		}
 	}
 
-	// For Basement Kit, empty zone + empty domain defaults to local-only lab.home.
+	// No silent fallback to local-only lab.home: a homelab without an explicit
+	// domain must either allocate a <base>.kombify.me zone or opt into
+	// local-only explicitly (--local-only / --address-zone=local-only).
 	if zoneKind == "" && domain == "" {
-		zoneKind = AddressZoneLocalOnly
-		domain = LocalOnlyCanonicalZone
+		return OnboardingAxes{}, fmt.Errorf("%s requires a remote address (<base>.%s or an own --domain), or explicit --local-only / --address-zone=%s", kit, KombifyMeParentDomain, AddressZoneLocalOnly)
 	}
 
 	zoneContract, err := ResolveAddressZone(AddressZoneOptions{
 		ZoneKind:        zoneKind,
 		Domain:          domain,
 		SubdomainPrefix: prefix,
+		SignInOrigin:    input.SignInOrigin,
 		PSLActive:       input.PSLActive,
 	})
 	if err != nil {

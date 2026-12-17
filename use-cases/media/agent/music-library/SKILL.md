@@ -1,48 +1,81 @@
 ---
 name: media-music-library
-description: Set up the selected native Navidrome music library without exposing administrator or playback credentials.
+description: Set up the selected Navidrome music library workload without exposing administrator or playback credentials.
 ---
 
 # Music library
 
-Select `media-music` in addition to the existing Media workload. Set
-`storage.mediaRoot` to an existing readable music directory on the execution
-host before generating. The native module mounts it read-only at `/music`;
-StackKits does not create, repair or own the external library. Its independent
-backup/recovery source is required. Navidrome's own persistent `/data` volume
-contains its native application database and is included in module backups.
+This skill applies when the optional `media-music` workload (`navidrome`,
+pinned `docker.io/deluan/navidrome:0.64.2`, port `4533`, health `/ping`) is
+selected, either on its own or alongside Jellyfin or Emby.
 
-Apply runs the declared owner setup automatically using the local owner
-projection and a stable private generated credential document. For an existing
-installation, retain its administrator credentials in the owner-only workspace
-file `.stackkit/setup/media-music-owner.json`:
+Run lifecycle commands in order — `stackkit validate`, `stackkit generate`,
+`stackkit plan`, `stackkit apply`, `stackkit verify`.
+
+## Storage permissions
+
+Set `storage.mediaRoot` in the StackSpec to an existing readable host directory
+before generating and applying. The native bundle mounts it read-only at
+`/music` (`ND_MUSICFOLDER=/music`), while `ND_DATAFOLDER=/data` holds
+Navidrome's persistent database and configuration. StackKits never creates the
+host directory, repairs host permissions or infers container UID/GID access. A
+missing or unreadable host path fails delivery closed. Leaving
+`storage.mediaRoot` unset retains a local Docker named volume mounted read-only
+at `/music`. Note that `storage.mediaRoot` is shared across selected media
+workloads on the same node, and Navidrome has no CLI `--media-file` import.
+
+## Owner setup
+
+At bootstrap level `identity` or `tailored`, `stackkit apply` runs automatic
+Tier-2 setup (`navidrome-owner-bootstrap`) using the local owner projection and
+writes an owner-only credential document to
+`.stackkit/setup/media-music-owner.json` (`0600`) when absent. At bootstrap
+level `clean`, Tier-2 setup is skipped until you run setup manually.
+
+For manual setup or an existing installation, retain the exact administrator
+credentials in `.stackkit/setup/media-music-owner.json` (`0600`).
 
 ```json
-{"username":"<existing administrator>","password":"<private password>"}
+{
+  "username": "<existing administrator>",
+  "password": "<private password>"
+}
 ```
 
 ```sh
 stackkit setup media-music --credentials-file .stackkit/setup/media-music-owner.json --owner-approve --json
 ```
 
-Setup uses the Plan's exact applied native container. It logs in or uses
-Navidrome's guarded first-administrator endpoint, verifies the same administrator,
-the applied version and the existing `/music` library, then requests a native
-scan. It never replaces an existing password or silently adds another library.
-An existing-owner authentication failure requires that owner's retained
-credentials; setup does not reset the account. There is no separate startup
-wizard, so omit `--complete-onboarding`.
+Omitting `--credentials-file` uses `.stackkit/setup/media-music-owner.json`.
+Never pass `--complete-onboarding` or `--media-file` — both are refused for
+Navidrome.
 
-Navidrome owns playback and Subsonic clients. Use separate non-administrator
-household accounts in the application; administrator setup credentials are not
-household/client credentials. Browser routes retain the compiled TinyAuth and
-PocketID protection. Navidrome has no native PocketID OIDC implementation; do
-not claim an OIDC client or forward a trusted-user header from an untrusted
-client. Full route and household acceptance requires its own current receipt.
+Setup verifies the exact applied container, signs in via `POST /auth/login` or
+uses Navidrome's guarded `POST /auth/createAdmin` when no account exists, reads
+back `GET /api/user/{id}`, confirms `/music` in `GET /api/library`, verifies
+pinned version `0.64.2` through Subsonic `POST /rest/ping.view` and triggers
+`POST /rest/startScan.view`. It never replaces an existing password or adds
+libraries outside `/music`. An authentication failure on an existing
+installation requires that owner's retained credentials. The temporary setup
+JWT stays inside the call and is discarded because upstream provides no
+server-side JWT logout, so never claim remote token revocation.
 
-Play an actual indexed file through the intended client, observe its decoded
-audio and application playback state, then verify that state after recreation.
-Health, setup and scan acknowledgement alone do not prove playback, persistence,
-transcoding, client compatibility or recovery. The temporary setup JWT stays
-inside the call and is discarded; upstream provides no server-side JWT logout,
-so do not claim that it was remotely revoked.
+## Access, backups and first owner check
+
+- **Household and client access** — Create separate non-administrator accounts
+  inside Navidrome for Subsonic and browser playback clients. Administrator
+  setup credentials are not household client credentials. TinyAuth and Pocket ID
+  forward-auth protect the browser route. Navidrome has no native Pocket ID OIDC
+  integration in StackKits, and `media-music` is not a per-app
+  `stackkit user apps` grant target. Never claim an OIDC client or forward a
+  trusted-user header from an untrusted client.
+- **Backups and recovery** — StackKits backs up `/data` (`navidrome/data`,
+  `config` class). The `/music` library is excluded and requires an independent
+  backup source. Check coverage with `stackkit backup status --json` and stage
+  restore drills with
+  `stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve --json`.
+- **First owner check** — Play an indexed track through an intended Subsonic or
+  browser client, confirm decoded audio and application playback state, and
+  verify that state survives container recreation. Health, setup and scan
+  acknowledgement alone never prove playback, persistence, transcoding, client
+  compatibility or recovery.

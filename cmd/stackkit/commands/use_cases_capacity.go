@@ -29,10 +29,14 @@ func pickNativeUseCases(cmd *cobra.Command) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	choices := make([]choice, 0, len(catalog.Optional))
+	choices := make([]choice, 0, len(catalog.Optional)+len(catalog.Platform))
 	for _, entry := range catalog.Optional {
 		choices = append(choices, choice{Key: entry.ID, Display: entry.Title, IsDefault: entry.Default,
 			Description: "std min " + pickerBudget(capacityfit.Max(entry.Module.Compute.HostFloor, entry.Module.Compute.Reservation))})
+	}
+	for _, entry := range catalog.Platform {
+		choices = append(choices, choice{Key: entry.ID, Display: entry.Title + " [Platform L1/L2]", IsDefault: entry.Default,
+			Description: "platform service; std min " + pickerBudget(capacityfit.Max(entry.Module.Compute.HostFloor, entry.Module.Compute.Reservation))})
 	}
 	summary := func(selected []string) (string, error) {
 		modules := make([]capacityfit.Module, 0, len(catalog.Required)+len(selected))
@@ -41,7 +45,7 @@ func pickNativeUseCases(cmd *cobra.Command) ([]string, error) {
 			modules = append(modules, entry.Module)
 			required = append(required, entry.ID+"/"+entry.Alternative)
 		}
-		for _, entry := range catalog.Optional {
+		for _, entry := range append(append([]architecturev2.PickerWorkload(nil), catalog.Optional...), catalog.Platform...) {
 			for _, id := range selected {
 				if id == entry.ID {
 					modules = append(modules, entry.Module)

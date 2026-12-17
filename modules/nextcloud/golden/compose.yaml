@@ -1,7 +1,7 @@
 name: stackkit-files-main
 services:
     nextcloud:
-        image: docker.io/library/nextcloud:35.0.1-apache@sha256:276547e033df451770dbf9c0065929e5ea179a613b1884bd3fa807ba1c2703e7
+        image: docker.io/library/nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f
         restart: unless-stopped
         logging:
             driver: json-file
@@ -15,14 +15,20 @@ services:
                     memory: 3g
                 reservations:
                     memory: 512m
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground
         depends_on:
             nextcloud-postgres:
-                condition: service_started
+                condition: service_healthy
             nextcloud-valkey:
-                condition: service_started
+                condition: service_healthy
         environment:
             NEXTCLOUD_ADMIN_PASSWORD: ${STACKKIT_SECRET_NEXTCLOUD_NEXTCLOUD_ADMIN_PASSWORD:?required}
             NEXTCLOUD_ADMIN_USER: owner
+            NEXTCLOUD_TRUSTED_DOMAINS: files.home.example
+            OVERWRITEHOST: files.home.example
             OVERWRITEPROTOCOL: https
             POSTGRES_DB: nextcloud
             POSTGRES_HOST: nextcloud-postgres
@@ -63,7 +69,6 @@ services:
             traefik.http.routers.stackkit-files-remote.rule: Host(`files.home.example`)
             traefik.http.routers.stackkit-files-remote.service: stackkit-files
             traefik.http.routers.stackkit-files.entrypoints: websecure
-            traefik.http.routers.stackkit-files.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-files.rule: Host(`files.home.example`)
             traefik.http.routers.stackkit-files.tls: "true"
             traefik.http.routers.stackkit-files.tls.certresolver: stackkits
@@ -99,6 +104,8 @@ services:
             test:
                 - CMD
                 - pg_isready
+                - -h
+                - 127.0.0.1
                 - -U
                 - nextcloud
                 - -d

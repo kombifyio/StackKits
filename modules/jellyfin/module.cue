@@ -220,7 +220,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	release:        "12.1"
 	entryComponent: "jellyfin"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
-	lifecycle: {}
+	lifecycle: optionalAppsetupRef: "setup/jellyfin-owner-bootstrap"
 	route: {
 		serviceRef:        "media"
 		targetPort:        8096

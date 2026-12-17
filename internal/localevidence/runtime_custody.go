@@ -25,8 +25,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"go.step.sm/crypto/pemutil"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -523,6 +526,7 @@ func basementRuntimeEnvironments(owner OwnerCustody, address IdentityRuntimeAddr
 type IdentityRuntimeAddress struct {
 	Domain          string
 	SubdomainPrefix string
+	SignInOrigin    string
 }
 
 var identityRuntimePrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
@@ -535,10 +539,24 @@ func (a IdentityRuntimeAddress) ServiceHost(service string) string {
 	return a.SubdomainPrefix + "-" + service + "." + a.Domain
 }
 
+// SignInHost returns the homelab's Pocket ID sign-in host via ResolveIdentityOrigin,
+// honoring an explicit SignInOrigin when present or the flat subdomain prefix layout.
+func (a IdentityRuntimeAddress) SignInHost() string {
+	if explicit := strings.TrimSpace(a.SignInOrigin); explicit != "" {
+		host, _ := resolvedplan.ResolveIdentityOrigin(a.Domain, explicit)
+		return host
+	}
+	if a.SubdomainPrefix != "" {
+		return a.ServiceHost("id")
+	}
+	host, _ := resolvedplan.ResolveIdentityOrigin(a.Domain, "")
+	return host
+}
+
 // PocketIDOrigin is PocketID's public URL and therefore its OIDC issuer and
 // passkey relying-party origin.
 func (a IdentityRuntimeAddress) PocketIDOrigin() string {
-	return "https://" + a.ServiceHost("id")
+	return "https://" + a.SignInHost()
 }
 
 // TinyAuthOrigin is TinyAuth's public URL.
@@ -552,7 +570,7 @@ func (a IdentityRuntimeAddress) TinyAuthOrigin() string {
 // install zone or an own domain provides the required private parent scope.
 // Loading established custody remains possible for diagnosis and removal.
 func (a IdentityRuntimeAddress) ValidateSessionCookieScope() error {
-	if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(a.Domain), "."), "kombify.me") {
+	if strings.EqualFold(strings.TrimSuffix(strings.TrimSpace(a.Domain), "."), foundation.ManagedAddressParentDomain) {
 		return actionableerror.WithDiagnostic("identity_cookie_scope_requires_install_zone",
 			errors.New("identity session requires an installation-owned cookie scope"))
 	}
@@ -591,12 +609,30 @@ func localIdentityRuntime(workspaceRoot string) (address IdentityRuntimeAddress,
 	case basementErr == nil && cloudErr == nil:
 		return IdentityRuntimeAddress{}, "", errors.New("localevidence: workspace holds both Basement and Cloud runtime custody")
 	case basementErr == nil:
-		return IdentityRuntimeAddress{Domain: basement.Domain}, basementRuntimeCustodyRelDir, nil
+		return IdentityRuntimeAddress{Domain: basement.Domain, SignInOrigin: readWorkspaceSignInOrigin(workspaceRoot)}, basementRuntimeCustodyRelDir, nil
 	case cloudErr == nil:
-		return cloud.IdentityAddress(), cloudRuntimeCustodyRelDir, nil
+		addr := cloud.IdentityAddress()
+		addr.SignInOrigin = readWorkspaceSignInOrigin(workspaceRoot)
+		return addr, cloudRuntimeCustodyRelDir, nil
 	default:
 		return IdentityRuntimeAddress{}, "", basementErr
 	}
+}
+
+func readWorkspaceSignInOrigin(workspaceRoot string) string {
+	raw, err := os.ReadFile(filepath.Join(workspaceRoot, "stack-spec.yaml"))
+	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
+		return ""
+	}
+	var spec struct {
+		Identity struct {
+			SignInOrigin string `yaml:"signInOrigin" json:"signInOrigin"`
+		} `yaml:"identity" json:"identity"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(spec.Identity.SignInOrigin)
 }
 
 // ReadBasementRuntimePocketIDAdminKey returns the declarative PocketID

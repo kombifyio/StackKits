@@ -246,7 +246,7 @@ func validateInternalPKIPlanInputs(raw []byte, path string) ([]string, error) {
 		return nil, fail(ErrInvalidPlan, path+".internalPKI.profile", "profile is outside the private internal TLS contract")
 	}
 	issuer := pki.Issuer
-	if issuer.ID != "stackkits-internal-ca" || issuer.CapabilityRef != "internal-pki" ||
+	if issuer.ID != InternalPKIIssuerRef || issuer.CapabilityRef != "internal-pki" ||
 		issuer.Kind != "internal-ca" || issuer.Challenge != "none" ||
 		!exactStringList(issuer.SupportedSiteKinds, []string{"home"}) || issuer.ValiditySeconds != 86400 ||
 		len(issuer.RequiredInputSlotIDs) != 0 {

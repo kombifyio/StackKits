@@ -195,6 +195,11 @@ type AuthoringModule struct {
 	// AcceleratorProfileFacts is the device demand of each accelerator
 	// profile the module declares; absent when it declares none.
 	AcceleratorProfileFacts map[string]AcceleratorProfileFacts `json:"acceleratorProfileFacts,omitempty"`
+	// CloudEligible is true when the module may run on the Cloud site of a
+	// Modern Homelab: any authority site, any control-plane membership, the
+	// cloud site kind and no endpoint bound to the control authority site.
+	// Absent means false.
+	CloudEligible bool `json:"cloudEligible,omitempty"`
 }
 
 // ResourceBudget is a declared resource envelope. Undeclared axes stay absent,
@@ -260,6 +265,7 @@ type AuthoringAlternative struct {
 }
 
 type AuthoringWorkload struct {
+	ExclusiveNode      bool                   `json:"exclusiveNode,omitempty"`
 	ID                 string                 `json:"id"`
 	DefaultAlternative string                 `json:"defaultAlternative"`
 	Alternatives       []AuthoringAlternative `json:"alternatives"`
@@ -268,6 +274,7 @@ type AuthoringWorkload struct {
 type UseCase struct {
 	WorkloadRef  string                           `json:"workloadRef,omitempty"`
 	ID           string                           `json:"id"`
+	Layer        string                           `json:"layer,omitempty"`
 	Title        string                           `json:"title"`
 	Description  string                           `json:"description"`
 	Components   []Component                      `json:"components"`
@@ -292,6 +299,7 @@ type UseCase struct {
 }
 
 type sourceCatalog struct {
+	PlatformCatalog               PlatformCatalog
 	UseCases                      []UseCase
 	Packages                      map[string]map[string]any
 	Workloads                     map[string]map[string]any

@@ -351,6 +351,14 @@ func (r Route) BrowserSessionAllowed(requestPath string) bool {
 	return r.Privilege == PrivilegeVault && !isVaultAdminPath(requestPath)
 }
 
+// KombifySessionAllowed reports whether a device-less kombify-account browser
+// session (D-2026-12-16-08) may reach this route. Only AuthenticationHuman
+// user routes are admitted; administration, identity, secrets, recovery and
+// personal Vault always require the Homelab passkey.
+func (r Route) KombifySessionAllowed(_ string) bool {
+	return r.Authentication == AuthenticationHuman && r.Privilege == PrivilegeUser
+}
+
 // AppOIDCSessionAllowed is the §6.3 device-bound Pocket ID app OIDC session
 // path for native clients (such as Bitwarden clients against Vaultwarden) and
 // Owner-opened away user apps. Vault administration (/admin) remains a

@@ -17,6 +17,9 @@ const (
 	JellyfinImageRef         = jellyfinImageRef
 	JellyfinImageDigest      = jellyfinImageDigest
 	JellyfinRelease          = jellyfinRelease
+	EmbyImageRef             = embyImageRef
+	EmbyImageDigest          = embyImageDigest
+	EmbyRelease              = embyRelease
 	VaultwardenImageRef      = vaultwardenImageRef
 	VaultwardenImageDigest   = vaultwardenImageDigest
 	VaultwardenRelease       = vaultwardenRelease

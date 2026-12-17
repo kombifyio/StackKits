@@ -35,6 +35,9 @@ const (
 	// Gateway agent link of a node (P3): which key kombify agent envelopes are
 	// verified against and which Homelab accounts they act for.
 	HomeStepUpAgentLink HomeStepUpClass = "agent-link"
+	// HomeStepUpKombifySignIn approves enabling or disabling kombify-account
+	// sign-in (D-2026-12-16-08) independently of the agent link.
+	HomeStepUpKombifySignIn HomeStepUpClass = "kombify-signin"
 
 	// HomeStepUpWindow is #HomelabIdentityLifetimesV1.ownerStepUpSeconds: the
 	// passkey authentication must be at most this old when it is presented.
@@ -260,7 +263,7 @@ func loadCurrentHomeTrust(root string, now time.Time) (HomePublicTrust, error) {
 
 func validHomeStepUpClass(class HomeStepUpClass) bool {
 	switch class {
-	case HomeStepUpEnrollConfirm, HomeStepUpJoin, HomeStepUpClientRegistration, HomeStepUpCustodyChange, HomeStepUpAgentLink:
+	case HomeStepUpEnrollConfirm, HomeStepUpJoin, HomeStepUpClientRegistration, HomeStepUpCustodyChange, HomeStepUpAgentLink, HomeStepUpKombifySignIn:
 		return true
 	}
 	return false

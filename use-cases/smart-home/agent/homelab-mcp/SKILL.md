@@ -31,7 +31,14 @@ explicitly. Do not create an additional guided use-case onboarding flow.
 Home Assistant owns native authentication and product setup. Enable MCP only
 after authorization and preserve entity exposure choices. MQTT, Zigbee2MQTT
 and radio forwarding are optional and require an explicit need; they are not
-part of the automatic baseline.
+part of the automatic baseline. For ecosystem onboarding and verified
+per-integration readback (Samsung SmartThings, direct read-only Loxone import,
+KNX, Google Home exposure/SDK/Nest, Apple HomeKit Bridge vs Device, and Matter),
+use the [ecosystem-integrations](../ecosystem-integrations/SKILL.md) skill and
+`stackkit setup smart-home-integrations` for an applied Container installation.
+For HAOS, imported and observed instances, follow the instance owner's
+connection and authorization. These external installations have no generated
+local route or owner intent.
 
 ## Recovery
 

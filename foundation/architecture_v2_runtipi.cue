@@ -67,7 +67,7 @@ package foundation
 		inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 		outputs: ["workloads/marketplace/runtipi-installation.json"]
 		placement: {scope: "node-local", cardinality: "one-per-node"}
-		serviceEndpoints: [{serviceRef: "marketplace", upstreamProtocol: "http", targetPort: 3000, requiredPrivilege: "user", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private", "public"], originSelector: "control-authority-site", healthRef: "runtipi-bootstrap-ready", data: {bindingRef: "marketplace", requiredClasses: ["personal", "secret"], locality: "primary-site"}}]
+		serviceEndpoints: [{serviceRef: "marketplace", upstreamProtocol: "http", targetPort: 3000, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private", "public"], originSelector: "control-authority-site", healthRef: "runtipi-bootstrap-ready", data: {bindingRef: "marketplace", requiredClasses: ["personal", "secret"], locality: "primary-site"}}]
 	}]
 	realizationSupport: {
 		contractVersion: "1.0.0", scope: "concrete", level: "apply-ready", compatibleRendererRefs: ["stackkit"]

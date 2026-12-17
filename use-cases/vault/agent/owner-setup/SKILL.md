@@ -1,9 +1,176 @@
 ---
 name: vault-owner-setup
-description: Complete the owner-managed Vaultwarden account after a native StackKits apply without exposing the master password or client keys to StackKits.
+description: Complete the owner-managed account of the installed vault after a native StackKits apply - Vaultwarden invitation and personal account, or Passbolt CE first-administrator registration - without exposing a master password, passphrase or client keys to StackKits.
 ---
 
 # Vault owner setup
+
+## Which vault is installed
+
+Vault has two executable alternatives of the same `vault` workload.
+
+| Installed alternative | How the owner gets in | What StackKits does |
+| --- | --- | --- |
+| **Vaultwarden** (default) | The owner finishes the encrypted personal account in the Web Vault and uses official Bitwarden clients. | Prepares the invitation with `stackkit setup vault` and reads back only bounded user fields. |
+| **Passbolt CE** | The owner creates the first administrator with Passbolt's own `register_user` step and completes registration in the Passbolt browser extension, which creates the OpenPGP key locally. | Nothing. The workload declares manual setup with no action, and StackKits holds no Passbolt credential. |
+
+Read the applied Plan or `stackkit status` first. Follow **only** the section for
+the installed alternative. Do not run `stackkit setup vault`, the Vaultwarden
+admin flow or a Bitwarden client against a Passbolt installation, and do not
+describe Passbolt as having a Vaultwarden-style invitation, master password or
+`/admin` panel. Passbolt CE has no SSO (SSO is a Passbolt Pro feature). Pocket
+ID (TinyAuth forward-auth) guards the route only, and Passbolt accounts keep
+their own OpenPGP keys and passphrases.
+
+## Passbolt CE first administrator
+
+Passbolt's onboarding is the operator's own step on the host. StackKits does not
+run it, script it, store any Passbolt account credential, or verify Passbolt
+logins. Never invent a StackKits command that creates, resets, or reads back a
+Passbolt account, never put a Passbolt passphrase, private key, Recovery Kit, or
+activation or recovery link in a StackKits file, CLI or MCP argument, log, or chat
+message, and never claim a Passbolt login succeeded when only the container is
+healthy.
+
+### Image contract and why `docker exec` must source `/etc/environment`
+
+The pinned StackKits Passbolt CE runtime uses `docker.io/passbolt/passbolt:5.16.0-1-ce-non-root`
+with `docker.io/library/mariadb:11.8.9`.
+
+- **Already non-root (`www-data`, UID 33)** — the container runs directly as
+  `www-data` on internal HTTP port `8080` with `PASSBOLT_SSL_FORCE=false`
+  because Traefik terminates TLS, `PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED=false`
+  so public self-registration stays disabled, and `APP_FULL_BASE_URL` bound from
+  the validated HTTPS delivery route without a trailing slash. **Do not use
+  `su -m ... www-data`** from Passbolt's root-image docs because `su` fails
+  inside the `-non-root` image.
+- **Source `/etc/environment` in Bash** — at container startup,
+  `/docker-entrypoint.sh` resolves `DATASOURCES_DEFAULT_PASSWORD_FILE` (when
+  running under native Docker `_FILE` secrets) into `DATASOURCES_DEFAULT_PASSWORD`,
+  imports `/etc/passbolt/gpg/serverkey*.asc` into `$GNUPGHOME`
+  (`/var/lib/passbolt/.gnupg`), derives `PASSBOLT_GPG_SERVER_KEY_FINGERPRINT`,
+  and writes the resolved Bash `declare -p` environment to `/etc/environment`
+  (mode `0600`, owned by `www-data`). Because CakePHP reads
+  `DATASOURCES_DEFAULT_PASSWORD` (not `*_FILE`) and
+  `PASSBOLT_GPG_SERVER_KEY_FINGERPRINT`, a bare `docker exec` without sourcing
+  `/etc/environment` loses the server GPG fingerprint and (under `_FILE` secret
+  delivery) the database password. Use `bash -c 'source /etc/environment && ...'`
+  instead of POSIX `/bin/sh`, which cannot parse `declare -x`.
+
+### Fresh installation activation (works without SMTP)
+
+1. Finish `stackkit apply`, confirm the Vault route from the applied Plan or
+   `stackkit status`, and verify the Passbolt container is healthy (for example,
+   locate the running container on the host with
+   `docker ps --filter label=com.docker.compose.service=passbolt`).
+2. **Operator runs `register_user` directly on the host** (an agent must not run
+   this with real user data or capture its output).
+
+   ```sh
+   docker exec <passbolt-container> bash -c \
+     'source /etc/environment && /usr/share/php/passbolt/bin/cake passbolt register_user -u "<owner-email>" -f "<first-name>" -l "<last-name>" -r admin'
+   ```
+
+   **No SMTP is required for this step.** Passbolt's `EmailSender` enqueues
+   outbound messages into MariaDB (`email_queue`) asynchronously rather than
+   blocking on SMTP, and `register_user` prints the one-time HTTPS setup URL
+   (`https://<vault-host>/setup/start/<user-id>/<token>`) directly to the
+   operator's terminal using `APP_FULL_BASE_URL`. Unsent notifications stay in
+   `email_queue` until an administrator optionally configures SMTP inside
+   Passbolt's own Administration → Email Server settings.
+3. **Establish the route session first** — in a browser on an enrolled device
+   with the official **Passbolt browser extension** installed, open the Homelab
+   Hub over trusted HTTPS and sign in to the Vault route so the browser
+   holds an active Pocket ID and TinyAuth forward-auth session on the Vault host.
+4. **Complete registration in the extension** — open the one-time setup URL in
+   that same browser profile. The Passbolt extension generates the
+   administrator's OpenPGP keypair locally, asks for a passphrase, and offers
+   the **Passbolt Recovery Kit** (armored private key). Save the Recovery Kit
+   offline in operator custody. Neither the passphrase, the private key, nor the
+   one-time link ever reaches StackKits.
+5. **Client acceptance** — create a disposable test secret in Passbolt, save it,
+   sign out or lock the Passbolt extension, unlock it with the passphrase, read
+   the secret back, and delete the disposable item. `/healthcheck/status.json`
+   only proves the web container and MariaDB respond and never proves account
+   activation or client decryption.
+
+### Team members, second devices, and recovery without SMTP
+
+- **Adding team members without SMTP** — the operator can create each additional
+  member with `register_user` using `-r user` (instead of `-r admin`) and hand
+  the printed one-time link directly to that person out-of-band. Each user
+  signs in to the Vault route first and creates their own OpenPGP key and
+  Recovery Kit in their own Passbolt browser extension. Once SMTP is configured
+  inside Passbolt's own Admin UI, admins can also invite users from the Web UI.
+- **Reinstalling the extension, adding a browser, or recovering an account without SMTP** —
+  Passbolt recovery requires **both** the user's own **Recovery Kit** (private
+  OpenPGP key) plus **passphrase** and a one-time recovery link. Without SMTP,
+  self-service email delivery cannot send that link, so the operator generates it
+  directly on the host with the command below.
+
+  ```sh
+  docker exec <passbolt-container> bash -c \
+    'source /etc/environment && /usr/share/php/passbolt/bin/cake passbolt recover_user -c -u "<user-email>"'
+  ```
+
+  `-c` (`--create`) creates a fresh active recovery token and prints
+  `https://<vault-host>/setup/recover/start/<user-id>/<token>` (omitting `-c`
+  only reads an existing unexpired token). The user signs in to the Vault route
+  through the Hub first, opens the link in the Passbolt browser extension, and
+  imports their Recovery Kit with their passphrase.
+- **Zero-knowledge boundary** — Passbolt CE encrypts vault items client-side with
+  each user's OpenPGP key. If a user loses both their browser key and their
+  Recovery Kit (or forgets the passphrase), neither a Passbolt administrator nor
+  StackKits can decrypt that user's private items.
+- **Client access boundary** — because the Passbolt CE route is guarded by
+  TinyAuth forward-auth (`ingressAuth: "forward-auth"`) and has no native SSO or
+  `Stackkit-App-OIDC` route bypass, the supported client path is the browser
+  with the official Passbolt browser extension through the enrolled Hub session.
+  Stock Passbolt mobile and desktop apps cannot complete TinyAuth forward-auth on
+  this route.
+
+### Passbolt CE backup and consistent 3-volume restore
+
+Passbolt's server state spans **three** backed-up volumes quiesced together
+under `hook/quiesce-stop`.
+
+- `passbolt-mariadb/database` (`/var/lib/mysql`, backup class `database`)
+- `passbolt/gpg` (`/etc/passbolt/gpg` — `serverkey.asc`, `serverkey_private.asc`, backup class `secret-material`)
+- `passbolt/jwt` (`/etc/passbolt/jwt` — `jwt.key`, `jwt.pem`, backup class `secret-material`)
+
+Check backup history and run snapshots or isolated staging restores with the
+same StackKits commands (`stackkit backup status --json`, `stackkit backup run --json`,
+`stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve --json`).
+Always restore all three volumes from the **same** quiesced snapshot before
+starting Passbolt.
+
+- If `/etc/passbolt/gpg` is missing or regenerated independently of the
+  restored database, `/docker-entrypoint.sh` generates a new server OpenPGP key,
+  causing every existing Passbolt browser extension to fail with a server-key
+  fingerprint mismatch.
+- When all three volumes are restored together and the container starts,
+  `/docker-entrypoint.sh` automatically imports `serverkey.asc` and
+  `serverkey_private.asc` into `$GNUPGHOME`, recomputes
+  `PASSBOLT_GPG_SERVER_KEY_FINGERPRINT`, preserves `jwt.key` and `jwt.pem`, runs
+  `cake passbolt migrate --no-clear-cache` plus cache clear, and writes
+  `/etc/environment`.
+- After an owner-approved live restore activation, the operator can verify
+  server health inside the container with the command below (restart the
+  container if GPG files were placed out-of-band so `/docker-entrypoint.sh`
+  recomputes `PASSBOLT_GPG_SERVER_KEY_FINGERPRINT`, or run `cake passbolt
+  keyring_init` when `/etc/environment` already carries the matching
+  fingerprint, and optionally run `cake passbolt datacheck`).
+
+  ```sh
+  docker exec <passbolt-container> bash -c \
+    'source /etc/environment && /usr/share/php/passbolt/bin/cake passbolt healthcheck --gpg --database --jwt'
+  ```
+
+  Finish with the Passbolt browser extension unlock and disposable-item decrypt
+  check above to verify the server fingerprint matches and client decryption
+  still works.
+
+## Vaultwarden: owner setup
 
 Native Architecture v2 can prepare the server-side owner invitation through
 the bounded `vault-owner-invite` action. StackKits owns the digest-pinned
@@ -157,11 +324,22 @@ client recovery as separate owner-approved operations.
 
 ## Honest handoff state
 
-Until an independent client-side acceptance result exists, report the stages
-separately: runtime healthy, invitation pending or prepared, PocketID owner
-email confirmation pending or verified, personal account setup pending or
-registered by server metadata, client decrypt/read check pending or verified,
-and backup/isolated-restore evidence pending or verified. The native receipt
-records only invitation preparation and PocketID's confirmation readback; it
-cannot claim personal vault registration, client decryption, or usability is
-complete.
+Until an independent client-side acceptance result exists, report each stage
+separately and name the installed alternative:
+
+- **Vaultwarden:** runtime healthy, invitation pending or prepared, PocketID
+  owner email confirmation pending or verified, personal account setup pending
+  or registered by server metadata, client decrypt/read check pending or
+  verified, and backup/isolated-restore evidence pending or verified. The native
+  receipt records only invitation preparation and PocketID's confirmation
+  readback; it cannot claim personal vault registration, client decryption, or
+  usability is complete.
+- **Passbolt CE** — runtime healthy (`/healthcheck/status.json` plus MariaDB
+  healthcheck), operator first-admin registration pending or completed outside
+  StackKits (`register_user`, browser extension activation, and Recovery Kit
+  stored offline), client decrypt and read check pending or verified in the
+  Passbolt browser extension, and 3-volume (`passbolt-mariadb/database`,
+  `passbolt/gpg`, `passbolt/jwt`) backup and isolated-restore evidence pending
+  or verified. Because Passbolt CE setup is manual and holds no StackKits
+  account credential, StackKits receipts can never claim first-admin creation,
+  account recovery, or client decryption succeeded.

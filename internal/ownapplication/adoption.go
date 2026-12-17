@@ -50,17 +50,19 @@ type AdoptionRequest struct {
 	Container string
 	// SecretEnv marks further variable names as credentials. Every value is
 	// already hidden; a marked name is also classified as a secret.
-	SecretEnv           []string
-	Name                string
-	HTTPPort            int
-	HTTPService         string
-	AdoptComposeProject bool
-	NoOutbound          bool
-	MemoryMiB           int
-	CPUs                float64
-	PlanDigest          string
-	OperationID         string
-	OwnerApproved       bool
+	SecretEnv             []string
+	Name                  string
+	HTTPPort              int
+	HTTPService           string
+	AdoptComposeProject   bool
+	NoOutbound            bool
+	MemoryMiB             int
+	CPUs                  float64
+	SecurityObservability bool
+	MonitoringIntegration bool
+	PlanDigest            string
+	OperationID           string
+	OwnerApproved         bool
 	// HelperImage is the installed, digest-pinned backup helper that measures,
 	// copies and checksums data. Empty only for an offline plan.
 	HelperImage  string
@@ -113,21 +115,24 @@ type AdoptionOriginalContainer struct {
 }
 
 type AdoptionCheckpoint struct {
-	APIVersion            string                      `json:"apiVersion"`
-	Name                  string                      `json:"name"`
-	ContainerID           string                      `json:"containerId"`
-	ComposeProject        string                      `json:"composeProject,omitempty"`
-	OriginalContainers    []AdoptionOriginalContainer `json:"originalContainers,omitempty"`
-	PlanDigest            string                      `json:"planDigest"`
-	OperationID           string                      `json:"operationId"`
-	OriginalRunning       bool                        `json:"originalRunning"`
-	OriginalRestartPolicy string                      `json:"originalRestartPolicy"`
-	DataSource            string                      `json:"dataSource,omitempty"`
-	DataVolume            string                      `json:"dataVolume,omitempty"`
-	DataDigest            string                      `json:"dataDigest,omitempty"`
-	Phase                 string                      `json:"phase"`
-	Error                 string                      `json:"error,omitempty"`
-	At                    time.Time                   `json:"at"`
+	APIVersion            string                       `json:"apiVersion"`
+	Name                  string                       `json:"name"`
+	ContainerID           string                       `json:"containerId"`
+	ComposeProject        string                       `json:"composeProject,omitempty"`
+	OriginalContainers    []AdoptionOriginalContainer  `json:"originalContainers,omitempty"`
+	PlanDigest            string                       `json:"planDigest"`
+	OperationID           string                       `json:"operationId"`
+	OriginalRunning       bool                         `json:"originalRunning"`
+	OriginalRestartPolicy string                       `json:"originalRestartPolicy"`
+	DataSource            string                       `json:"dataSource,omitempty"`
+	DataVolume            string                       `json:"dataVolume,omitempty"`
+	DataDigest            string                       `json:"dataDigest,omitempty"`
+	Phase                 string                       `json:"phase"`
+	Error                 string                       `json:"error,omitempty"`
+	SourceImage           string                       `json:"sourceImage,omitempty"`
+	SourceImages          map[string]string            `json:"sourceImages,omitempty"`
+	IntegrationOptions    *contract.IntegrationOptions `json:"integrationOptions,omitempty"`
+	At                    time.Time                    `json:"at"`
 	// RetainUntil ends the --restore-original window of an adopted original.
 	RetainUntil time.Time `json:"retainUntil,omitzero"`
 }
@@ -167,11 +172,14 @@ type AdoptionResult struct {
 	Outcome string `json:"outcome"`
 	// RetainUntil is the end of the window in which --restore-original
 	// returns to the original; the original is never deleted automatically.
-	RetainUntil      *time.Time               `json:"retainUntil,omitempty"`
-	OutboundInternet bool                     `json:"outboundInternet"`
-	PublishedPorts   []contract.PublishedPort `json:"publishedPorts"`
-	Data             *AdoptionData            `json:"data,omitempty"`
-	ServiceData      []AdoptionData           `json:"serviceData,omitempty"`
+	RetainUntil        *time.Time                   `json:"retainUntil,omitempty"`
+	OutboundInternet   bool                         `json:"outboundInternet"`
+	PublishedPorts     []contract.PublishedPort     `json:"publishedPorts"`
+	SourceImage        string                       `json:"sourceImage,omitempty"`
+	SourceImages       map[string]string            `json:"sourceImages,omitempty"`
+	IntegrationOptions *contract.IntegrationOptions `json:"integrationOptions,omitempty"`
+	Data               *AdoptionData                `json:"data,omitempty"`
+	ServiceData        []AdoptionData               `json:"serviceData,omitempty"`
 	// DowntimeSeconds estimates the downtime of the recreation (stop, copy,
 	// start); the stability window follows it with the application running.
 	DowntimeSeconds int64               `json:"downtimeSeconds,omitempty"`
@@ -258,6 +266,7 @@ type observedContainer struct {
 
 type observedImage struct {
 	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
 	RepoDigests []string `json:"RepoDigests"`
 	Config      struct {
 		Env         []string                   `json:"Env"`
@@ -565,6 +574,10 @@ func observe(ctx context.Context, docker nativehost.OwnAdoptionDocker, req Adopt
 	app.AdoptedFrom.ContainerID = c.ID
 	app.AdoptedFrom.ImageDigest = digest
 	app.AdoptedFrom.OriginalConfigRef = configRef
+	if src := sourceImageRef(c.Config.Image, image.RepoTags); src != "" {
+		app.AdoptedFrom.SourceImage = src
+		p.result.SourceImage = src
+	}
 
 	// Environment: what the container sets beyond its image. Every value is
 	// hidden by default: it moves into application-scoped encrypted secret
@@ -802,8 +815,47 @@ func observe(ctx context.Context, docker nativehost.OwnAdoptionDocker, req Adopt
 			app.SecretRefs[key] = "secret://own-" + app.Name + "/" + key
 		}
 	}
+	applyAdoptionIntegrationOptions(p, &app, req)
 	p.result.Application = &app
 	return p, nil
+}
+
+func applyAdoptionIntegrationOptions(p *adoptionPlan, app *contract.Application, req AdoptionRequest) {
+	if !req.SecurityObservability && !req.MonitoringIntegration {
+		return
+	}
+	opts := &contract.IntegrationOptions{
+		SecurityObservability: req.SecurityObservability,
+		MonitoringIntegration: req.MonitoringIntegration,
+	}
+	app.IntegrationOptions = opts
+	p.result.IntegrationOptions = opts
+	if req.SecurityObservability {
+		p.row("integration_security_observability", "security-observability", RowChanged, "off", "enabled", "opted into Guard update and CVE vulnerability observability for this stacked application")
+	}
+	if req.MonitoringIntegration {
+		p.row("integration_monitoring", "monitoring-integration", RowChanged, "off", "enabled", "opted into native integration with the active monitoring stack")
+	}
+}
+
+var bareImageIDPattern = regexp.MustCompile(`^(?:sha256:)?[a-f0-9]{12,64}$`)
+
+// sourceImageRef returns the original upstream image reference (for example
+// ghcr.io/org/app:1.2.3) so update and CVE evaluation can query the upstream
+// registry instead of failing on a local sha256 image ID.
+func sourceImageRef(configured string, repoTags []string) string {
+	ref := strings.TrimSpace(configured)
+	if ref != "" && !bareImageIDPattern.MatchString(ref) && len(ref) <= 512 && !strings.ContainsAny(ref, "\x00\r\n") {
+		return ref
+	}
+	for _, candidate := range repoTags {
+		tag := strings.TrimSpace(candidate)
+		if tag == "" || tag == "<none>:<none>" || bareImageIDPattern.MatchString(tag) || len(tag) > 512 || strings.ContainsAny(tag, "\x00\r\n") {
+			continue
+		}
+		return tag
+	}
+	return ""
 }
 
 func secretMaterial(secrets map[string]string) map[string]string {

@@ -3,6 +3,7 @@ package architecturev2renderer
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/engine"
@@ -18,7 +19,8 @@ const (
 )
 
 const homeAssistantWorkloadRendererSchema = `stackkit.workload-bundle/v2|HomeAssistantWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:home-assistant|release:` +
-	homeAssistantRelease + `|secret-material:not-included|native-product-mcp:/api/mcp|config-baseline:http-trusted-proxies+homelab-name+user-automation-includes|entrypoint:non-overwriting-user-config-v1|kombify-notify:owner-setting-rest-notify-v1|oidc:` + hassoidc.Version + `|patch:` + hassoidc.PatchVersion + `|patch-sha:` + hassoidc.PatchSHA256 + `|artifact:` + hassoidc.SHA256
+	homeAssistantRelease + `|secret-material:not-included|native-product-mcp:/api/mcp|config-baseline:http-trusted-proxies+homelab-name+user-automation-includes|entrypoint:non-overwriting-user-config-v1|kombify-notify:owner-setting-rest-notify-v1|lan-discovery:home-only-opt-in|matter-server:optional-matterjs-server-` +
+	homeAssistantMatterServerRelease + `-host-ipv6-mdns-private-unix-socket-ha-loopback-5580|homekit-bridge-lan:optional-private-rfc1918-hap-21064-v1|oidc:` + hassoidc.Version + `|patch:` + hassoidc.PatchVersion + `|patch-sha:` + hassoidc.PatchSHA256 + `|artifact:` + hassoidc.SHA256
 
 // The baseline and the seeding entrypoint are pure config renderers of the
 // engine registry (config/home-assistant-configuration-yaml and
@@ -29,15 +31,21 @@ func renderHomeAssistantConfigurationYAML(host string, notify bool) string {
 	return engine.HomeAssistantConfigurationYAML(host, notify)
 }
 
+func renderHomeAssistantInitScript(matter, homeKit bool) string {
+	return engine.HomeAssistantInitScriptFor(matter, homeKit)
+}
+
 type HomeAssistantWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
+	WorkloadRef     string
+	ModuleRef       string
+	Release         string
+	SiteRef         string
+	NodeRef         string
+	InstanceRef     string
+	HomeKitBridgeIP string
+	EntryComponent  SelectedPaaSWorkloadComponentDescriptor
+	Components      []SelectedPaaSWorkloadComponentDescriptor
+	Route           ApplicationDeliveryRouteDescriptor
 }
 
 func HomeAssistantWorkloadBundleRendererContract() RendererContract {
@@ -80,12 +88,12 @@ func ParseHomeAssistantWorkloadBundle(data []byte) (HomeAssistantWorkloadBundleD
 		return HomeAssistantWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Home Assistant "+homeAssistantRelease+" contract")
 	}
 	if len(bundle.SecretRefs) != 0 {
-		return HomeAssistantWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "Home Assistant single-container contract accepts no secret material")
+		return HomeAssistantWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "Home Assistant contract accepts no secret material")
 	}
-	if err := validateHomeAssistantConfigFiles(bundle.ConfigFiles, homeAssistantNotifyEnabled(bundle.Components), path+".configFiles"); err != nil {
+	if err := validateHomeAssistantConfigFiles(bundle.ConfigFiles, homeAssistantNotifyEnabled(bundle.Components), homeAssistantMatterEnabled(bundle.Components), homeAssistantHomeKitEnabled(bundle.Components), path+".configFiles"); err != nil {
 		return HomeAssistantWorkloadBundleDescriptor{}, err
 	}
-	components, err := validateHomeAssistantRuntimeComponents(bundle.Components, path+".components")
+	components, err := validateHomeAssistantRuntimeComponents(bundle.Components, bundle.DeliveryRoute, bundle.Target.SiteRef, path+".components")
 	if err != nil {
 		return HomeAssistantWorkloadBundleDescriptor{}, err
 	}
@@ -100,7 +108,8 @@ func ParseHomeAssistantWorkloadBundle(data []byte) (HomeAssistantWorkloadBundleD
 	descriptor := HomeAssistantWorkloadBundleDescriptor{
 		WorkloadRef: "smart-home", ModuleRef: homeAssistantWorkloadModuleID, Release: homeAssistantRelease,
 		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
+		HomeKitBridgeIP: homeAssistantHomeKitBridgeIP(components),
+		Components:      make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
 	}
 	if bundle.DeliveryRoute != nil {
 		descriptor.Route = bundle.DeliveryRoute.descriptor()
@@ -109,6 +118,9 @@ func ParseHomeAssistantWorkloadBundle(data []byte) (HomeAssistantWorkloadBundleD
 		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
 			ID: component.ID, Lifecycle: component.Lifecycle,
 			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
+		}
+		if component.ID == bundle.Workload.EntryComponent {
+			descriptor.EntryComponent = descriptor.Components[index]
 		}
 	}
 	return descriptor, nil
@@ -147,7 +159,11 @@ func validateHomeAssistantWorkloadUnit(unit RenderUnit, contract RendererContrac
 	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
 		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
 	}
-	deliveryRoute, settings, err := validateApplicationDeliveryInputsWithSettings(unit, homeAssistantWorkloadModuleID, "smart-home", 8123, []string{homeAssistantNotifySettingRef}, path+".inputs")
+	deliveryRoute, settings, err := validateApplicationDeliveryInputsWithSettings(
+		unit, homeAssistantWorkloadModuleID, "smart-home", 8123,
+		[]string{homeAssistantNotifySettingRef, HomeAssistantLANDiscoverySettingRef, HomeAssistantMatterServerSettingRef, HomeAssistantHomeKitSettingRef},
+		path+".inputs",
+	)
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
@@ -171,6 +187,10 @@ func validateHomeAssistantWorkloadUnit(unit RenderUnit, contract RendererContrac
 	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
 		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
 	}
+	components, err = materializeHomeAssistantLANDiscoveryAndMatter(components, settings, deliveryRoute, siteRef, path+".inputs")
+	if err != nil {
+		return selectedPaaSWorkloadBundle{}, err
+	}
 	for index := range components {
 		if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, components[index], path+".runtime.components"); err != nil {
 			return selectedPaaSWorkloadBundle{}, err
@@ -179,7 +199,7 @@ func validateHomeAssistantWorkloadUnit(unit RenderUnit, contract RendererContrac
 			return selectedPaaSWorkloadBundle{}, err
 		}
 	}
-	components, err = validateHomeAssistantRuntimeComponents(components, path+".runtime.components")
+	components, err = validateHomeAssistantRuntimeComponents(components, deliveryRoute, siteRef, path+".runtime.components")
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
@@ -199,7 +219,7 @@ func validateHomeAssistantWorkloadUnit(unit RenderUnit, contract RendererContrac
 		SecretRefs: map[string]string{}, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
 		ConfigFiles: []selectedPaaSConfigFile{
 			{Path: "/config/configuration.yaml", Body: renderHomeAssistantConfigurationYAML(host, homeAssistantNotifyEnabled(components))},
-			{Path: "/config/stackkits-init.sh", Body: homeAssistantInitScript},
+			{Path: "/config/stackkits-init.sh", Body: renderHomeAssistantInitScript(homeAssistantMatterEnabled(components), homeAssistantHomeKitEnabled(components))},
 		},
 	}
 	bundle.Workload.Ref, bundle.Workload.AlternativeRef = "smart-home", "home-assistant"
@@ -212,38 +232,139 @@ func validateHomeAssistantWorkloadUnit(unit RenderUnit, contract RendererContrac
 	return bundle, nil
 }
 
-func validateHomeAssistantRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) ([]selectedPaaSRuntimeComponent, error) {
-	if len(components) != 1 || components[0].ID != "home-assistant" || components[0].Lifecycle != "daemon" ||
-		!exactStringList(components[0].Entrypoint, []string{"/bin/sh", "/config/stackkits-init.sh"}) ||
-		components[0].Image.Ref != homeAssistantImageRef || components[0].Image.Digest != homeAssistantImageDigest ||
-		components[0].Health.Kind != "http" || components[0].Health.Path != "/" || components[0].Health.Port != 8123 {
+func validateHomeAssistantRuntimeComponents(
+	components []selectedPaaSRuntimeComponent,
+	deliveryRoute *applicationDeliveryRoute,
+	siteRef, path string,
+) ([]selectedPaaSRuntimeComponent, error) {
+	if len(components) < 1 || len(components) > 4 {
 		return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph differs from the closed "+homeAssistantRelease+" contract")
 	}
-	if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, components[0], path); err != nil {
-		return nil, err
+	matterEnabled := homeAssistantMatterEnabled(components)
+	homeKitEnabled := homeAssistantHomeKitEnabled(components)
+	wantCount := 1
+	if matterEnabled {
+		wantCount += 2
 	}
-	if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, components[0], path); err != nil {
-		return nil, err
+	if homeKitEnabled {
+		wantCount++
 	}
-	want := map[string]selectedPaaSRuntimeVolume{
-		"config": {ID: "config", Target: "/config", Class: "persistent", Backup: true},
+	if len(components) != wantCount {
+		return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph differs from the closed "+homeAssistantRelease+" contract")
 	}
-	if len(components[0].Volumes) != len(want) {
-		return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant requires the owner-backed config volume")
-	}
-	for _, volume := range components[0].Volumes {
-		expected, ok := want[volume.ID]
-		if !ok || volume != expected {
-			return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant volume %q differs from the closed contract", volume.ID)
+	seen := make(map[string]struct{}, len(components))
+	hasEntry, hasMatterInit, hasMatterServer, hasHomeKit := false, false, false, false
+	for _, component := range components {
+		if _, duplicate := seen[component.ID]; duplicate {
+			return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph declares duplicate component %q", component.ID)
 		}
+		seen[component.ID] = struct{}{}
+		switch component.ID {
+		case homeAssistantWorkloadUnitID:
+			hasEntry = true
+			if component.Lifecycle != "daemon" ||
+				!exactStringList(component.Entrypoint, []string{"/bin/sh", "/config/stackkits-init.sh"}) ||
+				component.Image.Ref != homeAssistantImageRef || component.Image.Digest != homeAssistantImageDigest ||
+				component.Health.Kind != "http" || component.Health.Path != "/" || component.Health.Port != 8123 ||
+				component.HostNetwork || !exactStringList(component.NetworkRefs, []string{"home-assistant-internal"}) {
+				return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph differs from the closed "+homeAssistantRelease+" contract")
+			}
+			if matterEnabled {
+				if !exactStringList(component.DependsOn, []string{homeAssistantMatterSocketInitComponentID}) {
+					return nil, fail(ErrInvalidPlan, path+".dependsOn", "Home Assistant requires matter-socket-init when Matter Server is enabled")
+				}
+			} else if len(component.DependsOn) != 0 {
+				return nil, fail(ErrInvalidPlan, path+".dependsOn", "Home Assistant carries no component dependency when Matter Server is off")
+			}
+			if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			want := map[string]selectedPaaSRuntimeVolume{
+				"config": {ID: "config", Target: "/config", Class: "persistent", Backup: true},
+			}
+			if matterEnabled {
+				want[homeAssistantMatterSocketVolumeID] = homeAssistantMatterSharedSocketVolume()
+			}
+			if homeKitEnabled {
+				want[homeAssistantHomeKitSocketVolumeID] = homeAssistantHomeKitSocketVolume()
+			}
+			if len(component.Volumes) != len(want) {
+				return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant volumes differ from the closed contract")
+			}
+			for _, volume := range component.Volumes {
+				expected, ok := want[volume.ID]
+				if !ok || !reflect.DeepEqual(volume, expected) {
+					return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant volume %q differs from the closed contract", volume.ID)
+				}
+				delete(want, volume.ID)
+			}
+		case homeAssistantMatterSocketInitComponentID:
+			hasMatterInit = true
+			if deliveryRoute == nil || !engine.HomeCore(deliveryRoute.CoreModuleRef) || siteRef == "cloud" {
+				return nil, fail(ErrInvalidPlan, path, "Matter Server companion is admitted on Home sites with a Home core only")
+			}
+			if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantMatterSocketInitComponent(component, path); err != nil {
+				return nil, err
+			}
+		case homeAssistantMatterServerComponentID:
+			hasMatterServer = true
+			if deliveryRoute == nil || !engine.HomeCore(deliveryRoute.CoreModuleRef) || siteRef == "cloud" {
+				return nil, fail(ErrInvalidPlan, path, "Matter Server companion is admitted on Home sites with a Home core only")
+			}
+			if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantMatterComponent(component, path); err != nil {
+				return nil, err
+			}
+		case homeAssistantHomeKitComponentID:
+			hasHomeKit = true
+			if deliveryRoute == nil || !engine.HomeCore(deliveryRoute.CoreModuleRef) || siteRef == "cloud" ||
+				(deliveryRoute.Exposure != "local" && deliveryRoute.Exposure != "remote-private") {
+				return nil, fail(ErrInvalidPlan, path, "HomeKit Bridge companion is admitted only for routed private Home Core deployments (local or remote-private)")
+			}
+			if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, component, path); err != nil {
+				return nil, err
+			}
+			if err := validateHomeAssistantHomeKitComponent(component, path); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph differs from the closed "+homeAssistantRelease+" contract")
+		}
+	}
+	if !hasEntry {
+		return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph requires the home-assistant entry component")
+	}
+	if matterEnabled && (!hasMatterInit || !hasMatterServer) {
+		return nil, fail(ErrInvalidPlan, path, "Matter Server runtime graph requires both matter-socket-init and matter-server components")
+	}
+	if homeKitEnabled && !hasHomeKit {
+		return nil, fail(ErrInvalidPlan, path, "HomeKit Bridge runtime graph requires the homekit-bridge-lan component")
 	}
 	return components, nil
 }
 
-func validateHomeAssistantConfigFiles(files []selectedPaaSConfigFile, notify bool, path string) error {
+func validateHomeAssistantConfigFiles(files []selectedPaaSConfigFile, notify, matter, homeKit bool, path string) error {
+	wantInit := engine.HomeAssistantInitScriptFor(matter, homeKit)
 	if len(files) != 2 || files[0].Path != "/config/configuration.yaml" ||
-		files[1].Path != "/config/stackkits-init.sh" || files[1].Body != homeAssistantInitScript {
-		return fail(ErrInvalidPlan, path, "Home Assistant requires the closed /config/configuration.yaml baseline")
+		files[1].Path != "/config/stackkits-init.sh" || files[1].Body != wantInit {
+		return fail(ErrInvalidPlan, path, "Home Assistant requires the closed /config/configuration.yaml and /config/stackkits-init.sh baseline")
 	}
 	body := files[0].Body
 	if !strings.Contains(body, "name: Homelab") || !strings.Contains(body, "use_x_forwarded_for: true") || !strings.Contains(body, "trusted_proxies:") {

@@ -125,7 +125,7 @@ Definition: foundation.#ProductKitDefinition & {
 		]
 		forbidden: ["site-cloud", "cloud-control-authority", "inter-site-link"]
 	}
-	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "remote", "network", "game", "mail", "marketplace", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
+	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "network", "game", "mail", "marketplace", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "automation-workflows", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench", "dev-ci", "dev-test-devices", "dev-browser-testing"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
 	accessDefaults: {
 		publicRoutesDefaultClosed: true
 		lanLocationIsIdentity:     false
@@ -279,7 +279,7 @@ Definition: foundation.#ProductKitDefinition & {
 			enableCapabilities: ["internal-pki"]
 			route: {exposure: "local", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
-				user: {exposure: "local-only", authentication: "human", privilege: "user"}
+				user: {exposure: "remote-private", authentication: "human+device", privilege: "user"}
 				// Administrator-only application endpoints (the ntfy live relay).
 				// Server administration and the vault stay on the LAN listener
 				// unless the Owner opts in.

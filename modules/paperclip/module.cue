@@ -114,10 +114,11 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		ingressAuth:       "forward-auth"
 		healthRef:         "paperclip-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for paperclip"
+		"session-secret": purpose: "Custody secret slot session-secret for paperclip"
 	}
 	backup: {
 		volumes: [

@@ -13,4 +13,4 @@ Open the existing private HTTPS Files route. Per-app PocketID and household acce
 
 Use OpenCloud's supported WebDAV and LibreGraph interfaces for file operations. Preserve its file-native metadata and extended attributes. Backup covers both initialized configuration and data under the existing node-owned Kopia source policy; cache or index health is not functional restore evidence.
 
-Euro-Office integration uses upstream WOPI and remains unverified until the actual Office PostgreSQL role/custody assignment, private HTTPS callback routing and authenticated document open/edit/save flow are admitted. Never start the Office internal PostgreSQL as a substitute. Source selection or a discovery URL does not prove document editing. Do not add provider resources, change PaaS/runtime ownership, or operate another node.
+Euro-Office currently requires the Nextcloud Files alternative on the same node. Keep an existing OpenCloud installation intact. A move to Nextcloud needs an explicit data migration and recovery plan. Do not select the office companion on OpenCloud.

@@ -1,14 +1,34 @@
 ---
 name: media-owner-setup
-description: Prepare or verify a native Jellyfin administrator and guide private household playback without exporting credentials.
+description: Prepare or verify the Jellyfin administrator, Pocket ID SSO and optional named-volume media import on the default Media workload without exporting credentials.
 ---
 
-# Media administrator
+# Jellyfin administrator
+
+This skill applies when the `media` workload uses its default `jellyfin`
+alternative (pinned `docker.io/jellyfin/jellyfin:12.1`, server API `12.1.0`,
+port `8096`, health `/health`). Read `stackkit status` or the applied Plan
+first. If `emby` is selected instead, use [emby-setup](../emby-setup/SKILL.md).
+
+Run lifecycle commands in order — `stackkit validate`, `stackkit generate`,
+`stackkit plan`, `stackkit apply`, `stackkit verify`.
 
 ## Owner setup
 
-For an applied native `standalone-compose` Media workload, create the private
-file `.stackkit/setup/media-owner.json` with your chosen credentials:
+At bootstrap level `identity` or `tailored`, `stackkit apply` runs automatic
+Tier-2 setup (`jellyfin-owner-bootstrap`), automatically creates
+`.stackkit/setup/media-owner.json` (owner-only permissions, derived username
+and random local recovery password) when absent, completes the Jellyfin startup
+wizard, and binds Pocket ID SSO through the bundled `jellyfin-plugin-sso`
+`5.1.1` plugin (`stackkit-media` confidential PKCE client, browser sign-in at
+`https://<media-origin>/sso/OID/start/pocketid`). Retries reuse that file and
+never overwrite an established owner's credentials. At bootstrap level `clean`,
+Tier-2 setup is skipped and the service stays private behind the Access Gate
+until you run setup.
+
+To run or re-verify owner setup manually on an existing installation whose
+credentials are not yet in custody, place your administrator credentials in the
+owner-only workspace file `.stackkit/setup/media-owner.json` (`0600`).
 
 ```json
 {
@@ -17,84 +37,84 @@ file `.stackkit/setup/media-owner.json` with your chosen credentials:
 }
 ```
 
-Restrict the file to its workspace owner. Pass its relative path to the CLI or
-MCP; keep the credential values out of command arguments and chat messages.
-
-```sh
-stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --json
-```
-
-The command verifies the current Plan, signed Apply, exact local container and
-pinned Jellyfin version. During first run it sets your chosen administrator
-credentials. On an existing installation it performs a normal login and
-administrator readback. It revokes its temporary session before recording the
-signed result. First-run initialization discards the server's initial-user
-response and immediately sets your explicit credentials; it never uses a
-default first-user password.
-
-Without `--complete-onboarding`, an unfinished Jellyfin startup wizard remains
-unfinished. Open Media at its declared private route to choose library paths,
-language and household settings. Alternatively, if you want to complete startup
-with the current application settings and configure your libraries afterward:
+Keep credential values out of command arguments, receipts and chat messages.
+On a fresh installation with an unfinished startup wizard, include
+`--complete-onboarding` so Jellyfin finishes startup before StackKits binds
+the bundled Pocket ID SSO plugin (`stackkit-media`, `jellyfin-plugin-sso`
+`5.1.1`).
 
 ```sh
 stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --complete-onboarding --json
 ```
 
-The completion flag only finishes Jellyfin's startup wizard. It does not add
-libraries, change remote-access settings, discover GPU devices or configure
-transcoding. Follow the Plan's media volume mapping when adding a library.
-The native library is mounted read-only at `/media`; Jellyfin can scan and
-stream those files but cannot edit or delete the owner-custodied media bytes.
-Its configuration and transcoding cache remain writable in separate volumes.
+Omitting `--credentials-file` uses `.stackkit/setup/media-owner.json`. Without
+`--complete-onboarding`, an unfinished Jellyfin startup wizard remains
+unfinished and Pocket ID SSO is not configured yet (status stays `waiting` /
+`configured` until onboarding completes). Once the startup wizard is complete
+(either via `--complete-onboarding` or through the private Media browser
+route), you may run setup without `--complete-onboarding` to verify the
+administrator and apply or re-verify Pocket ID SSO.
 
-For the existing named library volume, place one audio or video file directly
-in the workspace's `media-import/` directory on the runtime host, then use:
+The action checks the exact applied Plan, container identity and pinned
+Jellyfin version (`12.1.0`), initializes the startup user without using any
+default password, signs in, reads back administrator policy, configures the
+bundled Pocket ID SSO plugin (`owners`/`admins` -> Jellyfin administrator,
+`household` -> ordinary user, existing account links and app-local recovery
+passwords preserved), and logs out its temporary session
+(`POST /Sessions/Logout`). Retry an interrupted run with its reported
+`--operation-id`.
+
+Major-version transitions and uncustodied pre-12.1 Jellyfin data are blocked by
+the Jellyfin upgrade guard before runtime or identity mutation; rollback across
+major versions requires a full stopped `/config` restore with the matching prior
+release pin (see `docs/JELLYFIN_SSO_AND_UPGRADE.md`).
+
+## Storage permissions and media imports
+
+Media bytes stay owner-custodied and mounted read-only at `/media` so Jellyfin
+can scan and stream without modifying or deleting source files. Configuration
+(`/config`) and transcoding cache (`/cache`) stay in separate writable volumes.
+
+- **Existing host directory** — Set `storage.mediaRoot` in the StackSpec to an
+  existing absolute directory on the execution host (for example
+  `/srv/household-media`) before running `validate`, `generate`, `plan` and
+  `apply`. StackKits binds that directory read-only at `/media` and never
+  creates it, repairs permissions or infers container UID/GID access. A missing
+  or unreadable directory fails delivery closed. Keep adding media through your
+  normal host storage tools.
+- **Named library volume** — Leave `storage.mediaRoot` unset to retain the
+  local Docker named volume (`jellyfin-library`), still mounted read-only at
+  `/media`.
+- **Single-file import (named volume only)** — Place one regular audio or video
+  file directly in workspace `media-import/` on the runtime host (`.mp4`,
+  `.mkv`, `.webm`, `.mov`, `.m4v`, `.mp3`, `.flac`, `.wav`, `.ogg`, `.opus` or
+  `.m4a`) and run setup with `--media-file`.
 
 ```sh
-stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --media-file media-import/clip.mp4 --json
+stackkit setup media --credentials-file .stackkit/setup/media-owner.json --owner-approve --complete-onboarding --media-file media-import/clip.mp4 --json
 ```
 
-Complete onboarding first, or include `--complete-onboarding` for an unfinished
-wizard. The existing owner setup verifies the administrator and exact applied
-container, imports the file under its content hash in `/media/Imports`, registers
-that directory with Jellyfin and requests a scan. Repeating the same import
-reuses identical bytes. Conflicting files and links are refused. Other libraries
-are never edited. Jellyfin keeps its read-only mount and cannot delete the
-imported bytes. The original input remains yours; the imported library remains
-excluded from StackKits backups. A successful setup requests indexing; verify
-the item and play it through the intended household client afterward.
+This import rejects host-bound `storage.mediaRoot` directories, stores bytes
+under their content hash in `/media/Imports`, registers that library in
+Jellyfin and requests a scan. Repeating identical bytes is idempotent, while
+conflicting files or symlinks are refused. If library creation times out, retry
+setup without deleting the setup journal so StackKits observes the existing
+library before resuming the scan.
 
-If library creation times out or its outcome is unconfirmed, retry setup to
-observe Jellyfin. The durable setup journal prevents another create, including
-under a new operation ID or Plan, until the existing library is observed.
-An absent response does not prove that the original create failed. Keep the
-journal intact; setup resumes scanning when Jellyfin exposes the library.
+## Access, backups and first owner check
 
-This import accepts the existing local named library, not an owner-managed
-host bind. Keep copying into an existing host library through its normal
-storage tools. No mount or library-source transition is performed by setup.
-
-To use an existing library on the selected Docker host, set `storage.mediaRoot`
-in the StackSpec to its existing absolute directory, for example
-`/srv/household-media`, before generating and applying. StackKits binds that
-directory at `/media` read-only and does not create it or change its permissions.
-A missing directory fails delivery. Leave the setting absent to retain the
-named library volume. The selected source remains outside StackKits backups;
-provide its independent recovery source. This path names storage on the runtime
-host, not the machine running a remote client.
-Household viewers should receive separate non-administrator accounts through
-Jellyfin. Connect each playback client to the declared Media URL and sign in
-there; the setup session is not a client credential.
-
-Test playback of an owner-provided media file from an intended client. Check
-direct play and, only when explicitly configured, transcoding. Container health
-and successful administrator setup do not prove client compatibility, library
-content, bandwidth, GPU performance or recovery. Keep the application config
-backup and media-byte coverage visible separately; excluded or independently
-custodied media needs its own recovery source.
-
-Retry an interrupted setup with its reported `--operation-id`. The CLI rechecks
-the application state and never reopens an already completed wizard. Other
-deployment adapters retain their declared instructions until an executable
-native setup adapter exists. Jellyfin owns a REST API, not a product MCP server.
+- **Household access** — Pocket ID SSO binds `owners` and `admins` to admin
+  roles and `household` to regular users, with per-app household grants managed
+  through `stackkit user apps <username> --app media --owner-approve`. Native
+  TV and mobile clients that do not use browser OIDC sign in with separate
+  non-admin Jellyfin accounts.
+- **Backups and recovery** — StackKits backs up `/config` (`jellyfin/config`,
+  `config` class). Both `/cache` and `/media` are excluded from StackKits
+  backups and need an independent recovery source for media bytes. Check
+  coverage with `stackkit backup status --json` and stage recovery drills with
+  `stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve --json`.
+- **First owner check** — Play an owner-provided media file on an intended
+  client, confirm playback persists after a container restart, and confirm an
+  unauthenticated caller is denied at the route gate. Container health and
+  setup receipts do not prove client playback, hardware transcoding, bandwidth
+  or recovery. Jellyfin exposes a REST API, not a product MCP server.

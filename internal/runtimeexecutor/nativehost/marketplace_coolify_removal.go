@@ -180,8 +180,10 @@ func RemoveMarketplaceWorkload(ctx context.Context, workspace string, request wo
 		return result, err
 	}
 	progressed = true
-	if err := (hostsecurity.Engine{Host: hostsecurity.LocalHost{}}).RemoveMarketplaceRootSSH(ctx, owner.OwnerRef); err != nil {
-		return result, err
+	if !document.IsIsolatedExtensionVM() {
+		if err := (hostsecurity.Engine{Host: hostsecurity.LocalHost{}}).RemoveMarketplaceRootSSH(ctx, owner.OwnerRef); err != nil {
+			return result, err
+		}
 	}
 	for _, id := range present {
 		if err := fresh(); err != nil {

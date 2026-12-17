@@ -3,7 +3,69 @@ package resolvedplan
 import (
 	"fmt"
 	"sort"
+
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
+
+const entePhotosInternalPKIModuleRef = enteorigins.ModuleRef
+
+type internalPKILeafTarget struct {
+	suffix string
+	host   string
+}
+
+// internalPKILeafTargetsForRoute returns the exact compiler-derived leaf DNS
+// host(s) for one internal-TLS route. Only stackkits-ente-photos-runtime adds
+// its three sibling hosts (accounts, api, s3) alongside the primary Photos
+// host, matching Traefik's per-host step-ca ACME routers without wildcards.
+func internalPKILeafTargetsForRoute(moduleRef, host, routePath string, route, tls map[string]any, tlsMode string) ([]internalPKILeafTarget, error) {
+	targets := []internalPKILeafTarget{{host: host}}
+	if moduleRef != entePhotosInternalPKIModuleRef {
+		return targets, nil
+	}
+	exposure, err := stringField(route, routePath, "exposure")
+	if err != nil {
+		return nil, err
+	}
+	protocol, err := stringField(route, routePath, "protocol")
+	if err != nil {
+		return nil, err
+	}
+	port, err := intField(route, routePath, "port")
+	if err != nil {
+		return nil, err
+	}
+	pathValue, err := stringField(route, routePath, "path")
+	if err != nil {
+		return nil, err
+	}
+	ingressAuth, err := stringField(route, routePath, "ingressAuth")
+	if err != nil {
+		return nil, err
+	}
+	tlsRequired, err := boolFieldDefault(tls, routePath+".tls", "required", false)
+	if err != nil {
+		return nil, err
+	}
+	origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
+		Host:        host,
+		Path:        pathValue,
+		Port:        port,
+		Protocol:    protocol,
+		Exposure:    exposure,
+		IngressAuth: ingressAuth,
+		TLSRequired: tlsRequired,
+		TLSMode:     tlsMode,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%s %w", routePath, err)
+	}
+	targets[0].host = origins.PhotosHost
+	for _, sibling := range origins.Siblings() {
+		targets = append(targets, internalPKILeafTarget{suffix: sibling.Suffix, host: sibling.Host})
+	}
+	return targets, nil
+}
 
 func safeModuleInternalPKI(moduleID string, module map[string]any, source modulePlanInputSource) (map[string]any, error) {
 	const capabilityID = "internal-pki"
@@ -144,6 +206,7 @@ func safeModuleInternalPKI(moduleID string, module map[string]any, source module
 		}
 	}
 	identities := make([]any, 0)
+	seenIdentityIDs := map[string]struct{}{}
 	for index, route := range routes {
 		routePath := fmt.Sprintf("network.routes[%d]", index)
 		tls, fieldErr := objectField(route, routePath, "tls")
@@ -196,6 +259,10 @@ func safeModuleInternalPKI(moduleID string, module map[string]any, source module
 		if fieldErr != nil {
 			return nil, fieldErr
 		}
+		leafTargets, fieldErr := internalPKILeafTargetsForRoute(moduleRef, host, routePath, route, tls, mode)
+		if fieldErr != nil {
+			return nil, fieldErr
+		}
 		for _, nodeRef := range sortStringsUnique(originNodeRefs) {
 			node, exists := nodeByID[nodeRef]
 			if !exists {
@@ -205,12 +272,24 @@ func safeModuleInternalPKI(moduleID string, module map[string]any, source module
 			if fieldErr != nil {
 				return nil, fieldErr
 			}
-			identities = append(identities, map[string]any{
-				"id": routeID + "-" + nodeRef, "routeRef": routeID, "serviceRef": serviceRef,
-				"moduleRef": moduleRef, "siteRef": siteRef, "nodeRef": nodeRef,
-				"subjectRef": moduleRef + "-" + serviceRef + "-" + nodeRef,
-				"dnsSANs":    []any{host}, "ipSANs": []any{},
-			})
+			for _, target := range leafTargets {
+				identityID := routeID + "-" + nodeRef
+				subjectRef := moduleRef + "-" + serviceRef + "-" + nodeRef
+				if target.suffix != "" {
+					identityID = routeID + "-" + target.suffix + "-" + nodeRef
+					subjectRef = moduleRef + "-" + serviceRef + "-" + target.suffix + "-" + nodeRef
+				}
+				if _, duplicate := seenIdentityIDs[identityID]; duplicate {
+					return nil, fmt.Errorf("%s projects duplicate internal PKI leaf identity %q", routePath, identityID)
+				}
+				seenIdentityIDs[identityID] = struct{}{}
+				identities = append(identities, map[string]any{
+					"id": identityID, "routeRef": routeID, "serviceRef": serviceRef,
+					"moduleRef": moduleRef, "siteRef": siteRef, "nodeRef": nodeRef,
+					"subjectRef": subjectRef,
+					"dnsSANs":    []any{target.host}, "ipSANs": []any{},
+				})
+			}
 		}
 	}
 	// Routes reach this projection in resolver order at compile time and in

@@ -9,11 +9,9 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 )
 
-// The Dokploy UI is a module route of the Dokploy bootstrap. TinyAuth admits
-// only declared hosts, so the route exists while any workload deploys through
-// Dokploy and is retired with the last one. It takes the Kit's user access
-// policy and route template, like the Marketplace UI: household members pass
-// TinyAuth but hold no Dokploy account.
+// The Dokploy UI is a module route of the Dokploy bootstrap. Dokploy is a node
+// administration console, so it takes the Kit's admin access policy (LAN-bound
+// unless the Owner explicitly opts in) and never rides the widened user policy.
 const (
 	dokployUIRouteRef  = "dokploy-initial-https"
 	dokployUIAccessRef = "dokploy-initial-access"
@@ -45,18 +43,31 @@ func authorDokployPlatformRoute(spec, contract map[string]any) error {
 		}
 	}
 	policies, _ := contract["accessPolicies"].(map[string]any)
-	policy, declared := policies["user"].(map[string]any)
+	rawPolicy, declared := policies["admin"].(map[string]any)
 	template, _ := contract["route"].(map[string]any)
 	if !declared || template == nil {
-		return errors.New("the Dokploy UI route requires the Kit's user access policy and route template")
+		return errors.New("the Dokploy UI route requires the Kit's admin access policy and route template")
 	}
-	site, err := initialWorkloadSiteRef(spec, ids[0])
+	policy := maps.Clone(rawPolicy)
+	if policy["privilege"] != "admin" {
+		return errors.New("the Dokploy UI access policy must declare admin privilege")
+	}
+	// Administration consoles stay LAN-bound unless the Owner opts in explicitly.
+	if policy["ownerRemoteOptIn"] != true {
+		policy["exposure"] = "local-only"
+		policy["authentication"] = "human+device"
+	}
+	site, err := initialWorkloadSiteRef(spec, ids[0], nil)
 	if err != nil {
 		return err
 	}
 	domain, err := nestedString(spec, "network", "domain", "base")
 	if err != nil || strings.TrimSpace(domain) == "" {
 		return errors.New("the Dokploy UI route requires a declared network domain")
+	}
+	if isLocalOnlySpec(spec, domain) {
+		policy["exposure"] = "local-only"
+		delete(policy, "ownerRemoteOptIn")
 	}
 	if !retainInitialAccessPolicy(spec, dokployUIAccessRef, policy) {
 		return errors.New("the Dokploy UI access policy conflicts with existing intent")

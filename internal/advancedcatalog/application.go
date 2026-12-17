@@ -39,6 +39,38 @@ func applicationOperations() []Operation {
 	// The Miniserver credential is a private node file at a fixed workspace
 	// path; the dispatch never carries it, so no placeholder names it.
 	operations = append(operations, Operation{Operation: "application.home-graph.loxone-import", Status: StatusAvailable, SinceRelease: SincePending, Summary: "Read the Loxone Miniserver structure file (LoxAPP3.json) read-only with the Miniserver credential kept on the node and merge its rooms and controls into the household home graph as kombify rooms and external devices; nothing is written to the Miniserver.", Command: "stackkit setup loxone-import", Argv: []string{"setup", "loxone-import", "--credential-file", ".stackkit/loxone-credential.json", "--graph-file", "{homeGraphDocumentFile}", "--json"}, OptionalArgs: []OptionalArgs{}, Mutates: false, Requires: Requirements{OwnerApproval: false}, Inputs: []Input{{Placeholder: "homeGraphDocumentFile", ContractRef: ref("kombify.home_graph.v1", "schemas/kombify-home-graph-v1.schema.json"), Description: "The current kombify.home_graph.v1 document the import merges into; at most 512 KiB."}}, Results: []Outcome{{Status: "success", ContractRef: ref("stackkit.loxone-import-result/v1", "schemas/stackkit-loxone-import-result-v1.schema.json"), Description: "The merged home graph proposal and the counts of added rooms and devices; read-only."}}, Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed}})
+	operations = append(operations, Operation{
+		Operation: "application.smart-home.integrations.inspect", Status: StatusAvailable, SinceRelease: SincePending,
+		Summary: "Inspect verified per-ecosystem Smart Home integration state (SmartThings, Loxone direct read-only, KNX, Google Home exposure/SDK/Nest, Apple HomeKit Bridge/Device, Matter), prerequisites, active flows and external limitations via existing connector custody; read-only.",
+		Command: "stackkit setup smart-home-integrations inspect",
+		Argv:    []string{"setup", "smart-home-integrations", "inspect", "--workload", "smart-home", "--request-file", "{connectorRequestFile}", "--operation-id", "{operationId}", "--json"},
+		OptionalArgs: []OptionalArgs{
+			{Argv: []string{"--ecosystem", "{smartHomeEcosystem}"}, Description: "Narrow inspection to one ecosystem (all, smartthings, loxone, knx, google-home, apple-homekit, matter)."},
+			{Argv: []string{"--probe-loxone"}, Description: "Run an explicit read-only HTTPS GET /data/LoxAPP3.json structure count check against the node-local Loxone credential."},
+		},
+		Mutates:  false,
+		Requires: Requirements{OwnerApproval: false},
+		Inputs: []Input{
+			{Placeholder: "connectorRequestFile", ContractRef: ref("stackkit.home-assistant-connector-request/v1", "schemas/stackkit-home-assistant-connector-request-v1.schema.json"), Description: "The ensure request of the active Home Assistant connector; external resource and revision are correlation only."},
+		},
+		Results: []Outcome{{Status: "success", ContractRef: ref("stackkit.smart-home-integrations-result/v1", "schemas/stackkit-smart-home-integrations-result-v1.schema.json"), Description: "Verified per-ecosystem and per-path readback without secret values."}},
+		Events:  []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+	})
+	operations = append(operations, Operation{
+		Operation: "application.smart-home.integrations.configure", Status: StatusAvailable, SinceRelease: SincePending,
+		Summary:      "Execute one owner-approved native Home Assistant integration setup step (KNX, Matter, HomeKit Bridge/Device, SmartThings/Google OAuth preparation) via existing connector custody with immediate per-ecosystem readback; never automates personal logins or writes to Loxone.",
+		Command:      "stackkit setup smart-home-integrations configure",
+		Argv:         []string{"setup", "smart-home-integrations", "configure", "--workload", "smart-home", "--request-file", "{connectorRequestFile}", "--operation-id", "{operationId}", "--integration-file", "{smartHomeIntegrationFile}", "--owner-approve", "--json"},
+		OptionalArgs: []OptionalArgs{},
+		Mutates:      true,
+		Requires:     Requirements{OwnerApproval: true},
+		Inputs: []Input{
+			{Placeholder: "connectorRequestFile", ContractRef: ref("stackkit.home-assistant-connector-request/v1", "schemas/stackkit-home-assistant-connector-request-v1.schema.json"), Description: "The ensure request of the active Home Assistant connector; external resource and revision are correlation only."},
+			{Placeholder: "smartHomeIntegrationFile", ContractRef: ref("stackkit.smart-home-integration-request/v1", "schemas/stackkit-smart-home-integration-request-v1.schema.json"), Description: "Closed mode-0600 per-ecosystem configuration document kept on the node."},
+		},
+		Results: []Outcome{{Status: "success", ContractRef: ref("stackkit.smart-home-integrations-result/v1", "schemas/stackkit-smart-home-integrations-result-v1.schema.json"), Description: "Configuration outcome (configured, preserved, or consent_required with OAuth URL) plus live per-ecosystem readback."}},
+		Events:  []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed},
+	})
 	return append(operations, applicationStackOperations()...)
 }
 
@@ -56,6 +88,8 @@ func applicationStackOperations() []Operation {
 		{Argv: []string{"--cpus", "{cpus}"}, Description: "CPU limit for the adopted own application."},
 		{Argv: []string{"--adopt-compose-project"}, Description: "Adopt all services of a multi-service Docker Compose project together as homelab.own-application/v3."},
 		{Argv: []string{"--http-service", "{httpService}"}, Description: "Compose service name to route HTTP traffic to when adopting a multi-service Compose project."},
+		{Argv: []string{"--enable-security-observability"}, Description: "Opt into Guard update and CVE vulnerability observability for this stacked application."},
+		{Argv: []string{"--enable-monitoring-integration"}, Description: "Opt into native integration with the active monitoring stack."},
 	}
 	entry := func(operation, summary string, argv []string, optional []OptionalArgs, mutates bool) Operation {
 		return Operation{Operation: operation, Status: StatusAvailable, SinceRelease: SincePending, Summary: summary, Command: "stackkit app own", Argv: append(append([]string{}, base...), argv...), OptionalArgs: optional, Mutates: mutates, Requires: Requirements{OwnerApproval: mutates}, Inputs: []Input{}, Results: result, Events: []EventPhase{}, Modes: Modes{Standard: AdmissionAllowed, Advanced: AdmissionAllowed}}

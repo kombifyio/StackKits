@@ -453,12 +453,19 @@ function nativeUseCasesForKit(definition, useCases, workloads, moduleIds) {
     if (defaultAlternative !== undefined && !alternatives.some((alternative) => alternative.alternative_id === defaultAlternative)) {
       fail(`${id}.defaultAlternative is not an available alternative`);
     }
+    const baseDescription = fit?.description ?? workload?.metadata?.description;
+    let description = typeof baseDescription === "string" ? baseDescription : undefined;
+    if (description) {
+      if (fit?.layer === "platform" && !description.startsWith("Platform service (L1/L2):")) {
+        description = `Platform service (L1/L2): ${description}`;
+      } else if (workload?.kind === "application" && typeof workload?.useCaseRef === "string" && workload.useCaseRef !== id && !description.startsWith("Add-on of ")) {
+        description = `Add-on of ${workload.useCaseRef}: ${description}`;
+      }
+    }
     rows.push({
       use_case_id: publicId(id, `${id}.id`),
       title: publicString(fit?.title ?? workload?.metadata?.displayName ?? id, `${id}.title`),
-      ...(typeof (fit?.description ?? workload?.metadata?.description) === "string"
-        ? { description: publicString(fit?.description ?? workload?.metadata?.description, `${id}.description`) }
-        : {}),
+      ...(description ? { description: publicString(description, `${id}.description`) } : {}),
       required: requiredIds.has(id),
       selected_by_default: requiredIds.has(id) || defaultIds.has(id) || initialSelections.has(id),
       ...(defaultAlternative !== undefined ? { default_alternative_id: publicId(defaultAlternative, `${id}.defaultAlternative`) } : {}),
@@ -625,6 +632,7 @@ function parseUseCases(source) {
   return rows.map((row, index) => {
     const id = row.id ?? row.useCaseId ?? row.use_case_id ?? row.metadata?.id;
     if (typeof id !== "string" || !ID.test(id)) fail(`compute-tier-fits use-case ${index} has an invalid id`);
+    const layer = typeof row.layer === "string" ? publicString(row.layer, `use-case ${id}.layer`) : undefined;
     const title = typeof row.title === "string" ? publicString(row.title, `use-case ${id}.title`) : typeof row.metadata?.displayName === "string" ? publicString(row.metadata.displayName, `use-case ${id}.metadata.displayName`) : undefined;
     const description = typeof row.description === "string" ? publicString(row.description, `use-case ${id}.description`) : undefined;
     const tierSource = row.computeTiers ?? row.compute_tiers ?? row.tiers ?? {};
@@ -637,7 +645,7 @@ function parseUseCases(source) {
       }
       tiers[tier] = projectUseCaseFit(fit, id, tier);
     }
-    return { id, title, description, tiers };
+    return { id, layer, title, description, tiers };
   }).sort((left, right) => left.id.localeCompare(right.id));
 }
 

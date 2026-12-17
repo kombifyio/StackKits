@@ -1,7 +1,7 @@
-// Package game defines the Game Server use case (ADR-0043, ADR-0048).
+// Package game defines the Game Server use case (ADR-0043, ADR-0048, D-2026-12-16-02).
 //
-// Calagopus is the recommended platform; Pelican and Pterodactyl are
-// selectable alternatives. StackKits installs and bootstraps the Panel and the
+// Calagopus is the recommended platform; Pterodactyl is the selectable
+// legacy alternative. StackKits installs and bootstraps the Panel and the
 // Wings node, and the owner-approved setup action creates curated game
 // servers. Wings alone owns the game-server containers.
 package game
@@ -13,11 +13,11 @@ Package: foundation.#UseCasePackage & {
 		name:        "game"
 		useCaseRef:  "game"
 		displayName: "Game Server"
-		version:     "0.3.0"
+		version:     "0.4.0"
 		layer:       "application"
 		category:    "game"
 		lifecycle:   "experimental"
-		description: "Game servers for friends and family through Calagopus (or Pelican or Pterodactyl), with curated Minecraft Java, Paper and Bedrock, Terraria and Valheim profiles and secure defaults."
+		description: "Game servers for friends and family through Calagopus (or Pterodactyl), with curated Minecraft Java, Paper and Bedrock, Terraria and Valheim profiles and secure defaults."
 	}
 
 	selection: {
@@ -30,12 +30,6 @@ Package: foundation.#UseCasePackage & {
 			capabilities: ["game-server-hosting", "game-server-management"]
 		}
 		alternatives: [{
-			moduleSlug: "pelican"
-			role:       "primary"
-			required:   false
-			rationale:  "Pelican Panel, the actively developed Pterodactyl successor (upstream beta), with its own Wings."
-			capabilities: ["game-server-hosting", "game-server-management"]
-		}, {
 			moduleSlug: "pterodactyl"
 			role:       "primary"
 			required:   false
@@ -73,13 +67,6 @@ Package: foundation.#UseCasePackage & {
 			rationale:  "Digest-pinned Calagopus Panel and Wings with owner bootstrap from custody, scoped API keys and curated game profiles."
 			capabilities: ["game-server-hosting", "game-server-management", "rest-api"]
 		}
-		pelican: {
-			moduleSlug: "pelican"
-			role:       "primary"
-			required:   false
-			rationale:  "Digest-pinned Pelican Panel and Wings (upstream beta) with owner bootstrap from custody and curated game profiles."
-			capabilities: ["game-server-hosting", "game-server-management", "rest-api"]
-		}
 		pterodactyl: {
 			moduleSlug: "pterodactyl"
 			role:       "primary"
@@ -112,18 +99,6 @@ Package: foundation.#UseCasePackage & {
 			auth:     "calagopus-setup-api-key"
 			purpose:  "Administrative provisioning by the owner-approved setup action only; never handed to a conversational agent."
 		}
-		"pelican-client": {
-			protocol: "rest"
-			basePath: "/api/client"
-			auth:     "pelican-client-api-key"
-			purpose:  "Routine owner operations on selected game servers: state, resources, power, allow list and bounded file edits."
-		}
-		"pelican-application": {
-			protocol: "rest"
-			basePath: "/api/application"
-			auth:     "pelican-application-api-key"
-			purpose:  "Administrative provisioning by the owner-approved setup action only; never handed to a conversational agent."
-		}
 		"pterodactyl-client": {
 			protocol: "rest"
 			basePath: "/api/client"
@@ -148,7 +123,7 @@ Package: foundation.#UseCasePackage & {
 	}
 
 	evidence: {
-		healthChecks: ["calagopus-panel-http", "pelican-panel-http", "pterodactyl-panel-http"]
+		healthChecks: ["calagopus-panel-http", "pterodactyl-panel-http"]
 		required: ["route", "backup", "owner-bootstrap", "runtime-owner", "removal"]
 	}
 
@@ -157,20 +132,18 @@ Package: foundation.#UseCasePackage & {
 	}
 
 	agentSurface: {
+		productAlternatives: ["calagopus", "pterodactyl"]
 		equipPolicy: "on-generate"
 		lifecycleMcp: {}
 		productMcps: []
 		apis: [{
+			alternatives: ["calagopus"]
 			id:       "calagopus-client"
 			protocol: "rest"
 			purpose:  "Scoped owner operations on selected game servers. Calagopus has no native product MCP; the admin API stays with the setup action."
 			auth:     "calagopus-client-api-key"
 		}, {
-			id:       "pelican-client"
-			protocol: "rest"
-			purpose:  "Scoped owner operations on selected game servers. Pelican has no native product MCP; the Application API stays with the setup action."
-			auth:     "pelican-client-api-key"
-		}, {
+			alternatives: ["pterodactyl"]
 			id:       "pterodactyl-client"
 			protocol: "rest"
 			purpose:  "Scoped owner operations on selected game servers. Pterodactyl has no native product MCP; the Application API stays with the setup action."

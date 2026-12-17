@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sort"
 	"strings"
@@ -278,18 +279,105 @@ func ValidateSelectedPaaSWorkloadObservation(
 		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationAdguardHome, deployment, observation)
 	case "stackkits-workbench-host-runtime":
 		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationWorkbenchHost, deployment, observation)
+	case "stackkits-opencode-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationOpenCode, deployment, observation)
+	case "stackkits-woodpecker-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationWoodpecker, deployment, observation)
+	case "stackkits-forgejo-runner-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationForgejoRunner, deployment, observation)
+	case "stackkits-redroid-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationRedroid, deployment, observation)
+	case "stackkits-dockur-windows-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationDockurWindows, deployment, observation)
+	case "stackkits-browserless-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationBrowserless, deployment, observation)
 	case "stackkits-ntfy-live-runtime":
 		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationNtfyLive, deployment, observation)
+	case "stackkits-n8n-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationN8n, deployment, observation)
+	case "stackkits-activepieces-runtime":
+		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationActivepieces, deployment, observation)
 	case "stackkits-opencloud-runtime":
 		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationOpencloud, deployment, observation)
 	case "stackkits-guacamole-runtime":
 		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationGuacamole, deployment, observation)
 	default:
+		for _, app := range architecturev2renderer.PrivateServices() {
+			if deployment.ModuleRef == app.ModuleID() {
+				return validateSelectedPaaSApplicationObservation(SelectedPaaSApplication(app.Slug), deployment, observation)
+			}
+		}
 		if application, internal := internalSelectedPaaSModules[deployment.ModuleRef]; internal {
 			return validateSelectedPaaSApplicationObservation(application, deployment, observation)
 		}
 		return errors.New("selected-PaaS workload has no product-owned observation validator")
 	}
+}
+
+// selectedPaaSExpectedHTTPStatusesForModule returns the governed HTTP readiness
+// status codes accepted during standalone Compose Apply for moduleRef, keeping
+// Apply readiness aligned with each module's declared health contract.
+func selectedPaaSExpectedHTTPStatusesForModule(moduleRef string) []int {
+	moduleToApp := map[string]SelectedPaaSApplication{
+		jellyfinWorkloadModuleRef:               SelectedPaaSApplicationJellyfin,
+		pterodactylWorkloadModuleRef:            SelectedPaaSApplicationPterodactyl,
+		"stackkits-calagopus-runtime":           SelectedPaaSApplicationCalagopus,
+		"stackkits-pelican-runtime":             SelectedPaaSApplicationPelican,
+		paperlessWorkloadModuleRef:              SelectedPaaSApplicationPaperless,
+		roundcubeWorkloadModuleRef:              SelectedPaaSApplicationRoundcube,
+		stalwartWorkloadModuleRef:               SelectedPaaSApplicationStalwart,
+		"stackkits-anythingllm-runtime":         SelectedPaaSApplicationAnythingLLM,
+		"stackkits-emby-runtime":                SelectedPaaSApplicationEmby,
+		"stackkits-forgejo-runtime":             SelectedPaaSApplicationForgejo,
+		"stackkits-gitea-runtime":               SelectedPaaSApplicationGitea,
+		"stackkits-passbolt-runtime":            SelectedPaaSApplicationPassbolt,
+		"stackkits-nextcloud-runtime":           SelectedPaaSApplicationNextcloud,
+		"stackkits-ente-photos-runtime":         SelectedPaaSApplicationEntePhotos,
+		"stackkits-navidrome-runtime":           SelectedPaaSApplicationNavidrome,
+		"stackkits-audiobookshelf-runtime":      SelectedPaaSApplicationAudiobookshelf,
+		"stackkits-esphome-runtime":             SelectedPaaSApplicationEsphome,
+		"stackkits-euro-office-runtime":         SelectedPaaSApplicationEurooffice,
+		"stackkits-mosquitto-runtime":           SelectedPaaSApplicationMosquitto,
+		"stackkits-zigbee2mqtt-runtime":         SelectedPaaSApplicationZigbee2mqtt,
+		"stackkits-immich-public-proxy-runtime": SelectedPaaSApplicationImmichPublicProxy,
+		"stackkits-comfyui-runtime":             SelectedPaaSApplicationComfyUI,
+		"stackkits-openhands-runtime":           SelectedPaaSApplicationOpenHands,
+		"stackkits-paperclip-runtime":           SelectedPaaSApplicationPaperclip,
+		"stackkits-hermes-runtime":              SelectedPaaSApplicationHermes,
+		"stackkits-speechkit-runtime":           SelectedPaaSApplicationSpeechKit,
+		"stackkits-immich-kiosk-runtime":        SelectedPaaSApplicationImmichKiosk,
+		"stackkits-searxng-runtime":             SelectedPaaSApplicationSearxng,
+		"stackkits-tika-runtime":                SelectedPaaSApplicationTika,
+		"stackkits-docling-runtime":             SelectedPaaSApplicationDocling,
+		"stackkits-litellm-runtime":             SelectedPaaSApplicationLitellm,
+		"stackkits-qdrant-runtime":              SelectedPaaSApplicationQdrant,
+		"stackkits-immich-power-tools-runtime":  SelectedPaaSApplicationImmichPowerTools,
+		homeAssistantWorkloadModuleRef:          SelectedPaaSApplicationHomeAssistant,
+		"stackkits-adguard-home-runtime":        SelectedPaaSApplicationAdguardHome,
+		"stackkits-workbench-host-runtime":      SelectedPaaSApplicationWorkbenchHost,
+		"stackkits-opencode-runtime":            SelectedPaaSApplicationOpenCode,
+		"stackkits-woodpecker-runtime":          SelectedPaaSApplicationWoodpecker,
+		"stackkits-forgejo-runner-runtime":      SelectedPaaSApplicationForgejoRunner,
+		"stackkits-redroid-runtime":             SelectedPaaSApplicationRedroid,
+		"stackkits-dockur-windows-runtime":      SelectedPaaSApplicationDockurWindows,
+		"stackkits-browserless-runtime":         SelectedPaaSApplicationBrowserless,
+		"stackkits-ntfy-live-runtime":           SelectedPaaSApplicationNtfyLive,
+		"stackkits-n8n-runtime":                 SelectedPaaSApplicationN8n,
+		"stackkits-activepieces-runtime":        SelectedPaaSApplicationActivepieces,
+		"stackkits-opencloud-runtime":           SelectedPaaSApplicationOpencloud,
+		"stackkits-guacamole-runtime":           SelectedPaaSApplicationGuacamole,
+	}
+	if app, ok := moduleToApp[moduleRef]; ok {
+		if spec, known := selectedPaaSApplicationSpecFor(app); known && len(spec.expectedStatuses) > 0 {
+			return spec.expectedStatuses
+		}
+	}
+	if app, internal := internalSelectedPaaSModules[moduleRef]; internal {
+		if spec, known := selectedPaaSApplicationSpecFor(app); known && len(spec.expectedStatuses) > 0 {
+			return spec.expectedStatuses
+		}
+	}
+	return []int{http.StatusOK, http.StatusFound}
 }
 
 func validateStandaloneApplicationObservation(
@@ -298,6 +386,8 @@ func validateStandaloneApplicationObservation(
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
 	expectedHTTPStatuses []int,
 ) error {
+	entry, found := standaloneApplicationComponent(bundle.Components, bundle.EntryComponent)
+	unroutedCommandHealth := found && bundle.Route.ID == "" && entry.HealthKind == "command"
 	if deployment.WorkloadRef != bundle.WorkloadRef || deployment.ModuleRef != bundle.ModuleRef ||
 		deployment.Release != bundle.Release || deployment.SiteRef != bundle.SiteRef ||
 		deployment.NodeRef != bundle.NodeRef || deployment.InstanceRef != bundle.InstanceRef ||
@@ -305,13 +395,19 @@ func validateStandaloneApplicationObservation(
 		observation.Release != deployment.Release || observation.InstanceRef != deployment.InstanceRef ||
 		observation.ArtifactDigest != deployment.ArtifactDigest ||
 		!exactApplicationDeliveryRouteObservation(observation.Route, bundle.Route) ||
-		observation.Route.Status != "healthy" || !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus) ||
+		observation.Route.Status != "healthy" ||
+		(!unroutedCommandHealth && !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus)) ||
 		len(observation.Components) != len(bundle.Components) {
 		return errors.New("selected-PaaS observation does not prove the exact running workload and route")
 	}
-	entry, found := standaloneApplicationComponent(bundle.Components, bundle.EntryComponent)
-	if !found || entry.HealthKind != "http" || entry.HealthPath == "" || observation.Route.Method != "GET" || observation.Route.Path != entry.HealthPath {
-		return errors.New("selected-PaaS observation does not prove the exact workload health route")
+	if !unroutedCommandHealth {
+		if !found || entry.HealthKind != "http" || entry.HealthPath == "" || observation.Route.Method != "GET" || observation.Route.Path != entry.HealthPath {
+			return errors.New("selected-PaaS observation does not prove the exact workload health route")
+		}
+	} else {
+		if bundle.ServicePort <= 0 || observation.Route.Method != "TCP" || observation.Route.Path != "" || observation.Route.HTTPStatus != 0 {
+			return errors.New("selected-PaaS observation does not prove TCP readiness for the unrouted command-health workload")
+		}
 	}
 	seen := make(map[string]struct{}, len(observation.Components))
 	degraded := false

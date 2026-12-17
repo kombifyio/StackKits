@@ -351,7 +351,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		}
 		level := s.levels.ForWorkload(contract.WorkloadRef).Level
 		outcome := automaticOwnerSetupOutcome{WorkloadRef: contract.WorkloadRef, ActionRef: action, BootstrapLevel: string(level)}
-		done, previouslySetUp, err := automaticSetupCompletion(store, contract)
+		done, previouslySetUp, err := automaticSetupCompletion(store, contract, description.SupportsOnboardingCompletion)
 		if err == nil && done && action == "home-assistant-owner-bootstrap" {
 			requested, requestErr := requestedHomeAssistantConnector(s.workspace, description.CredentialsFile)
 			if requestErr != nil {
@@ -375,10 +375,11 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, outcome)
 			continue
 		}
-		if appsetup.CustodiedOwnerLoginAction(action) {
+		if appsetup.CustodiedOwnerLoginAction(action) || action == appsetup.NextcloudEuroOfficeSetupAction {
 			// The application already bootstrapped from its sealed workload
-			// secret. Observe that account through the same setup lifecycle;
-			// never generate a replacement password or credential document.
+			// secret (or pairs two applied workloads using existing custody).
+			// Observe/configure through the same setup lifecycle; never
+			// generate a replacement password or credential document.
 			if err := s.execute(ctx, contract.WorkloadRef, nativeSetupOptions{ownerApproved: true, degradeOnFailure: true}); err != nil {
 				outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			} else {
@@ -444,7 +445,10 @@ func recordBootstrapDegradedIfMissing(store applicationlifecycle.Store, contract
 }
 
 // Historical setup cannot prove a new Plan's identity/plugin configuration.
-func automaticSetupCompletion(store applicationlifecycle.Store, contract applicationlifecycle.Contract) (current, previous bool, err error) {
+// When requireOnboardingComplete is true, a manual setup that verified owner
+// credentials while leaving app onboarding open does not satisfy automatic
+// Tier-2 completion (including post-onboarding SSO configuration).
+func automaticSetupCompletion(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requireOnboardingComplete bool) (current, previous bool, err error) {
 	state, err := store.Load(contract)
 	if err != nil {
 		return false, false, err
@@ -456,8 +460,18 @@ func automaticSetupCompletion(store applicationlifecycle.Store, contract applica
 		}
 		// A later failed/pending setup invalidates an earlier successful
 		// observation; its next retry must not be skipped.
-		current = operation.Status == applicationlifecycle.StatusSucceeded && operation.Authority == authority
-		previous = previous || operation.Status == applicationlifecycle.StatusSucceeded
+		succeeded := operation.Status == applicationlifecycle.StatusSucceeded
+		current = succeeded && operation.Authority == authority
+		if current && requireOnboardingComplete {
+			receipt, ok, readErr := store.ReadSetupOperationResult(contract, operation)
+			if readErr != nil {
+				return false, previous || succeeded, readErr
+			}
+			if ok && !receipt.OnboardingComplete {
+				current = false
+			}
+		}
+		previous = previous || succeeded
 	}
 	return current, previous, nil
 }

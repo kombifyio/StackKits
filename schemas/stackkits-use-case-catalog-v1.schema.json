@@ -14,7 +14,7 @@
     "catalog": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["useCases"],
+      "required": ["useCases", "platformCatalog"],
       "properties": {
         "authoring": {
           "type": "object",
@@ -24,6 +24,7 @@
             "retainedRemovalCandidates": { "type": "boolean", "description": "This exact release authors retained-data removal candidates with native expected-spec-hash admission." }
           }
         },
+        "platformCatalog": { "$ref": "#/$defs/platformCatalog" },
         "useCases": {
           "type": "array",
           "items": { "$ref": "#/$defs/useCase" }
@@ -36,6 +37,48 @@
     }
   },
   "$defs": {
+    "platformCatalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["apiVersion", "entries"],
+      "properties": {
+        "apiVersion": { "const": "stackkits-platform-catalog/v1" },
+        "entries": { "type": "object", "minProperties": 1, "additionalProperties": { "$ref": "#/$defs/platformEntry" } }
+      }
+    },
+    "platformEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "displayName", "description", "layer", "required", "enabledByDefault", "kits", "default", "alternatives"],
+      "properties": {
+        "id": { "type": "string" },
+        "displayName": { "type": "string" },
+        "description": { "type": "string" },
+        "layer": { "enum": ["foundation", "platform"] },
+        "required": { "type": "boolean" },
+        "enabledByDefault": { "type": "boolean" },
+        "kits": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "default": { "$ref": "#/$defs/platformOption" },
+        "alternatives": { "type": "array", "items": { "$ref": "#/$defs/platformOption" } },
+        "docs": { "type": "string" }
+      }
+    },
+    "platformOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "realization"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "note": { "type": "string" },
+        "realization": { "enum": ["install", "recorded"] },
+        "activation": { "enum": ["reach", "vpn"] },
+        "pending": { "type": "string" },
+        "workloadRef": { "type": "string" },
+        "moduleRef": { "type": "string" },
+        "addonRef": { "type": "string" }
+      }
+    },
     "release": {
       "type": "object",
       "additionalProperties": false,
@@ -233,8 +276,9 @@
     "useCase": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "title", "description", "components"],
+      "required": ["id", "title", "description", "components", "layer"],
       "properties": {
+        "layer": { "enum": ["application", "platform"] },
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "title": { "type": "string", "minLength": 1 },
         "description": { "type": "string", "minLength": 1 },
@@ -285,6 +329,11 @@
           "type": "object",
           "propertyNames": { "pattern": "^[a-z][a-z0-9-]+$" },
           "additionalProperties": { "$ref": "#/$defs/acceleratorProfileFacts" }
+        },
+        "cloudEligible": {
+          "description": "Present and true only when the module may run on the Cloud site of a Modern Homelab; absent means false.",
+          "type": "boolean",
+          "const": true
         }
       }
     },
@@ -374,6 +423,7 @@
       "required": ["id", "defaultAlternative", "alternatives"],
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "exclusiveNode": { "type": "boolean", "description": "Requires a dedicated node that hosts no other application workload." },
         "defaultAlternative": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
         "alternatives": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/authoringAlternative" } }
       }

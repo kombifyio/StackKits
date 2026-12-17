@@ -27,12 +27,57 @@ side and never overwrites the operator-owned side.
 | Homepage overlay under `/etc/stackkit/homepage/custom/` | Operator or agent | Declared in `modules/homepage/module.cue`; see [Homepage Start Page](HOMEPAGE_STARTPAGE.md). |
 | Homepage live widget credentials | Node-local custody only | Plaintext OpenTofu variables (`HOMEPAGE_VAR_*`) are prohibited so secrets never enter OpenTofu state; only the unauthenticated internal Traefik widget is active by default, while authenticated widgets require node-local `HOMEPAGE_FILE_*` mounts outside OpenTofu state. |
 
+## Platform services
+
+`stackkit use-cases platform --kit basement-kit` prints the release's
+`stackkits-platform-catalog/v1` document. The same choices are available
+through `stackkit_platform_catalog` in MCP and `catalog.platformCatalog` in
+the published catalog. Omit the kit to inspect all entries.
+
+Native `stackkit init` accepts repeated `--platform-service service=option`
+arguments. MCP accepts the same pairs as `platform_services`. For example,
+`--platform-service dns-filter=adguard-home --platform-service it-wiki=wiki`
+selects native workloads with the usual placement and profile checks.
+`--platform` still selects an application runtime adapter.
+
+Before generating AdGuard Home, set `workloads.network.settings.dns-policy`
+with `selectedClients`, `localResolver` and `blockedDomains`. The client list
+and local resolver must come from the owner. Basement Kit also supports
+`--platform-service dns-filter=pihole`. Pi-hole reads the administrator
+password from node custody. Configure lists in its private dashboard. Leave
+`workloads.network.settings.lan-listener` off until the owner approves
+a trusted LAN. Opting in enables TCP and UDP on port 53535. Check each
+client can reach the filter before changing its resolver.
+
+For a file-based wiki, select `--platform-service it-wiki=dokuwiki`.
+Follow the [owner setup guide](../use-cases/wiki/agent/file-wiki/SKILL.md)
+to initialize closed access and verify the administrator. DokuWiki has its
+own storage and offers neither native kombify Wiki MCP nor replication.
+Changing the selection does not migrate existing data.
+
+Required services use the kit defaults. Only `install` options are accepted.
+Traefik retains ports 80 and 443 and Access Gate routing. A `recorded`
+alternative reports its pending requirement and cannot replace the proxy.
+
+Remote-private access (publicly trusted TLS certificates, Pocket ID passkey
+sign-in and enrolled-device verification via `kombify.me` or an own domain,
+with zero VPN app) is enabled by default across Basement Kit, Cloud Kit and
+Modern Homelab (`enabledByDefault: true`, `required: false` so explicit
+`local-only` opt-out remains valid). Unauthenticated `public` access is never
+default. Selecting a reachability option records the desired post-apply tool in
+`platformServices` without publishing an unauthenticated route, enrolling a
+device or storing credentials. Use the existing `stackkit reach enable`
+workflow for a tunnel on a named home server, or `stackkit vpn enable --tool`
+for an optional additive VPN. A VPN can reach an explicit `local-only` site
+(`lab.home`) and never satisfies a `remote-private` HTTP route; explicit
+`local-only` mode refuses tunnels and `kombify.me` fail-closed.
+
 ## Current Basement Kit Platform Matrix
 
 | Concern | Release value |
 | --- | --- |
 | Default core and application realization | Standalone Compose is the complete primary experience. New Basement and Cloud core choices resolve to `standalone-compose`; application delivery defaults to Compose. No Coolify or Komodo services are installed by the default core. |
-| Optional application and operations | Marketplace owns the optional Coolify application outside default core; Komodo is the planned operations platform without a store. Existing explicit compatibility adapters retain one execution and routing owner per workload. See ADR-0042 and ADR-0049. |
+| Optional Layer-3 extensibility | Marketplace owns the optional Coolify 4.7.5+ app store and custom-apps extension outside default core (`AUTOUPDATE=false`, behind Kit-Traefik and the required `coolify-cookie-scrubber` sidecar in both modes; never managing curated core apps). Apply bootstraps `kombify-agent-apps` with a scoped `{read, write, deploy}` token behind the engine-agnostic `layer3-extension/v1` deploy seam (used optionally by Dev Gitea/Forgejo Git deploys and Sites Factory Compose custom-domain exports via `stackkit coolify facade --execute` and StackKits MCP; no Dokploy in 1.0). Single-node installs run in `single-node-trusted-owner` mode; `isolated-extension-vm` executor-side isolation (zero Core-host SSH, mandatory cookie-scrubber on private mesh IP) is wired, while multi-host plan-compiler emission and cross-node OIDC/CA handoff remain pending. See ADR-0049 (amended) and ADR-0054. |
 | Komodo compatibility metadata | `komodo` is labelled Beta in the native workload compatibility contract; this does not prove current-pin runtime support or application backup/restore parity. |
 | Layer-2 PaaS platforms | Komodo, Dokploy and legacy core Coolify `4.1.2` are retired from 1.0 core execution by ADR-0054; remaining adapter values are legacy compatibility metadata and establish no support. Coolify `4.7.5+` is only the optional Layer-3 Marketplace and custom-apps extension. |
 | Legacy PaaS values | Historical `paas: none` is not the native `standalone-compose` alternative. `dockge` is not a native platform alternative. |
@@ -54,14 +99,16 @@ their native rollout support.
 
 | Application | Native default alternative | Additional native alternative or limit |
 | --- | --- | --- |
-| Files | `cloudreve` | Nextcloud and DMS are planned product intent; no native rollout or migration parity is claimed. |
+| Files | `cloudreve` | We recommend Cloudreve for sharing. Choose `files.storage=nextcloud` with `files.office=euro-office` for browser editing on one node. OpenCloud is also selectable with `--use-case-alternative files=opencloud`. Add OCR with `files.archive=paperless-ngx` or choose `files.archive=papra` for a lightweight archive. |
 | Photos | `immich` | `immich-lite` is an explicit alternative without ML search. Core Lite does not select it implicitly. |
 | Media | `jellyfin` | No bundled `*arr` stack; the owner supplies and retains custody of the media library. |
-| Smart Home | `home-assistant` | Container mode has no Supervisor or automatic MQTT/Zigbee provisioning. Use the explicitly admitted HAOS alternative for appliance integration. Planned MQTT/Zigbee integration uses existing upstream services. Cloud placement grants no Home LAN access. |
-| Game | `calagopus` | `pelican` (upstream beta) and `pterodactyl` are explicit alternatives (ADR-0048); existing installations keep their recorded platform. Minecraft Java, Paper and Bedrock, Terraria and Valheim are curated profiles created by `stackkit setup game`. Each Wings holds a governed Docker lifecycle-owner approval (ADR-0043); running game servers are stopped with their own stop command around every snapshot and restore. |
-| Mail | `roundcube` | Client-first webmail for an existing external mailbox; no mail server, SMTP listener or DNS. `stackkit setup mail` stores the owner's IMAP and SMTP servers (explicit `ssl`/`starttls`) and verifies a real login; before that Roundcube refuses logins and never offers a free-form server. The route serves autoconfig, autodiscover and an unsigned Apple profile. Own mail server: Stalwart default, mailcow alternative, as a separate workload. |
-| Mail server | `stalwart` | Own mail server on a dedicated Cloud Kit node with a fixed public IPv4 (ADR-0046, amended 2026-09-25): it shares its node with no other application workload, and home nodes are refused. Publishes TCP 25, 465, 587, 993 and 4190; the route host is the mail host name. `stackkit setup mail-server` creates the domain and first mailbox, optionally configures an outbound relay, prints the DNS records and verifies IMAPS and submission. mailcow is a planned alternative, not declared. |
+| Smart Home | `home-assistant` | Choose `openhab` for Things, Items and rules. Home Assistant Container on a home node can run a local Matter Server (`lan-discovery` + `matter-server`) or an Apple Home LAN bridge (`lan-discovery` + `homekit-bridge-ip`) when explicitly enabled. Cloud placement grants no home LAN access. Use `stackkit setup smart-home-integrations` to inspect and configure supported ecosystems. |
+| Game | `calagopus` | `pterodactyl` is the explicit alternative (ADR-0048); existing installations keep their recorded platform. Minecraft Java, Paper and Bedrock, Terraria and Valheim are curated profiles created by `stackkit setup game`. Each Wings holds a governed Docker lifecycle-owner approval (ADR-0043); running game servers are stopped with their own stop command around every snapshot and restore. |
+| Mail | `roundcube` | Client-first webmail for an existing external mailbox; no mail server, SMTP listener or DNS. `stackkit setup mail` stores the owner's IMAP and SMTP servers (explicit `ssl`/`starttls`) and verifies a real login; before that Roundcube refuses logins and never offers a free-form server. The route serves autoconfig, autodiscover and an unsigned Apple profile. To host mail, select Stalwart on a separate Cloud node. |
+| Mail (dedicated role) | `stalwart` | `--use-case mail --use-case-capability mail.node-role=stalwart` selects the server workload alone. Own mail server on a dedicated Cloud Kit node with a fixed public IPv4 (ADR-0046, amended 2026-09-25): it shares its node with no other application workload, and home nodes are refused. Publishes TCP 25, 465, 587, 993 and 4190; the route host is the mail host name. `stackkit setup mail-server` creates the domain and first mailbox, optionally configures an outbound relay, prints the DNS records and verifies IMAPS and submission. |
 | Dev optional host | `workbench-host` | Off by default on all three kits. Exact Desktop Cloud Linux x64 archive 0.3.4, verified SHA256; private release read credential in custody. Container UID 10000, persistent isolated home/workspace, explicit Connect/provider setup, no socket mount. Experimental; M13 acceptance pending. |
+| Automation workflows | `n8n` | Owner-operated visual workflow editor (`automation-workflows`) with its own PostgreSQL 18 on home nodes (Basement Kit and Modern Homelab). Sustainable Use License: owner hardware only, never a kombify-managed hosted offering. Private HTTPS editor route (`local`/`remote-private`, native auth), `N8N_ENCRYPTION_KEY` and database password via `_FILE` custody secrets, telemetry disabled by default. Backup covers PostgreSQL and `/home/node/.n8n`; single-instance n8n does not auto-pause active triggers on restore. Activepieces (MIT core) is tracked separately (`kombify-StackKits-zibt`). |
+| Automation live notifications | `ntfy-live` | Explicit connected-client live relay (`automation-notifications`) on Basement, Cloud and Modern Homelab. Stateless (`--cache-duration 0`, no SQL store, native accounts, Web Push or attachments; `backupRestore: false`). Administrator-only private forward-auth HTTPS route on home kits; no public route on Cloud Kit. Verified via `stackkit setup automation-notifications --owner-approve`. Owner lifecycle and backup digests use `stackkit notify` (`stackkit notify backup-digest --dry-run`). |
 | Private AI | `private-ai` (Ollama and Open WebUI) | `anythingllm` (Ollama and AnythingLLM) is the chat alternative, selected with `--use-case-capability ai.chat=anythingllm`; it keeps the Ollama model volume and refuses the Tika/Docling add-ons. Built from capability modules: inference (required) and chat install. Web search (SearXNG, `ai-search`) and document parsing (Tika or Docling, `ai-documents`) install as routeless add-on workloads wired into Open WebUI. Image and video (ComfyUI, `ai-image-video`) installs on the CPU by default, with an optional NVIDIA accelerator profile, behind the kit login and is wired into Open WebUI image generation. The assistant (Hermes Agent, `ai-assistant`, experimental) installs behind the kit login with a pinned policy; its grants are owner toolsets. The agent harness (OpenHands, `ai-harness`) installs in a gVisor-isolated container behind the kit login and needs the host's `runsc` runtime (`stackkit host remediate --apply gvisor-runsc`). The agent control plane (Paperclip with its own PostgreSQL, `ai-control-plane`, experimental) installs the same way behind the kit login and Paperclip's own login, without egress and with budgets at zero. Speech (kombify SpeechKit, `ai-speech`, routeless, wired into both chat modules) is complete but recorded: authoring refuses it until a SpeechKit release ships the OpenAI audio routes in a public image. Observability is recorded and refused until its workload lands. Select them with `--use-case-capability ai.<capability>=<option\|off>`. CPU by default; `--module-accelerator-profile stackkits-private-ai-runtime=nvidia\|amd` runs Ollama on the GPU (see [GPU acceleration](#gpu-acceleration)). |
 | Vault | `vaultwarden` | The owner creates the encrypted account through the official client; StackKits does not handle the master password. |
 
@@ -112,6 +159,16 @@ Changes to the retained v2alpha1 graph instead start in
 `basement-kit/stackfile.cue` `computeTierGraphs` and
 `#WorkloadContractV2.computeTiers`. Label derived legacy YAML and documentation
 accordingly. Cloud YAML `low` is kitio roundtrip only and has no legacy graph.
+
+## Comparing installable applications
+
+Run `stackkit use-cases list --kit basement-kit` to compare recommended
+alternatives and optional workloads without querying a host. Use
+`--kit cloud-kit` or `--kit modern-homelab` for a different placement
+policy and `--json` for machine-readable choices. A star identifies the
+catalog default. Check actual node capacity, required settings, setup
+and recovery separately. Use `stackkit use-cases platform` for platform
+services.
 
 ## Incremental installation intent
 

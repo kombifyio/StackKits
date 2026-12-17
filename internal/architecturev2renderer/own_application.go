@@ -45,7 +45,11 @@ func OwnApplicationDescriptor(raw []byte) (ApplicationDeliveryBundleDescriptor, 
 	for _, p := range a.PublishedPorts {
 		ports = append(ports, ApplicationDeliveryOwnPublishedPort{HostIP: p.HostIP, HostPort: p.HostPort, ContainerPort: p.ContainerPort, Protocol: p.Protocol})
 	}
-	return ApplicationDeliveryBundleDescriptor{OwnApplication: true, OwnApplicationFirewalled: a.Firewalled(), OwnApplicationOutbound: a.OutboundEnabled(), OwnApplicationPorts: ports, WorkloadRef: a.WorkloadRef(), ModuleRef: ownapplication.ModuleRef, Release: image, EntryComponent: "app", SiteRef: i.SiteRef, NodeRef: i.NodeRef, InstanceRef: a.WorkloadRef() + "-" + i.NodeRef, SecretRefs: a.SecretRefs, Components: []ApplicationDeliveryComponentDescriptor{c}, Route: ApplicationDeliveryRouteDescriptor{CoreModuleRef: i.CoreModuleRef, ID: a.WorkloadRef(), ServiceRef: a.WorkloadRef(), ModuleRef: ownapplication.ModuleRef, Exposure: i.Exposure, Protocol: "https", UpstreamProtocol: "http", HealthGateRef: a.WorkloadRef(), BackendPoolRef: a.WorkloadRef(), Host: a.Hostname, Path: "/", Port: 443, TargetPort: a.HTTPPort, TLSRequired: true, TLSMode: "terminate", TLSMinVersion: "1.2", TLSProfileRef: i.TLSProfileRef, TLSIssuerRef: i.TLSIssuerRef, IngressAuth: auth}}, nil
+	var allowlist []ApplicationDeliveryOwnEgressTarget
+	for _, t := range a.EgressAllowlist {
+		allowlist = append(allowlist, ApplicationDeliveryOwnEgressTarget{Host: t.Host, Port: t.Port, Protocol: t.Protocol})
+	}
+	return ApplicationDeliveryBundleDescriptor{OwnApplication: true, OwnApplicationFirewalled: a.Firewalled(), OwnApplicationOutbound: a.OutboundEnabled(), OwnApplicationPorts: ports, OwnApplicationEgressAllowlist: allowlist, WorkloadRef: a.WorkloadRef(), ModuleRef: ownapplication.ModuleRef, Release: image, EntryComponent: "app", SiteRef: i.SiteRef, NodeRef: i.NodeRef, InstanceRef: a.WorkloadRef() + "-" + i.NodeRef, SecretRefs: a.SecretRefs, Components: []ApplicationDeliveryComponentDescriptor{c}, Route: ApplicationDeliveryRouteDescriptor{CoreModuleRef: i.CoreModuleRef, ID: a.WorkloadRef(), ServiceRef: a.WorkloadRef(), ModuleRef: ownapplication.ModuleRef, Exposure: i.Exposure, Protocol: "https", UpstreamProtocol: "http", HealthGateRef: a.WorkloadRef(), BackendPoolRef: a.WorkloadRef(), Host: a.Hostname, Path: "/", Port: 443, TargetPort: a.HTTPPort, TLSRequired: true, TLSMode: "terminate", TLSMinVersion: "1.2", TLSProfileRef: i.TLSProfileRef, TLSIssuerRef: i.TLSIssuerRef, IngressAuth: auth}}, nil
 }
 
 // ownProjectDescriptor adapts a Compose project to the same delivery graph:

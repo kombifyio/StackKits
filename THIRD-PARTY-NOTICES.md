@@ -208,6 +208,35 @@ The upstream [LICENSE](https://github.com/binwiederhier/ntfy/blob/v2.30.0/LICENS
 is Apache-2.0, copyright2021 Philipp C. Heckel. No ntfy feature is reimplemented
 by StackKits; the upstream image retains its bundled dependency notices.
 
+## n8n visual workflow editor (owner hardware)
+
+The optional explicitly selected `automation-workflows` (`n8n`) workload uses the
+unmodified upstream n8n `3.6.4` container image (`ghcr.io/n8n-io/n8n:3.6.4`),
+pinned to multi-platform digest
+`sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0`,
+paired with the pinned PostgreSQL 18 image.
+Source: [n8n 3.6.4](https://github.com/n8n-io/n8n/tree/n8n%403.6.4).
+The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.6.4/LICENSE.md)
+is the n8n Sustainable Use License (personal, non-commercial and internal
+business use on owner-operated hardware; enterprise files carry separate terms).
+StackKits generates self-hosted configuration for the owner's own node only,
+bundles no n8n executable, enables no enterprise features and never offers n8n
+as a kombify-managed hosted service without a vendor agreement.
+
+## Activepieces visual workflow editor (MIT Community Edition)
+
+The optional `automation-workflows` alternative `activepieces` uses the
+unmodified upstream Activepieces `0.95.0` Community Edition container image
+(`ghcr.io/activepieces/activepieces:0.95.0`), pinned to multi-platform digest
+`sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39`,
+paired with the pinned PostgreSQL 18 and Valkey 9 images and forced to
+`AP_EDITION=ce` (MIT core).
+Source: [Activepieces 0.95.0](https://github.com/activepieces/activepieces/tree/0.95.0).
+The upstream Community Edition core is licensed under the MIT License (enterprise
+directories under `ee/` carry separate terms and are disabled by `AP_EDITION=ce`).
+StackKits bundles no Activepieces executable and configures self-hosted
+containers only.
+
 ## PocketID membership CAS compatibility derivative
 
 The optional `modules/pocketid/compat` source recipe builds PocketID 2.16.0, upstream commit `bb05e6922444c33eec87466919f1bcf105967825`, with the reviewed membership CAS patch. PocketID remains BSD-2-Clause, copyright (c) 2024 Elias Schneider. The complete [upstream license](modules/pocketid/compat/UPSTREAM-LICENSE), pinned [source provenance](modules/pocketid/compat/provenance.json), and [build recipe](modules/pocketid/compat/build-recipe.json) accompany the derivative. The native image contains the full notice at `/usr/share/licenses/pocket-id/LICENSE`. Its version is `2.16.0-kombify-cas.1`; the application reports the retained upstream version and the CAS capability identifies the extension. The official module pin remains unchanged until authenticated native publication and both platform qualifications permit adoption.

@@ -59,7 +59,7 @@ func executeVerifiedHomeAssistantConnector(
 		return appsetup.HomeAssistantOwnerResult{}, nil, err
 	}
 	node := localevidence.LocalBinding{SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, ChannelRef: deployment.ExecutionChannelRef}
-	if owner.Binding != node || request.Binding.Node != node || bundle.SiteRef != node.SiteRef || bundle.NodeRef != node.NodeRef || bundle.InstanceRef != deployment.InstanceRef || bundle.Release != deployment.Release || len(bundle.Components) != 1 || request.Binding.ImageDigest != bundle.Components[0].ImageDigest {
+	if owner.Binding != node || request.Binding.Node != node || bundle.SiteRef != node.SiteRef || bundle.NodeRef != node.NodeRef || bundle.InstanceRef != deployment.InstanceRef || bundle.Release != deployment.Release || bundle.EntryComponent.ID == "" || request.Binding.ImageDigest != bundle.EntryComponent.ImageDigest {
 		return appsetup.HomeAssistantOwnerResult{}, nil, errors.New("home_assistant_connector_deployment_mismatch")
 	}
 	verify := func() error {
@@ -67,7 +67,7 @@ func executeVerifiedHomeAssistantConnector(
 		if err != nil {
 			return err
 		}
-		if ids[bundle.Components[0].ID] != request.Binding.ContainerID || request.Binding.ContainerID == "" {
+		if ids[bundle.EntryComponent.ID] != request.Binding.ContainerID || request.Binding.ContainerID == "" {
 			return errors.New("home_assistant_connector_container_mismatch")
 		}
 		return nil
@@ -96,6 +96,6 @@ func executeVerifiedHomeAssistantConnector(
 	return result, &applicationlifecycle.HomeAssistantConnectorObservation{
 		MCPSetup:                result.MCPSetup,
 		Issuer:                  *result.Connector,
-		VerifiedLocalDeployment: applicationlifecycle.HomeAssistantConnectorDeployment{Node: node, InstanceRef: deployment.InstanceRef, ContainerID: request.Binding.ContainerID, ImageDigest: bundle.Components[0].ImageDigest},
+		VerifiedLocalDeployment: applicationlifecycle.HomeAssistantConnectorDeployment{Node: node, InstanceRef: deployment.InstanceRef, ContainerID: request.Binding.ContainerID, ImageDigest: bundle.EntryComponent.ImageDigest},
 	}, nil
 }

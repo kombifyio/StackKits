@@ -33,9 +33,9 @@ type container struct {
 	}
 	HostConfig struct{ RestartPolicy struct{ Name string } }
 	Config     struct {
-		Image, WorkingDir string
-		Env               []string
-		Labels            map[string]string
+		Image, WorkingDir, User string
+		Env                     []string
+		Labels                  map[string]string
 	}
 	Mounts []struct {
 		Type, Name, Source, Destination string
@@ -51,6 +51,12 @@ func managedImage(image string) bool {
 	// The product compiler admits only the declared derivative Registry route.
 	// A config digest also permits the isolated, unpublished local qualification.
 	return strings.HasPrefix(image, "ghcr.io/kombifyio/stackkits:pocketid-cas-") || strings.HasPrefix(image, "sha256:")
+}
+
+// Only upstream Cloud images skip membership verification in Complete.
+// The v3 CAS derivative goes through managedImage and the same volume migration.
+func upstreamV3(image string) bool {
+	return strings.HasPrefix(image, "ghcr.io/pocket-id/pocket-id:v3.")
 }
 
 // docker never returns provider output in errors: inspect includes secret env.
@@ -157,31 +163,93 @@ func localVolume(ctx context.Context, items []container, selected *container, pr
 	if volume == "" || source == "" {
 		return "", errors.New("PocketID runtime data volume unavailable")
 	}
+	if err := checkLocalVolume(ctx, items, selected.ID, project, volume, source); err != nil {
+		return "", err
+	}
+	return volume, nil
+}
+
+func checkLocalVolume(ctx context.Context, items []container, excludedID, project, volume, source string) error {
+	raw, err := docker(ctx, "volume", "inspect", volume)
+	if err != nil {
+		return err
+	}
+	var volumes []struct {
+		Name, Driver, Scope, Mountpoint string
+		Options, Labels                 map[string]string
+	}
+	if json.Unmarshal(raw, &volumes) != nil || len(volumes) != 1 {
+		return errors.New("PocketID volume inspection failed")
+	}
+	v := volumes[0]
+	if v.Name != volume || v.Driver != "local" || v.Scope != "local" || len(v.Options) != 0 ||
+		v.Labels["com.docker.compose.project"] != project || v.Mountpoint == "" || (source != "" && v.Mountpoint != source) {
+		return errors.New("PocketID drain refuses shared/network/unowned storage")
+	}
 	for _, c := range items {
-		if c.ID == selected.ID {
+		if c.ID == excludedID {
 			continue
 		}
 		for _, m := range c.Mounts {
-			// Include stopped containers: they could restart the old writer. A
-			// read-only consumer, such as the Kopia agent's backup source bind
-			// of this volume, can never write the database.
-			if (m.Name == volume || m.Source == source) && m.RW {
-				return "", errors.New("PocketID data volume has another container consumer")
+			// A stopped writer could restart. Read-only backup mounts are safe.
+			if (m.Name == volume || m.Source == v.Mountpoint) && m.RW {
+				return errors.New("PocketID volume has another container consumer")
 			}
 		}
 	}
-	raw, err := docker(ctx, "volume", "inspect", volume)
-	if err != nil {
-		return "", err
+	return nil
+}
+
+const pocketIDUser = "65532:65532"
+
+// Compose starts the provider. Its v3 image has no shell or privileged
+// entrypoint to hand the v2 SQLite files and the new cache to the nonroot user.
+func prepareVolumes(ctx context.Context, items []container, project string, requireData bool) error {
+	args := []string{"run", "--rm", "--network=none", "--read-only", "--user=0:0",
+		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges"}
+	for _, dir := range []string{"data", "cache"} {
+		key := "pocketid-" + dir
+		name := project + "_" + key
+		// Docker returns the existing volume unchanged. Never recreate a
+		// missing database after a drain, even when retrying a failed migration.
+		if dir != "data" || !requireData {
+			if _, err := docker(ctx, "volume", "create", "--driver", "local",
+				"--label", "com.docker.compose.project="+project, "--label", "com.docker.compose.volume="+key, name); err != nil {
+				return err
+			}
+		}
+		if err := checkLocalVolume(ctx, items, "", project, name, ""); err != nil {
+			return err
+		}
+		args = append(args, "--mount", "type=volume,source="+name+",target=/app/"+dir+",volume-nocopy")
 	}
-	var volumes []struct {
-		Driver, Scope   string
-		Options, Labels map[string]string
+	// The same pinned Alpine as the Core. Never mount custody or pass the
+	// encryption key. Do not follow symlinks or rewrite already owned entries.
+	args = append(args, "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+		"find", "/app/data", "/app/cache", "(", "!", "-user", "65532", "-o", "!", "-group", "65532", ")",
+		"-exec", "chown", "-h", pocketIDUser, "{}", "+")
+	if _, err := docker(ctx, args...); err != nil {
+		return fmt.Errorf("prepare PocketID data and cache ownership: %w", err)
 	}
-	if json.Unmarshal(raw, &volumes) != nil || len(volumes) != 1 || volumes[0].Driver != "local" || volumes[0].Scope != "local" || len(volumes[0].Options) != 0 || volumes[0].Labels["com.docker.compose.project"] != project {
-		return "", errors.New("PocketID drain refuses shared/network/unowned storage")
+	return nil
+}
+
+func hasRootlessCache(c *container, project string) bool {
+	if c.Config.User != pocketIDUser {
+		return false
 	}
-	return volume, nil
+	found := false
+	for _, m := range c.Mounts {
+		if m.Destination == "/app/cache" {
+			if found || !m.RW || m.Type != "volume" || m.Name != project+"_pocketid-cache" {
+				return false
+			}
+			found = true
+		} else if strings.HasPrefix(m.Destination, "/app/cache/") {
+			return false
+		}
+	}
+	return found
 }
 
 // Prepare runs before every supported executor's up. The old container's
@@ -211,7 +279,8 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 		return err
 	}
 	previous := binding.PocketIDRuntime
-	if !managedImage(image) && (previous == nil || previous.Contract != pocketid.MembershipContract) {
+	officialV3 := upstreamV3(image)
+	if !officialV3 && !managedImage(image) && (previous == nil || previous.Contract != pocketid.MembershipContract) {
 		return nil // Preserve the existing official/manual installation lifecycle.
 	}
 	if previous != nil && previous.Contract == pocketid.MembershipContract && !strings.HasPrefix(image, "ghcr.io/kombifyio/stackkits:pocketid-cas-") {
@@ -233,10 +302,11 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 			return err
 		}
 	}
-	if previous != nil && previous.Ready && old != nil && old.State.Running && !old.State.Restarting && !old.State.Dead && previous.ImageRef == image && previous.ContainerID == old.ID && previous.StartedAt == old.State.StartedAt && previous.ImageID == old.Image {
+	running := old != nil && old.State.Running && !old.State.Restarting && !old.State.Dead && old.Config.Image == image && hasRootlessCache(old, project)
+	if running && previous != nil && previous.Ready && previous.ImageRef == image && previous.ContainerID == old.ID && previous.StartedAt == old.State.StartedAt && previous.ImageID == old.Image {
 		return nil // Reconcile the same running incarnation without a needless restart.
 	}
-	if keepQualified && previous != nil && previous.Contract == pocketid.MembershipContract && old != nil && old.State.Running && !old.State.Restarting && !old.State.Dead && old.Config.Image == image {
+	if keepQualified && running && (officialV3 || (previous != nil && previous.Contract == pocketid.MembershipContract)) {
 		// The qualified provider already runs the authorized image on the managed
 		// volume (restarted in place by a backup, or recreated by a recovery): no
 		// unfenced writer is left to drain, and Complete re-observes and binds it.
@@ -248,7 +318,7 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 		return err
 	}
 	if old == nil {
-		return nil
+		return prepareVolumes(ctx, items, project, previous != nil && (previous.Volume != "" || previous.PreviousContainerID != ""))
 	}
 	if _, err := docker(ctx, "container", "update", "--restart=no", old.ID); err != nil {
 		return err
@@ -279,9 +349,12 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 			return errors.New("PocketID old restart identity still exists")
 		}
 	}
-	return localevidence.RecordPocketIDDrain(workspace, old.ID, time.Now().UTC(), localevidence.PocketIDStoppedProcess{
+	if err := localevidence.RecordPocketIDDrain(workspace, old.ID, time.Now().UTC(), localevidence.PocketIDStoppedProcess{
 		PID: stopped.State.Pid, ExitCode: stopped.State.ExitCode, FinishedAt: stopped.State.FinishedAt, RestartPolicy: stopped.HostConfig.RestartPolicy.Name,
-	})
+	}); err != nil {
+		return err
+	}
+	return prepareVolumes(ctx, items, project, true)
 }
 
 // Complete binds the actual new incarnation to existing signed installation
@@ -291,11 +364,13 @@ func Complete(ctx context.Context, workspace, project string, definition []byte,
 	if err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
-	if !managedImage(image) && (installed.PocketIDRuntime == nil || installed.PocketIDRuntime.Contract != pocketid.MembershipContract) {
-		return installed, nil
-	}
 	if !managedImage(image) {
-		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID managed storage cannot lose its qualified provider")
+		if installed.PocketIDRuntime != nil && installed.PocketIDRuntime.Contract == pocketid.MembershipContract {
+			return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID managed storage cannot lose its qualified provider")
+		}
+		if !upstreamV3(image) {
+			return installed, nil
+		}
 	}
 	items, err := inventory(ctx)
 	if err != nil {
@@ -309,12 +384,18 @@ func Complete(ctx context.Context, workspace, project string, definition []byte,
 	if err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
+	if !hasRootlessCache(current, project) {
+		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID requires its rootless user and writable cache volume")
+	}
 	if !current.State.Running || current.State.Restarting || current.State.Dead || current.State.Pid <= 0 || current.Config.Image != image {
 		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID started incarnation differs from authorized image")
 	}
 	raw, err := docker(ctx, "image", "inspect", "--format", "{{.Id}}", image)
 	if err != nil || strings.TrimSpace(string(raw)) != current.Image {
 		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID image content differs from selected immutable reference")
+	}
+	if upstreamV3(image) {
+		return installed, nil // The upstream Cloud provider has no membership CAS contract.
 	}
 	key, err := localevidence.ReadBasementRuntimePocketIDAdminKey(workspace)
 	if err != nil {

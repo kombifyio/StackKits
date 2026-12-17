@@ -85,15 +85,16 @@ type selectedPaaSRuntimeComponent struct {
 	// SandboxRuntime runs the container under the host's gVisor runtime
 	// (workload_sandbox_runtime.go); admitted only for the governed
 	// agent-harness component.
-	SandboxRuntime    string                      `json:"sandboxRuntime,omitempty"`
-	OwnerEnvironment  map[string]string           `json:"ownerEnvironment,omitempty"`
-	Command           []string                    `json:"command,omitempty"`
-	Entrypoint        []string                    `json:"entrypoint,omitempty"`
-	Environment       map[string]string           `json:"environment,omitempty"`
-	SecretEnvironment map[string]string           `json:"secretEnvironment,omitempty"`
-	Volumes           []selectedPaaSRuntimeVolume `json:"volumes,omitempty"`
-	Health            selectedPaaSRuntimeHealth   `json:"health"`
-	Resources         *selectedPaaSRuntimeLimits  `json:"resources,omitempty"`
+	SandboxRuntime         string                      `json:"sandboxRuntime,omitempty"`
+	HostKernelCapabilities []string                    `json:"hostKernelCapabilities,omitempty"`
+	OwnerEnvironment       map[string]string           `json:"ownerEnvironment,omitempty"`
+	Command                []string                    `json:"command,omitempty"`
+	Entrypoint             []string                    `json:"entrypoint,omitempty"`
+	Environment            map[string]string           `json:"environment,omitempty"`
+	SecretEnvironment      map[string]string           `json:"secretEnvironment,omitempty"`
+	Volumes                []selectedPaaSRuntimeVolume `json:"volumes,omitempty"`
+	Health                 selectedPaaSRuntimeHealth   `json:"health"`
+	Resources              *selectedPaaSRuntimeLimits  `json:"resources,omitempty"`
 	// ADR-0043 game-node fields; admitted only for the Pterodactyl workload.
 	RouteHostLoopback    bool                              `json:"routeHostLoopback,omitempty"`
 	DockerLifecycleOwner *selectedPaaSDockerLifecycleOwner `json:"dockerLifecycleOwner,omitempty"`

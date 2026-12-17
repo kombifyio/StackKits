@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path"
-	"slices"
 	"strings"
 	"time"
 
@@ -14,8 +13,8 @@ import (
 )
 
 // Creation uses the pinned provider's caller-chosen ID, not a username upsert:
-// https://github.com/pocket-id/pocket-id/blob/v2.16.0/backend/internal/dto/user_dto.go
-// https://github.com/pocket-id/pocket-id/blob/v2.16.0/backend/internal/service/user_service.go
+// https://github.com/pocket-id/pocket-id/blob/v3.0.0/backend/internal/dto/user_dto.go
+// https://github.com/pocket-id/pocket-id/blob/v3.0.0/backend/internal/users/service.go
 // The signed intent already reserves subject before this function is called.
 func (s *Service) createProjectedSubject(ctx context.Context, client pocketIDOwnerClient, spec HouseholdUserSpec, subject, ownerUsername, ownerEmail string, beforeCreate func() error) (*pocketid.User, error) {
 	username, email := strings.TrimSpace(spec.Username), strings.TrimSpace(spec.Email)
@@ -101,9 +100,7 @@ func (s *Service) replaceUnusedLegacySubject(ctx context.Context, client pocketI
 	// unique in Pocket ID, so a match on them is never the owner. Any admin or
 	// owner group still refuses: the delete below cannot be undone.
 	eligible := func(user *pocketid.User) bool {
-		groups := pocketIDGroupNames(user.UserGroups)
-		return user.ID == legacyID && !user.IsAdmin && !slices.Contains(groups, "admins") &&
-			!slices.Contains(groups, "owners") && householdMember(*user) &&
+		return user.ID == legacyID && manageableHouseholdMember(*user) &&
 			strings.EqualFold(user.Username, username) && strings.EqualFold(strings.TrimSpace(user.Email), email)
 	}
 	user, err := client.GetUser(ctx, legacyID)
@@ -186,7 +183,7 @@ func (s *Service) householdCustodyNames(pocketIDSubject string) (bool, error) {
 
 func validateProjectedSubject(user *pocketid.User, subject, ownerSubject string) error {
 	if user == nil || subject == "" || subject == ownerSubject || user.ID != subject ||
-		user.IsAdmin || user.Disabled || !householdMember(*user) || hasRequiredGroups(user.UserGroups) {
+		user.Disabled || !manageableHouseholdMember(*user) {
 		return errors.New("localowner: projection requires its bound enabled non-owner household subject")
 	}
 	return nil

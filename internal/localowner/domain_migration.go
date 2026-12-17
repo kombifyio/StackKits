@@ -229,12 +229,17 @@ func (s *Service) MigrateBasementDomain(ctx context.Context, specPath, to string
 
 // IdentityOriginMovedAt reports when the identity origin last moved. Setup
 // steps recorded before that belong to the old origin and are pending again.
-func (s *Service) IdentityOriginMovedAt() (time.Time, bool) {
+// A new workspace has no migration record. Never count an unreadable or
+// incomplete migration as proof that an old device is still current.
+func (s *Service) IdentityOriginMovedAt() (time.Time, error) {
 	state, err := s.loadDomainMigration()
-	if err != nil || !state.Prepared || state.MovedAt.IsZero() {
-		return time.Time{}, false
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, nil
 	}
-	return state.MovedAt, true
+	if err != nil || !state.Prepared || state.MovedAt.IsZero() {
+		return time.Time{}, errors.New("localowner: identity migration is incomplete or could not be verified")
+	}
+	return state.MovedAt, nil
 }
 
 // moveDomains are the source and target domain of a stored migration.

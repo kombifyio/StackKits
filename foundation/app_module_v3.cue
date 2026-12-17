@@ -126,6 +126,12 @@ import "list"
 	class:    "persistent" | "cache" | "ephemeral"
 	backup:   bool | *false
 	readOnly: bool | *false
+	// sharedFrom mounts another component's volume of this workload;
+	// admitted only for governed inter-component mounts.
+	sharedFrom?: {
+		componentRef: #AppModuleV3Slug
+		volumeRef:    #AppModuleV3Slug
+	}
 	if class != "persistent" {
 		backup: false
 	}
@@ -201,9 +207,9 @@ import "list"
 // per module by the engine; a trait outside its admitted module fails the
 // render closed.
 #AppModuleV3Traits: {
-	// hostNetwork runs the component in the host network namespace (the
-	// governed LAN announcer); lanListeners are owner-enabled non-HTTP LAN
-	// ports.
+	// hostNetwork runs the component in the host network namespace (governed
+	// LAN-discovery components such as the LAN announcer or opt-in home-only
+	// Matter Server); lanListeners are owner-enabled non-HTTP LAN ports.
 	hostNetwork?: bool
 	lanListeners?: [...{
 		port:       int & >0 & <65536
@@ -235,6 +241,9 @@ import "list"
 		runtime: "runsc"
 		companionEnv?: [#AppModuleV3EnvName]: string
 	}
+	// hostKernelCapabilities names Linux kernel device interfaces required by
+	// governed ephemeral test-emulator components (/dev/kvm, Android binder).
+	hostKernelCapabilities?: [...("kvm" | "android-binder" | "tun")] & list.MinItems(1)
 	// peerNetworks join internal networks of other workloads on the node.
 	peerNetworks?: [...{workloadRef: #AppModuleV3Slug, networkRef: #AppModuleV3Slug}]
 	// bundledPlugin installs a pinned, governed plugin. Its files reach the
@@ -281,9 +290,10 @@ import "list"
 	role: "application" | "database" | "database-init" | "cache" | "machine-learning" | "worker" | "proxy" | "agent" | "bootstrap"
 	// lifecycle: "init-once" is a one-shot that the node adapter runs only
 	// on the first apply of an instance.
-	lifecycle:     "daemon" | "one-shot" | "init-once"
-	healthFailure: *"blocking" | "degraded"
-	image:         #AppModuleV3Image
+	lifecycle:         "daemon" | "one-shot" | "init-once"
+	healthFailure:     *"blocking" | "degraded"
+	enabledBySetting?: #AppModuleV3Slug
+	image:             #AppModuleV3Image
 	pullPolicy?:   "always" | "missing" | "never"
 	// restart overrides the lifecycle-derived restart policy.
 	restart?: "no" | "always" | "on-failure" | "unless-stopped"
@@ -299,7 +309,7 @@ import "list"
 	secretEnvironment: [#AppModuleV3EnvName]: #AppModuleV3Slug
 	// environmentFromRoute binds a variable to a value derived from the
 	// plan's delivery route of the entry component.
-	environmentFromRoute?: [#AppModuleV3EnvName]: "https-root-url" | "route-host"
+	environmentFromRoute?: [#AppModuleV3EnvName]: "https-root-url" | "https-origin" | "https-authority" | "route-host"
 	secretFiles: [...#AppModuleV3SecretFile] | *[]
 	volumes: [...#AppModuleV3Volume] | *[]
 	// networks are the project networks; only a host-network announcer
@@ -349,6 +359,7 @@ import "list"
 	_componentIDs: [for c in components {c.id}]
 	_componentIDsUnique: list.UniqueItems(_componentIDs) & true
 	_entryDeclared:      list.Contains(_componentIDs, entryComponent) & true
+	_entryAlwaysOn:      [for c in components if c.id == entryComponent && c.enabledBySetting != _|_ {c.id}] & list.MaxItems(0)
 	_safetyInitDeclared: [for ref in lifecycle.requiredSafetyInit {list.Contains(_componentIDs, ref) & true}]
 	_dependenciesDeclared: [for c in components for dep in c.dependsOn {list.Contains(_componentIDs, dep) & true}]
 	_networksDeclared: [for c in components for n in c.networks {networks[n] != _|_ & true}]

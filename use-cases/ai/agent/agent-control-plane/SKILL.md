@@ -45,12 +45,14 @@ provider key is configured; the container has no egress, so the Claude
 Code, Codex, Gemini and Kimi adapters cannot reach their providers. The real
 local integration is the installed Hermes assistant (Private AI assistant
 module): create an agent with adapter type `hermes_gateway`, `apiBaseUrl`
-`http://hermes:9119`, once the owner has enabled the Hermes API server in
-Hermes (that is a Hermes grant the owner makes, not a StackKits default;
-Hermes answers with the node's Ollama model). OpenHands has no Paperclip
-adapter; the generic `http` adapter is the only way to call another agent
-service. Do not suggest adding a cloud provider key unless the owner asks
-for it explicitly and understands that the bundle has no egress.
+`http://hermes:8642` (the Hermes API server port, distinct from the dashboard
+on port 9119), once the owner has enabled the Hermes API server and set its API
+key in Hermes (that is a Hermes grant the owner makes, not a StackKits default;
+Hermes answers with the node's Ollama model). OpenHands (moved to `dev` under
+`D-2026-12-16-02`) has no Paperclip adapter; the generic `http` adapter is the
+only way to call another agent service. Do not suggest adding a cloud provider
+key unless the owner asks for it explicitly and understands that the bundle has
+no egress.
 
 ## What the sandbox does and does not do
 
@@ -61,7 +63,8 @@ for it explicitly and understands that the bundle has no egress.
 - An agent process shares the container with the Paperclip server: it can
   read the Paperclip home (config, uploaded files, the secrets master key)
   and reach PostgreSQL on the bundle's network and everything on the private
-  AI network (Ollama, Hermes, Open WebUI's API when chat is selected).
+  AI network (Ollama, Hermes, and the API of whichever chat module is
+  installed: Open WebUI by default, AnythingLLM when `ai.chat=anythingllm`).
 - The route is never public; Cloud Kit gives it no route at all.
 
 ## Backup

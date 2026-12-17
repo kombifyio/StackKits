@@ -29,12 +29,15 @@ _architectureV2CloudCoreBaseComponents: [
 	{
 		id: "pocketid", role: "application", lifecycle: "daemon"
 		image: {
-			ref:    "ghcr.io/pocket-id/pocket-id:v2.16.0"
-			digest: "sha256:9366436f3fd21619ed7e5709fa0acac88130f73414ec8ee1caf768fc487111ea"
+			ref:    "ghcr.io/pocket-id/pocket-id:v3.0.0"
+			digest: "sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
 		}
 		dependsOn: [], networkRefs: ["cloud-core"]
-		volumes: [{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true}]
-		health: {kind: "http", path: "/health", port: 1411}
+		volumes: [
+			{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true},
+			{id: "pocketid-cache", target: "/app/cache", class: "cache", backup: false},
+		]
+		health: {kind: "command", command: ["/app/pocket-id", "healthcheck"]}
 		resources: {memoryLimit: "512m"}
 	},
 	{

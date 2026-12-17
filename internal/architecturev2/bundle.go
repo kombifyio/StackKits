@@ -62,6 +62,7 @@ var productAuthorityRole = embeddedAuthorityRole{
 		"cue.mod/module.cue",
 		"foundation/architecture_v2_profiles.cue",
 		"foundation/architecture_v2.cue",
+		"foundation/platform_catalog.cue",
 		"foundation/placement.cue",
 		"foundation/architecture_v2_module_profiles.cue",
 		"foundation/architecture_v2_storage.cue",
@@ -166,7 +167,7 @@ func loadEmbeddedAuthorityForRole(role embeddedAuthorityRole) (*cueAuthority, er
 		if err != nil {
 			return nil, fmt.Errorf("read embedded %s use-case capabilities: %w", role.name, err)
 		}
-		authority.useCaseCapabilities, authority.moduleLoads, err = decodeEmbeddedUseCaseProjection(bundleFiles[cleanPath])
+		err = authority.decodeEmbeddedUseCaseProjection(bundleFiles[cleanPath])
 		if err != nil {
 			return nil, fmt.Errorf("read embedded %s use-case capabilities: %w", role.name, err)
 		}
@@ -488,20 +489,27 @@ func cleanBundleRelativePath(relativePath string) (string, error) {
 	return clean, nil
 }
 
-func decodeEmbeddedUseCaseProjection(data []byte) (map[string][]usecasecatalog.Capability, map[string]map[string]usecasecatalog.UseCaseLoad, error) {
+func (a *cueAuthority) decodeEmbeddedUseCaseProjection(data []byte) error {
 	var document struct {
-		UseCases []usecasecatalog.UseCase `json:"useCases"`
+		UseCases        []usecasecatalog.UseCase       `json:"useCases"`
+		PlatformCatalog usecasecatalog.PlatformCatalog `json:"platformCatalog"`
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
-		return nil, nil, err
+		return err
 	}
-	capabilities := map[string][]usecasecatalog.Capability{}
+	if document.PlatformCatalog.APIVersion != usecasecatalog.PlatformSchema || len(document.PlatformCatalog.Entries) == 0 {
+		return fmt.Errorf("missing or unsupported platform catalog")
+	}
+	a.platformCatalog = document.PlatformCatalog
+	a.pickerUseCases = document.UseCases
+	a.useCaseCapabilities = map[string][]usecasecatalog.Capability{}
 	for _, useCase := range document.UseCases {
 		if len(useCase.Capabilities) > 0 {
-			capabilities[useCase.ID] = useCase.Capabilities
+			a.useCaseCapabilities[useCase.ID] = useCase.Capabilities
 		}
 	}
-	return capabilities, usecasecatalog.ModuleLoads(document.UseCases), nil
+	a.moduleLoads = usecasecatalog.ModuleLoads(document.UseCases)
+	return nil
 }
 
 func embeddedBundleDigestFromBytes(role embeddedAuthorityRole, sources map[string][]byte, bundleFiles map[string][]byte) (string, error) {

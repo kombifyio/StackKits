@@ -25,7 +25,7 @@ _architectureV2WorkbenchHostWorkloads: [#WorkloadContractV2 & {
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		infrastructure: _architectureV2WorkbenchHostInfrastructure
 		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["release-token"], requiredRefs: ["release-token"]}}
-	}]
+	}, _architectureV2OpenCodeAlternative]
 }]
 _architectureV2WorkbenchHostLifecycles: [#ApplicationLifecycleContractV1 & {
 	metadata: {id: "dev-workbench", version: "1.0.0", description: "Optional pinned Workbench Cloud Linux host; Connect enrollment and provider configuration are explicit owner setup. Resource floors are policy, runtime acceptance is pending M13."}

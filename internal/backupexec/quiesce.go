@@ -2,9 +2,11 @@ package backupexec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -481,27 +483,53 @@ func (q *dockerV2Quiescer) StartContainer(ctx context.Context, id string) error 
 			return err
 		}
 	}
+	// startUnknown holds a start whose CLI was killed at its bound. The daemon
+	// may still have applied it, so the start is never repeated; the state
+	// check below decides with a fresh bounded client. Only the exact
+	// container, verified and running stably, settles it; anything else fails
+	// with the unknown outcome kept in the chain.
+	var startUnknown error
 	if !controlled {
 		if err := client.StartContainer(ctx, container.ID); err != nil {
-			return fmt.Errorf("start Docker container %q: %w", container.ID, err)
+			if !errors.Is(err, docker.ErrCommandBoundEnded) {
+				return fmt.Errorf("start Docker container %q: %w", container.ID, err)
+			}
+			startUnknown = fmt.Errorf("start Docker container %q: %w", container.ID, err)
+			if client, err = q.client(ctx); err != nil {
+				return errors.Join(startUnknown, err)
+			}
 		}
+	}
+	unknownOutcome := func(err error) error {
+		if startUnknown == nil {
+			return err
+		}
+		return errors.Join(startUnknown, err)
 	}
 	started, err := q.inspectWithClient(ctx, client, container.ID)
 	if err != nil {
-		return err
+		return unknownOutcome(err)
 	}
 	started, _, err = q.classifyContainer(started)
 	if err != nil {
-		return err
+		return unknownOutcome(err)
 	}
 	if err := q.verifyApplicationContainerIdentity(ctx, started); err != nil {
-		return err
+		return unknownOutcome(err)
 	}
 	if !started.Running || started.Paused || started.Restarting {
-		return fmt.Errorf("Docker container %q did not reach a stable running state", container.ID)
+		return unknownOutcome(fmt.Errorf("Docker container %q did not reach a stable running state", container.ID))
+	}
+	// After an unknown outcome only the exact canonical identity in Docker's
+	// own running status settles the start; a prefix match or a running flag
+	// beside another status is not that container's completed start.
+	if startUnknown != nil && (!canonicalContainerID.MatchString(container.ID) || started.ID != container.ID || started.Status != "running") {
+		return unknownOutcome(fmt.Errorf("Docker container %q is not observed as the exact running container", container.ID))
 	}
 	return nil
 }
+
+var canonicalContainerID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 // IsSuccessfulOneShotCompletion reports the only stopped state that is safe
 // to treat as already completed during recovery. It deliberately requires

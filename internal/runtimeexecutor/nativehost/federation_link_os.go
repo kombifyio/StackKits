@@ -1,11 +1,13 @@
 package nativehost
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"os/exec"
 	"reflect"
 	"runtime"
@@ -21,6 +23,8 @@ import (
 type OSFederationLinkOperations struct {
 	root string
 	mu   sync.Mutex
+	// runner replaces process execution in tests; nil runs the command.
+	runner func(ctx context.Context, input []byte, name string, args ...string) ([]byte, error)
 }
 
 func NewOSFederationLinkOperations(root string) *OSFederationLinkOperations {
@@ -29,7 +33,10 @@ func NewOSFederationLinkOperations(root string) *OSFederationLinkOperations {
 
 // run is internal to this owner. Callers supply only typed policy/custody;
 // the invocations below never read WireGuard private keys or execute a shell.
-func (o *OSFederationLinkOperations) run(ctx context.Context, input string, name string, args ...string) ([]byte, error) {
+func (o *OSFederationLinkOperations) run(ctx context.Context, input []byte, name string, args ...string) ([]byte, error) {
+	if o.runner != nil {
+		return o.runner(ctx, input, name, args...)
+	}
 	if runtime.GOOS != "linux" {
 		return nil, errors.New("federation: external WireGuard activation requires Linux")
 	}
@@ -37,7 +44,7 @@ func (o *OSFederationLinkOperations) run(ctx context.Context, input string, name
 	defer cancel()
 	command := exec.CommandContext(ctx, name, args...)
 	command.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
-	command.Stdin = strings.NewReader(input)
+	command.Stdin = bytes.NewReader(input)
 	output := &cloudHostSecurityBoundedBuffer{remaining: 64 << 10}
 	command.Stdout, command.Stderr = output, output
 	if err := command.Run(); err != nil {
@@ -50,56 +57,85 @@ func (o *OSFederationLinkOperations) run(ctx context.Context, input string, name
 }
 
 func (o *OSFederationLinkOperations) custody(p FederationLinkApplyPolicy) (WireGuardFabricCustody, error) {
+	record, err := o.custodyRecord(p)
+	return record.Fabric, err
+}
+
+func (o *OSFederationLinkOperations) custodyRecord(p FederationLinkApplyPolicy) (wireGuardCustodyRecord, error) {
 	record, err := loadWireGuardCustody(o.root, p.Binding.FabricRef)
 	if err != nil {
-		return record.Fabric, err
+		return record, err
 	}
 	owner, err := localevidence.LoadOwnerCustody(o.root)
 	if err != nil {
-		return record.Fabric, err
+		return record, err
 	}
+	if !custodyBoundToTarget(record, owner.Binding, p) || !overlayPolicyScoped(p) {
+		return record, errors.New("federation: policy differs from local external fabric custody")
+	}
+	return record, federationLinkBindingCurrent(p)
+}
+
+// custodyBoundToTarget reports whether the custody belongs to this Owner
+// target and matches the policy's site, channel, stack and binding. Delivered
+// custody must name its stack.
+func custodyBoundToTarget(record wireGuardCustodyRecord, owner localevidence.LocalBinding, p FederationLinkApplyPolicy) bool {
 	c := record.Fabric
-	if owner.Binding != record.Binding || p.SiteRef != record.Binding.SiteRef || p.NodeRef != record.Binding.NodeRef ||
-		p.ExecutionChannelRef != record.Binding.ChannelRef || p.SiteKind != c.SiteKind ||
-		p.Binding.BindingHash != c.BindingHash || p.Binding.CustodyAttestationRef != c.CustodyAttestationRef ||
-		p.Overlay.Implementation != "wireguard" || p.Overlay.Initiation != "local-outbound" ||
-		p.Overlay.TrafficMode != "policy-scoped" || len(p.HomeSiteRefs) != 1 || len(p.CloudSiteRefs) != 1 ||
-		p.Overlay.AdvertiseDefaultRoute || p.Overlay.AdvertisePrivateSubnets || p.Overlay.AllowBroadRoutes {
-		return c, errors.New("federation: policy differs from local external fabric custody")
-	}
+	return owner == record.Binding && p.SiteRef == record.Binding.SiteRef && p.NodeRef == record.Binding.NodeRef &&
+		p.ExecutionChannelRef == record.Binding.ChannelRef && p.SiteKind == c.SiteKind &&
+		(c.StackID == "" || c.StackID == p.StackID) && (record.KeyVersion == 0 || c.StackID != "") &&
+		p.Binding.BindingHash == c.BindingHash && p.Binding.CustodyAttestationRef == c.CustodyAttestationRef
+}
+
+// overlayPolicyScoped reports a WireGuard overlay initiated outbound, scoped
+// to declared flows between exactly one Home and one Cloud site, advertising
+// no routes.
+func overlayPolicyScoped(p FederationLinkApplyPolicy) bool {
+	return p.Overlay.Implementation == "wireguard" && p.Overlay.Initiation == "local-outbound" &&
+		p.Overlay.TrafficMode == "policy-scoped" && len(p.HomeSiteRefs) == 1 && len(p.CloudSiteRefs) == 1 &&
+		!p.Overlay.AdvertiseDefaultRoute && !p.Overlay.AdvertisePrivateSubnets && !p.Overlay.AllowBroadRoutes
+}
+
+// federationLinkBindingCurrent refuses a binding outside its validity window
+// or valid for more than the 24 hour contract maximum.
+func federationLinkBindingCurrent(p FederationLinkApplyPolicy) error {
 	issued, err := exactFederationLinkTime(p.Binding.IssuedAt)
 	if err != nil {
-		return c, err
+		return err
 	}
 	until, err := exactFederationLinkTime(p.Binding.ValidUntil)
 	if err != nil || time.Now().Before(issued) || !time.Now().Before(until) || until.Sub(issued) > 24*time.Hour {
-		return c, errors.New("federation: external binding is not currently valid")
+		return errors.New("federation: external binding is not currently valid")
 	}
-	return c, nil
+	return nil
 }
 
 func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context, p FederationLinkApplyPolicy) (result FederationLinkObservation, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	c, err := o.custody(p)
+	record, err := o.custodyRecord(p)
 	if err != nil {
 		return result, err
 	}
+	c := record.Fabric
 	name := WireGuardFabricInterface(c.FabricRef)
+	if err := o.ensureInterface(ctx, record); err != nil {
+		return result, err
+	}
 	if err := o.verifyInterface(ctx, c, false, 0); err != nil {
 		return result, err
 	}
 	if err := o.reconcileObsolete(ctx, p); err != nil {
 		return result, err
 	}
-	if _, err := o.run(ctx, "", "ip", "link", "set", "dev", name, "down"); err != nil {
+	if _, err := o.run(ctx, nil, "ip", "link", "set", "dev", name, "down"); err != nil {
 		return result, err
 	}
 	defer func() {
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
-			_, stopErr := o.run(cleanup, "", "ip", "link", "set", "dev", name, "down")
+			_, stopErr := o.run(cleanup, nil, "ip", "link", "set", "dev", name, "down")
 			if stopErr == nil {
 				stopErr = setWireGuardActivation(o.root, c.FabricRef, false)
 			}
@@ -112,12 +148,12 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	if err = setWireGuardActivation(o.root, c.FabricRef, true); err != nil {
 		return result, err
 	}
-	if _, err = o.run(ctx, "", "ip", "link", "set", "dev", name, "up"); err != nil {
+	if _, err = o.run(ctx, nil, "ip", "link", "set", "dev", name, "up"); err != nil {
 		return result, err
 	}
 	// Linux removes unicast device routes when an interface goes down. Add only
 	// the adopted peer /32; never replace a route owned by another interface.
-	if _, err = o.run(ctx, "", "ip", "route", "add", c.PeerAddress+"/32", "dev", name); err != nil {
+	if _, err = o.run(ctx, nil, "ip", "route", "add", c.PeerAddress+"/32", "dev", name); err != nil {
 		return result, err
 	}
 	// Both Sites may apply concurrently. Wait only for the first authenticated
@@ -200,10 +236,10 @@ func (o *OSFederationLinkOperations) stopInterSiteLink(ctx context.Context, fabr
 		return errors.New("federation: stop target differs from local Owner")
 	}
 	name := WireGuardFabricInterface(fabricRef)
-	if _, err := o.run(ctx, "", "ip", "link", "set", "dev", name, "down"); err != nil {
+	if _, err := o.run(ctx, nil, "ip", "link", "set", "dev", name, "down"); err != nil {
 		return err
 	}
-	raw, err := o.run(ctx, "", "ip", "-j", "link", "show", "dev", name)
+	raw, err := o.run(ctx, nil, "ip", "-j", "link", "show", "dev", name)
 	if err != nil {
 		return err
 	}
@@ -224,20 +260,293 @@ func (o *OSFederationLinkOperations) stopInterSiteLink(ctx context.Context, fabr
 	return setWireGuardActivation(o.root, fabricRef, false)
 }
 
+// ensureInterface makes the kernel interface match delivered custody. An
+// externally staged fabric (no delivered key) is left to its owner and only
+// verified. For delivered custody StackKits owns the interface: it refuses a
+// tunnel address an existing route or address of the host already covers,
+// creates the interface when it is missing, and otherwise reconciles key,
+// listen port, peer set and address to the custody in force, so a renewal or
+// key rotation takes effect on the next apply. An interface this call
+// created is deleted again when configuring it fails, so no half-created
+// interface is left for the next run to mistake for a staged one.
+func (o *OSFederationLinkOperations) ensureInterface(ctx context.Context, record wireGuardCustodyRecord) (err error) {
+	if record.KeyVersion == 0 {
+		return nil
+	}
+	c := record.Fabric
+	name := WireGuardFabricInterface(c.FabricRef)
+	if err := o.refuseTunnelCollision(ctx, name, c); err != nil {
+		return err
+	}
+	kind, exists, err := o.linkKind(ctx, name)
+	if err != nil {
+		return err
+	}
+	if exists && kind != "wireguard" {
+		return fmt.Errorf("federation: interface %s exists and is not a WireGuard interface", name)
+	}
+	if !exists {
+		if _, err := o.run(ctx, nil, "ip", "link", "add", "dev", name, "type", "wireguard"); err != nil {
+			return err
+		}
+		defer func() {
+			if err != nil {
+				cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+				defer cancel()
+				_, deleteErr := o.run(cleanup, nil, "ip", "link", "del", "dev", name)
+				err = errors.Join(err, deleteErr)
+			}
+		}()
+	}
+	return o.configureInterface(ctx, name, record)
+}
+
+func (o *OSFederationLinkOperations) configureInterface(ctx context.Context, name string, record wireGuardCustodyRecord) error {
+	c := record.Fabric
+	current, err := o.run(ctx, nil, "wg", "show", name, "public-key")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(current)) != c.LocalPublicKey {
+		if err := o.setPrivateKey(ctx, name, record); err != nil {
+			return err
+		}
+		current, err = o.run(ctx, nil, "wg", "show", name, "public-key")
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(current)) != c.LocalPublicKey {
+			return errors.New("federation: interface key does not match the delivered public key")
+		}
+	}
+	if c.SiteKind == "cloud" {
+		if _, err := o.run(ctx, nil, "wg", "set", name, "listen-port", strconv.Itoa(int(c.ListenPort))); err != nil {
+			return err
+		}
+	}
+	peers, err := o.run(ctx, nil, "wg", "show", name, "peers")
+	if err != nil {
+		return err
+	}
+	for _, peer := range strings.Fields(string(peers)) {
+		if peer != c.PeerPublicKey {
+			if _, err := o.run(ctx, nil, "wg", "set", name, "peer", peer, "remove"); err != nil {
+				return err
+			}
+		}
+	}
+	keepalive := "0"
+	if c.SiteKind == "home" {
+		keepalive = "25"
+	}
+	peerArgs := []string{"set", name, "peer", c.PeerPublicKey, "allowed-ips", c.PeerAddress + "/32", "persistent-keepalive", keepalive}
+	if c.SiteKind == "home" {
+		peerArgs = append(peerArgs, "endpoint", c.PeerEndpoint)
+	}
+	if _, err := o.run(ctx, nil, "wg", peerArgs...); err != nil {
+		return err
+	}
+	return o.reconcileAddress(ctx, name, c.LocalAddress)
+}
+
+// setPrivateKey hands the confined key to wg on stdin, so it never appears in
+// an argument, a path wg would reopen, or a Go string.
+func (o *OSFederationLinkOperations) setPrivateKey(ctx context.Context, name string, record wireGuardCustodyRecord) error {
+	key, err := readWireGuardKey(o.root, record)
+	if err != nil {
+		return err
+	}
+	defer clear(key)
+	input := make([]byte, base64.StdEncoding.EncodedLen(len(key))+1)
+	defer clear(input)
+	base64.StdEncoding.Encode(input, key)
+	input[len(input)-1] = '\n'
+	_, err = o.run(ctx, input, "wg", "set", name, "private-key", "/dev/stdin")
+	return err
+}
+
+func (o *OSFederationLinkOperations) linkKind(ctx context.Context, name string) (string, bool, error) {
+	raw, err := o.run(ctx, nil, "ip", "-j", "-d", "link", "show")
+	if err != nil {
+		return "", false, err
+	}
+	var links []struct {
+		Name     string `json:"ifname"`
+		LinkInfo struct {
+			Kind string `json:"info_kind"`
+		} `json:"linkinfo"`
+	}
+	if err := json.Unmarshal(raw, &links); err != nil {
+		return "", false, err
+	}
+	for _, link := range links {
+		if link.Name == name {
+			return link.LinkInfo.Kind, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+// reconcileAddress leaves exactly the delivered /32 on the interface.
+func (o *OSFederationLinkOperations) reconcileAddress(ctx context.Context, name, local string) error {
+	raw, err := o.run(ctx, nil, "ip", "-j", "addr", "show", "dev", name)
+	if err != nil {
+		return err
+	}
+	var links []struct {
+		Addresses []struct {
+			Family string `json:"family"`
+			Local  string `json:"local"`
+			Prefix int    `json:"prefixlen"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal(raw, &links); err != nil {
+		return err
+	}
+	present := false
+	for _, link := range links {
+		for _, address := range link.Addresses {
+			if address.Family == "inet" && address.Local == local && address.Prefix == 32 {
+				present = true
+				continue
+			}
+			if address.Family != "inet" {
+				continue
+			}
+			if _, err := o.run(ctx, nil, "ip", "addr", "del", address.Local+"/"+strconv.Itoa(address.Prefix), "dev", name); err != nil {
+				return err
+			}
+		}
+	}
+	if present {
+		return nil
+	}
+	_, err = o.run(ctx, nil, "ip", "addr", "add", local+"/32", "dev", name)
+	return err
+}
+
+// refuseTunnelCollision fails closed when a route or an interface address of
+// the host, other than the link's own, covers either tunnel address: such a
+// /32 on the link would shadow a host of the owner's network.
+func (o *OSFederationLinkOperations) refuseTunnelCollision(ctx context.Context, name string, c WireGuardFabricCustody) error {
+	routes, err := o.run(ctx, nil, "ip", "-j", "-4", "route", "show", "table", "all")
+	if err != nil {
+		return err
+	}
+	addresses, err := o.run(ctx, nil, "ip", "-j", "-4", "addr", "show")
+	if err != nil {
+		return err
+	}
+	return tunnelCollision(name, c, routes, addresses)
+}
+
+// tunnelCollision is the collision rule over `ip -j -4 route show table all`
+// and `ip -j -4 addr show`: any prefix other than a default route, held by
+// another device or by no device, that contains the local or the peer tunnel
+// address refuses the link. A route it cannot read refuses it too.
+func tunnelCollision(name string, c WireGuardFabricCustody, routesJSON, addressesJSON []byte) error {
+	local, localErr := netip.ParseAddr(c.LocalAddress)
+	peer, peerErr := netip.ParseAddr(c.PeerAddress)
+	if localErr != nil || peerErr != nil {
+		return errors.New("federation: tunnel addresses are invalid")
+	}
+	conflict := func(prefix netip.Prefix, owner string) error {
+		if prefix.Bits() > 0 && (prefix.Contains(local) || prefix.Contains(peer)) {
+			return fmt.Errorf("federation: tunnel addresses %s and %s overlap %s on %s; the link would shadow that network", c.LocalAddress, c.PeerAddress, prefix, owner)
+		}
+		return nil
+	}
+	if err := routeCollision(name, routesJSON, conflict); err != nil {
+		return err
+	}
+	return addressCollision(name, addressesJSON, conflict)
+}
+
+// routeCollision applies conflict to every route other than a default route
+// or the link's own; an unreadable route refuses.
+func routeCollision(name string, routesJSON []byte, conflict func(netip.Prefix, string) error) error {
+	var routes []struct {
+		Dst string `json:"dst"`
+		Dev string `json:"dev"`
+	}
+	if err := json.Unmarshal(routesJSON, &routes); err != nil {
+		return fmt.Errorf("federation: host routes cannot be read: %w", err)
+	}
+	for _, route := range routes {
+		if route.Dev == name || route.Dst == "default" {
+			continue
+		}
+		prefix, ok := parseRouteDestination(route.Dst)
+		if !ok {
+			return fmt.Errorf("federation: route %q cannot be read; refusing to add the tunnel", route.Dst)
+		}
+		owner := route.Dev
+		if owner == "" {
+			owner = "a route without device"
+		}
+		if err := conflict(prefix, owner); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addressCollision applies conflict to every IPv4 address of another
+// interface; an unreadable address refuses.
+func addressCollision(name string, addressesJSON []byte, conflict func(netip.Prefix, string) error) error {
+	var links []struct {
+		Name      string `json:"ifname"`
+		Addresses []struct {
+			Local  string `json:"local"`
+			Prefix int    `json:"prefixlen"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal(addressesJSON, &links); err != nil {
+		return fmt.Errorf("federation: host addresses cannot be read: %w", err)
+	}
+	for _, link := range links {
+		if link.Name == name {
+			continue
+		}
+		for _, address := range link.Addresses {
+			parsed, err := netip.ParseAddr(address.Local)
+			if err != nil || !parsed.Is4() || address.Prefix < 0 || address.Prefix > 32 {
+				return fmt.Errorf("federation: address %q on %s cannot be read; refusing to add the tunnel", address.Local, link.Name)
+			}
+			if err := conflict(netip.PrefixFrom(parsed, address.Prefix).Masked(), link.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func parseRouteDestination(dst string) (netip.Prefix, bool) {
+	if strings.Contains(dst, "/") {
+		prefix, err := netip.ParsePrefix(dst)
+		return prefix.Masked(), err == nil && prefix.Addr().Is4()
+	}
+	addr, err := netip.ParseAddr(dst)
+	if err != nil || !addr.Is4() {
+		return netip.Prefix{}, false
+	}
+	return netip.PrefixFrom(addr, 32), true
+}
+
 func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, c WireGuardFabricCustody, active bool, maxHandshakeAge time.Duration) error {
 	name := WireGuardFabricInterface(c.FabricRef)
 	key, err := base64.StdEncoding.DecodeString(c.PeerPublicKey)
 	if err != nil || len(key) != 32 {
 		return errors.New("federation: exact external WireGuard peer key required")
 	}
-	raw, err := o.run(ctx, "", "wg", "show", name, "allowed-ips")
+	raw, err := o.run(ctx, nil, "wg", "show", name, "allowed-ips")
 	if err != nil {
 		return err
 	}
 	if strings.Join(strings.Fields(string(raw)), " ") != c.PeerPublicKey+" "+c.PeerAddress+"/32" {
 		return errors.New("federation: external interface has undeclared peers or broad routes")
 	}
-	raw, err = o.run(ctx, "", "wg", "show", name, "persistent-keepalive")
+	raw, err = o.run(ctx, nil, "wg", "show", name, "persistent-keepalive")
 	if err != nil {
 		return err
 	}
@@ -248,7 +557,7 @@ func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, c Wire
 	if strings.Join(strings.Fields(string(raw)), " ") != want {
 		return errors.New("federation: only Home may initiate periodic link traffic")
 	}
-	raw, err = o.run(ctx, "", "ip", "-j", "route", "show", "table", "all", "dev", name)
+	raw, err = o.run(ctx, nil, "ip", "-j", "route", "show", "table", "all", "dev", name)
 	if err != nil {
 		return err
 	}
@@ -276,7 +585,7 @@ func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, c Wire
 		if !peerRoute {
 			return errors.New("federation: adopted peer route is absent")
 		}
-		raw, err := o.run(ctx, "", "wg", "show", name, "latest-handshakes")
+		raw, err := o.run(ctx, nil, "wg", "show", name, "latest-handshakes")
 		if err != nil {
 			return err
 		}
@@ -395,19 +704,19 @@ func (o *OSFederationLinkOperations) installGuard(ctx context.Context, c WireGua
 	}
 	commands := wireGuardGuard(c, ttl)
 	name := WireGuardFabricInterface(c.FabricRef)
-	if _, err := o.run(ctx, "", "nft", "list", "table", "inet", name); err == nil {
+	if _, err := o.run(ctx, nil, "nft", "list", "table", "inet", name); err == nil {
 		commands = append([]map[string]any{{"delete": map[string]any{"table": map[string]any{"family": "inet", "name": name}}}}, commands...)
 	}
 	raw, err := json.Marshal(map[string]any{"nftables": commands})
 	if err != nil {
 		return err
 	}
-	_, err = o.run(ctx, string(raw), "nft", "-j", "-f", "-")
+	_, err = o.run(ctx, raw, "nft", "-j", "-f", "-")
 	return err
 }
 
 func (o *OSFederationLinkOperations) verifyGuard(ctx context.Context, c WireGuardFabricCustody, p FederationLinkApplyPolicy) error {
-	raw, err := o.run(ctx, "", "nft", "-j", "list", "table", "inet", WireGuardFabricInterface(c.FabricRef))
+	raw, err := o.run(ctx, nil, "nft", "-j", "list", "table", "inet", WireGuardFabricInterface(c.FabricRef))
 	if err != nil {
 		return err
 	}
