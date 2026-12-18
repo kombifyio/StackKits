@@ -99,6 +99,17 @@ func VerifyHomeTrustBundle(root *x509.Certificate, ownerCertificatePEM, ownerRef
 	return nil
 }
 
+// VerifyHomeTrustBundleByPinnedOwner verifies a trust bundle's Owner
+// signature on a Cloud member against the Home key its member custody pinned
+// at join (ownerRef, keyID and public key), with no certificate chain: the
+// member installs a renewal only from that key.
+func VerifyHomeTrustBundleByPinnedOwner(canonical []byte, signature OwnerPolicyStateSignature, ownerRef, keyID string, public ed25519.PublicKey) error {
+	if !verifyPinnedOwnerSignature(homeTrustBundleDomain, canonical, signature, ownerRef, keyID, public) {
+		return ErrHomeTrustBundleRefused
+	}
+	return nil
+}
+
 // HomeJoinIntermediateRequest is what the Authority issues an intermediate
 // CA for: the joining server's public key and the DNS subtrees it may name.
 type HomeJoinIntermediateRequest struct {

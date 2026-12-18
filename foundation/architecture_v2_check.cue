@@ -98,6 +98,21 @@ _assertIdentityOriginExplicitMatchingOwnHost: {host: "id.smithhouse.org", source
 	source:       _identityOriginExplicitMatchingOwnHostCheck.source
 	certificates: _identityOriginExplicitMatchingOwnHostCheck.certificates
 }
+// Key-bound sign-in site vector (RFC 8032 test 1 public key): CUE derives the
+// same site as foundation.SignInSiteForOwnerKey and kombify Me.
+_keyBoundSignInCheck: #KeyBoundSignInV1 & {source: "key-bound", ownerPublicKey: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", serving: "public", outboundRegistration: true}
+_assertKeyBoundSignIn: {site: "h7e02c81e088e35b01b70c900.kombifyid.com", host: "h7e02c81e088e35b01b70c900.kombifyid.com", certificates: "publicly-trusted"} & {
+	site:         _keyBoundSignInCheck.site
+	host:         _keyBoundSignInCheck.host
+	certificates: _keyBoundSignInCheck.certificates
+}
+_keyBoundSignInHomeOnlyCheck: #KeyBoundSignInV1 & {source: "key-bound", ownerPublicKey: "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo", serving: "home-only"}
+_assertKeyBoundSignInHomeOnly: {site: "h7e02c81e088e35b01b70c900.kombifyid.com", certificates: "homelab-root", outboundRegistration: false} & {
+	site:                 _keyBoundSignInHomeOnlyCheck.site
+	certificates:         _keyBoundSignInHomeOnlyCheck.certificates
+	outboundRegistration: _keyBoundSignInHomeOnlyCheck.outboundRegistration
+}
+
 _identityOriginReservedHostCheck: #IdentityOriginV1 & {name: "kombify.example"}
 _assertIdentityOriginReservedHost: {host: "id.kombify.example", source: "reserved-name", certificates: "homelab-root"} & {
 	host:         _identityOriginReservedHostCheck.host

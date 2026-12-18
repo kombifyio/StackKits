@@ -11,9 +11,12 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
-func applyHomeAssistantOIDC(workspace string, extension *architecturev2renderer.HomeAssistantOIDCDescriptor, service *standaloneComposeService, files map[string][]byte) error {
+func applyHomeAssistantOIDC(workspace, coreModuleRef string, extension *architecturev2renderer.HomeAssistantOIDCDescriptor, service *standaloneComposeService, files map[string][]byte) error {
 	if extension == nil {
 		return nil
+	}
+	if coreModuleRef == cloudJoinedCoreModuleRef {
+		return errJoinedCoreHomeIdentity
 	}
 	if extension.Version != hassoidc.Version || extension.SHA256 != hassoidc.SHA256 || extension.Patch != hassoidc.PatchVersion || extension.PatchSHA256 != hassoidc.PatchSHA256 || extension.AiofilesSHA256 != hassoidc.AiofilesSHA256 || extension.JoseRFCSHA256 != hassoidc.JoseRFCSHA256 {
 		return errors.New("Home Assistant OIDC extension differs from governed source")

@@ -45,6 +45,7 @@ func resolveNativeWorkloadSelections(profile stackspecmigration.KitProfile, defi
 func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, definition resolvedplan.KitDefinition, catalog resolvedplan.Catalog, overrides AuthoringOverrides, includeInitial bool) (map[string]useCaseWorkloadSelection, error) {
 	policy, _ := definition["workloads"].(map[string]any)
 	allowed, selected := map[string]bool{}, map[string]bool{}
+	seededAlternatives := map[string]string{}
 	for _, field := range []string{"required", "defaults", "optional"} {
 		values, _ := policy[field].([]any)
 		for _, raw := range values {
@@ -58,8 +59,11 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 	if authoring, ok := definition["authoring"].(map[string]any); ok && includeInitial {
 		if initial, ok := authoring["initialSpec"].(map[string]any); ok {
 			if workloads, ok := initial["workloads"].(map[string]any); ok {
-				for id := range workloads {
+				for id, raw := range workloads {
 					selected[id] = true
+					if workload, ok := raw.(map[string]any); ok {
+						seededAlternatives[id], _ = workload["alternative"].(string)
+					}
 				}
 			}
 		}
@@ -95,6 +99,12 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 		alternativeID := strings.TrimSpace(overrides.UseCaseAlternatives[id])
 		contract := workloadsByID[id]
 		var alternative map[string]any
+		// A kit's seeded alternative is the kit's choice; the workload's
+		// catalog default applies only where the kit seeds none (the Modern
+		// joined Cloud core is not the cloud-core default).
+		if alternativeID == "" && overrides.CatalogDefaults {
+			alternativeID = strings.TrimSpace(seededAlternatives[id])
+		}
 		if alternativeID == "" && overrides.CatalogDefaults {
 			alternativeID, _ = contract["defaultAlternative"].(string)
 		}

@@ -39,6 +39,16 @@ func NewOSCloudStandaloneCoreOperations(workspaceRoot string) (CloudCoreOperatio
 	return newOSCloudCoreOperations(workspaceRoot, "cloud-core-standalone")
 }
 
+// NewOSCloudJoinedCoreOperations runs the joined core of a Modern Homelab's
+// Cloud member. Home is its identity authority: it holds no owner identity,
+// no Pocket ID and no Cloud runtime custody, only the stackkit-server and the
+// home-verifier directory the remote Access Gate verifies against.
+func NewOSCloudJoinedCoreOperations(workspaceRoot string) (CloudCoreOperations, error) {
+	return newOSCloudCoreOperations(workspaceRoot, cloudJoinedCoreRuntimeName)
+}
+
+const cloudJoinedCoreRuntimeName = "cloud-core-joined"
+
 func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOperations, error) {
 	absolute, err := filepath.Abs(workspaceRoot)
 	if err != nil || strings.TrimSpace(workspaceRoot) == "" {
@@ -48,19 +58,28 @@ func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOpera
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return nil, errors.New("Cloud core operations require an existing plain workspace directory")
 	}
-	ownerIdentity, err := localowner.NewService(absolute)
-	if err != nil {
-		return nil, err
-	}
-	return &osCloudCoreOperations{
+	operations := &osCloudCoreOperations{
 		workspaceRoot: filepath.Clean(absolute), runtimeName: runtimeName,
 		runner: osCloudCoreProcessRunner{}, prober: osBasementCoreProber{},
-		ownerIdentity: localBasementOwnerIdentity{service: ownerIdentity},
-		serverBinary:  releaseStackKitServerBinary,
-	}, nil
+		serverBinary: releaseStackKitServerBinary,
+	}
+	if runtimeName != cloudJoinedCoreRuntimeName {
+		ownerIdentity, err := localowner.NewService(absolute)
+		if err != nil {
+			return nil, err
+		}
+		operations.ownerIdentity = localBasementOwnerIdentity{service: ownerIdentity}
+	}
+	return operations, nil
 }
 
+// joined reports the Modern Homelab member core.
+func (o *osCloudCoreOperations) joined() bool { return o.name() == cloudJoinedCoreRuntimeName }
+
 func (o *osCloudCoreOperations) ApplyProject(ctx context.Context, project CloudCoreProject) (CloudCoreApplyObservation, error) {
+	if o.joined() {
+		return o.applyJoinedProject(ctx, project)
+	}
 	if state, err := localevidence.LoadCloudSessionRouting(o.workspaceRoot); err == nil && state.Phase != "aborted" {
 		verified, err := o.observeSessionProject(ctx, project, state)
 		if err != nil {
@@ -106,10 +125,57 @@ func (o *osCloudCoreOperations) ApplyProject(ctx context.Context, project CloudC
 	}, nil
 }
 
+// applyJoinedProject applies the joined core: persist the Compose file, stage
+// the stackkit-server and its verification custody, `up`, recreate the server
+// when its release changed, and wait until every service and probe is ready.
+// It never touches Pocket ID or an owner identity.
+func (o *osCloudCoreOperations) applyJoinedProject(ctx context.Context, project CloudCoreProject) (CloudCoreApplyObservation, error) {
+	if err := o.ready(ctx); err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	if err := o.validateModule(project); err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	if err := o.refuseJoinedSessionRouting(); err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	recreateServer, err := o.prepareApply(project.Definition)
+	if err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	composePath, err := o.persistCompose(project)
+	if err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	if _, err := o.runner.Run(ctx, o.composeArgs(composePath, "up"), filepath.Dir(composePath), o.environment()); err != nil {
+		return CloudCoreApplyObservation{}, fmt.Errorf("joined Cloud core Docker Compose Apply did not complete: %w", err)
+	}
+	if _, err := o.completeApply(ctx, composePath, project, recreateServer); err != nil {
+		return CloudCoreApplyObservation{}, err
+	}
+	return CloudCoreApplyObservation{ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest, Status: "applied"}, nil
+}
+
+// refuseJoinedSessionRouting fails closed on a Cloud session transition
+// record: only the standalone Cloud Kit core has one.
+func (o *osCloudCoreOperations) refuseJoinedSessionRouting() error {
+	if _, err := localevidence.LoadCloudSessionRouting(o.workspaceRoot); err == nil {
+		return errors.New("joined Cloud core has no Cloud session transition; the workspace carries one")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // prepareApply verifies Cloud runtime custody against the definition and
 // stages the stackkit-server before any Compose project names it. It reports
-// whether the running server must be recreated.
+// whether the running server must be recreated. The joined core has no Cloud
+// runtime custody; it stages the server and creates the home-verifier
+// directory its Access Gate mounts, so Docker never creates it as root.
 func (o *osCloudCoreOperations) prepareApply(definition []byte) (bool, error) {
+	if o.joined() {
+		return o.prepareJoinedApply()
+	}
 	custody, err := localevidence.LoadCloudRuntimeCustody(o.workspaceRoot)
 	if err != nil {
 		return false, fmt.Errorf("verify Cloud runtime custody before Apply: %w", err)
@@ -133,10 +199,36 @@ func (o *osCloudCoreOperations) prepareApply(definition []byte) (bool, error) {
 	return recreateServer, nil
 }
 
+func (o *osCloudCoreOperations) prepareJoinedApply() (bool, error) {
+	serverBinary, err := resolveCoreStackKitServerBinary(o.serverBinary)
+	if err != nil {
+		return false, fmt.Errorf("resolve the joined Cloud core stackkit-server: %w", err)
+	}
+	recreateServer, err := prepareCoreStackKitServer(o.workspaceRoot, filepath.Join(o.workspaceRoot, ".stackkit", "runtime", o.name()), serverBinary)
+	if err != nil {
+		return false, fmt.Errorf("prepare the joined Cloud core stackkit-server: %w", err)
+	}
+	// The Apply account owns the stackkit-server credentials and therefore
+	// runs the server (localevidence.StackKitServerOwner), as for the
+	// Basement core's identity custody. The server mounts the directory
+	// read-write, so a symlink or a looser mode is refused or tightened first.
+	if err := localevidence.EnsurePrivateCustodyDirectory(o.workspaceRoot, ".stackkit/custody/home-verifier"); err != nil {
+		return false, fmt.Errorf("prepare the joined Cloud core home-verifier custody: %w", err)
+	}
+	return recreateServer, nil
+}
+
 // completeApply runs the steps that follow the first `up`: stackkit-server
 // recreation, readiness, PocketID owner realization, and the reconciling `up`
-// that binds TinyAuth to the owner.
+// that binds TinyAuth to the owner. The joined core only recreates the server
+// and waits until ready; it returns no owner binding.
 func (o *osCloudCoreOperations) completeApply(ctx context.Context, composePath string, project CloudCoreProject, recreateServer bool) (localevidence.OwnerRuntimeBinding, error) {
+	if o.joined() {
+		if err := o.recreateServerIfNeeded(ctx, composePath, recreateServer); err != nil {
+			return localevidence.OwnerRuntimeBinding{}, err
+		}
+		return localevidence.OwnerRuntimeBinding{}, o.waitUntilReady(ctx, composePath, project)
+	}
 	return o.completeApplyWithIdentity(ctx, composePath, project, recreateServer, "realization", o.ownerIdentity.Realize)
 }
 
@@ -144,6 +236,9 @@ func (o *osCloudCoreOperations) completeApply(ctx context.Context, composePath s
 // TinyAuth credential by verifying existing custody instead of realizing or
 // repairing identity resources during restore activation.
 func (o *osCloudCoreOperations) completeRestoredApply(ctx context.Context, composePath string, project CloudCoreProject, recreateServer bool) (localevidence.OwnerRuntimeBinding, error) {
+	if o.joined() {
+		return localevidence.OwnerRuntimeBinding{}, errors.New("joined Cloud core has no restorable identity")
+	}
 	return o.completeApplyWithIdentity(ctx, composePath, project, recreateServer, "verification", o.ownerIdentity.Verify)
 }
 
@@ -155,13 +250,8 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 	identityAction string,
 	completeIdentity func(context.Context) (localevidence.OwnerRuntimeBinding, error),
 ) (localevidence.OwnerRuntimeBinding, error) {
-	if recreateServer {
-		if _, err := o.runner.Run(ctx, o.composeArgs(composePath, "recreate-server"), filepath.Dir(composePath), o.environment()); err != nil {
-			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("recreate the Cloud core stackkit-server with its new release or token: %w", err)
-		}
-		if err := completeCoreStackKitServerRecreate(filepath.Dir(composePath)); err != nil {
-			return localevidence.OwnerRuntimeBinding{}, err
-		}
+	if err := o.recreateServerIfNeeded(ctx, composePath, recreateServer); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	if err := o.waitUntilReady(ctx, composePath, project); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
@@ -180,6 +270,16 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	return pocketidruntime.Complete(ctx, o.workspaceRoot, "stackkit-"+o.name(), project.Definition, binding)
+}
+
+func (o *osCloudCoreOperations) recreateServerIfNeeded(ctx context.Context, composePath string, recreateServer bool) error {
+	if !recreateServer {
+		return nil
+	}
+	if _, err := o.runner.Run(ctx, o.composeArgs(composePath, "recreate-server"), filepath.Dir(composePath), o.environment()); err != nil {
+		return fmt.Errorf("recreate the Cloud core stackkit-server with its new release or token: %w", err)
+	}
+	return completeCoreStackKitServerRecreate(filepath.Dir(composePath))
 }
 
 // requireCloudIdentityAddress keeps PocketID and TinyAuth on the hosts the
@@ -262,6 +362,9 @@ func (o *osCloudCoreOperations) pendingReadiness(ctx context.Context, composePat
 }
 
 func (o *osCloudCoreOperations) VerifyProject(ctx context.Context, project CloudCoreProject) (CloudCoreVerifyObservation, error) {
+	if o.joined() {
+		return o.verifyJoinedProject(ctx, project)
+	}
 	if state, err := localevidence.LoadCloudSessionRouting(o.workspaceRoot); err == nil && state.Phase != "aborted" {
 		return o.observeSessionProject(ctx, project, state)
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -299,6 +402,29 @@ func (o *osCloudCoreOperations) VerifyProject(ctx context.Context, project Cloud
 	return o.observeProject(ctx, project, composePath)
 }
 
+// verifyJoinedProject observes the joined core's services and probes against
+// the persisted Compose file; it carries no owner binding.
+func (o *osCloudCoreOperations) verifyJoinedProject(ctx context.Context, project CloudCoreProject) (CloudCoreVerifyObservation, error) {
+	if err := o.ready(ctx); err != nil {
+		return CloudCoreVerifyObservation{}, err
+	}
+	if err := o.validateModule(project); err != nil {
+		return CloudCoreVerifyObservation{}, err
+	}
+	if err := o.refuseJoinedSessionRouting(); err != nil {
+		return CloudCoreVerifyObservation{}, err
+	}
+	composePath := filepath.Join(o.workspaceRoot, ".stackkit", "runtime", o.name(), "compose.yaml")
+	content, err := readStablePrivateBasementRuntimeFile(o.workspaceRoot, composePath)
+	if err != nil {
+		return CloudCoreVerifyObservation{}, fmt.Errorf("verify joined Cloud core Compose authority: %w", err)
+	}
+	if !bytes.Equal(content, project.Definition) {
+		return CloudCoreVerifyObservation{}, errors.New("verified Cloud runtime differs from the authorized Compose project")
+	}
+	return o.observeProject(ctx, project, composePath)
+}
+
 func requireUnmigratedCloudSessionAddress(custody localevidence.CloudRuntimeCustody, definition []byte) error {
 	topology, ok := architecturev2renderer.CloudComposeSessionTopology(definition)
 	address := custody.IdentityAddress()
@@ -310,8 +436,8 @@ func requireUnmigratedCloudSessionAddress(custody localevidence.CloudRuntimeCust
 
 // observeProject is the shared post-authority half of Verify: the pinned
 // service set through docker compose ps, every governed probe, and the
-// PocketID owner binding. Callers first prove custody and that composePath
-// holds the authorized definition.
+// PocketID owner binding (none on the joined core). Callers first prove
+// custody and that composePath holds the authorized definition.
 func (o *osCloudCoreOperations) observeProject(ctx context.Context, project CloudCoreProject, composePath string) (CloudCoreVerifyObservation, error) {
 	raw, err := o.runner.Run(ctx, o.composeArgs(composePath, "ps"), filepath.Dir(composePath), o.environment())
 	if err != nil {
@@ -327,6 +453,11 @@ func (o *osCloudCoreOperations) observeProject(ctx context.Context, project Clou
 			return CloudCoreVerifyObservation{}, errors.New("verified Cloud runtime health differs from the authorized project")
 		}
 		probes = append(probes, BasementCoreProbeObservation{RequirementID: expectation.RequirementID, Status: "healthy"})
+	}
+	if o.joined() {
+		return CloudCoreVerifyObservation{
+			ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest, Status: "ready", Services: services, Probes: probes,
+		}, nil
 	}
 	binding, err := o.ownerIdentity.Verify(ctx)
 	if err != nil {
@@ -346,24 +477,36 @@ func (o *osCloudCoreOperations) ready(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if o == nil || o.workspaceRoot == "" || o.runner == nil || o.prober == nil || o.ownerIdentity == nil {
+	if o == nil || o.workspaceRoot == "" || o.runner == nil || o.prober == nil {
 		return errors.New("Cloud core operations are not initialized")
 	}
-	if o.name() != "cloud-core" && o.name() != "cloud-core-standalone" {
+	if !slices.Contains(cloudCoreRuntimeNames, o.name()) {
 		return errors.New("Cloud core operations have an unknown custody profile")
+	}
+	// Only the joined core runs without a local owner identity.
+	if (o.ownerIdentity == nil) != o.joined() {
+		return errors.New("the owner identity does not match the Cloud core custody profile")
 	}
 	return nil
 }
 
+// cloudCoreRuntimeNames are the runtime directories of the closed Cloud core
+// set; their Compose projects are "stackkit-" + name.
+var (
+	cloudCoreRuntimeNames    = []string{"cloud-core", "cloud-core-standalone", cloudJoinedCoreRuntimeName}
+	cloudCoreComposeProjects = []string{"stackkit-cloud-core", "stackkit-cloud-core-standalone", "stackkit-" + cloudJoinedCoreRuntimeName}
+)
+
 func (o *osCloudCoreOperations) persistCompose(project CloudCoreProject) (string, error) {
-	other := "cloud-core"
-	if o.name() == other {
-		other = "cloud-core-standalone"
-	}
-	if _, err := os.Lstat(filepath.Join(o.workspaceRoot, ".stackkit", "runtime", other, "compose.yaml")); err == nil {
-		return "", errors.New("Cloud core transition requires explicit reconciliation of the existing core custody")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return "", fmt.Errorf("inspect existing Cloud core custody: %w", err)
+	for _, other := range cloudCoreRuntimeNames {
+		if other == o.name() {
+			continue
+		}
+		if _, err := os.Lstat(filepath.Join(o.workspaceRoot, ".stackkit", "runtime", other, "compose.yaml")); err == nil {
+			return "", errors.New("the Cloud core transition requires explicit reconciliation of the existing core custody")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return "", fmt.Errorf("inspect existing Cloud core custody: %w", err)
+		}
 	}
 	runtimeDir := filepath.Join(o.workspaceRoot, ".stackkit", "runtime", o.name())
 	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
@@ -410,8 +553,11 @@ func (o *osCloudCoreOperations) name() string {
 
 func (o *osCloudCoreOperations) validateModule(project CloudCoreProject) error {
 	expected := cloudCoreModuleRef
-	if o.name() == "cloud-core-standalone" {
+	switch o.name() {
+	case "cloud-core-standalone":
 		expected = cloudStandaloneCoreModuleRef
+	case cloudJoinedCoreRuntimeName:
+		expected = cloudJoinedCoreModuleRef
 	}
 	if project.ModuleRef != expected {
 		return errors.New("Cloud operations profile differs from the authorized module")
@@ -444,13 +590,7 @@ func (osCloudCoreProcessRunner) Run(ctx context.Context, args []string, director
 		}
 		return output, nil
 	}
-	if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" || (args[2] != "stackkit-cloud-core" && args[2] != "stackkit-cloud-core-standalone") ||
-		args[3] != "-f" || filepath.Clean(args[4]) != args[4] || filepath.Base(args[4]) != "compose.yaml" || filepath.Dir(args[4]) != directory ||
-		(!slices.Equal(args[5:], []string{"up", "-d"}) && !slices.Equal(args[5:], []string{"ps", "--all", "--format", "json"}) &&
-			!slices.Equal(args[5:], []string{"config", "--format", "json"}) &&
-			!slices.Equal(args[5:], cloudSessionRestoreArgs) &&
-			!slices.Equal(args[5:], cloudSessionStopTinyAuthArgs) &&
-			!slices.Equal(args[5:], cloudCoreRecreateServerArgs)) {
+	if !validCloudCoreComposeArgs(args, directory) {
 		return nil, errors.New("Cloud core process runner rejected an unbounded command")
 	}
 	command := exec.CommandContext(ctx, "docker", args...) //nolint:gosec // exact finite arguments validated above
@@ -461,6 +601,26 @@ func (osCloudCoreProcessRunner) Run(ctx context.Context, args []string, director
 		return nil, &basementCoreProcessError{output: boundedBasementCoreProcessDiagnostic(output), cause: err}
 	}
 	return output, nil
+}
+
+// validCloudCoreComposeArgs admits the finite Compose operations of the
+// closed Cloud core projects. The session restore operations belong to the
+// Cloud Kit cores only; the joined core has no TinyAuth or session state.
+func validCloudCoreComposeArgs(args []string, directory string) bool {
+	if len(args) < 6 || args[0] != "compose" || args[1] != "--project-name" || !slices.Contains(cloudCoreComposeProjects, args[2]) ||
+		args[3] != "-f" || filepath.Clean(args[4]) != args[4] || filepath.Base(args[4]) != "compose.yaml" || filepath.Dir(args[4]) != directory {
+		return false
+	}
+	operation := args[5:]
+	for _, allowed := range [][]string{{"up", "-d"}, {"ps", "--all", "--format", "json"}, {"config", "--format", "json"}, cloudCoreRecreateServerArgs} {
+		if slices.Equal(operation, allowed) {
+			return true
+		}
+	}
+	if args[2] == "stackkit-"+cloudJoinedCoreRuntimeName {
+		return false
+	}
+	return slices.Equal(operation, cloudSessionRestoreArgs) || slices.Equal(operation, cloudSessionStopTinyAuthArgs)
 }
 
 func validCloudSessionComposeArgs(args []string, directory string) bool {

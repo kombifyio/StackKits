@@ -193,7 +193,7 @@ func (o *DokployWorkloadPreparation) ValidateDeployment(d SelectedPaaSWorkloadDe
 	}
 	if bundle.WorkloadRef != d.WorkloadRef || bundle.ModuleRef != d.ModuleRef || bundle.Release != d.Release ||
 		bundle.SiteRef != d.SiteRef || bundle.NodeRef != d.NodeRef || bundle.InstanceRef != d.InstanceRef ||
-		normalizeApplicationDeliveryRoute(bundle.Route) != normalizeApplicationDeliveryRoute(d.Route) {
+		!sameApplicationDeliveryRoute(bundle.Route, d.Route) {
 		return errors.New("Dokploy Vault artifact differs from the requested node, release or route")
 	}
 	return nil

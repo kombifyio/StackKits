@@ -2,6 +2,7 @@ package opentofu
 
 import (
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 
@@ -27,7 +28,7 @@ func admitCoolifyFilesDeployment(d nativehost.SelectedPaaSWorkloadDeployment) er
 		return err
 	}
 	if files.WorkloadRef != d.WorkloadRef || files.ModuleRef != d.ModuleRef || files.Release != d.Release ||
-		files.SiteRef != d.SiteRef || files.NodeRef != d.NodeRef || files.InstanceRef != d.InstanceRef || files.Route != d.Route {
+		files.SiteRef != d.SiteRef || files.NodeRef != d.NodeRef || files.InstanceRef != d.InstanceRef || !reflect.DeepEqual(files.Route, d.Route) {
 		return errors.New("Coolify Files artifact differs from its authorized workload, node, release or route")
 	}
 	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(d.Bundle)

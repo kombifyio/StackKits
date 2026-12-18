@@ -150,10 +150,16 @@ func materializeArchitectureV2LocalSecrets(workspaceRoot string, canonicalStackS
 		return 0, fmt.Errorf("decode canonical StackSpec secret authority: %w", err)
 	}
 	refs := map[string]struct{}{}
+	defaults := map[string][]byte{}
 	for name, workload := range spec.Workloads {
 		for slot, ref := range workload.SecretRefs {
-			if !externallyIssuedWorkloadSecret(name, slot) && strings.HasPrefix(strings.TrimSpace(ref), "secret://") {
-				refs[strings.TrimSpace(ref)] = struct{}{}
+			trimmed := strings.TrimSpace(ref)
+			if externallyIssuedWorkloadSecret(name, slot) || !strings.HasPrefix(trimmed, "secret://") {
+				continue
+			}
+			refs[trimmed] = struct{}{}
+			if material, ok := defaultIssuedWorkloadSecret(name, slot); ok {
+				defaults[trimmed] = material
 			}
 		}
 	}
@@ -163,7 +169,13 @@ func materializeArchitectureV2LocalSecrets(workspaceRoot string, canonicalStackS
 	}
 	sort.Strings(ordered)
 	for _, ref := range ordered {
-		if err := localevidence.MaterializeLocalSecret(workspaceRoot, ref); err != nil {
+		var err error
+		if material, ok := defaults[ref]; ok {
+			err = localevidence.EnsureLocalIssuedSecret(workspaceRoot, ref, material)
+		} else {
+			err = localevidence.MaterializeLocalSecret(workspaceRoot, ref)
+		}
+		if err != nil {
 			return 0, err
 		}
 	}

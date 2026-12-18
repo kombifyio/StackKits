@@ -413,6 +413,67 @@ acceptance rule for member evidence: exact tuple, StackInstance, plan, and
 admission, inside the validity window. The relay is one file each way after
 the admission.
 
+Member key pin. The Foundation Node pins the key it certifies first for a
+member node in `.stackkit/fleet/member-key-pins/<node>.json`
+(`stackkit.member-key-pin/v1`, mode 0600, Home-local and unsigned, changed only
+under the `member-key-pins` custody lock). The pin starts
+`pinned-first-contact`; certifying the pinned key again (a renewal or a new
+plan) keeps it, and any other key, or a pin of another StackInstance or Site,
+is refused with `member_key_pinned`. `stackkit fleet revoke-member-key --node
+<node>` moves the pin to `revoked`, records the key in the pin's revoked keys
+and marks the member's joined server entry `<stackId>/<node>` removed, so its
+identity state reads stop; it is idempotent and reports `already-revoked`. A
+revoked key is refused with `member_revoked` for good. After a revocation a new
+key is certified only when the Owner approves the step-up
+`member-key-replace`, bound to the StackInstance, node and both key IDs, with a
+passkey in the Hub ("Replace the key of <node> (request <code>)"); the
+workspace lock is released during that wait, and the plan, certificate and pin
+are decided again afterwards, so a revocation or another certification during
+the wait wins. The new pin is `pinned-owner-confirmed`. A revoked member stays
+in the Foundation Node's execution scope, so Home never applies its targets.
+Restoring the Foundation Node from a backup taken before a revocation restores
+the pin and the joined server entry, so Home trusts the revoked key again for
+certification, member identity joins and renewals; nothing off Home can
+remember the revocation in the first Beta. The restore is therefore not
+finished until `fleet revoke-member-key` has run again for every member
+revoked after the backup was taken.
+
+Member identity join. A Cloud member joins Home's identity Authority without
+an intermediate CA. Its request (`stackkit.homelab-member-join-request/v1`)
+names the StackInstance, the member tuple, the member key ID and a state-read
+client key, and is signed by the member key under the
+`stackkit.member-join-request/v1` domain. `stackkit identity join approve
+--member --request <file>` approves it on Home only when Home pins exactly that
+key for the StackInstance, Site and node and its own issued certificate for the
+key is valid (`member_join_unpinned`, `member_revoked`, `member_key_pinned`,
+`member_join_certificate`, then `member_join_signature`), with the hostnames
+Home's plan routes from the member. The Owner approves "Join <node> (request
+<code>)" with a passkey; after the wait the pin, the certificate and the
+hostnames are checked again under the pin and joined-servers locks, the bundle
+is signed, and only then the pin becomes `pinned-owner-confirmed` and the entry
+`<stackId>/<node>` is recorded with the member key ID and a 90-day expiry.
+`stackkit identity join renew --server <stackId>/<node>` re-signs the bundle
+without a passkey for the same client key while the entry is current and the
+pin is Owner-confirmed for the key the join was approved under; it updates only
+the hostnames and the expiry. On the member, `stackkit identity join
+install-renewal --bundle <file>` installs a renewal only when the Home key its
+fleet custody pinned signed it, it names the same Authority, member, client
+key, identity domain and root, carries no intermediate and no request nonce, is
+newer in both times, valid now and at most 90 days long.
+
+Plan update. Running `admit-member` again issues a newer admission for the
+same member. On the Cloud host, `stackkit fleet update-plan <admission>`
+requires the pinned Home key, the admission window, the same StackInstance,
+member and authority tuple and Inventory format, and an `issuedAt` after the
+held admission's (`member_plan_update_not_newer`,
+`member_plan_update_other_member`, `member_plan_update_inventory_format`). It
+recompiles and binds the plan, replaces the StackSpec by compare-and-swap
+against the held admission's normalized StackSpec hash, then, under the
+workspace lock, verifies the custody again and replaces the Inventory and the
+custody last, and writes a new key request for the same member key. The old
+certificate names the old plan and is refused until the Foundation Node
+certifies the key again. `fleet join` still refuses a changed plan.
+
 Host-scoped Apply. `generationartifact.VerifiedPlan.WithExecutionScope`
 projects the Apply requirements of a multi-host plan onto one host: its
 runtime targets, the health gates the runtime registry assigns to them, the
@@ -1346,9 +1407,11 @@ ADR-0045 Stage 1 executes every generation-time Compose artifact through an
 OpenTofu root that embeds the byte-identical Compose payload.
 `internal/architecturev2renderer/compose_payload_opentofu.go`
 (`RenderComposePayloadOpenTofu`) is the one generic wrapper; the Basement core,
-Basement core Lite, Cloud core and Cloud standalone core `opentofu` units (and
-the Basement Terramate `main.tf`) run their module's unchanged Compose pipeline
-for the same unit and wrap its bytes.
+Basement core Lite, Cloud core, Cloud standalone core and joined Cloud core
+`opentofu` units (and the Basement Terramate `main.tf`) run their module's
+unchanged Compose pipeline for the same unit and wrap its bytes. The joined
+Cloud core renders its root with project `stackkit-cloud-core-joined` and
+resource prefix `cloud_core_joined`; its executor binding is not wired yet.
 
 - Root location: the executor installs the generated `main.tf` at
   `.stackkit/runtime/<runtime>/opentofu/main.tf`, where `<runtime>` is the
@@ -1586,9 +1649,9 @@ both use it, so the files and the graph cannot disagree.
   (`required_version = "~> 0.17"`, the release pins 0.17.1). The runtime tree
   is not a Git repository, so ordering is explicit and no Git change detection
   is assumed.
-- Stacks and roles: `core` for Basement core, Basement core Lite, Cloud core
-  and Cloud standalone core (their Terramate unit emits `main.tf` and
-  `stack.tm.hcl`); `workload` for the ten selected-PaaS bundles (Immich,
+- Stacks and roles: `core` for Basement core, Basement core Lite, Cloud core,
+  Cloud standalone core and joined Cloud core (their Terramate unit emits
+  `main.tf` and `stack.tm.hcl`); `workload` for the ten selected-PaaS bundles (Immich,
   Immich Lite, Cloudreve, Vaultwarden, Pterodactyl, Private AI, Gitea,
   Paperless-ngx, Jellyfin, Home Assistant) at
   `platform/applications/<slug>/stack.tm.hcl`; `edge` for the Cloud public
@@ -2680,11 +2743,48 @@ Komodo is the first explicit exception: the initial `paas: komodo` contract uses
 
 StackKit must not add a second Traefik instance, an Nginx bridge container, a host-side proxy, or a browser/test-only forwarding workaround to make service URLs appear reachable. Such a path is a routing bypass, not production evidence. If StackKit later supports another PaaS without an integrated router, that adapter contract must explicitly include one StackKit-owned router and the generated dashboard/status output must label it as such.
 
+### Joined Cloud core (Modern Homelab)
+
+A Modern Homelab seeds workload `cloud-core` with alternative `joined` on the
+Cloud edge node. Module `stackkits-cloud-core-joined-runtime` runs only
+Traefik, the Docker socket proxy and `stackkit-server` with the Access Gate.
+It has no Pocket ID, TinyAuth, hub, MCP, client-setup or base-host route: the
+Home identity stays the only identity provider. The Cloud Kit cannot select
+`joined`, and a Modern plan cannot select the standalone Cloud core.
+
+- Compose project `stackkit-cloud-core-joined`, networks
+  `stackkit-cloud-core-joined` (application routing) and the internal
+  `stackkit-cloud-control-joined`; the only volume is the public TLS ACME
+  store. The artifact does not depend on the domain.
+- Public listeners: TCP 80 answers only ACME HTTP-01; TCP 443 carries the
+  application routers and the per-host gate launch routers, every one behind
+  `stackkit-access-gate-remote@docker`. Without an application route Traefik
+  ignores `stackkit-server` (`traefik.enable=false`), so the gate listener is
+  not reachable through a default router.
+- Loopback only: the Traefik ping listener (no insecure API) and the
+  `stackkit-server` API on `127.0.0.1:8082`.
+- Until the member identity join installs joined trust, the gate refuses
+  every remote request. DBSC POSTs pass the gate on a browser-session host
+  and are refused by the identity handler behind it. The joined core admits
+  only public human or human+device user routes
+  (`accessgatetable.JoinedCloudRouteRefusal`): the plan compiler and the
+  renderer refuse anonymous, workload, agent, sign-in and remote-opted-in
+  administration routes, which the gate would decide without a Homelab
+  session. Traefik reads
+  `stackkit-server` exactly when the gate table has a route.
+- The artifact check rebuilds the expected artifact from its route table
+  (no LAN listener) and compares byte for byte, so every launch router keeps
+  its full tuple and host.
+- The executor, CLI and runtime bindings for this core are not wired yet;
+  generation renders its Compose, OpenTofu and Terramate artifacts.
+
 ### StackKits MCP on every Core
 
 Every v2 Core module (Basement, Basement lite, Cloud and Cloud standalone)
 runs a `stackkit-server` component. The Core's own router publishes its MCP
-endpoint at `POST /mcp` on the base host. This is the owner principle that
+endpoint at `POST /mcp` on the base host. The joined Cloud core of a Modern
+Homelab (see [Joined Cloud core](#joined-cloud-core-modern-homelab)) also runs
+`stackkit-server`, but routes no MCP endpoint and no base host. This is the owner principle that
 every installation carries the StackKits MCP, just as it carries the CLI
 (the private ADR-0044 decision record).
 

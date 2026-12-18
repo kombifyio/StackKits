@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
@@ -24,6 +26,8 @@ const (
 	fleetMemberJoinResultSchema        = "stackkit.fleet-member-join-result/v1"
 	fleetMemberKeyCertifyResultSchema  = "stackkit.fleet-member-key-certify-result/v1"
 	fleetMemberKeyImportResultSchema   = "stackkit.fleet-member-key-import-result/v1"
+	fleetMemberKeyRevokeResultSchema   = "stackkit.fleet-member-key-revoke-result/v1"
+	fleetMemberPlanUpdateResultSchema  = "stackkit.fleet-member-plan-update-result/v1"
 	fleetMemberAdmissionRoot           = ".stackkit/fleet/member-admissions"
 	fleetMemberEvidenceKeyRequestPath  = ".stackkit/fleet/member-evidence-key-request.json"
 	fleetMemberEvidenceKeyRequestLabel = "member evidence key request"
@@ -50,6 +54,10 @@ type fleetCertifyMemberKeyOptions struct {
 	inventory string
 	output    string
 	validFor  time.Duration
+}
+
+type fleetRevokeMemberKeyOptions struct {
+	node string
 }
 
 type fleetMemberAdmissionResult struct {
@@ -88,6 +96,31 @@ type fleetMemberKeyCertifyResult struct {
 	EvidenceKeyID   string                       `json:"evidenceKeyId"`
 	Capability      string                       `json:"capability"`
 	ValidUntil      string                       `json:"validUntil"`
+	// PinState is Home's trust state of the member key after certification.
+	PinState string `json:"pinState"`
+}
+
+type fleetMemberKeyRevokeResult struct {
+	SchemaVersion       string `json:"schemaVersion"`
+	Outcome             string `json:"outcome"`
+	Node                string `json:"node"`
+	StackID             string `json:"stackId"`
+	KeyID               string `json:"keyId"`
+	PinState            string `json:"pinState"`
+	JoinedServerRemoved bool   `json:"joinedServerRemoved"`
+}
+
+type fleetMemberPlanUpdateResult struct {
+	SchemaVersion string                     `json:"schemaVersion"`
+	StackID       string                     `json:"stackId"`
+	PlanHash      string                     `json:"planHash"`
+	Binding       localevidence.LocalBinding `json:"localBinding"`
+	HomeKeyID     string                     `json:"homeKeyId"`
+	AdmittedAt    string                     `json:"admittedAt"`
+	// EvidenceKeyRequestPath is the request for the same member key at the
+	// new plan, which the member relays to the Foundation Node.
+	EvidenceKeyRequestPath string `json:"evidenceKeyRequestPath"`
+	EvidenceKeyID          string `json:"evidenceKeyId"`
 }
 
 type fleetMemberKeyImportResult struct {
@@ -127,7 +160,12 @@ StackKits version.
 Join also generates a member evidence key and writes one request file. The
 Home owner certifies it with certify-member-key; after import-member-key the
 member applies and verifies only its own Site/node/channel tuple and signs that
-evidence with the certified key.`,
+evidence with the certified key.
+
+The Foundation Node pins the first key it certifies for a member node and
+refuses any other key until revoke-member-key revoked it; a replacement then
+needs the Owner's passkey, and a revoked key is never trusted again. A joined
+member moves to a newer admission of its own tuple with update-plan.`,
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 	}
 	admitOptions := fleetAdmitMemberOptions{}
@@ -167,7 +205,13 @@ The certificate lets the member sign Apply and Verify evidence for its own
 Site/node/execution-channel tuple and nothing else: no enrollment, identity
 signing, credential issuance, ControlAuthority, or Owner authority. The
 Foundation Node records every certificate it issues and from then on leaves
-that member's local runtime targets to the member.`,
+that member's local runtime targets to the member.
+
+The first certified key of a member node is pinned (pinned-first-contact);
+the same key is certified again for a new plan, any other key is refused with
+member_key_pinned. After revoke-member-key, a new key is certified only when
+the Owner approves "Replace the key of <node>" with a passkey in the Hub
+(pinned-owner-confirmed); a revoked key is refused with member_revoked.`,
 		Example: `  # On the Foundation Node, with the request file the member relayed
   stackkit fleet certify-member-key member-evidence-key-request.json --output member-evidence-key.json`,
 		Args: cobra.ExactArgs(1),
@@ -178,6 +222,49 @@ that member's local runtime targets to the member.`,
 	certify.Flags().StringVar(&certifyOptions.inventory, "inventory", "", "Inventory declaring both execution channels (otherwise one conventional inventory file is selected)")
 	certify.Flags().StringVar(&certifyOptions.output, "output", "", "Additional workspace-confined certificate output to relay to the member")
 	certify.Flags().DurationVar(&certifyOptions.validFor, "valid-for", fleetmember.DefaultEvidenceKeyValidity, "Certificate validity (at most 2160h)")
+	revokeOptions := fleetRevokeMemberKeyOptions{}
+	revoke := &cobra.Command{
+		Use:   "revoke-member-key",
+		Short: "Revoke a Cloud member's evidence key on the Foundation Node",
+		Long: `End the Foundation Node's trust in a member node's evidence key.
+
+The key pin moves to revoked and the member's joined server entry is removed,
+so Home refuses that key for certification and its identity state reads from
+then on. A revoked key is never trusted again; a new key needs the Owner's
+passkey when it is certified. The member stays the executor of its own runtime
+targets. Running the command again completes an interrupted revocation and
+reports already-revoked.
+
+The pin and the joined server registry are Home-local files: restoring the
+Foundation Node from a backup taken before a revocation brings the revoked key
+back, so run revoke-member-key again after such a restore.`,
+		Example: `  # On the Foundation Node
+  stackkit fleet revoke-member-key --node cloud-edge`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return writeFleetFailure(cmd, runFleetRevokeMemberKey(cmd, deps, revokeOptions))
+		},
+	}
+	revoke.Flags().StringVar(&revokeOptions.node, "node", "", "Member node ID whose key pin is revoked")
+	updatePlan := &cobra.Command{
+		Use:   "update-plan <admission-file>",
+		Short: "Move this joined member to a newer admission of its own tuple",
+		Long: `Replace this member's plan with a newer Owner-signed admission.
+
+The admission must be signed by the pinned Home key, lie inside its join
+window, name the same StackInstance, member and authority tuple and Inventory
+format, and be issued after the admission this member holds. The member
+recompiles the admitted plan, replaces the StackSpec (compare-and-swap against
+the held admission), the Inventory, and its custody last, and writes a new
+member evidence key request for the Foundation Node to certify.`,
+		Example: `  # On the Foundation Node: stackkit fleet admit-member --node cloud-edge
+  # On the Cloud host, with the new admission
+  stackkit fleet update-plan member-admission.json`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return writeFleetFailure(cmd, runFleetUpdatePlan(cmd, deps, args[0]))
+		},
+	}
 	importKey := &cobra.Command{
 		Use:   "import-member-key <certificate-file>",
 		Short: "Import the Home owner certificate for this member's evidence key",
@@ -188,7 +275,7 @@ that member's local runtime targets to the member.`,
 			return writeFleetFailure(cmd, runFleetImportMemberKey(cmd, deps, args[0]))
 		},
 	}
-	command.AddCommand(admit, join, certify, importKey)
+	command.AddCommand(admit, join, certify, importKey, revoke, updatePlan)
 	return command
 }
 
@@ -292,7 +379,9 @@ func runFleetJoin(cmd *cobra.Command, deps fleetMemberCommandDeps, admissionPath
 		}
 		result := newFleetMemberJoinResult("already-joined", existing)
 		if err := deps.mutate(workspace, "fleet join", func() error {
-			return issueFleetMemberEvidenceKeyRequest(workspace, deps.now(), existing, &result)
+			var err error
+			result.EvidenceKeyRequestPath, result.EvidenceKeyID, err = issueFleetMemberEvidenceKeyRequest(workspace, deps.now(), existing)
+			return err
 		}); err != nil {
 			return err
 		}
@@ -340,7 +429,9 @@ func runFleetJoin(cmd *cobra.Command, deps fleetMemberCommandDeps, admissionPath
 	}
 	result := newFleetMemberJoinResult("joined", custody)
 	if err := deps.mutate(workspace, "fleet join", func() error {
-		return issueFleetMemberEvidenceKeyRequest(workspace, deps.now(), custody, &result)
+		var err error
+		result.EvidenceKeyRequestPath, result.EvidenceKeyID, err = issueFleetMemberEvidenceKeyRequest(workspace, deps.now(), custody)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -350,24 +441,23 @@ func runFleetJoin(cmd *cobra.Command, deps fleetMemberCommandDeps, admissionPath
 // issueFleetMemberEvidenceKeyRequest establishes the member evidence key
 // once and writes the proof-of-possession request the member relays to the
 // Foundation Node. The private key never leaves member custody.
-func issueFleetMemberEvidenceKeyRequest(workspace string, now time.Time, custody fleetmember.Custody, result *fleetMemberJoinResult) error {
+func issueFleetMemberEvidenceKeyRequest(workspace string, now time.Time, custody fleetmember.Custody) (string, string, error) {
 	key, err := localevidence.EstablishMemberEvidenceKey(workspace, custody.StackID, custody.Binding)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	request, err := fleetmember.NewEvidenceKeyRequest(custody, key, now)
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	document, err := json.MarshalIndent(request, "", "  ")
 	if err != nil {
-		return err
+		return "", "", err
 	}
 	if err := writeFederationPrivateAtomic(workspace, fleetMemberEvidenceKeyRequestPath, append(document, '\n')); err != nil {
-		return fmt.Errorf("persist %s: %w", fleetMemberEvidenceKeyRequestLabel, err)
+		return "", "", fmt.Errorf("persist %s: %w", fleetMemberEvidenceKeyRequestLabel, err)
 	}
-	result.EvidenceKeyRequestPath, result.EvidenceKeyID = fleetMemberEvidenceKeyRequestPath, key.KeyID
-	return nil
+	return fleetMemberEvidenceKeyRequestPath, key.KeyID, nil
 }
 
 func runFleetCertifyMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, requestPath string, options fleetCertifyMemberKeyOptions) error {
@@ -375,13 +465,10 @@ func runFleetCertifyMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, r
 	if err != nil {
 		return err
 	}
-	owner, err := localevidence.LoadOwnerCustody(workspace)
-	if err != nil {
+	// A workspace without the Owner custody is refused before any lock file
+	// is created; the custody is read again inside each locked step.
+	if _, err := localevidence.LoadOwnerCustody(workspace); err != nil {
 		return fmt.Errorf("fleet certify-member-key requires the Home owner custody: %w", err)
-	}
-	ownerRef, keyID, public, err := localevidence.OwnerVerificationKey(workspace)
-	if err != nil {
-		return err
 	}
 	raw, err := fleetmember.ReadBounded(resolveFleetInputPath(workspace, requestPath))
 	if err != nil {
@@ -394,56 +481,176 @@ func runFleetCertifyMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, r
 			return err
 		}
 	}
-	var result fleetMemberKeyCertifyResult
-	err = deps.mutate(workspace, "fleet certify-member-key", func() error {
-		_, _, _, resolved, err := compileFleetPlan(workspace, options.inventory, "fleet certify-member-key")
-		if err != nil {
-			return err
-		}
-		certificate, err := fleetmember.Certify(fleetmember.CertifyRequest{
-			Request: raw, Plan: resolved.Plan, Authority: owner.Binding,
-			OwnerRef: ownerRef, KeyID: keyID, PublicKey: public,
-			Now: deps.now(), ValidFor: options.validFor,
-		})
-		if err != nil {
-			return err
-		}
-		signing, err := certificate.SigningBytes()
-		if err != nil {
-			return err
-		}
-		certificate.Signature, err = localevidence.SignOwnerMemberEvidenceKey(workspace, signing)
-		if err != nil {
-			return err
-		}
-		document, err := json.MarshalIndent(certificate, "", "  ")
-		if err != nil {
-			return err
-		}
-		document = append(document, '\n')
-		record := fleetmember.IssuedEvidenceKeysRoot + "/" + certificate.Member.NodeRef + ".json"
-		if err := writeFederationPrivateAtomic(workspace, record, document); err != nil {
-			return fmt.Errorf("record issued member evidence key certificate: %w", err)
-		}
-		certificatePath := record
-		if output != "" {
-			if err := writeFederationPrivateAtomic(workspace, output, document); err != nil {
+	// The workspace lock is taken for each step and released during the
+	// Owner's step-up wait for a key replacement; the Owner custody, the plan
+	// and the pin are read again after it.
+	commit, err := identity.CertifyHomeMemberKey(commandContext(cmd), workspace, identity.HomeMemberKeyCertification{
+		Request: raw,
+		Locked: func(step func() error) error {
+			return deps.mutate(workspace, "fleet certify-member-key", step)
+		},
+		Certify: func(now time.Time) (fleetmember.EvidenceKeyCertificate, error) {
+			owner, err := localevidence.LoadOwnerCustody(workspace)
+			if err != nil {
+				return fleetmember.EvidenceKeyCertificate{}, fmt.Errorf("fleet certify-member-key requires the Home owner custody: %w", err)
+			}
+			ownerRef, keyID, public, err := localevidence.OwnerVerificationKey(workspace)
+			if err != nil {
+				return fleetmember.EvidenceKeyCertificate{}, err
+			}
+			_, _, _, resolved, err := compileFleetPlan(workspace, options.inventory, "fleet certify-member-key")
+			if err != nil {
+				return fleetmember.EvidenceKeyCertificate{}, err
+			}
+			return fleetmember.Certify(fleetmember.CertifyRequest{
+				Request: raw, Plan: resolved.Plan, Authority: owner.Binding,
+				OwnerRef: ownerRef, KeyID: keyID, PublicKey: public,
+				Now: now, ValidFor: options.validFor,
+			})
+		},
+		Approve: func(ctx context.Context, action identity.HomeStepUpAction, summary string) error {
+			return awaitIdentityOwnerStepUp(ctx, cmd, workspace, action, summary)
+		},
+		// The --output copy is written under the same workspace lock as the
+		// certification it copies.
+		Record: func(commit fleetmember.CertificationCommit) error {
+			if output == "" {
+				return nil
+			}
+			if err := writeFederationPrivateAtomic(workspace, output, commit.Document); err != nil {
 				return fmt.Errorf("persist member evidence key certificate: %w", err)
 			}
-			certificatePath = output
-		}
-		result = fleetMemberKeyCertifyResult{
-			SchemaVersion: fleetMemberKeyCertifyResultSchema, CertificatePath: certificatePath, RecordPath: record,
-			StackID: certificate.StackID, PlanHash: certificate.PlanHash, Member: certificate.Member,
-			EvidenceKeyID: certificate.Key.KeyID, Capability: certificate.Capability,
-			ValidUntil: certificate.ValidUntil.Format(time.RFC3339),
-		}
-		return nil
+			return nil
+		},
+		Now: deps.now,
 	})
 	if err != nil {
 		return err
 	}
-	return writeCommandResult(cmd, cmd.CommandPath(), result)
+	certificatePath := commit.RecordPath
+	if output != "" {
+		certificatePath = output
+	}
+	certificate := commit.Certificate
+	return writeCommandResult(cmd, cmd.CommandPath(), fleetMemberKeyCertifyResult{
+		SchemaVersion: fleetMemberKeyCertifyResultSchema, CertificatePath: certificatePath, RecordPath: commit.RecordPath,
+		StackID: certificate.StackID, PlanHash: certificate.PlanHash, Member: certificate.Member,
+		EvidenceKeyID: certificate.Key.KeyID, Capability: certificate.Capability,
+		ValidUntil: certificate.ValidUntil.Format(time.RFC3339), PinState: string(commit.Pin.State),
+	})
+}
+
+func runFleetRevokeMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, options fleetRevokeMemberKeyOptions) error {
+	node := strings.TrimSpace(options.node)
+	if node == "" {
+		return errors.New("fleet revoke-member-key requires --node")
+	}
+	workspace, err := federationWorkspace(deps.workspace())
+	if err != nil {
+		return err
+	}
+	// The revocation takes only the pin and joined-servers locks, never the
+	// workspace lock, so an apply or a pending key replacement cannot hold
+	// it off.
+	revocation, err := identity.RevokeHomeMemberKey(workspace, node, deps.now())
+	if err != nil {
+		return err
+	}
+	outcome := "revoked"
+	if revocation.AlreadyRevoked {
+		outcome = "already-revoked"
+	}
+	return writeCommandResult(cmd, cmd.CommandPath(), fleetMemberKeyRevokeResult{
+		SchemaVersion: fleetMemberKeyRevokeResultSchema, Outcome: outcome, Node: revocation.Pin.Member.NodeRef,
+		StackID: revocation.Pin.StackID, KeyID: revocation.Pin.KeyID, PinState: string(revocation.Pin.State),
+		JoinedServerRemoved: revocation.JoinedServerRemoved,
+	})
+}
+
+func runFleetUpdatePlan(cmd *cobra.Command, deps fleetMemberCommandDeps, admissionPath string) error {
+	workspace, err := federationWorkspace(deps.workspace())
+	if err != nil {
+		return err
+	}
+	raw, err := readFleetAdmission(workspace, admissionPath)
+	if err != nil {
+		return err
+	}
+	custody, err := fleetmember.LoadCustody(workspace)
+	if fleetmember.IsNotMember(err) {
+		return errors.New("fleet update-plan runs on a joined member; this workspace holds no member custody")
+	}
+	if err != nil {
+		return err
+	}
+	verified, err := fleetmember.VerifyPlanUpdate(custody, raw, deps.now())
+	if err != nil {
+		return err
+	}
+	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
+	if err != nil {
+		return fmt.Errorf("load embedded Architecture v2 authority: %w", err)
+	}
+	resolved, err := service.Resolve(architecturev2.ResolveInput{StackSpec: verified.StackSpec, Inventory: verified.Inventory})
+	if err != nil {
+		return fmt.Errorf("recompile the admitted plan: %w", err)
+	}
+	if err := verified.BindPlan(resolved.Plan); err != nil {
+		return err
+	}
+	// The compare-and-swap expects the CUE-normalized hash of the StackSpec
+	// the held custody admitted, the hash the store compares, so an update
+	// that raced another one never replaces the StackSpec that one stored.
+	heldSpec, err := custody.AdmittedStackSpec()
+	if err != nil {
+		return err
+	}
+	held, err := service.ValidateStackSpec(heldSpec)
+	if err != nil {
+		return fmt.Errorf("normalize the held admitted StackSpec: %w", err)
+	}
+	specPath, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile)
+	if err != nil {
+		return err
+	}
+	persisted, err := stackspecintent.Persist(stackspecintent.Request{
+		WorkspaceRoot: workspace, SpecPath: specPath, Candidate: verified.StackSpec,
+		ExpectedSpecHash: held.SpecHash, BuildVersion: version, Authority: service,
+	})
+	if err != nil {
+		return fmt.Errorf("persist the admitted StackSpec: %w", err)
+	}
+	var updated fleetmember.Custody
+	var requestPath, evidenceKeyID string
+	err = deps.mutate(workspace, "fleet update-plan", func() error {
+		stored, _, err := readFleetStackSpec(workspace)
+		if err != nil {
+			return err
+		}
+		current, err := service.ValidateStackSpec(stored)
+		if err != nil || current.SpecHash != persisted.SpecHash {
+			return errors.New("the stored StackSpec changed after the admitted one was stored; run fleet update-plan again")
+		}
+		updated, err = fleetmember.CommitPlanUpdate(workspace, raw, deps.now(), func(admitted fleetmember.Verified) error {
+			return replaceFleetMemberInventory(workspace, admitted)
+		})
+		if err != nil {
+			return err
+		}
+		// The key request for the new plan is written under the same lock,
+		// so a later update can never be overwritten by this one's request.
+		requestPath, evidenceKeyID, err = issueFleetMemberEvidenceKeyRequest(workspace, deps.now(), updated)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return writeCommandResult(cmd, cmd.CommandPath(), fleetMemberPlanUpdateResult{
+		SchemaVersion: fleetMemberPlanUpdateResultSchema, StackID: updated.StackID, PlanHash: updated.PlanHash,
+		Binding: updated.Binding, HomeKeyID: updated.Verifier.KeyID,
+		AdmittedAt:             updated.Admission.IssuedAt.Format(time.RFC3339),
+		EvidenceKeyRequestPath: requestPath, EvidenceKeyID: evidenceKeyID,
+	})
 }
 
 func runFleetImportMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, certificatePath string) error {
@@ -586,6 +793,19 @@ func persistFleetMemberInventory(workspace string, verified fleetmember.Verified
 		return nil
 	}
 	target := filepath.Join(workspace, ".stackkit", "inventory."+verified.Admission.Inventory.Format)
+	return persistInventoryDocument(target, verified.Inventory)
+}
+
+// replaceFleetMemberInventory installs the Inventory of a plan update at the
+// existing conventional Inventory path, or .stackkit/inventory.<format>.
+func replaceFleetMemberInventory(workspace string, verified fleetmember.Verified) error {
+	_, target, err := locateArchitectureV2Inventory(workspace, "")
+	if err != nil {
+		return err
+	}
+	if target == "" {
+		target = filepath.Join(workspace, ".stackkit", "inventory."+verified.Admission.Inventory.Format)
+	}
 	return persistInventoryDocument(target, verified.Inventory)
 }
 

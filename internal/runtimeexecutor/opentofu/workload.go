@@ -131,6 +131,13 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 		filepath.Join(workspace, filepath.FromSlash(relative)) != filepath.Join(prepared.Directory, RootDirName) {
 		return nativehost.SelectedPaaSApplyReceipt{}, errors.New("native workload project is not the stack graph runtime root")
 	}
+	registryDir, pullNever, err := nativehost.WikiRegistryApplyAuthority(prepared.ProjectName, prepared.Directory)
+	if err != nil {
+		return nativehost.SelectedPaaSApplyReceipt{}, err
+	}
+	if registryDir != "" {
+		environment = append(environment, "DOCKER_CONFIG="+registryDir)
+	}
 	var config []byte
 	var parityGaps []string
 	if nativeDocker {
@@ -142,7 +149,7 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 			return nativehost.SelectedPaaSApplyReceipt{}, err
 		}
 		config, parityGaps = nativeRoot.Config, nativeRoot.ParityGaps
-	} else if config, err = RenderWorkloadRoot(prepared); err != nil {
+	} else if config, err = renderWorkloadRootWithPull(prepared, pullNever); err != nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, err
 	}
 	lock, err := providers.LockForConfiguration(config)
@@ -291,9 +298,13 @@ func (o *WorkloadOperations) ValidateWorkloadObservation(deployment nativehost.S
 // project: the byte-identical Compose payload, the native project name, and
 // a reference to the private .env (never its content).
 func RenderWorkloadRoot(prepared nativehost.NativeWorkloadCompose) ([]byte, error) {
+	return renderWorkloadRootWithPull(prepared, false)
+}
+
+func renderWorkloadRootWithPull(prepared nativehost.NativeWorkloadCompose, pullNever bool) ([]byte, error) {
 	return architecturev2renderer.RenderComposePayloadOpenTofu(architecturev2renderer.ComposePayloadSpec{
 		ResourcePrefix: workloadResourcePrefix, ProjectName: prepared.ProjectName,
-		Compose: prepared.Compose, EnvFile: prepared.EnvFile, NoWait: !prepared.Wait,
+		Compose: prepared.Compose, EnvFile: prepared.EnvFile, NoWait: !prepared.Wait, PullNever: pullNever,
 	})
 }
 

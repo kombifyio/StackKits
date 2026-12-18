@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
@@ -55,7 +56,7 @@ func validateRuntipiAPIRequest(workspace string, d nativehost.SelectedPaaSWorklo
 	}
 	if bundle.WorkloadRef != d.WorkloadRef || bundle.ModuleRef != d.ModuleRef || bundle.Release != d.Release ||
 		bundle.SiteRef != d.SiteRef || bundle.NodeRef != d.NodeRef || bundle.InstanceRef != d.InstanceRef ||
-		bundle.Route != d.Route {
+		!reflect.DeepEqual(bundle.Route, d.Route) {
 		return errors.New("Runtipi Files artifact differs from the requested node, release or route")
 	}
 	return nil

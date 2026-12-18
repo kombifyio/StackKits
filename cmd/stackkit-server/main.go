@@ -32,6 +32,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/api"
 	"github.com/kombifyio/stackkits/internal/auth"
 	"github.com/kombifyio/stackkits/internal/auth/cookiescrubber"
+	"github.com/kombifyio/stackkits/internal/auth/gateserver"
 	"github.com/kombifyio/stackkits/internal/federationcontrol"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localorigin"
@@ -236,7 +237,7 @@ func main() {
 		if err := identity.RecordHomeAuthorityHosts(identityRoot, accessGateHosts(table)); err != nil {
 			slog.Warn("the Access Gate hosts were not recorded for joins", "error", err)
 		}
-		gateServer, gateErr := newAccessGateServer(identityRoot, *accessGateListen, table)
+		gateServer, gateErr := gateserver.New(identityRoot, *accessGateListen, table)
 		if gateErr != nil {
 			slog.Error("access gate configuration rejected", "error", gateErr)
 			os.Exit(1)

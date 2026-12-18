@@ -180,6 +180,8 @@ type RenderUnit struct {
 	declaredOutputRef          []string
 	networkDomainBase          string
 	networkSubdomainPrefix     string
+	networkOwnedZones          []string
+	signInHost                 string
 	accelerator                *ModuleAccelerator
 }
 
@@ -305,6 +307,15 @@ func (u RenderUnit) NetworkSubdomainPrefix() (string, bool) {
 	return optionalAccessor(u.networkSubdomainPrefix)
 }
 
+// NetworkOwnedZones are the owner-controlled custom zones next to the primary
+// domain (network.configuration.domain.ownedZones).
+func (u RenderUnit) NetworkOwnedZones() []string {
+	return append([]string(nil), u.networkOwnedZones...)
+}
+
+// SignInHost is the homelab's compiled Pocket ID host (identity.signIn.host).
+func (u RenderUnit) SignInHost() (string, bool) { return optionalAccessor(u.signInHost) }
+
 func optionalAccessor(value string) (string, bool) { return value, value != "" }
 
 // ModuleAccelerator returns the module's selected accelerator profile; false
@@ -414,6 +425,8 @@ func renderProjection(ctx context.Context, projection renderPlan, canonical []by
 			for _, instance := range contract.instances {
 				unit := newRenderUnit(module.id, contract, instance, projection.networkDomainBase, projection.networkSubdomainPrefix)
 				unit.dataProfile = projection.dataProfile
+				unit.networkOwnedZones = append([]string(nil), projection.networkOwnedZones...)
+				unit.signInHost = projection.signInHost
 				unit.localNetwork = projection.localNetwork
 				unit.offlineBundle = projection.offlineBundle
 				if err := unit.bindSiteListeners(projection.listenerAddresses); err != nil {

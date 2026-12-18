@@ -10230,6 +10230,16 @@
       },
       {
         "governanceMatches": [
+          "stackkits-cloud-core-joined-runtime"
+        ],
+        "matches": [
+          "stackkits-cloud-core"
+        ],
+        "module": "stackkits-cloud-core-joined-runtime",
+        "provider": "stackkits-cloud-core"
+      },
+      {
+        "governanceMatches": [
           "stackkits-basement-core-runtime"
         ],
         "matches": [
@@ -11277,6 +11287,13 @@
           "stackkits-public-tls-contract"
         ],
         "module": "stackkits-cloud-core-standalone-runtime",
+        "requires": "stackkits-public-tls-contract"
+      },
+      {
+        "matches": [
+          "stackkits-public-tls-contract"
+        ],
+        "module": "stackkits-cloud-core-joined-runtime",
         "requires": "stackkits-public-tls-contract"
       },
       {
@@ -12881,6 +12898,13 @@
           "stackkits-cloud-core-standalone-runtime"
         ],
         "module": "stackkits-cloud-core-standalone-runtime",
+        "provider": "stackkits-cloud-core"
+      },
+      {
+        "matches": [
+          "stackkits-cloud-core-joined-runtime"
+        ],
+        "module": "stackkits-cloud-core-joined-runtime",
         "provider": "stackkits-cloud-core"
       },
       {
@@ -16869,6 +16893,64 @@
                 }
               ],
               "moduleID": "stackkits-cloud-core-runtime",
+              "moduleSiteKinds": [
+                {
+                  "kind": "cloud",
+                  "matches": [
+                    "cloud"
+                  ]
+                }
+              ],
+              "providerSiteKinds": [
+                {
+                  "workloadCoverage": [
+                    {
+                      "kind": "cloud",
+                      "matches": [
+                        "cloud"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "runtimeDelivery": [
+                "stackkit"
+              ],
+              "runtimeKind": [
+                "container"
+              ],
+              "secretRefs": [],
+              "serviceMatches": [
+                {
+                  "unitID": "compose"
+                },
+                {
+                  "unitID": "opentofu"
+                },
+                {
+                  "unitID": "terramate"
+                }
+              ],
+              "settingsRefs": []
+            }
+          ],
+          "providerMatches": [
+            {
+              "capabilityAliasForbidden": [],
+              "providerID": "stackkits-cloud-core",
+              "workloadOwnership": [
+                "cloud-core"
+              ]
+            }
+          ],
+          "workloadID": "cloud-core"
+        },
+        {
+          "alternativeID": "joined",
+          "moduleMatches": [
+            {
+              "capabilityProvides": [],
+              "moduleID": "stackkits-cloud-core-joined-runtime",
               "moduleSiteKinds": [
                 {
                   "kind": "cloud",
@@ -28990,6 +29072,641 @@
           "serviceRef": "base"
         }
       ],
+      "supportedSiteKinds": [
+        "cloud"
+      ]
+    },
+    {
+      "computeProfiles": {
+        "standard": {
+          "components": [
+            "router",
+            "socket-proxy",
+            "stackkit-server"
+          ],
+          "degradations": [
+            "paas-management-omitted"
+          ],
+          "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+          "executable": true,
+          "hostFloor": {
+            "minCpuCores": 1,
+            "minRamGB": 1,
+            "minStorageGB": 10
+          },
+          "maturity": "experimental",
+          "provenance": {
+            "hostFloor": {
+              "ref": "Kombify host floor support policy",
+              "source": "policy"
+            },
+            "recommended": {
+              "ref": "Kombify recommended sizing policy",
+              "source": "policy"
+            }
+          },
+          "realization": "apply-ready",
+          "recommended": {
+            "cpuCores": 1,
+            "ramGB": 1,
+            "storageGB": 10
+          }
+        }
+      },
+      "defaultComputeProfile": "standard",
+      "evidence": [
+        "cloud-core-runtime-evidence"
+      ],
+      "health": [
+        {
+          "expectedStatuses": [
+            200
+          ],
+          "id": "cloud-router-http",
+          "kind": "http",
+          "path": "/ping",
+          "phase": "post-apply",
+          "port": 8080,
+          "timeoutSeconds": 30
+        },
+        {
+          "expectedStatuses": [
+            200
+          ],
+          "id": "cloud-stackkit-server-http",
+          "kind": "http",
+          "path": "/health",
+          "phase": "post-apply",
+          "port": 8082,
+          "timeoutSeconds": 30
+        }
+      ],
+      "metadata": {
+        "description": "Cloud member core of a Modern Homelab on standalone Compose: routing and the remote Access Gate only; identity, the hub, PaaS management and backup stay on Home.",
+        "id": "stackkits-cloud-core-joined-runtime",
+        "version": "1.0.0"
+      },
+      "nodeSelection": {
+        "authority": "non-control-authority-sites",
+        "controlPlaneMembers": "exclude",
+        "requiredRoles": [
+          "edge",
+          "worker"
+        ]
+      },
+      "providerRef": "stackkits-cloud-core",
+      "provides": [],
+      "realizationSupport": {
+        "artifacts": {
+          "contracts": [
+            {
+              "compatibleTargets": [
+                "compose"
+              ],
+              "format": "yaml",
+              "id": "cloud-core-joined-compose",
+              "kind": "compose",
+              "mode": "0640",
+              "outputRef": "platform/cloud-core-joined/compose.yaml",
+              "required": true,
+              "unitRef": "compose"
+            },
+            {
+              "compatibleTargets": [
+                "opentofu"
+              ],
+              "format": "hcl",
+              "id": "cloud-core-joined-opentofu",
+              "kind": "opentofu",
+              "mode": "0640",
+              "outputRef": "platform/cloud-core-joined/main.tf",
+              "required": true,
+              "unitRef": "opentofu"
+            },
+            {
+              "compatibleTargets": [
+                "terramate"
+              ],
+              "format": "hcl",
+              "id": "cloud-core-joined-terramate-opentofu",
+              "kind": "terramate",
+              "mode": "0640",
+              "outputRef": "platform/cloud-core-joined/main.tf",
+              "required": true,
+              "unitRef": "terramate"
+            },
+            {
+              "compatibleTargets": [
+                "terramate"
+              ],
+              "format": "hcl",
+              "id": "cloud-core-joined-terramate-stack",
+              "kind": "terramate",
+              "mode": "0640",
+              "outputRef": "platform/cloud-core-joined/stack.tm.hcl",
+              "required": true,
+              "unitRef": "terramate"
+            }
+          ],
+          "outputBindings": [
+            {
+              "artifactRef": "cloud-core-joined-compose",
+              "outputRef": "platform/cloud-core-joined/compose.yaml",
+              "unitRef": "compose"
+            },
+            {
+              "artifactRef": "cloud-core-joined-opentofu",
+              "outputRef": "platform/cloud-core-joined/main.tf",
+              "unitRef": "opentofu"
+            },
+            {
+              "artifactRef": "cloud-core-joined-terramate-opentofu",
+              "outputRef": "platform/cloud-core-joined/main.tf",
+              "unitRef": "terramate"
+            },
+            {
+              "artifactRef": "cloud-core-joined-terramate-stack",
+              "outputRef": "platform/cloud-core-joined/stack.tm.hcl",
+              "unitRef": "terramate"
+            }
+          ],
+          "requiredRefs": [
+            "cloud-core-joined-compose",
+            "cloud-core-joined-opentofu",
+            "cloud-core-joined-terramate-opentofu",
+            "cloud-core-joined-terramate-stack"
+          ]
+        },
+        "compatibleRendererRefs": [
+          "stackkit"
+        ],
+        "contractVersion": "1.0.0",
+        "evidence": {
+          "requiredRefs": [
+            "cloud-core-runtime-evidence"
+          ]
+        },
+        "inputs": {
+          "contractComplete": true,
+          "requiredRefs": [
+            "tinyauth-route-acls"
+          ]
+        },
+        "level": "apply-ready",
+        "planInputs": {
+          "contractComplete": true,
+          "requiredRefs": []
+        },
+        "scope": "concrete"
+      },
+      "renderUnits": [
+        {
+          "applyMode": "runtime",
+          "compatibleTargets": [
+            "compose"
+          ],
+          "contractHash": "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd",
+          "id": "compose",
+          "inputBindings": [
+            {
+              "cardinality": "list",
+              "required": true,
+              "sourceRef": "network.routes",
+              "targetRef": "tinyauth-route-acls",
+              "valueType": "authority-bound-service-route-list-v4"
+            }
+          ],
+          "kind": "compose",
+          "outputs": [
+            "platform/cloud-core-joined/compose.yaml"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [],
+          "providesInterfaces": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-http",
+              "listenerGroupRef": "public-web",
+              "port": 80,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 80,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-https",
+              "listenerGroupRef": "public-web",
+              "port": 443,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 443,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "router",
+              "exposure": "remote-private",
+              "id": "router-admin",
+              "port": 8080,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8080,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-direct",
+              "port": 8082,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8082,
+              "transport": "tcp"
+            }
+          ],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [
+            {
+              "allowedExposures": [
+                "remote-private"
+              ],
+              "allowedIngressProtocols": [
+                "https"
+              ],
+              "healthRef": "cloud-stackkit-server-http",
+              "ingressAuth": "none",
+              "originSelector": "single-site",
+              "requiredPrivilege": "sign-in",
+              "serviceRef": "gate",
+              "targetPort": 8083,
+              "upstreamProtocol": "http"
+            }
+          ],
+          "templateRef": "builtin://cloud/core-joined/compose/v1.yaml",
+          "version": "1.0.0"
+        },
+        {
+          "applyMode": "runtime",
+          "compatibleTargets": [
+            "opentofu"
+          ],
+          "contractHash": "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a",
+          "id": "opentofu",
+          "inputBindings": [
+            {
+              "cardinality": "list",
+              "required": true,
+              "sourceRef": "network.routes",
+              "targetRef": "tinyauth-route-acls",
+              "valueType": "authority-bound-service-route-list-v4"
+            }
+          ],
+          "kind": "opentofu",
+          "outputs": [
+            "platform/cloud-core-joined/main.tf"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [],
+          "providesInterfaces": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-http",
+              "listenerGroupRef": "public-web",
+              "port": 80,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 80,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-https",
+              "listenerGroupRef": "public-web",
+              "port": 443,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 443,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "router",
+              "exposure": "remote-private",
+              "id": "router-admin",
+              "port": 8080,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8080,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-direct",
+              "port": 8082,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8082,
+              "transport": "tcp"
+            }
+          ],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [
+            {
+              "allowedExposures": [
+                "remote-private"
+              ],
+              "allowedIngressProtocols": [
+                "https"
+              ],
+              "healthRef": "cloud-stackkit-server-http",
+              "ingressAuth": "none",
+              "originSelector": "single-site",
+              "requiredPrivilege": "sign-in",
+              "serviceRef": "gate",
+              "targetPort": 8083,
+              "upstreamProtocol": "http"
+            }
+          ],
+          "templateRef": "builtin://cloud/core-joined/opentofu/v1.tf",
+          "version": "1.0.0"
+        },
+        {
+          "applyMode": "runtime",
+          "compatibleTargets": [
+            "terramate"
+          ],
+          "contractHash": "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4",
+          "id": "terramate",
+          "inputBindings": [
+            {
+              "cardinality": "list",
+              "required": true,
+              "sourceRef": "network.routes",
+              "targetRef": "tinyauth-route-acls",
+              "valueType": "authority-bound-service-route-list-v4"
+            }
+          ],
+          "kind": "terramate",
+          "outputs": [
+            "platform/cloud-core-joined/main.tf",
+            "platform/cloud-core-joined/stack.tm.hcl"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [],
+          "providesInterfaces": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-http",
+              "listenerGroupRef": "public-web",
+              "port": 80,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 80,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "0.0.0.0",
+              "componentRef": "router",
+              "exposure": "public",
+              "id": "web-https",
+              "listenerGroupRef": "public-web",
+              "port": 443,
+              "sharing": "virtual-host",
+              "sourceServiceRefs": [],
+              "targetPort": 443,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "router",
+              "exposure": "remote-private",
+              "id": "router-admin",
+              "port": 8080,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8080,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-direct",
+              "port": 8082,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 8082,
+              "transport": "tcp"
+            }
+          ],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [
+            {
+              "allowedExposures": [
+                "remote-private"
+              ],
+              "allowedIngressProtocols": [
+                "https"
+              ],
+              "healthRef": "cloud-stackkit-server-http",
+              "ingressAuth": "none",
+              "originSelector": "single-site",
+              "requiredPrivilege": "sign-in",
+              "serviceRef": "gate",
+              "targetPort": 8083,
+              "upstreamProtocol": "http"
+            }
+          ],
+          "templateRef": "builtin://cloud/core-joined/terramate/v1",
+          "version": "1.0.0"
+        }
+      ],
+      "renderVariants": [
+        {
+          "artifactRefs": [
+            "cloud-core-joined-compose"
+          ],
+          "contractHash": "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd",
+          "id": "compose",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "compose",
+          "unitRefs": [
+            "compose"
+          ]
+        },
+        {
+          "artifactRefs": [
+            "cloud-core-joined-opentofu"
+          ],
+          "contractHash": "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a",
+          "id": "opentofu",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "opentofu",
+          "unitRefs": [
+            "opentofu"
+          ]
+        },
+        {
+          "artifactRefs": [
+            "cloud-core-joined-terramate-opentofu",
+            "cloud-core-joined-terramate-stack"
+          ],
+          "contractHash": "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4",
+          "id": "terramate",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "tinyauth-route-acls"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "terramate",
+          "unitRefs": [
+            "terramate"
+          ]
+        }
+      ],
+      "requires": [
+        "stackkits-public-tls-contract"
+      ],
+      "rilActionPrimitives": [],
+      "role": "workload",
+      "runtime": {
+        "components": [
+          {
+            "dependsOn": [
+              "socket-proxy"
+            ],
+            "health": {
+              "kind": "http",
+              "path": "/ping",
+              "port": 8080
+            },
+            "id": "router",
+            "image": {
+              "digest": "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8",
+              "ref": "ghcr.io/traefik/traefik:v3"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [
+              "cloud-core",
+              "cloud-control"
+            ],
+            "resources": {
+              "memoryLimit": "256m"
+            },
+            "role": "application"
+          },
+          {
+            "dependsOn": [],
+            "health": {
+              "kind": "image"
+            },
+            "id": "socket-proxy",
+            "image": {
+              "digest": "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476",
+              "ref": "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [
+              "cloud-control"
+            ],
+            "resources": {
+              "memoryLimit": "128m"
+            },
+            "role": "application"
+          },
+          {
+            "dependsOn": [],
+            "health": {
+              "kind": "http",
+              "path": "/health",
+              "port": 8082
+            },
+            "id": "stackkit-server",
+            "image": {
+              "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+              "ref": "docker.io/library/alpine:3.24"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [
+              "cloud-core"
+            ],
+            "resources": {
+              "memoryLimit": "256m"
+            },
+            "role": "application"
+          }
+        ],
+        "delivery": "stackkit",
+        "engine": "docker",
+        "entryComponentRef": "stackkit-server",
+        "execution": "executable",
+        "image": {
+          "digest": "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+          "ref": "docker.io/library/alpine:3.24"
+        },
+        "kind": "container"
+      },
+      "runtimeRequirements": {
+        "minCpuCores": 1,
+        "minRamGB": 1,
+        "minStorageGB": 10
+      },
+      "serviceControls": [],
       "supportedSiteKinds": [
         "cloud"
       ]
@@ -63880,7 +64597,8 @@
         "moduleRefs": {
           "optional": [
             "stackkits-cloud-core-runtime",
-            "stackkits-cloud-core-standalone-runtime"
+            "stackkits-cloud-core-standalone-runtime",
+            "stackkits-cloud-core-joined-runtime"
           ],
           "required": []
         }
@@ -69617,6 +70335,41 @@
           "route": {
             "healthRef": "cloud-hub-http",
             "serviceRef": "base"
+          },
+          "runtime": {
+            "allowedAdapterRefs": [],
+            "allowedDeliveries": [
+              "stackkit"
+            ],
+            "allowedKinds": [
+              "container"
+            ],
+            "defaultFallbackAdapterRefs": []
+          },
+          "setup": {
+            "actionRefs": [],
+            "mode": "manual",
+            "owner": "operator"
+          }
+        },
+        {
+          "id": "joined",
+          "inputs": {
+            "secretInputs": {
+              "allowedRefs": [],
+              "requiredRefs": []
+            },
+            "settings": {
+              "allowedRefs": [],
+              "descriptors": [],
+              "requiredRefs": []
+            }
+          },
+          "moduleRef": "stackkits-cloud-core-joined-runtime",
+          "providerRef": "stackkits-cloud-core",
+          "route": {
+            "healthRef": "cloud-stackkit-server-http",
+            "serviceRef": "gate"
           },
           "runtime": {
             "allowedAdapterRefs": [],
@@ -77079,9 +77832,11 @@
             "defaultFallbackAdapterRefs": []
           },
           "setup": {
-            "actionRefs": [],
-            "mode": "manual",
-            "owner": "operator"
+            "actionRefs": [
+              "wiki-starter-setup"
+            ],
+            "mode": "on-demand",
+            "owner": "module"
           }
         },
         {

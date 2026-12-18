@@ -123,7 +123,7 @@ Definition: foundation.#ProductKitDefinition & {
 		optional: ["service-publication", "lan-discovery", "lan-dns", "internal-pki", "private-admin-mesh", "failure-domain-placement", "telemetry-collection", "availability-ha"]
 		forbidden: ["cloud-enrollment-authority", "broad-lan-route-advertisement"]
 	}
-	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "game", "mail", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "automation-workflows", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench", "dev-ci", "dev-test-devices", "dev-browser-testing"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
+	workloads: {required: ["basement-core"], defaults: [], optional: list.Concat([["files", "photos", "vault", "media", "smart-home", "ai", "dev", "documents", "game", "mail", "media-music", "media-audiobooks", "smart-home-esphome", "files-office", "smart-home-mqtt", "smart-home-zigbee", "automation-notifications", "automation-workflows", "photos-share", "photos-kiosk", "photos-tools", "ai-search", "ai-documents", "ai-image-video", "ai-assistant", "ai-speech", "ai-harness", "ai-control-plane", "ai-gateway", "ai-vectors", "dev-workbench", "dev-ci", "dev-test-devices", "dev-browser-testing", "cloud-core"], foundation.ArchitectureV2InternalHomeWorkloadRefs, foundation.ArchitectureV2WikiWorkloadRefs]), forbidden: []}
 	accessDefaults: {
 		publicRoutesDefaultClosed: true
 		lanLocationIsIdentity:     false
@@ -257,8 +257,9 @@ Definition: foundation.#ProductKitDefinition & {
 			// Every selectable application gets its initial HTTPS route and, when it
 			// holds data, its data binding.
 			// Private AI add-ons are reached only by Open WebUI over the private
-			// AI network; they get no initial route.
-			workloadRefs: [for ref in workloads.optional if !list.Contains(foundation.ArchitectureV2RoutelessAddOnWorkloadRefs, ref) {ref}]
+			// AI network; they get no initial route. The joined Cloud core is
+			// infrastructure; its applications bring their own routes.
+			workloadRefs: [for ref in workloads.optional if !list.Contains(foundation.ArchitectureV2RoutelessAddOnWorkloadRefs, ref) && ref != "cloud-core" {ref}]
 			enableCapabilities: ["internal-pki"]
 			route: {exposure: "local", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
@@ -351,6 +352,17 @@ Definition: foundation.#ProductKitDefinition & {
 				members: ["home-main"]
 			}
 			capabilities: {enable: [], disable: []}
+			// The Cloud member runs only the joined core: routing and the remote
+			// Access Gate. Identity stays on Home. Like photos, its compute
+			// profile is native authoring intent (the module's default with
+			// catalog defaults); a v2alpha1 spec takes it from the compute tier.
+			workloads: "cloud-core": {
+				alternative: "joined"
+				placement: {
+					siteRefs: ["cloud"]
+					nodeRefs: ["cloud-edge"]
+				}
+			}
 			workloads: photos: {
 				alternative: "immich"
 				secretRefs: "database-password": "secret://workloads/photos/database-password"

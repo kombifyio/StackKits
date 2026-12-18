@@ -294,6 +294,18 @@
       },
       "system": {},
       "workloads": {
+        "cloud-core": {
+          "alternative": "joined",
+          "placement": {
+            "nodeRefs": [
+              "cloud-edge"
+            ],
+            "requiresRoles": [],
+            "siteRefs": [
+              "cloud"
+            ]
+          }
+        },
         "photos": {
           "alternative": "immich",
           "placement": {
@@ -1264,6 +1276,7 @@
       "dev-ci",
       "dev-test-devices",
       "dev-browser-testing",
+      "cloud-core",
       "wiki"
     ],
     "required": [

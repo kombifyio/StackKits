@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/installer"
@@ -442,6 +443,16 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			return fmt.Errorf("establish local owner custody: %w", err)
 		}
 		printSuccess("Established local owner custody: %s", custody.OwnerRef)
+		if stackkitName == "basement-kit" && result.Outcome == stackspecintent.OutcomeCreated {
+			pinned, site, err := pinArchitectureV2SignInOwnerKey(wd, specPath, service, validation.CanonicalStackSpec, result.SpecHash)
+			if err != nil {
+				return err
+			}
+			if site != "" {
+				validation.CanonicalStackSpec = pinned
+				printSuccess("Sign-in site: https://%s (fixed for life; served at home without kombify)", site)
+			}
+		}
 		if stackkitName == "basement-kit" || stackkitName == "cloud-kit" {
 			runtimeAddress, err := architectureV2CanonicalAddress(validation.CanonicalStackSpec)
 			if err != nil {
@@ -803,4 +814,53 @@ func candidateSpecKit() string {
 		return ""
 	}
 	return string(document.V2.KitProfile)
+}
+
+// pinArchitectureV2SignInOwnerKey writes identity.signInOwnerKey into a newly
+// created Basement StackSpec (platform-ko3uj5 slice 4): the Authority's Owner
+// Ed25519 public key, from which the immutable key-bound sign-in site
+// h<hash>.kombifyid.com derives offline. It never contacts kombify, and a
+// spec that already names a sign-in key or an explicit own-domain override is
+// kept unchanged. It returns the persisted spec and the derived sign-in host.
+func pinArchitectureV2SignInOwnerKey(wd, specPath string, authority *architecturev2.Service, canonical []byte, specHash string) ([]byte, string, error) {
+	var document map[string]any
+	if err := json.Unmarshal(canonical, &document); err != nil {
+		return nil, "", fmt.Errorf("read the created StackSpec for the sign-in key: %w", err)
+	}
+	identity, _ := document["identity"].(map[string]any)
+	if identity == nil {
+		identity = map[string]any{}
+	}
+	if _, present := identity["signInOwnerKey"]; present {
+		return nil, "", nil
+	}
+	if _, present := identity["signInDomainOverride"]; present {
+		return nil, "", nil
+	}
+	key, err := localevidence.LoadOwnerKey(wd)
+	if err != nil {
+		return nil, "", fmt.Errorf("load the Owner key for the sign-in site: %w", err)
+	}
+	encoded, err := foundation.EncodeSignInOwnerKey(key.Public())
+	if err != nil {
+		return nil, "", err
+	}
+	identity["signInOwnerKey"] = encoded
+	document["identity"] = identity
+	candidate, err := json.Marshal(document)
+	if err != nil {
+		return nil, "", err
+	}
+	result, err := stackspecintent.Persist(stackspecintent.Request{
+		WorkspaceRoot: wd, SpecPath: specPath, Candidate: candidate, ExpectedSpecHash: specHash,
+		BuildVersion: version, Authority: authority,
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("pin the key-bound sign-in site in the StackSpec: %w", err)
+	}
+	site, err := foundation.SignInSiteForEncodedOwnerKey(encoded)
+	if err != nil {
+		return nil, "", err
+	}
+	return result.Canonical, site, nil
 }

@@ -59,18 +59,58 @@ func upstreamV3(image string) bool {
 	return strings.HasPrefix(image, "ghcr.io/pocket-id/pocket-id:v3.")
 }
 
+const (
+	dockerTimeout = 45 * time.Second
+	// A cold registry pull is no local observation: it gets its own bound
+	// and a few attempts, so a slow mirror cannot fail the first Apply.
+	helperPullTimeout  = 3 * time.Minute
+	helperPullAttempts = 3
+)
+
 // docker never returns provider output in errors: inspect includes secret env.
 func docker(ctx context.Context, args ...string) ([]byte, error) {
+	return dockerWithin(ctx, dockerTimeout, args...)
+}
+
+// dockerWithin names only the closed Docker operation and how it ended.
+func dockerWithin(ctx context.Context, limit time.Duration, args ...string) ([]byte, error) {
 	if ctx == nil {
 		return nil, errors.New("PocketID runtime needs a context")
 	}
-	bounded, cancel := context.WithTimeout(ctx, 45*time.Second)
+	bounded, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	out, err := exec.CommandContext(bounded, "docker", args...).Output() //nolint:gosec // closed commands and validated IDs below
-	if err != nil || len(out) > 8<<20 {
-		return nil, errors.New("PocketID runtime Docker observation/operation failed")
+	if err == nil && len(out) <= 8<<20 {
+		return out, nil
 	}
-	return out, nil
+	outcome := "output exceeds bound"
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		outcome = "canceled"
+	case errors.Is(bounded.Err(), context.DeadlineExceeded):
+		outcome = "timed out after " + limit.String()
+	case errors.As(err, &exit):
+		outcome = fmt.Sprintf("exit status %d", exit.ExitCode())
+	default:
+		outcome = "did not start"
+	}
+	return nil, fmt.Errorf("PocketID runtime Docker observation/operation failed (%s: %s)", dockerOperation(args), outcome)
+}
+
+// dockerOperation is the command's closed verb, never an ID or a reference.
+func dockerOperation(args []string) string {
+	if len(args) == 0 {
+		return "docker"
+	}
+	switch args[0] {
+	case "container", "image", "volume":
+		if len(args) > 1 {
+			return "docker " + args[0] + " " + args[1]
+		}
+	}
+	return "docker " + args[0]
 }
 
 func inventory(ctx context.Context) ([]container, error) {
@@ -202,10 +242,51 @@ func checkLocalVolume(ctx context.Context, items []container, excludedID, projec
 
 const pocketIDUser = "65532:65532"
 
+// OwnershipHelperImage is the same pinned Alpine as the Core's stackkit-server.
+const OwnershipHelperImage = "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
+
+// ensureOwnershipHelper makes the pinned helper local before its bounded run.
+// On a fresh host it runs before the first Compose `up`, so nothing has pulled
+// it yet; pulling inside the 45-second `docker run` failed a slow first Apply.
+func ensureOwnershipHelper(ctx context.Context) error {
+	if ctx == nil {
+		return errors.New("pull the pinned PocketID ownership helper: missing context")
+	}
+	if _, err := docker(ctx, "image", "inspect", "--format", "{{.Id}}", OwnershipHelperImage); err == nil {
+		return nil
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("pull the pinned PocketID ownership helper: %w", err)
+	}
+	var err error
+	for attempt := 1; attempt <= helperPullAttempts; attempt++ {
+		if _, err = dockerWithin(ctx, helperPullTimeout, "image", "pull", "--quiet", OwnershipHelperImage); err == nil {
+			return nil
+		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("pull the pinned PocketID ownership helper: %w", ctxErr)
+		}
+		if attempt == helperPullAttempts {
+			break
+		}
+		timer := time.NewTimer(time.Duration(attempt) * 5 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return fmt.Errorf("pull the pinned PocketID ownership helper: %w", ctx.Err())
+		case <-timer.C:
+		}
+	}
+	return fmt.Errorf("pull the pinned PocketID ownership helper: %w", err)
+}
+
 // Compose starts the provider. Its v3 image has no shell or privileged
 // entrypoint to hand the v2 SQLite files and the new cache to the nonroot user.
 func prepareVolumes(ctx context.Context, items []container, project string, requireData bool) error {
-	args := []string{"run", "--rm", "--network=none", "--read-only", "--user=0:0",
+	if err := ensureOwnershipHelper(ctx); err != nil {
+		return err
+	}
+	args := []string{"run", "--rm", "--pull=never", "--network=none", "--read-only", "--user=0:0",
 		"--cap-drop=ALL", "--cap-add=CHOWN", "--cap-add=DAC_OVERRIDE", "--security-opt=no-new-privileges"}
 	for _, dir := range []string{"data", "cache"} {
 		key := "pocketid-" + dir
@@ -223,9 +304,9 @@ func prepareVolumes(ctx context.Context, items []container, project string, requ
 		}
 		args = append(args, "--mount", "type=volume,source="+name+",target=/app/"+dir+",volume-nocopy")
 	}
-	// The same pinned Alpine as the Core. Never mount custody or pass the
-	// encryption key. Do not follow symlinks or rewrite already owned entries.
-	args = append(args, "docker.io/library/alpine:3.24@sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6",
+	// Never mount custody or pass the encryption key. Do not follow
+	// symlinks or rewrite already owned entries.
+	args = append(args, OwnershipHelperImage,
 		"find", "/app/data", "/app/cache", "(", "!", "-user", "65532", "-o", "!", "-group", "65532", ")",
 		"-exec", "chown", "-h", pocketIDUser, "{}", "+")
 	if _, err := docker(ctx, args...); err != nil {

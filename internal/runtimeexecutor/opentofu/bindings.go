@@ -56,5 +56,6 @@ func DefaultModuleBindings() []ModuleBinding {
 		nativeModuleBinding("stackkits-basement-core", "stackkits-basement-core-lite-runtime", "basement-core"),
 		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-runtime", "cloud-core"),
 		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-standalone-runtime", "cloud-core"),
+		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-joined-runtime", "cloud-core"),
 	}
 }

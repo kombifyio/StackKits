@@ -228,6 +228,20 @@ func safeModuleNetworkPolicy(network map[string]any, path string) (map[string]an
 	if err != nil {
 		return nil, err
 	}
+	// Owned zones (platform-ko3uj5 slice 4) reach only the core's sign-in
+	// renderer through the plan network; a module network policy keeps the
+	// primary domain contract.
+	if domain, ok := result["domain"].(map[string]any); ok {
+		if _, present := domain["ownedZones"]; present {
+			projected := make(map[string]any, len(domain))
+			for key, value := range domain {
+				if key != "ownedZones" {
+					projected[key] = value
+				}
+			}
+			result["domain"] = projected
+		}
+	}
 	tls, err := objectField(configuration, "network.configuration", "tls")
 	if err != nil {
 		return nil, err

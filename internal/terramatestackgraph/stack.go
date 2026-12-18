@@ -98,6 +98,7 @@ var coreStacks = map[string]string{
 	"builtin://basement/core-lite/terramate/v1":    "basement-core",
 	"builtin://cloud/core/terramate/v1":            "cloud-core",
 	"builtin://cloud/core-standalone/terramate/v1": "cloud-core-standalone",
+	"builtin://cloud/core-joined/terramate/v1":     "cloud-core-joined",
 }
 
 var genericStacks = map[string]Role{

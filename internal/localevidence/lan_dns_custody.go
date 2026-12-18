@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
@@ -30,6 +31,12 @@ type LANDNSOptions struct {
 	// name is a redirect zone to that server's LAN address, so every member
 	// device that asks this resolver reaches every server.
 	Zone []LANDNSZoneRecord
+	// SignIn are names served by this node itself on the LAN
+	// (platform-ko3uj5 slice 4): the homelab's sign-in host (the key-bound
+	// h<hash>.kombifyid.com site) and every owned zone with its own TinyAuth.
+	// Each is a redirect zone to this node, so passkey and OIDC sign-in work
+	// at home without the internet.
+	SignIn []string
 }
 
 // LANDNSZoneRecord is one name of the homelab zone and the LAN address of the
@@ -41,6 +48,7 @@ type LANDNSZoneRecord struct {
 
 const (
 	lanDNSZoneMarker      = "# stackkit-homelab-zone"
+	lanDNSSignInMarker    = "# stackkit-sign-in-names"
 	lanDNSFullLocalMarker = "# stackkit-full-local-dns"
 	lanDNSZoneMaxRecords  = 256
 )
@@ -75,6 +83,16 @@ func buildLANDNSRecords(domain string, address netip.Addr, options ...LANDNSOpti
 			fmt.Fprintf(&zone, "  local-data: \"%s. IN %s %s\"\n", record.Name, kind, record.Address.String())
 		}
 	}
+	if len(options) > 0 && len(options[0].SignIn) > 0 {
+		if err := validLANDNSSignInNames(domain, options[0].SignIn); err != nil {
+			return nil, err
+		}
+		zone.WriteString(lanDNSSignInMarker + "\n")
+		for _, name := range options[0].SignIn {
+			fmt.Fprintf(&zone, "  local-zone: %q redirect\n", name+".")
+			fmt.Fprintf(&zone, "  local-data: \"%s. IN %s %s\"\n", name, recordType, address.String())
+		}
+	}
 	if len(options) > 0 && options[0].FullLocal {
 		if err := runtimeprofile.ValidateLocalDNS(options[0].Upstream); err != nil {
 			return nil, err
@@ -104,7 +122,7 @@ func lanDNSOptions(raw []byte) LANDNSOptions {
 			continue
 		}
 		switch line {
-		case lanDNSZoneMarker, lanDNSFullLocalMarker:
+		case lanDNSZoneMarker, lanDNSSignInMarker, lanDNSFullLocalMarker:
 			section = line
 			options.FullLocal = options.FullLocal || line == lanDNSFullLocalMarker
 			continue
@@ -118,6 +136,12 @@ func lanDNSOptions(raw []byte) LANDNSOptions {
 			if len(fields) == 4 && fields[1] == "IN" {
 				if address, err := netip.ParseAddr(fields[3]); err == nil {
 					options.Zone = append(options.Zone, LANDNSZoneRecord{Name: strings.TrimSuffix(fields[0], "."), Address: address})
+				}
+			}
+		case lanDNSSignInMarker:
+			if record, ok := strings.CutPrefix(line, `  local-data: "`); ok {
+				if fields := strings.Fields(strings.TrimSuffix(record, `"`)); len(fields) == 4 {
+					options.SignIn = append(options.SignIn, strings.TrimSuffix(fields[0], "."))
 				}
 			}
 		case lanDNSFullLocalMarker:
@@ -145,6 +169,48 @@ func validLANDNSZone(domain string, records []LANDNSZoneRecord) error {
 		}
 	}
 	return nil
+}
+
+// validLANDNSSignInNames admits sorted, unique names other than this server's
+// own domain or a name under it (the domain redirect already answers those).
+func validLANDNSSignInNames(domain string, names []string) error {
+	if len(names) > lanDNSZoneMaxRecords {
+		return errors.New("localevidence: too many LAN sign-in names")
+	}
+	for index, name := range names {
+		if !validBasementRuntimeDomain(name) || name == domain || strings.HasSuffix(name, "."+domain) ||
+			(index > 0 && names[index-1] >= name) {
+			return errors.New("localevidence: LAN sign-in names must be sorted, unique names outside this server's domain")
+		}
+	}
+	return nil
+}
+
+// InstallBasementLANDNSSignInNames replaces the names this node answers for
+// itself beyond its own domain: the sign-in host and owned zones the rendered
+// core serves. It reports whether the resolver file changed.
+func InstallBasementLANDNSSignInNames(workspaceRoot string, names []string) (bool, error) {
+	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
+		return false, err
+	}
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return false, err
+	}
+	address, err := parseLANDNSRecords(custody.Domain, raw)
+	if err != nil {
+		return false, err
+	}
+	options := lanDNSOptions(raw)
+	if slices.Equal(options.SignIn, names) {
+		return false, nil
+	}
+	options.SignIn = append([]string(nil), names...)
+	after, err := buildLANDNSRecords(custody.Domain, address, options)
+	if err != nil {
+		return false, err
+	}
+	return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: after})
 }
 
 // InstallBasementLANDNSZone replaces the homelab zone this server's LAN
@@ -192,8 +258,10 @@ func VerifyBasementLANDNSPolicy(workspace string, expected LANDNSOptions) error 
 	if err != nil {
 		return err
 	}
-	// The homelab zone is installed separately; the policy covers the rest.
+	// The homelab zone and the sign-in names are installed separately; the
+	// policy covers the rest.
 	expected.Zone = lanDNSOptions(raw).Zone
+	expected.SignIn = lanDNSOptions(raw).SignIn
 	want, err := buildLANDNSRecords(custody.Domain, address, expected)
 	if err != nil {
 		return err

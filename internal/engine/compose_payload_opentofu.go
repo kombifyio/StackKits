@@ -69,6 +69,10 @@ type ComposePayloadSpec struct {
 	// running containers. The flag changes only the `up` command; the three
 	// resources and the destroy-time `down` stay identical.
 	AdoptNoRecreate bool
+	// PullNever adds `--pull never` to the create-time `up`, matching the
+	// native executor when an expiring pull grant (such as Wiki's) has expired
+	// so cached pinned images can still start without contacting a registry.
+	PullNever bool
 }
 
 // RenderComposePayloadOpenTofu emits one OpenTofu root that writes the Compose
@@ -115,6 +119,9 @@ func RenderComposePayloadOpenTofu(spec ComposePayloadSpec) ([]byte, error) {
 		triggers += `, filesha256("${path.module}/../` + spec.EnvFile + `")`
 	}
 	up := "up -d"
+	if spec.PullNever {
+		up += " --pull never"
+	}
 	if spec.AdoptNoRecreate {
 		up += " --no-recreate"
 	}

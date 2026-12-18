@@ -65,7 +65,7 @@ if _architectureV2WikiPublication != null {
 			id: "wiki", providerRef: "stackkits-wiki", moduleRef: "stackkits-wiki-runtime"
 			route: {serviceRef: "wiki", healthRef: "wiki-http"}
 			runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}}]}
-			setup: {mode: "manual", owner: "operator", actionRefs: []}
+			setup: {mode: "on-demand", owner: "module", actionRefs: ["wiki-starter-setup"]}
 			infrastructure: _architectureV2WikiInfrastructure
 			inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"], requiredRefs: ["read-bearer", "write-bearer", "connection", "registry-auth"]}}
 		}, SingleServiceApplications.dokuwiki.alternative]

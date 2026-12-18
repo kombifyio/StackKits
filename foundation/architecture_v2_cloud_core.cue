@@ -176,3 +176,56 @@ _architectureV2CloudStandaloneHealthContracts: [
 	for health in _architectureV2CloudCoreHealthContracts
 	if health.id != "cloud-coolify-http" {health},
 ]
+
+// The joined Cloud core of a Modern Homelab runs on the Cloud member only:
+// Traefik, the socket proxy and stackkit-server with the remote Access Gate.
+// Identity, the hub, PaaS management and Kopia stay with Home, so none of
+// their components, endpoints, listeners or controls exist here.
+_architectureV2CloudCoreJoinedComponents: list.Concat([[
+	for component in _architectureV2CloudCoreBaseComponents
+	if component.id == "router" || component.id == "socket-proxy" {component},
+], [_architectureV2StackKitServerComponent]])
+
+// #WorkloadAlternativeV2 requires a route endpoint. The gate endpoint names the
+// Access Gate listener, admits only remote-private, which a Modern Homelab
+// grants only to Home origins, and no renderer serves a route to it.
+_architectureV2CloudJoinedServiceEndpoints: [{
+	serviceRef:        "gate", upstreamProtocol: "http", targetPort: 8083
+	requiredPrivilege: "sign-in"
+	ingressAuth:       "none"
+	allowedIngressProtocols: ["https"]
+	allowedExposures: ["remote-private"]
+	originSelector: "single-site"
+	healthRef:      "cloud-stackkit-server-http"
+}]
+
+_architectureV2CloudJoinedRuntimeListeners: [
+	for listener in _cloudCoreRuntimeListeners
+	if list.Contains(["web-http", "web-https", "router-admin", "stackkit-server-direct"], listener.id) {listener},
+]
+
+_architectureV2CloudJoinedHealthContracts: [
+	for health in _architectureV2CloudCoreHealthContracts
+	if health.id == "cloud-router-http" || health.id == "cloud-stackkit-server-http" {health},
+]
+
+// The same projection as the standalone controls, limited to controls whose
+// components all run on the joined core. Every Cloud core control includes a
+// component the joined core omits (the base control includes the hub), so
+// the list is empty.
+_architectureV2CloudJoinedServiceControls: [
+	for control in _cloudCoreServiceControls
+	if len([for componentRef in control.componentRefs if !list.Contains(["router", "socket-proxy", "stackkit-server"], componentRef) {componentRef}]) == 0 {
+		key:            control.key
+		serviceRef:     control.serviceRef
+		adapter:        control.adapter
+		runtimeRef:     "cloud-core-joined"
+		componentRefs:  control.componentRefs
+		allowedActions: control.allowedActions
+		critical:       control.critical
+	},
+]
+
+// The joined core reads only the compiler-owned route list (the input keeps
+// its catalog name); it has no Kopia source and no TinyAuth.
+_architectureV2CloudJoinedCoreRenderInputs: _architectureV2TinyAuthRouteACLInputs

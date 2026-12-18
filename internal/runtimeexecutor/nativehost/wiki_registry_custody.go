@@ -149,3 +149,25 @@ func wikiRegistryCommand(args []string, directory string) ([]string, string, err
 	}
 	return args, registry, err
 }
+
+// WikiRegistryApplyAuthority resolves the governed Docker pull authority for an
+// OpenTofu Stage 1 wrapper apply of a Wiki workload project. Non-Wiki projects
+// return empty values and nil error. An expired grant returns pullNever=true
+// and no registry directory so cached pinned images can still start without
+// making a registry request.
+func WikiRegistryApplyAuthority(projectName, directory string) (registryDir string, pullNever bool, err error) {
+	if !strings.HasPrefix(projectName, "stackkit-wiki-") {
+		return "", false, nil
+	}
+	probe := []string{
+		"compose", "--project-name", projectName,
+		"--env-file", filepath.Join(directory, standaloneComposeEnvFile),
+		"-f", filepath.Join(directory, "compose.yaml"),
+		"up",
+	}
+	registry, err := wikiRegistryDirectory(probe, directory)
+	if errors.Is(err, errWikiPullGrantExpired) {
+		return "", true, nil
+	}
+	return registry, false, err
+}

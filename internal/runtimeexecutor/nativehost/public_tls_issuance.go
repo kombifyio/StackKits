@@ -128,7 +128,7 @@ func hostNameByte(value byte) bool {
 
 // publicTLSRouterContainers are the exact Compose containers of the Cloud core
 // router that owns the ACME resolver. Only one of them exists on a node.
-var publicTLSRouterContainers = []string{"stackkit-cloud-core-standalone-router-1", "stackkit-cloud-core-router-1"}
+var publicTLSRouterContainers = []string{"stackkit-cloud-core-standalone-router-1", "stackkit-cloud-core-router-1", "stackkit-cloud-core-joined-router-1"}
 
 const publicTLSResolverLogTail = "500"
 

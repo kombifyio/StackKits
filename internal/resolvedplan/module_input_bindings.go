@@ -407,7 +407,9 @@ func bindResolvedModuleRenderInputs(modules []any, source moduleRenderInputSourc
 				}
 				value, available, err := source.resolve(binding, moduleID, target)
 				if err != nil {
-					return fail(ErrContractConflict, unitPath+".inputBindings."+binding.targetRef, "%v", err)
+					// The cause stays reachable (errors.Is), e.g. the joined
+					// Cloud core's route refusal from bindDeliveryRouteCore.
+					return &CompileError{Code: ErrContractConflict, Path: unitPath + ".inputBindings." + binding.targetRef, Message: err.Error(), cause: err}
 				}
 				if !available {
 					if binding.required {
@@ -1442,12 +1444,21 @@ func projectPublicRoute(route, pool, probe map[string]any, path string, withAuth
 		ingressAuth = "native"
 	}
 	result["ingressAuth"] = ingressAuth
-	for _, field := range []string{"host", "path", "coreModuleRef"} {
+	for _, field := range []string{"host", "path", "coreModuleRef", "lanSignIn", "lanSignInZone"} {
 		if value, exists, err := optionalStringField(route, path, field); err != nil {
 			return nil, err
 		} else if exists {
 			result[field] = value
 		}
+	}
+	// Every name of a multi-address service and its LAN sign-in marker reach
+	// the renderers (TinyAuth ACLs, Access Gate, delivery routes, workload
+	// bundles); dropping them would leave additional names ungated and bind a
+	// gate-session host to TinyAuth (platform-ko3uj5 slices 2 and 3).
+	if addresses, exists, err := projectPublicRouteAddresses(route, path); err != nil {
+		return nil, err
+	} else if exists {
+		result["addresses"] = addresses
 	}
 	nodes, err := stringListField(route, path, "originNodeRefs", true)
 	if err != nil {
@@ -1850,4 +1861,33 @@ func moduleInputStringSet(values []string) map[string]struct{} {
 		result[value] = struct{}{}
 	}
 	return result
+}
+
+// projectPublicRouteAddresses copies a route's compiler-normalized address list
+// (#ServiceRouteAddressV1: primary first and equal to host) into the public
+// route projection.
+func projectPublicRouteAddresses(route map[string]any, path string) ([]any, bool, error) {
+	raw, exists := route["addresses"]
+	if !exists {
+		return nil, false, nil
+	}
+	list, ok := raw.([]any)
+	if !ok || len(list) == 0 {
+		return nil, false, fail(ErrContractConflict, path+".addresses", "must list at least one address")
+	}
+	host, _ := route["host"].(string)
+	projected := make([]any, 0, len(list))
+	for index, entry := range list {
+		address, ok := entry.(map[string]any)
+		if !ok {
+			return nil, false, fail(ErrContractConflict, path+".addresses", "every address is an object")
+		}
+		name, nameOK := address["host"].(string)
+		primary, primaryOK := address["primary"].(bool)
+		if !nameOK || !primaryOK || name == "" || primary != (index == 0) || (index == 0 && name != host) {
+			return nil, false, fail(ErrContractConflict, path+".addresses", "the primary address is first and equals the route host")
+		}
+		projected = append(projected, map[string]any{"host": name, "primary": primary})
+	}
+	return projected, true, nil
 }

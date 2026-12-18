@@ -212,13 +212,14 @@ const (
 `
 	basementStackKitServerComposeServiceEnvironment = stackKitServerComposeServiceEnvironmentHead + basementStackKitServerIdentityEnvironment +
 		stackKitServerComposeServiceVolumes + basementStackKitServerIdentityVolumes
-	stackKitServerComposeServiceTailHead = `    healthcheck:
+	stackKitServerComposeServiceHealthcheck = `    healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/health"]
       interval: 5s
       timeout: 3s
       retries: 12
       start_period: 5s
-    labels:
+`
+	stackKitServerComposeServiceTailHead = stackKitServerComposeServiceHealthcheck + `    labels:
       - traefik.enable=true
       - traefik.http.routers.stackkit-mcp.rule=Host(` + "`base.{{STACKKIT_DOMAIN}}`" + `) && Path(` + "`/mcp`" + `)
       - traefik.http.routers.stackkit-mcp.priority=1000
@@ -229,7 +230,8 @@ const (
 	stackKitServerComposeServiceTailRest = `      - traefik.http.middlewares.stackkit-mcp-ratelimit.ratelimit.average=5
       - traefik.http.middlewares.stackkit-mcp-ratelimit.ratelimit.burst=20
       - traefik.http.services.stackkit-mcp.loadbalancer.server.port=8082
-      # The Access Gate (homelab identity target §7). Each listener calls its
+` + stackKitServerRemoteGateMiddleware
+	stackKitServerRemoteGateMiddleware = `      # The Access Gate (homelab identity target §7). Each listener calls its
       # own gate path; trustForwardHeader is off, so the gate reads the method,
       # host and URI of the request itself, and every authResponseHeaders name
       # is removed from the request before the gate's value is copied, so
@@ -249,11 +251,7 @@ const (
       # Relay and tunnel paths end TLS at the edge; the remote listener sets
       # the scheme itself instead of trusting a forwarded one.
       - traefik.http.middlewares.stackkit-remote-scheme.headers.customrequestheaders.X-Forwarded-Proto=https
-      # A Cloudflare edge adds its CF-* headers to every tunneled request (and
-      # True-Client-IP where enabled); no backend behind the remote listener
-      # receives one (the gate answers none, so a match only removes them).
-      - traefik.http.middlewares.stackkit-access-gate-remote.forwardauth.authResponseHeadersRegex=^(?i)(cf-|true-client-ip$)
-      # The Homelab Hub (the device client PWA) and the device-facing
+` + stackKitServerRemoteGateEdgeHeaderStrip + `      # The Homelab Hub (the device client PWA) and the device-facing
       # identity routes on the Hub host. They are a sign-in surface: the shell
       # grants nothing and every identity route verifies the device proof or
       # the passkey sign-in itself, so neither TinyAuth nor a device proof
@@ -286,6 +284,43 @@ const (
       # stackkit-gate-launch-routers
       # The remote router reads the gate middlewares from this container.
       - io.stackkit.remote-listener=true
+`
+	stackKitServerRemoteGateEdgeHeaderStrip = `      # A Cloudflare edge adds its CF-* headers to every tunneled request (and
+      # True-Client-IP where enabled); no backend behind the remote listener
+      # receives one (the gate answers none, so a match only removes them).
+      - traefik.http.middlewares.stackkit-access-gate-remote.forwardauth.authResponseHeadersRegex=^(?i)(cf-|true-client-ip$)
+`
+	// The joined Cloud core of a Modern Homelab (brief M2b): the remote Access
+	// Gate is the only middleware and the Gate service the only router target.
+	// It routes no /mcp, Hub, client setup or LAN gate, and its routers need no
+	// io.stackkit.remote-listener label: the Cloud router reads every
+	// container. The per-host Gate launch routers follow the marker.
+	//
+	// Traefik gives a container it reads and that declares no router a default
+	// router (Host of the container name, every entrypoint) to its service,
+	// which would reach the Gate listener without the remote gate. The
+	// container is therefore read only while it declares a launch router: the
+	// compiler enables it together with the first one.
+	cloudJoinedStackKitServerComposeServiceTail = stackKitServerComposeServiceHealthcheck + "    labels:\n" + cloudJoinedStackKitServerTraefikDisabled + stackKitServerRemoteGateMiddleware +
+		stackKitServerRemoteGateEdgeHeaderStrip + `      # The Gate's own paths (the launch exchange and the browser-native
+      # session endpoints under /.well-known/stackkit/) on every gated host,
+      # one websecure router per host behind the remote gate, inserted by
+      # the compiler below.
+      - traefik.http.services.stackkit-gate.loadbalancer.server.port=8083
+      # stackkit-gate-launch-routers
+`
+	cloudJoinedStackKitServerTraefikDisabled = "      - traefik.enable=false\n"
+	cloudJoinedStackKitServerTraefikEnabled  = "      - traefik.enable=true\n"
+	// The joined core verifies on Home's verification custody only: the
+	// home-verifier directory Home's identity join installs (I1) is its only
+	// identity mount, read-write for the gate's sessions. No signer, Owner
+	// key, Authority record, applied plan or LAN certificate reaches it.
+	cloudJoinedStackKitServerIdentityVolumes = `      - type: bind
+        source: ${STACKKIT_CUSTODY_DIR:?}/home-verifier
+        target: /var/lib/stackkit-identity/.stackkit/custody/home-verifier
+        bind:
+          create_host_path: false
+    tmpfs: [/var/lib/stackkit-server, /var/lib/stackkit-identity, /tmp]
 `
 	// accessGateResponseHeaders is accessgatetable.ResponseHeaders; init proves it.
 	accessGateResponseHeaders = "Stackkit-Access-Listener,Stackkit-Access-Subject,Stackkit-Access-Device,Authorization,DPoP,Stackkit-Agent-Envelope,Stackkit-App-Pass,Stackkit-App-OIDC,Remote-User,Remote-Sub,Remote-Name,Remote-Email,Remote-Groups"
@@ -328,6 +363,16 @@ const (
 		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--access-gate-listen", "0.0.0.0:8083"]
 ` + stackKitServerComposeServiceEnvironment + `    ports: ["127.0.0.1:8082:8082"]
 ` + cloudStackKitServerComposeServiceTail + "    networks: [cloud-core]\n"
+	// The joined Cloud core serves the loopback API and the remote Access
+	// Gate inside its core network; no host port publishes the gate. That
+	// network cannot be internal: Docker publishes no host port, also not the
+	// loopback API on 127.0.0.1:8082, from a container on internal networks
+	// only, and the router on the same network publishes 80 and 443 and needs
+	// egress for ACME. The gate's 8083 stays unpublished on it.
+	cloudJoinedStackKitServerComposeService = stackKitServerComposeServiceHead +
+		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--access-gate-listen", "0.0.0.0:8083"]
+` + stackKitServerComposeServiceEnvironmentHead + stackKitServerComposeServiceVolumes + cloudJoinedStackKitServerIdentityVolumes + `    ports: ["127.0.0.1:8082:8082"]
+` + cloudJoinedStackKitServerComposeServiceTail + "    networks: [cloud-core]\n"
 	basementStackKitServerComposeService = stackKitServerComposeServiceHead +
 		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--identity-signer-socket", "/run/stackkit-identity-signer/signer.sock", "--home-enroll-listen", "0.0.0.0:9443", "--access-gate-listen", "0.0.0.0:8083", "--hub-listen", "0.0.0.0:8084"]
 ` + basementStackKitServerComposeServiceEnvironment + `    ports: ["127.0.0.1:8082:8082", "0.0.0.0:9443:9443"]

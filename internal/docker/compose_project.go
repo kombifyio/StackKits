@@ -10,11 +10,13 @@ import (
 const composeProjectLabel = "com.docker.compose.project"
 
 // CanonicalComposeProjects are the native core Compose project names created
-// by Basement and Cloud Kit Apply. Whole-deployment remove always targets them.
+// by Basement Kit, Cloud Kit and Modern Homelab Apply. Whole-deployment remove
+// always targets them.
 var CanonicalComposeProjects = []string{
 	"stackkit-basement-core",
 	"stackkit-cloud-core",
 	"stackkit-cloud-core-standalone",
+	"stackkit-cloud-core-joined",
 }
 
 // ListComposeProjects discovers project ownership from containers and orphaned

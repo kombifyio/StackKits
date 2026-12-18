@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -183,12 +184,18 @@ func matchOrdinaryWorkloadCheckpoint(moduleRef, project string, config, compose 
 				return RootExecutionNativeDocker, rendered, nil
 			}
 		} else if !variant.pilot {
-			expected, err := RenderWorkloadRoot(prepared)
-			if err != nil {
-				return "", rendered, err
+			pullVariants := []bool{false}
+			if moduleRef == "stackkits-wiki-runtime" || strings.HasPrefix(project, "stackkit-wiki-") {
+				pullVariants = []bool{false, true}
 			}
-			if bytes.Equal(expected, config) {
-				return "", rendered, nil
+			for _, pullNever := range pullVariants {
+				expected, err := renderWorkloadRootWithPull(prepared, pullNever)
+				if err != nil {
+					return "", rendered, err
+				}
+				if bytes.Equal(expected, config) {
+					return "", rendered, nil
+				}
 			}
 		}
 	}

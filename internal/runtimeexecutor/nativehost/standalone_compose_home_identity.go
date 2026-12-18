@@ -60,6 +60,25 @@ func homeIdentityCABundle(workspace string) ([]byte, error) {
 	return bundle.Bytes(), nil
 }
 
+// Home is a joined Cloud member's identity authority: the member holds no
+// Owner custody, Pocket ID or identity address to hand a workload.
+var errJoinedCoreHomeIdentity = errors.New("home-identity workload refused: Cloud identity access is not available on a joined Cloud core")
+
+// refuseJoinedCoreHomeIdentity refuses, before any custody read, a workload on
+// the joined Cloud core that needs the local identity provider: home identity
+// access, a Pocket ID client or the Home Assistant OIDC extension.
+func refuseJoinedCoreHomeIdentity(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
+	if bundle.Route.CoreModuleRef != cloudJoinedCoreModuleRef {
+		return nil
+	}
+	for _, component := range bundle.Components {
+		if component.HomeIdentityAccess != nil || component.PocketIDClient != nil || component.HomeAssistantOIDC != nil {
+			return errJoinedCoreHomeIdentity
+		}
+	}
+	return nil
+}
+
 // applyHomeIdentityAccess mounts the CA bundle and preserves the canonical
 // Pocket ID issuer. Cloud resolves that host to the router's network alias;
 // Basement retains the host gateway path to its published router.
@@ -73,6 +92,9 @@ func applyHomeIdentityAccess(
 ) error {
 	if access == nil {
 		return nil
+	}
+	if coreModuleRef == cloudJoinedCoreModuleRef {
+		return errJoinedCoreHomeIdentity
 	}
 	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
 	if err != nil {
@@ -230,6 +252,9 @@ func applyPocketIDClientEnvironment(
 	if client == nil {
 		return nil
 	}
+	if bundle.Route.CoreModuleRef == cloudJoinedCoreModuleRef {
+		return errJoinedCoreHomeIdentity
+	}
 	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
 	if err != nil {
 		return fmt.Errorf("resolve the home identity provider issuer: %w", err)
@@ -288,6 +313,9 @@ func pocketIDRouteOrigin(route architecturev2renderer.ApplicationDeliveryRouteDe
 // ensurePocketIDClients registers or converges the Pocket ID client of every
 // component that declares one, before its environment is rendered.
 func (o *osStandaloneComposeWorkloadOperations) ensurePocketIDClients(ctx context.Context, bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) error {
+	if err := refuseJoinedCoreHomeIdentity(bundle); err != nil {
+		return err
+	}
 	for _, component := range bundle.Components {
 		if component.PocketIDClient == nil {
 			continue
@@ -306,21 +334,14 @@ func (o *osStandaloneComposeWorkloadOperations) ensurePocketIDClients(ctx contex
 			RequiredPrivilege: bundle.RequiredPrivilege,
 			Audience:          bundle.Route.Audience,
 			Name:              "StackKit " + bundle.WorkloadRef,
-			CallbackURLs:      renderPocketIDCallbackURLs(component.PocketIDClient.CallbackURLs, pocketIDRouteOrigin(bundle.Route)),
-			SecretRef:         secretRef,
+			CallbackURLs: architecturev2renderer.PocketIDCallbackURLsForOrigins(component.PocketIDClient.CallbackURLs,
+				architecturev2renderer.ApplicationRouteOrigins(bundle.Route)),
+			SecretRef: secretRef,
 		}); err != nil {
 			return fmt.Errorf("register the %s Pocket ID client: %w", bundle.WorkloadRef, err)
 		}
 	}
 	return nil
-}
-
-func renderPocketIDCallbackURLs(templates []string, origin string) []string {
-	callbacks := make([]string, len(templates))
-	for index, template := range templates {
-		callbacks[index] = strings.ReplaceAll(template, "{{origin}}", origin)
-	}
-	return callbacks
 }
 
 func ensureApplicationOIDCClientWithLocalOwner(ctx context.Context, workspace string, request localowner.ApplicationOIDCClientRequest) error {

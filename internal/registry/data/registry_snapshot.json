@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-17T07:35:41Z",
+  "generated_at": "2026-12-17T23:05:25Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -2899,7 +2899,7 @@
           "kind": "default",
           "is_default": true,
           "spec_hash": "23424987f6fd7dc188d7f5e8e834b4ffe3c8d05751b72b8fecd4ee2cce1a79c6",
-          "kit_definition_hash": "c6a6a5d9d42b1b133f7aa5e772400b458f437db044265d84a857f69a18ba4c7d",
+          "kit_definition_hash": "d1ae334839c428144580b9d9f8dfc427caff1e1a2d94e5d890a0d9f7e8bf91e2",
           "module_contract_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         }
       ]

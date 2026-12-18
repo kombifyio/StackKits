@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "a9a83daa3793e44fd099b48dbbc150c457109996",
-  "authority_bundle_sha256": "bd4d5049a166a2c6dccfd095746660c9808e7f59c978b4e8af00125a1fc48495",
+  "source_sha": "1861141f90fe74e971e8f03b82e8e45b720ced17",
+  "authority_bundle_sha256": "9169cffabd38b4f34fac9d8f5b2dc401b5403465dcde587844d6b99d592fa3bc",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -7277,6 +7277,60 @@
           "accelerator_profiles": []
         },
         {
+          "module_id": "stackkits-cloud-core-joined-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "cloud-core"
+          ],
+          "capabilities": [],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "experimental",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+              "host_floor": {
+                "cpu_cores": 1,
+                "ram_gb": 1,
+                "storage_gb": 10
+              },
+              "recommended": {
+                "cpu_cores": 1,
+                "ram_gb": 1,
+                "storage_gb": 10
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "router",
+                "socket-proxy",
+                "stackkit-server"
+              ],
+              "capabilities": [],
+              "degradations": [
+                "paas-management-omitted"
+              ],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "113ae96d78a16c604c81a2879afc67008c7389873e88fa61b268fa11a000e5d7"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-cloud-core-runtime",
           "role": "workload",
           "required": false,
@@ -12201,6 +12255,22 @@
           "availability": "available",
           "alternatives": [
             {
+              "alternative_id": "joined",
+              "module_id": "stackkits-cloud-core-joined-runtime",
+              "functions": [
+                "container-platform",
+                "forward-auth",
+                "operator-hub",
+                "owner-identity",
+                "public-routing"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
               "alternative_id": "standalone",
               "module_id": "stackkits-cloud-core-runtime",
               "functions": [
@@ -13008,6 +13078,18 @@
       "planner_link": "/planner?stackkit_id=modern-homelab",
       "modules": [
         {
+          "module_id": "security-baseline",
+          "role": "platform",
+          "required": false,
+          "use_case_ids": [],
+          "capabilities": [
+            "security-baseline"
+          ],
+          "compute_profiles": [],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-activepieces-runtime",
           "role": "workload",
           "required": false,
@@ -13783,6 +13865,295 @@
               "profile_sha256": "1ee359664d43314ed0c10f237378553849bb787e7e25c92a4e2b6262f9ba9873"
             }
           ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
+          "module_id": "stackkits-cloud-core-joined-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "cloud-core"
+          ],
+          "capabilities": [],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "experimental",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+              "host_floor": {
+                "cpu_cores": 1,
+                "ram_gb": 1,
+                "storage_gb": 10
+              },
+              "recommended": {
+                "cpu_cores": 1,
+                "ram_gb": 1,
+                "storage_gb": 10
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "router",
+                "socket-proxy",
+                "stackkit-server"
+              ],
+              "capabilities": [],
+              "degradations": [
+                "paas-management-omitted"
+              ],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "113ae96d78a16c604c81a2879afc67008c7389873e88fa61b268fa11a000e5d7"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
+          "module_id": "stackkits-cloud-core-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "cloud-core"
+          ],
+          "capabilities": [
+            "cloud-core-runtime"
+          ],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "supported",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "recommended": {
+                "cpu_cores": 4,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "coolify",
+                "coolify-postgres",
+                "coolify-realtime",
+                "coolify-redis",
+                "hub",
+                "pocketid",
+                "router",
+                "socket-proxy",
+                "stackkit-server",
+                "tinyauth"
+              ],
+              "capabilities": [],
+              "degradations": [],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "509cce961c5a65a49a670daf15eea15e712db2ebb4ef52a296f9dd098daf448b"
+            },
+            {
+              "id": "high",
+              "capacity_declaration": "declared",
+              "maturity": "supported",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "recommended": {
+                "cpu_cores": 4,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "coolify",
+                "coolify-postgres",
+                "coolify-realtime",
+                "coolify-redis",
+                "hub",
+                "pocketid",
+                "router",
+                "socket-proxy",
+                "stackkit-server",
+                "tinyauth"
+              ],
+              "capabilities": [],
+              "degradations": [],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "e832ee22868a2b906976a091fa81e3e41dc13ec2bd0edc0a77d57cfec35c1f10"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
+          "module_id": "stackkits-cloud-core-standalone-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "cloud-core"
+          ],
+          "capabilities": [
+            "cloud-core-runtime"
+          ],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "supported",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "recommended": {
+                "cpu_cores": 4,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "hub",
+                "kopia-agent",
+                "pocketid",
+                "router",
+                "socket-proxy",
+                "stackkit-server",
+                "tinyauth"
+              ],
+              "capabilities": [],
+              "degradations": [
+                "paas-management-omitted"
+              ],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "cdc5d7be5845842603c194ee3c0f9a9b16081958ad6420460846d820fd2f036e"
+            },
+            {
+              "id": "high",
+              "capacity_declaration": "declared",
+              "maturity": "supported",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "recommended": {
+                "cpu_cores": 4,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "hub",
+                "kopia-agent",
+                "pocketid",
+                "router",
+                "socket-proxy",
+                "stackkit-server",
+                "tinyauth"
+              ],
+              "capabilities": [],
+              "degradations": [
+                "paas-management-omitted"
+              ],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "recommended": {
+                  "source": "policy",
+                  "ref": "Kombify recommended sizing policy"
+                }
+              },
+              "profile_sha256": "acdd6fad887097c8bec3511bcc3c57d8e48114c34b3f1f968c733aac4e0ea4ac"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
+          "module_id": "stackkits-cloud-host-security-runtime",
+          "role": "platform",
+          "required": false,
+          "use_case_ids": [],
+          "capabilities": [
+            "host-local-internet-firewall",
+            "internet-host-hardening"
+          ],
+          "compute_profiles": [],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
+          "module_id": "stackkits-cloud-public-edge-runtime",
+          "role": "platform",
+          "required": false,
+          "use_case_ids": [],
+          "capabilities": [
+            "public-edge"
+          ],
+          "compute_profiles": [],
           "storage_profiles": [],
           "accelerator_profiles": []
         },
@@ -17336,6 +17707,18 @@
           "accelerator_profiles": []
         },
         {
+          "module_id": "stackkits-public-tls-contract",
+          "role": "platform",
+          "required": false,
+          "use_case_ids": [],
+          "capabilities": [
+            "public-tls"
+          ],
+          "compute_profiles": [],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-qdrant-runtime",
           "role": "workload",
           "required": false,
@@ -18655,6 +19038,65 @@
                 "local-routing",
                 "operator-hub",
                 "owner-identity"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            }
+          ]
+        },
+        {
+          "use_case_id": "cloud-core",
+          "title": "cloud-core",
+          "description": "Required provider-neutral Cloud control plane installed on an externally supplied host; provider and server lifecycle remain outside StackKits.",
+          "required": true,
+          "selected_by_default": true,
+          "default_alternative_id": "joined",
+          "availability": "available",
+          "alternatives": [
+            {
+              "alternative_id": "joined",
+              "module_id": "stackkits-cloud-core-joined-runtime",
+              "functions": [
+                "container-platform",
+                "forward-auth",
+                "operator-hub",
+                "owner-identity",
+                "public-routing"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
+              "alternative_id": "standalone",
+              "module_id": "stackkits-cloud-core-runtime",
+              "functions": [
+                "container-platform",
+                "forward-auth",
+                "operator-hub",
+                "owner-identity",
+                "public-routing"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
+              "alternative_id": "standalone-compose",
+              "module_id": "stackkits-cloud-core-standalone-runtime",
+              "functions": [
+                "container-platform",
+                "forward-auth",
+                "operator-hub",
+                "owner-identity",
+                "public-routing"
               ],
               "load": {
                 "residency": "always-on",
@@ -21004,5 +21446,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "18dc22dc9b588b9393e77d575906abff7d315522811242578643d144b152c7a2"
+  "catalog_sha256": "c35b1616694334b79d47577ab5193d572fef1e271c8e5733ff2254ceab794050"
 }

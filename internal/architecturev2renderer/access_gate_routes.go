@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/kombifyio/stackkits/foundation"
 	"reflect"
 	"regexp"
 	"sort"
@@ -118,6 +119,13 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		return accessgatetable.Table{}, wrap(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".serviceEndpoints", "decode core endpoints", err)
 	}
 	table := accessgatetable.Table{Schema: accessgatetable.RoutesSchema, LANListener: isHomeCoreModule(unit.ModuleID())}
+	// The joined Cloud core serves no route of its own: no core endpoint, no
+	// hub and no /mcp. Its table holds only the routes of the Cloud
+	// applications it carries, and may be empty.
+	joined := unit.ModuleID() == cloudJoinedCoreModuleID
+	if joined {
+		endpoints = nil
+	}
 	var hubRoute, signInRoute *accessgatetable.Route
 	for _, endpoint := range endpoints {
 		host, err := coreServiceHost(unit, endpoint.ServiceRef)
@@ -160,7 +168,7 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			signInRoute = &signIn
 		}
 	}
-	if hubRoute == nil {
+	if hubRoute == nil && !joined {
 		return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "core has no hub endpoint for the StackKits MCP route")
 	}
 	// The node /mcp of a Home core is behind the gate's agent class (homelab
@@ -168,15 +176,17 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 	// or admin Homelab account, and on the LAN listener the Owner's local
 	// agents with the dedicated MCP token, which the endpoint verifies. A
 	// Cloud core has no LAN listener; its /mcp keeps the native token only.
-	mcp := accessgatetable.Route{
-		ID: "core-mcp", Host: hubRoute.Host, Path: "/mcp", ExactPath: true,
-		Exposure: hubRoute.Exposure, Privilege: hubRoute.Privilege, Authentication: accessgatetable.AuthenticationWorkload,
-		IngressAuth: accessgatetable.IngressNative, OwnerRemoteOptIn: hubRoute.OwnerRemoteOptIn,
+	if !joined {
+		mcp := accessgatetable.Route{
+			ID: "core-mcp", Host: hubRoute.Host, Path: "/mcp", ExactPath: true,
+			Exposure: hubRoute.Exposure, Privilege: hubRoute.Privilege, Authentication: accessgatetable.AuthenticationWorkload,
+			IngressAuth: accessgatetable.IngressNative, OwnerRemoteOptIn: hubRoute.OwnerRemoteOptIn,
+		}
+		if isHomeCoreModule(unit.ModuleID()) {
+			mcp.Authentication, mcp.Groups = accessgatetable.AuthenticationAgent, []string{"owners", "admins"}
+		}
+		table.Routes = append(table.Routes, mcp)
 	}
-	if isHomeCoreModule(unit.ModuleID()) {
-		mcp.Authentication, mcp.Groups = accessgatetable.AuthenticationAgent, []string{"owners", "admins"}
-	}
-	table.Routes = append(table.Routes, mcp)
 	// The Homelab Hub on a Home core: the device client PWA and the
 	// device-facing identity routes on the Hub host. They are the Authority's
 	// sign-in surface for devices, reachable wherever its Pocket ID sign-in
@@ -199,6 +209,9 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 	}
 	for _, route := range values.TinyAuthRouteACLs {
+		if joined && route.ModuleRef == unit.ModuleID() {
+			return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "route %q targets the joined Cloud core, which serves no route of its own", route.ID)
+		}
 		if route.ModuleRef == unit.ModuleID() || route.CoreModuleRef != unit.ModuleID() {
 			continue
 		}
@@ -229,6 +242,10 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 		for _, target := range projected {
 			next := accessGateRouteFromAccess(target.id, target.host, routePath, route.ServiceRef, ingressAuth, route.Access)
+			// A host no TinyAuth zone serves takes the gate's own LAN session
+			// (#ResolvedServiceRouteV2.lanSignIn); the table refuses the marker
+			// on anything but a forward-auth route a person signs in to.
+			next.LANGateSession = route.LANSignIn == foundation.LANSignInGateSession
 			duplicate := false
 			for _, existing := range table.Routes {
 				if existing.Host == next.Host && existing.Path == next.Path && !existing.ExactPath {
@@ -252,6 +269,11 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 	}
 	sort.Slice(table.Routes, func(i, j int) bool { return table.Routes[i].ID < table.Routes[j].ID })
+	if joined {
+		if err := joinedCloudRoutesRefusal(table, path); err != nil {
+			return accessgatetable.Table{}, err
+		}
+	}
 	if err := table.Validate(); err != nil {
 		return accessgatetable.Table{}, wrap(ErrInvalidPlan, path, "the Access Gate cannot enforce the plan's routes exactly", err)
 	}
@@ -270,7 +292,19 @@ type projectedAccessGateRoute struct {
 // port-443 root-path routes with exact owner route policy parity.
 func accessGateProjectedRoutes(route rawPublicServiceRouteV4, host, ingressAuth, path string) ([]projectedAccessGateRoute, error) {
 	if route.ModuleRef != entePhotosWorkloadModuleID {
-		return []projectedAccessGateRoute{{id: route.ID, host: host}}, nil
+		projected := []projectedAccessGateRoute{{id: route.ID, host: host}}
+		// Every further address of the service (#ServiceRouteAddressV1) is
+		// gated with the same access as the primary; an unlisted name would be
+		// an unknown host the gate refuses.
+		if err := validateRouteAddresses(host, route.Addresses, path+".addresses"); err != nil {
+			return nil, err
+		}
+		for index, address := range route.Addresses {
+			if index > 0 {
+				projected = append(projected, projectedAccessGateRoute{id: fmt.Sprintf("%s-address-%d", route.ID, index), host: address.Host})
+			}
+		}
+		return projected, nil
 	}
 	if !enteorigins.IsAllowedPolicyExposure(route.Access.PolicyExposure) {
 		return nil, fail(ErrInvalidPlan, path, "Ente Photos route %q only admits local-only or remote-private access projection", route.ID)
@@ -315,6 +349,11 @@ func renderAccessGateRoutes(unit RenderUnit, compose []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return insertAccessGateRoutes(table, compose)
+}
+
+// insertAccessGateRoutes writes one computed table at the governed anchor.
+func insertAccessGateRoutes(table accessgatetable.Table, compose []byte) ([]byte, error) {
 	encoded, err := json.Marshal(table)
 	if err != nil {
 		return nil, wrap(ErrRendererFailure, "renderer.access-gate-routes", "encode route table", err)
@@ -339,21 +378,30 @@ func renderAccessGateRoutes(unit RenderUnit, compose []byte) ([]byte, error) {
 // refuses to start without a table, so every gated route fails its
 // forward-auth call.
 func stripAccessGateRoutes(content []byte) ([]byte, bool) {
+	_, stripped, _, ok := accessGateRoutesFromArtifact(content)
+	return stripped, ok
+}
+
+// accessGateRoutesFromArtifact parses the one route table line of an
+// artifact and returns the artifact without it. found is false, and the
+// content is returned as it is, when the artifact has no table line.
+func accessGateRoutesFromArtifact(content []byte) (table accessgatetable.Table, stripped []byte, found, ok bool) {
 	lines := accessGateRoutesLine.FindAllIndex(content, -1)
 	if len(lines) == 0 {
-		return content, true
+		return accessgatetable.Table{}, content, false, true
 	}
 	if len(lines) != 1 {
-		return nil, false
+		return accessgatetable.Table{}, nil, true, false
 	}
 	line := content[lines[0][0]:lines[0][1]]
 	var document map[string]string
 	if yaml.Unmarshal(bytes.TrimSpace(line), &document) != nil {
-		return nil, false
+		return accessgatetable.Table{}, nil, true, false
 	}
-	if _, err := accessgatetable.ParseTable([]byte(document[accessGateRoutesEnvironment])); err != nil {
-		return nil, false
+	table, err := accessgatetable.ParseTable([]byte(document[accessGateRoutesEnvironment]))
+	if err != nil {
+		return accessgatetable.Table{}, nil, true, false
 	}
-	stripped := append(append([]byte(nil), content[:lines[0][0]]...), content[lines[0][1]:]...)
-	return stripped, true
+	stripped = append(append([]byte(nil), content[:lines[0][0]]...), content[lines[0][1]:]...)
+	return table, stripped, true, true
 }

@@ -1,6 +1,10 @@
 package resolvedplan
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
+)
 
 // Bind the selected core workload on the route's actual nodes. Site kind and
 // ambient Docker networks are not authority for choosing a routing owner.
@@ -55,8 +59,43 @@ func bindDeliveryRouteCore(route map[string]any, workloads []any) error {
 		}
 		owner = module
 	}
+	if owner == accessgatetable.JoinedCloudCoreModuleID {
+		if err := admitJoinedCloudRoute(route); err != nil {
+			return err
+		}
+	}
 	if owner != "" {
 		route["coreModuleRef"] = owner
+	}
+	return nil
+}
+
+// admitJoinedCloudRoute applies the joined Cloud core's route admission at
+// compile time, the rule its renderer applies to the gate table, so a plan
+// with a route the joined core cannot serve before joined trust never
+// compiles. The gate route is projected as the renderer projects it.
+func admitJoinedCloudRoute(route map[string]any) error {
+	id, _ := route["id"].(string)
+	path := "resolvedPlan.network.routes[" + id + "]"
+	access, err := objectField(route, path, "access")
+	if err != nil {
+		return err
+	}
+	gateRoute := accessgatetable.Route{ID: id, Path: "/"}
+	if routePath, _ := route["path"].(string); routePath != "" {
+		gateRoute.Path = routePath
+	}
+	gateRoute.Exposure, _ = access["policyExposure"].(string)
+	gateRoute.Privilege, _ = access["privilege"].(string)
+	gateRoute.Authentication, _ = access["authentication"].(string)
+	optIn, _ := access["ownerRemoteOptIn"].(bool)
+	if gateRoute.Privilege == accessgatetable.PrivilegeSignIn {
+		gateRoute.AdministrationRemoteOptIn = optIn
+	} else {
+		gateRoute.OwnerRemoteOptIn = optIn
+	}
+	if refusal := accessgatetable.JoinedCloudRouteRefusal(gateRoute); refusal != nil {
+		return &CompileError{Code: ErrProfileMismatch, Path: path + ".access", Message: refusal.Error(), cause: refusal}
 	}
 	return nil
 }

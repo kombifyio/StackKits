@@ -1028,6 +1028,25 @@ _architectureV2WorkloadContracts: [
 				settings: {allowedRefs: [], requiredRefs: []}
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
+		}, {
+			id:          "joined"
+			providerRef: "stackkits-cloud-core"
+			moduleRef:   "stackkits-cloud-core-joined-runtime"
+			route: {serviceRef: "gate", healthRef: "cloud-stackkit-server-http"}
+			runtime: {
+				allowedKinds: ["container"]
+				allowedDeliveries: ["stackkit"]
+				allowedAdapterRefs: []
+			}
+			setup: {
+				mode:  "manual"
+				owner: "operator"
+				actionRefs: []
+			}
+			inputs: {
+				settings: {allowedRefs: [], requiredRefs: []}
+				secretInputs: {allowedRefs: [], requiredRefs: []}
+			}
 		}]
 	},
 	#WorkloadContractV2 & {
@@ -3207,7 +3226,7 @@ _architectureV2Providers: list.Concat([[
 			kind: "modules"
 			moduleRefs: {
 				required: []
-				optional: ["stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime"]
+				optional: ["stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime", "stackkits-cloud-core-joined-runtime"]
 			}
 		}
 		health: [{id: "cloud-core-provider-contract", kind: "contract"}]
@@ -7656,6 +7675,128 @@ _architectureV2Modules: list.Concat([[
 			evidence: requiredRefs: ["cloud-core-runtime-evidence"]
 		}
 		health: _architectureV2CloudStandaloneHealthContracts
+		evidence: ["cloud-core-runtime-evidence"]
+	},
+	{
+		metadata: {
+			id:          "stackkits-cloud-core-joined-runtime"
+			version:     "1.0.0"
+			description: "Cloud member core of a Modern Homelab on standalone Compose: routing and the remote Access Gate only; identity, the hub, PaaS management and backup stay on Home."
+		}
+		role:        "workload"
+		providerRef: "stackkits-cloud-core"
+		// The joined core realizes no Cloud Kit capability: a Modern Homelab
+		// selects no cloud-core-runtime, and the compiler refuses a selected
+		// module whose capabilities the kit does not select.
+		provides: []
+		requires: ["stackkits-public-tls-contract"]
+		supportedSiteKinds: ["cloud"]
+		// Never the control authority site: a Cloud Kit, whose only site is the
+		// authority, has no eligible node.
+		nodeSelection: {
+			authority:           "non-control-authority-sites"
+			controlPlaneMembers: "exclude"
+			requiredRoles: ["edge", "worker"]
+		}
+		runtimeRequirements: {
+			minCpuCores:  1
+			minRamGB:     1
+			minStorageGB: 10
+		}
+		computeProfiles:       _architectureV2CloudJoinedCoreComputeProfiles
+		defaultComputeProfile: "standard"
+		runtime: {
+			kind:              "container"
+			delivery:          "stackkit"
+			engine:            "docker"
+			image:             _architectureV2StackKitServerComponent.image
+			entryComponentRef: "stackkit-server"
+			components:        _architectureV2CloudCoreJoinedComponents
+		}
+		serviceControls: _architectureV2CloudJoinedServiceControls
+		renderUnits: [{
+			id:              "compose", kind: "compose", rendererRef: "stackkit"
+			templateRef:     "builtin://cloud/core-joined/compose/v1.yaml", version: "1.0.0"
+			contractHash:    "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd"
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
+			secretInputRefs: []
+			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			inputBindings:   _architectureV2CloudJoinedCoreRenderInputs.inputBindings
+			outputs: ["platform/cloud-core-joined/compose.yaml"]
+			placement: {scope: "node-local", cardinality: "one-per-node"}
+			serviceEndpoints: _architectureV2CloudJoinedServiceEndpoints
+			runtimeListeners: _architectureV2CloudJoinedRuntimeListeners
+		}, {
+			id:              "opentofu", kind: "opentofu", rendererRef: "stackkit"
+			templateRef:     "builtin://cloud/core-joined/opentofu/v1.tf", version: "1.0.0"
+			contractHash:    "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a"
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
+			secretInputRefs: []
+			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			inputBindings:   _architectureV2CloudJoinedCoreRenderInputs.inputBindings
+			outputs: ["platform/cloud-core-joined/main.tf"]
+			placement: {scope: "node-local", cardinality: "one-per-node"}
+			serviceEndpoints: _architectureV2CloudJoinedServiceEndpoints
+			runtimeListeners: _architectureV2CloudJoinedRuntimeListeners
+		}, {
+			id:              "terramate", kind: "terramate", rendererRef: "stackkit"
+			templateRef:     "builtin://cloud/core-joined/terramate/v1", version: "1.0.0"
+			contractHash:    "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4"
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
+			secretInputRefs: []
+			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			inputBindings:   _architectureV2CloudJoinedCoreRenderInputs.inputBindings
+			outputs: ["platform/cloud-core-joined/main.tf", "platform/cloud-core-joined/stack.tm.hcl"]
+			placement: {scope: "node-local", cardinality: "one-per-node"}
+			serviceEndpoints: _architectureV2CloudJoinedServiceEndpoints
+			runtimeListeners: _architectureV2CloudJoinedRuntimeListeners
+		}]
+		renderVariants: [{
+			id:           "compose", target: "compose", rendererRef: "stackkit"
+			contractHash: "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd"
+			unitRefs: ["compose"], artifactRefs: ["cloud-core-joined-compose"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+		}, {
+			id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
+			contractHash: "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a"
+			unitRefs: ["opentofu"], artifactRefs: ["cloud-core-joined-opentofu"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+		}, {
+			id:           "terramate", target: "terramate", rendererRef: "stackkit"
+			contractHash: "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4"
+			unitRefs: ["terramate"], artifactRefs: ["cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+		}]
+		realizationSupport: {
+			contractVersion: "1.0.0", scope: "concrete", level: "apply-ready"
+			compatibleRendererRefs: ["stackkit"]
+			inputs: {contractComplete: true, requiredRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs}
+			planInputs: {contractComplete: true, requiredRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs}
+			artifacts: {
+				requiredRefs: ["cloud-core-joined-compose", "cloud-core-joined-opentofu", "cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack"]
+				outputBindings: [
+					{artifactRef: "cloud-core-joined-compose", unitRef: "compose", outputRef: "platform/cloud-core-joined/compose.yaml"},
+					{artifactRef: "cloud-core-joined-opentofu", unitRef: "opentofu", outputRef: "platform/cloud-core-joined/main.tf"},
+					{artifactRef: "cloud-core-joined-terramate-opentofu", unitRef: "terramate", outputRef: "platform/cloud-core-joined/main.tf"},
+					{artifactRef: "cloud-core-joined-terramate-stack", unitRef: "terramate", outputRef: "platform/cloud-core-joined/stack.tm.hcl"},
+				]
+				contracts: [{
+					id: "cloud-core-joined-compose", kind: "compose", format: "yaml", mode: "0640", required: true
+					compatibleTargets: ["compose"], unitRef: "compose", outputRef: "platform/cloud-core-joined/compose.yaml"
+				}, {
+					id: "cloud-core-joined-opentofu", kind: "opentofu", format: "hcl", mode: "0640", required: true
+					compatibleTargets: ["opentofu"], unitRef: "opentofu", outputRef: "platform/cloud-core-joined/main.tf"
+				}, {
+					id: "cloud-core-joined-terramate-opentofu", kind: "terramate", format: "hcl", mode: "0640", required: true
+					compatibleTargets: ["terramate"], unitRef: "terramate", outputRef: "platform/cloud-core-joined/main.tf"
+				}, {
+					id: "cloud-core-joined-terramate-stack", kind: "terramate", format: "hcl", mode: "0640", required: true
+					compatibleTargets: ["terramate"], unitRef: "terramate", outputRef: "platform/cloud-core-joined/stack.tm.hcl"
+				}]
+			}
+			evidence: requiredRefs: ["cloud-core-runtime-evidence"]
+		}
+		health: _architectureV2CloudJoinedHealthContracts
 		evidence: ["cloud-core-runtime-evidence"]
 	},
 	{

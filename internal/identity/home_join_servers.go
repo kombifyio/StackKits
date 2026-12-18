@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
 // The Authority's record of its joined servers: written by its host when the
@@ -22,6 +23,10 @@ type homeJoinedServer struct {
 	ExpiresAt          time.Time       `json:"expiresAt"`
 	Removed            bool            `json:"removed,omitempty"`
 	RemovedAt          *time.Time      `json:"removedAt,omitempty"`
+	// MemberKeyID is the pinned member evidence key a Modern Homelab Cloud
+	// member's join was approved under; empty for a Basement server. A
+	// renewal is signed only while the pin still holds this key.
+	MemberKeyID string `json:"memberKeyId,omitempty"`
 }
 
 type homeJoinedServers struct {
@@ -102,18 +107,33 @@ func ListHomeJoinedServers(root string) ([]HomeJoinedServer, error) {
 // owner reference (every Basement server is node main of site home, so only
 // the owner reference tells servers apart); a node reference is accepted
 // only while exactly one current joined server carries it.
+//
+// Only an absent registry is "not found": an unreadable registry is an
+// error, so a removal never reports done while the entry may still be
+// current. The change runs under the joined-servers lock.
 func RemoveHomeJoinedServer(root, ref string, now time.Time) error {
-	servers, err := loadHomeJoinedServers(root)
+	release, err := localevidence.AcquireCustodyLock(root, homeJoinedServersPath, homeJoinedServersLockAttempts)
 	if err != nil {
+		return err
+	}
+	defer release()
+	servers, err := loadHomeJoinedServers(root)
+	if errors.Is(err, os.ErrNotExist) {
 		return ErrHomeDeviceNotFound
 	}
-	match := -1
+	if err != nil {
+		return err
+	}
+	// Every current entry with the owner reference is removed (one, unless
+	// the registry was edited by hand).
+	matches := []int{}
 	for index, entry := range servers.Servers {
 		if !entry.Removed && entry.Server.OwnerRef == ref {
-			match = index
+			matches = append(matches, index)
 		}
 	}
-	if match < 0 {
+	match := -1
+	if len(matches) == 0 {
 		for index, entry := range servers.Servers {
 			if !entry.Removed && entry.Server.NodeRef == ref {
 				if match >= 0 {
@@ -122,12 +142,17 @@ func RemoveHomeJoinedServer(root, ref string, now time.Time) error {
 				match = index
 			}
 		}
+		if match >= 0 {
+			matches = append(matches, match)
+		}
 	}
-	if match < 0 {
+	if len(matches) == 0 {
 		return ErrHomeDeviceNotFound
 	}
 	at := now.UTC()
-	servers.Servers[match].Removed, servers.Servers[match].RemovedAt = true, &at
+	for _, index := range matches {
+		servers.Servers[index].Removed, servers.Servers[index].RemovedAt = true, &at
+	}
 	raw, err := json.Marshal(servers)
 	if err != nil {
 		return err

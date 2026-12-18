@@ -96,6 +96,9 @@ var (
 		".stackkit/custody/basement-runtime",
 		".stackkit/custody/cloud-runtime",
 		".stackkit/custody/tinyauth-pocketid",
+		// Owned-zone TinyAuth clients (platform-ko3uj5 slice 4); absent
+		// without owned zones.
+		".stackkit/custody/tinyauth-zones",
 	}
 )
 

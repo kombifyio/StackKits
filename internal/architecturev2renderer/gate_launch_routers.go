@@ -114,14 +114,60 @@ func renderGateLaunchRouters(unit RenderUnit, compose []byte) ([]byte, error) {
 	return bytes.Replace(compose, marker, append(append([]byte(nil), marker...), []byte(strings.Join(lines, "\n")+"\n")...), 1), nil
 }
 
+// renderJoinedGateLaunchRouters inserts the joined Cloud core's per-host Gate
+// routers after the governed marker, which the joined template always has.
+// Traefik reads the container exactly when the table has a route: the remote
+// gate middleware is declared on it, so every Cloud application router
+// depends on it. A joined table admits only browser-session user routes
+// (joinedCloudRoutesRefusal), so every routed host has a launch router.
+func renderJoinedGateLaunchRouters(table accessgatetable.Table, compose []byte) ([]byte, error) {
+	marker := []byte(gateLaunchRoutersMarker)
+	if bytes.Count(compose, marker) != 1 {
+		return nil, fail(ErrOutputChanged, "renderer.gate-launch-routers", "joined Cloud core template lacks its single Gate launch router insertion point")
+	}
+	if len(table.Routes) == 0 {
+		return compose, nil
+	}
+	hosts := gateLaunchHosts(table)
+	if len(hosts) == 0 {
+		return nil, fail(ErrInvalidPlan, "renderer.gate-launch-routers", "joined Cloud core routes open no browser session host")
+	}
+	var lines []string
+	for _, host := range hosts {
+		if !basementDomainPattern.MatchString(host) || host != strings.ToLower(host) {
+			return nil, fail(ErrInvalidPlan, "renderer.gate-launch-routers", "gated host %q is not a plain lowercase host name", host)
+		}
+		sum := sha256.Sum256([]byte(host))
+		id := "stackkit-gate-" + hex.EncodeToString(sum[:])[:16]
+		lines = append(lines,
+			fmt.Sprintf("      - traefik.http.routers.%s.rule=Host(`%s`) && PathPrefix(`%s`)", id, host, gateLaunchPathPrefix),
+			fmt.Sprintf("      - traefik.http.routers.%s.priority=%d", id, gateLaunchPriority),
+			fmt.Sprintf("      - traefik.http.routers.%s.entrypoints=websecure", id),
+			fmt.Sprintf("      - traefik.http.routers.%s.tls=true", id),
+			fmt.Sprintf("      - traefik.http.routers.%s.tls.certresolver=stackkits", id),
+			fmt.Sprintf("      - traefik.http.routers.%s.middlewares=stackkit-access-gate-remote@docker", id),
+			fmt.Sprintf("      - traefik.http.routers.%s.service=stackkit-gate", id),
+		)
+	}
+	if bytes.Count(compose, []byte(cloudJoinedStackKitServerTraefikDisabled)) != 1 {
+		return nil, fail(ErrOutputChanged, "renderer.gate-launch-routers", "joined Cloud core template lacks its single disabled Traefik label")
+	}
+	compose = bytes.Replace(compose, []byte(cloudJoinedStackKitServerTraefikDisabled), []byte(cloudJoinedStackKitServerTraefikEnabled), 1)
+	return bytes.Replace(compose, marker, append(append([]byte(nil), marker...), []byte(strings.Join(lines, "\n")+"\n")...), 1), nil
+}
+
 // stripGateLaunchRouters removes the per-host routers for the closed artifact
 // comparison; any other line under the stackkit-gate- prefix fails it.
 func stripGateLaunchRouters(content []byte) ([]byte, bool) {
+	return stripGateLaunchRouterLines(content, gateLaunchRouterLinePattern)
+}
+
+func stripGateLaunchRouterLines(content []byte, pattern *regexp.Regexp) ([]byte, bool) {
 	lines := bytes.Split(content, []byte("\n"))
 	out := make([][]byte, 0, len(lines))
 	for _, line := range lines {
 		if bytes.HasPrefix(line, []byte("      - traefik.http.routers.stackkit-gate-")) {
-			if !gateLaunchRouterLinePattern.Match(line) {
+			if !pattern.Match(line) {
 				return nil, false
 			}
 			continue

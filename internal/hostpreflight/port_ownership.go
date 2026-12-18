@@ -253,10 +253,10 @@ func currentWorkspaceOwnsContainerListener(
 }
 
 // isKitCoreRuntimeDirectory reports whether runtimeDir is the runtime of a
-// kit core whose prior Compose a checkpoint seals: the Basement core or the
-// Cloud standalone core.
+// kit core whose prior Compose a checkpoint seals: the Basement core, the
+// Cloud standalone core or the joined Cloud core of a Modern Homelab.
 func isKitCoreRuntimeDirectory(root, runtimeDir string) bool {
-	for _, core := range []string{"basement-core", "cloud-core-standalone"} {
+	for _, core := range []string{"basement-core", "cloud-core-standalone", "cloud-core-joined"} {
 		if runtimeDir == filepath.Join(root, ".stackkit", "runtime", core) {
 			return true
 		}

@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
@@ -41,6 +43,7 @@ type NativeComposePreparation struct {
 	originReload    bool
 	browserCAReload bool
 	recreateServer  bool
+	reloadLANDNS    bool
 }
 
 // NativeComposeObservation is the secret-free result of a native observation.
@@ -78,6 +81,8 @@ func NativeComposeProject(moduleRef string) (runtimeDir, projectName string, ok 
 		return "cloud-core", "stackkit-cloud-core", true
 	case cloudStandaloneCoreModuleRef:
 		return "cloud-core-standalone", "stackkit-cloud-core-standalone", true
+	case cloudJoinedCoreModuleRef:
+		return cloudJoinedCoreRuntimeName, "stackkit-" + cloudJoinedCoreRuntimeName, true
 	default:
 		return "", "", false
 	}
@@ -147,7 +152,13 @@ func (r *osNativeComposeRuntime) PrepareCompose(ctx context.Context, request Nat
 				return NativeComposePreparation{}, err
 			}
 		}
-		return NativeComposePreparation{moduleRef: moduleRef, originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer}, nil
+		// The OpenTofu executor's `up` follows: LAN sign-in names and the
+		// owned-zone TinyAuth custody precede it exactly as in native Apply.
+		reloadLANDNS, err := r.basement.prepareSignInZones(request.Definition)
+		if err != nil {
+			return NativeComposePreparation{}, err
+		}
+		return NativeComposePreparation{moduleRef: moduleRef, originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer, reloadLANDNS: reloadLANDNS}, nil
 	case isCloudCoreModule(moduleRef):
 		operations, cloudProject, err := r.cloudProject(request)
 		if err != nil {
@@ -156,12 +167,20 @@ func (r *osNativeComposeRuntime) PrepareCompose(ctx context.Context, request Nat
 		if err := operations.ready(ctx); err != nil {
 			return NativeComposePreparation{}, err
 		}
+		if operations.joined() {
+			// The joined core runs no Pocket ID and has no session transition.
+			if err := operations.refuseJoinedSessionRouting(); err != nil {
+				return NativeComposePreparation{}, err
+			}
+		}
 		recreateServer, err := operations.prepareApply(cloudProject.Definition)
 		if err != nil {
 			return NativeComposePreparation{}, err
 		}
-		if err := pocketidruntime.PrepareApply(ctx, r.workspaceRoot, project, request.Definition); err != nil {
-			return NativeComposePreparation{}, err
+		if !operations.joined() {
+			if err := pocketidruntime.PrepareApply(ctx, r.workspaceRoot, project, request.Definition); err != nil {
+				return NativeComposePreparation{}, err
+			}
 		}
 		return NativeComposePreparation{moduleRef: moduleRef, recreateServer: recreateServer}, nil
 	default:
@@ -187,6 +206,7 @@ func (r *osNativeComposeRuntime) CompleteCompose(ctx context.Context, request Na
 		}
 		_, err = r.basement.completeApply(ctx, request.ComposePath, environment, basementApplyPreparation{
 			originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer,
+			reloadLANDNS: preparation.reloadLANDNS,
 		})
 		return err
 	case isCloudCoreModule(request.Target.ModuleRef):
@@ -241,12 +261,19 @@ func (r *osNativeComposeRuntime) ObserveCompose(ctx context.Context, request Nat
 		if err := operations.ready(ctx); err != nil {
 			return NativeComposeObservation{}, err
 		}
-		custody, err := localevidence.LoadCloudRuntimeCustody(r.workspaceRoot)
-		if err != nil {
-			return NativeComposeObservation{}, fmt.Errorf("verify Cloud runtime custody before observation: %w", err)
-		}
-		if err := requireCloudIdentityAddress(custody, project.Definition); err != nil {
-			return NativeComposeObservation{}, err
+		if operations.joined() {
+			// The joined core has no Cloud runtime custody or identity route.
+			if err := operations.refuseJoinedSessionRouting(); err != nil {
+				return NativeComposeObservation{}, err
+			}
+		} else {
+			custody, err := localevidence.LoadCloudRuntimeCustody(r.workspaceRoot)
+			if err != nil {
+				return NativeComposeObservation{}, fmt.Errorf("verify Cloud runtime custody before observation: %w", err)
+			}
+			if err := requireCloudIdentityAddress(custody, project.Definition); err != nil {
+				return NativeComposeObservation{}, err
+			}
 		}
 		observed, err := operations.observeProject(ctx, project, request.ComposePath)
 		if err != nil {
@@ -296,7 +323,7 @@ func (r *osNativeComposeRuntime) basementProject(request NativeComposeRequest) (
 	if err != nil {
 		return BasementCoreProject{}, err
 	}
-	services := profile.serviceContracts()
+	services := slices.Concat(profile.serviceContracts(), architecturev2renderer.BasementCoreZoneServiceContracts(request.Definition))
 	project := BasementCoreProject{
 		ModuleRef: profile.moduleRef, ProjectRef: request.Target.InstanceRef,
 		SiteRef: request.Target.SiteRefs[0], NodeRef: request.Target.NodeRefs[0],

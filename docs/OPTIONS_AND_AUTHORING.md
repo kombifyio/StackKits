@@ -49,6 +49,18 @@ password from node custody. Configure lists in its private dashboard. Leave
 a trusted LAN. Opting in enables TCP and UDP on port 53535. Check each
 client can reach the filter before changing its resolver.
 
+For the draft personal IT Wiki, select `--platform-service it-wiki=wiki`.
+It runs on Linux amd64 and stores `kombify.wiki.v1` in
+`/var/lib/wiki/wiki.db` on `wiki/state`. The reader uses a private
+`local` or `remote-private` route with native authentication. A local
+writer starts with an empty connection and needs no kombify account.
+The private image requires a pull grant delivered through Wallet.
+
+On an untouched, empty local writer, `stackkit setup wiki --owner-approve`
+can seed three example pages. It preserves existing data and checks the
+private HTML reader, search, graph and read-only MCP (`wiki_read`).
+Verification on a guest using released artifacts is still pending.
+
 For a file-based wiki, select `--platform-service it-wiki=dokuwiki`.
 Follow the [owner setup guide](../use-cases/wiki/agent/file-wiki/SKILL.md)
 to initialize closed access and verify the administrator. DokuWiki has its

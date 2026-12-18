@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/routerdiagnostics"
+	"gopkg.in/yaml.v3"
 )
 
 const basementCoreProcessOutputLimit = 256 << 10
@@ -169,6 +171,9 @@ func (o *osBasementCoreOperations) ApplyProject(ctx context.Context, project Bas
 	if err != nil {
 		return BasementCoreApplyObservation{}, err
 	}
+	if preparation.reloadLANDNS, err = o.prepareSignInZones(project.Definition); err != nil {
+		return BasementCoreApplyObservation{}, err
+	}
 	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "up"), filepath.Dir(composePath), environment); err != nil {
 		return BasementCoreApplyObservation{}, fmt.Errorf("local Docker Compose Apply did not complete: %w", err)
 	}
@@ -189,6 +194,42 @@ type basementApplyPreparation struct {
 	originReload    bool
 	browserCAReload bool
 	recreateServer  bool
+	// reloadLANDNS records that the owner-signed LAN zone file gained or lost
+	// sign-in names; the resolver reads it only at start.
+	reloadLANDNS bool
+}
+
+// prepareSignInZones runs before any Compose `up` of a Basement core (native
+// Apply and the OpenTofu executor alike, platform-ko3uj5 slice 4). The LAN
+// resolver answers the sign-in host and every owned zone with this node, so
+// step-ca issues their Owner CA certificates and LAN sign-in works offline;
+// every owned-zone TinyAuth gets its required, self-contained custody
+// environment (pending until realization binds the issued secret). A joined
+// core has no local Pocket ID and fails closed on owned zones.
+func (o *osBasementCoreOperations) prepareSignInZones(definition []byte) (bool, error) {
+	clients := architecturev2renderer.BasementCoreTinyAuthZoneClients(definition)
+	if basementCoreJoined(o.workspaceRoot) {
+		if len(clients) != 0 {
+			return false, errors.New("a joined Basement core cannot serve owned-zone TinyAuth: it has no local Pocket ID")
+		}
+		return false, nil
+	}
+	if err := localevidence.PrepareTinyAuthZoneClientCustody(o.workspaceRoot, tinyAuthZoneCustodyClients(clients)); err != nil {
+		return false, fmt.Errorf("prepare the owned-zone TinyAuth custody: %w", err)
+	}
+	changed, err := localevidence.InstallBasementLANDNSSignInNames(o.workspaceRoot, architecturev2renderer.BasementCoreLANSignInNames(definition))
+	if err != nil {
+		return false, fmt.Errorf("install the LAN sign-in names: %w", err)
+	}
+	return changed, nil
+}
+
+func tinyAuthZoneCustodyClients(clients []architecturev2renderer.TinyAuthZoneClient) []localevidence.TinyAuthZoneClient {
+	result := make([]localevidence.TinyAuthZoneClient, 0, len(clients))
+	for _, client := range clients {
+		result = append(result, localevidence.TinyAuthZoneClient{SecretFile: client.SecretFile, ClientID: client.ClientID, CallbackURL: client.CallbackURL})
+	}
+	return result
 }
 
 // prepareApply runs the steps that must precede the Compose project: the
@@ -247,6 +288,16 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 	identityAction string,
 	completeIdentity func(context.Context) (localevidence.OwnerRuntimeBinding, error),
 ) (localevidence.OwnerRuntimeBinding, error) {
+	definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
+	if err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
+	}
+	if preparation.reloadLANDNS {
+		// The resolver reads its bind-mounted zone file only at start.
+		if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "reload-lan-dns"), filepath.Dir(composePath), environment); err != nil {
+			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("reload the LAN resolver with the sign-in names: %w", err)
+		}
+	}
 	if preparation.browserCAReload {
 		if _, err := o.runner.Run(ctx, []string{"compose", "--project-name", "stackkit-basement-core", "-f", composePath, "stop", "--timeout", "60", "router"}, filepath.Dir(composePath), environment); err != nil {
 			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("quiesce native router for the explicit CA transition: %w", err)
@@ -260,7 +311,8 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 		if err := RebindBasementBrowserCAIngress(ctx, o.workspaceRoot); err != nil {
 			return localevidence.OwnerRuntimeBinding{}, err
 		}
-		if _, err := o.runner.Run(ctx, []string{"compose", "--project-name", "stackkit-basement-core", "-f", composePath, "up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "router", "tinyauth"}, filepath.Dir(composePath), environment); err != nil {
+		// Every TinyAuth (primary and owned zones) trusts the browser CA.
+		if _, err := o.runner.Run(ctx, basementCoreBrowserCARecreateArgs(composePath, definition), filepath.Dir(composePath), environment); err != nil {
 			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("activate the explicit browser CA in its native consumers: %w", err)
 		}
 	}
@@ -310,15 +362,21 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 	if _, err := localevidence.WriteHomeAuthorityPublic(o.workspaceRoot, time.Now()); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("write the public Authority record after the owner %s: %w", identityAction, err)
 	}
+	// Every owned-zone TinyAuth signs in with its own Pocket ID client against
+	// the single issuer; restore verification proves the restored custody and
+	// client read-only and never issues a new secret.
+	if err := settleTinyAuthZoneClients(ctx, o.workspaceRoot, definition, identityAction == "realization"); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
+	}
+	upArgs, err := o.reconcileUpArgs(ctx, composePath, environment, definition)
+	if err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
+	}
 	// Identity completion either realizes or verifies the exact PocketID OIDC
 	// client and its private env override. Reconcile Compose once more so
 	// TinyAuth runs with that bound credential before completion can succeed.
-	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "up"), filepath.Dir(composePath), environment); err != nil {
+	if _, err := o.runner.Run(ctx, upArgs, filepath.Dir(composePath), environment); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("local TinyAuth PocketID binding did not complete: %w", err)
-	}
-	definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
-	if err != nil {
-		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	return pocketidruntime.Complete(ctx, o.workspaceRoot, "stackkit-basement-core", definition, binding)
 }
@@ -535,8 +593,115 @@ func basementCoreComposeArgs(composePath, operation string) []string {
 		return append(prefix, basementCoreRecreateServerArgs...)
 	case "down":
 		return append(prefix, basementCoreDownArgs...)
+	case "reload-lan-dns":
+		return append(prefix, basementCoreReloadLANDNSArgs...)
+	case "remove-retired-zones":
+		return append(prefix, basementCoreRemoveRetiredZonesArgs...)
 	}
 	return append(prefix, "ps", "--all", "--format", "json")
+}
+
+var (
+	basementCoreReloadLANDNSArgs = []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "lan-dns"}
+	// basementCoreRemoveRetiredZonesArgs runs only after the project's
+	// orphans are proven to be retired owned-zone TinyAuth containers.
+	basementCoreRemoveRetiredZonesArgs  = []string{"up", "-d", "--remove-orphans", "--wait", "--wait-timeout", "600"}
+	basementCoreBrowserCARecreatePrefix = []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "router", "tinyauth"}
+	basementCoreZoneServicePattern      = regexp.MustCompile(`^stackkit-tinyauth-[0-9a-f]{16}$`)
+)
+
+// basementCoreBrowserCARecreateArgs recreates the router and every TinyAuth
+// of the definition (primary, then the owned zones in order).
+func basementCoreBrowserCARecreateArgs(composePath string, definition []byte) []string {
+	args := append([]string{"compose", "--project-name", "stackkit-basement-core", "-f", composePath}, basementCoreBrowserCARecreatePrefix...)
+	for _, contract := range architecturev2renderer.BasementCoreZoneServiceContracts(definition) {
+		args = append(args, contract.Ref)
+	}
+	return args
+}
+
+// validBrowserCARecreateArgs admits the router/TinyAuth recreation with any
+// strictly ordered set of owned-zone TinyAuth services.
+func validBrowserCARecreateArgs(args []string) bool {
+	if len(args) < len(basementCoreBrowserCARecreatePrefix) || !slices.Equal(args[:len(basementCoreBrowserCARecreatePrefix)], basementCoreBrowserCARecreatePrefix) {
+		return false
+	}
+	zones := args[len(basementCoreBrowserCARecreatePrefix):]
+	for index, zone := range zones {
+		if !basementCoreZoneServicePattern.MatchString(zone) || (index > 0 && zones[index-1] >= zone) {
+			return false
+		}
+	}
+	return true
+}
+
+// reconcileUpArgs selects the reconciling `up`. Retired owned-zone TinyAuth
+// containers (a zone the definition no longer declares) are removed with
+// --remove-orphans; any other undeclared container fails closed, so orphan
+// removal never reaches a container this core does not govern. The retired
+// zone's data volume is kept (data deletion is a separate step).
+func (o *osBasementCoreOperations) reconcileUpArgs(ctx context.Context, composePath string, environment []string, definition []byte) ([]string, error) {
+	raw, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "ps"), filepath.Dir(composePath), environment)
+	if err != nil {
+		return nil, fmt.Errorf("list the Basement core containers before reconciling: %w", err)
+	}
+	var declared struct {
+		Services map[string]any `yaml:"services"`
+	}
+	if err := yaml.Unmarshal(definition, &declared); err != nil || len(declared.Services) == 0 {
+		return nil, errors.New("the Basement core definition declares no services")
+	}
+	services, err := basementCoreComposeServices(raw)
+	if err != nil {
+		return nil, fmt.Errorf("read the Basement core containers before reconciling: %w", err)
+	}
+	retired := false
+	for _, service := range services {
+		if _, ok := declared.Services[service]; ok {
+			continue
+		}
+		if !basementCoreZoneServicePattern.MatchString(service) {
+			return nil, fmt.Errorf("Basement core project contains the undeclared component %q; reconciliation refuses orphan cleanup", service)
+		}
+		retired = true
+	}
+	if retired {
+		return basementCoreComposeArgs(composePath, "remove-retired-zones"), nil
+	}
+	return basementCoreComposeArgs(composePath, "up"), nil
+}
+
+// basementCoreComposeServices are the service names of a compose ps listing
+// (a JSON array or JSON lines). Empty output is an empty project; any
+// malformed or truncated listing, or a row without a service name, fails
+// closed so orphan cleanup is never authorized on a partial view.
+func basementCoreComposeServices(raw []byte) ([]string, error) {
+	data := bytes.TrimSpace(raw)
+	var rows []basementCoreComposePS
+	if len(data) > 0 && data[0] == '[' {
+		if err := json.Unmarshal(data, &rows); err != nil {
+			return nil, errBasementCoreStatusUnavailable
+		}
+	} else {
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		for {
+			var row basementCoreComposePS
+			if err := decoder.Decode(&row); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				return nil, errBasementCoreStatusUnavailable
+			}
+			rows = append(rows, row)
+		}
+	}
+	services := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if strings.TrimSpace(row.Service) == "" {
+			return nil, errBasementCoreStatusUnavailable
+		}
+		services = append(services, row.Service)
+	}
+	return services, nil
 }
 
 // basementCoreDownArgs removes the project's containers and networks. It never
@@ -586,7 +751,9 @@ func (osBasementCoreProcessRunner) Run(ctx context.Context, args []string, direc
 			!slices.Equal(args[5:], basementCoreDownArgs) &&
 			!slices.Equal(args[5:], []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "step-ca"}) &&
 			!slices.Equal(args[5:], []string{"stop", "--timeout", "60", "router"}) &&
-			!slices.Equal(args[5:], []string{"up", "-d", "--no-deps", "--force-recreate", "--wait", "--wait-timeout", "600", "router", "tinyauth"})) {
+			!slices.Equal(args[5:], basementCoreReloadLANDNSArgs) &&
+			!slices.Equal(args[5:], basementCoreRemoveRetiredZonesArgs) &&
+			!validBrowserCARecreateArgs(args[5:])) {
 		return nil, &basementCoreProcessError{output: "closed-contract-rejected", cause: errors.New("invalid process contract")}
 	}
 	executable, err := exec.LookPath("docker")
@@ -820,4 +987,29 @@ func (i localBasementOwnerIdentity) Verify(ctx context.Context) (localevidence.O
 		return joinedBasementOwnerIdentity(i.workspaceRoot)
 	}
 	return i.service.Verify(ctx)
+}
+
+// ensureTinyAuthZoneClients registers the Pocket ID client of every owned-zone
+// TinyAuth the rendered core carries (platform-ko3uj5 slice 4).
+func settleTinyAuthZoneClients(ctx context.Context, workspaceRoot string, definition []byte, realize bool) error {
+	clients := architecturev2renderer.BasementCoreTinyAuthZoneClients(definition)
+	if len(clients) == 0 {
+		return nil
+	}
+	service, err := localowner.NewService(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	for _, client := range clients {
+		request := localowner.TinyAuthZoneClientRequest{ClientID: client.ClientID, CallbackURL: client.CallbackURL, SecretFile: client.SecretFile}
+		if realize {
+			err = service.EnsureTinyAuthZoneClient(ctx, request)
+		} else {
+			err = service.VerifyTinyAuthZoneClient(ctx, request)
+		}
+		if err != nil {
+			return fmt.Errorf("settle the %s Pocket ID client: %w", client.ClientID, err)
+		}
+	}
+	return nil
 }

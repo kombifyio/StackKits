@@ -43,6 +43,7 @@ type nativeSetupOptions struct {
 	connectorDependencies                         *homeAssistantConnectorDependencies
 	homeAssistantMQTT                             *homeAssistantMQTTSetup
 	nextcloudEuroOffice                           *nextcloudEuroOfficeSetup
+	wikiStarterSeeded                             bool
 	// automaticPlanBinding is set only by the automatic Tier-2 setup. It binds
 	// the run to the exact applied plan its bootstrap levels were read from and
 	// re-checks the workload's applied level under the execution lock; an
@@ -118,6 +119,10 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 		obs := result.NextcloudEuroOffice
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: Nextcloud %s connector %s configured for %s (DocumentServer %s) and verified via occ eurooffice:documentserver --check.\nPlan: %s\n",
 			workload, obs.ConnectorAppID, obs.ConnectorVersion, obs.DocumentServerURL, obs.DocumentServerVersion, result.Authority.PlanHash)
+		return err
+	}
+	if result.Preparation == applicationlifecycle.WikiStarterSetupPreparation {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: private HTML reader, lexical search, relation graph and read-only MCP (wiki_read) verified with unauthenticated and read-bearer write refusals.\nPlan: %s\n", workload, result.Authority.PlanHash)
 		return err
 	}
 	if result.Preparation == "immich-api-key-issued" {
@@ -326,6 +331,13 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			withHTTP := httpAdapter.WithHTTP
 			if options.connectorDependencies != nil {
 				withHTTP = options.connectorDependencies.withHTTP
+			}
+			if setup.ActionRefs[0] == appsetup.WikiStarterSetupAction {
+				seeded, seedErr := seedEmptyLocalWikiIfNeeded(ctx, withHTTP, current.WorkspaceRoot, deployment)
+				if seedErr != nil {
+					return fail(seedErr)
+				}
+				options.wikiStarterSeeded = seeded
 			}
 			err = withHTTP(ctx, workspace, httpDeployment, func(client *http.Client, baseURL string) error {
 				value, setupErr := executeNativeOwnerSetupAction(ctx, client, baseURL, current.WorkspaceRoot, deployment, deployment.Release, setup.ActionRefs[0], options)

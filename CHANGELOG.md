@@ -1,5 +1,8 @@
 # Changelog
 
+- Added: a Modern Homelab seeds the joined Cloud core on its Cloud server (alternative `joined` of `cloud-core`, module `stackkits-cloud-core-joined-runtime`), rendered for Compose, OpenTofu and Terramate: Traefik on ports 80 and 443 with ACME HTTP-01, the socket proxy and `stackkit-server` with the remote Access Gate. It runs no Pocket ID, TinyAuth, hub, MCP router, PaaS or Kopia and serves no route of its own; a Cloud-placed Forgejo or DokuWiki route binds to it and is reached only through the remote gate, which refuses every request until the member identity join. Only human or human+device user routes can bind to it; an anonymous, workload, agent, sign-in or remote-opted-in administration route on the Cloud site is refused at render time. The Cloud Kit cannot select it and a Modern Homelab cannot select a standalone Cloud core. Applying it on the member host follows in the next slice; founding a Modern Homelab stays behind `modern_homelab_founding` (platform-zfxjx0.7).
+- Changed: at its next update a Cloud Kit homelab gets a new catalog hash, authority fingerprint and plan hash, because the `cloud-core` workload and the `stackkits-cloud-core` provider list the new module. Its Compose, OpenTofu and Terramate artifacts stay byte-identical, so no container is recreated. Basement Kit plans and artifacts do not change (platform-zfxjx0.7).
+
 - Added: Forgejo and DokuWiki can run on the Cloud site of a Modern Homelab. `stackkit init modern-homelab` takes `--workload-site <workload>=<site>` and `--cloud-data <workload>`; a Cloud-placed application gets a public route behind the Access Gate with an enrolled device, and its data is kept on the Cloud only with that consent. Every other application stays at home, and the compiler refuses any spec that puts an application's data on the Cloud site without the consent binding. The use-case catalog marks the two modules `cloudEligible` (platform-zfxjx0.7).
 - Changed: a Basement Kit or Cloud Kit homelab that runs Forgejo or DokuWiki recreates that one container once at its next update; its data volumes are kept and nothing else changes. A Basement Kit owner who enables public publishing can now also publish DokuWiki, behind the Access Gate, as for Forgejo (platform-zfxjx0.7).
 
@@ -596,6 +599,118 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.67.8 (2026-12-17)
+
+### Fixed
+
+* **journey-d:** the Homelab reader signs through step signer 057730ed
+
+## 0.67.7 (2026-12-17)
+
+### Added
+
+* **identity:** wire per-zone TinyAuth containers, kombifyid.com init/DNS/CA cutover & real-VM Blueprint scenario
+* **journey-d:** Homelab reader as a test-window lane; fix(repin): released-CLI gate and seed authoring name their address mode (, )
+
+### Fixed
+
+* **wiki:** green main at the Wiki agent surface and refuse a taken-over starter seed
+
+## 0.67.6 (2026-12-17)
+
+### Fixed
+
+* **delivery:** widen StackKits OSS publisher observation to 7300 s
+
+## 0.67.5 (2026-12-17)
+
+### Added
+
+* **identity:** add key-bound kombifyid.com sign-in origin, multi-domain addresses and per-zone TinyAuth/Gate
+
+### Fixed
+
+* **installer:** print the Owner passkey link from the Cloud Kit installer
+* **mise:** do not run the tool installer in ci:bootstrap under an offline suite
+
+## 0.67.4 (2026-12-17)
+
+### Fixed
+
+* **stackkits:** pre-pull PocketID Alpine helper and extend restore-activation timeout budget
+
+## 0.67.3 (2026-12-17)
+
+### Added
+
+* **modern-homelab:** executor, bindings and CLI for the joined Cloud core (, M2b-2)
+
+## 0.67.2 (2026-12-17)
+
+### Added
+
+* **fleet:** member identity join approval, renewal and renewal install (, S1a-2)
+
+## 0.67.1 (2026-12-17)
+
+### Added
+
+* **homelab:** owners can start an interrupted move's application on its source again ( part 7)
+* **modern-homelab:** Access-Gate-only joined Cloud core (, M2b-1)
+
+### Fixed
+
+* **os-compat:** fix Blueprint cell summarize/artifact identity and record apply timeout diagnostics
+
+## 0.67.0 (2026-12-17)
+
+### Added
+
+* **access:** default remote-private access across all kits
+* **accessgate:** enforce fail-closed AuthMethod ceiling and Vault exclusion ( slice 1)
+* **ai:** harden Private AI, Paperclip control plane, skills and boundary coverage
+* **compat:** enable Rack KVM scenario dispatch for all 11 L3 use cases
+* **files:** configure Nextcloud, Euro-Office and private archives
+* **fleet:** pin, revoke and replace the Cloud member key on Home; member plan update (, S1a-1)
+* **hub,routing:** wire Hub kombify sign-in UI and LAN kombify-session Traefik routers ( slice 6)
+* **identity:** add independent Owner-approved kombify sign-in custody policy ( slice 3)
+* **identity:** add kombify-account Authority verifier and device-less sessions ( slice 4)
+* **identity:** state that the homelab keeps its own passkey in Hub sign-in and security docs
+* **installer:** make kombify.me remote access the default and local-only explicit
+* **media,smart-home:** close SK-M3 product, contract and compat-projection gaps
+* **media,vault,automation:** complete Emby, Passbolt CE and n8n/Activepieces rollout
+* **modern-homelab:** create a Modern Homelab without publications
+* **modern-homelab:** forgejo and dokuwiki can run on the Cloud site with the person's data consent
+* **modern-homelab:** founding behind a default-off flag, fail-closed gates and fabric groundwork
+* **photos:** complete Ente Photos module, lockdown and private HTTPS origin contract
+* **smart-home:** complete Smart Home integrations, Matter Server and opt-in HomeKit Bridge
+* **stack-it:** opt-in observability/monitoring toggles, update/CVE wiring fixes, remove action & local MCP
+* **stack-it:** opt-in package CVE assessment and Uptime Kuma registration for stacked applications
+* **stackkits:** scope game and marketplace agent interfaces to selected alternatives
+* **wiki:** close secret custody, OpenTofu pull, starter setup and parity gaps
+
+### Fixed
+
+* **ci:** keep application facts stable across isolated proof commits
+* **installer,compat:** restore base-install access summary check and add dev_marker
+* **release,compat:** unblock Delivery v2, harden apt-get update retries, and fix rack-kvm gh usage
+* **rollout:** remove empty staging directory when workspace identity changes
+* **website:** name the newer unrecommended release and current use cases on the compatibility page
+
+
+
+## 0.66.19 (2026-12-17)
+
+### Added
+
+* **wiki:** close secret custody, OpenTofu pull, starter setup and parity gaps
+
+## 0.66.18 (2026-12-17)
+
+### Fixed
+
+* **website:** name the newer unrecommended release and current use cases on the compatibility page
 
 ## 0.66.17 (2026-12-17)
 

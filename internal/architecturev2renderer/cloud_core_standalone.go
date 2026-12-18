@@ -198,22 +198,7 @@ func CloudStandaloneCoreComposeRendererContract() RendererContract {
 }
 
 var cloudStandaloneCoreServiceContracts = sync.OnceValue(func() []BasementCoreServiceContract {
-	var components []struct {
-		ID     string                       `json:"id"`
-		Image  struct{ Ref, Digest string } `json:"image"`
-		Health struct {
-			Kind string `json:"kind"`
-		} `json:"health"`
-	}
-	if err := json.Unmarshal([]byte(cloudStandaloneCoreComponentsJSON()), &components); err != nil {
-		panic("invalid built-in Cloud standalone core component contract: " + err.Error())
-	}
-	result := make([]BasementCoreServiceContract, len(components))
-	for index, component := range components {
-		result[index] = BasementCoreServiceContract{Ref: component.ID, ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest, HealthRequired: component.Health.Kind != "image"}
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Ref < result[j].Ref })
-	return result
+	return coreServiceContractsFromComponents(cloudStandaloneCoreComponentsJSON(), "Cloud standalone core")
 })
 
 // CloudStandaloneCoreServiceContracts returns the pinned services in

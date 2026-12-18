@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -391,7 +392,7 @@ func validateStandaloneApplicationObservation(
 	if deployment.WorkloadRef != bundle.WorkloadRef || deployment.ModuleRef != bundle.ModuleRef ||
 		deployment.Release != bundle.Release || deployment.SiteRef != bundle.SiteRef ||
 		deployment.NodeRef != bundle.NodeRef || deployment.InstanceRef != bundle.InstanceRef ||
-		deployment.Route != bundle.Route || observation.WorkloadRef != deployment.WorkloadRef ||
+		!reflect.DeepEqual(deployment.Route, bundle.Route) || observation.WorkloadRef != deployment.WorkloadRef ||
 		observation.Release != deployment.Release || observation.InstanceRef != deployment.InstanceRef ||
 		observation.ArtifactDigest != deployment.ArtifactDigest ||
 		!exactApplicationDeliveryRouteObservation(observation.Route, bundle.Route) ||

@@ -10,8 +10,17 @@ import (
 
 const productCloudCoreAdapterID = "stackkits-cloud-core-local"
 
+// productCloudCoreVariant selects one module of the closed Cloud core set.
+type productCloudCoreVariant int
+
+const (
+	productCloudCoreFull productCloudCoreVariant = iota
+	productCloudCoreStandalone
+	productCloudCoreJoined
+)
+
 type productCloudCoreFactory struct {
-	standalone     bool
+	variant        productCloudCoreVariant
 	runtimeVersion string
 	operations     nativehost.CloudCoreOperations
 }
@@ -22,7 +31,19 @@ func NewProductCloudStandaloneCoreRegistration(runtimeVersion string, operations
 		return registration, err
 	}
 	registration.Selector = productCloudStandaloneCoreSelector()
-	registration.Factory = &productCloudCoreFactory{runtimeVersion: runtimeVersion, operations: operations, standalone: true}
+	registration.Factory = &productCloudCoreFactory{runtimeVersion: runtimeVersion, operations: operations, variant: productCloudCoreStandalone}
+	return registration, nil
+}
+
+// NewProductCloudJoinedCoreRegistration owns the joined core of a Modern
+// Homelab's Cloud member (brief M2b).
+func NewProductCloudJoinedCoreRegistration(runtimeVersion string, operations nativehost.CloudCoreOperations) (ProductRuntimeOwnerRegistration, error) {
+	registration, err := NewProductCloudCoreRegistration(runtimeVersion, operations)
+	if err != nil {
+		return registration, err
+	}
+	registration.Selector = productCloudJoinedCoreSelector()
+	registration.Factory = &productCloudCoreFactory{runtimeVersion: runtimeVersion, operations: operations, variant: productCloudCoreJoined}
 	return registration, nil
 }
 
@@ -39,11 +60,12 @@ func (f *productCloudCoreFactory) PrepareRuntimeOwner(request ProductRuntimeOwne
 	}
 	target := cloneProductRuntimeTarget(request.Target)
 	health := cloneProductHealthTargets(request.HealthTargets)
-	selector := productCloudCoreSelector()
-	adapterID := productCloudCoreAdapterID
-	if f.standalone {
-		selector = productCloudStandaloneCoreSelector()
-		adapterID = "stackkits-cloud-core-standalone-local"
+	selector, adapterID, constructor := productCloudCoreSelector(), productCloudCoreAdapterID, nativehost.NewCloudCoreExecutor
+	switch f.variant {
+	case productCloudCoreStandalone:
+		selector, adapterID, constructor = productCloudStandaloneCoreSelector(), "stackkits-cloud-core-standalone-local", nativehost.NewCloudStandaloneCoreExecutor
+	case productCloudCoreJoined:
+		selector, adapterID, constructor = productCloudJoinedCoreSelector(), "stackkits-cloud-core-joined-local", nativehost.NewCloudJoinedCoreExecutor
 	}
 	if productRuntimeOwnerSelectorForTarget(target) != selector || len(target.SiteRefs) != 1 || len(target.NodeRefs) != 1 ||
 		strings.TrimSpace(target.ExecutionChannelRef) == "" || len(health) == 0 {
@@ -63,10 +85,6 @@ func (f *productCloudCoreFactory) PrepareRuntimeOwner(request ProductRuntimeOwne
 	if err != nil {
 		return nil, err
 	}
-	constructor := nativehost.NewCloudCoreExecutor
-	if f.standalone {
-		constructor = nativehost.NewCloudStandaloneCoreExecutor
-	}
 	return constructor(identity, nativehost.LocalTargetBinding{SiteRef: target.SiteRefs[0], NodeRef: target.NodeRefs[0], ExecutionChannelRef: target.ExecutionChannelRef},
 		nativehost.CloudCoreAuthority{ProviderContractHash: target.ProviderContractHash, ModuleContractHash: target.ModuleContractHash, HealthContractHashes: healthHashes}, f.operations), nil
 }
@@ -79,6 +97,13 @@ func productCloudCoreSelector() ProductRuntimeOwnerSelector {
 func productCloudStandaloneCoreSelector() ProductRuntimeOwnerSelector {
 	selector := productCloudCoreSelector()
 	selector.OwnerRef = "stackkits-cloud-core-standalone-runtime"
+	selector.ModuleRef = selector.OwnerRef
+	return selector
+}
+
+func productCloudJoinedCoreSelector() ProductRuntimeOwnerSelector {
+	selector := productCloudCoreSelector()
+	selector.OwnerRef = "stackkits-cloud-core-joined-runtime"
 	selector.ModuleRef = selector.OwnerRef
 	return selector
 }

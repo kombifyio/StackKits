@@ -28,6 +28,8 @@ type renderPlan struct {
 	outputRoot             string
 	networkDomainBase      string
 	networkSubdomainPrefix string
+	networkOwnedZones      []string
+	signInHost             string
 	modules                []renderModule
 	artifacts              map[string]artifactContract
 	bindings               map[instanceOutputKey]outputBinding
@@ -307,6 +309,13 @@ type rawServiceEndpointOriginSelectionV2 struct {
 	} `json:"nodeFailureDomains,omitempty"`
 }
 
+// rawServiceRouteAddressV1 is one name of a multi-address service route
+// (#ServiceRouteAddressV1); the primary address is first and equals Host.
+type rawServiceRouteAddressV1 struct {
+	Host    string `json:"host"`
+	Primary bool   `json:"primary"`
+}
+
 type rawPublicServiceRouteV4 struct {
 	CoreModuleRef         string                                `json:"coreModuleRef,omitempty"`
 	IngressAuth           string                                `json:"ingressAuth"`
@@ -326,6 +335,9 @@ type rawPublicServiceRouteV4 struct {
 	Port                  int                                   `json:"port"`
 	TargetPort            int                                   `json:"targetPort"`
 	Host                  string                                `json:"host,omitempty"`
+	Addresses             []rawServiceRouteAddressV1            `json:"addresses,omitempty"`
+	LANSignIn             string                                `json:"lanSignIn,omitempty"`
+	LANSignInZone         string                                `json:"lanSignInZone,omitempty"`
 	Path                  string                                `json:"path,omitempty"`
 	Access                rawPublicRouteAccessV2                `json:"access"`
 	TLS                   rawPublicRouteTLSV2                   `json:"tls"`

@@ -366,6 +366,18 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(cloudStandaloneCoreTerramate.contract, cloudStandaloneCoreTerramate); err != nil {
 		return nil, err
 	}
+	cloudJoinedCoreCompose := newCloudJoinedCoreComposeRenderer()
+	if err := registry.Register(cloudJoinedCoreCompose.contract, cloudJoinedCoreCompose); err != nil {
+		return nil, err
+	}
+	cloudJoinedCoreOpenTofu := newCloudJoinedCoreOpenTofuRenderer()
+	if err := registry.Register(cloudJoinedCoreOpenTofu.contract, cloudJoinedCoreOpenTofu); err != nil {
+		return nil, err
+	}
+	cloudJoinedCoreTerramate := newCloudJoinedCoreTerramateRenderer()
+	if err := registry.Register(cloudJoinedCoreTerramate.contract, cloudJoinedCoreTerramate); err != nil {
+		return nil, err
+	}
 	for _, companion := range newTerramateCompanionRenderers() {
 		if err := registry.Register(companion.contract, companion); err != nil {
 			return nil, err

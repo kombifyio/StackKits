@@ -152,6 +152,17 @@ func RemoveStackKitServerCredentials(workspaceRoot string) error {
 	return nil
 }
 
+// EnsurePrivateCustodyDirectory creates or keeps a workspace custody
+// directory as a plain 0700 directory, refusing a symlink or another file in
+// its place, before a container bind-mounts it.
+func EnsurePrivateCustodyDirectory(workspaceRoot, relative string) error {
+	directory, err := confinedCustodyPath(workspaceRoot, relative)
+	if err != nil {
+		return err
+	}
+	return ensurePrivateCustodyDirectory(directory)
+}
+
 func ensurePrivateCustodyDirectory(directory string) error {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return fmt.Errorf("localevidence: create %s: %w", filepath.Base(directory), err)

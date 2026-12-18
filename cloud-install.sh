@@ -111,6 +111,13 @@ t() {
     ar:email_intro) printf 'تحتاج عمليات تسجيل الدخول إلى الـ homelab إلى بريدك الإلكتروني قبل التثبيت.' ;;
     zh-Hans:email_intro) printf '安装前需要您的电子邮件地址来创建 Homelab 登录。' ;;
     *:email_intro) printf 'Homelab logins need your email before install.' ;;
+    de:owner_activate_failed) printf 'Der einmalige Owner-Passkey-Link konnte nicht erstellt werden. Den Installer erneut starten, sobald alle Dienste laufen; Hilfe: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    es:owner_activate_failed) printf 'No se pudo preparar el enlace único de clave de acceso del propietario. Vuelve a ejecutar el instalador cuando los servicios estén listos; ayuda: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    fr:owner_activate_failed) printf 'Impossible de préparer le lien unique de clé d’accès du propriétaire. Relancez l’installateur une fois les services prêts ; aide : https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    hi:owner_activate_failed) printf 'मालिक का एक-बार का पासकी लिंक तैयार नहीं किया जा सका। सेवाएँ चलने पर इंस्टॉलर दोबारा चलाएँ; सहायता: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    ar:owner_activate_failed) printf 'تعذّر تجهيز رابط مفتاح المرور لمرة واحدة للمالك. أعد تشغيل المثبّت بعد استقرار الخدمات؛ المساعدة: https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    zh-Hans:owner_activate_failed) printf '无法生成一次性所有者通行密钥链接。请在服务就绪后重新运行安装程序；帮助：https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
+    *:owner_activate_failed) printf 'Could not prepare the one-time Owner passkey link. Re-run this installer once services are healthy, or see https://docs.kombify.io/stackkits/install-in-10-minutes' ;;
     de:email_prompt) printf 'E-Mail-Adresse: ' ;;
     es:email_prompt) printf 'Correo electrónico: ' ;;
     fr:email_prompt) printf 'Adresse e-mail : ' ;;
@@ -896,6 +903,52 @@ ACCESS_JSON="$HOMELAB_DIR/.stackkit/access.json"
 HUB_URL=""
 installer_phase verify
 run_stackkit_step verify
+
+# Apply already created the Owner in PocketID, so PocketID's own /setup page
+# refuses. Prepare the Owner's one-time passkey link the same way the base
+# installer does, so the summary can print it instead of a dead /setup URL.
+json_data_string_field() {
+  _json_input="$1"
+  _field="$2"
+  printf '%s' "$_json_input" | tr -d '\r\n' | sed -E 's/.*"data"[[:space:]]*:[[:space:]]*\{//' | grep -o "\"${_field}\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true
+}
+
+OWNER_ACTIVATION_STATUS=""
+OWNER_ACTIVATION_URL=""
+if run_stackkit user owner status --help >/dev/null 2>&1; then
+  _status_err=$(mktemp 2>/dev/null || mktemp -t stackkit-owner-status-err)
+  set +e
+  _status_json=$(run_stackkit user owner status --json 2>"$_status_err")
+  _status_rc=$?
+  set -e
+  rm -f "$_status_err"
+  if [ "$_status_rc" -eq 0 ]; then
+    OWNER_ACTIVATION_STATUS=$(json_data_string_field "$_status_json" "status")
+  fi
+fi
+if [ "$OWNER_ACTIVATION_STATUS" != "active" ] && run_stackkit user owner activate --help >/dev/null 2>&1; then
+  _act_err=$(mktemp 2>/dev/null || mktemp -t stackkit-owner-activate-err)
+  set +e
+  _act_json=$(run_stackkit user owner activate --owner-approve --json 2>"$_act_err")
+  _act_rc=$?
+  set -e
+  if [ "$_act_rc" -ne 0 ]; then
+    err "$(t owner_activate_failed)"
+    if [ -s "$_act_err" ]; then
+      sed 's/^/  /' "$_act_err" >&2
+    fi
+    rm -f "$_act_err"
+    exit 1
+  fi
+  rm -f "$_act_err"
+  OWNER_ACTIVATION_STATUS=$(json_data_string_field "$_act_json" "status")
+  OWNER_ACTIVATION_URL=$(json_data_string_field "$_act_json" "activationURL")
+  if [ "$OWNER_ACTIVATION_STATUS" != "active" ] && [ -z "$OWNER_ACTIVATION_URL" ]; then
+    err "$(t owner_activate_failed)"
+    exit 1
+  fi
+fi
+
 installer_complete
 
 DOMAIN_EFFECTIVE=""
@@ -945,9 +998,8 @@ if [ -f "$TFVARS" ]; then
   fi
 else
   # Native v2: TinyAuth federates to PocketID; there is no shared admin
-  # password. The owner identity is a passkey created at first login.
+  # password. The Owner registers a passkey through the one-time link below.
   echo "    Identity: PocketID passkey (no shared admin password on native v2)"
-  echo "    Create it at ${ID_URL}/setup, then sign in at ${AUTH_URL}"
   if [ -n "${ADMIN_EMAIL:-}" ]; then
     echo "    Owner email: ${ADMIN_EMAIL}"
   fi
@@ -958,8 +1010,16 @@ fi
 echo ""
 echo "  Next steps:"
 echo "    1. Point DNS for *.${DOMAIN} at this host (unless automated via Cloudflare)"
-echo "    2. Complete the one-time PocketID owner setup URL printed above"
-echo "    3. Sign in at ${AUTH_URL} as ${OWNER_USERNAME:-owner}"
+if [ -n "$OWNER_ACTIVATION_URL" ]; then
+  echo "    2. Register your Owner passkey with this one-time link:"
+  echo "       ${OWNER_ACTIVATION_URL}"
+  echo "    3. Sign in at ${AUTH_URL} as ${OWNER_USERNAME:-owner}"
+elif [ "$OWNER_ACTIVATION_STATUS" = "active" ]; then
+  echo "    2. Sign in at ${AUTH_URL} as ${OWNER_USERNAME:-owner} with your Owner passkey"
+else
+  echo "    2. Create your Owner passkey: cd $HOMELAB_DIR && stackkit user owner activate --owner-approve"
+  echo "    3. Sign in at ${AUTH_URL} as ${OWNER_USERNAME:-owner}"
+fi
 echo ""
 echo "  Commands:"
 echo "    stackkit verify --json Check the applied routes and services"

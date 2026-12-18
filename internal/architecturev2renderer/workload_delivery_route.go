@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"github.com/kombifyio/stackkits/foundation"
 	"net"
 	"net/url"
 	"slices"
@@ -52,30 +53,33 @@ type applicationDeliveryTLS struct {
 // and capability bodies remain opaque to the renderer but are checked for
 // forbidden authority and remain covered by the artifact digest.
 type applicationDeliveryRoute struct {
-	CoreModuleRef         string                 `json:"coreModuleRef,omitempty"`
-	ID                    string                 `json:"id"`
-	ServiceRef            string                 `json:"serviceRef"`
-	ModuleRef             string                 `json:"moduleRef"`
-	Exposure              string                 `json:"exposure"`
-	Protocol              string                 `json:"protocol"`
-	UpstreamProtocol      string                 `json:"upstreamProtocol"`
-	HealthGateRef         string                 `json:"healthGateRef"`
-	BackendPoolRef        string                 `json:"backendPoolRef"`
-	OriginSelector        string                 `json:"originSelector"`
-	OriginSiteRefs        []string               `json:"originSiteRefs"`
-	OriginSiteRef         string                 `json:"originSiteRef,omitempty"`
-	OriginSelection       json.RawMessage        `json:"originSelection,omitempty"`
-	Port                  int                    `json:"port"`
-	TargetPort            int                    `json:"targetPort"`
-	Host                  string                 `json:"host,omitempty"`
-	Path                  string                 `json:"path,omitempty"`
-	OriginNodeRefs        []string               `json:"originNodeRefs"`
-	BackendPool           json.RawMessage        `json:"backendPool"`
-	HealthProbe           json.RawMessage        `json:"healthProbe"`
-	CapabilityAuthorities json.RawMessage        `json:"capabilityAuthorities"`
-	Access                json.RawMessage        `json:"access"`
-	IngressAuth           string                 `json:"ingressAuth,omitempty"`
-	TLS                   applicationDeliveryTLS `json:"tls"`
+	CoreModuleRef         string                     `json:"coreModuleRef,omitempty"`
+	ID                    string                     `json:"id"`
+	ServiceRef            string                     `json:"serviceRef"`
+	ModuleRef             string                     `json:"moduleRef"`
+	Exposure              string                     `json:"exposure"`
+	Protocol              string                     `json:"protocol"`
+	UpstreamProtocol      string                     `json:"upstreamProtocol"`
+	HealthGateRef         string                     `json:"healthGateRef"`
+	BackendPoolRef        string                     `json:"backendPoolRef"`
+	OriginSelector        string                     `json:"originSelector"`
+	OriginSiteRefs        []string                   `json:"originSiteRefs"`
+	OriginSiteRef         string                     `json:"originSiteRef,omitempty"`
+	OriginSelection       json.RawMessage            `json:"originSelection,omitempty"`
+	Port                  int                        `json:"port"`
+	TargetPort            int                        `json:"targetPort"`
+	Host                  string                     `json:"host,omitempty"`
+	Addresses             []rawServiceRouteAddressV1 `json:"addresses,omitempty"`
+	LANSignIn             string                     `json:"lanSignIn,omitempty"`
+	LANSignInZone         string                     `json:"lanSignInZone,omitempty"`
+	Path                  string                     `json:"path,omitempty"`
+	OriginNodeRefs        []string                   `json:"originNodeRefs"`
+	BackendPool           json.RawMessage            `json:"backendPool"`
+	HealthProbe           json.RawMessage            `json:"healthProbe"`
+	CapabilityAuthorities json.RawMessage            `json:"capabilityAuthorities"`
+	Access                json.RawMessage            `json:"access"`
+	IngressAuth           string                     `json:"ingressAuth,omitempty"`
+	TLS                   applicationDeliveryTLS     `json:"tls"`
 }
 
 // ApplicationDeliveryRouteDescriptor is the non-secret route identity every
@@ -105,7 +109,19 @@ type ApplicationDeliveryRouteDescriptor struct {
 	TLSIssuerRef          string
 	TLSOwnerCapabilityRef string
 	IngressAuth           string
-	Audience              *householdapps.Audience `json:"audience,omitempty"`
+	// AdditionalHosts are the service's non-primary addresses
+	// (#ServiceRouteAddressV1): every one is an active origin whose Pocket ID
+	// callbacks, CSRF origins and trusted domains are registered with Host's.
+	AdditionalHosts []string `json:"additionalHosts,omitempty"`
+	// LANGateSession routes the LAN listener through the Access Gate alone:
+	// no TinyAuth zone serves the host (#ResolvedServiceRouteV2.lanSignIn).
+	LANGateSession bool `json:"lanGateSession,omitempty"`
+	// LANForwardAuthMiddleware is the LAN forward-auth middleware of a host
+	// on an owned zone (#ResolvedServiceRouteV2.lanSignInZone): that zone's
+	// own TinyAuth, never the primary one (#1507). Empty for the primary
+	// zone and for a Gate-session host.
+	LANForwardAuthMiddleware string                  `json:"lanForwardAuthMiddleware,omitempty"`
+	Audience                 *householdapps.Audience `json:"audience,omitempty"`
 	// Embed is true when the application's catalog presentation allows a
 	// kombify.io frame (`embed: "allowed"`). Omitted while false, so every
 	// other route renders the bytes it rendered before.
@@ -616,10 +632,29 @@ func (route applicationDeliveryRoute) descriptor() ApplicationDeliveryRouteDescr
 		Host: route.Host, Path: route.Path, Port: route.Port, TargetPort: route.TargetPort,
 		TLSRequired: route.TLS.Required, TLSMode: route.TLS.Mode, TLSMinVersion: route.TLS.MinVersion,
 		TLSProfileRef: route.TLS.ProfileRef, TLSIssuerRef: route.TLS.IssuerRef,
-		TLSOwnerCapabilityRef: route.TLS.OwnerCapabilityRef,
-		IngressAuth:           ingressAuth,
-		Embed:                 applicationEmbedAllowed(route.ModuleRef),
+		TLSOwnerCapabilityRef:    route.TLS.OwnerCapabilityRef,
+		IngressAuth:              ingressAuth,
+		AdditionalHosts:          route.additionalHosts(),
+		LANGateSession:           route.LANSignIn == foundation.LANSignInGateSession,
+		LANForwardAuthMiddleware: TinyAuthZoneMiddleware(route.LANSignInZone),
+		Embed:                    applicationEmbedAllowed(route.ModuleRef),
 	}
+}
+
+// additionalHosts are the route's non-primary addresses in plan order.
+func (route applicationDeliveryRoute) additionalHosts() []string {
+	var hosts []string
+	for _, address := range route.Addresses {
+		if !address.Primary && address.Host != route.Host {
+			hosts = append(hosts, address.Host)
+		}
+	}
+	return hosts
+}
+
+// hosts is the primary host followed by every additional address.
+func (route applicationDeliveryRoute) hosts() []string {
+	return append([]string{route.Host}, route.additionalHosts()...)
 }
 
 func validateApplicationDeliveryRouteInput(
@@ -683,6 +718,20 @@ func validateParsedApplicationDeliveryRoute(
 	}
 	if route.Protocol == "https" && (!route.TLS.Required || route.TLS.Mode == "disabled") {
 		return fail(ErrInvalidPlan, path+".tls", "HTTPS route requires an enabled TLS contract")
+	}
+	if err := validateRouteAddresses(route.Host, route.Addresses, path+".addresses"); err != nil {
+		return err
+	}
+	if route.LANSignIn != "" && (route.LANSignIn != foundation.LANSignInGateSession || route.IngressAuth != "forward-auth" || route.Host == "") {
+		return fail(ErrInvalidPlan, path+".lanSignIn", "only a forward-auth host takes the Access Gate LAN session")
+	}
+	if route.LANSignInZone != "" {
+		if route.LANSignIn != "" || route.IngressAuth != "forward-auth" || route.Host == "" {
+			return fail(ErrInvalidPlan, path+".lanSignInZone", "only a forward-auth host without the Gate session takes an owned-zone TinyAuth")
+		}
+		if err := validateLANSignInZoneNames(route.LANSignInZone, append([]string{route.Host}, route.additionalHosts()...)); err != nil {
+			return fail(ErrInvalidPlan, path+".lanSignInZone", "%v", err)
+		}
 	}
 	ingressAuth := route.IngressAuth
 	if ingressAuth == "" {

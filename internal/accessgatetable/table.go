@@ -150,6 +150,13 @@ type Route struct {
 	// credential and DPoP proof itself, so the gate hands both through. Every
 	// other backend never sees them.
 	DeviceProofEndpoint bool `json:"deviceProofEndpoint,omitempty"`
+	// LANGateSession marks a forward-auth host no TinyAuth zone covers (a
+	// flat kombify.me name, an apex or single host, a foreign parent or a
+	// single-label zone; platform-ko3uj5 slice 3). On the LAN listener the
+	// gate then requires its own __Host-stackkit-session or device proof and
+	// enforces the route's groups itself instead of deferring to TinyAuth,
+	// which is not chained for that host.
+	LANGateSession bool `json:"lanGateSession,omitempty"`
 }
 
 // Table is the complete route table of one server.
@@ -281,6 +288,9 @@ func (r Route) validate() error {
 		return errors.New("identity administration is classified only on the Pocket ID sign-in surface")
 	case r.AdministrationRemoteOptIn && r.IdentityAdministration == "":
 		return errors.New("identity administration opt-in needs the identity administration surface")
+	case r.LANGateSession && (r.IngressAuth != IngressForwardAuth ||
+		(r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice)):
+		return errors.New("only a forward-auth route a person signs in to takes the gate's LAN session")
 	case r.DeviceProofEndpoint && (r.Privilege != PrivilegeSignIn || r.IngressAuth != IngressNative || r.IdentityAdministration != "" ||
 		r.ExactPath || r.Path != DeviceProofEndpointPath):
 		return errors.New("only the Authority's device identity routes verify device proofs at their endpoint")

@@ -97,6 +97,12 @@ func prepareNativeComposeRoot(ctx context.Context, runtime *osNativeComposeRunti
 		if err := cloud.ready(ctx); err != nil {
 			return nil, err
 		}
+		if cloud.joined() {
+			// Before the forced apply touches a container.
+			if err := cloud.refuseJoinedSessionRouting(); err != nil {
+				return nil, err
+			}
+		}
 		recreateServer, err := cloud.prepareApply(steps.definition)
 		if err != nil {
 			return nil, err
@@ -106,6 +112,10 @@ func prepareNativeComposeRoot(ctx context.Context, runtime *osNativeComposeRunti
 	_, project, ok := NativeComposeProject(moduleRef)
 	if !ok {
 		return nil, errors.New("PocketID restore transition has no native Core project")
+	}
+	if moduleRef == cloudJoinedCoreModuleRef {
+		// The joined core runs no Pocket ID.
+		return steps, nil
 	}
 	if err := pocketidruntime.Prepare(ctx, runtime.workspaceRoot, project, steps.definition); err != nil {
 		return nil, err

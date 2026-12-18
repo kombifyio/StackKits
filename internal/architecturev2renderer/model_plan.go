@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
 )
@@ -57,6 +58,14 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 	if err != nil {
 		return renderPlan{}, err
 	}
+	ownedZones, err := parseOptionalOwnedZones(top)
+	if err != nil {
+		return renderPlan{}, err
+	}
+	signInHost, err := parseOptionalSignInHost(top)
+	if err != nil {
+		return renderPlan{}, err
+	}
 
 	artifacts, err := parseArtifacts(generation, outputRoot)
 	if err != nil {
@@ -82,6 +91,7 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 		dataProfile:  dataProfile, offlineBundle: offlineBundle,
 		listenerAddresses: addresses,
 		outputRoot:        outputRoot, networkDomainBase: networkDomainBase, networkSubdomainPrefix: networkSubdomainPrefix,
+		networkOwnedZones: ownedZones, signInHost: signInHost,
 		artifacts: artifacts,
 		bindings:  make(map[instanceOutputKey]outputBinding),
 	}
@@ -457,4 +467,64 @@ func parseArtifactOwner(raw json.RawMessage, ownerPath string) (artifactOwner, e
 	default:
 		return artifactOwner{}, fail(ErrInvalidPlan, ownerPath+".kind", "must be plan or render-instance")
 	}
+}
+
+// parseOptionalOwnedZones reads network.configuration.domain.ownedZones
+// (platform-ko3uj5 slice 4): the owner-controlled custom zones that may carry
+// their own LAN TinyAuth. Each is a lowercase DNS name, never kombify-managed.
+func parseOptionalOwnedZones(top map[string]json.RawMessage) ([]string, error) {
+	var document struct {
+		Network struct {
+			Configuration struct {
+				Domain struct {
+					OwnedZones []string `json:"ownedZones"`
+				} `json:"domain"`
+			} `json:"configuration"`
+		} `json:"network"`
+	}
+	raw, present := top["network"]
+	if !present {
+		return nil, nil
+	}
+	if err := json.Unmarshal([]byte(`{"network":`+string(raw)+`}`), &document); err != nil {
+		return nil, wrap(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.ownedZones", "decode owned zones", err)
+	}
+	zones := document.Network.Configuration.Domain.OwnedZones
+	seen := map[string]bool{}
+	for _, zone := range zones {
+		if zone != strings.ToLower(zone) || !basementDomainPattern.MatchString(zone) || seen[zone] ||
+			foundation.IsManagedAddressName(zone) || foundation.IsManagedSignInName(zone) {
+			return nil, fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.ownedZones", "zone %q is not a unique owner-controlled DNS name", zone)
+		}
+		seen[zone] = true
+	}
+	return append([]string(nil), zones...), nil
+}
+
+// parseOptionalSignInHost reads identity.signIn.host: the homelab's single
+// Pocket ID host (the key-bound h<hash>.kombifyid.com site or the expert
+// override id.<domain>). "" for a homelab compiled before key-bound names.
+func parseOptionalSignInHost(top map[string]json.RawMessage) (string, error) {
+	raw, present := top["identity"]
+	if !present {
+		return "", nil
+	}
+	var identity struct {
+		SignIn *struct {
+			Source string `json:"source"`
+			Host   string `json:"host"`
+		} `json:"signIn"`
+	}
+	if err := json.Unmarshal(raw, &identity); err != nil {
+		return "", wrap(ErrInvalidPlan, "resolvedPlan.identity.signIn", "decode the sign-in site", err)
+	}
+	if identity.SignIn == nil {
+		return "", nil
+	}
+	host := identity.SignIn.Host
+	if host != strings.ToLower(host) || !basementDomainPattern.MatchString(host) ||
+		(identity.SignIn.Source == "key-bound") != foundation.IsKeyBoundSignInSite(host) {
+		return "", fail(ErrInvalidPlan, "resolvedPlan.identity.signIn.host", "sign-in host %q does not match its source", host)
+	}
+	return host, nil
 }

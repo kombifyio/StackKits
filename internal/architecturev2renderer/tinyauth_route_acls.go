@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"github.com/kombifyio/stackkits/foundation"
 	"regexp"
 	"sort"
 	"strings"
@@ -79,14 +80,66 @@ func tinyAuthRouteACLGroups(privilege, serviceRef string) (string, bool) {
 }
 
 func tinyAuthRouteACLs(unit RenderUnit) (map[string]string, error) {
+	primary, _, err := tinyAuthRouteACLPartition(unit)
+	return primary, err
+}
+
+// tinyAuthRouteACLPartition returns the primary TinyAuth's exact-host ACLs and
+// the compiled plan of the secondary owned-zone TinyAuth instances
+// (platform-ko3uj5 slice 4). A forward-auth name outside the primary zone
+// without the Gate session marker must belong to an owned zone that
+// PlanSignInZones admits; anything else fails closed (#1507).
+func tinyAuthRouteACLPartition(unit RenderUnit) (map[string]string, SignInZonePlan, error) {
+	groupsByHost, secondary, err := tinyAuthRouteACLHosts(unit)
+	if err != nil {
+		return nil, SignInZonePlan{}, err
+	}
+	path := "resolvedPlan.modules." + unit.ModuleID() + ".values." + tinyAuthRouteACLInputRef
+	if len(secondary) == 0 {
+		return groupsByHost, SignInZonePlan{}, nil
+	}
+	domain, _ := unit.NetworkDomainBase()
+	prefix, _ := unit.NetworkSubdomainPrefix()
+	issuer, ok := unit.SignInHost()
+	if !ok {
+		issuer = "id." + domain
+	}
+	routes := make([]SignInZoneRoute, 0, len(secondary))
+	for _, host := range sortedKeys(secondary) {
+		routes = append(routes, SignInZoneRoute{Host: host, Groups: secondary[host]})
+	}
+	plan, err := PlanSignInZones(SignInZoneInput{
+		PrimaryZone: domain, SubdomainPrefix: prefix, OwnedZones: unit.NetworkOwnedZones(),
+		IssuerHost: issuer, Routes: routes,
+	})
+	if err != nil {
+		return nil, SignInZonePlan{}, wrap(ErrInvalidPlan, path, "plan the owned-zone TinyAuth instances", err)
+	}
+	for _, route := range routes {
+		// The compiler's zone (the name's immediate parent) and the planner's
+		// partition must agree exactly; a sparse zone was stamped gate-session.
+		if err := plan.ValidateForwardAuthBinding(route.Host, TinyAuthZoneMiddleware(route.Host[strings.IndexByte(route.Host, '.')+1:])); err != nil {
+			return nil, SignInZonePlan{}, wrap(ErrInvalidPlan, path, "bind owned-zone TinyAuth", err)
+		}
+	}
+	for _, zone := range plan.Zones {
+		if zone.Primary {
+			return nil, SignInZonePlan{}, fail(ErrInvalidPlan, path, "an owned-zone partition contains the primary zone")
+		}
+	}
+	return groupsByHost, plan, nil
+}
+
+func tinyAuthRouteACLHosts(unit RenderUnit) (map[string]string, map[string]string, error) {
+	secondary := map[string]string{}
 	var values coreRuntimeValues
 	if err := decodeStrict(unit.ValuesJSON(), &values); err != nil {
-		return nil, wrap(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values", "decode compiler-owned route ACLs", err)
+		return nil, nil, wrap(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values", "decode compiler-owned route ACLs", err)
 	}
 	groupsByHost := map[string]string{}
 	var endpoints []rawModuleServiceEndpoint
 	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil {
-		return nil, wrap(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".serviceEndpoints", "decode core route privileges", err)
+		return nil, nil, wrap(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".serviceEndpoints", "decode core route privileges", err)
 	}
 	domain, _ := unit.NetworkDomainBase()
 	prefix, _ := unit.NetworkSubdomainPrefix()
@@ -94,7 +147,7 @@ func tinyAuthRouteACLs(unit RenderUnit) (map[string]string, error) {
 	for _, route := range values.TinyAuthRouteACLs {
 		if unit.ModuleID() == cloudStandaloneCoreModuleID && route.ModuleRef == unit.ModuleID() && route.Exposure == "public" {
 			if prior, exists := coreHosts[route.ServiceRef]; exists && prior != route.Host {
-				return nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".routes", "core service has conflicting public hosts")
+				return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".routes", "core service has conflicting public hosts")
 			}
 			coreHosts[route.ServiceRef] = route.Host
 		}
@@ -116,7 +169,7 @@ func tinyAuthRouteACLs(unit RenderUnit) (map[string]string, error) {
 		}
 		groups, ok := tinyAuthRouteACLGroups(endpoint.RequiredPrivilege, endpoint.ServiceRef)
 		if !ok || !basementDomainPattern.MatchString(host) {
-			return nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".serviceEndpoints", "core route %q has no enforceable TinyAuth host/privilege policy", endpoint.ServiceRef)
+			return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".serviceEndpoints", "core route %q has no enforceable TinyAuth host/privilege policy", endpoint.ServiceRef)
 		}
 		groupsByHost[host] = groups
 	}
@@ -124,20 +177,59 @@ func tinyAuthRouteACLs(unit RenderUnit) (map[string]string, error) {
 		if route.IngressAuth != "forward-auth" || (route.ModuleRef != unit.ModuleID() && route.CoreModuleRef != unit.ModuleID()) {
 			continue
 		}
+		if route.LANSignIn != "" {
+			// The Access Gate alone serves this host on the LAN. Never bind it
+			// to this core's TinyAuth, whose cookie its parent never receives
+			// (#1507); TinyAuth's unknown-host deny stays the backstop.
+			if route.LANSignIn != foundation.LANSignInGateSession {
+				return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "route %q has an unknown LAN sign-in", route.ID)
+			}
+			continue
+		}
 		host := strings.ToLower(strings.TrimSpace(route.Host))
 		groups, ok := applicationAudienceGroups(route.Access, route.ServiceRef)
 		if !ok || host == "" || !basementDomainPattern.MatchString(host) || host != route.Host {
-			return nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "forward-auth route %q has no enforceable TinyAuth host/privilege policy", route.ID)
+			return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "forward-auth route %q has no enforceable TinyAuth host/privilege policy", route.ID)
 		}
-		if existing, exists := groupsByHost[host]; exists && existing != groups {
-			return nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "host %q has conflicting route privileges", host)
+		if err := validateRouteAddresses(host, route.Addresses, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef+"."+route.ID+".addresses"); err != nil {
+			return nil, nil, err
 		}
-		groupsByHost[host] = groups
+		names := []string{host}
+		for index, address := range route.Addresses {
+			if index > 0 {
+				names = append(names, address.Host)
+			}
+		}
+		for _, name := range names {
+			// The primary zone's TinyAuth serves only names under its own
+			// cookie parent; any other name belongs to its owned zone's
+			// TinyAuth, which tinyAuthRouteACLPartition proves (#1507).
+			if foundation.LANSignInGateReason(domain, name) != "" {
+				if route.LANSignInZone == "" {
+					return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "forward-auth route %q name %q is outside the primary TinyAuth zone and has neither an owned zone nor the LAN Gate session", route.ID, name)
+				}
+				if existing, exists := secondary[name]; exists && existing != groups {
+					return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "host %q has conflicting route privileges", name)
+				}
+				if err := validateLANSignInZoneNames(route.LANSignInZone, []string{name}); err != nil {
+					return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "forward-auth route %q: %v", route.ID, err)
+				}
+				secondary[name] = groups
+				continue
+			}
+			if route.LANSignInZone != "" {
+				return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "forward-auth route %q name %q is in the primary zone but names owned zone %q", route.ID, name, route.LANSignInZone)
+			}
+			if existing, exists := groupsByHost[name]; exists && existing != groups {
+				return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "host %q has conflicting route privileges", name)
+			}
+			groupsByHost[name] = groups
+		}
 	}
-	if len(groupsByHost) == 0 {
-		return nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "contains no forward-auth route owned by this core")
+	if len(groupsByHost) == 0 && len(secondary) == 0 {
+		return nil, nil, fail(ErrInvalidPlan, "resolvedPlan.modules."+unit.ModuleID()+".values."+tinyAuthRouteACLInputRef, "contains no forward-auth route owned by this core")
 	}
-	return groupsByHost, nil
+	return groupsByHost, secondary, nil
 }
 
 // renderTinyAuthRouteACLs renders the compiler-owned route authorization of a
@@ -156,7 +248,7 @@ func renderTinyAuthRouteACLs(unit RenderUnit, compose []byte) ([]byte, error) {
 }
 
 func renderTinyAuthGroupACLs(unit RenderUnit, compose []byte) ([]byte, error) {
-	groupsByHost, err := tinyAuthRouteACLs(unit)
+	groupsByHost, zones, err := tinyAuthRouteACLPartition(unit)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +272,11 @@ func renderTinyAuthGroupACLs(unit RenderUnit, compose []byte) ([]byte, error) {
 	}
 	marker := []byte("      # stackkit-tinyauth-route-acls\n")
 	if bytes.Count(compose, marker) == 1 {
-		return bytes.Replace(compose, marker, append(marker, []byte(strings.Join(lines, "\n")+"\n")...), 1), nil
+		compose = bytes.Replace(compose, marker, append(marker, []byte(strings.Join(lines, "\n")+"\n")...), 1)
+		return renderTinyAuthZones(unit, compose, zones)
+	}
+	if len(zones.Zones) != 0 {
+		return nil, fail(ErrInvalidPlan, "resolvedPlan.network.configuration.domain.ownedZones", "this core serves no owned-zone TinyAuth; owned zones need the Basement core")
 	}
 	// The standalone Cloud graph is derived through YAML decoding, which
 	// intentionally drops comments. Its closed label-provider line remains an
@@ -200,7 +296,11 @@ func renderTinyAuthGroupACLs(unit RenderUnit, compose []byte) ([]byte, error) {
 }
 
 func stripTinyAuthRouteACLs(content []byte) ([]byte, bool) {
-	content, ok := stripGateLaunchRouters(content)
+	content, ok := stripTinyAuthZones(content)
+	if !ok {
+		return nil, false
+	}
+	content, ok = stripGateLaunchRouters(content)
 	if !ok {
 		return nil, false
 	}

@@ -68,6 +68,26 @@ _architectureV2CloudStandaloneCoreComputeProfiles: {
 	high:     _architectureV2CloudStandaloneCoreComputeProfile
 }
 
+// The joined Cloud core of a Modern Homelab ships no install platform: Home's
+// Basement core selects it, so the profile declares no platformManagement and
+// any Basement core profile may run beside it. It is experimental until a
+// Modern lane run applies it, like the federation agent profile.
+_architectureV2CloudJoinedCoreComputeProfile: #ModuleComputeProfileV2 & {
+	description: "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home."
+	maturity:    "experimental", executable: true, realization: "apply-ready"
+	hostFloor: {minCpuCores: 1, minRamGB: 1, minStorageGB: 10}
+	recommended: {cpuCores: 1, ramGB: 1, storageGB: 10}
+	components: ["router", "socket-proxy", "stackkit-server"]
+	degradations: ["paas-management-omitted"]
+	provenance: {
+		hostFloor:   _architectureV2PolicyFloorProvenance
+		recommended: _architectureV2PolicyRecommendedProvenance
+	}
+}
+_architectureV2CloudJoinedCoreComputeProfiles: {
+	standard: _architectureV2CloudJoinedCoreComputeProfile
+}
+
 _architectureV2BasementCoreComputeProfile: _architectureV2CoreComputeProfile & {
 	description: "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability."
 	components: ["router", "router-remote", "socket-proxy", "pocketid", "tinyauth", "step-ca", "lan-dns", "coolify", "coolify-postgres", "coolify-redis", "coolify-realtime", "kopia-agent", "hub", "stackkit-server"]

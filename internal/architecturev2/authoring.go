@@ -665,7 +665,9 @@ func materializeInitialStackSpec(
 		}
 	}
 
-	if core, selected := workloadSelections["cloud-core"]; selected && core.ModuleRef != "" {
+	// The joined Cloud core of a Modern Homelab serves no route of its own, so
+	// it has no initial core route to bind.
+	if core, selected := workloadSelections["cloud-core"]; selected && core.ModuleRef != "" && core.ModuleRef != cloudJoinedCoreModuleRef {
 		if err := projectCloudInitialCoreRoutes(spec, core); err != nil {
 			return StackSpecValidation{}, resolveError(ErrAuthorityLoad, "bind selected Cloud core routes: "+err.Error(), err)
 		}

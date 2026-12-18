@@ -21,6 +21,7 @@ services:
         entrypoint:
             - /app/wiki
         environment:
+            WIKI_CONNECTION_FILE: /run/secrets/wiki-connection
             WIKI_FILE: /var/lib/wiki/wiki.db
             WIKI_LISTEN: 0.0.0.0:8484
             WIKI_READ_BEARER: ${STACKKIT_SECRET_WIKI_WIKI_READ_BEARER:?required}
@@ -66,12 +67,17 @@ services:
             traefik.http.routers.stackkit-wiki-remote.rule: Host(`wiki.home.example`)
             traefik.http.routers.stackkit-wiki-remote.service: stackkit-wiki
             traefik.http.routers.stackkit-wiki.entrypoints: websecure
-            traefik.http.routers.stackkit-wiki.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-wiki.rule: Host(`wiki.home.example`)
             traefik.http.routers.stackkit-wiki.tls: "true"
             traefik.http.routers.stackkit-wiki.tls.certresolver: stackkits
             traefik.http.services.stackkit-wiki.loadbalancer.server.port: "8484"
             traefik.http.services.stackkit-wiki.loadbalancer.server.scheme: http
+        secrets:
+            - source: wiki-connection
+              target: /run/secrets/wiki-connection
+              uid: "65532"
+              gid: "65532"
+              mode: 256
 networks:
     stackkit-routing:
         name: stackkit-basement-core
@@ -81,3 +87,6 @@ networks:
         internal: true
 volumes:
     wiki-state: {}
+secrets:
+    wiki-connection:
+        environment: STACKKIT_SECRET_WIKI_FILE_CONNECTION

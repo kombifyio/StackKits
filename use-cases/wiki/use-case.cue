@@ -20,6 +20,10 @@ Package: foundation.#UseCasePackage & {
 	setup: {
 		defaultPolicy: "on_demand"
 		drops: [{
+			name:        "wiki-starter-setup"
+			policy:      "on_demand"
+			description: "Seed a 3-page personal IT starter example only when the local Wiki writer is untouched and empty, then verify unauthenticated and read-bearer write refusals, the private HTML reader, lexical search, relation graph and read-only MCP (wiki_read)."
+		}, {
 			name:        "dokuwiki-owner-bootstrap"
 			policy:      "on_demand"
 			description: "Initialize or verify the first DokuWiki administrator with closed ACLs and public registration disabled, verify real administrator privilege and anonymous denial, and sign out."
@@ -55,6 +59,10 @@ Package: foundation.#UseCasePackage & {
 		}]
 		skills: [{id: "file-wiki", audience: "stack-operator", source: "stackkits", path: "use-cases/wiki/agent/file-wiki/SKILL.md", alternatives: ["dokuwiki"]}, {id: "wiki-first", audience: "stack-operator", source: "stackkits", alternatives: ["wiki"], path: "use-cases/wiki/agent/wiki-first/SKILL.md"}]
 		cliHelpers: [{
+			alternatives: ["wiki"]
+			command:      "stackkit setup wiki --owner-approve --json"
+			purpose:      "Seed a starter example on an untouched empty local Wiki and verify the private HTML reader, search, relation graph and read-only MCP (wiki_read) using existing local custody."
+		}, {
 			alternatives: ["dokuwiki"]
 			command:      "stackkit setup wiki --credentials-file .stackkit/setup/wiki-owner.json --owner-approve --json"
 			purpose:      "Initialize or verify the first DokuWiki administrator with closed ACLs after apply and record the plan-bound setup result."

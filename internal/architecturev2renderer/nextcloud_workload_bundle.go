@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"reflect"
+	"strings"
 )
 
 const (
@@ -91,7 +92,7 @@ func ParseNextcloudWorkloadBundle(data []byte) (NextcloudWorkloadBundleDescripto
 	if err != nil {
 		return NextcloudWorkloadBundleDescriptor{}, err
 	}
-	components, err := validateNextcloudRuntimeComponents(bundle.Components, path+".components", origin)
+	components, err := validateNextcloudRuntimeComponents(bundle.Components, path+".components", origin, additionalRouteOrigins(bundle.DeliveryRoute)...)
 	if err != nil {
 		return NextcloudWorkloadBundleDescriptor{}, err
 	}
@@ -192,9 +193,12 @@ func validateNextcloudWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
-	trustedDomains := host
+	trustedDomains, err := nextcloudTrustedDomains(origin, additionalRouteOrigins(deliveryRoute))
+	if err != nil {
+		return selectedPaaSWorkloadBundle{}, err
+	}
 	if nextcloudHasEuroOfficeCompanion(companions) {
-		trustedDomains = host + " nextcloud"
+		trustedDomains += " nextcloud"
 	}
 	for index := range components {
 		if components[index].ID == nextcloudWorkloadUnitID {
@@ -211,7 +215,7 @@ func validateNextcloudWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	return bundle, nil
 }
 
-func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponent, path, routeOrigin string) ([]selectedPaaSRuntimeComponent, error) {
+func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponent, path, routeOrigin string, additionalOrigins ...string) ([]selectedPaaSRuntimeComponent, error) {
 	if len(components) != 3 {
 		return nil, fail(ErrInvalidPlan, path, "requires Nextcloud, PostgreSQL and Valkey")
 	}
@@ -237,12 +241,16 @@ func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponen
 				if err != nil {
 					return nil, err
 				}
+				trusted, err := nextcloudTrustedDomains(routeOrigin, additionalOrigins)
+				if err != nil {
+					return nil, err
+				}
 				expected["OVERWRITEHOST"] = host
-				expected["NEXTCLOUD_TRUSTED_DOMAINS"] = host
+				expected["NEXTCLOUD_TRUSTED_DOMAINS"] = trusted
 				if reflect.DeepEqual(c.Environment, expected) {
 					envMatches = true
 				} else {
-					expected["NEXTCLOUD_TRUSTED_DOMAINS"] = host + " nextcloud"
+					expected["NEXTCLOUD_TRUSTED_DOMAINS"] = trusted + " nextcloud"
 					envMatches = reflect.DeepEqual(c.Environment, expected)
 				}
 			} else {
@@ -282,6 +290,20 @@ func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponen
 
 // nextcloudRouteHost is the host[:port] Nextcloud trusts and writes into its
 // generated links; it comes only from the validated delivery route.
+// nextcloudTrustedDomains lists the primary host first, then every additional
+// address, so Nextcloud answers on each active service origin.
+func nextcloudTrustedDomains(primaryOrigin string, additionalOrigins []string) (string, error) {
+	hosts := make([]string, 0, 1+len(additionalOrigins))
+	for _, origin := range append([]string{primaryOrigin}, additionalOrigins...) {
+		host, err := nextcloudRouteHost(origin)
+		if err != nil {
+			return "", err
+		}
+		hosts = append(hosts, host)
+	}
+	return strings.Join(hosts, " "), nil
+}
+
 func nextcloudRouteHost(origin string) (string, error) {
 	parsed, err := url.Parse(origin)
 	if err != nil || parsed.Host == "" {

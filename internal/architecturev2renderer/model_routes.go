@@ -131,7 +131,7 @@ func validatePublicServiceRouteListV4(raw json.RawMessage, valuePath string) err
 		if err := decodeStrict(value, &route); err != nil {
 			return wrap(ErrInvalidPlan, path, "decode public service route v4", err)
 		}
-		if route.CoreModuleRef != "" && !oneOf(route.CoreModuleRef, "stackkits-basement-core-runtime", "stackkits-basement-core-lite-runtime", "stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime") {
+		if route.CoreModuleRef != "" && !oneOf(route.CoreModuleRef, "stackkits-basement-core-runtime", "stackkits-basement-core-lite-runtime", "stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime", cloudJoinedCoreModuleID) {
 			return fail(ErrInvalidPlan, path+".coreModuleRef", "unsupported local routing core")
 		}
 		if route.IngressAuth != "" && !oneOf(route.IngressAuth, "none", "native", "forward-auth") {

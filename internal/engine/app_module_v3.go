@@ -1197,6 +1197,8 @@ func CoreRoutingNetwork(coreModuleRef string) (string, error) {
 		return "stackkit-cloud-core", nil
 	case "stackkits-cloud-core-standalone-runtime":
 		return "stackkit-cloud-core-standalone", nil
+	case "stackkits-cloud-core-joined-runtime":
+		return "stackkit-cloud-core-joined", nil
 	default:
 		return "", fmt.Errorf("route requires a supported plan-bound core owner, got %q", coreModuleRef)
 	}

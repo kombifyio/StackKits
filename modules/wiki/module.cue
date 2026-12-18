@@ -24,14 +24,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		serviceRef:        "wiki"
 		targetPort:        8484
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
+		ingressAuth:       "native"
 		healthRef:         "wiki-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {
 		"read-bearer": purpose: "Custody secret slot read-bearer for wiki"
 		"write-bearer": purpose: "Custody secret slot write-bearer for wiki"
+		"connection": purpose: "Custody secret file slot connection for wiki"
 	}
 	backup: {
 		volumes: [
@@ -59,6 +60,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				WIKI_READ_BEARER: "read-bearer"
 				WIKI_WRITE_BEARER: "write-bearer"
 			}
+			secretFiles: [
+				{slot: "connection", target: "/run/secrets/wiki-connection", pathEnvironment: "WIKI_CONNECTION_FILE", uid: 65532, gid: 65532},
+			]
 			volumes: [
 				{id: "state", target: "/var/lib/wiki", class: "persistent", backup: true},
 			]

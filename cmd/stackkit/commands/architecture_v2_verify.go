@@ -435,6 +435,23 @@ func verifyArchitectureV2LocalState(
 	if len(appliedRequests) == 1 {
 		appliedRequest = appliedRequests[0]
 	}
+	// The owner-bound Cloud core Verify never runs for the joined core, which
+	// has no local owner binding (brief M2b G29). Offline Verify loads no
+	// applied request, so the plan's own runtime instances decide before any
+	// custody read; a Modern plan has no local Verify on any of its hosts.
+	joined := "stackkits-cloud-core-joined-runtime"
+	for _, target := range appliedRequest.RuntimeTargets {
+		if target.ModuleRef == joined {
+			return architectureV2OwnerVerifySummary{}, nil, errors.New("joined Cloud core verification is the member's (S2a)")
+		}
+	}
+	if len(appliedRequest.RuntimeTargets) == 0 {
+		for _, instance := range plan.ApplyRequirements().RuntimeInstances {
+			if instance.ModuleRef == joined {
+				return architectureV2OwnerVerifySummary{}, nil, errors.New("joined Cloud core verification is the member's (S2a)")
+			}
+		}
+	}
 	ownerSummary, localBinding, err := verifyArchitectureV2OwnerCustody(workspaceRoot)
 	if err != nil {
 		return architectureV2OwnerVerifySummary{}, nil, err

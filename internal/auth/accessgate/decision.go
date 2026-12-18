@@ -347,10 +347,11 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	case AuthenticationAgent:
 		return g.agent(ctx, route, path, method, target, remote, request.Header, headers)
 	case AuthenticationHuman:
-		if !remote {
+		if !remote && !route.LANGateSession {
 			// On the LAN listener TinyAuth, the next forward-auth in the
 			// chain, checks the session and the route's groups. A native
-			// endpoint authenticates itself.
+			// endpoint authenticates itself. A host no TinyAuth zone covers
+			// (LANGateSession) takes the gate's own session below instead.
 			if route.IngressAuth == IngressForwardAuth || route.IngressAuth == IngressNative {
 				return Decision{Allow: true, Status: http.StatusOK, Headers: headers}
 			}
@@ -399,7 +400,9 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header and skips TinyAuth even if DPoP authenticated the request, so
 		// group membership must be enforced fail-closed here whenever that
 		// header is present.
-		return g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth)
+		// A LANGateSession host has no TinyAuth next in the chain, so the gate
+		// enforces the groups itself.
+		return g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
 	}
 	return deny(http.StatusForbidden, ReasonAuthenticationUnknown)
 }

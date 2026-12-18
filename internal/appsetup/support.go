@@ -49,6 +49,8 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 		return NativeActionDescription{Title: "Pi-hole filter and DHCP policy check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/network/agent/filter-lists/SKILL.md"}, true
 	case NtfyLiveDeliveryAction:
 		return NativeActionDescription{Title: "Live notification delivery check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/automation-live/agent/ntfy-live/SKILL.md"}, true
+	case WikiStarterSetupAction:
+		return NativeActionDescription{Title: "Personal IT Wiki starter and reader check", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/wiki/agent/wiki-first/SKILL.md"}, true
 	case GuacamoleOwnerLoginAction:
 		return NativeActionDescription{Title: "Remote owner login", GuideURL: "https://github.com/kombifyio/stackKits/blob/main/use-cases/remote/agent/owner-setup/SKILL.md"}, true
 	case PaperlessOwnerLoginAction:

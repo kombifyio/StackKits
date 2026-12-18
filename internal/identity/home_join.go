@@ -291,7 +291,7 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 		if loadErr != nil && !errors.Is(loadErr, fs.ErrNotExist) {
 			return loadErr
 		}
-		return homeJoinHostnamesAllowed(request, address, reserved, servers, now)
+		return homeJoinHostnamesAllowed(request.Server.OwnerRef, request.Server.Hostnames, address, reserved, servers, now)
 	}
 	if err := check(); err != nil {
 		return HomeTrustBundle{}, err
@@ -308,7 +308,7 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 	}
 	// The approval took up to five minutes; another join may have taken a
 	// name meanwhile, so the names are checked again under the registry lock.
-	release, err := localevidence.AcquireCustodyLock(root, homeJoinedServersPath, 1)
+	release, err := localevidence.AcquireCustodyLock(root, homeJoinedServersPath, homeJoinedServersLockAttempts)
 	if err != nil {
 		return HomeTrustBundle{}, err
 	}
@@ -365,9 +365,11 @@ func homeJoinIdentityNames(address localevidence.IdentityRuntimeAddress) []strin
 // cover no identity name or Authority host and no name of another joined
 // server whose intermediate is still valid (a removed server's intermediate
 // stays valid to its expiry, so its names stay reserved until then).
-func homeJoinHostnamesAllowed(request HomeJoinRequest, address localevidence.IdentityRuntimeAddress, reserved []string, servers homeJoinedServers, now time.Time) error {
+// ownerRef is the joining server's own owner reference: its own earlier entry
+// does not reserve its names against itself.
+func homeJoinHostnamesAllowed(ownerRef string, hostnames []string, address localevidence.IdentityRuntimeAddress, reserved []string, servers homeJoinedServers, now time.Time) error {
 	overlaps := func(a, b string) bool { return a == b || strings.HasSuffix(a, "."+b) || strings.HasSuffix(b, "."+a) }
-	for _, host := range request.Server.Hostnames {
+	for _, host := range hostnames {
 		if !strings.HasSuffix(host, "."+address.Domain) {
 			return errors.New("identity: a joined server's hostname must lie inside the homelab domain " + address.Domain)
 		}
@@ -377,7 +379,7 @@ func homeJoinHostnamesAllowed(request HomeJoinRequest, address localevidence.Ide
 			}
 		}
 		for _, other := range servers.Servers {
-			if (other.Removed && !now.Before(other.ExpiresAt)) || other.Server.OwnerRef == request.Server.OwnerRef {
+			if (other.Removed && !now.Before(other.ExpiresAt)) || other.Server.OwnerRef == ownerRef {
 				continue
 			}
 			for _, held := range other.Server.Hostnames {

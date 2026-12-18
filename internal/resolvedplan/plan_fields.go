@@ -2,6 +2,7 @@ package resolvedplan
 
 import (
 	"fmt"
+	"github.com/kombifyio/stackkits/foundation"
 	"net/netip"
 	"sort"
 	"strings"
@@ -198,6 +199,21 @@ func buildRoutes(profile *profileView, spec *specView, resolved *resolution, mod
 	if err := validateApplicationAudiences(routes); err != nil {
 		return nil, nil, nil, err
 	}
+	// The sign-in site itself is validated by buildIdentity; an invalid one
+	// fails there, so only a compiled host takes part in the collision check.
+	identitySpec, _ := spec.originalSpec["identity"].(map[string]any)
+	signInHost := ""
+	if signIn, err := CompileSignInSite(specDomainBase(spec), identitySpec); err == nil && signIn != nil {
+		signInHost, _ = signIn["host"].(string)
+	}
+	if err := validateRouteHostCollisions(routes, signInHost); err != nil {
+		return nil, nil, nil, err
+	}
+	owned, err := specOwnedZones(spec)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stampSparseOwnedZoneRoutes(owned, routes)
 	return routes, backendPools, routeHealth, nil
 }
 
@@ -333,6 +349,44 @@ func buildRoute(profile *profileView, spec *specView, resolved *resolution, modu
 	for _, optional := range []string{"host", "path"} {
 		if value, present := intent[optional]; present {
 			route[optional] = value
+		}
+	}
+	// One host normalization for the host and every address, so the primary
+	// address always equals route.host (mixed case, trailing root dot).
+	if hostValue, ok := route["host"].(string); ok {
+		route["host"] = normalizeRouteHost(hostValue)
+	}
+	if hostValue, ok := route["host"].(string); ok && hostValue != "" {
+		if foundation.IsManagedSignInName(hostValue) {
+			return nil, nil, nil, fail(ErrInvalidInput, routePath+".host", "%q is on the sign-in parent domain %s, which never carries a service", hostValue, foundation.ManagedSignInParentDomain)
+		}
+	}
+	if rawAddresses, present := intent["addresses"]; present {
+		addresses, err := resolveRouteAddresses(rawAddresses, intent["host"], routePath+".addresses")
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		route["addresses"] = addresses
+	}
+	// A forward-auth service whose names are not all served by one TinyAuth
+	// zone (the primary zone or one declared owned zone) takes the Access
+	// Gate's own LAN session on every name; it is never bound to another
+	// zone's TinyAuth (platform-ko3uj5 slices 3-4, #1507). buildRoutes later
+	// moves the services of an owned zone with fewer than two names to the
+	// Gate session as well.
+	if base := specDomainBase(spec); endpoint.ingressAuth == "forward-auth" && base != "" {
+		owned, err := specOwnedZones(spec)
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		if names := routeNames(route); len(names) > 0 {
+			zone, served := routeTinyAuthZone(base, owned, names)
+			switch {
+			case !served:
+				route["lanSignIn"] = foundation.LANSignInGateSession
+			case zone != normalizeRouteHost(base):
+				route["lanSignInZone"] = zone
+			}
 		}
 	}
 	if moduleRef == enteorigins.ModuleRef {
@@ -917,4 +971,28 @@ func contractID(value string) string {
 		}
 	}
 	return strings.Trim(builder.String(), "-")
+}
+
+// specDomainBase is spec.network.domain.base, or "" when the spec names none.
+func specDomainBase(spec *specView) string {
+	domain, _ := spec.network["domain"].(map[string]any)
+	base, _ := domain["base"].(string)
+	return base
+}
+
+// routeNames is the route host followed by every address host.
+func routeNames(route map[string]any) []string {
+	var names []string
+	if host, ok := route["host"].(string); ok && host != "" {
+		names = append(names, host)
+	}
+	addresses, _ := route["addresses"].([]any)
+	for _, raw := range addresses {
+		if address, ok := raw.(map[string]any); ok {
+			if host, ok := address["host"].(string); ok && host != "" {
+				names = append(names, host)
+			}
+		}
+	}
+	return names
 }

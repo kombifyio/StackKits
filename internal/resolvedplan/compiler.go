@@ -1575,6 +1575,14 @@ func buildIdentity(profile *profileView, spec *specView) (map[string]any, error)
 		"lanLocationIsIdentity":   false,
 		"origin":                  origin,
 	}
+	identitySpec, _ := spec.originalSpec["identity"].(map[string]any)
+	signIn, err := CompileSignInSite(domainBase, identitySpec)
+	if err != nil {
+		return nil, err
+	}
+	if signIn != nil {
+		identity["signIn"] = signIn
+	}
 	if spec.deviceEnrollment != nil {
 		device, err := cloneObject(spec.deviceEnrollment, true)
 		if err != nil {
@@ -1597,6 +1605,77 @@ func buildIdentity(profile *profileView, spec *specView) (map[string]any, error)
 		identity["edgeVerifierSiteRefs"] = stringSliceAny(edgeRefs)
 	}
 	return identity, nil
+}
+
+// CompileSignInSite compiles the homelab's immutable sign-in site
+// (#KeyBoundSignInV1, platform-ko3uj5 slice 2) from spec.identity:
+//
+//   - signInOwnerKey (written once at init) derives the key-bound site
+//     h<hash>.kombifyid.com from the Authority's Owner key. The site depends on
+//     the key only: no network.domain.base or service address enters it.
+//   - In explicit local-only mode (domain lab.home) the same name is served at
+//     home only: Owner CA certificates, LAN DNS and no outbound registration.
+//   - signInDomainOverride is the explicit expert choice of an own-domain site;
+//     it never names kombify.me or kombifyid.com and is refused in local-only.
+//
+// A spec with neither (a homelab initialized before key-bound names) compiles
+// without signIn. Giving both fails closed.
+func CompileSignInSite(domainBase string, identitySpec map[string]any) (map[string]any, error) {
+	ownerKey, _ := identitySpec["signInOwnerKey"].(string)
+	override, _ := identitySpec["signInDomainOverride"].(string)
+	ownerKey = strings.TrimSpace(ownerKey)
+	override = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(override), "."))
+	if ownerKey == "" && override == "" {
+		return nil, nil
+	}
+	if ownerKey != "" && override != "" {
+		return nil, fail(ErrInvalidInput, "spec.identity", "signInOwnerKey and signInDomainOverride are mutually exclusive: a homelab has exactly one sign-in site")
+	}
+	_, baseSource := ResolveIdentityOrigin(domainBase, "")
+	localOnly := baseSource == "local-only"
+	if ownerKey != "" {
+		site, err := foundation.SignInSiteForEncodedOwnerKey(ownerKey)
+		if err != nil {
+			return nil, fail(ErrInvalidInput, "spec.identity.signInOwnerKey", "%v", err)
+		}
+		signIn := map[string]any{
+			"source":         "key-bound",
+			"ownerPublicKey": ownerKey,
+			"site":           site,
+			// The key-bound site is itself the Pocket ID host: one level under
+			// kombifyid.com, inside its *.kombifyid.com edge certificate.
+			"host":                 site,
+			"serving":              "public",
+			"certificates":         "publicly-trusted",
+			"outboundRegistration": true,
+		}
+		if localOnly {
+			signIn["serving"] = "home-only"
+			signIn["certificates"] = "homelab-root"
+			signIn["outboundRegistration"] = false
+		}
+		return signIn, nil
+	}
+	if localOnly {
+		return nil, fail(ErrInvalidInput, "spec.identity.signInDomainOverride", "a local-only homelab signs in at its key-bound name served at home; an own-domain sign-in site needs a publicly trusted certificate")
+	}
+	if !validDNSHostname(override) || !validDNSHostname(foundation.SignInOriginHostPrefix+override) {
+		return nil, fail(ErrInvalidInput, "spec.identity.signInDomainOverride", "%q is not a valid DNS name", override)
+	}
+	if foundation.IsManagedAddressName(override) || foundation.IsManagedSignInName(override) {
+		return nil, fail(ErrInvalidInput, "spec.identity.signInDomainOverride", "%q is a kombify-managed name; the expert override names an own domain only", override)
+	}
+	if identityOriginReservedName(override) {
+		return nil, fail(ErrInvalidInput, "spec.identity.signInDomainOverride", "%q is a reserved name and never carries a publicly trusted certificate", override)
+	}
+	return map[string]any{
+		"source":               "expert-override",
+		"site":                 override,
+		"host":                 foundation.SignInOriginHostPrefix + override,
+		"serving":              "public",
+		"certificates":         "publicly-trusted",
+		"outboundRegistration": false,
+	}, nil
 }
 
 // DefaultSignInOriginHost is the single place deriving a homelab's sign-in

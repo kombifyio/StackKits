@@ -379,7 +379,9 @@ func validateClosedLocalCoreRequest(request runtimeexecutor.ExecutionRequest, bi
 	if err != nil {
 		return runtimeexecutor.RuntimeTarget{}, nil, BasementCoreProject{}, err
 	}
-	services := profile.serviceContracts()
+	// Owned-zone TinyAuth instances (platform-ko3uj5 slice 4) are part of
+	// the exact service set of the validated artifact.
+	services := slices.Concat(profile.serviceContracts(), architecturev2renderer.BasementCoreZoneServiceContracts(artifact.Content))
 	serviceExpectations := make([]BasementCoreServiceExpectation, len(services))
 	for index, service := range services {
 		serviceExpectations[index] = BasementCoreServiceExpectation(service)

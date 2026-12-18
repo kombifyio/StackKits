@@ -2,6 +2,7 @@ package commands
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/spf13/cobra"
@@ -50,6 +52,7 @@ func init() {
 	}
 	zone.AddCommand(newIdentityJoinZoneSiteCommand(), newIdentityJoinZoneInstallCommand())
 	join.AddCommand(newIdentityJoinRequestCommand(), newIdentityJoinApproveCommand(), newIdentityJoinInstallCommand(),
+		newIdentityJoinRenewCommand(), newIdentityJoinInstallRenewalCommand(),
 		newIdentityJoinStatusCommand(), newIdentityJoinRemoveCommand(), newIdentityJoinLeaveCommand(), client, zone)
 	identityCmd.AddCommand(join)
 }
@@ -85,7 +88,8 @@ func newIdentityJoinRequestCommand() *cobra.Command {
 }
 
 func newIdentityJoinApproveCommand() *cobra.Command {
-	var requestFile, out string
+	var requestFile, out, inventory string
+	var member bool
 	command := &cobra.Command{
 		Use:   "approve",
 		Short: "At the Authority: approve a join request with the Owner's passkey and write the trust bundle",
@@ -93,12 +97,22 @@ func newIdentityJoinApproveCommand() *cobra.Command {
 			"the request code the joining server printed, and the Owner approves it there with a passkey on an enrolled Owner " +
 			"device within five minutes. Then the root signs the server's intermediate CA (its hostnames only, server " +
 			"authentication only, every IP range and the identity names excluded, path length 0, 90 days) and the Owner key " +
-			"signs the trust bundle the joining server installs.",
+			"signs the trust bundle the joining server installs.\n\n" +
+			"With --member the request is a Modern Homelab Cloud member's (" + identity.HomeMemberJoinRequestSchema + "): it is " +
+			"approved only when this Home pins and certified exactly the member key that signed it, checked again after the " +
+			"passkey; the hostnames are those this Home's plan routes from the member, and the bundle carries no intermediate " +
+			"CA and lasts 90 days.",
 		SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			raw, err := readIdentityJoinFile(requestFile)
 			if err != nil {
 				return err
+			}
+			if member {
+				return runIdentityJoinApproveMember(cmd, raw, inventory, out)
+			}
+			if inventory != "" {
+				return errors.New("--inventory applies only with --member")
 			}
 			request, err := identity.ParseHomeJoinRequest(raw)
 			if err != nil {
@@ -114,10 +128,150 @@ func newIdentityJoinApproveCommand() *cobra.Command {
 			return writeIdentityJoinDocument(cmd, out, bundle)
 		},
 	}
-	command.Flags().StringVar(&requestFile, "request", "", "The join request file the joining server wrote")
+	command.Flags().StringVar(&requestFile, "request", "", "The join request file the joining server (or, with --member, the Cloud member) wrote")
 	command.Flags().StringVar(&out, "out", "", "Write the trust bundle to this file instead of standard output")
+	command.Flags().BoolVar(&member, "member", false, "The request is a Modern Homelab Cloud member's identity join request")
+	command.Flags().StringVar(&inventory, "inventory", "", "With --member: the Inventory of this Home's plan (otherwise one conventional inventory file is selected)")
 	_ = command.MarkFlagRequired("request")
 	return command
+}
+
+// runIdentityJoinApproveMember approves a Cloud member's identity join on
+// Home. The plan is compiled under the workspace lock, which is released
+// before the Owner's step-up wait.
+func runIdentityJoinApproveMember(cmd *cobra.Command, raw []byte, inventory, out string) error {
+	request, err := identity.ParseHomeMemberJoinRequest(raw)
+	if err != nil {
+		return err
+	}
+	root := getWorkDir()
+	// A Home that never pinned this member (every Home that is not a Modern
+	// Home) is refused before the plan is compiled.
+	if _, err := fleetmember.ReadMemberKeyPin(root, request.Member.NodeRef); err != nil {
+		return err
+	}
+	var hostnames []string
+	if err := withLifecycleMutation(root, "identity join approve", func() error {
+		var hostsErr error
+		hostnames, hostsErr = identityJoinMemberHosts(root, inventory, request.Member.NodeRef, "identity join approve")
+		return hostsErr
+	}); err != nil {
+		return err
+	}
+	issuer, err := identityJoinMemberIssuer(root)
+	if err != nil {
+		return err
+	}
+	bundle, err := identity.ApproveHomeMemberJoin(commandContext(cmd), root, raw, issuer, hostnames, func(ctx context.Context, action identity.HomeStepUpAction, summary string) error {
+		return awaitIdentityOwnerStepUp(ctx, cmd, root, action, summary)
+	}, time.Now)
+	if err != nil {
+		return err
+	}
+	return writeIdentityJoinDocument(cmd, out, bundle)
+}
+
+func newIdentityJoinRenewCommand() *cobra.Command {
+	var server, out, inventory string
+	command := &cobra.Command{
+		Use:   "renew",
+		Short: "At Home: renew a Cloud member's identity bundle for its approved client key, without a passkey",
+		Long: "Re-sign the member's trust bundle for the client key the Owner approved at join, for the hostnames this Home's " +
+			"plan now routes from the member, valid for 90 days. Refused unless the member's joined-server entry is current, " +
+			"its key pin is Owner-confirmed for the key the join was approved under, and this Home's certificate for that key " +
+			"is valid. The member installs it with identity join install-renewal.",
+		SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			ref := strings.TrimSpace(server)
+			cut := strings.LastIndex(ref, "/")
+			if cut <= 0 || !fleetmember.ValidMemberRef(ref[cut+1:]) {
+				return errors.New("--server must be <stackId>/<nodeRef> of a Cloud member")
+			}
+			node := ref[cut+1:]
+			root := getWorkDir()
+			if _, err := fleetmember.ReadMemberKeyPin(root, node); err != nil {
+				return err
+			}
+			issuer, err := identityJoinMemberIssuer(root)
+			if err != nil {
+				return err
+			}
+			var bundle identity.HomeTrustBundle
+			if err := withLifecycleMutation(root, "identity join renew", func() error {
+				hostnames, err := identityJoinMemberHosts(root, inventory, node, "identity join renew")
+				if err != nil {
+					return err
+				}
+				bundle, err = identity.RenewHomeMemberJoin(root, ref, issuer, hostnames, time.Now())
+				return err
+			}); err != nil {
+				return err
+			}
+			return writeIdentityJoinDocument(cmd, out, bundle)
+		},
+	}
+	command.Flags().StringVar(&server, "server", "", "The member's joined-server reference <stackId>/<nodeRef>")
+	command.Flags().StringVar(&out, "out", "", "Write the renewed trust bundle to this file instead of standard output")
+	command.Flags().StringVar(&inventory, "inventory", "", "The Inventory of this Home's plan (otherwise one conventional inventory file is selected)")
+	_ = command.MarkFlagRequired("server")
+	return command
+}
+
+func newIdentityJoinInstallRenewalCommand() *cobra.Command {
+	var bundleFile string
+	command := &cobra.Command{
+		Use:   "install-renewal",
+		Short: "On a Cloud member: install Home's renewed identity bundle, signed by the Home key the fleet custody pinned",
+		Long: "Install the renewal only when the Home key this member pinned at fleet join signed it, it names the same " +
+			"Authority, member and client key as the installed bundle, carries no intermediate CA, is newer in both times, " +
+			"valid now and at most 90 days long. Only the times, the hostnames and the issuer keys and revocations change. " +
+			"An expired installed bundle is renewed.",
+		SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			raw, err := readIdentityJoinFile(bundleFile)
+			if err != nil {
+				return err
+			}
+			bundle, err := identity.ParseHomeTrustBundle(raw)
+			if err != nil {
+				return err
+			}
+			root := getWorkDir()
+			if err := withLifecycleMutation(root, "identity join install-renewal", func() error {
+				return identity.InstallHomeJoinRenewal(root, bundle, time.Now())
+			}); err != nil {
+				return err
+			}
+			return writeDeviceJSON(cmd.OutOrStdout(), map[string]any{
+				"renewed": true, "authoritySiteRef": bundle.AuthoritySiteRef, "hostnames": bundle.Server.Hostnames,
+				"issuedAt": bundle.IssuedAt, "expiresAt": bundle.ExpiresAt,
+			})
+		},
+	}
+	command.Flags().StringVar(&bundleFile, "bundle", "", "The renewed trust bundle file Home wrote")
+	_ = command.MarkFlagRequired("bundle")
+	return command
+}
+
+// identityJoinMemberHosts compiles this Home's current plan and returns the
+// hostnames it routes from the member node. The caller holds the workspace
+// lock.
+func identityJoinMemberHosts(root, inventory, node, operation string) ([]string, error) {
+	_, _, _, resolved, err := compileFleetPlan(root, inventory, operation)
+	if err != nil {
+		return nil, err
+	}
+	return fleetmember.MemberRouteHosts(resolved.Plan, node)
+}
+
+// identityJoinMemberIssuer is this Home's Owner key, which signed the member
+// certificates a member join and renewal check.
+func identityJoinMemberIssuer(root string) (fleetmember.HomeVerifier, error) {
+	ownerRef, keyID, public, err := localevidence.OwnerVerificationKey(root)
+	if err != nil {
+		return fleetmember.HomeVerifier{}, fmt.Errorf("a member join runs on Home with the Owner custody: %w", err)
+	}
+	return fleetmember.HomeVerifier{OwnerRef: ownerRef, KeyID: keyID, PublicKey: base64.RawStdEncoding.EncodeToString(public)}, nil
 }
 
 func newIdentityJoinInstallCommand() *cobra.Command {

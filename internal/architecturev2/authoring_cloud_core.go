@@ -2,6 +2,10 @@ package architecturev2
 
 import "fmt"
 
+// cloudJoinedCoreModuleRef is the Cloud member core of a Modern Homelab. It
+// has no core route, so it never takes the Cloud Kit core routes below.
+const cloudJoinedCoreModuleRef = "stackkits-cloud-core-joined-runtime"
+
 // Initial authoring materializes the selected CUE core's endpoints using the
 // kit's declared public access policy. Persisted candidate specs bypass this
 // authoring path and retain their existing routes and module identities.

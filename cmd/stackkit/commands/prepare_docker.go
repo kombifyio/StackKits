@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/docker"
+	"github.com/kombifyio/stackkits/internal/pocketidruntime"
 	"github.com/kombifyio/stackkits/internal/ssh"
 	"github.com/kombifyio/stackkits/internal/system"
 	"github.com/kombifyio/stackkits/pkg/models"
@@ -400,6 +401,9 @@ func baseKitImages(tier string) []string {
 		"ghcr.io/tinyauthapp/tinyauth:v5.1.2",
 		"ghcr.io/pocket-id/pocket-id:v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002",
 		"ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091@sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c",
+		// PocketID's volume ownership helper and the Core's stackkit-server;
+		// Apply runs the helper before the first Compose `up` pulls anything.
+		pocketidruntime.OwnershipHelperImage,
 		"public.ecr.aws/docker/library/nginx:alpine",
 		"ghcr.io/gethomepage/homepage:latest",
 		"ghcr.io/tecnativa/docker-socket-proxy:latest",

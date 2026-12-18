@@ -116,6 +116,49 @@ func StoreLocalIssuedSecret(workspaceRoot, secretRef string, material []byte) er
 	return storeLocalIssuedSecret(workspaceRoot, secretRef, material, localIssuedSecretCustodyKind)
 }
 
+// EnsureLocalIssuedSecret custodies defaultMaterial under secretRef only when
+// no local custody record exists yet, preserving any existing secret untouched.
+// Creation uses atomic no-replace installation so a concurrent writer is never
+// overwritten.
+func EnsureLocalIssuedSecret(workspaceRoot, secretRef string, defaultMaterial []byte) error {
+	refDigest, err := localSecretRefDigest(secretRef)
+	if err != nil {
+		return err
+	}
+	if _, err := loadLocalSecretCustody(workspaceRoot, refDigest); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if len(defaultMaterial) == 0 || len(defaultMaterial) > maxIssuedSecretBytes {
+		return errors.New("localevidence: issued secret must be 1 to 8192 bytes")
+	}
+	owner, err := LoadOwnerCustody(workspaceRoot)
+	if err != nil {
+		return fmt.Errorf("localevidence: load owner for issued secret custody: %w", err)
+	}
+	materialDigest := sha256.Sum256(defaultMaterial)
+	record := localSecretCustody{
+		APIVersion: localSecretCustodyAPIVersion, Kind: localIssuedSecretCustodyKind,
+		OwnerRef: owner.OwnerRef, KeyID: owner.KeyID, RefDigest: refDigest,
+		Material:       base64.RawStdEncoding.EncodeToString(defaultMaterial),
+		MaterialDigest: hex.EncodeToString(materialDigest[:]),
+	}
+	record.Signature, err = SignOwnerPolicyState(workspaceRoot, localSecretSigningBytes(record))
+	if err != nil {
+		return fmt.Errorf("localevidence: sign issued secret custody: %w", err)
+	}
+	if err := writeLocalSecretCustodyMode(workspaceRoot, refDigest, record, false); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			// A concurrent custody writer installed this slot first; verify it is readable and keep it.
+			_, loadErr := loadLocalSecretCustody(workspaceRoot, refDigest)
+			return loadErr
+		}
+		return fmt.Errorf("localevidence: persist issued secret custody: %w", err)
+	}
+	return nil
+}
+
 func storeLocalIssuedSecret(workspaceRoot, secretRef string, material []byte, kind string) error {
 	refDigest, err := localSecretRefDigest(secretRef)
 	if err != nil {
@@ -233,6 +276,10 @@ func localSecretCustodyPath(workspaceRoot, refDigest string) (string, error) {
 }
 
 func writeLocalSecretCustody(workspaceRoot, refDigest string, record localSecretCustody) error {
+	return writeLocalSecretCustodyMode(workspaceRoot, refDigest, record, true)
+}
+
+func writeLocalSecretCustodyMode(workspaceRoot, refDigest string, record localSecretCustody, replace bool) error {
 	raw, err := json.MarshalIndent(record, "", "  ")
 	if err != nil {
 		return err
@@ -257,7 +304,12 @@ func writeLocalSecretCustody(workspaceRoot, refDigest string, record localSecret
 	if err != nil {
 		return err
 	}
-	result, err := view.WriteAtomic0600(refDigest+".json", raw)
+	var result confinedfs.AtomicWriteResult
+	if replace {
+		result, err = view.WriteAtomic0600(refDigest+".json", raw)
+	} else {
+		result, err = view.WriteAtomic0600NoReplace(refDigest+".json", raw)
+	}
 	if err != nil || !result.Installed || !result.FileSynced || (record.Kind == localEncryptedIssuedSecretCustodyKind && !result.DirectorySynced) {
 		if err == nil {
 			err = errors.New("atomic write did not install and sync local secret custody")

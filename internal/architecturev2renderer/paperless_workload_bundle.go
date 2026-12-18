@@ -85,7 +85,7 @@ func ParsePaperlessWorkloadBundle(data []byte) (PaperlessWorkloadBundleDescripto
 	if err != nil {
 		return PaperlessWorkloadBundleDescriptor{}, err
 	}
-	components, err := validatePaperlessRuntimeComponents(bundle.Components, path+".components", origin)
+	components, err := validatePaperlessRuntimeComponents(bundle.Components, path+".components", origin, additionalRouteOrigins(bundle.DeliveryRoute)...)
 	if err != nil {
 		return PaperlessWorkloadBundleDescriptor{}, err
 	}
@@ -186,7 +186,7 @@ func validatePaperlessWorkloadUnit(unit RenderUnit, contract RendererContract) (
 	for index := range components {
 		if components[index].ID == "paperless" {
 			components[index].Environment["PAPERLESS_URL"] = origin
-			components[index].Environment["PAPERLESS_CSRF_TRUSTED_ORIGINS"] = origin
+			components[index].Environment["PAPERLESS_CSRF_TRUSTED_ORIGINS"] = paperlessCSRFTrustedOrigins(origin, additionalRouteOrigins(deliveryRoute))
 			break
 		}
 	}
@@ -207,7 +207,13 @@ func paperlessOrigin(route *applicationDeliveryRoute) (string, error) {
 	return strings.TrimSuffix(root, "/"), err
 }
 
-func validatePaperlessRuntimeComponents(components []selectedPaaSRuntimeComponent, path, routeOrigin string) ([]selectedPaaSRuntimeComponent, error) {
+// paperlessCSRFTrustedOrigins trusts the primary origin first, then every
+// additional address, comma-separated as Django expects.
+func paperlessCSRFTrustedOrigins(primaryOrigin string, additionalOrigins []string) string {
+	return strings.Join(append([]string{primaryOrigin}, additionalOrigins...), ",")
+}
+
+func validatePaperlessRuntimeComponents(components []selectedPaaSRuntimeComponent, path, routeOrigin string, additionalOrigins ...string) ([]selectedPaaSRuntimeComponent, error) {
 	if len(components) != 3 {
 		return nil, fail(ErrInvalidPlan, path, "requires Paperless, PostgreSQL and Valkey")
 	}
@@ -224,7 +230,7 @@ func validatePaperlessRuntimeComponents(components []selectedPaaSRuntimeComponen
 		case "paperless":
 			expected := map[string]string{"PAPERLESS_REDIS": "redis://paperless-valkey:6379", "PAPERLESS_DBHOST": "paperless-postgres", "PAPERLESS_DBENGINE": "postgresql", "PAPERLESS_DBNAME": "paperless", "PAPERLESS_DBUSER": "paperless", "PAPERLESS_ADMIN_USER": "owner"}
 			if routeOrigin != "" {
-				expected["PAPERLESS_URL"], expected["PAPERLESS_CSRF_TRUSTED_ORIGINS"] = routeOrigin, routeOrigin
+				expected["PAPERLESS_URL"], expected["PAPERLESS_CSRF_TRUSTED_ORIGINS"] = routeOrigin, paperlessCSRFTrustedOrigins(routeOrigin, additionalOrigins)
 			}
 			if c.Role != "application" || c.Image.Ref != paperlessImageRef || c.Image.Digest != paperlessImageDigest || !exactStringList(c.DependsOn, []string{"paperless-postgres", "paperless-valkey"}) || len(c.Command) != 0 || !reflect.DeepEqual(c.Environment, expected) || len(c.OwnerEnvironment) != 0 || !reflect.DeepEqual(c.SecretEnvironment, map[string]string{"PAPERLESS_DBPASS": "database-password", "PAPERLESS_ADMIN_PASSWORD": "owner-password", "PAPERLESS_SECRET_KEY": "session-key"}) || c.Health.Kind != "http" || c.Health.Path != "/" || c.Health.Port != 8000 || len(c.Health.Command) != 0 {
 				return nil, fail(ErrInvalidPlan, path, "Paperless image, owner bootstrap, database or route configuration differs")

@@ -38,6 +38,10 @@ const (
 	// HomeStepUpKombifySignIn approves enabling or disabling kombify-account
 	// sign-in (D-2026-12-16-08) independently of the agent link.
 	HomeStepUpKombifySignIn HomeStepUpClass = "kombify-signin"
+	// HomeStepUpMemberKeyReplace approves replacing the revoked evidence key
+	// of a Modern Homelab Cloud member with a new one, bound to the StackInstance,
+	// node and both key IDs.
+	HomeStepUpMemberKeyReplace HomeStepUpClass = "member-key-replace"
 
 	// HomeStepUpWindow is #HomelabIdentityLifetimesV1.ownerStepUpSeconds: the
 	// passkey authentication must be at most this old when it is presented.
@@ -263,7 +267,8 @@ func loadCurrentHomeTrust(root string, now time.Time) (HomePublicTrust, error) {
 
 func validHomeStepUpClass(class HomeStepUpClass) bool {
 	switch class {
-	case HomeStepUpEnrollConfirm, HomeStepUpJoin, HomeStepUpClientRegistration, HomeStepUpCustodyChange, HomeStepUpAgentLink, HomeStepUpKombifySignIn:
+	case HomeStepUpEnrollConfirm, HomeStepUpJoin, HomeStepUpClientRegistration, HomeStepUpCustodyChange, HomeStepUpAgentLink, HomeStepUpKombifySignIn,
+		HomeStepUpMemberKeyReplace:
 		return true
 	}
 	return false

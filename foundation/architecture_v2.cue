@@ -6,6 +6,9 @@
 package foundation
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"list"
 	"math"
 	"net"
@@ -656,10 +659,69 @@ import (
 	}
 }
 
-// #StackSpecIdentityV1 holds the homelab's optional explicit sign-in origin
-// input, separate from network.domain.base where services are addressed.
+// #StackSpecIdentityV1 holds the homelab's sign-in inputs, separate from
+// network.domain.base where services are addressed.
+//
+// signInOwnerKey pins the homelab's key-bound sign-in site on
+// #ManagedSignInParentDomainV1 for life (D-2026-12-16-07, platform-6zhha5
+// decisions 2 and 3): the Authority's Ed25519 Owner public key in the kombify
+// Me wire format (43-character unpadded base64url). Init writes it once; no
+// address change ever alters the derived site.
+//
+// signInDomainOverride is the explicit expert choice (--sign-in-domain) of an
+// own-domain sign-in site instead of the key-bound one. It is never a default
+// and never names kombify.me or the sign-in parent domain.
 #StackSpecIdentityV1: {
 	signInOrigin?: #DNSNameV2
+	signInOwnerKey?:       #SignInOwnerKeyV1
+	signInDomainOverride?: #DNSNameV2
+}
+
+#SignInOwnerKeyV1: string & =~"^[A-Za-z0-9_-]{43}$"
+
+// #KeyBoundSignInV1 is the homelab's immutable sign-in site. The site label is
+// hex(SHA-256("kombifyid-signin-name-v1" || 0x00 || ownerKey)[:12]) prefixed
+// with "h", directly under #ManagedSignInParentDomainV1. host is the Pocket ID
+// host and passkey relying party: the key-bound site itself (one level under
+// kombifyid.com, where the zone's *.kombifyid.com edge certificate and the Me
+// Worker route serve), or id.<domain> for an expert-override own domain. A
+// local-only homelab serves the same
+// name at home only (LAN DNS and the Owner CA) and never registers it with
+// kombify, so switching remote access on later needs no new passkey
+// (D-2026-12-17-01 point 3). An expert-override site is an own domain.
+#KeyBoundSignInV1: {
+	source:  "key-bound" | "expert-override"
+	site:    #DNSNameV2
+	host:    #DNSNameV2
+	serving: "public" | "home-only"
+	// publicly-trusted for a served public name; homelab-root (Owner CA) when
+	// served at home only.
+	certificates: "publicly-trusted" | "homelab-root"
+	// outboundRegistration is true only when the name is claimed at kombify Me;
+	// a home-only name makes no outbound call.
+	outboundRegistration: bool
+	if source == "key-bound" {
+		ownerPublicKey: #SignInOwnerKeyV1
+		let _raw = base64.Decode(null, strings.Replace(strings.Replace(ownerPublicKey, "-", "+", -1), "_", "/", -1)+"=")
+		let _digest = hex.Encode(sha256.Sum256('kombifyid-signin-name-v1\x00' + _raw))
+		site: "h" + strings.SliceRunes(_digest, 0, 24) + "." + #ManagedSignInParentDomainV1
+		host: site
+	}
+	if source == "expert-override" {
+		let _lowerSite = strings.ToLower(site)
+		_overrideNotManagedAddress: (_lowerSite != #ManagedAddressParentDomainV1 && !strings.HasSuffix(_lowerSite, "."+#ManagedAddressParentDomainV1)) & true
+		_overrideNotManagedSignIn:  (_lowerSite != #ManagedSignInParentDomainV1 && !strings.HasSuffix(_lowerSite, "."+#ManagedSignInParentDomainV1)) & true
+		_overrideNotReserved:       (_lowerSite !~ #IdentityOriginReservedNamePattern) & true
+		serving:                    "public"
+		host:                       "id.\(site)"
+	}
+	if serving == "home-only" {
+		certificates:         "homelab-root"
+		outboundRegistration: false
+	}
+	if serving == "public" {
+		certificates: "publicly-trusted"
+	}
 }
 
 // Special-use and reserved suffixes that no public certificate authority
@@ -1415,6 +1477,16 @@ _backupRetentionCeiling: #BackupRetentionV1 & {
 	domain: {
 		base:             string & =~"^[A-Za-z0-9][A-Za-z0-9.-]*[A-Za-z0-9]$"
 		subdomainPrefix?: #ContractID
+		// ownedZones are further private parent domains the owner controls
+		// (custom domains) next to base (platform-ko3uj5 slice 4). Each zone
+		// carrying two or more forward-auth service names gets its own LAN
+		// TinyAuth (auth.<zone>), Pocket ID client, LAN DNS zone and Owner CA
+		// certificate; TinyAuth never shares a cookie across zones (#1507). A
+		// zone is never kombify.me, kombifyid.com or a name under either.
+		ownedZones?: [...#OwnedZoneV1] & list.MinItems(1)
+		if ownedZones != _|_ {
+			_ownedZonesUnique: list.UniqueItems(ownedZones) & true
+		}
 	}
 	transport: {
 		subnet:   #NetworkCIDRV2 | *"172.20.0.0/16"
@@ -2254,32 +2326,52 @@ _stackBrandAccentHexV1: {
 
 	operations: {
 		add: #ResolvedFleetMutationOperationV1 & {
-			name:                 "add", sourceMember: "forbidden", targetMember: "required"
-			targetPlanMustDiffer: true, destructive:   false, checkpointRequired: true
+			name:                 "add"
+			sourceMember:         "forbidden"
+			targetMember:         "required"
+			targetPlanMustDiffer: true
+			destructive:          false
+			checkpointRequired:   true
 			ownerApproval: class: "owner-step-up"
 			phases: ["admit", "checkpoint", "attach", "place", "verify", "commit"]
 		}
 		replace: #ResolvedFleetMutationOperationV1 & {
-			name:                 "replace", sourceMember: "required", targetMember: "required"
-			targetPlanMustDiffer: true, destructive:       true, checkpointRequired: true
+			name:                 "replace"
+			sourceMember:         "required"
+			targetMember:         "required"
+			targetPlanMustDiffer: true
+			destructive:          true
+			checkpointRequired:   true
 			ownerApproval: class: "owner-step-up"
 			phases: ["admit", "checkpoint", "drain", "attach", "place", "verify", "detach", "commit"]
 		}
 		drain: #ResolvedFleetMutationOperationV1 & {
-			name:                 "drain", sourceMember: "required", targetMember: "optional"
-			targetPlanMustDiffer: true, destructive:     true, checkpointRequired: true
+			name:                 "drain"
+			sourceMember:         "required"
+			targetMember:         "optional"
+			targetPlanMustDiffer: true
+			destructive:          true
+			checkpointRequired:   true
 			ownerApproval: class: "owner-step-up"
 			phases: ["admit", "checkpoint", "drain", "verify", "commit"]
 		}
 		recover: #ResolvedFleetMutationOperationV1 & {
-			name:                 "recover", sourceMember: "required", targetMember: "optional"
-			targetPlanMustDiffer: false, destructive:      true, checkpointRequired: false
+			name:                 "recover"
+			sourceMember:         "required"
+			targetMember:         "optional"
+			targetPlanMustDiffer: false
+			destructive:          true
+			checkpointRequired:   false
 			ownerApproval: class: "break-glass"
 			phases: ["admit", "inspect", "resume-or-rollback", "verify", "commit"]
 		}
 		remove: #ResolvedFleetMutationOperationV1 & {
-			name:                 "remove", sourceMember: "required", targetMember: "forbidden"
-			targetPlanMustDiffer: true, destructive:      true, checkpointRequired: true
+			name:                 "remove"
+			sourceMember:         "required"
+			targetMember:         "forbidden"
+			targetPlanMustDiffer: true
+			destructive:          true
+			checkpointRequired:   true
 			ownerApproval: class: "owner-step-up"
 			phases: ["admit", "checkpoint", "drain", "detach", "verify", "commit"]
 		}
@@ -2753,6 +2845,30 @@ _stackBrandAccentHexV1: {
 		protocol: "https"
 		host:     #PublicDNSNameV2
 	}
+
+	// addresses lists every name this service answers on at the same time
+	// (platform-ko3uj5 slice 2, D-2026-12-16-07): names from several custom
+	// domains, kombify.me names and *.lab.home local names side by side. There
+	// is no zone exclusivity per homelab. Exactly one address is primary and
+	// equals host; the others are served alongside it. No address is ever a
+	// name on the dedicated sign-in parent domain.
+	addresses?: [...#ServiceRouteAddressV1] & list.MinItems(1)
+	if addresses != _|_ {
+		_addressHostsUnique: list.UniqueItems([for address in addresses {strings.ToLower(address.host)}]) & true
+		_onePrimaryAddress:  len([for address in addresses if address.primary {address}]) & 1
+		host:                [for address in addresses if address.primary {address.host}][0]
+	}
+}
+
+// #OwnedZoneV1 is one lowercase multi-label owner-controlled zone; never a
+// kombify-managed address or sign-in name.
+#OwnedZoneV1: #DNSNameV2 & =~"^[a-z0-9][a-z0-9-]*(\\.[a-z0-9][a-z0-9-]*)+$" & !~"(^|\\.)kombify\\.me$" & !~"(^|\\.)kombifyid\\.com$"
+
+#ServiceRouteAddressV1: {
+	host:    #DNSNameV2
+	primary: bool | *false
+	let _lowerHost = strings.ToLower(host)
+	_notSignInName: (_lowerHost != #ManagedSignInParentDomainV1 && !strings.HasSuffix(_lowerHost, "."+#ManagedSignInParentDomainV1)) & true
 }
 
 // #LANDiscoveryIntentV2 is an explicit allowlist of routes that may be
@@ -2949,6 +3065,33 @@ _stackBrandAccentHexV1: {
 	ingressAuth:      *"native" | #IngressAuthModeV2
 	host?:            string & =~"^.+$"
 	path?:            string & =~"^/"
+	// addresses carries every name of the service (primary first) when the
+	// route declared #ServiceRouteIntentV2.addresses.
+	addresses?: [...#ServiceRouteAddressV1] & list.MinItems(1)
+	if addresses != _|_ {
+		host:      addresses[0].host
+		addresses: [{primary: true}, ...{primary: false}]
+	}
+
+	// lanSignIn marks a forward-auth host the primary zone's TinyAuth cannot
+	// serve (flat kombify.me name, apex, foreign parent): on the LAN listener
+	// the Access Gate alone decides it with its own per-host session.
+	lanSignIn?: "gate-session"
+	if lanSignIn != _|_ {
+		ingressAuth: "forward-auth"
+		host:        string
+	}
+
+	// lanSignInZone names the owned zone (network.domain.ownedZones) whose own
+	// LAN TinyAuth serves every name of this forward-auth service
+	// (platform-ko3uj5 slice 4). Absent for the primary zone's TinyAuth and
+	// for a Gate-session host.
+	lanSignInZone?: #OwnedZoneV1
+	if lanSignInZone != _|_ {
+		ingressAuth: "forward-auth"
+		host:        string
+		lanSignIn?:  _|_
+	}
 	access: #ResolvedAccessDecisionV2 & {exposure: exposure}
 	capabilityRealizations: [...#ResolvedRouteCapabilityRealizationV2] | *[]
 	tls:            #ResolvedRouteTLSV2
@@ -5298,7 +5441,7 @@ _servicePublicationShape: {
 	id:             #ContractID
 	serviceRef:     #ContractID
 	moduleRef:      #ContractID
-	coreModuleRef?: "stackkits-basement-core-runtime" | "stackkits-basement-core-lite-runtime" | "stackkits-cloud-core-runtime" | "stackkits-cloud-core-standalone-runtime"
+	coreModuleRef?: "stackkits-basement-core-runtime" | "stackkits-basement-core-lite-runtime" | "stackkits-cloud-core-runtime" | "stackkits-cloud-core-standalone-runtime" | "stackkits-cloud-core-joined-runtime"
 	originSiteRef?: #SiteID
 	originSiteRefs: [...#SiteID] & list.MinItems(1)
 	originNodeRefs: [...#NodeID] & list.MinItems(1)
@@ -5318,6 +5461,25 @@ _servicePublicationShape: {
 	ingressAuth:      *"native" | #IngressAuthModeV2
 	host?:            string & =~"^.+$"
 	path?:            string & =~"^/"
+	// addresses and lanSignIn project #ResolvedServiceRouteV2 unchanged: every
+	// name of the service (primary first, equal to host) and the LAN sign-in
+	// marker of a host no TinyAuth zone serves (platform-ko3uj5 slices 2-3).
+	addresses?: [...#ServiceRouteAddressV1] & list.MinItems(1)
+	if addresses != _|_ {
+		host:      addresses[0].host
+		addresses: [{primary: true}, ...{primary: false}]
+	}
+	lanSignIn?: "gate-session"
+	if lanSignIn != _|_ {
+		ingressAuth: "forward-auth"
+		host:        string
+	}
+	lanSignInZone?: #OwnedZoneV1
+	if lanSignInZone != _|_ {
+		ingressAuth: "forward-auth"
+		host:        string
+		lanSignIn?:  _|_
+	}
 	access:           #ResolvedAccessDecisionV2
 	tls:              #ResolvedRouteTLSV2
 	healthGateRef:    #ContractID
@@ -7280,7 +7442,8 @@ _otlpTransportPostureV1: {
 				for module in modules
 				if module.metadata.id == moduleRef && module.providerRef == providerContract.metadata.id {module.metadata.id},
 			] & list.MinItems(1) & list.MaxItems(1)
-		}]
+		}
+	]
 	integrity: moduleCapabilities: [for moduleContract in modules for capabilityRef in moduleContract.provides {
 		module:     moduleContract.metadata.id
 		capability: capabilityRef
@@ -8757,6 +8920,10 @@ _otlpTransportPostureV1: {
 	// The identity origin is compiler-derived from network.domain.base, the
 	// homelab's name; it is never caller-selected.
 	origin: #IdentityOriginV1
+	// signIn is the homelab's immutable key-bound (or expert-override) sign-in
+	// site, compiled from spec.identity and independent of every service
+	// address. Absent only for a homelab initialized before key-bound names.
+	signIn?: #KeyBoundSignInV1
 }
 
 #ResolvedIdentityIssuerURNV2:   string & =~"^urn:stackkit:[a-z][a-z0-9-]*:issuer:[a-z][a-z0-9-]*$"
@@ -9047,10 +9214,12 @@ _otlpTransportPostureV1: {
 		hash:       #ContentHash
 		// Exact input to the inventory hash; self-referential host evidence is
 		// projected separately. Admission is recomputed from these facts.
-		document: #InventoryFacts & {nodes: [#NodeID]: {
+		document: #InventoryFacts & {
+			nodes: [#NodeID]: {
 			externalHostBinding?:    _|_
 			hostConformanceReceipt?: _|_
-		}}
+			}
+		}
 	}
 	kitDefinitionHash: #ContentHash
 	migration?:        #MigrationSourceLineage
@@ -12078,8 +12247,7 @@ _otlpTransportPostureV1: {
 				if node.enabled
 				if len(selection.placement.siteRefs) == 0 || list.Contains(selection.placement.siteRefs, node.siteRef)
 				if len(selection.placement.nodeRefs) == 0 || list.Contains(selection.placement.nodeRefs, node.id)
-				if len([for requiredRole in selection.placement.requiresRoles if list.Contains(node.roles, requiredRole) {requiredRole}]) == len(selection.placement.requiresRoles) {node.id},
-			] & list.MinItems(1)
+			if len([for requiredRole in selection.placement.requiresRoles if list.Contains(node.roles, requiredRole) {requiredRole}]) == len(selection.placement.requiresRoles) {node.id}] & list.MinItems(1)
 		}]
 	}
 

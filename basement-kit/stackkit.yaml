@@ -407,6 +407,11 @@ platform:
     role: optional
     alternatives: []
     description: "Optional Layer-2 selected-client DNS filtering without taking over LAN DNS or DHCP (D-2026-12-16-02)."
+  it-wiki:
+    role: optional
+    defaultTool: wiki
+    alternatives: [dokuwiki]
+    description: "Personal IT Wiki with a private reader and native MCP, or DokuWiki for browser editing."
 
 # Feature flags
 features:

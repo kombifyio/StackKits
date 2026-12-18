@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/foundation"
 )
 
 // Owner-approved enablement for signing in to user-tier homelab services with a
@@ -98,6 +100,17 @@ func ParseHomeKombifySignInOrigin(raw string) (string, bool) {
 	}
 	host := parsed.Hostname()
 	if "https://"+host != raw || len(host) > 253 || !kombifySignInHostPattern.MatchString(host) {
+		return "", false
+	}
+	// A sign-in host on kombifyid.com is only ever the single-level key-bound
+	// site h<hash>.kombifyid.com (platform-ko3uj5); a two-level name such as
+	// id.<x>.kombifyid.com is outside its edge certificate and never served.
+	if foundation.IsManagedSignInName(host) && !foundation.IsKeyBoundSignInSite(host) {
+		return "", false
+	}
+	// kombify.me is the shared address domain: its names are per-host Access
+	// Gate sessions, never a sign-in origin.
+	if foundation.IsManagedAddressName(host) {
 		return "", false
 	}
 	for _, reserved := range kombifySignInReserved {

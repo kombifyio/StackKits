@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/appsetup"
@@ -102,6 +103,12 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 			return errors.New("ntfy-live uses its admitted node transport; omit credentials and onboarding flags")
 		}
 		_, err := architecturev2renderer.ParseNtfyLiveWorkloadBundle(deployment.Bundle)
+		return err
+	case appsetup.WikiStarterSetupAction:
+		if options.completeOnboarding || options.credentialsFile != "" {
+			return errors.New("Wiki starter setup uses installed local custody; omit --credentials-file and --complete-onboarding")
+		}
+		_, err := architecturev2renderer.ParseWikiWorkloadBundle(deployment.Bundle)
 		return err
 	case appsetup.PaperlessOwnerLoginAction, appsetup.NextcloudOwnerLoginAction, appsetup.GiteaOwnerLoginAction, appsetup.ForgejoOwnerLoginAction, appsetup.GuacamoleOwnerLoginAction:
 		if options.completeOnboarding || options.credentialsFile != "" {
@@ -324,6 +331,33 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		return nativeOwnerSetupObservation{AccountRef: "delivery:live-only", Initialized: true, Preparation: applicationlifecycle.NtfyLiveDeliveryPreparation}, nil
 	case appsetup.NextcloudOwnerLoginAction:
 		return executeNextcloudOwnerSetup(ctx, client, baseURL, workspace, deployment, release)
+	case appsetup.WikiStarterSetupAction:
+		readRef, err := wikiReadBearerRef(deployment.Bundle)
+		if err != nil {
+			return nativeOwnerSetupObservation{}, err
+		}
+		readBearer, err := localevidence.ResolveLocalSecretMaterial(workspace, readRef)
+		if err != nil {
+			return nativeOwnerSetupObservation{}, errors.New("Wiki read-bearer custody is unavailable")
+		}
+		defer clear(readBearer)
+		verified, err := appsetup.VerifyWikiStarter(ctx, client, baseURL, appsetup.WikiStarterVerifyRequest{
+			ReadBearer:          readBearer,
+			ExpectedStarterSlug: appsetup.WikiStarterPageSlug,
+			ExpectedSearchQuery: appsetup.WikiStarterSearchQuery,
+			Seeded:              options.wikiStarterSeeded,
+		})
+		if err != nil {
+			return nativeOwnerSetupObservation{}, err
+		}
+		if !verified.PrivateAuthClosed || !verified.MCPVerified || verified.PageCount < 1 || verified.SearchHits < 1 {
+			return nativeOwnerSetupObservation{}, errors.New("Wiki starter verification is incomplete")
+		}
+		accountRef := "wiki:local-writer"
+		if verified.Mode == "replica" {
+			accountRef = "wiki:replica"
+		}
+		return nativeOwnerSetupObservation{AccountRef: accountRef, Initialized: true, Preparation: applicationlifecycle.WikiStarterSetupPreparation}, nil
 	case appsetup.PaperlessOwnerLoginAction, appsetup.GiteaOwnerLoginAction, appsetup.ForgejoOwnerLoginAction, appsetup.GuacamoleOwnerLoginAction:
 		ref, err := custodiedOwnerPasswordRef(deployment, action)
 		if err != nil {
@@ -905,6 +939,66 @@ func executeOllamaModels(ctx context.Context, workspace string, deployment nativ
 		AccountRef: "ollama:" + result.Operation, Initialized: true,
 		Preparation: applicationlifecycle.OllamaModelsPreparation + result.Operation,
 	}, nil
+}
+
+func wikiReadBearerRef(raw []byte) (string, error) {
+	if _, err := architecturev2renderer.ParseWikiWorkloadBundle(raw); err != nil {
+		return "", err
+	}
+	descriptor, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(raw)
+	if err != nil {
+		return "", err
+	}
+	readRef := descriptor.SecretRefs["read-bearer"]
+	if readRef == "" {
+		return "", errors.New("Wiki workload bundle lacks the read-bearer custody reference")
+	}
+	return readRef, nil
+}
+
+// seedEmptyLocalWikiIfNeeded inspects the running Wiki over its admitted
+// loopback HTTP boundary and seeds the canonical starter example only when the
+// Wiki is an untouched empty local writer (generation 1, zero pages, zero graph
+// nodes). Existing or restored Wikis are left untouched.
+func seedEmptyLocalWikiIfNeeded(
+	ctx context.Context,
+	withHTTP func(context.Context, string, nativehost.SelectedPaaSWorkloadDeployment, func(*http.Client, string) error) error,
+	workspace string,
+	deployment nativehost.SelectedPaaSWorkloadDeployment,
+) (bool, error) {
+	readRef, err := wikiReadBearerRef(deployment.Bundle)
+	if err != nil {
+		return false, err
+	}
+	readBearer, err := localevidence.ResolveLocalSecretMaterial(workspace, readRef)
+	if err != nil {
+		return false, errors.New("Wiki read-bearer custody is unavailable")
+	}
+	defer clear(readBearer)
+
+	var inspection appsetup.WikiStarterInspection
+	if err := withHTTP(ctx, workspace, deployment, func(client *http.Client, baseURL string) error {
+		var inspectErr error
+		inspection, inspectErr = appsetup.InspectWikiForStarterSeed(ctx, client, baseURL, readBearer)
+		return inspectErr
+	}); err != nil {
+		return false, err
+	}
+	if !inspection.NeedsSeed {
+		return false, nil
+	}
+	starterFiles, _, err := appsetup.BuildWikiStarterBundle(
+		inspection.SpaceID, inspection.WriterID, deployment.SiteRef, deployment.NodeRef, time.Now().UTC(),
+	)
+	if err != nil {
+		return false, err
+	}
+	if err := nativehost.SeedStandaloneComposeWikiStarter(
+		ctx, workspace, deployment, inspection.SpaceID, inspection.WriterID, starterFiles,
+	); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func parsePrivateSetupBundle(slug string, data []byte) (architecturev2renderer.SingleContainerWorkloadBundleDescriptor, error) {

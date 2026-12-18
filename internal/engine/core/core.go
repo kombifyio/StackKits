@@ -1,6 +1,6 @@
 // Package core is the canonical Core render boundary of ADR-0055: one typed
 // entrypoint for the Home (Basement, Basement Lite) and Cloud (Cloud,
-// Cloud Standalone) Core owners. In Phase 1 it delegates to the established
+// Cloud Standalone, Cloud Joined) Core owners. In Phase 1 it delegates to the established
 // Core renderers in internal/architecturev2renderer, whose callers keep
 // working unchanged; Phase 2 moves the renderer bodies here and deletes the
 // legacy entrypoints.
@@ -21,10 +21,13 @@ const (
 	BasementLite    Kind = "stackkits-basement-core-lite-runtime"
 	Cloud           Kind = "stackkits-cloud-core-runtime"
 	CloudStandalone Kind = "stackkits-cloud-core-standalone-runtime"
+	// CloudJoined is the Cloud member core of a Modern Homelab: routing and
+	// the remote Access Gate only.
+	CloudJoined Kind = "stackkits-cloud-core-joined-runtime"
 )
 
 // Kinds lists every Core owner.
-func Kinds() []Kind { return []Kind{Basement, BasementLite, Cloud, CloudStandalone} }
+func Kinds() []Kind { return []Kind{Basement, BasementLite, Cloud, CloudStandalone, CloudJoined} }
 
 // ParseKind admits a Core owner module reference.
 func ParseKind(moduleRef string) (Kind, error) {
@@ -37,8 +40,10 @@ func ParseKind(moduleRef string) (Kind, error) {
 }
 
 // Address is the identity a Core Compose artifact is rendered for. Prefix
-// and OriginCertificate apply only to the Cloud Cores (a kombify.me managed
-// address and its delivered Origin CA certificate, ADR-0047).
+// and OriginCertificate apply only to the Cloud and Cloud Standalone Cores (a
+// kombify.me managed address and its delivered Origin CA certificate,
+// ADR-0047). The Cloud Joined Core names no host of its own, so its artifact
+// does not depend on the domain.
 type Address struct {
 	Domain            string
 	Prefix            string
@@ -86,6 +91,11 @@ func RenderCompose(kind Kind, address Address) ([]byte, error) {
 		default:
 			compose = architecturev2renderer.RenderCloudStandaloneCoreComposeForDomain(address.Domain)
 		}
+	case CloudJoined:
+		if address.Prefix != "" || address.OriginCertificate {
+			return nil, fmt.Errorf("core: %s renders neither a subdomain prefix nor an Origin CA certificate", kind)
+		}
+		compose = architecturev2renderer.RenderCloudJoinedCoreComposeForDomain(address.Domain)
 	default:
 		return nil, fmt.Errorf("core: %q is not a Core owner", kind)
 	}
@@ -105,6 +115,8 @@ func ExpectedCompose(kind Kind) ([]byte, error) {
 		return architecturev2renderer.ExpectedCloudCoreComposeArtifact(), nil
 	case CloudStandalone:
 		return architecturev2renderer.ExpectedCloudStandaloneCoreComposeArtifact(), nil
+	case CloudJoined:
+		return architecturev2renderer.ExpectedCloudJoinedCoreComposeArtifact(), nil
 	default:
 		return nil, fmt.Errorf("core: %s has no default-address artifact", kind)
 	}
@@ -121,6 +133,8 @@ func ValidateCompose(kind Kind, content []byte) (bool, error) {
 		return architecturev2renderer.ValidateCloudCoreComposeArtifact(content), nil
 	case CloudStandalone:
 		return architecturev2renderer.ValidateCloudStandaloneCoreComposeArtifact(content), nil
+	case CloudJoined:
+		return architecturev2renderer.ValidateCloudJoinedCoreComposeArtifact(content), nil
 	default:
 		return false, fmt.Errorf("core: %q is not a Core owner", kind)
 	}
@@ -137,6 +151,8 @@ func ServiceContracts(kind Kind) ([]architecturev2renderer.BasementCoreServiceCo
 		return architecturev2renderer.CloudCoreServiceContracts(), nil
 	case CloudStandalone:
 		return architecturev2renderer.CloudStandaloneCoreServiceContracts(), nil
+	case CloudJoined:
+		return architecturev2renderer.CloudJoinedCoreServiceContracts(), nil
 	default:
 		return nil, fmt.Errorf("core: %q is not a Core owner", kind)
 	}
@@ -168,6 +184,12 @@ func RendererContracts(kind Kind) (Contracts, error) {
 			Compose:   architecturev2renderer.CloudStandaloneCoreComposeRendererContract(),
 			OpenTofu:  architecturev2renderer.CloudStandaloneCoreOpenTofuRendererContract(),
 			Terramate: architecturev2renderer.CloudStandaloneCoreTerramateRendererContract(),
+		}, nil
+	case CloudJoined:
+		return Contracts{
+			Compose:   architecturev2renderer.CloudJoinedCoreComposeRendererContract(),
+			OpenTofu:  architecturev2renderer.CloudJoinedCoreOpenTofuRendererContract(),
+			Terramate: architecturev2renderer.CloudJoinedCoreTerramateRendererContract(),
 		}, nil
 	default:
 		return Contracts{}, fmt.Errorf("core: %q is not a Core owner", kind)

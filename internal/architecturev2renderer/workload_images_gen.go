@@ -284,6 +284,9 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 	"stackkits-calagopus-runtime": {Component: "panel", Images: []workloadReleaseImage{
 		{Release: "1.2.4", Ref: "ghcr.io/calagopus/panel:1.2.4", Digest: "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"},
 	}},
+	"stackkits-cloud-core-joined-runtime": {Component: "stackkit-server", Images: []workloadReleaseImage{
+		{Release: "3.24", Ref: "docker.io/library/alpine:3.24", Digest: "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"},
+	}},
 	"stackkits-cloud-core-runtime": {Component: "coolify", Images: []workloadReleaseImage{
 		{Release: "4.1.2", Ref: "ghcr.io/coollabsio/coolify:4.1.2", Digest: "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"},
 	}},

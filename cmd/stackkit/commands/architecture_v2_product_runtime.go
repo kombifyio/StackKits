@@ -352,6 +352,13 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 			return architecturev2.NewProductCloudStandaloneCoreRegistration(runtimeVersion, operations)
 		},
 		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
+			operations, err := nativehost.NewOSCloudJoinedCoreOperations(workspaceRoot)
+			if err != nil {
+				return architecturev2.ProductRuntimeOwnerRegistration{}, err
+			}
+			return architecturev2.NewProductCloudJoinedCoreRegistration(runtimeVersion, operations)
+		},
+		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
 			constructor := nativehost.NewOSCloudHostSecurityOperations
 			if architectureV2DispatchedLocalChannel(options) {
 				constructor = nativehost.NewOSCloudHostSecurityOperationsForDispatchedChannel

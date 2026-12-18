@@ -5916,7 +5916,7 @@
       "group": "reference",
       "usage": "stackkit fleet [flags]",
       "short": "Admit and join member hosts of one StackInstance",
-      "description": "Bind a physical host to an existing member node of this StackInstance.\n\nThe Home owner on the Foundation Node signs a member admission for one enabled\nnon-controller node at a Cloud Site. The member host verifies it against the\npinned Home key, recompiles the same plan from the admitted StackSpec and\nInventory, and keeps verify-only member custody: no enrollment, signing,\ncredential issuance, or ControlAuthority. Both hosts must run the same\nStackKits version.\n\nJoin also generates a member evidence key and writes one request file. The\nHome owner certifies it with certify-member-key; after import-member-key the\nmember applies and verifies only its own Site/node/channel tuple and signs that\nevidence with the certified key.",
+      "description": "Bind a physical host to an existing member node of this StackInstance.\n\nThe Home owner on the Foundation Node signs a member admission for one enabled\nnon-controller node at a Cloud Site. The member host verifies it against the\npinned Home key, recompiles the same plan from the admitted StackSpec and\nInventory, and keeps verify-only member custody: no enrollment, signing,\ncredential issuance, or ControlAuthority. Both hosts must run the same\nStackKits version.\n\nJoin also generates a member evidence key and writes one request file. The\nHome owner certifies it with certify-member-key; after import-member-key the\nmember applies and verifies only its own Site/node/channel tuple and signs that\nevidence with the certified key.\n\nThe Foundation Node pins the first key it certifies for a member node and\nrefuses any other key until revoke-member-key revoked it; a replacement then\nneeds the Owner's passkey, and a revoked key is never trusted again. A joined\nmember moves to a newer admission of its own tuple with update-plan.",
       "runnable": false,
       "examples": [],
       "flags": [],
@@ -5924,7 +5924,9 @@
         "stackkit fleet admit-member",
         "stackkit fleet certify-member-key",
         "stackkit fleet import-member-key",
-        "stackkit fleet join"
+        "stackkit fleet join",
+        "stackkit fleet revoke-member-key",
+        "stackkit fleet update-plan"
       ]
     },
     {
@@ -5980,7 +5982,7 @@
       "group": "reference",
       "usage": "stackkit fleet certify-member-key <request-file> [flags]",
       "short": "Owner-certify a joined member's evidence key for its own tuple",
-      "description": "Certify the member evidence key a joined member generated at join.\n\nThe certificate lets the member sign Apply and Verify evidence for its own\nSite/node/execution-channel tuple and nothing else: no enrollment, identity\nsigning, credential issuance, ControlAuthority, or Owner authority. The\nFoundation Node records every certificate it issues and from then on leaves\nthat member's local runtime targets to the member.",
+      "description": "Certify the member evidence key a joined member generated at join.\n\nThe certificate lets the member sign Apply and Verify evidence for its own\nSite/node/execution-channel tuple and nothing else: no enrollment, identity\nsigning, credential issuance, ControlAuthority, or Owner authority. The\nFoundation Node records every certificate it issues and from then on leaves\nthat member's local runtime targets to the member.\n\nThe first certified key of a member node is pinned (pinned-first-contact);\nthe same key is certified again for a new plan, any other key is refused with\nmember_key_pinned. After revoke-member-key, a new key is certified only when\nthe Owner approves \"Replace the key of <node>\" with a passkey in the Hub\n(pinned-owner-confirmed); a revoked key is refused with member_revoked.",
       "runnable": true,
       "examples": [
         {
@@ -6054,6 +6056,51 @@
           "required": false
         }
       ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit fleet revoke-member-key",
+      "name": "revoke-member-key",
+      "parent": "stackkit fleet",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit fleet revoke-member-key [flags]",
+      "short": "Revoke a Cloud member's evidence key on the Foundation Node",
+      "description": "End the Foundation Node's trust in a member node's evidence key.\n\nThe key pin moves to revoked and the member's joined server entry is removed,\nso Home refuses that key for certification and its identity state reads from\nthen on. A revoked key is never trusted again; a new key needs the Owner's\npasskey when it is certified. The member stays the executor of its own runtime\ntargets. Running the command again completes an interrupted revocation and\nreports already-revoked.\n\nThe pin and the joined server registry are Home-local files: restoring the\nFoundation Node from a backup taken before a revocation brings the revoked key\nback, so run revoke-member-key again after such a restore.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit fleet revoke-member-key --node cloud-edge",
+          "description": "On the Foundation Node"
+        }
+      ],
+      "flags": [
+        {
+          "name": "node",
+          "type": "string",
+          "description": "Member node ID whose key pin is revoked",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit fleet update-plan",
+      "name": "update-plan",
+      "parent": "stackkit fleet",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit fleet update-plan <admission-file> [flags]",
+      "short": "Move this joined member to a newer admission of its own tuple",
+      "description": "Replace this member's plan with a newer Owner-signed admission.\n\nThe admission must be signed by the pinned Home key, lie inside its join\nwindow, name the same StackInstance, member and authority tuple and Inventory\nformat, and be issued after the admission this member holds. The member\nrecompiles the admitted plan, replaces the StackSpec (compare-and-swap against\nthe held admission), the Inventory, and its custody last, and writes a new\nmember evidence key request for the Foundation Node to certify.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit fleet update-plan member-admission.json",
+          "description": "On the Foundation Node: stackkit fleet admit-member --node cloud-edge On the Cloud host, with the new admission"
+        }
+      ],
+      "flags": [],
       "subcommands": []
     },
     {
@@ -7312,8 +7359,10 @@
         "stackkit identity join approve",
         "stackkit identity join client",
         "stackkit identity join install",
+        "stackkit identity join install-renewal",
         "stackkit identity join leave",
         "stackkit identity join remove",
+        "stackkit identity join renew",
         "stackkit identity join request",
         "stackkit identity join status",
         "stackkit identity join zone"
@@ -7327,10 +7376,22 @@
       "group": "reference",
       "usage": "stackkit identity join approve [flags]",
       "short": "At the Authority: approve a join request with the Owner's passkey and write the trust bundle",
-      "description": "Raise an Owner step-up of class join for exactly this request; the Hub shows the server, every hostname and the request code the joining server printed, and the Owner approves it there with a passkey on an enrolled Owner device within five minutes. Then the root signs the server's intermediate CA (its hostnames only, server authentication only, every IP range and the identity names excluded, path length 0, 90 days) and the Owner key signs the trust bundle the joining server installs.",
+      "description": "Raise an Owner step-up of class join for exactly this request; the Hub shows the server, every hostname and the request code the joining server printed, and the Owner approves it there with a passkey on an enrolled Owner device within five minutes. Then the root signs the server's intermediate CA (its hostnames only, server authentication only, every IP range and the identity names excluded, path length 0, 90 days) and the Owner key signs the trust bundle the joining server installs.\n\nWith --member the request is a Modern Homelab Cloud member's (stackkit.homelab-member-join-request/v1): it is approved only when this Home pins and certified exactly the member key that signed it, checked again after the passkey; the hostnames are those this Home's plan routes from the member, and the bundle carries no intermediate CA and lasts 90 days.",
       "runnable": true,
       "examples": [],
       "flags": [
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "With --member: the Inventory of this Home's plan (otherwise one conventional inventory file is selected)",
+          "required": false
+        },
+        {
+          "name": "member",
+          "type": "bool",
+          "description": "The request is a Modern Homelab Cloud member's identity join request",
+          "required": false
+        },
         {
           "name": "out",
           "type": "string",
@@ -7340,7 +7401,7 @@
         {
           "name": "request",
           "type": "string",
-          "description": "The join request file the joining server wrote",
+          "description": "The join request file the joining server (or, with --member, the Cloud member) wrote",
           "required": true
         }
       ],
@@ -7433,6 +7494,27 @@
       "subcommands": []
     },
     {
+      "path": "stackkit identity join install-renewal",
+      "name": "install-renewal",
+      "parent": "stackkit identity join",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join install-renewal [flags]",
+      "short": "On a Cloud member: install Home's renewed identity bundle, signed by the Home key the fleet custody pinned",
+      "description": "Install the renewal only when the Home key this member pinned at fleet join signed it, it names the same Authority, member and client key as the installed bundle, carries no intermediate CA, is newer in both times, valid now and at most 90 days long. Only the times, the hostnames and the issuer keys and revocations change. An expired installed bundle is renewed.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "bundle",
+          "type": "string",
+          "description": "The renewed trust bundle file Home wrote",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit identity join leave",
       "name": "leave",
       "parent": "stackkit identity join",
@@ -7458,6 +7540,39 @@
       "runnable": true,
       "examples": [],
       "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity join renew",
+      "name": "renew",
+      "parent": "stackkit identity join",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join renew [flags]",
+      "short": "At Home: renew a Cloud member's identity bundle for its approved client key, without a passkey",
+      "description": "Re-sign the member's trust bundle for the client key the Owner approved at join, for the hostnames this Home's plan now routes from the member, valid for 90 days. Refused unless the member's joined-server entry is current, its key pin is Owner-confirmed for the key the join was approved under, and this Home's certificate for that key is valid. The member installs it with identity join install-renewal.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "The Inventory of this Home's plan (otherwise one conventional inventory file is selected)",
+          "required": false
+        },
+        {
+          "name": "out",
+          "type": "string",
+          "description": "Write the renewed trust bundle to this file instead of standard output",
+          "required": false
+        },
+        {
+          "name": "server",
+          "type": "string",
+          "description": "The member's joined-server reference <stackId>/<nodeRef>",
+          "required": true
+        }
+      ],
       "subcommands": []
     },
     {

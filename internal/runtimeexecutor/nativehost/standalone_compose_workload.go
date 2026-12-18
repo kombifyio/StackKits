@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"sort"
@@ -655,17 +656,27 @@ func (o *osStandaloneComposeWorkloadOperations) prepare(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
 ) (standaloneComposeProject, error) {
-	return o.prepareWithIdentityMutation(ctx, deployment, true)
+	return o.prepareWithOptions(ctx, deployment, true, true)
 }
 
 // prepareWithIdentityMutation renders from existing owner custody when
 // ensureIdentity is false. Inspection and recovery must keep existing users,
 // passkeys and issued client secrets; missing or invalid custody fails closed
-// instead of contacting the IdP or rotating a credential.
+// instead of contacting the IdP or rotating a credential. Renewable pull grants
+// belong only to Apply (prepare), never to inspection or HTTP setup readback.
 func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
 	ensureIdentity bool,
+) (standaloneComposeProject, error) {
+	return o.prepareWithOptions(ctx, deployment, ensureIdentity, false)
+}
+
+func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
+	ctx context.Context,
+	deployment SelectedPaaSWorkloadDeployment,
+	ensureIdentity bool,
+	includePullCustody bool,
 ) (standaloneComposeProject, error) {
 	if ctx == nil {
 		return standaloneComposeProject{}, errors.New("standalone Compose operations require a context")
@@ -686,6 +697,10 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
 	if err != nil {
 		return standaloneComposeProject{}, fmt.Errorf("validate standalone workload bundle: %w", err)
+	}
+	// Before anything reads Owner custody or contacts Pocket ID.
+	if err := refuseJoinedCoreHomeIdentity(bundle); err != nil {
+		return standaloneComposeProject{}, err
 	}
 	if bundle.ModuleRef == "stackkits-private-ai-runtime" {
 		if err := runtimeprofile.AdmitSpec(string(bundle.DataProfile)); err != nil {
@@ -709,7 +724,7 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 	if bundle.WorkloadRef != deployment.WorkloadRef || bundle.ModuleRef != deployment.ModuleRef ||
 		bundle.Release != deployment.Release || bundle.SiteRef != deployment.SiteRef ||
 		bundle.NodeRef != deployment.NodeRef || bundle.InstanceRef != deployment.InstanceRef ||
-		normalizeApplicationDeliveryRoute(bundle.Route) != normalizeApplicationDeliveryRoute(deployment.Route) {
+		!sameApplicationDeliveryRoute(bundle.Route, deployment.Route) {
 		return standaloneComposeProject{}, errors.New("standalone workload bundle differs from the authorized deployment")
 	}
 	entry, ok := standaloneComposeComponent(bundle.Components, bundle.EntryComponent)
@@ -763,9 +778,9 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithIdentityMutation(
 	if err != nil {
 		return standaloneComposeProject{}, err
 	}
-	// Pull configuration belongs to Apply. Readback must not resolve or
-	// compare renewable grants with the installed application files.
-	if bundle.ModuleRef == "stackkits-wiki-runtime" && ensureIdentity {
+	// Pull configuration belongs to Apply. Readback and HTTP setup must not
+	// resolve or compare renewable grants with the installed application files.
+	if bundle.ModuleRef == "stackkits-wiki-runtime" && includePullCustody {
 		registryFiles, err := o.wikiRegistryFiles(bundle)
 		if err != nil {
 			return standaloneComposeProject{}, err
@@ -1405,7 +1420,7 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 		if err := applyJellyfinSSOPlugin(component.JellyfinSSOPlugin, &service, configFiles); err != nil {
 			return nil, nil, nil, err
 		}
-		if err := applyHomeAssistantOIDC(o.workspaceRoot, component.HomeAssistantOIDC, &service, configFiles); err != nil {
+		if err := applyHomeAssistantOIDC(o.workspaceRoot, bundle.Route.CoreModuleRef, component.HomeAssistantOIDC, &service, configFiles); err != nil {
 			return nil, nil, nil, err
 		}
 		if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, &service, configFiles); err != nil {
@@ -1534,6 +1549,15 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 	rule := "PathPrefix(`" + route.Path + "`)"
 	if route.Host != "" {
 		rule = "Host(`" + route.Host + "`)"
+		if len(route.AdditionalHosts) != 0 {
+			// Every address of the service (#ServiceRouteAddressV1) is one
+			// router: the primary first, grouped so a further condition binds
+			// to all of them.
+			for _, host := range route.AdditionalHosts {
+				rule += " || Host(`" + host + "`)"
+			}
+			rule = "(" + rule + ")"
+		}
 		if route.Path != "" && route.Path != "/" {
 			rule += " && PathPrefix(`" + route.Path + "`)"
 		}
@@ -1586,8 +1610,22 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 	} else {
 		// LAN listener: the Access Gate decides first, then TinyAuth checks the
 		// session and the route's groups. A native endpoint authenticates itself.
-		if route.IngressAuth == "forward-auth" {
-			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
+		if route.IngressAuth == "forward-auth" && route.LANGateSession {
+			// No TinyAuth zone serves this host (a flat kombify.me name, an
+			// apex or a foreign parent): the Access Gate alone decides it with
+			// its own per-host session. Binding the core TinyAuth would loop
+			// between sign-in domains (#1507).
+			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker"
+		} else if route.IngressAuth == "forward-auth" {
+			// A host on an owned zone signs in at that zone's own TinyAuth
+			// (auth.<zone>), whose cookie parent is the host's own parent;
+			// the primary TinyAuth would loop between sign-in domains (#1507).
+			// Every auxiliary router below applies to both alike.
+			forwardAuth := "stackkit-forward-auth@docker"
+			if route.LANForwardAuthMiddleware != "" {
+				forwardAuth = route.LANForwardAuthMiddleware
+			}
+			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker," + forwardAuth
 			if route.Host != "" && standaloneComposeKombifySessionEligible(route.ModuleRef) {
 				// Optional kombify-account sessions (__Host-stackkit-kombify-session)
 				// on LAN forward-auth user routes go to the dedicated fail-closed
@@ -1764,6 +1802,12 @@ func normalizeApplicationDeliveryRoute(route architecturev2renderer.ApplicationD
 		route.IngressAuth = "native"
 	}
 	return route
+}
+
+// sameApplicationDeliveryRoute compares two routes after normalization,
+// including every additional address.
+func sameApplicationDeliveryRoute(a, b architecturev2renderer.ApplicationDeliveryRouteDescriptor) bool {
+	return reflect.DeepEqual(normalizeApplicationDeliveryRoute(a), normalizeApplicationDeliveryRoute(b))
 }
 
 func standaloneComposeSecretVariable(componentID, environmentName string) string {
@@ -2157,7 +2201,7 @@ func validateStandaloneComposeRouteReadback(
 				return errors.New("unrouted standalone workload gained route labels")
 			}
 		}
-		for _, network := range []string{"stackkit-basement-core", "stackkit-cloud-core", "stackkit-cloud-core-standalone"} {
+		for _, network := range []string{"stackkit-basement-core", "stackkit-cloud-core", "stackkit-cloud-core-standalone", "stackkit-cloud-core-joined"} {
 			if _, exists := networks[network]; exists {
 				return errors.New("unrouted standalone workload joined a routing network")
 			}
@@ -2406,7 +2450,9 @@ var _ SelectedPaaSWorkloadOperations = (*osStandaloneComposeWorkloadOperations)(
 // public identity origin, which a step-ca leaf ordered for the exact host
 // would otherwise shadow whenever the router's Docker provider loads first.
 func (o *osStandaloneComposeWorkloadOperations) originServes(route architecturev2renderer.ApplicationDeliveryRouteDescriptor) bool {
-	if o.preview || !route.TLSRequired || route.Host == "" {
+	// A joined Cloud core serves its routes with ACME only; it never holds
+	// an origin certificate (Modern design §6.2).
+	if o.preview || !route.TLSRequired || route.Host == "" || route.CoreModuleRef == cloudJoinedCoreModuleRef {
 		return false
 	}
 	return originca.Covers(o.workspaceRoot, route.Host) ||

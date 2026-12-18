@@ -21,10 +21,17 @@ import (
 
 const (
 	ResultAPIVersion   = "stackkit.restore-activation-result/v1"
-	operationTimeout   = 10 * time.Minute
 	resultRoot         = ".stackkit/backups/restore-activations"
 	resultEvidenceRoot = resultRoot + "/results"
 )
+
+// operationTimeout bounds the whole activation pipeline: a full safety snapshot
+// (a backup run with its own quiescence), the Compose stop, every rollback and
+// activation copy with readback, a Start that alone may wait 600 seconds for
+// readiness, and live verification. Automatic rollback uses its own detached
+// lifecyclemutation.RecoveryContext budget, while ten minutes could expire
+// mid-mutation or during post-commit cleanup on a healthy host.
+const operationTimeout = 30 * time.Minute
 
 var errResultNotFound = errors.New("restoreactivation: persisted result is unavailable")
 

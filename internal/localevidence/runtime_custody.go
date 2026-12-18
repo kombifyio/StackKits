@@ -368,7 +368,7 @@ func buildBasementRuntimeFiles(workspaceRoot string, owner OwnerCustody, domain 
 	if err != nil {
 		return nil, fmt.Errorf("localevidence: encrypt step-ca runtime intermediate key: %w", err)
 	}
-	environments, err := basementRuntimeEnvironments(owner, IdentityRuntimeAddress{Domain: domain}, sessionTTLSeconds)
+	environments, err := basementRuntimeEnvironments(owner, IdentityRuntimeAddress{Domain: domain, SignInSite: readWorkspaceSignInSite(workspaceRoot, domain)}, sessionTTLSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -527,6 +527,10 @@ type IdentityRuntimeAddress struct {
 	Domain          string
 	SubdomainPrefix string
 	SignInOrigin    string
+	// SignInSite is the compiled identity.signIn.host of a Basement homelab
+	// (platform-ko3uj5 slice 4): the key-bound h<hash>.kombifyid.com site or
+	// the expert-override id.<domain>. When set, Pocket ID serves there.
+	SignInSite string
 }
 
 var identityRuntimePrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
@@ -542,6 +546,9 @@ func (a IdentityRuntimeAddress) ServiceHost(service string) string {
 // SignInHost returns the homelab's Pocket ID sign-in host via ResolveIdentityOrigin,
 // honoring an explicit SignInOrigin when present or the flat subdomain prefix layout.
 func (a IdentityRuntimeAddress) SignInHost() string {
+	if site := strings.TrimSpace(a.SignInSite); site != "" {
+		return site
+	}
 	if explicit := strings.TrimSpace(a.SignInOrigin); explicit != "" {
 		host, _ := resolvedplan.ResolveIdentityOrigin(a.Domain, explicit)
 		return host
@@ -609,7 +616,10 @@ func localIdentityRuntime(workspaceRoot string) (address IdentityRuntimeAddress,
 	case basementErr == nil && cloudErr == nil:
 		return IdentityRuntimeAddress{}, "", errors.New("localevidence: workspace holds both Basement and Cloud runtime custody")
 	case basementErr == nil:
-		return IdentityRuntimeAddress{Domain: basement.Domain, SignInOrigin: readWorkspaceSignInOrigin(workspaceRoot)}, basementRuntimeCustodyRelDir, nil
+		return IdentityRuntimeAddress{
+			Domain: basement.Domain, SignInOrigin: readWorkspaceSignInOrigin(workspaceRoot),
+			SignInSite: readWorkspaceSignInSite(workspaceRoot, basement.Domain),
+		}, basementRuntimeCustodyRelDir, nil
 	case cloudErr == nil:
 		addr := cloud.IdentityAddress()
 		addr.SignInOrigin = readWorkspaceSignInOrigin(workspaceRoot)
@@ -633,6 +643,28 @@ func readWorkspaceSignInOrigin(workspaceRoot string) string {
 		return ""
 	}
 	return strings.TrimSpace(spec.Identity.SignInOrigin)
+}
+
+// readWorkspaceSignInSite compiles the homelab's sign-in host from the
+// workspace StackSpec (identity.signInOwnerKey or signInDomainOverride), the
+// same derivation the plan compiler runs. "" for a spec without either.
+func readWorkspaceSignInSite(workspaceRoot, domain string) string {
+	raw, err := os.ReadFile(filepath.Join(workspaceRoot, "stack-spec.yaml")) //nolint:gosec // fixed workspace path
+	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
+		return ""
+	}
+	var spec struct {
+		Identity map[string]any `yaml:"identity" json:"identity"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil || spec.Identity == nil {
+		return ""
+	}
+	signIn, err := resolvedplan.CompileSignInSite(domain, spec.Identity)
+	if err != nil || signIn == nil {
+		return ""
+	}
+	host, _ := signIn["host"].(string)
+	return host
 }
 
 // ReadBasementRuntimePocketIDAdminKey returns the declarative PocketID

@@ -1670,6 +1670,13 @@
       "cliHelpers": [
         {
           "alternatives": [
+            "wiki"
+          ],
+          "command": "stackkit setup wiki --owner-approve --json",
+          "purpose": "Seed a starter example on an untouched empty local Wiki and verify the private HTML reader, search, relation graph and read-only MCP (wiki_read) using existing local custody."
+        },
+        {
+          "alternatives": [
             "dokuwiki"
           ],
           "command": "stackkit setup wiki --credentials-file .stackkit/setup/wiki-owner.json --owner-approve --json",

@@ -78,7 +78,16 @@ func NewCloudCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding Loc
 
 func NewCloudStandaloneCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
 	executor := NewCloudCoreExecutor(identity, binding, authority, operations)
-	executor.profile = cloudCoreExecutionProfile{standalone: true}
+	executor.profile = cloudCoreExecutionProfile{variant: cloudCoreStandalone}
+	return executor
+}
+
+// NewCloudJoinedCoreExecutor applies the joined core of a Modern Homelab's
+// Cloud member: routing and the remote Access Gate only. Home is its identity
+// authority, so its observations carry no owner binding.
+func NewCloudJoinedCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
+	executor := NewCloudCoreExecutor(identity, binding, authority, operations)
+	executor.profile = cloudCoreExecutionProfile{variant: cloudCoreJoined}
 	return executor
 }
 
@@ -206,8 +215,8 @@ func (e *CloudCoreExecutor) Execute(ctx context.Context, request runtimeexecutor
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("apply exact Cloud core project: %w", err)
 	}
 	if applied.ProjectRef != project.ProjectRef || applied.ArtifactDigest != project.ArtifactDigest ||
-		applied.OwnerRef == "" || applied.PocketIDSubject == "" ||
-		!validCoreHostBootstrapDigest(applied.OwnerBindingDigest) || applied.Status != "applied" {
+		!cloudCoreOwnerBindingMatchesModule(project.ModuleRef, applied.OwnerRef, applied.PocketIDSubject, applied.OwnerBindingDigest) ||
+		applied.Status != "applied" {
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("Cloud core Apply observation does not prove the exact project, artifact, and owner binding")
 	}
 	verified, err := e.operations.VerifyProject(ctx, cloneCloudCoreProject(project))
@@ -454,9 +463,13 @@ func exactCloudCoreProfileHealth(input []runtimeexecutor.HealthTarget, target ru
 
 func validateCloudCoreVerification(project CloudCoreProject, observation CloudCoreVerifyObservation) error {
 	if observation.ProjectRef != project.ProjectRef || observation.ArtifactDigest != project.ArtifactDigest || observation.Status != "ready" ||
-		observation.OwnerRef == "" || observation.PocketIDSubject == "" || !validCoreHostBootstrapDigest(observation.OwnerBindingDigest) ||
+		!cloudCoreOwnerBindingMatchesModule(project.ModuleRef, observation.OwnerRef, observation.PocketIDSubject, observation.OwnerBindingDigest) ||
 		len(observation.Services) != len(project.Services) || len(observation.Probes) != len(project.Health) {
 		return errors.New("Cloud core verification does not prove the exact ready project")
+	}
+	if project.ModuleRef == cloudJoinedCoreModuleRef && (observation.SessionComponentMigration != nil ||
+		observation.SessionTransitionDigest != "" || observation.SessionOverlayDigest != "") {
+		return errors.New("joined Cloud core verification carries no session derivative")
 	}
 	wantServices := append([]BasementCoreServiceExpectation(nil), project.Services...)
 	if observation.SessionComponentMigration != nil {
@@ -490,6 +503,16 @@ func validateCloudCoreVerification(project CloudCoreProject, observation CloudCo
 		}
 	}
 	return nil
+}
+
+// cloudCoreOwnerBindingMatchesModule is the owner rule of each Cloud core: the
+// full and standalone cores prove their local Pocket ID owner binding; the
+// joined core has none, so any owner field is refused.
+func cloudCoreOwnerBindingMatchesModule(moduleRef, ownerRef, pocketIDSubject, ownerBindingDigest string) bool {
+	if moduleRef == cloudJoinedCoreModuleRef {
+		return ownerRef == "" && pocketIDSubject == "" && ownerBindingDigest == ""
+	}
+	return ownerRef != "" && pocketIDSubject != "" && validCoreHostBootstrapDigest(ownerBindingDigest)
 }
 
 var _ runtimeexecutor.Executor = (*CloudCoreExecutor)(nil)

@@ -35,6 +35,8 @@ const (
 	NextcloudEuroOfficePreparation    = "nextcloud-euro-office-connected"
 	NtfyLiveDeliveryActionRef         = "ntfy-live-delivery-check"
 	NtfyLiveDeliveryPreparation       = "ntfy-live-delivery-verified"
+	WikiStarterSetupActionRef         = "wiki-starter-setup"
+	WikiStarterSetupPreparation       = "wiki-starter-verified"
 	AdguardHomePolicyActionRef        = "adguard-home-policy-check"
 	AdguardHomePolicyPreparation      = "adguard-home-policy-verified"
 	PiholeFilterListsActionRef        = "pihole-filter-lists-check"
@@ -476,7 +478,7 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 	if result.APIVersion != SetupResultAPIVersion || result.Authority != authorityFromContract(contract) || result.WorkloadRef != contract.WorkloadRef ||
 		!operationIDPattern.MatchString(result.OperationID) || !contractIDPattern.MatchString(result.ActionRef) || !digestPattern.MatchString(result.ApplyResultHash) || !digestPattern.MatchString(result.ArtifactDigest) ||
 		result.InstanceRef == "" || result.ApplicationVersion == "" || result.AccountRef == "" || result.VerifiedAt.IsZero() ||
-		(!result.AdminLoginVerified && result.ActionRef != ComfyUIModelDownloadActionRef && result.ActionRef != OllamaModelsActionRef && result.ActionRef != NtfyLiveDeliveryActionRef && result.ActionRef != NextcloudEuroOfficeSetupActionRef) {
+		(!result.AdminLoginVerified && result.ActionRef != ComfyUIModelDownloadActionRef && result.ActionRef != OllamaModelsActionRef && result.ActionRef != NtfyLiveDeliveryActionRef && result.ActionRef != NextcloudEuroOfficeSetupActionRef && result.ActionRef != WikiStarterSetupActionRef) {
 		return errors.New("application setup result is incomplete or differs from the admitted authority")
 	}
 	if result.EmbyOwner != nil && result.ActionRef != appsetup.EmbyOwnerBootstrapAction {
@@ -511,6 +513,11 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 	case NtfyLiveDeliveryActionRef:
 		if result.WorkloadRef != "automation-notifications" || result.AccountRef != "delivery:live-only" || result.Preparation != NtfyLiveDeliveryPreparation || !result.Initialized || result.AdminLoginVerified || result.OnboardingComplete || result.EmailVerification != "" {
 			return errors.New("ntfy live setup result does not prove its explicit non-account delivery effect")
+		}
+		return nil
+	case WikiStarterSetupActionRef:
+		if result.WorkloadRef != "wiki" || (result.AccountRef != "wiki:local-writer" && result.AccountRef != "wiki:replica") || result.Preparation != WikiStarterSetupPreparation || !result.Initialized || result.AdminLoginVerified || result.OnboardingComplete || result.EmailVerification != "" {
+			return errors.New("Wiki starter setup result does not prove its local reader, search, graph and MCP verification")
 		}
 		return nil
 	case ImmichAddOnAPIKeyActionRef:
