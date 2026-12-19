@@ -6339,7 +6339,7 @@ _otlpTransportPostureV1: {
 	homeBackupTargetRequirements?: [#SiteID]: [#CapabilityID]:     #HomeBackupTargetRequirementV1
 	externalHomeBackupTargetBindings?: [#SiteID]: [#CapabilityID]: #ExternalHomeBackupTargetBindingV1
 	federationLinkRequirements?: [#CapabilityID]:     #FederationLinkRequirementV1
-	externalFederationLinkBindings?: [#CapabilityID]: #ExternalFederationLinkBindingV1
+	externalFederationLinkBindings?: [#CapabilityID]: #ExternalFederationLinkBindingV2
 	moduleTargets?: [...#ModulePlanTargetV2] & list.MinItems(1)
 	moduleCapabilities?: [...#ModulePlanCapabilityV2] & list.MinItems(1)
 	hostRuntimePolicy?:  #ModuleHostRuntimePolicyV2
@@ -7733,10 +7733,12 @@ _otlpTransportPostureV1: {
 	_targetNodesUnique:   list.UniqueItems(targetNodes) & true
 }
 
-// #ExternalFederationLinkBindingV1 is a short-lived opaque attestation from
-// the external fabric authority for exactly one compiler-owned requirement.
-#ExternalFederationLinkBindingV1: {
-	apiVersion:             "stackkit.external-federation-link-binding/v1"
+// #ExternalFederationLinkBindingV2 is an opaque attestation from the external
+// fabric authority for exactly one compiler-owned requirement. It has no
+// validity window: issuedAt is provenance, and the link lease Home signs
+// bounds the link.
+#ExternalFederationLinkBindingV2: {
+	apiVersion:             "stackkit.external-federation-link-binding/v2"
 	kind:                   "ExternalFederationLinkBinding"
 	bindingRef:             #ExternalFederationLinkBindingRef
 	fabricRef:              #FederationLinkFabricRef
@@ -7757,7 +7759,6 @@ _otlpTransportPostureV1: {
 	candidateDigest:    #ContentHash
 	specHash:           #ContentHash
 	issuedAt:           #RFC3339Timestamp
-	validUntil:         #RFC3339Timestamp
 	bindingHash:        #ContentHash
 }
 
@@ -7876,7 +7877,7 @@ _otlpTransportPostureV1: {
 	externalHomeAccessBindings: [#SiteID]: [#CapabilityID]: #ExternalHomeAccessBindingV1 | *{}
 	externalBackupTargetBindings: [#SiteID]: [#CapabilityID]: #ExternalBackupTargetBindingV1 | *{}
 	externalHomeBackupTargetBindings: [#SiteID]: [#CapabilityID]: #ExternalHomeBackupTargetBindingV1 | *{}
-	externalFederationLinkBindings: [#CapabilityID]: #ExternalFederationLinkBindingV1 | *{}
+	externalFederationLinkBindings: [#CapabilityID]: #ExternalFederationLinkBindingV2 | *{}
 	executionChannels: [#ContractID]: #StandardExecutionChannelV1 | *{}
 	_executionChannelKeys: [for channelRef, channel in executionChannels {
 		ref: channelRef & channel.channelRef
@@ -9557,7 +9558,7 @@ _otlpTransportPostureV1: {
 	homeBackupTargetRequirements: [#SiteID]: [#CapabilityID]:     #HomeBackupTargetRequirementV1
 	externalHomeBackupTargetBindings: [#SiteID]: [#CapabilityID]: #ExternalHomeBackupTargetBindingV1
 	federationLinkRequirements: [#CapabilityID]:     #FederationLinkRequirementV1
-	externalFederationLinkBindings: [#CapabilityID]: #ExternalFederationLinkBindingV1
+	externalFederationLinkBindings: [#CapabilityID]: #ExternalFederationLinkBindingV2
 	_siteIDsUnique: list.UniqueItems([for site in sites {site.id}]) & true
 	_nodeIDsUnique: list.UniqueItems([for node in nodes {node.id}]) & true
 	_externalHostBindingNodes: [for nodeRef, binding in externalHostBindings {

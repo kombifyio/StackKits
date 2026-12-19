@@ -338,20 +338,29 @@ func readBridgePublicationTable(root string) (bridgePublicationRouteTable, error
 	return table, nil
 }
 
+// errBridgePublicationsNotInRelease refuses every bridge publication: the
+// link custody v2 carries no origin socket, origin name or workload peer, and
+// that origin record returns with the deferred publication slice.
+var errBridgePublicationsNotInRelease = errors.New("bridge publication: bridge publications are not part of this release")
+
 // activatedCloudFederationLink returns the one activated Cloud federation link:
 // the only upstream the Cloud edge may use.
-func activatedCloudFederationLink(root string) (*WireGuardFabricCustody, error) {
-	records, err := activatedWireGuardCustodies(root)
+func activatedCloudFederationLink(root string) (*federationLinkCustody, error) {
+	id, err := loadLinkLocalIdentity(root)
 	if err != nil {
 		return nil, err
 	}
-	var link *WireGuardFabricCustody
+	records, err := activatedFederationLinkCustodies(root, id)
+	if err != nil {
+		return nil, err
+	}
+	var link *federationLinkCustody
 	for index := range records {
-		if records[index].Fabric.SiteKind == "cloud" {
+		if records[index].SiteKind == "cloud" {
 			if link != nil {
 				return nil, errors.New("bridge publication: more than one activated Cloud federation link")
 			}
-			link = &records[index].Fabric
+			link = &records[index]
 		}
 	}
 	if link == nil {
@@ -360,10 +369,25 @@ func activatedCloudFederationLink(root string) (*WireGuardFabricCustody, error) 
 	return link, nil
 }
 
+// bridgeLinkOrigin is the publication origin behind one activated Cloud
+// link: its loopback origin socket, pinned origin name and workload peer.
+type bridgeLinkOrigin struct {
+	socket, serverName, peerRef string
+}
+
+// activatedBridgeLinkOrigin returns the origin of the activated Cloud link.
+// Link custody v2 records none, so it always refuses.
+func activatedBridgeLinkOrigin(root string) (bridgeLinkOrigin, error) {
+	if _, err := activatedCloudFederationLink(root); err != nil {
+		return bridgeLinkOrigin{}, err
+	}
+	return bridgeLinkOrigin{}, errBridgePublicationsNotInRelease
+}
+
 // probeBridgePublicationOrigin uses the one activated Cloud federation link:
 // its loopback origin socket, pinned origin name and mTLS peer credential.
 func probeBridgePublicationOrigin(ctx context.Context, root string, probe architecturev2renderer.BridgePublicationHealthProbe) (int, error) {
-	link, err := activatedCloudFederationLink(root)
+	link, err := activatedBridgeLinkOrigin(root)
 	if err != nil {
 		return 0, err
 	}
@@ -373,7 +397,7 @@ func probeBridgePublicationOrigin(ctx context.Context, root string, probe archit
 		if timeout <= 0 {
 			timeout = 5 * time.Second
 		}
-		connection, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", link.OriginSocket)
+		connection, err := (&net.Dialer{Timeout: timeout}).DialContext(ctx, "tcp", link.socket)
 		if err != nil {
 			return 0, err
 		}
@@ -383,7 +407,7 @@ func probeBridgePublicationOrigin(ctx context.Context, root string, probe archit
 		if method == "" {
 			method = http.MethodGet
 		}
-		return localorigin.ProbePeerOriginRequest(ctx, root, link.PeerRef, link.OriginSocket, link.OriginServerName, method, probe.Path)
+		return localorigin.ProbePeerOriginRequest(ctx, root, link.peerRef, link.socket, link.serverName, method, probe.Path)
 	}
 	return 0, errors.New("bridge publication: unsupported Health probe kind")
 }

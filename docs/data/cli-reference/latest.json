@@ -5822,15 +5822,16 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit federation link [flags]",
-      "short": "Bind and stop the local portion of an external Federation fabric",
+      "short": "Key, bind, lease and remove this node's half of the inter-site link",
       "description": "",
       "runnable": false,
       "examples": [],
       "flags": [],
       "subcommands": [
         "stackkit federation link bind",
-        "stackkit federation link import",
-        "stackkit federation link stop"
+        "stackkit federation link key",
+        "stackkit federation link lease",
+        "stackkit federation link remove"
       ]
     },
     {
@@ -5840,69 +5841,141 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit federation link bind [flags]",
-      "short": "Adopt external WireGuard handles into local Owner custody",
-      "description": "",
+      "short": "Verify the peer's link key statement and bind the link",
+      "description": "Verify the peer node's signed link key statement against the binding in this\nnode's Inventory and write the link custody. Home verifies the Cloud's\nstatement against the member key it pinned for that node and needs the\nCloud's endpoint (--peer-endpoint IPv4:51820); the Cloud verifies Home's\nstatement against the Owner key it pinned at join and takes no endpoint. A\ndifferent peer key than the one bound is refused unless Home revoked the bound\nmember key. The link comes up on the next apply once a lease from Home is\ninstalled.",
       "runnable": true,
       "examples": [],
       "flags": [
         {
-          "name": "file",
+          "name": "peer-endpoint",
           "type": "string",
-          "description": "External fabric custody JSON; contains no private keys",
+          "description": "The Cloud's IPv4:51820 endpoint (Home only)",
+          "required": false
+        },
+        {
+          "name": "peer-statement",
+          "type": "string",
+          "description": "Workspace-confined file holding the peer's signed link key statement",
           "required": false
         }
       ],
       "subcommands": []
     },
     {
-      "path": "stackkit federation link import",
-      "name": "import",
+      "path": "stackkit federation link key",
+      "name": "key",
       "parent": "stackkit federation link",
       "aliases": [],
       "group": "reference",
-      "usage": "stackkit federation link import [flags]",
-      "short": "Open a sealed fabric delivery into local link custody",
-      "description": "Open one sealed federation-fabric-import host delivery and install this\nnode's half of the inter-site WireGuard link: its private key into a 0600\nfile in Owner custody and the Owner-signed link record. The delivery must be\nsealed to this node's recipient key, signed by the pinned delivering\nauthority, addressed to the tenant, newer than the custody in force, and its\nprivate key must derive the public key it names. Nothing is written when any\ncheck fails. The link interface itself is created or reconciled by the next\napply.",
+      "usage": "stackkit federation link key [flags]",
+      "short": "Make this node's link key and write its signed statement",
+      "description": "Create this node's WireGuard link key when it has none and write its signed\nlink key statement for the peer node. The private key stays in a 0600 file in\nlink custody; the statement carries only the public key. Home signs with the\nOwner key and names both tunnel addresses (the two host addresses of one /30\ninside 198.18.0.0/15); the Cloud signs with its member key and takes no\naddresses. Running it again keeps the key and issues a fresh statement.",
       "runnable": true,
       "examples": [],
       "flags": [
         {
-          "name": "file",
+          "name": "cloud-address",
           "type": "string",
-          "description": "Sealed fabric delivery envelope (ciphertext only)",
+          "description": "The Cloud's tunnel address (Home only)",
           "required": false
         },
         {
-          "name": "owner-approve",
-          "type": "bool",
-          "description": "Authorize changing this server's inter-site link custody",
+          "name": "home-address",
+          "type": "string",
+          "description": "Home's tunnel address (Home only)",
           "required": false
         },
         {
-          "name": "tenant-ref",
+          "name": "out",
           "type": "string",
-          "description": "Tenant the sealed delivery must be addressed to",
+          "description": "Workspace-confined file for the signed link key statement",
           "required": false
         }
       ],
       "subcommands": []
     },
     {
-      "path": "stackkit federation link stop",
-      "name": "stop",
+      "path": "stackkit federation link lease",
+      "name": "lease",
       "parent": "stackkit federation link",
       "aliases": [],
       "group": "reference",
-      "usage": "stackkit federation link stop [flags]",
-      "short": "Stop the adopted interface without deleting the external fabric",
+      "usage": "stackkit federation link lease [flags]",
+      "short": "Sign and install the lease that keeps the inter-site link open",
       "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit federation link lease install",
+        "stackkit federation link lease sign"
+      ]
+    },
+    {
+      "path": "stackkit federation link lease install",
+      "name": "install",
+      "parent": "stackkit federation link lease",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit federation link lease install [flags]",
+      "short": "Install Home's link lease on this node",
+      "description": "Verify Home's signed link lease against the link custody and install it: the\nlease must be signed by the pinned Home key, name this node's binding, be\nnewer than the installed lease and have at least 60 seconds left. On Home the\nmember key of the Cloud must still be pinned. When the link's firewall table\nexists, the peer is admitted again with the lease's timeout and read back;\nbefore the first apply the lease waits in custody for it. A failed install\nchanges nothing; ask Home for a new lease.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "lease",
+          "type": "string",
+          "description": "Workspace-confined file holding Home's signed link lease",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit federation link lease sign",
+      "name": "sign",
+      "parent": "stackkit federation link lease",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit federation link lease sign [flags]",
+      "short": "Sign a link lease on Home",
+      "description": "Sign a lease for the bound inter-site link with the Home Owner key. The lease\nkeeps the Cloud admitted in both kernels until it ends, at most 24 hours.\nHome signs only while the member key it pinned for the Cloud node is not\nrevoked and is still the key the link was bound with. Install the lease on\nboth nodes with 'stackkit federation link lease install'.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "out",
+          "type": "string",
+          "description": "Workspace-confined file for the signed link lease",
+          "required": false
+        },
+        {
+          "name": "valid-for",
+          "type": "duration",
+          "default": "24h0m0s",
+          "description": "Lease duration, from 2m to 24h",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit federation link remove",
+      "name": "remove",
+      "parent": "stackkit federation link",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit federation link remove [flags]",
+      "short": "Delete this node's half of the inter-site link",
+      "description": "Delete the link interface, its nft table, the link custody, the statement\nand every link key of the fabric, then read back that none is left. Removing a\nlink that is already gone succeeds and reports alreadyAbsent.",
       "runnable": true,
       "examples": [],
       "flags": [
         {
           "name": "fabric-ref",
           "type": "string",
-          "description": "Exact adopted opaque fabric reference",
+          "description": "The link's fabric reference",
           "required": false
         }
       ],
@@ -6066,7 +6139,7 @@
       "group": "reference",
       "usage": "stackkit fleet revoke-member-key [flags]",
       "short": "Revoke a Cloud member's evidence key on the Foundation Node",
-      "description": "End the Foundation Node's trust in a member node's evidence key.\n\nThe key pin moves to revoked and the member's joined server entry is removed,\nso Home refuses that key for certification and its identity state reads from\nthen on. A revoked key is never trusted again; a new key needs the Owner's\npasskey when it is certified. The member stays the executor of its own runtime\ntargets. Running the command again completes an interrupted revocation and\nreports already-revoked.\n\nThe pin and the joined server registry are Home-local files: restoring the\nFoundation Node from a backup taken before a revocation brings the revoked key\nback, so run revoke-member-key again after such a restore.",
+      "description": "End the Foundation Node's trust in a member node's evidence key.\n\nThe key pin moves to revoked, the member's inter-site link is closed at once\n(its peer set is flushed and its lease cleared) and its joined server entry is\nremoved, so Home refuses that key for certification, its identity state reads\nand the link from then on. A revoked key is never trusted again; a new key needs the Owner's\npasskey when it is certified. The member stays the executor of its own runtime\ntargets. When the link cannot be closed the key stays revoked and the command\nfails; running it again closes the link, completes an interrupted revocation\nand reports already-revoked.\n\nThe pin and the joined server registry are Home-local files: restoring the\nFoundation Node from a backup taken before a revocation brings the revoked key\nback, so run revoke-member-key again after such a restore.",
       "runnable": true,
       "examples": [
         {

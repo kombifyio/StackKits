@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:09a095306eef1ccbdb1b4117c46ab3eca233511cb2e1fab3421c3fccf3164ab4",
+  "contentDigest": "sha256:6ac728db07a662951cdc319a241725d7a09051fd0c71ca4cfdeb764034d69a04",
   "operations": [
     {
       "command": [
@@ -1435,11 +1435,17 @@
     {
       "arguments": [
         {
-          "description": "external fabric custody JSON without private keys",
-          "flag": "--file",
+          "description": "workspace-confined file with the peer's signed link key statement",
+          "flag": "--peer-statement",
           "kind": "string",
-          "name": "file",
+          "name": "peer_statement",
           "required": true
+        },
+        {
+          "description": "the Cloud's IPv4:51820 endpoint (Home only)",
+          "flag": "--peer-endpoint",
+          "kind": "string",
+          "name": "peer_endpoint"
         }
       ],
       "command": [
@@ -1447,7 +1453,7 @@
         "link",
         "bind"
       ],
-      "description": "Use to adopt an existing WireGuard fabric link. Adopts the handles into local owner custody; the remote fabric is not changed.",
+      "description": "Use after stackkit_federation_link_key on both nodes. Verifies the peer's signed statement against the pinned peer key and writes the link custody; the next apply brings the link up.",
       "destructive": false,
       "id": "stackkit.federation.link.bind",
       "idempotent": true,
@@ -1460,7 +1466,102 @@
     {
       "arguments": [
         {
-          "description": "exact adopted opaque fabric reference",
+          "description": "workspace-confined file for the signed link key statement",
+          "flag": "--out",
+          "kind": "string",
+          "name": "out",
+          "required": true
+        },
+        {
+          "description": "Home's tunnel address in 198.18.0.0/15 (Home only)",
+          "flag": "--home-address",
+          "kind": "string",
+          "name": "home_address"
+        },
+        {
+          "description": "the Cloud's tunnel address of the same /30 (Home only)",
+          "flag": "--cloud-address",
+          "kind": "string",
+          "name": "cloud_address"
+        }
+      ],
+      "command": [
+        "federation",
+        "link",
+        "key"
+      ],
+      "description": "Use first on each node of the inter-site link. Creates the node's link key if it has none and writes its signed statement for the peer; the private key stays in local custody.",
+      "destructive": false,
+      "id": "stackkit.federation.link.key",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Make Federation link key",
+      "toolName": "stackkit_federation_link_key"
+    },
+    {
+      "arguments": [
+        {
+          "description": "workspace-confined file with Home's signed link lease",
+          "flag": "--lease",
+          "kind": "string",
+          "name": "lease",
+          "required": true
+        }
+      ],
+      "command": [
+        "federation",
+        "link",
+        "lease",
+        "install"
+      ],
+      "description": "Use on both nodes with the lease from stackkit_federation_link_lease_sign. Verifies Home's signature and installs the lease; an old or replayed lease is refused.",
+      "destructive": false,
+      "id": "stackkit.federation.link.lease.install",
+      "idempotent": false,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Install Federation link lease",
+      "toolName": "stackkit_federation_link_lease_install"
+    },
+    {
+      "arguments": [
+        {
+          "description": "workspace-confined file for the signed link lease",
+          "flag": "--out",
+          "kind": "string",
+          "name": "out",
+          "required": true
+        },
+        {
+          "description": "lease duration from 2m to 24h (default 24h)",
+          "flag": "--valid-for",
+          "kind": "string",
+          "name": "valid_for"
+        }
+      ],
+      "command": [
+        "federation",
+        "link",
+        "lease",
+        "sign"
+      ],
+      "description": "Use on Home after stackkit_federation_link_bind, and again before each lease ends. Signs a lease of at most 24 hours that keeps the Cloud admitted; refused once the Cloud's member key is revoked.",
+      "destructive": false,
+      "id": "stackkit.federation.link.lease.sign",
+      "idempotent": false,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Sign Federation link lease",
+      "toolName": "stackkit_federation_link_lease_sign"
+    },
+    {
+      "arguments": [
+        {
+          "description": "the link's fabric reference",
           "flag": "--fabric-ref",
           "kind": "string",
           "name": "fabric_ref",
@@ -1470,17 +1571,17 @@
       "command": [
         "federation",
         "link",
-        "stop"
+        "remove"
       ],
-      "description": "Use to take an adopted link down temporarily. Stops the interface and keeps the external fabric, so nothing is deleted.",
+      "description": "Use to take this node's half of the inter-site link away for good. Deletes the interface, its firewall table, the link custody and the link keys.",
       "destructive": true,
-      "id": "stackkit.federation.link.stop",
+      "id": "stackkit.federation.link.remove",
       "idempotent": true,
       "mutation": true,
       "openWorld": false,
       "ownerApproval": true,
-      "title": "Stop Federation link",
-      "toolName": "stackkit_federation_link_stop"
+      "title": "Remove Federation link",
+      "toolName": "stackkit_federation_link_remove"
     },
     {
       "arguments": [

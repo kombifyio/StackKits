@@ -37,7 +37,7 @@ func ReissueExternalHomeBackupTargetBinding(previous ExternalHomeBackupTargetBin
 
 // ReissueExternalFederationLinkBinding is the federation link counterpart of
 // ReissueExternalHomeBackupTargetBinding: same fabric, custody attestation,
-// release, Candidate and validity window under the successor requirement, and
+// release, Candidate and issue time under the successor requirement, and
 // the same Sites, target nodes and bridge contract.
 func ReissueExternalFederationLinkBinding(previous ExternalFederationLinkBinding, requirement FederationLinkRequirement) (ExternalFederationLinkBinding, error) {
 	hash, err := ComputeFederationLinkRequirementHash(requirement)

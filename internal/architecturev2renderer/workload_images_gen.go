@@ -167,9 +167,9 @@ const (
 	doclingImageRef                 = "quay.io/docling-project/docling-serve-cpu:v1.35.0"
 	doclingImageDigest              = "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
 	doclingRelease                  = "v1.35.0"
-	litellmImageRef                 = "ghcr.io/berriai/litellm:v1.112.2"
-	litellmImageDigest              = "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f"
-	litellmRelease                  = "v1.112.2"
+	litellmImageRef                 = "ghcr.io/berriai/litellm:v1.114.1"
+	litellmImageDigest              = "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
+	litellmRelease                  = "v1.114.1"
 	qdrantImageRef                  = "docker.io/qdrant/qdrant:v1.20.0"
 	qdrantImageDigest               = "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
 	qdrantRelease                   = "v1.20.0"
@@ -360,7 +360,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "2.3.3", Ref: "ghcr.io/moghtech/komodo-core:2.3.3", Digest: "sha256:bca73d0eee143066228fb9b80c38a5a2726e573ad2758f7aa92b5c91a8aef1c7"},
 	}},
 	"stackkits-litellm-runtime": {Component: "litellm", Images: []workloadReleaseImage{
-		{Release: "v1.112.2", Ref: "ghcr.io/berriai/litellm:v1.112.2", Digest: "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f"},
+		{Release: "v1.114.1", Ref: "ghcr.io/berriai/litellm:v1.114.1", Digest: "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"},
 	}},
 	"stackkits-marketplace-coolify-runtime": {Component: "coolify", Images: []workloadReleaseImage{
 		{Release: "4.7.5", Ref: "coollabsio/coolify:4.7.5", Digest: "sha256:ac2259a438f0221e73eca2838c0c929ff2fd304f8345daabc85c910b6c83d6ee"},

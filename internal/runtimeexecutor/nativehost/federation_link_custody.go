@@ -1,14 +1,17 @@
 package nativehost
 
 import (
+	"bytes"
 	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
+	"io"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -16,14 +19,29 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // FederationLinkListenPort is the UDP port the Cloud side of every
 // StackKits-owned inter-site link listens on. The Cloud host firewall owner
-// admits exactly this port on a Modern Cloud node; an imported custody that
-// names another port is refused.
+// admits exactly this port on a Modern Cloud node, and Home's bind accepts
+// only a Cloud endpoint on it.
 const FederationLinkListenPort uint16 = 51820
+
+// FederationLinkServicePort is the one TCP service the link guard admits: the
+// identity-state relay port of fabric design 6.1. It is a package constant,
+// never a flag or a statement choice.
+const FederationLinkServicePort uint16 = 18087
+
+const (
+	federationLinkCustodySchema = "stackkit.federation-link-custody/v2"
+	federationLinkKeyGeneration = 1
+	federationLinkDocumentMax   = 64 << 10
+	federationLinkLockAttempts  = 50
+	federationLinkCustodyDir    = ".stackkit/custody/federation-link"
+)
 
 // federationLinkTunnelPrefix holds every tunnel address of a StackKits-owned
 // link. 198.18.0.0/15 is IANA special-purpose space (RFC 2544): never
@@ -32,42 +50,78 @@ const FederationLinkListenPort uint16 = 51820
 // that an existing route or interface address of the host covers.
 var federationLinkTunnelPrefix = netip.MustParsePrefix("198.18.0.0/15")
 
-// WireGuardFabricCustody resolves an external fabric into local runtime
-// handles. It is private Owner custody, never a StackSpec field or executor
-// artifact. Custody imported from a sealed fabric delivery also names the
-// local tunnel address and public key; StackKits then owns the interface and
-// creates or reconciles it from the confined private key. Custody adopted
-// with `federation link bind` names neither: an external fabric owns that
-// interface. Private keys never appear in this struct, logs or commands.
-type WireGuardFabricCustody struct {
-	// StackID is the stack a delivered link belongs to; the link owner refuses
-	// a policy of another stack. Externally staged custody may omit it.
-	StackID               string `json:"stackId,omitempty"`
-	BindingHash           string `json:"bindingHash"`
-	FabricRef             string `json:"fabricRef"`
-	CustodyAttestationRef string `json:"custodyAttestationRef"`
-	SiteKind              string `json:"siteKind"`
-	PeerPublicKey         string `json:"peerPublicKey"`
-	PeerAddress           string `json:"peerAddress"`
-	LocalAddress          string `json:"localAddress,omitempty"`
-	LocalPublicKey        string `json:"localPublicKey,omitempty"`
-	ListenPort            uint16 `json:"listenPort,omitempty"`
-	PeerEndpoint          string `json:"peerEndpoint,omitempty"`
-	OriginServerName      string `json:"originServerName"`
-	OriginSocket          string `json:"originSocket"`
-	PeerRef               string `json:"peerRef"`
-	ServicePort           uint16 `json:"servicePort"`
+// Refusals of the link lifecycle. Each message starts with its code.
+var (
+	ErrLinkBindingMissing     = errors.New("link_binding_missing: the Inventory holds no inter-site link binding for this node")
+	ErrLinkCustodyUnavailable = errors.New("link_custody_unavailable: this workspace holds neither the Home Owner custody nor a Cloud member custody with its member key")
+	ErrLinkAddressesInvalid   = errors.New("link_addresses_invalid: the tunnel addresses must be the two host addresses of one /30 inside 198.18.0.0/15, proposed on Home only")
+	ErrLinkAddressCollision   = errors.New("link_address_collision: a route or address of this host covers a tunnel address")
+	ErrLinkKeyMissing         = errors.New("link_key_missing: run 'stackkit federation link key' for the current binding first")
+	ErrLinkStatementInvalid   = errors.New("link_statement_invalid: the peer link statement is malformed")
+	ErrLinkStatementBinding   = errors.New("link_statement_binding: the peer link statement names another stack, fabric, binding or node")
+	ErrLinkStatementSignature = errors.New("link_statement_signature: the peer link statement is not signed by the pinned peer key")
+	ErrLinkStatementKey       = errors.New("link_statement_key: the peer link key is malformed, unusable or this node's own")
+	ErrLinkStatementStale     = errors.New("link_statement_stale: the peer link statement is older than 10 minutes or from the future")
+	ErrLinkEndpointInvalid    = errors.New("link_endpoint_invalid: Home binds with --peer-endpoint <IPv4>:51820; the Cloud binds without an endpoint")
+	ErrLinkPeerKeyChanged     = errors.New("link_peer_key_changed: the peer's link key differs from the bound one; run 'stackkit federation link remove' first, or revoke and replace the member key")
+	ErrLinkCustodyInvalid     = errors.New("link_custody_invalid: the link custody is not a valid record of this node")
+)
+
+// federationLinkLocal is this node's half of the link.
+type federationLinkLocal struct {
+	SiteRef       string `json:"siteRef"`
+	NodeRef       string `json:"nodeRef"`
+	PublicKey     string `json:"publicKey"`
+	Address       string `json:"address"`
+	KeyGeneration int    `json:"keyGeneration"`
 }
 
-type wireGuardCustodyRecord struct {
-	Schema    string                     `json:"schema"`
-	Binding   localevidence.LocalBinding `json:"binding"`
-	Fabric    WireGuardFabricCustody     `json:"fabric"`
-	Activated bool                       `json:"activated,omitempty"`
-	// KeyVersion is the delivery version of the imported private key; zero
-	// for externally staged custody, which has no key here.
-	KeyVersion uint64                                  `json:"keyVersion,omitempty"`
-	Signature  localevidence.OwnerPolicyStateSignature `json:"signature"`
+// federationLinkPeer is the verified peer half. Endpoint and MemberKeyID are
+// Home's only: the Cloud's address it dials, and the pinned member key that
+// signed the Cloud statement.
+type federationLinkPeer struct {
+	SiteRef     string `json:"siteRef"`
+	NodeRef     string `json:"nodeRef"`
+	PublicKey   string `json:"publicKey"`
+	Address     string `json:"address"`
+	Endpoint    string `json:"endpoint,omitempty"`
+	MemberKeyID string `json:"memberKeyId,omitempty"`
+}
+
+// federationLinkLease is the lease in force; empty until the first install.
+type federationLinkLease struct {
+	IssuedAt string `json:"issuedAt,omitempty"`
+	NotAfter string `json:"notAfter,omitempty"`
+}
+
+// LinkSignature is an Owner signature (Home, with ownerRef) or a member
+// evidence key signature (Cloud, without).
+type LinkSignature struct {
+	OwnerRef string `json:"ownerRef,omitempty"`
+	KeyID    string `json:"keyId"`
+	Value    string `json:"value"`
+}
+
+// federationLinkCustody is the link custody record v2: private, 0600, signed
+// by the Home Owner key on Home and by the member evidence key on the Cloud.
+// It holds public keys and addresses only; the private key stays in its own
+// 0600 file.
+type federationLinkCustody struct {
+	Schema                     string                     `json:"schema"`
+	Binding                    localevidence.LocalBinding `json:"binding"`
+	StackID                    string                     `json:"stackId"`
+	FabricRef                  string                     `json:"fabricRef"`
+	BindingHash                string                     `json:"bindingHash"`
+	CustodyAttestationRef      string                     `json:"custodyAttestationRef"`
+	SiteKind                   string                     `json:"siteKind"`
+	Local                      federationLinkLocal        `json:"local"`
+	Peer                       federationLinkPeer         `json:"peer"`
+	ServicePort                uint16                     `json:"servicePort"`
+	ListenPort                 uint16                     `json:"listenPort"`
+	Activated                  bool                       `json:"activated"`
+	Lease                      federationLinkLease        `json:"lease"`
+	LastInstalledLeaseIssuedAt string                     `json:"lastInstalledLeaseIssuedAt,omitempty"`
+	Signature                  LinkSignature              `json:"signature"`
 }
 
 func WireGuardFabricInterface(fabricRef string) string {
@@ -75,216 +129,254 @@ func WireGuardFabricInterface(fabricRef string) string {
 	return "skf" + hex.EncodeToString(digest[:])[:12]
 }
 
-func wireGuardCustodyPath(fabricRef string) string {
-	return ".stackkit/custody/federation-link/" + WireGuardFabricInterface(fabricRef) + ".json"
+func federationLinkPath(fabricRef, suffix string) string {
+	return federationLinkCustodyDir + "/" + WireGuardFabricInterface(fabricRef) + suffix
 }
 
-// wireGuardKeyPath is versioned: a new key never overwrites the one the
-// signed record names, so a failed import leaves the previous custody whole.
-func wireGuardKeyPath(fabricRef string, version uint64) string {
-	return ".stackkit/custody/federation-link/" + WireGuardFabricInterface(fabricRef) + "." + strconv.FormatUint(version, 10) + ".key"
+func wireGuardCustodyPath(fabricRef string) string { return federationLinkPath(fabricRef, ".json") }
+
+func federationLinkStatementPath(fabricRef string) string {
+	return federationLinkPath(fabricRef, ".statement.json")
+}
+
+// wireGuardKeyPath names the key of one generation. The first Beta has only
+// generation 1: a new key comes only after `link remove`.
+func wireGuardKeyPath(fabricRef string, generation int) string {
+	return federationLinkPath(fabricRef, "."+strconv.Itoa(generation)+".key")
+}
+
+// lockFederationLink takes the link lock of one fabric. Every nft mutation
+// and every read-modify-write of its custody runs under it; where the member
+// key pin lock is also needed, the pin lock is taken first.
+func lockFederationLink(root, fabricRef string) (func(), error) {
+	return localevidence.AcquireCustodyLock(root, federationLinkPath(fabricRef, ""), federationLinkLockAttempts)
 }
 
 func validWireGuardPublicKey(value string) bool {
-	key, err := base64.StdEncoding.DecodeString(value)
+	key, err := base64.StdEncoding.Strict().DecodeString(value)
 	return err == nil && len(key) == 32 && base64.StdEncoding.EncodeToString(key) == value
 }
 
-func validateWireGuardCustody(c WireGuardFabricCustody) error {
-	if !validWireGuardPublicKey(c.PeerPublicKey) {
-		return errors.New("federation: exact public WireGuard peer key required")
+func validCustodyAttestationRef(ref string) bool {
+	digest, ok := strings.CutPrefix(ref, "federation-link-custody-attestation://sha256/")
+	return ok && validCoreHostBootstrapDigest("sha256:"+digest)
+}
+
+func validFederationFabricRef(fabricRef string) bool {
+	digest, ok := strings.CutPrefix(fabricRef, "federation-link-fabric://sha256/")
+	return ok && validCoreHostBootstrapDigest("sha256:"+digest)
+}
+
+// linkLocalIdentity is who this node is and how it signs its link records: a
+// workspace with Owner custody is Home and signs with the Owner key; a
+// workspace with fleet member custody and its member evidence key is the
+// Cloud and signs with the member key. Any other workspace is refused.
+type linkLocalIdentity struct {
+	binding  localevidence.LocalBinding
+	siteKind string
+	stackID  string // the Cloud's admitted StackInstance; empty on Home
+	root     string
+	member   *localevidence.MemberEvidenceKey
+	verifier fleetmember.HomeVerifier // the Cloud's pinned Home key
+}
+
+func loadLinkLocalIdentity(root string) (linkLocalIdentity, error) {
+	owner, ownerErr := localevidence.LoadOwnerCustody(root)
+	if ownerErr == nil {
+		return linkLocalIdentity{binding: owner.Binding, siteKind: "home", root: root}, nil
 	}
-	if !validCoreHostBootstrapDigest(c.BindingHash) || !strings.HasPrefix(c.FabricRef, "federation-link-fabric://sha256/") ||
-		!validCoreHostBootstrapDigest("sha256:"+strings.TrimPrefix(c.FabricRef, "federation-link-fabric://sha256/")) ||
-		!strings.HasPrefix(c.CustodyAttestationRef, "federation-link-custody-attestation://sha256/") ||
-		!validCoreHostBootstrapDigest("sha256:"+strings.TrimPrefix(c.CustodyAttestationRef, "federation-link-custody-attestation://sha256/")) ||
-		(c.SiteKind != "home" && c.SiteKind != "cloud") || c.ServicePort == 0 || c.OriginServerName == "" {
-		return errors.New("federation: exact external fabric custody required")
+	custody, err := fleetmember.LoadCustody(root)
+	if err != nil {
+		return linkLocalIdentity{}, fmt.Errorf("%w: %v", ErrLinkCustodyUnavailable, errors.Join(ownerErr, err))
 	}
-	peer, err := netip.ParseAddr(c.PeerAddress)
-	if err != nil || !peer.Is4() || peer.IsLoopback() || peer.String() != c.PeerAddress ||
-		(!peer.IsPrivate() && !federationLinkTunnelPrefix.Contains(peer)) {
-		return errors.New("federation: one canonical private IPv4 peer address required")
+	key, err := localevidence.LoadMemberEvidenceKey(root)
+	if err != nil {
+		return linkLocalIdentity{}, fmt.Errorf("%w: %v", ErrLinkCustodyUnavailable, err)
 	}
-	if c.LocalAddress != "" {
-		local, localErr := netip.ParseAddr(c.LocalAddress)
-		if localErr != nil || !local.Is4() || local.IsLoopback() || local.String() != c.LocalAddress || local == peer ||
-			(!local.IsPrivate() && !federationLinkTunnelPrefix.Contains(local)) {
-			return errors.New("federation: localAddress must be one distinct canonical private IPv4 address")
+	if key.StackID != custody.StackID || key.Binding != custody.Binding {
+		return linkLocalIdentity{}, fmt.Errorf("%w: the member key belongs to another member", ErrLinkCustodyUnavailable)
+	}
+	return linkLocalIdentity{binding: custody.Binding, siteKind: "cloud", stackID: custody.StackID, root: root, member: &key, verifier: custody.Verifier}, nil
+}
+
+func (id linkLocalIdentity) signCustody(canonical []byte) (LinkSignature, error) {
+	if id.member != nil {
+		signature, err := localevidence.SignMemberLinkCustody(*id.member, canonical)
+		return LinkSignature{KeyID: signature.KeyID, Value: signature.Value}, err
+	}
+	signature, err := localevidence.SignOwnerPolicyState(id.root, canonical)
+	return LinkSignature{OwnerRef: signature.OwnerRef, KeyID: signature.KeyID, Value: signature.Value}, err
+}
+
+func (id linkLocalIdentity) verifyCustody(canonical []byte, signature LinkSignature) error {
+	if id.member != nil {
+		if signature.OwnerRef != "" {
+			return errors.New("federation: a member link custody carries no Owner reference")
 		}
+		return localevidence.VerifyMemberLinkCustody(canonical, localevidence.MemberEvidenceSignature{KeyID: signature.KeyID, Value: signature.Value}, id.member.Public())
 	}
-	if c.LocalPublicKey != "" && (!validWireGuardPublicKey(c.LocalPublicKey) || c.LocalPublicKey == c.PeerPublicKey) {
-		return errors.New("federation: localPublicKey must be one public WireGuard key distinct from the peer's")
+	return localevidence.VerifyOwnerPolicyState(id.root, canonical, localevidence.OwnerPolicyStateSignature{OwnerRef: signature.OwnerRef, KeyID: signature.KeyID, Value: signature.Value})
+}
+
+func (id linkLocalIdentity) signStatement(canonical []byte) (LinkSignature, error) {
+	if id.member != nil {
+		signature, err := localevidence.SignMemberFederationLinkKey(*id.member, canonical)
+		return LinkSignature{KeyID: signature.KeyID, Value: signature.Value}, err
 	}
-	if c.PeerEndpoint != "" {
-		if c.SiteKind != "home" {
-			return errors.New("federation: only Home custody may carry a peerEndpoint for outbound initiation")
+	signature, err := localevidence.SignOwnerFederationLinkStatement(id.root, canonical)
+	return LinkSignature{OwnerRef: signature.OwnerRef, KeyID: signature.KeyID, Value: signature.Value}, err
+}
+
+func (id linkLocalIdentity) verifyOwnStatement(canonical []byte, signature LinkSignature) error {
+	if id.member != nil {
+		if signature.OwnerRef != "" {
+			return errors.New("federation: a member link statement carries no Owner reference")
 		}
-		epHost, epPortStr, epErr := net.SplitHostPort(c.PeerEndpoint)
-		epPort, epPortErr := strconv.Atoi(epPortStr)
-		if epErr != nil || strings.TrimSpace(epHost) == "" || strings.ContainsAny(c.PeerEndpoint, " \t\r\n") || epPortErr != nil || epPort < 1 || epPort > 65535 {
-			return errors.New("federation: peerEndpoint must be a valid host:port")
-		}
+		return localevidence.VerifyMemberFederationLinkKey(canonical, localevidence.MemberEvidenceSignature{KeyID: signature.KeyID, Value: signature.Value}, id.member.Public())
 	}
-	host, port, err := net.SplitHostPort(c.OriginSocket)
-	ip := net.ParseIP(host)
-	number, numberErr := strconv.Atoi(port)
-	if err != nil || ip == nil || !ip.IsLoopback() || numberErr != nil || number < 1 || number > 65535 {
-		return errors.New("federation: external fabric must supply one literal loopback origin socket")
+	return localevidence.VerifyOwnerFederationLinkStatement(id.root, canonical, localevidence.OwnerPolicyStateSignature{OwnerRef: signature.OwnerRef, KeyID: signature.KeyID, Value: signature.Value})
+}
+
+// pinnedHomeKey is the Cloud's pinned Home Owner key.
+func (id linkLocalIdentity) pinnedHomeKey() (ed25519.PublicKey, error) {
+	public, err := base64.RawStdEncoding.Strict().DecodeString(id.verifier.PublicKey)
+	if err != nil || len(public) != ed25519.PublicKeySize {
+		return nil, errors.New("federation: the pinned Home key is malformed")
 	}
-	if c.SiteKind == "cloud" && !localevidence.ValidWorkloadPeerRef(c.PeerRef) {
-		return errors.New("federation: installed Cloud workload peer required")
+	return public, nil
+}
+
+// custodySigningBytes is the canonical JSON of the record with its signature
+// zeroed.
+func custodySigningBytes(record federationLinkCustody) ([]byte, error) {
+	record.Signature = LinkSignature{}
+	return resolvedplan.CanonicalJSON(record)
+}
+
+func validLinkTunnelAddress(value string) bool {
+	address, err := netip.ParseAddr(value)
+	return err == nil && address.Is4() && address.String() == value && federationLinkTunnelPrefix.Contains(address)
+}
+
+// validLinkAddressPair admits the two host addresses of one /30 inside the
+// tunnel prefix, in either order.
+func validLinkAddressPair(first, second string) bool {
+	if !validLinkTunnelAddress(first) || !validLinkTunnelAddress(second) || first == second {
+		return false
+	}
+	a, _ := netip.ParseAddr(first)
+	b, _ := netip.ParseAddr(second)
+	network := netip.PrefixFrom(a, 30).Masked()
+	if network != netip.PrefixFrom(b, 30).Masked() {
+		return false
+	}
+	base := network.Addr().As4()
+	hosts := map[netip.Addr]bool{}
+	for _, offset := range []byte{1, 2} {
+		host := base
+		host[3] += offset
+		hosts[netip.AddrFrom4(host)] = true
+	}
+	return hosts[a] && hosts[b]
+}
+
+// validLinkEndpoint admits one canonical unicast IPv4 literal on the Cloud's
+// listen port.
+func validLinkEndpoint(value string) bool {
+	endpoint, err := netip.ParseAddrPort(value)
+	if err != nil || endpoint.Port() != FederationLinkListenPort || endpoint.String() != value {
+		return false
+	}
+	address := endpoint.Addr()
+	return address.Is4() && !address.IsLoopback() && !address.IsUnspecified() && !address.IsMulticast() &&
+		!address.IsLinkLocalUnicast() && !federationLinkTunnelPrefix.Contains(address) && address != netip.AddrFrom4([4]byte{255, 255, 255, 255})
+}
+
+// validateFederationLinkCustody checks one record's shape: refs, both keys,
+// addresses of one /30, the ports of its side and a lease that is empty or
+// complete.
+func validateFederationLinkCustody(c federationLinkCustody) error {
+	invalid := func(reason string) error { return fmt.Errorf("%w: %s", ErrLinkCustodyInvalid, reason) }
+	if c.Schema != federationLinkCustodySchema {
+		return invalid("not a link custody v2 record")
+	}
+	if strings.TrimSpace(c.StackID) == "" || !validFederationFabricRef(c.FabricRef) || !validCoreHostBootstrapDigest(c.BindingHash) ||
+		!validCustodyAttestationRef(c.CustodyAttestationRef) {
+		return invalid("binding references")
+	}
+	if c.Local.SiteRef != c.Binding.SiteRef || c.Local.NodeRef != c.Binding.NodeRef || c.Peer.SiteRef == "" || c.Peer.NodeRef == "" ||
+		(c.Peer.SiteRef == c.Local.SiteRef && c.Peer.NodeRef == c.Local.NodeRef) {
+		return invalid("nodes")
+	}
+	if !validWireGuardPublicKey(c.Local.PublicKey) || !validWireGuardPublicKey(c.Peer.PublicKey) || c.Local.PublicKey == c.Peer.PublicKey ||
+		c.Local.KeyGeneration != federationLinkKeyGeneration {
+		return invalid("link keys")
+	}
+	if !validLinkAddressPair(c.Local.Address, c.Peer.Address) || c.ServicePort != FederationLinkServicePort {
+		return invalid("addresses or service port")
+	}
+	if reason := federationLinkSideInvalid(c); reason != "" {
+		return invalid(reason)
 	}
 	return nil
 }
 
-// validateImportedWireGuardCustody adds what StackKits needs to own the
-// interface itself: both tunnel addresses inside the tunnel range, the local
-// public key, and the contract listen port on the Cloud side, which the Home
-// side dials.
-func validateImportedWireGuardCustody(c WireGuardFabricCustody) error {
-	if err := validateWireGuardCustody(c); err != nil {
-		return err
-	}
-	local, localErr := netip.ParseAddr(c.LocalAddress)
-	peer, _ := netip.ParseAddr(c.PeerAddress)
-	if localErr != nil || !federationLinkTunnelPrefix.Contains(local) || !federationLinkTunnelPrefix.Contains(peer) {
-		return fmt.Errorf("federation: imported tunnel addresses must lie in %s", federationLinkTunnelPrefix)
-	}
-	if c.LocalPublicKey == "" || strings.TrimSpace(c.StackID) == "" {
-		return errors.New("federation: imported custody must name its stack and local public key")
-	}
+// federationLinkSideInvalid checks the ports and peer fields of the record's
+// side and its lease; it returns why the record is invalid, or "".
+func federationLinkSideInvalid(c federationLinkCustody) string {
 	switch c.SiteKind {
-	case "cloud":
-		if c.ListenPort != FederationLinkListenPort || c.PeerEndpoint != "" {
-			return fmt.Errorf("federation: the Cloud side listens on UDP %d and dials no peer", FederationLinkListenPort)
-		}
 	case "home":
-		_, endpointPort, err := net.SplitHostPort(c.PeerEndpoint)
-		if c.ListenPort != 0 || err != nil || endpointPort != strconv.Itoa(int(FederationLinkListenPort)) {
-			return fmt.Errorf("federation: the Home side dials the Cloud endpoint on UDP %d and listens on no fixed port", FederationLinkListenPort)
+		if c.ListenPort != 0 || !validLinkEndpoint(c.Peer.Endpoint) || !fleetmember.ValidMemberKeyID(c.Peer.MemberKeyID) {
+			return "Home dials the Cloud endpoint and names the pinned member key"
+		}
+	case "cloud":
+		if c.ListenPort != FederationLinkListenPort || c.Peer.Endpoint != "" || c.Peer.MemberKeyID != "" {
+			return "the Cloud listens on UDP 51820 and dials no peer"
+		}
+	default:
+		return "site kind"
+	}
+	if (c.Lease.IssuedAt == "") != (c.Lease.NotAfter == "") {
+		return "lease"
+	}
+	for _, stamp := range []string{c.Lease.IssuedAt, c.Lease.NotAfter, c.LastInstalledLeaseIssuedAt} {
+		if stamp != "" {
+			if _, err := exactFederationLinkTime(stamp); err != nil {
+				return "lease times"
+			}
 		}
 	}
-	return nil
+	return ""
 }
 
-// BindWireGuardFabric records the local Owner's adoption of external handles.
-// It does not create a fabric, select peers, copy keys or activate networking.
-func BindWireGuardFabric(root string, custody WireGuardFabricCustody) error {
-	if err := validateWireGuardCustody(custody); err != nil {
-		return err
-	}
-	if custody.LocalPublicKey != "" {
-		return errors.New("federation: an external fabric is adopted without a local key; a StackKits-owned link arrives as a sealed fabric delivery")
-	}
-	owner, err := localevidence.LoadOwnerCustody(root)
+// readFederationLinkFile reads one confined private link file within the
+// document bound; it must be a regular 0600 file.
+func readFederationLinkFile(root, relative string, limit int64) ([]byte, error) {
+	fs, err := confinedfs.Open(root)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	record := wireGuardCustodyRecord{Schema: "stackkit.wireguard-fabric-custody/v1", Binding: owner.Binding, Fabric: custody}
-	if previous, err := loadWireGuardCustody(root, custody.FabricRef); err == nil {
-		if previous.Binding != owner.Binding {
-			return errors.New("federation: existing fabric custody belongs to another target")
-		}
-		if previous.KeyVersion != 0 {
-			return errors.New("federation: delivered fabric custody is replaced only by a newer delivery")
-		}
-		if previous.Fabric == custody {
-			return nil
-		}
-		if previous.Activated {
-			return errors.New("federation: stop current local activation before replacing its custody")
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return writeWireGuardCustody(root, record)
-}
-
-// ImportWireGuardFabricCustody installs one delivered link key with its
-// custody. Every refusal happens before anything is written: the custody and
-// key must be exact, the key must derive the delivered public key, the Owner
-// must hold this target, and an existing record must be readable, belong to
-// this Owner and target, keep its site kind and carry an older version. The
-// key then goes to a new versioned 0600 file and the Owner-signed record is
-// rewritten to name it; if that write fails the new file is removed and the
-// previous custody stays in force. An active link keeps running on its
-// current key until the next apply reconciles the interface to the new one.
-// The caller owns privateKey and clears it.
-func ImportWireGuardFabricCustody(root string, custody WireGuardFabricCustody, privateKey []byte, version uint64) error {
-	if err := validateDeliveredWireGuardKey(custody, privateKey, version); err != nil {
-		return err
-	}
-	owner, err := localevidence.LoadOwnerCustody(root)
+	defer func() { _ = fs.Close() }()
+	tx, err := fs.BeginTransaction()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	previous, err := loadWireGuardCustody(root, custody.FabricRef)
-	existing := err == nil
-	if err := admitWireGuardReplacement(previous, existing, err, owner.Binding, custody, version); err != nil {
-		return err
+	defer func() { _ = tx.Close() }()
+	raw, info, err := tx.ReadStableBounded(relative, limit)
+	if err != nil {
+		clear(raw)
+		return nil, err
 	}
-	keyPath := wireGuardKeyPath(custody.FabricRef, version)
-	if err := writeWireGuardKey(root, keyPath, privateKey); err != nil {
-		return err
+	if info == nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 {
+		clear(raw)
+		return nil, fmt.Errorf("federation: %s is not a private 0600 file", relative)
 	}
-	record := wireGuardCustodyRecord{Schema: "stackkit.wireguard-fabric-custody/v1", Binding: owner.Binding, Fabric: custody, KeyVersion: version}
-	if existing {
-		record.Activated = previous.Activated
-	}
-	if err := writeWireGuardCustody(root, record); err != nil {
-		return errors.Join(err, removeWireGuardKey(root, keyPath))
-	}
-	if existing && previous.KeyVersion != 0 {
-		// The superseded key is no longer named by any record.
-		_ = removeWireGuardKey(root, wireGuardKeyPath(custody.FabricRef, previous.KeyVersion))
-	}
-	return nil
+	return raw, nil
 }
 
-// validateDeliveredWireGuardKey checks the delivery itself: a positive
-// version, exact imported custody, and a private key that derives the
-// delivered public key.
-func validateDeliveredWireGuardKey(custody WireGuardFabricCustody, privateKey []byte, version uint64) error {
-	if version == 0 {
-		return errors.New("federation: a fabric delivery needs a positive version")
-	}
-	if err := validateImportedWireGuardCustody(custody); err != nil {
-		return err
-	}
-	if len(privateKey) != 32 {
-		return errors.New("federation: exact 32-byte WireGuard private key required")
-	}
-	derived, err := ecdh.X25519().NewPrivateKey(privateKey)
-	if err != nil || base64.StdEncoding.EncodeToString(derived.PublicKey().Bytes()) != custody.LocalPublicKey {
-		return errors.New("federation: the delivered private key does not match the delivered public key")
-	}
-	return nil
-}
-
-// admitWireGuardReplacement decides whether the delivery may replace the
-// custody in force: it must belong to this Owner target, keep its site kind,
-// be newer, and not take over an externally staged link that is active. An
-// unreadable record refuses the delivery.
-func admitWireGuardReplacement(previous wireGuardCustodyRecord, existing bool, loadErr error, owner localevidence.LocalBinding, custody WireGuardFabricCustody, version uint64) error {
-	switch {
-	case !existing && !errors.Is(loadErr, os.ErrNotExist):
-		return loadErr
-	case !existing:
-		return nil
-	case previous.Binding != owner:
-		return errors.New("federation: existing fabric custody belongs to another target")
-	case previous.Fabric.SiteKind != custody.SiteKind:
-		return errors.New("federation: a fabric delivery cannot change the site kind of existing custody")
-	case version <= previous.KeyVersion:
-		return errors.New("federation: the fabric delivery is not newer than the custody in force")
-	case previous.KeyVersion == 0 && previous.Activated:
-		return errors.New("federation: an externally staged link is active; stop it before StackKits takes it over")
-	}
-	return nil
-}
-
-func writeWireGuardKey(root, keyPath string, key []byte) error {
+// writeFederationLinkFile writes one private link file atomically; noReplace
+// refuses an existing file (the key is never overwritten).
+func writeFederationLinkFile(root, relative string, data []byte, noReplace bool) error {
 	fs, err := confinedfs.Open(root)
 	if err != nil {
 		return err
@@ -295,53 +387,54 @@ func writeWireGuardKey(root, keyPath string, key []byte) error {
 		return err
 	}
 	defer func() { _ = tx.Close() }()
-	if err := tx.MkdirAll(filepath.ToSlash(filepath.Dir(keyPath)), 0700); err != nil {
+	if err := tx.MkdirAll(filepath.ToSlash(filepath.Dir(relative)), 0o700); err != nil {
 		return err
 	}
 	view, err := fs.View(".")
 	if err != nil {
 		return err
 	}
-	result, err := view.WriteAtomic0600NoReplace(keyPath, key)
+	write := view.WriteAtomic0600
+	if noReplace {
+		write = view.WriteAtomic0600NoReplace
+	}
+	result, err := write(relative, data)
 	if err != nil {
 		return err
 	}
 	if !result.Installed || !result.FileSynced {
-		return errors.New("federation: WireGuard private key custody was not durably installed")
+		return errors.New("federation: link custody was not durably installed")
 	}
-	_, err = tx.SyncDirectory(filepath.ToSlash(filepath.Dir(keyPath)))
+	_, err = tx.SyncDirectory(filepath.ToSlash(filepath.Dir(relative)))
 	return err
 }
 
-func removeWireGuardKey(root, keyPath string) error {
+// removeFederationLinkFile deletes one link file; an absent file is no error.
+// It reports whether a file was removed.
+func removeFederationLinkFile(root, relative string) (bool, error) {
 	fs, err := confinedfs.Open(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = fs.Close() }()
 	tx, err := fs.BeginTransaction()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() { _ = tx.Close() }()
-	raw, info, err := tx.ReadStableBounded(keyPath, 64)
-	clear(raw)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	exists, info, err := tx.Exists(relative)
+	if err != nil || !exists {
+		return false, err
 	}
-	if err != nil {
-		return err
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("federation: %s is not a regular file", relative)
 	}
-	return tx.RemoveRegularFile(keyPath, info)
+	return true, tx.RemoveRegularFile(relative, info)
 }
 
-// readWireGuardKey returns the private key the record names. The file must be
-// a regular 0600 file of exactly 32 bytes; anything else fails closed. The
-// caller clears the returned key.
-func readWireGuardKey(root string, record wireGuardCustodyRecord) ([]byte, error) {
-	if record.KeyVersion == 0 {
-		return nil, errors.New("federation: the fabric custody holds no delivered key")
-	}
+// federationLinkFiles lists the regular files below the link custody
+// directory; an absent directory has none.
+func federationLinkFiles(root string) ([]string, error) {
 	fs, err := confinedfs.Open(root)
 	if err != nil {
 		return nil, err
@@ -352,142 +445,230 @@ func readWireGuardKey(root string, record wireGuardCustodyRecord) ([]byte, error
 		return nil, err
 	}
 	defer func() { _ = tx.Close() }()
-	raw, info, err := tx.ReadStableBounded(wireGuardKeyPath(record.Fabric.FabricRef, record.KeyVersion), 64)
-	if err != nil {
-		clear(raw)
+	exists, _, err := tx.Exists(federationLinkCustodyDir)
+	if err != nil || !exists {
 		return nil, err
 	}
-	if info == nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o600 || len(raw) != 32 {
+	entries, err := tx.Walk(federationLinkCustodyDir)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, entry := range entries {
+		if entry.Info != nil && entry.Info.Mode().IsRegular() {
+			files = append(files, entry.Path)
+		}
+	}
+	return files, nil
+}
+
+// ensureWireGuardKey returns the public key of the generation-1 link key,
+// creating the key when it is absent. The private key never leaves this
+// package except into its 0600 file and onto wg's stdin.
+func ensureWireGuardKey(root, fabricRef string) (string, error) {
+	public, err := wireGuardPublicKey(root, fabricRef)
+	if !errors.Is(err, os.ErrNotExist) {
+		return public, err
+	}
+	private, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return "", err
+	}
+	key := private.Bytes()
+	defer clear(key)
+	if err := writeFederationLinkFile(root, wireGuardKeyPath(fabricRef, federationLinkKeyGeneration), key, true); err != nil {
+		return "", err
+	}
+	return wireGuardPublicKey(root, fabricRef)
+}
+
+// wireGuardPublicKey derives the public key of the existing link key; it
+// never creates one.
+func wireGuardPublicKey(root, fabricRef string) (string, error) {
+	key, err := readWireGuardKey(root, fabricRef)
+	if err != nil {
+		return "", err
+	}
+	defer clear(key)
+	private, err := ecdh.X25519().NewPrivateKey(key)
+	if err != nil {
+		return "", errors.New("federation: stored WireGuard private key is invalid")
+	}
+	return base64.StdEncoding.EncodeToString(private.PublicKey().Bytes()), nil
+}
+
+// readWireGuardKey returns the generation-1 private key. The file must be a
+// regular 0600 file of exactly 32 bytes; anything else fails closed. The
+// caller clears the returned key.
+func readWireGuardKey(root, fabricRef string) ([]byte, error) {
+	raw, err := readFederationLinkFile(root, wireGuardKeyPath(fabricRef, federationLinkKeyGeneration), 64)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) != 32 {
 		clear(raw)
 		return nil, errors.New("federation: stored WireGuard private key custody is invalid or not 0600")
 	}
 	return raw, nil
 }
 
-func writeWireGuardCustody(root string, record wireGuardCustodyRecord) error {
-	record.Signature = localevidence.OwnerPolicyStateSignature{}
-	unsigned, err := json.Marshal(record)
+// sharedSecretWorks reports whether an X25519 exchange between the local key
+// and peer succeeds; Go's ecdh refuses low-order points.
+func sharedSecretWorks(root, fabricRef, peer string) bool {
+	key, err := readWireGuardKey(root, fabricRef)
 	if err != nil {
-		return err
+		return false
 	}
-	record.Signature, err = localevidence.SignOwnerPolicyState(root, unsigned)
+	defer clear(key)
+	private, err := ecdh.X25519().NewPrivateKey(key)
 	if err != nil {
-		return err
+		return false
 	}
-	raw, err := json.Marshal(record)
+	raw, err := base64.StdEncoding.Strict().DecodeString(peer)
 	if err != nil {
-		return err
+		return false
 	}
-	fs, err := confinedfs.Open(root)
+	public, err := ecdh.X25519().NewPublicKey(raw)
 	if err != nil {
-		return err
+		return false
 	}
-	defer fs.Close()
-	tx, err := fs.BeginTransaction()
-	if err != nil {
-		return err
-	}
-	defer tx.Close()
-	path := wireGuardCustodyPath(record.Fabric.FabricRef)
-	if err := tx.MkdirAll(filepath.ToSlash(filepath.Dir(path)), 0700); err != nil {
-		return err
-	}
-	view, err := fs.View(".")
-	if err != nil {
-		return err
-	}
-	result, err := view.WriteAtomic0600(path, raw)
-	if err != nil {
-		return err
-	}
-	if !result.Installed || !result.FileSynced {
-		return errors.New("federation: custody write was not durably installed")
-	}
-	_, err = tx.SyncDirectory(filepath.ToSlash(filepath.Dir(path)))
-	return err
+	secret, err := private.ECDH(public)
+	clear(secret)
+	return err == nil
 }
 
-func setWireGuardActivation(root, fabricRef string, active bool) error {
-	record, err := loadWireGuardCustody(root, fabricRef)
+func writeFederationLinkCustody(root string, id linkLocalIdentity, record federationLinkCustody) error {
+	record.Schema = federationLinkCustodySchema
+	if err := validateFederationLinkCustody(record); err != nil {
+		return err
+	}
+	unsigned, err := custodySigningBytes(record)
 	if err != nil {
 		return err
 	}
-	record.Activated = active
-	return writeWireGuardCustody(root, record)
+	if record.Signature, err = id.signCustody(unsigned); err != nil {
+		return err
+	}
+	raw, err := resolvedplan.CanonicalJSON(record)
+	if err != nil {
+		return err
+	}
+	return writeFederationLinkFile(root, wireGuardCustodyPath(record.FabricRef), raw, false)
 }
 
-func activatedWireGuardCustodies(root string) ([]wireGuardCustodyRecord, error) {
-	fs, err := confinedfs.Open(root)
+// decodeFederationLinkDocument decodes one closed JSON document strictly:
+// unknown fields and trailing values are refused.
+func decodeFederationLinkDocument(raw []byte, into any) error {
+	if len(raw) == 0 || len(raw) > federationLinkDocumentMax {
+		return errors.New("federation: empty or oversized link document")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(into); err != nil {
+		return err
+	}
+	var trailing any
+	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return errors.New("federation: trailing data after the link document")
+	}
+	return nil
+}
+
+// loadFederationLinkCustody reads and verifies the record of fabricRef: a v2
+// record of this node, signed by this node's key. A v1 record is refused.
+func loadFederationLinkCustody(root string, id linkLocalIdentity, fabricRef string) (federationLinkCustody, error) {
+	var record federationLinkCustody
+	raw, err := readFederationLinkFile(root, wireGuardCustodyPath(fabricRef), federationLinkDocumentMax)
+	if err != nil {
+		return record, err
+	}
+	if err := decodeFederationLinkDocument(raw, &record); err != nil {
+		return federationLinkCustody{}, fmt.Errorf("%w: %v", ErrLinkCustodyInvalid, err)
+	}
+	unsigned, err := custodySigningBytes(record)
+	if err != nil {
+		return federationLinkCustody{}, err
+	}
+	if err := id.verifyCustody(unsigned, record.Signature); err != nil {
+		return federationLinkCustody{}, fmt.Errorf("%w: %v", ErrLinkCustodyInvalid, err)
+	}
+	if record.FabricRef != fabricRef || record.Binding != id.binding || record.SiteKind != id.siteKind ||
+		(id.stackID != "" && record.StackID != id.stackID) {
+		return federationLinkCustody{}, fmt.Errorf("%w: the record belongs to another fabric or node", ErrLinkCustodyInvalid)
+	}
+	return record, validateFederationLinkCustody(record)
+}
+
+// federationLinkCustodies loads every link custody record of this node.
+func federationLinkCustodies(root string, id linkLocalIdentity) ([]federationLinkCustody, error) {
+	files, err := federationLinkFiles(root)
 	if err != nil {
 		return nil, err
 	}
-	defer fs.Close()
-	tx, err := fs.BeginTransaction()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Close()
-	entries, err := tx.Walk(".stackkit/custody/federation-link")
-	if err != nil {
-		return nil, err
-	}
-	var result []wireGuardCustodyRecord
-	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Path, ".json") {
+	var records []federationLinkCustody
+	for _, file := range files {
+		name := strings.TrimPrefix(file, federationLinkCustodyDir+"/")
+		if !strings.HasSuffix(name, ".json") || strings.HasSuffix(name, ".statement.json") {
 			continue
 		}
-		raw, _, err := tx.ReadStableBounded(entry.Path, 64<<10)
+		raw, err := readFederationLinkFile(root, file, federationLinkDocumentMax)
 		if err != nil {
 			return nil, err
 		}
-		var hint wireGuardCustodyRecord
-		if err := json.Unmarshal(raw, &hint); err != nil {
-			return nil, err
+		var hint struct {
+			FabricRef string `json:"fabricRef"`
 		}
-		if entry.Path != wireGuardCustodyPath(hint.Fabric.FabricRef) {
-			return nil, errors.New("federation: substituted custody path")
+		if err := json.Unmarshal(raw, &hint); err != nil || file != wireGuardCustodyPath(hint.FabricRef) {
+			return nil, fmt.Errorf("%w: substituted custody path %s", ErrLinkCustodyInvalid, file)
 		}
-		record, err := loadWireGuardCustody(root, hint.Fabric.FabricRef)
+		record, err := loadFederationLinkCustody(root, id, hint.FabricRef)
 		if err != nil {
 			return nil, err
 		}
-		if record.Activated {
-			result = append(result, record)
-		}
+		records = append(records, record)
 	}
-	return result, nil
+	return records, nil
 }
 
-func loadWireGuardCustody(root, fabricRef string) (wireGuardCustodyRecord, error) {
-	var record wireGuardCustodyRecord
-	fs, err := confinedfs.Open(root)
+func activatedFederationLinkCustodies(root string, id linkLocalIdentity) ([]federationLinkCustody, error) {
+	records, err := federationLinkCustodies(root, id)
 	if err != nil {
-		return record, err
+		return nil, err
 	}
-	defer fs.Close()
-	tx, err := fs.BeginTransaction()
+	var active []federationLinkCustody
+	for _, record := range records {
+		if record.Activated {
+			active = append(active, record)
+		}
+	}
+	return active, nil
+}
+
+// setFederationLinkActivation rewrites the activation flag under the link
+// lock.
+func setFederationLinkActivation(root, fabricRef string, active bool) error {
+	release, err := lockFederationLink(root, fabricRef)
 	if err != nil {
-		return record, err
+		return err
 	}
-	defer tx.Close()
-	raw, _, err := tx.ReadStableBounded(wireGuardCustodyPath(fabricRef), 64<<10)
+	defer release()
+	return setFederationLinkActivationLocked(root, fabricRef, active)
+}
+
+// setFederationLinkActivationLocked is setFederationLinkActivation for a
+// caller that holds the link lock.
+func setFederationLinkActivationLocked(root, fabricRef string, active bool) error {
+	id, err := loadLinkLocalIdentity(root)
 	if err != nil {
-		return record, err
+		return err
 	}
-	if err := json.Unmarshal(raw, &record); err != nil {
-		return record, err
-	}
-	signature := record.Signature
-	record.Signature = localevidence.OwnerPolicyStateSignature{}
-	unsigned, err := json.Marshal(record)
+	record, err := loadFederationLinkCustody(root, id, fabricRef)
 	if err != nil {
-		return record, err
+		return err
 	}
-	if err := localevidence.VerifyOwnerPolicyState(root, unsigned, signature); err != nil {
-		return record, err
+	if record.Activated == active {
+		return nil
 	}
-	if record.Schema != "stackkit.wireguard-fabric-custody/v1" || record.Fabric.FabricRef != fabricRef {
-		return record, errors.New("federation: substituted external fabric custody")
-	}
-	return record, validateWireGuardCustody(record.Fabric)
+	record.Activated = active
+	return writeFederationLinkCustody(root, id, record)
 }

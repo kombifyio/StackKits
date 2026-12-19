@@ -41799,7 +41799,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6ca3fac0ed82c8abb85e28c74acaf2acfe2fd9a346b2b4d7c4540af5bd1b000e",
+          "contractHash": "sha256:eb6836fd4d3b13b1816f1a681adbf61640008448be24244400a377f853133d95",
           "id": "litellm",
           "inputBindings": [
             {
@@ -41965,8 +41965,8 @@
             },
             "id": "litellm",
             "image": {
-              "digest": "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f",
-              "ref": "ghcr.io/berriai/litellm:v1.112.2"
+              "digest": "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6",
+              "ref": "ghcr.io/berriai/litellm:v1.114.1"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -41993,8 +41993,8 @@
         "entryComponentRef": "litellm",
         "execution": "executable",
         "image": {
-          "digest": "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f",
-          "ref": "ghcr.io/berriai/litellm:v1.112.2"
+          "digest": "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6",
+          "ref": "ghcr.io/berriai/litellm:v1.114.1"
         },
         "kind": "container"
       },

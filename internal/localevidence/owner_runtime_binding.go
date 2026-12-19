@@ -9,14 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/kombifyio/stackkits/internal/confinedfs"
-	"github.com/kombifyio/stackkits/internal/pocketid"
 	"net/url"
 	"os"
 	"slices"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/foundation"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
 const (
@@ -276,7 +278,7 @@ func persistPocketIDOwnerEnrollment(workspaceRoot string, enrollment PocketIDOwn
 		return "", errors.New("localevidence: PocketID owner enrollment URL is not the fixed local endpoint")
 	}
 	if _, exact := pocketid.ActivationToken(parsed); !exact ||
-		parsed.Scheme != "https" || parsed.Host != address.ServiceHost("id") {
+		parsed.Scheme != "https" || !validPocketIDOwnerEnrollmentHost(address) || parsed.Host != address.SignInHost() {
 		return "", errors.New("localevidence: PocketID owner enrollment URL is not the fixed local endpoint")
 	}
 	record := pocketIDOwnerEnrollmentRecord{
@@ -323,6 +325,17 @@ func persistPocketIDOwnerEnrollment(workspaceRoot string, enrollment PocketIDOwn
 		return "", err
 	}
 	return path, nil
+}
+
+func validPocketIDOwnerEnrollmentHost(address IdentityRuntimeAddress) bool {
+	if !address.valid() {
+		return false
+	}
+	host := strings.TrimSpace(address.SignInHost())
+	if host == "" || host != strings.ToLower(host) {
+		return false
+	}
+	return host == address.ServiceHost("id") || foundation.IsKeyBoundSignInSite(host)
 }
 
 func validateOwnerRuntimeObservation(owner OwnerCustody, observation OwnerRuntimeObservation) (OwnerRuntimeObservation, error) {

@@ -1,5 +1,7 @@
 # Changelog
 
+- Fixed: the LiteLLM model router add-on moves from v1.112.2 to v1.114.1 (digest-pinned), which carries the fixes for the 20 BerriAI/litellm advisories published 2026-12-16 (fixed in 1.114.0, including GHSA-f67f-9557-458c, GHSA-jf5m-38r6-hv7v, GHSA-xxg4-3v2c-w2vc, GHSA-3j2q-w3f4-h3qp and GHSA-qrcj-4j5h-p4h3) plus the v1.114.1 startup and MCP/guardrail hardening fixes. Existing installations pick it up with the next application update (platform-7eeity).
+
 - Added: a Modern Homelab seeds the joined Cloud core on its Cloud server (alternative `joined` of `cloud-core`, module `stackkits-cloud-core-joined-runtime`), rendered for Compose, OpenTofu and Terramate: Traefik on ports 80 and 443 with ACME HTTP-01, the socket proxy and `stackkit-server` with the remote Access Gate. It runs no Pocket ID, TinyAuth, hub, MCP router, PaaS or Kopia and serves no route of its own; a Cloud-placed Forgejo or DokuWiki route binds to it and is reached only through the remote gate, which refuses every request until the member identity join. Only human or human+device user routes can bind to it; an anonymous, workload, agent, sign-in or remote-opted-in administration route on the Cloud site is refused at render time. The Cloud Kit cannot select it and a Modern Homelab cannot select a standalone Cloud core. Applying it on the member host follows in the next slice; founding a Modern Homelab stays behind `modern_homelab_founding` (platform-zfxjx0.7).
 - Changed: at its next update a Cloud Kit homelab gets a new catalog hash, authority fingerprint and plan hash, because the `cloud-core` workload and the `stackkits-cloud-core` provider list the new module. Its Compose, OpenTofu and Terramate artifacts stay byte-identical, so no container is recreated. Basement Kit plans and artifacts do not change (platform-zfxjx0.7).
 
@@ -54,7 +56,7 @@
 
 - Managed application updates now pause before stopping an app when Guard cannot use its state directory to publish the verified Apply result. Repair the Guard installation and repeat the inspection (platform-m09kf.13.19.25).
 
-- Managed updates now check the local Core server before stopping the app and before restoring its data. A missing server, a different program or a build for the wrong platform keeps recovery on hold with `release_package_incomplete` (platform-m09kf.13.19.22).
+- Managed updates now check the local Core server, and on a node hosting the Marketplace Coolify the same binary its cookie scrubber stages, before stopping the app and before restoring its data. A missing server, a different program or a build for the wrong platform keeps recovery on hold with `release_package_incomplete` (platform-m09kf.13.19.22).
 
 - An interrupted automatic update can recover from a confirmed, stopped target failure without replaying completed work. If the signed owner intent or the recorded progress changed, recovery stays on hold (platform-m09kf.13.19.21).
 
@@ -412,6 +414,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Fixed: verified release archives download through a separate long-body client with a 30 s stalled-read guard while metadata requests keep their 30 s timeout. Pocket ID owner enrollment accepts only the custody-derived `id.<domain>` sign-in host (including the subdomain-prefix rule) or a lowercase key-bound `h<24 hex>.kombifyid.com` site, refusing uppercase, empty-domain and foreign hosts.
+
 - Mail can now initialize Stalwart alone on a dedicated Cloud node. Roundcube remains the default. Both Coolify trust modes require the cookie scrubber. CLI and MCP now list the same four operations and report public scope names in `agentScopes` instead of `agentToken.scopes`.
 
 - Added owner-reviewed enrollment, withdrawal and fresh enrollment for managed Home Assistant. The local key stays on the server. On a supported version the owner can also approve setup of a missing MCP Server with Assist. Each agent still needs its own permission.
@@ -599,6 +603,70 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.67.18 (2026-12-19)
+
+### Fixed
+
+* **ci:** repin Homelab Render download admission to the requalified contract
+
+## 0.67.17 (2026-12-19)
+
+### Added
+
+* **guard-window:** run scenario q as suite homelab-guard-terminal-executor
+
+## 0.67.16 (2026-12-19)
+
+### Added
+
+* **modern:** federation link lease and binding v2 (, S1b-2)
+
+## 0.67.15 (2026-12-19)
+
+### Fixed
+
+* **stackkits:** check local package for Marketplace Coolify before managed updates and rollback
+
+## 0.67.14 (2026-12-18)
+
+### Fixed
+
+* **guard-window:** dispatch G10/G11 golden-image lanes natively on GitHub, leaving build service
+
+## 0.67.13 (2026-12-18)
+
+### Fixed
+
+* **ci:** move StackKits guard wait to fleet-delivery-wait and known-error to fleet-ci
+
+## 0.67.12 (2026-12-18)
+
+### Fixed
+
+* **stackkits:** bind keyed sign-in enrollment and bound release download and host budgets
+
+## 0.67.11 (2026-12-18)
+
+### Added
+
+* **test-window:** admit the kombifyid-multidomain Blueprint scenario
+
+### Fixed
+
+* **delivery:** repin the Homelab Render download admission to workspace main
+
+## 0.67.10 (2026-12-18)
+
+### Added
+
+* **federation:** link key, bind and remove with signed statements; revocation closes the link
+
+## 0.67.9 (2026-12-18)
+
+### Added
+
+* **homelab:** Proxmox hosts, VMs, kits and use cases in the Wiki report
 
 ## 0.67.8 (2026-12-17)
 

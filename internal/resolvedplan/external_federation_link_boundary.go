@@ -5,14 +5,12 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"time"
 )
 
 const (
 	federationLinkRequirementAPIVersion = "stackkit.federation-link-requirement/v1"
-	externalFederationLinkAPIVersion    = "stackkit.external-federation-link-binding/v1"
+	externalFederationLinkAPIVersion    = "stackkit.external-federation-link-binding/v2"
 	federationLinkCapability            = "inter-site-link"
-	maxExternalFederationLinkValidity   = 24 * time.Hour
 )
 
 var (
@@ -271,7 +269,7 @@ func validateExternalFederationLinkBinding(binding, requirement map[string]any, 
 		"apiVersion": {}, "kind": {}, "bindingRef": {}, "fabricRef": {}, "custodyAttestationRef": {},
 		"stackId": {}, "capabilityRef": {}, "contractOwnerRef": {}, "capabilityContractHash": {},
 		"homeSiteRefs": {}, "cloudSiteRefs": {}, "targetNodes": {}, "bridgeContractHash": {}, "requirementsHash": {},
-		"stackkitsVersion": {}, "candidateDigest": {}, "specHash": {}, "issuedAt": {}, "validUntil": {}, "bindingHash": {},
+		"stackkitsVersion": {}, "candidateDigest": {}, "specHash": {}, "issuedAt": {}, "bindingHash": {},
 	}
 	for key := range binding {
 		if _, ok := allowed[key]; !ok {
@@ -308,16 +306,10 @@ func validateExternalFederationLinkBinding(binding, requirement map[string]any, 
 			return fail(ErrExternalFederationLinkBindingMismatch, path+"."+field, "must be a sha256 content hash")
 		}
 	}
-	issuedAt, err := externalHostTimestamp(binding, path, "issuedAt")
-	if err != nil {
+	// issuedAt is provenance only: the binding has no validity window; the
+	// link lease bounds the link (design revision 2, decision a3).
+	if _, err := externalHostTimestamp(binding, path, "issuedAt"); err != nil {
 		return err
-	}
-	validUntil, err := externalHostTimestamp(binding, path, "validUntil")
-	if err != nil {
-		return err
-	}
-	if !issuedAt.Before(validUntil) || validUntil.Sub(issuedAt) > maxExternalFederationLinkValidity {
-		return fail(ErrExternalFederationLinkBindingMismatch, path+".validUntil", "must be after issuedAt with validity no greater than %s", maxExternalFederationLinkValidity)
 	}
 	wantHash, err := ComputeExternalFederationLinkBindingHash(ExternalFederationLinkBinding(binding))
 	if err != nil {
@@ -383,55 +375,6 @@ func validateFederationLinkPlanProjection(plan ResolvedPlan) error {
 		}
 		if err := validateExternalFederationLinkBinding(binding, requirement, "resolvedPlan.externalFederationLinkBindings."+capabilityRef); err != nil {
 			return err
-		}
-	}
-	return nil
-}
-
-func ValidateExternalFederationLinkBindingsFreshness(plan ResolvedPlan, at time.Time) error {
-	if at.IsZero() {
-		return fail(ErrInvalidInput, "resolvedPlan.externalFederationLinkBindings", "execution time is required")
-	}
-	top := map[string]any(plan)
-	requirementsRaw, hasRequirements := top["federationLinkRequirements"]
-	bindingsRaw, hasBindings := top["externalFederationLinkBindings"]
-	if !hasRequirements && !hasBindings {
-		return nil
-	}
-	if !hasRequirements || !hasBindings {
-		return fail(ErrExternalFederationLinkBindingMismatch, "resolvedPlan.externalFederationLinkBindings", "federation link requirement and binding projections must appear together")
-	}
-	requirements, err := asObject(requirementsRaw, "resolvedPlan.federationLinkRequirements")
-	if err != nil {
-		return err
-	}
-	bindings, err := asObject(bindingsRaw, "resolvedPlan.externalFederationLinkBindings")
-	if err != nil {
-		return err
-	}
-	for _, capabilityRef := range sortedStringMapKeys(bindings) {
-		requirement, err := federationLinkRequirementAt(requirements, capabilityRef)
-		if err != nil {
-			return fail(ErrExternalFederationLinkBindingMismatch, "resolvedPlan.externalFederationLinkBindings."+capabilityRef, "binding has no exact requirement")
-		}
-		path := "resolvedPlan.externalFederationLinkBindings." + capabilityRef
-		binding, err := asObject(bindings[capabilityRef], path)
-		if err != nil {
-			return err
-		}
-		if err := validateExternalFederationLinkBinding(binding, requirement, path); err != nil {
-			return err
-		}
-		issuedAt, err := externalHostTimestamp(binding, path, "issuedAt")
-		if err != nil {
-			return err
-		}
-		validUntil, err := externalHostTimestamp(binding, path, "validUntil")
-		if err != nil {
-			return err
-		}
-		if at.Before(issuedAt) || !at.Before(validUntil) {
-			return fail(ErrExternalFederationLinkBindingStale, path+".validUntil", "binding is outside its validity window")
 		}
 	}
 	return nil

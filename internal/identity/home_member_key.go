@@ -141,17 +141,28 @@ func (in HomeMemberKeyCertification) record(commit fleetmember.CertificationComm
 type HomeMemberKeyRevocation struct {
 	Pin                 fleetmember.MemberKeyPin
 	AlreadyRevoked      bool
+	LinkFlushed         bool
 	JoinedServerRemoved bool
 }
 
+// HomeMemberLinkFlush is step 2 of a revocation: it closes Home's link to the
+// member of pin at once and reports whether Home holds such a link. identity
+// cannot import the link owner, so the caller passes it in.
+type HomeMemberLinkFlush func(pin fleetmember.MemberKeyPin) (bool, error)
+
 // RevokeHomeMemberKey ends a Cloud member's key trust on Home. It requires
 // the Home owner custody and, under the pin lock, (1) moves the pin to
-// revoked and (3) marks the member's joined-servers entry
-// <stackId>/<nodeRef> removed under the joined-servers lock. Both steps are
-// idempotent, so a run that failed in step 3 is completed by running it
-// again; an absent registry or entry counts as removed, an unreadable
-// registry is an error. Step 2, the link flush, belongs to the link slice.
-func RevokeHomeMemberKey(root, nodeRef string, now time.Time) (HomeMemberKeyRevocation, error) {
+// revoked, (2) runs flush, which empties Home's nft peer set of the member's
+// link and clears its lease under the link lock, and (3) marks the member's
+// joined-servers entry <stackId>/<nodeRef> removed under the joined-servers
+// lock. Every step is idempotent, so a run that failed in step 2 or 3 is
+// completed by running it again; an absent link, registry or entry counts as
+// done, an unreadable registry is an error. The link lock and the
+// joined-servers lock are never held together.
+func RevokeHomeMemberKey(root, nodeRef string, now time.Time, flush HomeMemberLinkFlush) (HomeMemberKeyRevocation, error) {
+	if flush == nil {
+		return HomeMemberKeyRevocation{}, errors.New("revoking a member key needs the link flush of step 2")
+	}
 	if _, err := localevidence.LoadOwnerCustody(root); err != nil {
 		return HomeMemberKeyRevocation{}, fmt.Errorf("revoking a member key requires the Home owner custody: %w", err)
 	}
@@ -170,6 +181,11 @@ func RevokeHomeMemberKey(root, nodeRef string, now time.Time) (HomeMemberKeyRevo
 		return HomeMemberKeyRevocation{}, err
 	}
 	revocation := HomeMemberKeyRevocation{Pin: pin, AlreadyRevoked: alreadyRevoked}
+	flushed, err := flush(pin)
+	if err != nil {
+		return revocation, fmt.Errorf("the member key is revoked, but the link was not closed; run the revocation again: %w", err)
+	}
+	revocation.LinkFlushed = flushed
 	removed, err := removeHomeMemberJoinedServer(root, pin.StackID+"/"+pin.Member.NodeRef, now)
 	if err != nil {
 		return revocation, fmt.Errorf("the member key is revoked, but its joined server entry was not removed; run the revocation again: %w", err)

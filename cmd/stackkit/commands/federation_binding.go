@@ -54,7 +54,6 @@ type federationBindingAdoptOptions struct {
 type federationBindingIssueOptions struct {
 	resolvedPlan       string
 	candidateDigest    string
-	validFor           time.Duration
 	output             string
 	allowHermeticProof bool
 }
@@ -73,7 +72,6 @@ type federationBindingIssueResult struct {
 	Purpose          string `json:"purpose"`
 	CapabilityRef    string `json:"capabilityRef"`
 	RequirementsHash string `json:"requirementsHash"`
-	ValidUntil       string `json:"validUntil"`
 }
 
 type federationBindingAdoptResult struct {
@@ -197,7 +195,6 @@ func runFederationBindingAdopt(
 	if err != nil {
 		return err
 	}
-	now := deps.now().UTC().Truncate(time.Second)
 
 	preflight, err := loadFederationBindingAdoptionInput(
 		workspace, planPath, bindingPath, inventoryPath,
@@ -206,14 +203,14 @@ func runFederationBindingAdopt(
 		return err
 	}
 	admission, err := federationbinding.SignProductionImport(
-		workspace, preflight.binding, preflight.requirement, now,
+		workspace, preflight.binding, preflight.requirement,
 	)
 	if err != nil {
 		return fmt.Errorf("preflight Federation binding adoption: %w", err)
 	}
 	if _, err := federationbinding.ImportIntoInventory(
 		workspace, admission, preflight.requirement, preflight.inventory,
-		now, federationbinding.ImportOptions{},
+		federationbinding.ImportOptions{},
 	); err != nil {
 		return fmt.Errorf("preflight Owner-signed Federation binding import: %w", err)
 	}
@@ -227,7 +224,7 @@ func runFederationBindingAdopt(
 			return err
 		}
 		currentAdmission, err := federationbinding.SignProductionImport(
-			workspace, current.binding, current.requirement, now,
+			workspace, current.binding, current.requirement,
 		)
 		if err != nil {
 			return fmt.Errorf("revalidate unsigned Federation binding under lifecycle lock: %w", err)
@@ -237,7 +234,7 @@ func runFederationBindingAdopt(
 		}
 		updated, err := federationbinding.ImportIntoInventory(
 			workspace, currentAdmission, current.requirement, current.inventory,
-			now, federationbinding.ImportOptions{},
+			federationbinding.ImportOptions{},
 		)
 		if err != nil {
 			return fmt.Errorf("revalidate Owner-signed Federation binding import: %w", err)
@@ -314,7 +311,7 @@ func loadFederationBindingAdoptionInput(
 }
 
 func newInternalProofCommand(deps federationBindingCommandDeps) *cobra.Command {
-	options := federationBindingIssueOptions{validFor: 10 * time.Minute}
+	options := federationBindingIssueOptions{}
 	internal := &cobra.Command{
 		Use:    "internal",
 		Short:  "Internal StackKits proof tooling",
@@ -326,7 +323,7 @@ func newInternalProofCommand(deps federationBindingCommandDeps) *cobra.Command {
 	proof := &cobra.Command{Use: "proof", Short: "Create hermetic live-proof evidence"}
 	federationBinding := &cobra.Command{
 		Use:   "federation-binding",
-		Short: "Create short-lived Federation binding proof evidence",
+		Short: "Create Federation binding proof evidence",
 	}
 	issue := &cobra.Command{
 		Use:   "issue",
@@ -343,10 +340,6 @@ func newInternalProofCommand(deps federationBindingCommandDeps) *cobra.Command {
 	issue.Flags().StringVar(
 		&options.candidateDigest, "candidate-digest", "",
 		"Exact sha256:<hex> release candidate source digest",
-	)
-	issue.Flags().DurationVar(
-		&options.validFor, "valid-for", 10*time.Minute,
-		"Short proof validity, at most 15m",
 	)
 	issue.Flags().StringVar(
 		&options.output, "output", "",
@@ -391,7 +384,6 @@ func runFederationBindingImport(
 	if err != nil {
 		return err
 	}
-	now := deps.now().UTC().Truncate(time.Second)
 	importOptions := federationbinding.ImportOptions{AllowHermeticProof: options.allowHermeticProof}
 
 	preflight, err := loadFederationBindingMutationInput(
@@ -402,7 +394,7 @@ func runFederationBindingImport(
 	}
 	if _, err := federationbinding.ImportIntoInventory(
 		workspace, preflight.admission, preflight.requirement,
-		preflight.inventory, now, importOptions,
+		preflight.inventory, importOptions,
 	); err != nil {
 		return fmt.Errorf("preflight Federation binding import: %w", err)
 	}
@@ -417,7 +409,7 @@ func runFederationBindingImport(
 		}
 		updated, err := federationbinding.ImportIntoInventory(
 			workspace, current.admission, current.requirement,
-			current.inventory, now, importOptions,
+			current.inventory, importOptions,
 		)
 		if err != nil {
 			return fmt.Errorf("revalidate Federation binding import under lifecycle lock: %w", err)
@@ -494,7 +486,6 @@ func runFederationBindingIssue(
 		StackKitsVersion: strings.TrimSpace(deps.stackKitsVersion()),
 		CandidateDigest:  strings.TrimSpace(options.candidateDigest),
 		IssuedAt:         issuedAt,
-		Validity:         options.validFor,
 		Nonce:            nonce,
 	}
 	admission, err := federationbinding.IssueHermeticProof(workspace, request)
@@ -526,7 +517,6 @@ func runFederationBindingIssue(
 		Purpose:          federationbinding.PurposeHermeticProof,
 		CapabilityRef:    federationCapabilityRef,
 		RequirementsHash: stringValue(requirement, "requirementsHash"),
-		ValidUntil:       issuedAt.Add(options.validFor).Format(time.RFC3339),
 	})
 }
 

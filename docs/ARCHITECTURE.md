@@ -724,17 +724,17 @@ The inter-Site link now has an explicit external realization boundary. The
 compiler emits one `FederationLinkRequirement` that binds the exact
 StackInstance, Home and Cloud Sites, Site/node pairs, selected capability and
 contract, complete resolved bridge hash, and default-deny outbound policy. An
-external fabric authority may return only a maximum-24-hour
-`ExternalFederationLinkBinding` with opaque fabric and custody-attestation
-references. It cannot return transport, address, endpoint, route, credential,
+external fabric authority may return only an
+`ExternalFederationLinkBinding` (v2, without a validity window) with opaque
+fabric and custody-attestation references. It cannot return transport, address, endpoint, route, credential,
 relay, provider-resource, account, region, lease, or lifecycle information.
 Generation remains available without that receipt; Apply exposes
 `external-federation-link-binding-missing`. Once the receipt exists, the
 Product-owned `stackkits-federation-link-executor` receives one exact artifact
 per compiler-selected Home or Cloud node. It verifies the sealed request,
-artifact digest, Site, node, execution channel, requirement/binding hashes and
-`issuedAt <= now < validUntil` immediately before calling the injected local
-operations. Success requires `establish -> remove obsolete -> verify` readback
+artifact digest, Site, node, execution channel and requirement/binding hashes
+immediately before calling the injected local operations, which also require
+a link lease Home signed (at most 24 hours) to be installed. Success requires `establish -> remove obsolete -> verify` readback
 that proves authenticated peers, declared flows only, default deny, no default
 route, no broad/private-subnet advertisement, no general LAN access, and no
 Cloud-to-Home inbound authority. StackKits still does not own the fabric,

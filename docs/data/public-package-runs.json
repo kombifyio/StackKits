@@ -4990,6 +4990,237 @@
         "releasedVersion": "0.65.4",
         "installedVersion": "stackkit version 0.65.4"
       }
+    },
+    {
+      "runId": 50043229822,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-17T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.66.17",
+          "version": "0.66.17"
+        },
+        "result": "failed",
+        "failure": "command_failed",
+        "recordedAt": "2026-12-17T11:51:17.723226+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 451.032,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "failed",
+            "seconds": 301.59,
+            "exitCode": 1,
+            "evidence": "public-path-init.json"
+          }
+        ],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.66.17_linux_amd64.tar.gz",
+          "sha256": "5037bc886fc99b98157f72dfba47f429919048acc275844f3ddc9ecbf4e4b3ac"
+        },
+        "releaseChecksumsSha256": "7518ee701a2688a64e2e7e17014f94b705985105a6e9a9d43bbeb4efdb3e9e91",
+        "tagResolution": "resolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 50130501677,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-17T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.66.17",
+          "version": "0.66.17"
+        },
+        "result": "failed",
+        "failure": "command_failed",
+        "recordedAt": "2026-12-17T19:20:09.511616+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 502.679,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "failed",
+            "seconds": 8.31,
+            "exitCode": 1,
+            "evidence": "public-path-init.json"
+          }
+        ],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.66.17_linux_amd64.tar.gz",
+          "sha256": "5037bc886fc99b98157f72dfba47f429919048acc275844f3ddc9ecbf4e4b3ac"
+        },
+        "releaseChecksumsSha256": "7518ee701a2688a64e2e7e17014f94b705985105a6e9a9d43bbeb4efdb3e9e91",
+        "tagResolution": "resolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 50243135469,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-18T06:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.67.8",
+          "version": "0.67.8"
+        },
+        "result": "failed",
+        "failure": "command_failed",
+        "recordedAt": "2026-12-18T07:27:26.625861+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 110.362,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 4.542,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 7.148,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "failed",
+            "seconds": 107.972,
+            "exitCode": 1,
+            "evidence": "public-path-apply.json"
+          }
+        ],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.67.8_linux_amd64.tar.gz",
+          "sha256": "02d06a5e87129633bad84aa67f0e30010d5408c3c6cced1b8bf88d0d76a6481e"
+        },
+        "releaseChecksumsSha256": "bd3899f61c5f5601106cd6751e5c60ceadf9544f9c03e610b1e72ba7a5846995",
+        "tagResolution": "resolved",
+        "applyDiagnostics": {
+          "diagnosticCode": "basement_owner_realization_failed"
+        }
+      },
+      "installation": null
+    },
+    {
+      "runId": 50296497053,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-18T11:30:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "",
+          "version": ""
+        },
+        "result": "failed",
+        "failure": null,
+        "recordedAt": "2026-12-18T14:17:16.853593+00:00",
+        "phases": [],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": null,
+        "releaseChecksumsSha256": null,
+        "tagResolution": "unresolved"
+      },
+      "installation": null
+    },
+    {
+      "runId": 50364363709,
+      "record": {
+        "schemaVersion": "kombify.slot-package-run/v1",
+        "slot": "2026-12-18T18:45:00Z",
+        "line": "stable",
+        "product": "stackkits",
+        "package": "StackKits CLI with its kits and Techstack",
+        "release": {
+          "tag": "v0.67.8",
+          "version": "0.67.8"
+        },
+        "result": "failed",
+        "failure": "command_failed",
+        "recordedAt": "2026-12-18T18:58:54.803768+00:00",
+        "phases": [
+          {
+            "phase": "public-path-install",
+            "status": "passed",
+            "seconds": 174.271,
+            "exitCode": 0,
+            "evidence": "public-path-install.json"
+          },
+          {
+            "phase": "public-path-init",
+            "status": "passed",
+            "seconds": 3.689,
+            "exitCode": 0,
+            "evidence": "public-path-init.json"
+          },
+          {
+            "phase": "public-path-generate",
+            "status": "passed",
+            "seconds": 6.697,
+            "exitCode": 0,
+            "evidence": "public-path-generate.json"
+          },
+          {
+            "phase": "public-path-apply",
+            "status": "failed",
+            "seconds": 147.985,
+            "exitCode": 1,
+            "evidence": "public-path-apply.json"
+          }
+        ],
+        "firstReachableApp": null,
+        "secondsFromInstallCommand": null,
+        "informational": true,
+        "archive": {
+          "name": "stackkits-basement-kit_0.67.8_linux_amd64.tar.gz",
+          "sha256": "02d06a5e87129633bad84aa67f0e30010d5408c3c6cced1b8bf88d0d76a6481e"
+        },
+        "releaseChecksumsSha256": "bd3899f61c5f5601106cd6751e5c60ceadf9544f9c03e610b1e72ba7a5846995",
+        "tagResolution": "resolved",
+        "applyDiagnostics": {
+          "diagnosticCode": "basement_owner_realization_failed"
+        }
+      },
+      "installation": null
     }
   ]
 }

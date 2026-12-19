@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "litellm"
 		type:     "application"
 		image:    "ghcr.io/berriai/litellm"
-		tag:      "v1.112.2@sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f"
+		tag:      "v1.114.1@sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
 		required: false
 		status:   "implemented"
 
@@ -94,7 +94,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-litellm-runtime"
 	workloadRef:    "ai"
 	alternativeRef: "litellm"
-	release:        "v1.112.2"
+	release:        "v1.114.1"
 	entryComponent: "litellm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}

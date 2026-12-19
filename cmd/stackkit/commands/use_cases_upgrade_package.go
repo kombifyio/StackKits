@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/applicationrelease"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 )
@@ -30,17 +32,22 @@ func checkForwardApplicationRelease(ctx context.Context, wd string, record appli
 
 var errReleasePackage = errors.New("incomplete local release package")
 
-// Core stages its server from beside the executing CLI on each Apply.
-// Only the local placement is relevant. The optional Marketplace helper
-// does not make the server a prerequisite on a node without Core.
+// Core stages its server from beside the executing CLI on each Apply, and
+// the Marketplace Coolify stages the same binary as its cookie scrubber.
+// Only a local placement of either consumer is relevant: a Core or a
+// Marketplace on another node does not make the server a prerequisite here.
 func applicationReleaseNeedsServer(applied nativeV2AppliedAuthority) bool {
 	local := applied.Owner.Binding
-	targets := applied.Plan.ApplyRequirements().RuntimeInstances
-	if local.SiteRef == "" || local.NodeRef == "" || len(targets) == 0 {
+	return releasePackageNeedsLocalServer(local.SiteRef, local.NodeRef, applied.Plan.ApplyRequirements().RuntimeInstances)
+}
+
+func releasePackageNeedsLocalServer(siteRef, nodeRef string, targets []generationartifact.ApplyRuntimeRequirement) bool {
+	if siteRef == "" || nodeRef == "" || len(targets) == 0 {
 		return true
 	}
 	for _, target := range targets {
-		if _, _, core := nativehost.NativeComposeProject(target.ModuleRef); !core {
+		if _, _, core := nativehost.NativeComposeProject(target.ModuleRef); !core &&
+			target.ModuleRef != architecturev2renderer.MarketplaceCoolifyModuleRef {
 			continue
 		}
 		// Incomplete placement cannot establish that the dependency is remote.
@@ -48,7 +55,7 @@ func applicationReleaseNeedsServer(applied nativeV2AppliedAuthority) bool {
 			len(target.SiteRefs) == 0 || len(target.NodeRefs) == 0 {
 			return true
 		}
-		if slices.Contains(target.SiteRefs, local.SiteRef) && slices.Contains(target.NodeRefs, local.NodeRef) {
+		if slices.Contains(target.SiteRefs, siteRef) && slices.Contains(target.NodeRefs, nodeRef) {
 			return true
 		}
 	}
@@ -72,7 +79,7 @@ func checkApplicationReleasePackage(ctx context.Context, wd string, record appli
 		// without re-entering the lifecycle mutation lock.
 		prior, readErr := inspectNativeV2Authority(ctx, wd, specFile, nativeV2InspectionOptions{requireApply: true, readOnly: true})
 		if readErr != nil || prior.Owner.Binding.NodeRef != record.NodeRef || prior.Plan.Binding().PlanHash != record.PlanHash || prior.Plan.Binding().SpecHash != record.PriorSpecHash {
-			return fmt.Errorf("%w: %v. The original Core placement could not be verified. Use the complete StackKits release package", errReleasePackage, err)
+			return fmt.Errorf("%w: %v. The original Core or Marketplace placement could not be verified. Use the complete StackKits release package", errReleasePackage, err)
 		}
 		if !applicationReleaseNeedsServer(prior) {
 			return nil

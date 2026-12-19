@@ -516,13 +516,14 @@ type FederationLinkBindingPolicy struct {
 	RequirementsHash      string
 	BindingHash           string
 	BridgeContractHash    string
-	IssuedAt              string
-	ValidUntil            string
+	// IssuedAt is the binding's provenance; the binding has no validity
+	// window, the link lease bounds the link.
+	IssuedAt string
 }
 
 // ValidateFederationLinkExecutorArtifact verifies the executable contract,
-// exact compiler/custody hashes, caller-bound Site/node and binding freshness
-// at one trusted UTC instant immediately before runtime mutation.
+// exact compiler/custody hashes and the caller-bound Site/node at one trusted
+// UTC instant immediately before runtime mutation.
 func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string, evaluatedAt time.Time) (FederationLinkPolicy, error) {
 	var document federationLinkExecutorDocument
 	if err := decodeStrict(raw, &document); err != nil {
@@ -577,19 +578,9 @@ func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string,
 	if !present {
 		return FederationLinkPolicy{}, fail(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings", "runtime requires one exact external federation-link binding")
 	}
-	bindingTimes := struct {
-		IssuedAt   string `json:"issuedAt"`
-		ValidUntil string `json:"validUntil"`
-	}{}
-	bindingRaw, err := json.Marshal(binding)
-	if err != nil || json.Unmarshal(bindingRaw, &bindingTimes) != nil {
-		return FederationLinkPolicy{}, fail(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings.inter-site-link", "binding timestamps are unreadable")
-	}
-	issuedAt, issuedErr := time.Parse(time.RFC3339Nano, bindingTimes.IssuedAt)
-	validUntil, validErr := time.Parse(time.RFC3339Nano, bindingTimes.ValidUntil)
-	evaluatedAt = evaluatedAt.UTC()
-	if evaluatedAt.IsZero() || issuedErr != nil || validErr != nil || evaluatedAt.Before(issuedAt.UTC()) || !evaluatedAt.Before(validUntil.UTC()) {
-		return FederationLinkPolicy{}, fail(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings.inter-site-link.validUntil", "binding is outside its runtime validity window")
+	issuedAt, _ := binding["issuedAt"].(string)
+	if _, err := time.Parse(time.RFC3339Nano, issuedAt); err != nil || evaluatedAt.IsZero() {
+		return FederationLinkPolicy{}, fail(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings.inter-site-link.issuedAt", "binding issue time or evaluation time is unreadable")
 	}
 	get := func(body map[string]any, field string) string {
 		value, _ := body[field].(string)
@@ -624,7 +615,7 @@ func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string,
 			BindingRef: get(binding, "bindingRef"), FabricRef: get(binding, "fabricRef"),
 			CustodyAttestationRef: get(binding, "custodyAttestationRef"), RequirementsHash: get(binding, "requirementsHash"),
 			BindingHash: get(binding, "bindingHash"), BridgeContractHash: get(binding, "bridgeContractHash"),
-			IssuedAt: bindingTimes.IssuedAt, ValidUntil: bindingTimes.ValidUntil,
+			IssuedAt: issuedAt,
 		},
 	}, nil
 }
@@ -1176,7 +1167,7 @@ func validateFederationLinkExecutorProjection(plan federationRuntimeExecutorPlan
 	allowedBinding := map[string]struct{}{
 		"apiVersion": {}, "kind": {}, "bindingRef": {}, "fabricRef": {}, "custodyAttestationRef": {}, "stackId": {}, "capabilityRef": {},
 		"contractOwnerRef": {}, "capabilityContractHash": {}, "homeSiteRefs": {}, "cloudSiteRefs": {}, "targetNodes": {}, "bridgeContractHash": {},
-		"requirementsHash": {}, "stackkitsVersion": {}, "candidateDigest": {}, "specHash": {}, "issuedAt": {}, "validUntil": {}, "bindingHash": {},
+		"requirementsHash": {}, "stackkitsVersion": {}, "candidateDigest": {}, "specHash": {}, "issuedAt": {}, "bindingHash": {},
 	}
 	for key := range binding {
 		if _, allowed := allowedBinding[key]; !allowed {

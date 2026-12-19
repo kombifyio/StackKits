@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "1861141f90fe74e971e8f03b82e8e45b720ced17",
-  "authority_bundle_sha256": "9169cffabd38b4f34fac9d8f5b2dc401b5403465dcde587844d6b99d592fa3bc",
+  "source_sha": "6c4495fafc566bc2006405f579228ed41f13fc48",
+  "authority_bundle_sha256": "8638bfb7e155efc0db15196d7d749792e49064cb621ac1e28fb98923483891a4",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -20547,7 +20547,7 @@
       "id": "stackkit.federation.link.bind",
       "tool_name": "stackkit_federation_link_bind",
       "title": "Bind Federation link",
-      "description": "Use to adopt an existing WireGuard fabric link. Adopts the handles into local owner custody; the remote fabric is not changed.",
+      "description": "Use after stackkit_federation_link_key on both nodes. Verifies the peer's signed statement against the pinned peer key and writes the link custody; the next apply brings the link up.",
       "command": [
         "federation",
         "link",
@@ -20559,14 +20559,61 @@
       "owner_approval": true
     },
     {
-      "id": "stackkit.federation.link.stop",
-      "tool_name": "stackkit_federation_link_stop",
-      "title": "Stop Federation link",
-      "description": "Use to take an adopted link down temporarily. Stops the interface and keeps the external fabric, so nothing is deleted.",
+      "id": "stackkit.federation.link.key",
+      "tool_name": "stackkit_federation_link_key",
+      "title": "Make Federation link key",
+      "description": "Use first on each node of the inter-site link. Creates the node's link key if it has none and writes its signed statement for the peer; the private key stays in local custody.",
       "command": [
         "federation",
         "link",
-        "stop"
+        "key"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.federation.link.lease.install",
+      "tool_name": "stackkit_federation_link_lease_install",
+      "title": "Install Federation link lease",
+      "description": "Use on both nodes with the lease from stackkit_federation_link_lease_sign. Verifies Home's signature and installs the lease; an old or replayed lease is refused.",
+      "command": [
+        "federation",
+        "link",
+        "lease",
+        "install"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": false,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.federation.link.lease.sign",
+      "tool_name": "stackkit_federation_link_lease_sign",
+      "title": "Sign Federation link lease",
+      "description": "Use on Home after stackkit_federation_link_bind, and again before each lease ends. Signs a lease of at most 24 hours that keeps the Cloud admitted; refused once the Cloud's member key is revoked.",
+      "command": [
+        "federation",
+        "link",
+        "lease",
+        "sign"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": false,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.federation.link.remove",
+      "tool_name": "stackkit_federation_link_remove",
+      "title": "Remove Federation link",
+      "description": "Use to take this node's half of the inter-site link away for good. Deletes the interface, its firewall table, the link custody and the link keys.",
+      "command": [
+        "federation",
+        "link",
+        "remove"
       ],
       "mutation": true,
       "destructive": true,
@@ -21446,5 +21493,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "c35b1616694334b79d47577ab5193d572fef1e271c8e5733ff2254ceab794050"
+  "catalog_sha256": "f6442a0e10da04bc46c7a23118636709ff424ea43fd877d72f34e1b34f22b22a"
 }

@@ -10,10 +10,16 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"sync"
 	"time"
 )
 
-const defaultGitHubAPI = "https://api.github.com"
+const (
+	defaultGitHubAPI              = "https://api.github.com"
+	defaultGitHubRequestTimeout   = 30 * time.Second
+	defaultGitHubLongBodyTimeout  = 15 * time.Minute
+	defaultGitHubStallGuardPeriod = 30 * time.Second
+)
 
 // maxReleaseListBytes bounds one page of the GitHub release listing. A page
 // carries every asset of up to 100 releases (about 12 MiB for ~50 assets per
@@ -22,16 +28,44 @@ const defaultGitHubAPI = "https://api.github.com"
 const maxReleaseListBytes int64 = 64 << 20
 
 type GitHubSource struct {
-	Client     *http.Client
-	APIBaseURL string
-	Repository string
+	Client         *http.Client
+	longBodyClient *http.Client
+	APIBaseURL     string
+	Repository     string
 }
 
 func NewGitHubSource(client *http.Client) *GitHubSource {
+	longBodyClient := client
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		// Metadata requests keep the original 30 s total timeout. Only the
+		// large archive body uses a separate long-body client, which keeps
+		// connection/header timeouts and cancels a stalled body read.
+		client = &http.Client{Timeout: defaultGitHubRequestTimeout}
+		longBodyClient = &http.Client{
+			Timeout:   defaultGitHubLongBodyTimeout,
+			Transport: newGitHubDownloadTransport(),
+		}
 	}
-	return &GitHubSource{Client: client, APIBaseURL: defaultGitHubAPI, Repository: "kombifyio/stackKits"}
+	return &GitHubSource{Client: client, longBodyClient: longBodyClient, APIBaseURL: defaultGitHubAPI, Repository: "kombifyio/stackKits"}
+}
+
+func newGitHubDownloadTransport() *http.Transport {
+	var transport *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{
+			Proxy:                 http.ProxyFromEnvironment,
+			DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          10,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   15 * time.Second,
+			ExpectContinueTimeout: 1 * time.Second,
+		}
+	}
+	transport.ResponseHeaderTimeout = defaultGitHubRequestTimeout
+	return transport
 }
 
 // NewGitHubFixtureSource creates the hermetic HTTP adapter used by the
@@ -177,7 +211,28 @@ func expectReleaseListDelim(decoder *json.Decoder, delim json.Delim) error {
 }
 
 func (source *GitHubSource) Fetch(ctx context.Context, location string, limit int64) ([]byte, error) {
-	if source == nil || source.Client == nil {
+	if source == nil {
+		return nil, fmt.Errorf("GitHub HTTP client is required")
+	}
+	return source.fetch(ctx, location, limit, source.Client, false)
+}
+
+// FetchLong downloads a large release archive body. Metadata stays on the
+// short-timeout Fetch client; this client allows a long body transfer while
+// cancelling a stalled read.
+func (source *GitHubSource) FetchLong(ctx context.Context, location string, limit int64) ([]byte, error) {
+	if source == nil {
+		return nil, fmt.Errorf("GitHub HTTP client is required")
+	}
+	client := source.longBodyClient
+	if client == nil {
+		client = source.Client
+	}
+	return source.fetch(ctx, location, limit, client, true)
+}
+
+func (source *GitHubSource) fetch(ctx context.Context, location string, limit int64, client *http.Client, longBody bool) ([]byte, error) {
+	if source == nil || client == nil {
 		return nil, fmt.Errorf("GitHub HTTP client is required")
 	}
 	if limit <= 0 {
@@ -197,12 +252,18 @@ func (source *GitHubSource) Fetch(ctx context.Context, location string, limit in
 			Path:   "/assets/" + url.PathEscape(path.Base(parsed.Path)),
 		}
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	requestCtx := ctx
+	cancel := func() {}
+	if longBody {
+		requestCtx, cancel = context.WithCancel(ctx)
+	}
+	defer cancel()
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
 		return nil, err
 	}
 	request.Header.Set("Accept", "application/octet-stream")
-	response, err := source.Client.Do(request)
+	response, err := client.Do(request)
 	if err != nil {
 		return nil, err
 	}
@@ -210,14 +271,99 @@ func (source *GitHubSource) Fetch(ctx context.Context, location string, limit in
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub asset returned HTTP %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
+	var body io.Reader = response.Body
+	var guard *stallGuard
+	if longBody {
+		guard = newStallGuard(defaultGitHubStallGuardPeriod, cancel)
+		defer guard.stop()
+		body = &stallReader{reader: response.Body, guard: guard}
+	}
+	data, err := io.ReadAll(io.LimitReader(body, limit+1))
 	if err != nil {
+		if guard != nil && guard.fired() {
+			return nil, fmt.Errorf("GitHub asset download stalled for %s", defaultGitHubStallGuardPeriod)
+		}
 		return nil, err
 	}
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("GitHub asset exceeds %d bytes", limit)
 	}
 	return data, nil
+}
+
+type stallGuard struct {
+	timeout    time.Duration
+	cancel     context.CancelFunc
+	mu         sync.Mutex
+	timer      *time.Timer
+	generation uint64
+	stopped    bool
+	stalled    bool
+}
+
+func newStallGuard(timeout time.Duration, cancel context.CancelFunc) *stallGuard {
+	guard := &stallGuard{timeout: timeout, cancel: cancel}
+	guard.arm()
+	return guard
+}
+
+// arm replaces the pending timer with a fresh generation so an already-fired
+// callback cannot cancel a read that has since made progress.
+func (guard *stallGuard) arm() {
+	guard.generation++
+	generation := guard.generation
+	if guard.timer != nil {
+		guard.timer.Stop()
+	}
+	guard.timer = time.AfterFunc(guard.timeout, func() {
+		guard.expire(generation)
+	})
+}
+
+func (guard *stallGuard) expire(generation uint64) {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+	if guard.stopped || guard.stalled || guard.generation != generation {
+		return
+	}
+	guard.stalled = true
+	guard.cancel()
+}
+
+func (guard *stallGuard) touch() {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+	if !guard.stopped && !guard.stalled {
+		guard.arm()
+	}
+}
+
+func (guard *stallGuard) stop() {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+	guard.stopped = true
+	if guard.timer != nil {
+		guard.timer.Stop()
+	}
+}
+
+func (guard *stallGuard) fired() bool {
+	guard.mu.Lock()
+	defer guard.mu.Unlock()
+	return guard.stalled
+}
+
+type stallReader struct {
+	reader io.Reader
+	guard  *stallGuard
+}
+
+func (reader *stallReader) Read(buffer []byte) (int, error) {
+	read, err := reader.reader.Read(buffer)
+	if read > 0 {
+		reader.guard.touch()
+	}
+	return read, err
 }
 
 func (source *GitHubSource) admitURL(parsed *url.URL) error {

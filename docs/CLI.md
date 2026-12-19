@@ -348,17 +348,20 @@ are the catalog default plus any further `releases:` the catalog lists
   platform digests. An admitted update retains its recovery path after the
   window closes.
 
-  On nodes that run Core locally, keep `stackkit-server` beside the
-  `stackkit` executable in the installed release package. The read-only
+  On nodes that run Core locally or host the Marketplace Coolify locally,
+  keep `stackkit-server` beside the `stackkit` executable in the installed
+  release package: Core stages it on each Apply and the Marketplace
+  Coolify stages the same binary as its cookie scrubber. The read-only
   inspection and managed update check the local server before the update
   stops the application. New signed release records preserve this
-  requirement across restarts. A Core on another node and the optional
-  Marketplace helper do not create this requirement.
+  requirement across restarts. A Core or Marketplace on another node does
+  not create this requirement.
 
   Older managed records omit the placement decision. Without the server,
   recovery can proceed only if the current verified Apply still matches
-  the original plan, specification and node and shows no local Core.
-  If that proof is unavailable, recovery needs the complete package.
+  the original plan, specification and node and shows no local Core or
+  local Marketplace Coolify. If that proof is unavailable, recovery needs
+  the complete package.
 
   If `release_package_incomplete` appears, restore the complete verified
   package on the node. The server must be readable, executable and built
@@ -1753,11 +1756,7 @@ pinned authority, and, once an authority is pinned, any unsigned delivery
   root.
 
 `backup target recipient` and `backup target import --sealed` use the same
-recipient and ledger, and so does `federation link import --tenant-ref <tenant>
---file <envelope.json> --owner-approve`: it opens a signed
-`federation-fabric-import` delivery into this node's inter-site link custody
-(see SECURITY.md "Sealed host delivery") and writes nothing when any check
-fails; the next apply creates or reconciles the link interface.
+recipient and ledger.
 
 ### `stackkit host updates` and `stackkit host reboot`
 

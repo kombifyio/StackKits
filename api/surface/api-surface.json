@@ -3,7 +3,7 @@
   "product": "stackkits",
   "source": {
     "path": "api/openapi/stackkits-v1.yaml",
-    "sha256": "f660c4de64431d92c70bd37b8a84200ae62423b640fb6bd70e53fed16ed1be9e"
+    "sha256": "90b2acae1e0c3e9c4810f87f47a65ed2a86cb696203146d87907591d992d1080"
   },
   "envelope": "data",
   "cli": {
@@ -2442,10 +2442,10 @@
               "externalFederationLinkBindings": {
                 "additionalProperties": {
                   "additionalProperties": false,
-                  "description": "Opaque, time-bound attestation for one exact Federation link requirement; operational fabric details are excluded.",
+                  "description": "Opaque attestation for one exact Federation link requirement, without a validity window (the link lease bounds the link); operational fabric details are excluded.",
                   "properties": {
                     "apiVersion": {
-                      "const": "stackkit.external-federation-link-binding/v1",
+                      "const": "stackkit.external-federation-link-binding/v2",
                       "type": "string"
                     },
                     "bindingHash": {
@@ -2503,6 +2503,7 @@
                       "uniqueItems": true
                     },
                     "issuedAt": {
+                      "description": "Provenance only; the binding has no validity window.",
                       "format": "date-time",
                       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
                       "type": "string"
@@ -2549,12 +2550,6 @@
                       "minItems": 1,
                       "type": "array",
                       "uniqueItems": true
-                    },
-                    "validUntil": {
-                      "description": "Must be after issuedAt and no more than 24 hours later.",
-                      "format": "date-time",
-                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -2576,7 +2571,6 @@
                     "candidateDigest",
                     "specHash",
                     "issuedAt",
-                    "validUntil",
                     "bindingHash"
                   ],
                   "type": "object"
@@ -4503,10 +4497,10 @@
               "externalFederationLinkBindings": {
                 "additionalProperties": {
                   "additionalProperties": false,
-                  "description": "Opaque, time-bound attestation for one exact Federation link requirement; operational fabric details are excluded.",
+                  "description": "Opaque attestation for one exact Federation link requirement, without a validity window (the link lease bounds the link); operational fabric details are excluded.",
                   "properties": {
                     "apiVersion": {
-                      "const": "stackkit.external-federation-link-binding/v1",
+                      "const": "stackkit.external-federation-link-binding/v2",
                       "type": "string"
                     },
                     "bindingHash": {
@@ -4564,6 +4558,7 @@
                       "uniqueItems": true
                     },
                     "issuedAt": {
+                      "description": "Provenance only; the binding has no validity window.",
                       "format": "date-time",
                       "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
                       "type": "string"
@@ -4610,12 +4605,6 @@
                       "minItems": 1,
                       "type": "array",
                       "uniqueItems": true
-                    },
-                    "validUntil": {
-                      "description": "Must be after issuedAt and no more than 24 hours later.",
-                      "format": "date-time",
-                      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -4637,7 +4626,6 @@
                     "candidateDigest",
                     "specHash",
                     "issuedAt",
-                    "validUntil",
                     "bindingHash"
                   ],
                   "type": "object"

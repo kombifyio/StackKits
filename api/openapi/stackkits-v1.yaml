@@ -2828,11 +2828,11 @@ components:
         requirementsHash: {$ref: "#/components/schemas/ArchitectureV2ContentHash"}
     ArchitectureV2ExternalFederationLinkBinding:
       type: object
-      description: Opaque, time-bound attestation for one exact Federation link requirement; operational fabric details are excluded.
+      description: Opaque attestation for one exact Federation link requirement, without a validity window (the link lease bounds the link); operational fabric details are excluded.
       additionalProperties: false
-      required: [apiVersion, kind, bindingRef, fabricRef, custodyAttestationRef, stackId, capabilityRef, contractOwnerRef, capabilityContractHash, homeSiteRefs, cloudSiteRefs, targetNodes, bridgeContractHash, requirementsHash, stackkitsVersion, candidateDigest, specHash, issuedAt, validUntil, bindingHash]
+      required: [apiVersion, kind, bindingRef, fabricRef, custodyAttestationRef, stackId, capabilityRef, contractOwnerRef, capabilityContractHash, homeSiteRefs, cloudSiteRefs, targetNodes, bridgeContractHash, requirementsHash, stackkitsVersion, candidateDigest, specHash, issuedAt, bindingHash]
       properties:
-        apiVersion: {type: string, const: stackkit.external-federation-link-binding/v1}
+        apiVersion: {type: string, const: stackkit.external-federation-link-binding/v2}
         kind: {type: string, const: ExternalFederationLinkBinding}
         bindingRef: {type: string, pattern: '^federation-link-binding://sha256/[a-f0-9]{64}$'}
         fabricRef: {type: string, pattern: '^federation-link-fabric://sha256/[a-f0-9]{64}$'}
@@ -2867,9 +2867,8 @@ components:
         stackkitsVersion: {type: string, pattern: '^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'}
         candidateDigest: {$ref: "#/components/schemas/ArchitectureV2ContentHash"}
         specHash: {$ref: "#/components/schemas/ArchitectureV2ContentHash"}
-        issuedAt: {$ref: "#/components/schemas/ArchitectureV2UTCTimestamp"}
-        validUntil:
-          description: Must be after issuedAt and no more than 24 hours later.
+        issuedAt:
+          description: Provenance only; the binding has no validity window.
           $ref: "#/components/schemas/ArchitectureV2UTCTimestamp"
         bindingHash: {$ref: "#/components/schemas/ArchitectureV2ContentHash"}
     ArchitectureV2HostConformanceFacts:

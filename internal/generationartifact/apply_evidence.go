@@ -437,23 +437,8 @@ func earliestApplyEvidenceExpiry(bundle ApplyEvidenceBundle, plan resolvedplan.R
 			}
 		}
 	}
-	federationBindings, ok := plan["externalFederationLinkBindings"].(map[string]any)
-	if !ok {
-		return time.Time{}, fail(ErrInvalidPlan, "resolvedPlan.externalFederationLinkBindings", "must be an object")
-	}
-	for capabilityRef, rawBinding := range federationBindings {
-		binding, ok := rawBinding.(map[string]any)
-		if !ok {
-			return time.Time{}, fail(ErrInvalidPlan, "resolvedPlan.externalFederationLinkBindings."+capabilityRef, "must be an object")
-		}
-		validUntil, ok := binding["validUntil"].(string)
-		if !ok || validUntil == "" {
-			return time.Time{}, fail(ErrInvalidPlan, "resolvedPlan.externalFederationLinkBindings."+capabilityRef+".validUntil", "must be a canonical timestamp")
-		}
-		if err := include(validUntil, "resolvedPlan.externalFederationLinkBindings."+capabilityRef+".validUntil"); err != nil {
-			return time.Time{}, err
-		}
-	}
+	// The federation link binding has no validity window (the link lease
+	// bounds the link), so it adds no expiry here.
 	if earliest.IsZero() {
 		return time.Time{}, fail(ErrEvidenceFreshness, "applyEvidence.bundle.receipts", "no finite evidence expiry was projected")
 	}

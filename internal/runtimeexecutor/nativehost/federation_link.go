@@ -68,7 +68,6 @@ type FederationLinkObservation struct {
 	BindingHash                     string   `json:"bindingHash"`
 	BridgeContractHash              string   `json:"bridgeContractHash"`
 	BindingIssuedAt                 string   `json:"bindingIssuedAt"`
-	BindingValidUntil               string   `json:"bindingValidUntil"`
 	HomeSiteRefs                    []string `json:"homeSiteRefs"`
 	CloudSiteRefs                   []string `json:"cloudSiteRefs"`
 	PeerSiteRefs                    []string `json:"peerSiteRefs"`
@@ -264,14 +263,6 @@ func validateFederationLinkRequest(request runtimeexecutor.ExecutionRequest, bin
 	if err != nil {
 		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, fmt.Errorf("validate governed federation link policy: %w", err)
 	}
-	issuedAt, err := exactFederationLinkTime(governed.Binding.IssuedAt)
-	if err != nil || evaluatedAt.Before(issuedAt) {
-		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("federation link binding is not yet valid")
-	}
-	validUntil, err := exactFederationLinkTime(governed.Binding.ValidUntil)
-	if err != nil || !evaluatedAt.Before(validUntil) {
-		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("federation link binding is expired")
-	}
 	digestInput, err := json.Marshal(struct {
 		ArtifactDigest      string `json:"artifactDigest"`
 		RequestDigest       string `json:"requestDigest"`
@@ -337,7 +328,6 @@ func validFederationLinkObservation(observation FederationLinkObservation, expec
 		observation.BindingHash != expectation.Binding.BindingHash ||
 		observation.BridgeContractHash != expectation.Binding.BridgeContractHash ||
 		observation.BindingIssuedAt != expectation.Binding.IssuedAt ||
-		observation.BindingValidUntil != expectation.Binding.ValidUntil ||
 		!slices.Equal(observation.HomeSiteRefs, expectation.HomeSiteRefs) ||
 		!slices.Equal(observation.CloudSiteRefs, expectation.CloudSiteRefs) ||
 		!slices.Equal(observation.PeerSiteRefs, expectation.Overlay.PeerSiteRefs) ||
@@ -366,13 +356,9 @@ func validFederationLinkObservation(observation FederationLinkObservation, expec
 		return false
 	}
 	configuredAt, err := exactFederationLinkTime(observation.ConfigurationObservedAt)
-	if err != nil || configuredAt.Before(evaluatedAt) || configuredAt.After(observedAt) ||
-		expectation.Partition.MaxStaleVerificationSeconds < 0 ||
-		checkedAt.Sub(configuredAt).Seconds() > float64(expectation.Partition.MaxStaleVerificationSeconds) {
-		return false
-	}
-	validUntil, err := exactFederationLinkTime(expectation.Binding.ValidUntil)
-	return err == nil && checkedAt.Before(validUntil)
+	return err == nil && !configuredAt.Before(evaluatedAt) && !configuredAt.After(observedAt) &&
+		expectation.Partition.MaxStaleVerificationSeconds >= 0 &&
+		checkedAt.Sub(configuredAt).Seconds() <= float64(expectation.Partition.MaxStaleVerificationSeconds)
 }
 
 var _ runtimeexecutor.Executor = (*FederationLinkExecutor)(nil)

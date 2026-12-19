@@ -17,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -108,6 +109,7 @@ type fleetMemberKeyRevokeResult struct {
 	KeyID               string `json:"keyId"`
 	PinState            string `json:"pinState"`
 	JoinedServerRemoved bool   `json:"joinedServerRemoved"`
+	LinkFlushed         bool   `json:"linkFlushed"`
 }
 
 type fleetMemberPlanUpdateResult struct {
@@ -228,12 +230,14 @@ the Owner approves "Replace the key of <node>" with a passkey in the Hub
 		Short: "Revoke a Cloud member's evidence key on the Foundation Node",
 		Long: `End the Foundation Node's trust in a member node's evidence key.
 
-The key pin moves to revoked and the member's joined server entry is removed,
-so Home refuses that key for certification and its identity state reads from
-then on. A revoked key is never trusted again; a new key needs the Owner's
+The key pin moves to revoked, the member's inter-site link is closed at once
+(its peer set is flushed and its lease cleared) and its joined server entry is
+removed, so Home refuses that key for certification, its identity state reads
+and the link from then on. A revoked key is never trusted again; a new key needs the Owner's
 passkey when it is certified. The member stays the executor of its own runtime
-targets. Running the command again completes an interrupted revocation and
-reports already-revoked.
+targets. When the link cannot be closed the key stays revoked and the command
+fails; running it again closes the link, completes an interrupted revocation
+and reports already-revoked.
 
 The pin and the joined server registry are Home-local files: restoring the
 Foundation Node from a backup taken before a revocation brings the revoked key
@@ -549,10 +553,13 @@ func runFleetRevokeMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, op
 	if err != nil {
 		return err
 	}
-	// The revocation takes only the pin and joined-servers locks, never the
+	// The revocation takes the pin, link and joined-servers locks, never the
 	// workspace lock, so an apply or a pending key replacement cannot hold
-	// it off.
-	revocation, err := identity.RevokeHomeMemberKey(workspace, node, deps.now())
+	// it off. Step 2 closes the member's inter-site link at once.
+	flush := func(pin fleetmember.MemberKeyPin) (bool, error) {
+		return nativehost.FlushFederationLinkPeer(cmd.Context(), workspace, pin)
+	}
+	revocation, err := identity.RevokeHomeMemberKey(workspace, node, deps.now(), flush)
 	if err != nil {
 		return err
 	}
@@ -563,7 +570,7 @@ func runFleetRevokeMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, op
 	return writeCommandResult(cmd, cmd.CommandPath(), fleetMemberKeyRevokeResult{
 		SchemaVersion: fleetMemberKeyRevokeResultSchema, Outcome: outcome, Node: revocation.Pin.Member.NodeRef,
 		StackID: revocation.Pin.StackID, KeyID: revocation.Pin.KeyID, PinState: string(revocation.Pin.State),
-		JoinedServerRemoved: revocation.JoinedServerRemoved,
+		JoinedServerRemoved: revocation.JoinedServerRemoved, LinkFlushed: revocation.LinkFlushed,
 	})
 }
 

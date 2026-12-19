@@ -73,7 +73,8 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string, expec
 		switch record.State {
 		case applicationrelease.StateCheckpointStarted:
 			// Cancellation only restarts the existing project. It restores no
-			// volumes and does not stage Core from the CLI package.
+			// volumes and stages neither Core nor the Marketplace scrubber
+			// from the CLI package.
 			abandoned = true
 			if err := restoreactivation.HoldApplicationProject(ctx, wd, authority, record.ComposeProject); err != nil {
 				return err

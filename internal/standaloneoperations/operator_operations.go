@@ -295,16 +295,44 @@ var operatorOperations = []Contract{
 	},
 	{ID: "stackkit.federation.control.withdraw", ToolName: "stackkit_federation_control_withdraw", Title: "Withdraw Federation control receiver", Description: "Use to cut a receiver off for good. Withdraws receiver authority and ends its TLS sessions; the withdrawal stands on later runs.", Command: []string{"federation", "control", "withdraw"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true},
 	{
-		ID: "stackkit.federation.link.bind", ToolName: "stackkit_federation_link_bind", Title: "Bind Federation link",
-		Description: "Use to adopt an existing WireGuard fabric link. Adopts the handles into local owner custody; the remote fabric is not changed.",
-		Command:     []string{"federation", "link", "bind"}, Mutation: true, Idempotent: true, OwnerApproval: true,
-		Arguments: []Argument{requiredFlagArg("file", ArgumentString, "--file", "external fabric custody JSON without private keys")},
+		ID: "stackkit.federation.link.key", ToolName: "stackkit_federation_link_key", Title: "Make Federation link key",
+		Description: "Use first on each node of the inter-site link. Creates the node's link key if it has none and writes its signed statement for the peer; the private key stays in local custody.",
+		Command:     []string{"federation", "link", "key"}, Mutation: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{
+			requiredFlagArg("out", ArgumentString, "--out", "workspace-confined file for the signed link key statement"),
+			flagArg("home_address", ArgumentString, "--home-address", "Home's tunnel address in 198.18.0.0/15 (Home only)"),
+			flagArg("cloud_address", ArgumentString, "--cloud-address", "the Cloud's tunnel address of the same /30 (Home only)"),
+		},
 	},
 	{
-		ID: "stackkit.federation.link.stop", ToolName: "stackkit_federation_link_stop", Title: "Stop Federation link",
-		Description: "Use to take an adopted link down temporarily. Stops the interface and keeps the external fabric, so nothing is deleted.",
-		Command:     []string{"federation", "link", "stop"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true,
-		Arguments: []Argument{requiredFlagArg("fabric_ref", ArgumentString, "--fabric-ref", "exact adopted opaque fabric reference")},
+		ID: "stackkit.federation.link.bind", ToolName: "stackkit_federation_link_bind", Title: "Bind Federation link",
+		Description: "Use after stackkit_federation_link_key on both nodes. Verifies the peer's signed statement against the pinned peer key and writes the link custody; the next apply brings the link up.",
+		Command:     []string{"federation", "link", "bind"}, Mutation: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{
+			requiredFlagArg("peer_statement", ArgumentString, "--peer-statement", "workspace-confined file with the peer's signed link key statement"),
+			flagArg("peer_endpoint", ArgumentString, "--peer-endpoint", "the Cloud's IPv4:51820 endpoint (Home only)"),
+		},
+	},
+	{
+		ID: "stackkit.federation.link.lease.sign", ToolName: "stackkit_federation_link_lease_sign", Title: "Sign Federation link lease",
+		Description: "Use on Home after stackkit_federation_link_bind, and again before each lease ends. Signs a lease of at most 24 hours that keeps the Cloud admitted; refused once the Cloud's member key is revoked.",
+		Command:     []string{"federation", "link", "lease", "sign"}, Mutation: true, OwnerApproval: true,
+		Arguments: []Argument{
+			requiredFlagArg("out", ArgumentString, "--out", "workspace-confined file for the signed link lease"),
+			flagArg("valid_for", ArgumentString, "--valid-for", "lease duration from 2m to 24h (default 24h)"),
+		},
+	},
+	{
+		ID: "stackkit.federation.link.lease.install", ToolName: "stackkit_federation_link_lease_install", Title: "Install Federation link lease",
+		Description: "Use on both nodes with the lease from stackkit_federation_link_lease_sign. Verifies Home's signature and installs the lease; an old or replayed lease is refused.",
+		Command:     []string{"federation", "link", "lease", "install"}, Mutation: true, OwnerApproval: true,
+		Arguments: []Argument{requiredFlagArg("lease", ArgumentString, "--lease", "workspace-confined file with Home's signed link lease")},
+	},
+	{
+		ID: "stackkit.federation.link.remove", ToolName: "stackkit_federation_link_remove", Title: "Remove Federation link",
+		Description: "Use to take this node's half of the inter-site link away for good. Deletes the interface, its firewall table, the link custody and the link keys.",
+		Command:     []string{"federation", "link", "remove"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{requiredFlagArg("fabric_ref", ArgumentString, "--fabric-ref", "the link's fabric reference")},
 	},
 
 	// Local identity plane.

@@ -68,8 +68,9 @@ type ExternalHomeBackupTargetBinding map[string]any
 // Home-to-Cloud fabric requirement.
 type FederationLinkRequirement map[string]any
 
-// ExternalFederationLinkBinding is the opaque, time-bound attestation for one
-// exact FederationLinkRequirement.
+// ExternalFederationLinkBinding is the opaque attestation for one exact
+// FederationLinkRequirement. It has no validity window: the link lease
+// bounds the link.
 type ExternalFederationLinkBinding map[string]any
 
 // CapabilityContract is a JSON-decoded foundation.#CapabilityContract document.

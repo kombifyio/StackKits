@@ -24,8 +24,6 @@ const (
 
 	PurposeProductionImport = "production-import"
 	PurposeHermeticProof    = "hermetic-live-proof"
-
-	maxHermeticValidity = 15 * time.Minute
 )
 
 // Admission is the owner-signed import envelope. Only Binding crosses into
@@ -52,13 +50,14 @@ type ImportOptions struct {
 }
 
 // HermeticIssueRequest contains only immutable release/requirement identity
-// and a caller-owned nonce. The nonce is hashed and never emitted.
+// and a caller-owned nonce. The nonce is hashed and never emitted. The
+// binding has no validity window; the proof lane bounds the link with a
+// short lease instead.
 type HermeticIssueRequest struct {
 	Requirement      resolvedplan.FederationLinkRequirement
 	StackKitsVersion string
 	CandidateDigest  string
 	IssuedAt         time.Time
-	Validity         time.Duration
 	Nonce            []byte
 }
 
@@ -81,7 +80,6 @@ type externalBindingWire struct {
 	CandidateDigest        string                     `json:"candidateDigest"`
 	SpecHash               string                     `json:"specHash"`
 	IssuedAt               string                     `json:"issuedAt"`
-	ValidUntil             string                     `json:"validUntil"`
 	BindingHash            string                     `json:"bindingHash"`
 }
 
@@ -187,22 +185,19 @@ func walkUniqueJSONValue(decoder *json.Decoder, path string) error {
 // SignProductionImport validates an already externally supplied opaque
 // binding, then records the local Owner's explicit adoption. It creates no
 // binding, provider resource, fabric, endpoint, or credential.
-func SignProductionImport(workspaceRoot string, binding resolvedplan.ExternalFederationLinkBinding, requirement resolvedplan.FederationLinkRequirement, at time.Time) ([]byte, error) {
-	if err := validateBindingAt(binding, requirement, at); err != nil {
+func SignProductionImport(workspaceRoot string, binding resolvedplan.ExternalFederationLinkBinding, requirement resolvedplan.FederationLinkRequirement) ([]byte, error) {
+	if err := resolvedplan.ValidateExternalFederationLinkBinding(binding, requirement); err != nil {
 		return nil, fmt.Errorf("federationbinding: reject production binding: %w", err)
 	}
 	return sign(workspaceRoot, PurposeProductionImport, binding)
 }
 
-// IssueHermeticProof creates a deterministic, short-lived opaque projection
-// for a hermetic live-proof fixture. Its distinct purpose is rejected by
+// IssueHermeticProof creates a deterministic opaque projection for a
+// hermetic live-proof fixture. Its distinct purpose is rejected by
 // production Import unless the caller explicitly opts into the proof lane.
 func IssueHermeticProof(workspaceRoot string, request HermeticIssueRequest) ([]byte, error) {
 	if request.IssuedAt.IsZero() {
 		return nil, errors.New("federationbinding: hermetic issue time is required")
-	}
-	if request.Validity <= 0 || request.Validity > maxHermeticValidity {
-		return nil, fmt.Errorf("federationbinding: hermetic validity must be within %s", maxHermeticValidity)
 	}
 	if len(request.Nonce) < 16 || len(request.Nonce) > 256 {
 		return nil, errors.New("federationbinding: hermetic nonce must contain 16..256 bytes")
@@ -223,7 +218,7 @@ func IssueHermeticProof(workspaceRoot string, request HermeticIssueRequest) ([]b
 		return hex.EncodeToString(digest.Sum(nil))
 	}
 	binding := resolvedplan.ExternalFederationLinkBinding{
-		"apiVersion":             "stackkit.external-federation-link-binding/v1",
+		"apiVersion":             "stackkit.external-federation-link-binding/v2",
 		"kind":                   "ExternalFederationLinkBinding",
 		"bindingRef":             "federation-link-binding://sha256/" + opaque("binding"),
 		"fabricRef":              "federation-link-fabric://sha256/" + opaque("fabric"),
@@ -241,23 +236,22 @@ func IssueHermeticProof(workspaceRoot string, request HermeticIssueRequest) ([]b
 		"candidateDigest":        request.CandidateDigest,
 		"specHash":               request.Requirement["specHash"],
 		"issuedAt":               issuedAt.Format(time.RFC3339),
-		"validUntil":             issuedAt.Add(request.Validity).Format(time.RFC3339),
 	}
 	bindingHash, err := resolvedplan.ComputeExternalFederationLinkBindingHash(binding)
 	if err != nil {
 		return nil, fmt.Errorf("federationbinding: hash hermetic binding: %w", err)
 	}
 	binding["bindingHash"] = bindingHash
-	if err := validateBindingAt(binding, request.Requirement, issuedAt); err != nil {
+	if err := resolvedplan.ValidateExternalFederationLinkBinding(binding, request.Requirement); err != nil {
 		return nil, fmt.Errorf("federationbinding: generated hermetic binding is invalid: %w", err)
 	}
 	return sign(workspaceRoot, PurposeHermeticProof, binding)
 }
 
 // Import verifies closed wire shape, purpose, exact compiler requirement,
-// lifetime, binding hash, and current local Owner custody before returning a
-// detached binding. No state or external system is mutated.
-func Import(workspaceRoot string, raw []byte, requirement resolvedplan.FederationLinkRequirement, at time.Time, options ImportOptions) (resolvedplan.ExternalFederationLinkBinding, error) {
+// binding hash, and current local Owner custody before returning a detached
+// binding. No state or external system is mutated.
+func Import(workspaceRoot string, raw []byte, requirement resolvedplan.FederationLinkRequirement, options ImportOptions) (resolvedplan.ExternalFederationLinkBinding, error) {
 	admission, err := decode(raw)
 	if err != nil {
 		return nil, err
@@ -271,7 +265,7 @@ func Import(workspaceRoot string, raw []byte, requirement resolvedplan.Federatio
 	default:
 		return nil, errors.New("federationbinding: unsupported admission purpose")
 	}
-	if err := validateBindingAt(admission.Binding, requirement, at); err != nil {
+	if err := resolvedplan.ValidateExternalFederationLinkBinding(admission.Binding, requirement); err != nil {
 		return nil, fmt.Errorf("federationbinding: binding admission failed: %w", err)
 	}
 	unsigned, err := canonicalUnsigned(admission.Purpose, admission.Binding)
@@ -286,8 +280,8 @@ func Import(workspaceRoot string, raw []byte, requirement resolvedplan.Federatio
 
 // ImportIntoInventory performs the same fail-closed admission and injects only
 // the closed binding body into a detached Inventory value.
-func ImportIntoInventory(workspaceRoot string, raw []byte, requirement resolvedplan.FederationLinkRequirement, inventory resolvedplan.InventoryFacts, at time.Time, options ImportOptions) (resolvedplan.InventoryFacts, error) {
-	binding, err := Import(workspaceRoot, raw, requirement, at, options)
+func ImportIntoInventory(workspaceRoot string, raw []byte, requirement resolvedplan.FederationLinkRequirement, inventory resolvedplan.InventoryFacts, options ImportOptions) (resolvedplan.InventoryFacts, error) {
+	binding, err := Import(workspaceRoot, raw, requirement, options)
 	if err != nil {
 		return nil, err
 	}
@@ -349,19 +343,6 @@ func decode(raw []byte) (Admission, error) {
 		return Admission{}, errors.New("federationbinding: admission envelope is incomplete")
 	}
 	return admission, nil
-}
-
-func validateBindingAt(binding resolvedplan.ExternalFederationLinkBinding, requirement resolvedplan.FederationLinkRequirement, at time.Time) error {
-	if at.IsZero() {
-		return errors.New("trusted admission time is required")
-	}
-	if err := resolvedplan.ValidateExternalFederationLinkBinding(binding, requirement); err != nil {
-		return err
-	}
-	return resolvedplan.ValidateExternalFederationLinkBindingsFreshness(resolvedplan.ResolvedPlan{
-		"federationLinkRequirements":     map[string]any{"inter-site-link": map[string]any(requirement)},
-		"externalFederationLinkBindings": map[string]any{"inter-site-link": map[string]any(binding)},
-	}, at.UTC())
 }
 
 func cloneBinding(binding resolvedplan.ExternalFederationLinkBinding) (resolvedplan.ExternalFederationLinkBinding, error) {

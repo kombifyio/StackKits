@@ -10970,8 +10970,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "litellm", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/berriai/litellm:v1.112.2"
-					digest: "sha256:3c608333c550304e7fbfa2bcfc0cb9d6a901bba99d9b797d0ea1e3dcb268ed6f"
+					ref:    "ghcr.io/berriai/litellm:v1.114.1"
+					digest: "sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6"
 				}
 				dependsOn: []
 				networkRefs: ["litellm-internal"]
@@ -10998,7 +10998,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/litellm/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:6ca3fac0ed82c8abb85e28c74acaf2acfe2fd9a346b2b4d7c4540af5bd1b000e"
+			contractHash: "sha256:eb6836fd4d3b13b1816f1a681adbf61640008448be24244400a377f853133d95"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

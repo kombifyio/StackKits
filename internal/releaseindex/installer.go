@@ -108,15 +108,15 @@ func (installer Installer) InspectVerifiedArchive(ctx context.Context, resolutio
 	if err := os.WriteFile(trustedRootPath, resolution.RawTrustedRoot, 0o600); err != nil {
 		return fmt.Errorf("stage trusted root: %w", err)
 	}
-	archivePath, err := installer.fetchVerified(ctx, resolution.Asset.Archive, stage, limit)
+	archivePath, err := installer.fetchVerified(ctx, resolution.Asset.Archive, stage, limit, true)
 	if err != nil {
 		return err
 	}
-	sbomPath, err := installer.fetchVerified(ctx, resolution.Asset.SBOM, stage, limit)
+	sbomPath, err := installer.fetchVerified(ctx, resolution.Asset.SBOM, stage, limit, false)
 	if err != nil {
 		return err
 	}
-	attestationPath, err := installer.fetchVerified(ctx, resolution.Asset.Attestation.Blob, stage, limit)
+	attestationPath, err := installer.fetchVerified(ctx, resolution.Asset.Attestation.Blob, stage, limit, false)
 	if err != nil {
 		return err
 	}
@@ -268,15 +268,15 @@ func (installer Installer) install(
 		return Receipt{}, fmt.Errorf("cache trusted root: %w", err)
 	}
 
-	archivePath, err := installer.fetchVerified(ctx, resolution.Asset.Archive, stage, limit)
+	archivePath, err := installer.fetchVerified(ctx, resolution.Asset.Archive, stage, limit, true)
 	if err != nil {
 		return Receipt{}, err
 	}
-	sbomPath, err := installer.fetchVerified(ctx, resolution.Asset.SBOM, stage, limit)
+	sbomPath, err := installer.fetchVerified(ctx, resolution.Asset.SBOM, stage, limit, false)
 	if err != nil {
 		return Receipt{}, err
 	}
-	attestationPath, err := installer.fetchVerified(ctx, resolution.Asset.Attestation.Blob, stage, limit)
+	attestationPath, err := installer.fetchVerified(ctx, resolution.Asset.Attestation.Blob, stage, limit, false)
 	if err != nil {
 		return Receipt{}, err
 	}
@@ -558,8 +558,22 @@ func (installer Installer) VerifyWorkspace(ctx context.Context, workspaceRoot, k
 	return receipts, nil
 }
 
-func (installer Installer) fetchVerified(ctx context.Context, blob Blob, stage string, limit int64) (string, error) {
-	data, err := installer.Source.Fetch(ctx, blob.URL, limit)
+type longBodyFetcher interface {
+	FetchLong(context.Context, string, int64) ([]byte, error)
+}
+
+func (installer Installer) fetchVerified(ctx context.Context, blob Blob, stage string, limit int64, longBody bool) (string, error) {
+	var data []byte
+	var err error
+	if longBody {
+		if fetcher, ok := installer.Source.(longBodyFetcher); ok {
+			data, err = fetcher.FetchLong(ctx, blob.URL, limit)
+		} else {
+			data, err = installer.Source.Fetch(ctx, blob.URL, limit)
+		}
+	} else {
+		data, err = installer.Source.Fetch(ctx, blob.URL, limit)
+	}
 	if err != nil {
 		return "", fmt.Errorf("download %s: %w", blob.Name, err)
 	}

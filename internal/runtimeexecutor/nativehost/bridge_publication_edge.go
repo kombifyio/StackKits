@@ -94,11 +94,11 @@ func newBridgeEdge(root string, auth BridgePublicationEdgeAuth) *bridgeEdge {
 }
 
 func bridgeEdgeFederationUpstream(root string) (http.RoundTripper, string, error) {
-	link, err := activatedCloudFederationLink(root)
+	link, err := activatedBridgeLinkOrigin(root)
 	if err != nil {
 		return nil, "", err
 	}
-	transport, serverName, err := localorigin.NewPeerTransport(root, link.PeerRef, link.OriginSocket, link.OriginServerName)
+	transport, serverName, err := localorigin.NewPeerTransport(root, link.peerRef, link.socket, link.serverName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -456,7 +456,7 @@ func probeBridgePublicationServed(ctx context.Context, root string, rule archite
 	if prefix := path.Clean(rule.Path); prefix != "/" && probePath != prefix && !strings.HasPrefix(probePath, prefix+"/") {
 		return nil, errors.New("bridge publication: Health probe path is outside the published route")
 	}
-	link, err := activatedCloudFederationLink(root)
+	link, err := activatedBridgeLinkOrigin(root)
 	if err != nil {
 		return nil, err
 	}
@@ -499,11 +499,11 @@ func probeBridgePublicationServed(ctx context.Context, root string, rule archite
 		return nil, fmt.Errorf("bridge publication: request through the edge failed: %w", err)
 	}
 	defer response.Body.Close()
-	if response.Header.Get(bridgeEdgeOriginHeader) != link.OriginServerName {
+	if response.Header.Get(bridgeEdgeOriginHeader) != link.serverName {
 		return nil, fmt.Errorf("bridge publication: edge answered %d without reaching the pinned origin", response.StatusCode)
 	}
 	if !containsStatus(rule.HealthProbe.ExpectedStatuses, response.StatusCode) {
 		return nil, fmt.Errorf("bridge publication: origin answered %d through the edge, outside the governed Health statuses", response.StatusCode)
 	}
-	return &BridgePublicationServedObservation{Status: "served", HTTPStatus: response.StatusCode, OriginServerName: link.OriginServerName, ObservedAt: now.UTC().Format(time.RFC3339Nano)}, nil
+	return &BridgePublicationServedObservation{Status: "served", HTTPStatus: response.StatusCode, OriginServerName: link.serverName, ObservedAt: now.UTC().Format(time.RFC3339Nano)}, nil
 }

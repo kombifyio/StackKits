@@ -129,7 +129,7 @@ type Record struct {
 	// admitted by that capability, and resume and rollback stay bound to it.
 	Managed       *ManagedAuthority `json:"managed,omitempty"`
 	RunningIntent *ReleaseIntent    `json:"runningIntent,omitempty"`
-	// The managed node's verified local Core placement survives generation
+	// The managed node's verified local Core or Marketplace placement survives generation
 	// of a different plan and a supervisor restart. Older records omit it.
 	RequiresLocalServer *bool  `json:"requiresLocalServer,omitempty"`
 	PriorSpecHash       string `json:"priorSpecHash"`

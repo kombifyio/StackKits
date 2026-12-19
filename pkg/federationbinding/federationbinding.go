@@ -22,9 +22,10 @@ import (
 
 const (
 	RequirementAPIVersion = "stackkit.federation-link-requirement/v1"
-	BindingAPIVersion     = "stackkit.external-federation-link-binding/v1"
-	Capability            = "inter-site-link"
-	MaxValidity           = 24 * time.Hour
+	// BindingAPIVersion is v2: the binding has no validity window. The link
+	// lease Home signs bounds the link instead (design revision 2, a3).
+	BindingAPIVersion = "stackkit.external-federation-link-binding/v2"
+	Capability        = "inter-site-link"
 
 	SchemeBinding = "federation-link-binding"
 	SchemeFabric  = "federation-link-fabric"
@@ -46,8 +47,8 @@ type Input struct {
 	CustodyEvidence  []byte
 	StackKitsVersion string
 	CandidateDigest  string
-	IssuedAt         time.Time
-	ValidUntil       time.Time
+	// IssuedAt is provenance only; nothing checks a window against it.
+	IssuedAt time.Time
 }
 
 type targetNode struct {
@@ -90,7 +91,6 @@ type bindingWire struct {
 	CandidateDigest        string       `json:"candidateDigest"`
 	SpecHash               string       `json:"specHash"`
 	IssuedAt               string       `json:"issuedAt"`
-	ValidUntil             string       `json:"validUntil"`
 	BindingHash            string       `json:"bindingHash"`
 }
 
@@ -123,7 +123,7 @@ func Build(requirement Document, input Input) (Document, error) {
 		CloudSiteRefs: required.CloudSiteRefs, TargetNodes: required.TargetNodes,
 		BridgeContractHash: required.BridgeContractHash, RequirementsHash: required.RequirementsHash,
 		StackKitsVersion: input.StackKitsVersion, CandidateDigest: input.CandidateDigest, SpecHash: required.SpecHash,
-		IssuedAt: canonicalTime(input.IssuedAt), ValidUntil: canonicalTime(input.ValidUntil),
+		IssuedAt: canonicalTime(input.IssuedAt),
 	}
 	document, err := documentFrom(wire)
 	if err != nil {
@@ -140,9 +140,9 @@ func Build(requirement Document, input Input) (Document, error) {
 	return document, nil
 }
 
-// Validate checks a binding against its exact requirement, the closed v1
-// shape, opaque references, canonical UTC timestamps, the 24 hour maximum
-// validity and the binding hash.
+// Validate checks a binding against its exact requirement, the closed v2
+// shape, opaque references, the canonical UTC issue time and the binding
+// hash. A v1 binding is refused as an unsupported contract.
 func Validate(binding, requirement Document) error {
 	required, err := decodeRequirement(requirement)
 	if err != nil {
@@ -150,7 +150,7 @@ func Validate(binding, requirement Document) error {
 	}
 	var wire bindingWire
 	if err := decodeClosed(binding, &wire); err != nil {
-		return fmt.Errorf("external federation binding is outside the closed v1 contract: %w", err)
+		return fmt.Errorf("external federation binding is outside the closed v2 contract: %w", err)
 	}
 	if wire.APIVersion != BindingAPIVersion || wire.Kind != "ExternalFederationLinkBinding" {
 		return errors.New("unsupported external federation link binding contract")
@@ -172,16 +172,8 @@ func Validate(binding, requirement Document) error {
 	if !digestPattern.MatchString(wire.CandidateDigest) || !digestPattern.MatchString(wire.BindingHash) {
 		return errors.New("candidateDigest and bindingHash must be sha256 content hashes")
 	}
-	issuedAt, err := parseCanonicalTime(wire.IssuedAt)
-	if err != nil {
+	if _, err := parseCanonicalTime(wire.IssuedAt); err != nil {
 		return fmt.Errorf("issuedAt: %w", err)
-	}
-	validUntil, err := parseCanonicalTime(wire.ValidUntil)
-	if err != nil {
-		return fmt.Errorf("validUntil: %w", err)
-	}
-	if !issuedAt.Before(validUntil) || validUntil.Sub(issuedAt) > MaxValidity {
-		return fmt.Errorf("validUntil must be after issuedAt and no more than %s later", MaxValidity)
 	}
 	wantHash, err := ComputeHash(binding)
 	if err != nil {
