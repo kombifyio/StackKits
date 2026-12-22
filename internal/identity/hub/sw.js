@@ -2,7 +2,7 @@
 // Hub service worker: makes the Hub installable, keeps its shell and shows the
 // Authority notices by Web Push. Only shell assets enter this cache.
 // The worker never handles identity endpoints.
-const SHELL = 'stackkit-hub-shell-v8';
+const SHELL = 'stackkit-hub-shell-v9';
 const ASSETS = ['/device/', '/device/app.js', '/device/recovery.js', '/device/app.css', '/device/manifest.webmanifest', '/device/icon-192.png', '/device/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -34,6 +34,7 @@ self.addEventListener('fetch', (event) => {
 
 const TEXT = {
   'enrolled-at-home': (n) => ['New device at home', `${n.deviceName || 'A device'} was connected at home. Open the Hub to undo it within 24 hours.`],
+  'enrolled-by-passkey': (n) => ['New device connected', `${n.deviceName || 'A device'} was connected with the Owner passkey. Open the Hub to undo it within 24 hours.`],
   'enrollment-pending': (n) => ['Confirm a new device', `${n.deviceName || 'A device'} asks to join your account. Open the Hub to confirm or decline it.`],
   'recovery-public-certificate-renewal-failing': () => ['Public certificate not renewed', 'The public certificate of your homelab expires within 14 days and its renewal keeps failing. Check the DNS token, then run stackkit reach public-certificate issue.'],
 };

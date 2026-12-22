@@ -139,7 +139,7 @@ func loadGeneratedEmergencyExportContract(ctx context.Context) (backupplan.Emerg
 	if loaded, err := backupplan.Read(filepath.Join(getWorkDir(), ".stackkit")); err == nil {
 		plan = loaded.EmergencyExport
 	}
-	authority, err := inspectNativeV2BackupAuthorityForRequest(ctx, getWorkDir(), specFile)
+	authority, err := inspectHomeBackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return backupplan.EmergencyExportPlan{}, localbackuppolicy.Policy{}, fmt.Errorf(
 			"generated v2 backup source policy is required when --source is omitted: %w", err,

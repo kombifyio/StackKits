@@ -197,6 +197,12 @@ func (o *osCloudCoreOperations) prepareApply(definition []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("prepare the Cloud core stackkit-server: %w", err)
 	}
+	// A standalone Cloud home serves its own Hub and device registry, so it
+	// gets the Authority's verification custody and host-side signer. The
+	// joined core returned above: Home is its Authority.
+	if err := prepareCloudCoreIdentityCustody(o.workspaceRoot); err != nil {
+		return false, fmt.Errorf("prepare the Cloud core identity custody: %w", err)
+	}
 	return recreateServer, nil
 }
 
@@ -270,11 +276,20 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 	if err := o.waitUntilReady(ctx, composePath, project); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
-	if err := identity.RecordHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
-		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the plan: %w", err)
+	if err := identity.RecordCloudHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the Cloud home: %w", err)
 	}
 	if err := identity.ReconcileHomeJoinedClients(ctx, o.workspaceRoot, nil); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("end the sign-in clients of servers that are no longer joined: %w", err)
+	}
+	// The core verifies the Home trust against the bound Owner subject.
+	if _, err := localevidence.WriteHomeAuthorityPublic(o.workspaceRoot, time.Now()); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("write the public Authority record after the owner %s: %w", identityAction, err)
+	}
+	// Owner completion writes custody after prepareApply handed it over. An
+	// Apply run with sudo but without the installer has no hand-back after it.
+	if err := handCoreCustodyToWorkspaceOwner(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	return pocketidruntime.Complete(ctx, o.workspaceRoot, "stackkit-"+o.name(), project.Definition, binding)
 }

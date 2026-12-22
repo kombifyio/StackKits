@@ -394,19 +394,9 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, outcome)
 			continue
 		}
-		if action == applicationlifecycle.VaultOwnerInviteActionRef {
-			if _, err := os.Lstat(filepath.Join(s.workspace, description.CredentialsFile)); errors.Is(err, os.ErrNotExist) {
-				outcome.Status = automaticSetupOwnerRequired
-				outcome.Detail = fmt.Sprintf("stage the owner SMTP settings in %s before Apply, or run setup after configuring that private file", description.CredentialsFile)
-				outcomes = append(outcomes, outcome)
-				continue
-			} else if err != nil {
-				outcomes = append(outcomes, degrade(contract, action, err.Error()))
-				continue
-			}
-		}
-		if previouslySetUp {
+		if previouslySetUp && action != applicationlifecycle.VaultOwnerInviteActionRef {
 			// A changed contract needs fresh SSO readback, not a replacement owner.
+			// The vault invitation holds no password that could be replaced.
 			if _, err := os.Lstat(filepath.Join(s.workspace, description.CredentialsFile)); err != nil {
 				detail := fmt.Sprintf("restore the existing application owner credentials to %s and retry setup; an established owner password is never regenerated", description.CredentialsFile)
 				outcomes = append(outcomes, degrade(contract, action, detail))
@@ -506,9 +496,10 @@ func automaticOwnerCredentials(action string, owner localevidence.OwnerProjectio
 	case "home-assistant-owner-bootstrap":
 		return withPassword(map[string]any{"username": username, "displayName": displayName, "language": "en"}), username != "" && displayName != ""
 	case applicationlifecycle.VaultOwnerInviteActionRef:
-		// SMTP delivery is an owner-provided external credential. Automatic
-		// setup can consume an already staged private document but cannot derive
-		// or invent it from the local owner projection.
+		// The invitation of the owner's own address needs no mail delivery: the
+		// owner creates the account with it in the Web Vault. SMTP is needed only
+		// for Vaultwarden's optional single sign-on, which asks for a confirmed
+		// address; the owner adds it to this private document.
 		return func() (map[string]any, error) { return map[string]any{"email": email}, nil }, email != ""
 	case immichAddOnAPIKeyAction:
 		// Reuses the Immich owner credentials of the photos owner setup, which

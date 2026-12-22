@@ -3,9 +3,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -21,63 +19,59 @@ import (
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 )
 
-// The Home sign-in of a Modern Homelab's Cloud member.
-const (
-	memberIdentityWaiting = "waiting-for-home-confirmation"
-	memberIdentityJoined  = "joined"
-	memberIdentityStale   = "home-state-stale"
-	memberIdentityInvalid = "invalid"
-)
-
 // architectureV2MemberIdentitySummary is the Cloud member's sign-in from
 // Home. Only joined opens sessions there. Before the person confirms the
 // member at Home it is waiting: the Access Gate refuses every launch, which
 // is the expected state of a new member and not a failure.
-type architectureV2MemberIdentitySummary struct {
-	Status    string     `json:"status"`
-	Hostnames []string   `json:"hostnames,omitempty"`
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
-	StateAt   *time.Time `json:"stateAt,omitempty"`
-	Code      string     `json:"code,omitempty"`
-	Message   string     `json:"message,omitempty"`
-}
+type architectureV2MemberIdentitySummary struct{ identity.HomeMemberIdentity }
 
 func (s architectureV2MemberIdentitySummary) describe() string {
 	switch s.Status {
-	case memberIdentityWaiting:
+	case identity.HomeMemberIdentityWaiting:
 		return s.Status + " (applications on this server open after the member is confirmed at Home)"
-	case memberIdentityJoined:
+	case identity.HomeMemberIdentityJoined:
 		return s.Status
 	default:
 		return s.Status + " (" + s.Message + ")"
 	}
 }
 
-// architectureV2MemberIdentity reads the trust the person installed on this
-// member. Only a missing trust file means waiting; a trust that cannot be
-// read, is not the pinned Home key's trust for this member, has expired or
-// lost its fresh state admits nobody and is reported.
 func architectureV2MemberIdentity(workspaceRoot string, custody fleetmember.Custody, now time.Time) *architectureV2MemberIdentitySummary {
-	failed := func(status, code, message string) *architectureV2MemberIdentitySummary {
-		return &architectureV2MemberIdentitySummary{Status: status, Code: code, Message: code + ": " + message}
+	return &architectureV2MemberIdentitySummary{identity.LoadHomeMemberIdentity(workspaceRoot, custody, now)}
+}
+
+// printArchitectureV2MemberSignIn ends Apply on the Cloud member, whose core
+// serves no MCP, with who can sign in there now.
+func printArchitectureV2MemberSignIn(workspaceRoot string, custody fleetmember.Custody) {
+	state := architectureV2MemberIdentity(workspaceRoot, custody, time.Now())
+	if state.Status == identity.HomeMemberIdentityInvalid {
+		printWarning("Sign-in from Home: %s", state.describe())
+		return
 	}
-	status, err := identity.LoadHomeMemberJoinedStatus(workspaceRoot, custody, now)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &architectureV2MemberIdentitySummary{Status: memberIdentityWaiting}
+	printInfo("Sign-in from Home: %s", state.describe())
+}
+
+// The joined core reads Home's state every 15 seconds. Verify of a member
+// whose link is verified waits for one read, so a restart or a new link a
+// moment ago is no failure.
+const (
+	architectureV2MemberStateWait = 20 * time.Second
+	architectureV2MemberStateLook = 2 * time.Second
+)
+
+func awaitArchitectureV2MemberIdentity(ctx context.Context, workspaceRoot string, custody fleetmember.Custody, linkVerified bool) (*architectureV2MemberIdentitySummary, error) {
+	deadline := time.Now().Add(architectureV2MemberStateWait)
+	for {
+		summary := architectureV2MemberIdentity(workspaceRoot, custody, time.Now())
+		if !linkVerified || summary.Status != identity.HomeMemberIdentityStale || !time.Now().Before(deadline) {
+			return summary, nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(architectureV2MemberStateLook):
+		}
 	}
-	if err != nil {
-		return failed(memberIdentityInvalid, "member_identity_invalid", "this server holds a trust that is damaged or not from its own Home for this server; join it again")
-	}
-	summary := &architectureV2MemberIdentitySummary{Status: memberIdentityJoined}
-	switch {
-	case !now.Before(status.ExpiresAt):
-		summary = failed(memberIdentityInvalid, "member_identity_expired", "the trust from Home has expired and this server refuses every sign-in; join it again")
-	case !status.Current:
-		summary = failed(memberIdentityStale, "member_identity_stale", "this server has no recent sign-in state from Home and opens no new session")
-	}
-	expires := status.ExpiresAt.UTC()
-	summary.Hostnames, summary.ExpiresAt, summary.StateAt = status.Hostnames, &expires, status.StateAt
-	return summary
 }
 
 func architectureV2ModernPlan(plan generationartifact.VerifiedPlan) bool {
@@ -161,20 +155,33 @@ func verifyArchitectureV2ModernState(
 	if runtime.ModernOwners, err = verifyArchitectureV2ModernNodeOwners(ctx, workspaceRoot, plan, appliedRequest, localBinding); err != nil {
 		return ownerSummary, nil, err
 	}
+	if local.member != nil {
+		if ownerSummary.Member.Identity, err = awaitArchitectureV2MemberIdentity(ctx, workspaceRoot, local.member.Custody,
+			link.Status == nativehost.FederationLinkStatusVerified); err != nil {
+			return ownerSummary, nil, err
+		}
+	}
 	return ownerSummary, runtime, nil
 }
 
 // The Modern owners each node runs itself besides the federation contracts.
 const (
-	architectureV2ModernOwnerControlAgent  = "control-agent"
-	architectureV2ModernOwnerRemoteAccess  = "private-remote-access"
-	architectureV2ModernOwnerPublication   = "publication"
-	architectureV2ModernOwnerVerified      = "verified"
-	architectureV2ModernOwnerNone          = "none"
-	architectureV2ModernOwnerFailed        = "failed"
-	architectureV2ModernControlAgentModule = "stackkits-federation-control-agent-runtime"
-	architectureV2ModernRemoteAccessModule = "stackkits-home-private-remote-access-runtime"
-	architectureV2ModernPublicationModule  = "stackkits-bridge-publication-runtime"
+	architectureV2ModernOwnerControlAgent   = "control-agent"
+	architectureV2ModernOwnerRemoteAccess   = "private-remote-access"
+	architectureV2ModernOwnerPublication    = "publication"
+	architectureV2ModernOwnerHomeIdentity   = "home-identity"
+	architectureV2ModernOwnerCloudIdentity  = "cloud-identity"
+	architectureV2ModernOwnerLocalBackup    = "local-backup"
+	architectureV2ModernOwnerBackedUp       = "backed-up"
+	architectureV2ModernOwnerNotBackedUp    = "not-backed-up"
+	architectureV2ModernOwnerVerified       = "verified"
+	architectureV2ModernOwnerNone           = "none"
+	architectureV2ModernOwnerFailed         = "failed"
+	architectureV2ModernControlAgentModule  = "stackkits-federation-control-agent-runtime"
+	architectureV2ModernRemoteAccessModule  = "stackkits-home-private-remote-access-runtime"
+	architectureV2ModernPublicationModule   = "stackkits-bridge-publication-runtime"
+	architectureV2ModernHomeIdentityModule  = "stackkits-modern-home-identity-trust-policy-manifest"
+	architectureV2ModernCloudIdentityModule = "stackkits-modern-cloud-identity-verifier-policy-manifest"
 )
 
 // architectureV2ModernOwnerSummary is one Modern node-local owner in Verify.
@@ -187,7 +194,7 @@ type architectureV2ModernOwnerSummary struct {
 }
 
 // verifyArchitectureV2ModernNodeOwners reports the control agent, private
-// remote access and publication of a Modern Homelab per node. Another node's
+// remote access, publication and identity owner of a Modern Homelab per node. Another node's
 // instance is that server's. An instance of this node that its applied
 // request lacks is not applied, and one whose live state does not hold has
 // failed. A Cloud node without a publication instance publishes nothing,
@@ -201,9 +208,11 @@ func verifyArchitectureV2ModernNodeOwners(
 	localBinding localevidence.LocalBinding,
 ) ([]architectureV2ModernOwnerSummary, error) {
 	owners := map[string]string{
-		architectureV2ModernControlAgentModule: architectureV2ModernOwnerControlAgent,
-		architectureV2ModernRemoteAccessModule: architectureV2ModernOwnerRemoteAccess,
-		architectureV2ModernPublicationModule:  architectureV2ModernOwnerPublication,
+		architectureV2ModernControlAgentModule:  architectureV2ModernOwnerControlAgent,
+		architectureV2ModernRemoteAccessModule:  architectureV2ModernOwnerRemoteAccess,
+		architectureV2ModernPublicationModule:   architectureV2ModernOwnerPublication,
+		architectureV2ModernHomeIdentityModule:  architectureV2ModernOwnerHomeIdentity,
+		architectureV2ModernCloudIdentityModule: architectureV2ModernOwnerCloudIdentity,
 	}
 	facts, err := architectureV2ReadModernPlanFacts(plan)
 	if err != nil {
@@ -250,11 +259,22 @@ func verifyArchitectureV2ModernNodeOwners(
 			default:
 				summary.Message = "reachable from outside through " + observation.Path
 			}
+		case architectureV2ModernOwnerHomeIdentity:
+			if summary.Message, err = architectureV2HomeIdentityMessage(ctx, workspaceRoot, time.Now()); err != nil {
+				summary.Status, summary.Message = architectureV2ModernOwnerFailed, err.Error()
+			}
+		case architectureV2ModernOwnerCloudIdentity:
+			// The state of the trust itself is owner.member.identity.
+			summary.Message = "only Home signs people in here"
+			if err := identity.RequireHomeSignInOnly(workspaceRoot); err != nil {
+				summary.Status, summary.Message = architectureV2ModernOwnerFailed, err.Error()
+			}
 		case architectureV2ModernOwnerPublication:
 			summary.Status, summary.Message = architectureV2ModernOwnerFailed, nativehost.BridgePublicationUnavailableCode+": this server applied a publication it does not support"
 		}
 		result = append(result, summary)
 	}
+	result = append(result, architectureV2ModernLocalBackup(ctx, workspaceRoot, localBinding))
 	if !publicationHere && localBinding.SiteRef != "" && facts.siteKind(localBinding.SiteRef) == "cloud" {
 		result = append(result, architectureV2ModernOwnerSummary{
 			Owner: architectureV2ModernOwnerPublication, SiteRef: localBinding.SiteRef, NodeRef: localBinding.NodeRef,
@@ -262,6 +282,32 @@ func verifyArchitectureV2ModernNodeOwners(
 		})
 	}
 	return result, nil
+}
+
+// architectureV2HomeIdentityMessage proves Home's side of the sign-in of its
+// Cloud servers and names the ones a person confirmed.
+func architectureV2HomeIdentityMessage(ctx context.Context, workspaceRoot string, now time.Time) (string, error) {
+	if err := nativehost.VerifyModernHomeIdentity(ctx, workspaceRoot); err != nil {
+		return "", err
+	}
+	servers, err := identity.ListHomeJoinedServers(workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	var confirmed []string
+	for _, server := range servers {
+		switch {
+		case !server.Member || server.Removed:
+		case !now.Before(server.ExpiresAt):
+			confirmed = append(confirmed, server.NodeRef+" (expired "+server.ExpiresAt.UTC().Format(time.DateOnly)+")")
+		default:
+			confirmed = append(confirmed, server.NodeRef+" (until "+server.ExpiresAt.UTC().Format(time.DateOnly)+")")
+		}
+	}
+	if len(confirmed) == 0 {
+		return "no Cloud server confirmed yet", nil
+	}
+	return "confirmed Cloud servers: " + strings.Join(confirmed, ", "), nil
 }
 
 func architectureV2AppliedModuleOnNode(applied runtimeexecutor.ExecutionRequest, moduleRef string, binding nativehost.LocalTargetBinding) bool {

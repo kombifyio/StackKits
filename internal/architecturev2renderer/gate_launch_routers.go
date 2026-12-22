@@ -92,9 +92,16 @@ func gateLaunchRule(host string, kombify bool) string {
 }
 
 // renderGateLaunchRouters inserts the per-host Gate routers directly after
-// their governed marker. A template without the marker (the Cloud core, which
-// has no LAN listener and no Hub launch) is left as it is.
+// their governed marker. A template without the marker is left as it is; the
+// standalone Cloud core has its own insertion point.
 func renderGateLaunchRouters(unit RenderUnit, compose []byte) ([]byte, error) {
+	if unit.ModuleID() == cloudStandaloneCoreModuleID {
+		table, err := accessGateRoutes(unit)
+		if err != nil {
+			return nil, err
+		}
+		return renderCloudGateLaunchRouters(table, compose)
+	}
 	marker := []byte(gateLaunchRoutersMarker)
 	switch bytes.Count(compose, marker) {
 	case 0:
@@ -157,6 +164,65 @@ func basementGateLaunchLines(table accessgatetable.Table, domain string) ([]stri
 	}
 	return lines, nil
 }
+
+// cloudGateLaunchAnchorPattern is the governed label line the standalone Cloud
+// core's launch routers follow, with the indentation of its encoded template.
+var cloudGateLaunchAnchorPattern = regexp.MustCompile("(?m)^([ ]+)- " + regexp.QuoteMeta(cloudGateLaunchAnchor) + "\n")
+
+// cloudCoreCertResolverLabel is present exactly while the core routers order
+// their certificates themselves; the origin certificate variant has none.
+var cloudCoreCertResolverLabel = regexp.MustCompile(`(?m)^[ ]+- traefik[.]http[.]routers[.]stackkit-hub[.]tls[.]certresolver=stackkits\n`)
+
+// renderCloudGateLaunchRouters inserts the standalone Cloud core's per-host
+// Gate routers: one public listener, behind the remote gate, with the
+// certificate source of the core's own routers.
+func renderCloudGateLaunchRouters(table accessgatetable.Table, compose []byte) ([]byte, error) {
+	anchors := cloudGateLaunchAnchorPattern.FindAllSubmatchIndex(compose, -1)
+	if len(anchors) != 1 {
+		return nil, fail(ErrOutputChanged, "renderer.gate-launch-routers", "Cloud core template lacks its single Gate launch router insertion point")
+	}
+	match := anchors[0]
+	indent := string(compose[match[2]:match[3]])
+	resolver := cloudCoreCertResolverLabel.Match(compose)
+	var lines strings.Builder
+	for _, host := range gateLaunchHosts(table) {
+		if !basementDomainPattern.MatchString(host) || host != strings.ToLower(host) {
+			return nil, fail(ErrInvalidPlan, "renderer.gate-launch-routers", "gated host %q is not a plain lowercase host name", host)
+		}
+		sum := sha256.Sum256([]byte(host))
+		id := "stackkit-gate-" + hex.EncodeToString(sum[:])[:16]
+		labels := []string{
+			"rule=" + gateLaunchRule(host, hostAdmitsKombifyLaunch(table, host)),
+			fmt.Sprintf("priority=%d", gateLaunchPriority), "entrypoints=websecure", "tls=true",
+		}
+		if resolver {
+			labels = append(labels, "tls.certresolver=stackkits")
+		}
+		for _, label := range append(labels, "middlewares=stackkit-access-gate-remote@docker", "service=stackkit-gate") {
+			fmt.Fprintf(&lines, "%s- traefik.http.routers.%s.%s\n", indent, id, label)
+		}
+	}
+	out := append([]byte(nil), compose[:match[1]]...)
+	return append(append(out, lines.String()...), compose[match[1]:]...), nil
+}
+
+// stripCloudGateLaunchRouters removes the launch routers for the closed
+// artifact comparison. It admits exactly the routers the artifact's own route
+// table yields; the plan digest binds that table.
+func stripCloudGateLaunchRouters(content []byte) ([]byte, bool) {
+	stripped := cloudGateLaunchRouterLines.ReplaceAll(content, nil)
+	table, _, found, ok := accessGateRoutesFromArtifact(content)
+	if !ok {
+		return nil, false
+	}
+	if !found {
+		return content, bytes.Equal(stripped, content)
+	}
+	expected, err := renderCloudGateLaunchRouters(table, stripped)
+	return stripped, err == nil && bytes.Equal(expected, content)
+}
+
+var cloudGateLaunchRouterLines = regexp.MustCompile(`(?m)^[ ]+- traefik[.]http[.]routers[.]stackkit-gate-.*\n`)
 
 // renderJoinedGateLaunchRouters inserts the joined Cloud core's per-host Gate
 // routers after the governed marker, which the joined template always has.

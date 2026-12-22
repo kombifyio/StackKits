@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/tofu"
@@ -21,6 +22,8 @@ const (
 	openTofuEncryptionVersion = "v0"
 	maxOpenTofuStateBytes     = 128 << 20
 	maxOpenTofuStateListBytes = 4 << 20
+	unhealthyStartPatience    = 10 * time.Minute
+	unhealthyStartInterval    = 15 * time.Second
 )
 
 var publicStateAddressPattern = regexp.MustCompile(`^(?:module\.[A-Za-z0-9_-]+\.)*(?:data\.)?[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
@@ -487,18 +490,44 @@ func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, en
 	}
 	run.Init = stepRecord{ExitCode: initResult.ExitCode}
 	discardTofuOutput(initResult)
+	// On a slow server the first start of a new version can take longer than its
+	// own health check allows. The container keeps starting, so the same apply
+	// is asked again until it is healthy.
+	for patience := time.Now().Add(unhealthyStartPatience); ; {
+		err := r.planAndApply(ctx, runner, planPath, destroy, &run)
+		if err == nil {
+			break
+		}
+		var failure *ApplyExitFailure
+		if destroy || !errors.As(err, &failure) || !failure.unhealthy || time.Now().After(patience) {
+			return tofuRun{}, err
+		}
+		select {
+		case <-ctx.Done():
+			return tofuRun{}, err
+		case <-time.After(unhealthyStartInterval):
+		}
+	}
+	if run.StateSHA256, err = protectState(root); err != nil {
+		return tofuRun{}, err
+	}
+	return run, nil
+}
+
+// planAndApply plans one root and applies exactly that plan.
+func (r Runtime) planAndApply(ctx context.Context, runner *tofu.Executor, planPath string, destroy bool, run *tofuRun) error {
 	planResult, err := runner.Plan(ctx, PlanFile, destroy)
 	if err := requireTofuStep("plan", planResult, err); err != nil {
 		discardTofuOutput(planResult)
-		return tofuRun{}, err
+		return err
 	}
 	if err := requireEncryptedFile(planPath, "OpenTofu plan"); err != nil {
-		return tofuRun{}, err
+		return err
 	}
 	if r.PlanAdmission != nil {
 		if err := r.PlanAdmission(ctx, runner, PlanFile); err != nil {
 			discardTofuOutput(planResult)
-			return tofuRun{}, fmt.Errorf("OpenTofu plan admission: %w", err)
+			return fmt.Errorf("OpenTofu plan admission: %w", err)
 		}
 	}
 	changes := tofu.ParsePlanOutput(planResult.Stdout)
@@ -512,15 +541,12 @@ func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, en
 		applyResult, err := apply(ctx, PlanFile)
 		if err := requireTofuStep("apply", applyResult, err); err != nil {
 			discardTofuOutput(applyResult)
-			return tofuRun{}, err
+			return err
 		}
 		run.Apply = &stepRecord{ExitCode: applyResult.ExitCode}
 		discardTofuOutput(applyResult)
 	}
-	if run.StateSHA256, err = protectState(root); err != nil {
-		return tofuRun{}, err
-	}
-	return run, nil
+	return nil
 }
 
 func removeSavedPlan(filename string) error {

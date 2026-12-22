@@ -1263,7 +1263,11 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	if access.ClientTrust != nil && access.ClientTrust.LinuxProfilePath != "" {
 		fmt.Printf("Client trust: copy %s to a Linux NetworkManager client, review CA %s, then run sudo sh enroll-linux.sh --approve.\n", filepath.Join(wd, access.ClientTrust.LinuxProfilePath), access.ClientTrust.CAFingerprint)
 	}
-	printStackKitsMCPAccess(wd, access)
+	if local.member != nil {
+		printArchitectureV2MemberSignIn(wd, local.member.Custody)
+	} else {
+		printStackKitsMCPAccess(wd, access)
+	}
 	return checkpoint.finish(options.afterApply)
 }
 

@@ -139,41 +139,68 @@ func ObserveHistoricalStandaloneComposeContainerCustody(
 	workspace string,
 	deployment SelectedPaaSWorkloadDeployment,
 ) (map[string]string, error) {
-	operations, err := NewOSStandaloneComposeWorkloadOperations(workspace)
+	bundle, statuses, err := historicalStandaloneComposeStatuses(ctx, workspace, deployment)
 	if err != nil {
 		return nil, err
 	}
+	return standaloneComposeContainerIdentities(bundle.Components, statuses, true)
+}
+
+// VerifyHistoricalStandaloneComposeWorkload requires that every component of
+// the signed bundle runs from its pinned image and passes its health check. It
+// reads the containers only and makes no claim about the application's route.
+func VerifyHistoricalStandaloneComposeWorkload(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) error {
+	bundle, statuses, err := historicalStandaloneComposeStatuses(ctx, workspace, deployment)
+	if err != nil {
+		return err
+	}
+	_, err = observeStandaloneComposeComponentsWithIdentity(bundle.Components, statuses, true)
+	return err
+}
+
+func historicalStandaloneComposeStatuses(
+	ctx context.Context,
+	workspace string,
+	deployment SelectedPaaSWorkloadDeployment,
+) (architecturev2renderer.ApplicationDeliveryBundleDescriptor, map[string]standaloneComposePS, error) {
+	fail := func(err error) (architecturev2renderer.ApplicationDeliveryBundleDescriptor, map[string]standaloneComposePS, error) {
+		return architecturev2renderer.ApplicationDeliveryBundleDescriptor{}, nil, err
+	}
+	operations, err := NewOSStandaloneComposeWorkloadOperations(workspace)
+	if err != nil {
+		return fail(err)
+	}
 	o, ok := operations.(*osStandaloneComposeWorkloadOperations)
 	if !ok {
-		return nil, errors.New("standalone Compose operations have an unexpected implementation")
+		return fail(errors.New("standalone Compose operations have an unexpected implementation"))
 	}
 	if deployment.RuntimeAdapter.ID != standaloneComposeAdapterRef || deployment.RuntimeAdapter.ModuleRef != standaloneComposeModuleRef {
-		return nil, errors.New("deployment is not bound to the selected workload adapter")
+		return fail(errors.New("deployment is not bound to the selected workload adapter"))
 	}
 	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
 	if err != nil {
-		return nil, fmt.Errorf("validate standalone workload bundle: %w", err)
+		return fail(fmt.Errorf("validate standalone workload bundle: %w", err))
 	}
 	if bundle.WorkloadRef != deployment.WorkloadRef || bundle.ModuleRef != deployment.ModuleRef ||
 		bundle.SiteRef != deployment.SiteRef || bundle.NodeRef != deployment.NodeRef {
-		return nil, errors.New("standalone workload bundle differs from the authorized deployment")
+		return fail(errors.New("standalone workload bundle differs from the authorized deployment"))
 	}
 	name := standaloneComposeProjectName(bundle)
 	project := standaloneComposeProject{
 		name: name, directory: standaloneComposeProjectDirectory(o.workspaceRoot, name), bundle: bundle,
 	}
 	if err := requirePlainStandaloneComposeFiles(project.directory); err != nil {
-		return nil, err
+		return fail(err)
 	}
 	raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
 	if err != nil {
-		return nil, fmt.Errorf("standalone Docker Compose custody observation failed: %w", err)
+		return fail(fmt.Errorf("standalone Docker Compose custody observation failed: %w", err))
 	}
 	statuses, err := parseStandaloneComposeStatuses(raw)
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
-	return standaloneComposeContainerIdentities(bundle.Components, statuses, true)
+	return bundle, statuses, nil
 }
 
 func requirePlainStandaloneComposeFiles(directory string) error {

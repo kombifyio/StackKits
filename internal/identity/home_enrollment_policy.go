@@ -34,7 +34,21 @@ type HomeEnrollmentPolicy struct {
 	RateLimitAttempts    int
 	RateLimitWindow      time.Duration
 	CustodyClasses       []string
+	// FirstDevice admits the Owner's first device with their passkey alone. It
+	// is set exactly for a standalone Cloud home, which has no LAN enrollment
+	// listener and so no other way to a first device.
+	FirstDevice bool
 }
+
+// The two enrollment forms of a home. A home with a LAN lets its enrollment
+// listener attest "at home" and admits no first device by passkey alone; a
+// standalone Cloud home is always away and admits the Owner's first device
+// after a passkey sign-in at the home's own sign-in site.
+const (
+	homeAttestationLANListener = "authority-lan-listener"
+	homeAttestationNone        = "none"
+	homeFirstDeviceOwner       = "owner-passkey"
+)
 
 // HomeEnrollmentUndoWindow is #HomelabIdentityLifetimesV1.enrollmentUndoSeconds.
 const HomeEnrollmentUndoWindow = 24 * time.Hour
@@ -43,11 +57,21 @@ const HomeEnrollmentUndoWindow = 24 * time.Hour
 // its confirmation before it lapses.
 const HomeEnrollmentPendingLifetime = 24 * time.Hour
 
+// An Owner of a standalone Cloud home who lost every device comes back with a
+// passkey alone after HomeOwnerReturnDelay, within HomeOwnerReturnWindow. The
+// times are those of a recovery started from a device (RecoveryDeviceDelay,
+// RecoveryRequestWindow).
+const (
+	HomeOwnerReturnDelay  = RecoveryDeviceDelay
+	HomeOwnerReturnWindow = RecoveryRequestWindow
+)
+
 type homeDeviceEnrollmentContract struct {
 	Mode             string `json:"mode"`
 	AuthoritySiteRef string `json:"authoritySiteRef"`
 	AccountBinding   string `json:"accountBinding"`
 	HomeAttestation  string `json:"homeAttestation"`
+	FirstDevice      string `json:"firstDevice,omitempty"`
 	AtHome           struct {
 		Approval          string   `json:"approval"`
 		Notify            []string `json:"notify"`
@@ -83,16 +107,8 @@ type homeDeviceEnrollmentContract struct {
 // RecordHomeEnrollmentPolicy records identity.deviceEnrollment of the plan
 // Apply runs with for the core's enrollment routes. It runs on the host.
 func RecordHomeEnrollmentPolicy(root string) error {
-	raw, err := readHomePrivate(root, homeResolvedPlanPath, homeResolvedPlanMaxBytes)
+	plan, err := readAppliedHomeIdentityPlan(root)
 	if err != nil {
-		return err
-	}
-	var plan struct {
-		Identity struct {
-			DeviceEnrollment json.RawMessage `json:"deviceEnrollment"`
-		} `json:"identity"`
-	}
-	if err := json.Unmarshal(raw, &plan); err != nil {
 		return err
 	}
 	policy := plan.Identity.DeviceEnrollment
@@ -100,6 +116,62 @@ func RecordHomeEnrollmentPolicy(root string) error {
 		policy = json.RawMessage("null")
 	}
 	return writeHomePrivate(root, homeEnrollmentPolicyPath, policy, false)
+}
+
+// RecordCloudHomeEnrollmentPolicy records the enrollment policy of a
+// standalone Cloud home, which is its own Authority. Its StackSpec has no
+// deviceEnrollment to choose: the rules are those of every home, except that
+// nothing attests "at home" and the Owner's first device is admitted by their
+// passkey. A home an earlier release set up gets the policy with its next
+// Apply. It runs on the host.
+func RecordCloudHomeEnrollmentPolicy(root string) error {
+	plan, err := readAppliedHomeIdentityPlan(root)
+	if err != nil {
+		return err
+	}
+	raw, err := json.Marshal(cloudHomeEnrollmentContract(plan.Identity.HumanAuthoritySiteRef))
+	if err != nil {
+		return err
+	}
+	return writeHomePrivate(root, homeEnrollmentPolicyPath, raw, false)
+}
+
+type appliedHomeIdentityPlan struct {
+	Identity struct {
+		HumanAuthoritySiteRef string          `json:"humanAuthoritySiteRef"`
+		DeviceEnrollment      json.RawMessage `json:"deviceEnrollment"`
+	} `json:"identity"`
+}
+
+func readAppliedHomeIdentityPlan(root string) (appliedHomeIdentityPlan, error) {
+	var plan appliedHomeIdentityPlan
+	raw, err := readHomePrivate(root, homeResolvedPlanPath, homeResolvedPlanMaxBytes)
+	if err != nil {
+		return plan, err
+	}
+	return plan, json.Unmarshal(raw, &plan)
+}
+
+func cloudHomeEnrollmentContract(authoritySiteRef string) homeDeviceEnrollmentContract {
+	c := homeDeviceEnrollmentContract{
+		Mode: "person", AuthoritySiteRef: authoritySiteRef, AccountBinding: "homelab-account",
+		HomeAttestation: homeAttestationNone, FirstDevice: homeFirstDeviceOwner,
+		Completion: "client-probes-every-enabled-path", PrivilegedAccountPasskeys: "device-bound-where-offered",
+		RequireDeviceGeneratedKey: true, RequirePossessionProof: true,
+		CustodyClasses:       []string{HomeCustodyHardware, HomeCustodyOSProtected, HomeCustodySoftware},
+		MaxDevicesPerAccount: 16,
+	}
+	c.AtHome.Approval, c.AtHome.Notify = "automatic", []string{"own-devices", "owner"}
+	c.AtHome.UndoWindowSeconds = int(HomeEnrollmentUndoWindow / time.Second)
+	c.Away.Approval, c.Away.Confirmers = "step-up-confirmation", []string{"own-enrolled-device", "owner"}
+	c.RateLimit.Attempts, c.RateLimit.WindowSeconds = 5, 3600
+	c.Revocation.ByPerson, c.Revocation.ByOwner = "own-devices", "all-devices"
+	c.Revocation.Ends = []string{"sessions", "app-passes", "app-oidc-sessions", "vpn-peers"}
+	c.Lifetimes.RegistryEntryUnusedSeconds = int(HomeDeviceRegistryEntryUnused / time.Second)
+	c.Lifetimes.DeviceLifetimeSeconds = int(HomeDeviceCredentialLifetime / time.Second)
+	c.Lifetimes.DPoPProofSeconds = int(HomeDeviceProofWindow / time.Second)
+	c.Lifetimes.UserVerificationSeconds = int(HomeDeviceUserVerificationInterval / time.Second)
+	return c
 }
 
 // LoadHomeEnrollmentPolicy reads the recorded identity.deviceEnrollment of the
@@ -124,11 +196,14 @@ func LoadHomeEnrollmentPolicy(root string) (HomeEnrollmentPolicy, error) {
 		MaxDevicesPerAccount: contract.MaxDevicesPerAccount, RateLimitAttempts: contract.RateLimit.Attempts,
 		RateLimitWindow: time.Duration(contract.RateLimit.WindowSeconds) * time.Second,
 		CustodyClasses:  append([]string(nil), contract.CustodyClasses...),
+		FirstDevice:     contract.FirstDevice == homeFirstDeviceOwner,
 	}, nil
 }
 
 func admissibleHomeEnrollmentContract(c homeDeviceEnrollmentContract) bool {
-	if c.Mode != "person" || c.AuthoritySiteRef == "" || c.AccountBinding != "homelab-account" || c.HomeAttestation != "authority-lan-listener" ||
+	if c.Mode != "person" || c.AuthoritySiteRef == "" || c.AccountBinding != "homelab-account" ||
+		!(c.HomeAttestation == homeAttestationLANListener && c.FirstDevice == "") &&
+			!(c.HomeAttestation == homeAttestationNone && c.FirstDevice == homeFirstDeviceOwner) ||
 		c.AtHome.Approval != "automatic" || !slices.Equal(c.AtHome.Notify, []string{"own-devices", "owner"}) ||
 		c.AtHome.UndoWindowSeconds != int(HomeEnrollmentUndoWindow/time.Second) ||
 		c.Away.Approval != "step-up-confirmation" || !slices.Equal(c.Away.Confirmers, []string{"own-enrolled-device", "owner"}) ||

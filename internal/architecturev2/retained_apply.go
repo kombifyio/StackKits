@@ -1,0 +1,234 @@
+package architecturev2
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/kombifyio/stackkits/contracts/runtimeapply"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
+)
+
+// RetainedApplyRecord is the part of a persisted Apply result that names what
+// was applied. It is read by field, so a result written by any release stays
+// readable, and it is untrusted until the caller has verified the owner's
+// signature over the exact bytes ResultHash addresses.
+type RetainedApplyRecord struct {
+	Binding               generationartifact.PlanBinding
+	ManifestHash          string
+	GenerationReceiptHash string
+	ResultHash            string
+	AppliedAt             time.Time
+	Workloads             []AppliedWorkloadIdentity
+	artifactSetHash       string
+	requestDigest         string
+}
+
+// RetainedArtifact is one generated file of a signed Apply with its content.
+type RetainedArtifact struct {
+	ID, Path, Kind, Format, Mode, SHA256 string
+	ExecutionClass, OwnerKind            string
+	ModuleRef, UnitRef, InstanceRef      string
+	OutputRef                            string
+	SiteRefs, NodeRefs                   []string
+	Content                              []byte
+}
+
+// RetainedApply is the last state this node was brought to: the signed result
+// plus every generated file it bound, byte for byte. It reads neither the
+// StackSpec nor the output directory and needs no compiler, so it does not age
+// with a release. It never authorizes an Apply.
+type RetainedApply struct {
+	RetainedApplyRecord
+	KitSlug    string
+	OutputRoot string
+	// OffsiteTargetSites are the Sites the Apply bound to an off-site backup
+	// target.
+	OffsiteTargetSites []string
+	artifacts          []RetainedArtifact
+}
+
+// Artifacts returns a defensive copy of the generated files.
+func (a RetainedApply) Artifacts() []RetainedArtifact {
+	result := slices.Clone(a.artifacts)
+	for index := range result {
+		result[index].SiteRefs = slices.Clone(result[index].SiteRefs)
+		result[index].NodeRefs = slices.Clone(result[index].NodeRefs)
+		result[index].Content = slices.Clone(result[index].Content)
+	}
+	return result
+}
+
+// InspectRetainedApplyRecord reads the identity of one persisted Apply result.
+func InspectRetainedApplyRecord(signedResult []byte) (RetainedApplyRecord, error) {
+	var envelope struct {
+		APIVersion            string                         `json:"apiVersion"`
+		Kind                  string                         `json:"kind"`
+		Binding               generationartifact.PlanBinding `json:"binding"`
+		ManifestHash          string                         `json:"manifestHash"`
+		GenerationReceiptHash string                         `json:"generationReceiptHash"`
+		ArtifactSetHash       string                         `json:"artifactSetHash"`
+		SharedRequestDigest   string                         `json:"sharedRequestDigest"`
+		AppliedAt             string                         `json:"appliedAt"`
+		AppliedWorkloads      []AppliedWorkloadIdentity      `json:"appliedWorkloads"`
+	}
+	if err := json.Unmarshal(signedResult, &envelope); err != nil {
+		return RetainedApplyRecord{}, fmt.Errorf("decode retained Apply result: %w", err)
+	}
+	if envelope.APIVersion != verifiedApplyResultAPIVersion || envelope.Kind != verifiedApplyResultKind {
+		return RetainedApplyRecord{}, errors.New("retained Apply result has an unsupported contract")
+	}
+	at, err := time.Parse(time.RFC3339Nano, envelope.AppliedAt)
+	if err != nil || at.IsZero() {
+		return RetainedApplyRecord{}, errors.New("retained Apply result has no Apply time")
+	}
+	for _, hash := range []string{envelope.ManifestHash, envelope.GenerationReceiptHash, envelope.ArtifactSetHash} {
+		if !validApplySHA256(hash) {
+			return RetainedApplyRecord{}, errors.New("retained Apply result does not name its exact generation")
+		}
+	}
+	digest := sha256.Sum256(signedResult)
+	return RetainedApplyRecord{
+		Binding: envelope.Binding, ManifestHash: envelope.ManifestHash,
+		GenerationReceiptHash: envelope.GenerationReceiptHash,
+		ResultHash:            "sha256:" + hex.EncodeToString(digest[:]), AppliedAt: at.UTC(),
+		Workloads:       cloneAppliedWorkloadIdentities(envelope.AppliedWorkloads),
+		artifactSetHash: envelope.ArtifactSetHash, requestDigest: envelope.SharedRequestDigest,
+	}, nil
+}
+
+// LoadRetainedApply opens the generated files the Apply kept beside its result.
+// Their set hash is part of the signed result, so nothing else in the capsule
+// has to be understood or trusted.
+func (j *ProductApplyFileJournal) LoadRetainedApply(ctx context.Context, record RetainedApplyRecord) (RetainedApply, error) {
+	if !validApplySHA256(record.requestDigest) {
+		return RetainedApply{}, errors.New("retained Apply result keeps no copy of its generated files")
+	}
+	_, data, err := j.readProductApplyRecovery(ctx, record.requestDigest)
+	if err != nil {
+		return RetainedApply{}, err
+	}
+	var capsule struct {
+		OutputRoot string `json:"output_root"`
+		Request    struct {
+			Artifacts []applyArtifactSnapshot `json:"artifacts"`
+		} `json:"request"`
+	}
+	if err := json.Unmarshal(data, &capsule); err != nil {
+		return RetainedApply{}, fmt.Errorf("decode the generated files of the retained Apply: %w", err)
+	}
+	setHash, err := hashApplyArtifactSet(capsule.Request.Artifacts)
+	if err != nil {
+		return RetainedApply{}, fmt.Errorf("verify the generated files of the retained Apply: %w", err)
+	}
+	if setHash != record.artifactSetHash {
+		return RetainedApply{}, errors.New("the generated files of the retained Apply differ from its signed result")
+	}
+	result := RetainedApply{RetainedApplyRecord: record, artifacts: make([]RetainedArtifact, 0, len(capsule.Request.Artifacts))}
+	for _, artifact := range capsule.Request.Artifacts {
+		result.artifacts = append(result.artifacts, RetainedArtifact{
+			ID: artifact.ID, Path: artifact.Path, Kind: artifact.Kind, Format: artifact.Format, Mode: artifact.Mode, SHA256: artifact.SHA256,
+			ExecutionClass: artifact.ExecutionClass, OwnerKind: artifact.OwnerKind,
+			ModuleRef: artifact.ModuleRef, UnitRef: artifact.UnitRef, InstanceRef: artifact.InstanceRef, OutputRef: artifact.OutputRef,
+			SiteRefs: artifact.SiteRefs, NodeRefs: artifact.NodeRefs, Content: artifact.Content,
+		})
+	}
+	if err := result.readSignedPlan(); err != nil {
+		return RetainedApply{}, err
+	}
+	if capsule.OutputRoot != result.OutputRoot {
+		return RetainedApply{}, errors.New("the retained Apply names another output root than its signed plan")
+	}
+	return result, nil
+}
+
+// ApplyUnfinishedSince reports an Apply that wrote its journal after the given
+// Apply and neither completed nor was rolled back. It reads the records by
+// field, so one written by any release counts.
+func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, applied time.Time) (unfinished bool, returnErr error) {
+	if err := validateProductApplyJournalContext(ctx); err != nil {
+		return false, err
+	}
+	j.mu.RLock()
+	defer j.mu.RUnlock()
+	if j.root == nil {
+		return false, errors.New("Product Apply journal is closed")
+	}
+	transaction, err := j.root.BeginTransaction()
+	if err != nil {
+		return false, fmt.Errorf("begin Product Apply journal inspection: %w", err)
+	}
+	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
+	if exists, _, err := transaction.Exists(productApplyJournalRoot); err != nil || !exists {
+		return false, err
+	}
+	entries, err := transaction.Walk(productApplyJournalRoot)
+	if err != nil {
+		return false, fmt.Errorf("read the Product Apply journal: %w", err)
+	}
+	for _, entry := range entries {
+		if path.Dir(entry.Path) != productApplyJournalRoot || !entry.Info.Mode().IsRegular() || !entry.Info.ModTime().After(applied) ||
+			!strings.HasSuffix(entry.Path, ".json") || strings.HasSuffix(entry.Path, ".recovery.json") {
+			continue
+		}
+		data, _, err := transaction.ReadStable(entry.Path)
+		if err != nil {
+			return false, fmt.Errorf("read Product Apply journal record: %w", err)
+		}
+		var record struct {
+			Snapshot struct {
+				State runtimeapply.OperationState `json:"state"`
+			} `json:"snapshot"`
+		}
+		if err := json.Unmarshal(data, &record); err != nil {
+			return false, fmt.Errorf("decode Product Apply journal record: %w", err)
+		}
+		if record.Snapshot.State != runtimeapply.OperationCompleted && record.Snapshot.State != runtimeapply.OperationCompensated {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// readSignedPlan takes the kit, the output root and the off-site targets from
+// the plan inside the signed file set; the capsule's own output root is not
+// signed.
+func (a *RetainedApply) readSignedPlan() error {
+	for _, artifact := range a.artifacts {
+		if artifact.OwnerKind != "plan" {
+			continue
+		}
+		var plan struct {
+			PlanHash string `json:"planHash"`
+			Kit      struct {
+				Slug string `json:"slug"`
+			} `json:"kit"`
+			Generation struct {
+				OutputRoot string `json:"outputRoot"`
+			} `json:"generation"`
+			OffsiteTargets map[string]map[string]json.RawMessage `json:"externalBackupTargetBindings"`
+		}
+		if err := json.Unmarshal(artifact.Content, &plan); err != nil {
+			return fmt.Errorf("read the plan of the retained Apply: %w", err)
+		}
+		if plan.PlanHash != a.Binding.PlanHash || plan.Generation.OutputRoot == "" {
+			return errors.New("the plan of the retained Apply differs from its signed result or names no output root")
+		}
+		a.KitSlug, a.OutputRoot = plan.Kit.Slug, plan.Generation.OutputRoot
+		for site, targets := range plan.OffsiteTargets {
+			if len(targets) != 0 {
+				a.OffsiteTargetSites = append(a.OffsiteTargetSites, site)
+			}
+		}
+		slices.Sort(a.OffsiteTargetSites)
+		return nil
+	}
+	return errors.New("the retained Apply keeps no plan")
+}

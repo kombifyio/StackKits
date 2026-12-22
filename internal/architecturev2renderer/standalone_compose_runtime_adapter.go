@@ -68,8 +68,10 @@ func validateStandaloneComposeRuntimeAdapterUnit(unit RenderUnit, contract Rende
 	}
 	siteRef, hasSite := unit.SiteRef()
 	nodeRef, hasNode := unit.NodeRef()
+	// A Modern Homelab that places an application on its Cloud site has one
+	// adapter on each node, so the governed set may name both.
 	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) || !exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
+		!containsExact(unit.LogicalSiteRefs(), siteRef) || !containsExact(unit.LogicalNodeRefs(), nodeRef) {
 		return selectedPaaSAdapterBundle{}, fail(ErrInvalidPlan, path+".instances", "standalone Compose adapter requires one exact node-local target")
 	}
 	if _, present := unit.DaemonRef(); present {

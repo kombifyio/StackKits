@@ -415,22 +415,23 @@ func verifyArchitectureV2LocalState(
 	if len(appliedRequests) == 1 {
 		appliedRequest = appliedRequests[0]
 	}
-	// The owner-bound Verify never runs for the joined core, which has no
-	// local owner binding (brief M2b G29): backup, restore and upgrade build
-	// on that binding and stay refused on a Modern Homelab. Its nodes are
-	// verified by verifyArchitectureV2ModernState. Offline callers load no
-	// applied request, so the plan's own runtime instances decide before any
-	// custody read.
+	// The owner-bound Verify never runs for a plan with the joined core, which
+	// has no local owner binding (brief M2b G29): the lifecycle commands that
+	// build on it stay refused on a Modern Homelab. Its nodes are verified by
+	// verifyArchitectureV2ModernState, and the backup of its Home node by
+	// verifyArchitectureV2LocalBackupState (brief B1a). Offline callers load
+	// no applied request, so the plan's own runtime instances decide before
+	// any custody read.
 	joined := "stackkits-cloud-core-joined-runtime"
 	for _, target := range appliedRequest.RuntimeTargets {
 		if target.ModuleRef == joined {
-			return architectureV2OwnerVerifySummary{}, nil, errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")
+			return architectureV2OwnerVerifySummary{}, nil, modernLocalLifecycleRefusal(workspaceRoot)
 		}
 	}
 	if len(appliedRequest.RuntimeTargets) == 0 {
 		for _, instance := range plan.ApplyRequirements().RuntimeInstances {
 			if instance.ModuleRef == joined {
-				return architectureV2OwnerVerifySummary{}, nil, errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")
+				return architectureV2OwnerVerifySummary{}, nil, modernLocalLifecycleRefusal(workspaceRoot)
 			}
 		}
 	}

@@ -20,12 +20,23 @@ import (
 // 24 hour undo. Away, the entry waits for a passkey step-up from the
 // person's own enrolled device, or the Owner's at the Authority when the
 // person has none.
+//
+// A standalone Cloud home has no LAN, so every enrollment is away. There the
+// Owner's first device needs nobody else: while the registry holds no active
+// device of the Owner, the Owner's own passkey sign-in, with user verification
+// at this home's sign-in site, admits it at once. Nobody else comes in this
+// way: a member waits for the Owner, and an emptied registry still asks for
+// the Owner's passkey. An Owner who lost every device has none to confirm
+// with. Their new browser waits HomeOwnerReturnDelay like any other, every
+// device of the Owner is told and can decline it, and then a second passkey
+// sign-in with the same device key completes it.
 
 // Notice kinds and states (records the device clients and the State Console
 // deliver; Web Push and the Companion Feed are later slices).
 const (
 	HomeNoticeEnrolledAtHome    = "enrolled-at-home"
 	HomeNoticeEnrollmentPending = "enrollment-pending"
+	HomeNoticePasskeyEnrolled   = "enrolled-by-passkey"
 
 	HomeNoticeOpen      = "open"
 	HomeNoticeUndone    = "undone"
@@ -50,11 +61,11 @@ var (
 	ErrHomeDeviceCapReached      = errors.New("identity: this account has reached its device limit; revoke a device first")
 	ErrHomeEnrollmentPending     = errors.New("identity: this device's enrollment waits for its confirmation")
 	ErrHomeNoticeNotFound        = errors.New("identity: no open notice with this id is visible to this caller")
-	// ErrHomeActorInUndoWindow refuses a device enrolled at home less than
-	// 24 hours ago when it acts on another device: within its own undo window
+	// ErrHomeActorInUndoWindow refuses a device enrolled at home, or by the
+	// Owner's passkey after the wait, less than 24 hours ago when it acts on another device: within its own undo window
 	// it may revoke only itself, so a device enrolled by someone else cannot
 	// lock the person out before they undo it.
-	ErrHomeActorInUndoWindow = errors.New("identity: a device enrolled at home within the last 24 hours can revoke only itself")
+	ErrHomeActorInUndoWindow = errors.New("identity: a device enrolled without another device's confirmation within the last 24 hours can revoke only itself")
 )
 
 // HomeEnrollmentSubmission is one enrollment as the server observed it.
@@ -134,7 +145,8 @@ func HomeDeviceEnrollmentNonce(thumbprint, proofID string) string {
 // possession and the person's fresh passkey sign-in against the current
 // Home trust, applies the rate limit and the device cap of the applied
 // #DeviceEnrollmentPolicy, and records the entry: active with its first
-// credential at home, pending away. Every failure before the decision is
+// credential at home or as the Owner's first device of a standalone Cloud
+// home, pending away. Every failure before the decision is
 // ErrHomeAccessDenied; the decision's own refusals are their named errors.
 // It fails closed whenever the trust, the registry or the policy is not
 // current (partition rule).
@@ -177,9 +189,12 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 	if err != nil {
 		return HomeEnrollmentOutcome{}, err
 	}
-	if !slices.Contains(policy.CustodyClasses, submission.Custody) {
+	if !slices.Contains(policy.CustodyClasses, submission.Custody) || submission.Home && policy.FirstDevice {
 		return deny()
 	}
+	// Only the Owner's account can be admitted as the first device; whether it
+	// is one is decided under the registry lock.
+	mayBeFirst := policy.FirstDevice && account == trust.PocketID.Subject
 	v.mu.Lock()
 	fresh := v.rememberLocked(proof.Thumbprint, proof.ID, now.Add(homeRenewalReplayRetention), now)
 	v.mu.Unlock()
@@ -187,7 +202,7 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		return deny()
 	}
 	var issuer homeDeviceIssuer
-	if submission.Home {
+	if submission.Home || mayBeFirst {
 		if issuer, err = ensureHomeDeviceIssuer(v.root, now); err != nil {
 			return deny()
 		}
@@ -216,6 +231,7 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		}
 		notice.Kind, notice.ActionUntil, notice.StepUp = HomeNoticeEnrollmentPending, until, &action
 	}
+	enrolled := submission.Home
 	var refusal error
 	err = updateHomeDeviceRegistry(v.root, func(registry *homeDeviceRegistry) error {
 		pruneHomeRegistry(registry, now, policy.RateLimitWindow, account)
@@ -229,9 +245,27 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 			return ErrHomeEnrollmentRateLimited
 		}
 		registry.Attempts = append(registry.Attempts, homeEnrollmentAttempt{Account: account, At: now})
-		refusal = admitHomeEnrollment(registry, device, policy, now)
+		// Waiting entries the Owner's passkey replaces do not stand in the way
+		// of the new one, but they stay when it is refused.
+		admission := *registry
+		var superseded []string
+		if mayBeFirst && admitByOwnerPasskey(registry, &device, &notice, now) {
+			enrolled, admission.Devices = true, nil
+			for _, existing := range registry.Devices {
+				if supersededByPasskey(existing, device, now) {
+					superseded = append(superseded, existing.ID)
+				} else {
+					admission.Devices = append(admission.Devices, existing)
+				}
+			}
+		}
+		refusal = admitHomeEnrollment(&admission, device, policy, now)
 		if refusal != nil {
 			return nil
+		}
+		devicesBefore, noticesBefore := slices.Clone(registry.Devices), slices.Clone(registry.Notices)
+		for _, id := range superseded {
+			resolveHomeNotices(registry, id, HomeNoticeClosed, device.ID, now)
 		}
 		for _, other := range registry.Devices {
 			if other.AccountSubject == account && other.ID != device.ID && other.Active(now) {
@@ -240,20 +274,19 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		}
 		kept := registry.Devices[:0]
 		for _, existing := range registry.Devices {
-			if existing.ID != device.ID {
+			if existing.ID != device.ID && !slices.Contains(superseded, existing.ID) {
 				kept = append(kept, existing)
 			}
 		}
 		registry.Devices = append(kept, device)
 		registry.Notices = append(registry.Notices, notice)
 		// Only the response carries this hint. The eligible confirmer can change.
-		if !submission.Home {
+		if !enrolled {
 			notice.Confirmer = homeConfirmer(registry.Devices, device, now)
 		}
 		if homeRegistrySize(*registry) > homeDeviceRegistryGrowthBytes {
 			// Keep the counted attempt; refuse the entry.
-			registry.Devices = registry.Devices[:len(registry.Devices)-1]
-			registry.Notices = registry.Notices[:len(registry.Notices)-1]
+			registry.Devices, registry.Notices = devicesBefore, noticesBefore
 			refusal = ErrHomeRegistryFull
 		}
 		return nil
@@ -269,7 +302,7 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 	}
 	invalidateHomeVerifier(v.root)
 	outcome := HomeEnrollmentOutcome{Status: "pending", Device: device, Notice: notice}
-	if submission.Home {
+	if enrolled {
 		credential, mintErr := issuer.mint(device, now)
 		if mintErr != nil {
 			return deny()
@@ -277,6 +310,37 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		outcome.Status, outcome.Credential, outcome.VPN = "enrolled", &credential, homeVPNAnnouncement(v.root)
 	}
 	return outcome, nil
+}
+
+// admitByOwnerPasskey decides the two ways the Owner's passkey alone admits a
+// device on a standalone Cloud home: as the first device, while the Owner has
+// no active one, and after the wait, when the same key asks again. Otherwise
+// the entry stays pending and records when its wait ends.
+func admitByOwnerPasskey(registry *homeDeviceRegistry, device *HomeDevice, notice *HomeEnrollmentNotice, now time.Time) bool {
+	mode := HomeApprovalFirstDevice
+	if slices.ContainsFunc(registry.Devices, func(other HomeDevice) bool {
+		return other.AccountSubject == device.AccountSubject && other.Active(now)
+	}) {
+		waiting, _ := findHomeDevice(registry.Devices, device.ID)
+		if waiting.AccountSubject != device.AccountSubject || !waiting.Pending(now) || waiting.Approval.PasskeyFrom == nil || now.Before(*waiting.Approval.PasskeyFrom) {
+			from := now.Add(HomeOwnerReturnDelay)
+			until := from.Add(HomeOwnerReturnWindow)
+			device.Approval.PasskeyFrom, device.Approval.PendingUntil, notice.ActionUntil = &from, &until, until
+			return false
+		}
+		mode = HomeApprovalOwnerReturn
+	}
+	device.Approval = HomeDeviceApproval{Mode: mode, At: &now}
+	notice.Kind, notice.ActionUntil, notice.StepUp = HomeNoticePasskeyEnrolled, now.Add(HomeEnrollmentUndoWindow), nil
+	return true
+}
+
+// supersededByPasskey reports the account's own waiting entry of the same key
+// or name, which ends when the Owner's passkey admits device: the browser that
+// made it asks again with the same key.
+func supersededByPasskey(existing, device HomeDevice, now time.Time) bool {
+	return existing.AccountSubject == device.AccountSubject && existing.Pending(now) &&
+		(existing.ID == device.ID || existing.Name == device.Name)
 }
 
 // admitHomeEnrollment applies the registry rules to a new entry: a revoked
@@ -359,12 +423,21 @@ func (v *HomeVerifier) ConfirmEnrollmentFromDevice(caller HomeAuthentication, de
 			return HomeDevice{}, ErrHomeNoticeNotFound
 		}
 	}
-	confirmingActive := func(devices []HomeDevice) bool {
+	confirmingActive := func(devices []HomeDevice) error {
 		confirming, ok := findHomeDevice(devices, caller.Device)
-		return ok && confirming.Active(now) && confirming.AccountSubject == caller.Subject
+		if !ok || !confirming.Active(now) || confirming.AccountSubject != caller.Subject {
+			return ErrHomeAccessDenied
+		}
+		// A device that came back by passkey alone brings in no other device
+		// while the Owner's other devices can still undo it: the confirmed one
+		// would be outside that window and could revoke them.
+		if confirming.Approval.Mode == HomeApprovalOwnerReturn && now.Before(confirming.EnrolledAt.Add(HomeEnrollmentUndoWindow)) {
+			return ErrHomeActorInUndoWindow
+		}
+		return nil
 	}
-	if !confirmingActive(registry.Devices) {
-		return HomeDevice{}, ErrHomeAccessDenied
+	if err := confirmingActive(registry.Devices); err != nil {
+		return HomeDevice{}, err
 	}
 	action, err := homeEnrollConfirmAction(pending)
 	if err != nil {
@@ -378,8 +451,8 @@ func (v *HomeVerifier) ConfirmEnrollmentFromDevice(caller HomeAuthentication, de
 		mode = HomeApprovalOwner
 	}
 	return confirmHomeEnrollment(v.root, pending, action, mode, caller.Device, now, func(registry *homeDeviceRegistry, entry HomeDevice) error {
-		if !confirmingActive(registry.Devices) {
-			return ErrHomeAccessDenied
+		if err := confirmingActive(registry.Devices); err != nil {
+			return err
 		}
 		// The person's own device confirms whenever one became active.
 		if byOwner && homeConfirmer(registry.Devices, entry, now) != HomeConfirmerOwner {
@@ -557,14 +630,16 @@ func homeNoticeActionable(notice HomeEnrollmentNotice, device HomeDevice, now ti
 }
 
 // homeActorInUndoWindow reports whether the acting device (not the local
-// Owner console) was enrolled at home less than 24 hours ago. A device
-// confirmed by a step-up is outside this rule.
+// Owner console) was enrolled at home, or by the Owner's passkey after the
+// wait, less than 24 hours ago. A device confirmed by a step-up and a first
+// device are outside this rule: the first had another device's consent, the
+// second no other device to protect.
 func homeActorInUndoWindow(devices []HomeDevice, actor HomeActor, now time.Time) bool {
 	if actor.Device == "" {
 		return false
 	}
 	device, ok := findHomeDevice(devices, actor.Device)
-	return !ok || device.Approval.Mode == HomeApprovalHome && now.Before(device.EnrolledAt.Add(HomeEnrollmentUndoWindow))
+	return !ok || (device.Approval.Mode == HomeApprovalHome || device.Approval.Mode == HomeApprovalOwnerReturn) && now.Before(device.EnrolledAt.Add(HomeEnrollmentUndoWindow))
 }
 
 // homeConfirmer is who confirms a pending entry now: the person's own

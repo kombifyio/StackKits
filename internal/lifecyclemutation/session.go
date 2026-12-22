@@ -208,12 +208,12 @@ func (session *Session) transitionWithUpgradeData(
 	restoreActivation *RestoreActivationState,
 	upgradeDataActivation *UpgradeDataActivationState,
 ) error {
-	if (expected == PhaseRollbackGenerateStarted || expected == PhaseRollbackGenerateDone) && next == PhaseRollbackStarted {
+	if priorReleaseReplayPhase(expected) && next == PhaseRollbackStarted {
 		if err := session.RequirePreApplyUpgradeRollback(); err != nil {
 			return err
 		}
 		if session.claimLock == nil {
-			return errors.New("rollback Generate restart requires exclusive unclaimed recovery custody")
+			return errors.New("rollback restart requires exclusive unclaimed recovery custody")
 		}
 	}
 	if session == nil || session.transaction == nil ||

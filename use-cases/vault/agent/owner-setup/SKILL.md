@@ -195,11 +195,14 @@ derived encryption keys and encrypted vault contents.
 ## Invitation and personal account
 
 The closed-signup default means that an administrator must invite the owner's
-email before the first personal account can be created. Native Vault sign-in
-also requires PocketID to have verified that address. Prepare PocketID's SMTP
-delivery and the Vault invitation from the applied Plan with one private file.
-Place it before `stackkit apply` for automatic setup, or run the setup command
-afterwards:
+email before the first personal account can be created. `stackkit apply` sends
+that invitation by itself, without a mail server: the owner opens the vault
+through the Homelab Hub, chooses **Create account**, enters the owner email and
+sets a master password. Every other address is refused.
+
+SMTP is needed only for Vaultwarden's optional **Use single sign-on**, because
+PocketID must have confirmed the owner email for it. To prepare it, replace the
+private file with one that also names the mail server and run the setup command:
 
 ```sh
 stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json
@@ -243,16 +246,17 @@ custody for declared local `secret://` references; it never emits the token.
 If no signed Apply-bound custody is available, leave setup pending and report
 the missing administrator handoff rather than copying or revealing the token.
 
-When the setup result says `emailVerification: "pending"`, sign in to PocketID
-as the exact owner, request the verification message from the account settings,
-and follow the link delivered to that mailbox. PocketID binds the one-time
-token to that authenticated subject and email. StackKits administrator custody
-cannot confirm it for the owner. Re-run `stackkit setup vault`; continue only
-when its signed result says `emailVerification: "verified"`.
+Complete the registration with that email in the Web Vault through the Hub on
+the enrolled device. Create the master password and client-side encryption keys
+there. This does not wait for a confirmed email.
 
-Then complete registration with that email in the Web Vault through the Hub
-on the enrolled device. Create the master password and client-side encryption
-keys there.
+For single sign-on, a setup result with `emailVerification: "pending"` means
+that the owner signs in to PocketID, requests the verification message from the
+account settings, and follows the link delivered to that mailbox. PocketID binds
+the one-time token to that authenticated subject and email. StackKits
+administrator custody cannot confirm it for the owner. Re-run
+`stackkit setup vault`; single sign-on works once its signed result says
+`emailVerification: "verified"`.
 
 ## Native Vault clients (Hub-issued app OIDC session)
 

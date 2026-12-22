@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -237,6 +238,13 @@ type homeDeviceSnapshot struct {
 	revokedAccounts map[string]bool
 }
 
+// joinedStateFresh reports whether the state of a joined server's snapshot is
+// recent enough to open a session on. A state from the future is not: after a
+// clock was set back it would stay "recent" for as long as the jump.
+func (s *homeDeviceSnapshot) joinedStateFresh(now time.Time) bool {
+	return now.Sub(s.stateAt) <= homeJoinedStateFresh && !s.stateAt.After(now.Add(HomeClockLeeway))
+}
+
 // joinedActive reports a device of account as not revoked in a joined
 // server's snapshot.
 func (s *homeDeviceSnapshot) joinedActive(id, account string) bool {
@@ -425,7 +433,9 @@ func (v *HomeVerifier) credentialLocked(raw string, now time.Time) (homeDeviceCr
 }
 
 // refreshLocked reloads the snapshot when forced or absent. A failed reload
-// keeps the last-known snapshot. It reports whether it attempted a load.
+// keeps the last-known snapshot (partition rule), except a joined server's
+// whose trust has ended: that one admits nobody any more. It reports whether
+// it attempted a load.
 func (v *HomeVerifier) refreshLocked(now time.Time, force bool) bool {
 	if !force && v.snapshot != nil {
 		return false
@@ -436,11 +446,24 @@ func (v *HomeVerifier) refreshLocked(now time.Time, force bool) bool {
 	v.attempted = now
 	next, err := v.load(v.root)
 	if err != nil {
+		if v.snapshot != nil && v.snapshot.joined && homeJoinTrustEnded(v.root, now) {
+			v.snapshot = nil
+		}
 		return true
 	}
 	next.loadedAt = now
 	v.snapshot = &next
 	return true
+}
+
+// homeJoinTrustEnded reports that the trust a joined snapshot was loaded under
+// is gone, damaged or expired. A trust that cannot be read now has not ended.
+func homeJoinTrustEnded(root string, now time.Time) bool {
+	bundle, err := LoadHomeJoinedTrust(root)
+	if err != nil {
+		return errors.Is(err, os.ErrNotExist) || errors.Is(err, ErrHomeJoinRefused)
+	}
+	return !now.Before(bundle.ExpiresAt)
 }
 
 func (v *HomeVerifier) invalidate() {
@@ -744,6 +767,10 @@ func writeHomeVerifierState(root string, state homeVerifierState) error {
 	return writeHomePrivate(root, homeVerifierStatePath, raw, false)
 }
 
+// errHomePrivateTooLarge is a file longer than its reader accepts: its content
+// is damaged, unlike one that cannot be read at the moment.
+var errHomePrivateTooLarge = fmt.Errorf("%w: a private file is too large", ErrHomeAccessDenied)
+
 func readHomePrivate(root, path string, limit int64) ([]byte, error) {
 	fs, err := confinedfs.Open(root)
 	if err != nil {
@@ -760,8 +787,11 @@ func readHomePrivate(root, path string, limit int64) ([]byte, error) {
 	}
 	defer func() { _ = file.Close() }()
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil || int64(len(data)) > limit {
+	if err != nil {
 		return nil, ErrHomeAccessDenied
+	}
+	if int64(len(data)) > limit {
+		return nil, errHomePrivateTooLarge
 	}
 	return data, nil
 }

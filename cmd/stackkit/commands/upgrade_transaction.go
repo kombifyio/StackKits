@@ -183,8 +183,6 @@ func runPublicUpgradeTransaction(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	operationCtx, cancel := context.WithTimeout(ctx, backupLongOperationTimeout)
-	defer cancel()
 	err = withPublicUpgradeTransactionLock(
 		workspace,
 		func(transaction *confinedfs.Transaction) error {
@@ -205,12 +203,14 @@ func runPublicUpgradeTransaction(
 			emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-stage", "started")
 
 			return withPublicUpgradeInstalledExecutable(
-				operationCtx,
+				ctx,
 				targetReceipt,
 				func(targetBinary string) error {
+					stageContext, cancelStage := publicUpgradeDataContext(ctx)
 					staged, stageErr := stagePublicUpgradeRollbackData(
-						operationCtx, workspace, requestedSpec, checkpoint, snapshot,
+						stageContext, workspace, requestedSpec, checkpoint, snapshot,
 					)
+					cancelStage()
 					if stageErr != nil {
 						result.FailedPhase = "rollback-data-stage"
 						emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-stage", "failed")
@@ -220,9 +220,12 @@ func runPublicUpgradeTransaction(
 					result.Rollback.StagedRestoreResultID = staged.ID
 					result.Rollback.Status = publicUpgradeRollbackNotRequired
 					emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-stage", "succeeded")
-					if authorityErr := revalidatePublicUpgradeCurrentAuthority(
-						operationCtx, workspace, requestedSpec, snapshot,
-					); authorityErr != nil {
+					checkContext, cancelCheck := context.WithTimeout(ctx, publicUpgradeCheckLimit)
+					authorityErr := revalidatePublicUpgradeCurrentAuthority(
+						checkContext, workspace, requestedSpec, snapshot,
+					)
+					cancelCheck()
+					if authorityErr != nil {
 						result.FailedPhase = "current-authority-reverify"
 						return fmt.Errorf(
 							"reverify exact current authority before target generate: %w",
@@ -253,7 +256,7 @@ func runPublicUpgradeTransaction(
 						}
 					}
 					targetErr := executePublicUpgradeRelease(
-						operationCtx,
+						ctx,
 						newPublicUpgradeTransactionRunner(),
 						targetBinary,
 						workspace,
@@ -280,7 +283,7 @@ func runPublicUpgradeTransaction(
 					}
 					if targetErr == nil {
 						if verifyErr := reverifyPublicUpgradeInstalledReceipt(
-							operationCtx, targetReceipt,
+							ctx, targetReceipt,
 						); verifyErr != nil {
 							targetErr = &publicUpgradePhaseError{
 								phase: "target-release-reverify",
@@ -340,7 +343,7 @@ func runPublicUpgradeTransaction(
 					}
 					result.Rollback.Status = publicUpgradeRollbackFailed
 					rollbackErr := rollbackPublicUpgrade(
-						operationCtx,
+						ctx,
 						workspace,
 						requestedSpec,
 						checkpoint,
@@ -410,7 +413,7 @@ func executePublicUpgradeRelease(
 	if inventoryPath != "" {
 		generateArgs = append(generateArgs, "--inventory", inventoryPath)
 	}
-	if _, err := runner.Run(ctx, binary, generateArgs, workspace); err != nil {
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, generateArgs, workspace); err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "target-generate", "failed")
 		return &publicUpgradePhaseError{phase: "target-generate", cause: err}
 	}
@@ -426,7 +429,7 @@ func executePublicUpgradeRelease(
 	if inventoryPath != "" {
 		planArgs = append(planArgs, "--inventory", inventoryPath)
 	}
-	rawPlan, err := runner.Run(ctx, binary, planArgs, workspace)
+	rawPlan, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, planArgs, workspace)
 	if err != nil {
 		return &publicUpgradePhaseError{phase: "target-plan", cause: err}
 	}
@@ -462,7 +465,7 @@ func executePublicUpgradeRelease(
 	if inventoryPath != "" {
 		applyArgs = append(applyArgs, "--inventory", inventoryPath)
 	}
-	if _, err := runner.Run(ctx, binary, applyArgs, workspace); err != nil {
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, applyArgs, workspace); err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "target-apply", "failed")
 		return &publicUpgradePhaseError{phase: "target-apply", cause: err}
 	}
@@ -494,7 +497,7 @@ func executePublicUpgradeRelease(
 	if inventoryPath != "" {
 		verifyArgs = append(verifyArgs, "--inventory", inventoryPath)
 	}
-	rawVerify, err := runner.Run(ctx, binary, verifyArgs, workspace)
+	rawVerify, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, verifyArgs, workspace)
 	if err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "target-verify", "failed")
 		return &publicUpgradePhaseError{phase: "target-verify", cause: err}
@@ -536,7 +539,7 @@ func rollbackPublicUpgrade(
 	if mutation == nil {
 		return errors.New("rollback requires held lifecycle mutation authority")
 	}
-	ctx, cancel := lifecyclemutation.RecoveryContext(ctx)
+	ctx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
 	record := mutation.Record()
 	if record.Phase == lifecyclemutation.PhaseCommitSucceeded {
@@ -624,8 +627,8 @@ func rollbackPublicUpgrade(
 				generateArgs = append(generateArgs, "--inventory",
 					filepath.Join(workspace, filepath.FromSlash(recoveredInventory)))
 			}
-			if _, runErr := runner.Run(
-				recoveryContext, priorBinary, generateArgs, workspace,
+			if _, runErr := runPublicUpgradeStep(
+				recoveryContext, runner, publicUpgradeCheckLimit, priorBinary, generateArgs, workspace,
 			); runErr != nil {
 				return fmt.Errorf("prior release generate: %w", runErr)
 			}
@@ -635,8 +638,8 @@ func rollbackPublicUpgrade(
 			); runErr != nil {
 				return fmt.Errorf("commit prior release generate phase: %w", runErr)
 			}
-			rawPlan, runErr := runner.Run(
-				recoveryContext, priorBinary, withInventory(append(common, "plan", "--json")), workspace,
+			rawPlan, runErr := runPublicUpgradeStep(
+				recoveryContext, runner, publicUpgradeCheckLimit, priorBinary, withInventory(append(common, "plan", "--json")), workspace,
 			)
 			if runErr != nil {
 				return fmt.Errorf("prior release plan: %w", runErr)
@@ -664,8 +667,8 @@ func rollbackPublicUpgrade(
 				)...),
 				"apply", "--auto-approve",
 			)
-			if _, runErr := runner.Run(
-				recoveryContext, priorBinary, withInventory(applyArgs), workspace,
+			if _, runErr := runPublicUpgradeStep(
+				recoveryContext, runner, publicUpgradeApplyLimit, priorBinary, withInventory(applyArgs), workspace,
 			); runErr != nil {
 				return fmt.Errorf("prior release apply: %w", runErr)
 			}
@@ -691,8 +694,8 @@ func rollbackPublicUpgrade(
 				)...),
 				"verify", "--json",
 			)
-			rawVerify, runErr := runner.Run(
-				recoveryContext, priorBinary, withInventory(verifyArgs), workspace,
+			rawVerify, runErr := runPublicUpgradeStep(
+				recoveryContext, runner, publicUpgradeCheckLimit, priorBinary, withInventory(verifyArgs), workspace,
 			)
 			if runErr != nil {
 				return fmt.Errorf("prior release verify: %w", runErr)

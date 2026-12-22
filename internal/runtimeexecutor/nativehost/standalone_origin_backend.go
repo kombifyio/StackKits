@@ -26,6 +26,12 @@ func (o *osStandaloneComposeWorkloadOperations) recordOriginBackend(ctx context.
 	if err := validateStandaloneComposeRouteReadback(statuses[project.bundle.EntryComponent], project.bundle.Route, o.originServes(project.bundle.Route)); err != nil {
 		return err
 	}
+	// The record lets this node's applications be published through another
+	// site's edge. A Modern Homelab Cloud node is that edge and never an
+	// origin, and it holds no Owner key to sign the record with.
+	if project.bundle.Route.CoreModuleRef == cloudJoinedCoreModuleRef {
+		return nil
+	}
 	return localorigin.RecordBackend(o.workspaceRoot, localorigin.Backend{
 		ModuleRef: project.bundle.ModuleRef, UnitRef: project.unitRef, InstanceRef: project.bundle.InstanceRef, NodeRef: project.bundle.NodeRef,
 		ServiceRef: project.bundle.Route.ServiceRef, TargetPort: project.entry.HealthPort, Address: address,

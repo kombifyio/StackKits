@@ -203,7 +203,7 @@ func inspectNativeV2BackupAuthorityForCommand(
 		return current, nil
 	}
 	var unsupported *unsupportedBackupDelivery
-	if errors.As(currentErr, &unsupported) {
+	if errors.As(currentErr, &unsupported) || isModernCloudBackupError(currentErr) {
 		return nativeV2BackupAuthority{}, currentErr
 	}
 	legacy, legacyErr := inspectExactBeta4BackupAuthorityForRequest(

@@ -34,6 +34,7 @@ const (
 	homeAccountGroupsMaxAge   = time.Hour
 	homeAccountGroupsMaxBytes = 256 << 10
 	homeAccountGroupsCacheTTL = 5 * time.Second
+	homeAccountGroupsMissTTL  = 500 * time.Millisecond
 )
 
 var homeGroupName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
@@ -71,6 +72,11 @@ func RefreshHomeAccountGroups(ctx context.Context, root string, now time.Time) e
 		}
 	}
 	accounts = append(accounts, HomeAgentLinkAccounts(root)...)
+	// The Owner's groups are known before the Owner's first device, so the app
+	// that device was connected for opens at once.
+	if trust, trustErr := loadCurrentHomeTrust(root, now); trustErr == nil && trust.PocketID.Subject != "" {
+		accounts = append(accounts, trust.PocketID.Subject)
+	}
 	for _, account := range accounts {
 		if _, done := record.Accounts[account]; done {
 			continue
@@ -161,7 +167,14 @@ func HomeAccountGroups(root, account string, now time.Time) ([]string, bool) {
 	cache := value.(*homeAccountGroupsCache)
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
-	if cache.record == nil || now.Sub(cache.read) >= homeAccountGroupsCacheTTL || now.Before(cache.read) {
+	age := now.Sub(cache.read)
+	stale := cache.record == nil || age >= homeAccountGroupsCacheTTL || age < 0
+	if !stale && age >= homeAccountGroupsMissTTL {
+		// A person who just connected their first device waits for this answer.
+		_, listed := cache.record.Accounts[account]
+		stale = !listed
+	}
+	if stale {
 		cache.read, cache.record = now, nil
 		if record, loadErr := loadHomeAccountGroups(absolute); loadErr == nil {
 			cache.record = &record

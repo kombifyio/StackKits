@@ -72,6 +72,18 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	reason := reportedDenialReason(decision)
 	g.logDenial(listener, singleHeader(r.Header, "X-Forwarded-Host"), decision.Status, reason)
+	// A person sees a page with the next step; a program keeps the JSON.
+	if isNavigation(r.Header, strings.ToUpper(strings.TrimSpace(singleHeader(r.Header, "X-Forwarded-Method")))) && !carriesProgramCredential(r.Header) {
+		if hub, ok := g.hubFrontDoor(listener, singleHeader(r.Header, "X-Forwarded-Host"), singleHeader(r.Header, "X-Forwarded-Uri")); ok {
+			w.Header().Set("Location", hub)
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		if g.writeDenialPage(w, r.Header, decision.Status, reason) {
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(decision.Status)
 	_ = json.NewEncoder(w).Encode(map[string]any{

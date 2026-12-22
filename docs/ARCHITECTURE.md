@@ -460,6 +460,38 @@ fleet custody pinned signed it, it names the same Authority, member, client
 key, identity domain and root, carries no intermediate and no request nonce, is
 newer in both times, valid now and at most 90 days long.
 
+The member's side. `stackkit identity join request --member` needs Home's valid
+certificate for this server's member key (`member_join_uncertified`) and returns
+the same bytes and code for 23 hours, so a repeated command does not end an
+approval in progress. Request and state-read key wait in
+`.stackkit/custody/home-join`, which the core's container does not see.
+`identity join install --member --bundle <file>` installs only the answer to
+that request signed by the pinned Home key (`member_join_install`), replaces an
+earlier trust and needs no new Apply. The member signs a record of each trust it
+installed under `stackkit.member-joined-core/v1`; an installed trust that Home
+did not sign, that names another server or state-read key, or that is older than
+the record is not this member's. Repeating an install succeeds
+(`already-installed`). The joined core's `stackkit-server` reads Home's state
+only through the node's relay (`--joined-state-relay stackkit-home-link:18087`,
+an extra host on Docker's gateway) with the same signed one-use proof as every
+joined server, and trusts only Home's signature on the answer.
+
+The two identity owners of Apply. Home proves that it is the Authority, has
+joined nobody and that its state listener refuses a read without a proof
+(`home_identity_direction`, `home_identity_listener`). The Cloud proves that it
+signs nobody in itself. It does not wait for the person or for Home: without a
+trust, with an expired one or without a state at most 90 seconds old it admits
+nobody, so Apply ends successfully and Verify reports the state. Apply removes a
+trust that is not this member's and notes that in `.stackkit/custody/home-join`:
+it ends with a warning, and Verify fails with `member_identity_invalid` until
+the server is joined again or left.
+
+A Cloud application on a member. The member is its own public edge, so its Apply
+writes no signed origin record, for which it has no Owner key. The joined core
+serves no Traefik API; the proof of the public certificate reads the routers
+from the labels of the running containers on the core's network and then asks
+over HTTPS as on Cloud Kit.
+
 Plan update. Running `admit-member` again issues a newer admission for the
 same member. On the Cloud host, `stackkit fleet update-plan <admission>`
 requires the pinned Home key, the admission window, the same StackInstance,
@@ -2730,9 +2762,10 @@ Home identity stays the only identity provider. The Cloud Kit cannot select
 - Loopback only: the Traefik ping listener (no insecure API) and the
   `stackkit-server` API on `127.0.0.1:8082`.
 - Until the member identity join installs joined trust, the gate refuses
-  every remote request. DBSC POSTs pass the gate on a browser-session host
-  and are refused by the identity handler behind it. The joined core admits
-  only public human or human+device user routes
+  every remote request; the server looks for it every five seconds. DBSC POSTs
+  pass the gate on a browser-session host and are refused by the identity
+  handler behind it. The joined core admits only public human or human+device
+  user routes
   (`accessgatetable.JoinedCloudRouteRefusal`): the plan compiler and the
   renderer refuse anonymous, workload, agent, sign-in and remote-opted-in
   administration routes, which the gate would decide without a Homelab

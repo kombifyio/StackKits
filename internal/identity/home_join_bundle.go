@@ -288,6 +288,9 @@ func loadPendingHomeJoin(root string) (HomeJoinRequest, error) {
 // Owner confirmed; the process that reads it is the verifier itself.
 func LoadHomeJoinedTrust(root string) (HomeTrustBundle, error) {
 	raw, err := readHomePrivate(root, homeJoinedTrustPath, homeJoinMaxBytes)
+	if errors.Is(err, errHomePrivateTooLarge) {
+		return HomeTrustBundle{}, ErrHomeJoinRefused
+	}
 	if err != nil {
 		return HomeTrustBundle{}, err
 	}
@@ -313,8 +316,14 @@ func homeJoined(root string) bool {
 // verifying the Authority's credentials at once, its TinyAuth loses the
 // Authority's client, its LAN resolver the homelab zone, and its step-ca
 // returns to a fresh intermediate under its own root. The next apply runs
-// this server's own Pocket ID again.
+// this server's own Pocket ID again. A Modern Homelab Cloud member has none
+// of a Basement server's core: it only loses the trust and a pending request.
 func LeaveHomeJoin(root string) error {
+	if _, err := localevidence.ReadMemberCustody(root); err == nil {
+		return leaveHomeMemberJoin(root)
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	for _, path := range []string{homeJoinedTrustPath, homeJoinedStateFile, homeAccountGroupsPath, homeJoinRequestPath} {
 		if err := removeHomePrivate(root, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err

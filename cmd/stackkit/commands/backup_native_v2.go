@@ -27,8 +27,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
-	"github.com/kombifyio/stackkits/internal/ownapplication"
-	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/spf13/cobra"
@@ -60,8 +58,11 @@ type nativeV2BackupAuthority struct {
 	HistoricalCustody  *architecturev2.HistoricalAppliedRuntimeCustody
 	HistoricalPlan     generationartifact.HistoricalPlan
 	HistoricalManifest generationartifact.ArtifactManifest
-	LegacyBeta4        *publicUpgradeBridge
-	HistoricalStable   *publicUpgradeBridge
+	// Retained is set when the last signed Apply answers instead of the current
+	// generation; Plan and AppliedAuthority are then empty.
+	Retained         *nativeV2RetainedApply
+	LegacyBeta4      *publicUpgradeBridge
+	HistoricalStable *publicUpgradeBridge
 }
 
 type nativeV2BackupContinuation func(
@@ -81,6 +82,7 @@ type nativeV2BackupRequest struct {
 var (
 	continueNativeV2Backup                   nativeV2BackupContinuation = continueNativeV2BackupProduction
 	inspectNativeV2BackupAuthorityForRequest                            = inspectNativeV2BackupAuthorityForCommand
+	inspectHomeBackupAuthorityForRequest                                = inspectHomeBackupAuthority
 )
 
 var nativeV2BackupOperationIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
@@ -150,18 +152,13 @@ func runNativeV2BackupRequest(
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// configure, status, run, staged restore and its abandonment are the
+	// backup commands a Modern Home runs (brief B1a).
+	ctx = admitModernHomeBackup(ctx)
 	workspace := getWorkDir()
-	inspect := func(ctx context.Context) (nativeV2BackupAuthority, *resolvedplan.PrivilegedRouteOwnerDecision, error) {
-		current, err := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile)
-		var refusal *resolvedplan.PrivilegedRouteOwnerDecision
-		if operation != nativeV2BackupStatus || !errors.As(err, &refusal) {
-			return current, nil, err
-		}
-		historical, sourceErr := inspectLegacyPrivilegedRouteBackupStatus(ctx, workspace, specFile)
-		if sourceErr != nil {
-			return nativeV2BackupAuthority{}, nil, errors.Join(err, fmt.Errorf("backup status cannot verify the retained Apply: %w", sourceErr))
-		}
-		return historical, refusal, nil
+	inspect := func(ctx context.Context) (nativeV2BackupAuthority, *retainedBackupWarning, error) {
+		current, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+		return current, current.warning(), err
 	}
 	initial, initialWarning, err := inspect(ctx)
 	if err != nil {
@@ -239,23 +236,27 @@ func runNativeV2BackupRequest(
 			}
 			startedAt := time.Now().UTC()
 			if lifecycleStage != "" && len(current.Plan.Canonical()) != 0 {
-				lifecycleRuns, inspectErr = beginArchitectureV2ApplicationLifecycles(
-					workspace, current.Plan, lifecycleStage, lifecycleRef, "", startedAt,
+				// Only the applications of this node: on a Modern Home an
+				// application of the Cloud server is not in this snapshot.
+				var include func(string) bool
+				if onNode := nativeV2BackupWorkloadsOnNode(current.Plan, current.Policy.Target.SiteRef, current.Policy.Target.NodeRef); onNode != nil {
+					include = func(workloadRef string) bool { return onNode[workloadRef] }
+				}
+				lifecycleRuns, inspectErr = beginArchitectureV2ApplicationLifecyclesMatching(
+					workspace, current.Plan, lifecycleStage, lifecycleRef, "", "", include, startedAt, false,
 				)
 				if inspectErr != nil {
 					return inspectErr
 				}
 			}
 			result, inspectErr = continueNativeV2Backup(ctx, operation, current, request)
-			if inspectErr == nil && warning != nil {
+			if inspectErr == nil && warning != nil && operation == nativeV2BackupStatus {
 				status, ok := result.(backuplifecycle.RepositoryStatus)
 				if !ok {
 					return errors.New("historical backup observation returned no repository status")
 				}
-				detail := warning.ActionableError()
 				result = retainedBackupStatus{
-					RepositoryStatus: status, AppliedPlanHash: current.Lineage.Binding.PlanHash,
-					Warning: retainedBackupWarning{ReasonCode: detail.ReasonCode, Message: detail.Message, AccessPolicyRefs: detail.AccessPolicyRefs},
+					RepositoryStatus: status, AppliedPlanHash: current.Lineage.Binding.PlanHash, Warning: *warning,
 				}
 			}
 			if inspectErr == nil && request.Scheduled {
@@ -318,11 +319,31 @@ func runNativeV2BackupRequest(
 	if err != nil {
 		return err
 	}
-	if anchor, ok := result.(backuplifecycle.SnapshotAnchor); ok && offsite != nil {
-		if offsite.State != offsiteCopySucceeded {
+	anchor, anchored := result.(backuplifecycle.SnapshotAnchor)
+	if anchored && initialWarning != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s (%s)\n", initialWarning.Message, initialWarning.ReasonCode)
+	}
+	if anchored && operation == nativeV2BackupRun && !request.Scheduled && offsite == nil {
+		// The copy reads the finished local backup, so nothing is stopped and no
+		// lock is held for it.
+		offsite = copyToAttachedTargetAfterRun(ctx, initial, request.OperationID)
+	}
+	if operation == nativeV2BackupStatus {
+		switch status := result.(type) {
+		case backuplifecycle.RepositoryStatus:
+			result = backupStatusWithOffsite{RepositoryStatus: status, Offsite: inspectAttachedCopy(initial)}
+		case retainedBackupStatus:
+			status.Offsite = inspectAttachedCopy(initial)
+			result = status
+		}
+	}
+	if anchored && offsite != nil {
+		if offsite.State == offsiteCopyFailed {
 			return &offsiteCopyError{anchor: anchor, outcome: *offsite}
 		}
-		result = backupRunWithOffsite{SnapshotAnchor: anchor, Offsite: offsite}
+	}
+	if anchored && (offsite != nil || initialWarning != nil) {
+		result = backupRunResult{SnapshotAnchor: anchor, Offsite: offsite, Warning: initialWarning}
 	}
 	return emitNativeV2BackupResult(cmd, operation, result)
 }
@@ -395,6 +416,9 @@ func nativeV2BackupApplicationLifecycleEvidence(
 }
 
 func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2BackupAuthority, error) {
+	if err := requireModernBackupSource(workspace, requestedSpec); err != nil {
+		return nativeV2BackupAuthority{}, err
+	}
 	// Deny unsupported application data operations from the verified current
 	// delivery contract before opening Kopia or reading a historical checkpoint.
 	generated, err := inspectNativeV2GeneratedAuthority(ctx, workspace, requestedSpec)
@@ -404,7 +428,7 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	if err := requireNativeBackupDelivery(workspace, generated.Plan, generated.Owner.Binding); err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
-	applied, err := inspectNativeV2AppliedAuthority(ctx, workspace, requestedSpec)
+	applied, err := inspectNativeV2BackupAppliedAuthority(ctx, workspace, requestedSpec, modernHomeBackupAdmitted(ctx))
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
@@ -436,15 +460,7 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	if policy.Source.CoreModuleRef != coreModuleRef {
 		return nativeV2BackupAuthority{}, errors.New("local Kopia policy source differs from the applied Core profile")
 	}
-	policy, err = ownapplication.ExtendBackupPolicy(workspace, policy)
-	if err != nil {
-		return nativeV2BackupAuthority{}, err
-	}
-	policyArtifact, err := localbackuppolicy.ArtifactBytes(policy)
-	if err != nil {
-		return nativeV2BackupAuthority{}, err
-	}
-	policyDigest, err := localbackuppolicy.Digest(policyArtifact)
+	policy, policyArtifact, policyDigest, err := extendedBackupPolicy(workspace, policy)
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
@@ -467,7 +483,7 @@ func verifyNativeV2BackupRestore(
 	if expected.HistoricalStable != nil {
 		return verifyPublishedStableBackupRestore(ctx, expected, request)
 	}
-	current, err := inspectNativeV2BackupAuthority(ctx, expected.WorkspaceRoot, specFile)
+	current, err := inspectHomeBackupAuthorityForRequest(ctx, expected.WorkspaceRoot, specFile)
 	if err != nil {
 		return backuplifecycle.RestoreVerification{}, err
 	}
@@ -491,6 +507,9 @@ func verifyNativeV2CurrentRuntime(
 	requireApplicationObservation bool,
 	activationScope ...nativeRestoreActivationScope,
 ) (backuplifecycle.RestoreVerification, error) {
+	if current.Retained != nil {
+		return verifyRetainedBackupRuntime(ctx, current)
+	}
 	gate := newArchitectureV2ExecutionGate()
 	reader, err := gate.newAuthority()
 	if err != nil {
@@ -521,7 +540,11 @@ func verifyNativeV2CurrentRuntime(
 	if err != nil {
 		return backuplifecycle.RestoreVerification{}, err
 	}
-	owner, runtime, err := verifyArchitectureV2LocalState(
+	verifyLocal := verifyArchitectureV2LocalState
+	if modernHomeBackupAdmitted(ctx) {
+		verifyLocal = verifyArchitectureV2LocalBackupState
+	}
+	owner, runtime, err := verifyLocal(
 		ctx,
 		current.WorkspaceRoot,
 		plan,
@@ -895,6 +918,7 @@ func sameNativeV2BackupAuthority(left, right nativeV2BackupAuthority) bool {
 		left.Lineage == right.Lineage &&
 		bytes.Equal(left.PolicyArtifact, right.PolicyArtifact) &&
 		reflect.DeepEqual(left.Policy, right.Policy) &&
+		(left.Retained == nil) == (right.Retained == nil) &&
 		samePublicUpgradeBridge(left.LegacyBeta4, right.LegacyBeta4) &&
 		samePublicUpgradeBridge(left.HistoricalStable, right.HistoricalStable)
 }
@@ -951,9 +975,9 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Warning: %s (%s)\nShowing backups for the last verified Apply.\n", retained.Warning.Message, retained.Warning.ReasonCode); err != nil {
 			return err
 		}
-		result = retained.RepositoryStatus
+		result = backupStatusWithOffsite{RepositoryStatus: retained.RepositoryStatus, Offsite: retained.Offsite}
 	}
-	if status, ok := result.(backuplifecycle.RepositoryStatus); operation == nativeV2BackupStatus && ok {
+	if status, ok := result.(backupStatusWithOffsite); operation == nativeV2BackupStatus && ok {
 		if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Repository ready: %t\nConsistency: %s\n", status.Ready, status.Consistency); err != nil {
 			return err
 		}
@@ -1027,10 +1051,22 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 				}
 			}
 		}
+		if offsite := status.Offsite; offsite != nil {
+			text := "no copy yet"
+			if offsite.State != "" {
+				text = offsite.State + " at " + offsite.Time.Format(time.RFC3339)
+			}
+			if offsite.Reason != "" {
+				text += " (" + offsite.Reason + ")"
+			}
+			if _, err := fmt.Fprintf(cmd.OutOrStdout(), "Off-site copy: %s\n", text); err != nil {
+				return err
+			}
+		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "A recorded receipt or present manifest does not prove complete backup content or successful application recovery.")
 		return err
 	}
-	if copied, ok := result.(backupRunWithOffsite); ok {
+	if copied, ok := result.(backupRunResult); ok && copied.Offsite != nil {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\nOff-site copy: %s (%s)\n", operation, copied.Offsite.State, copied.Offsite.Consistency)
 		return err
 	}
@@ -1038,8 +1074,15 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 	return err
 }
 
+// backupStatusWithOffsite adds the copy in an attached store, when there is one.
+type backupStatusWithOffsite struct {
+	backuplifecycle.RepositoryStatus
+	Offsite *attachedCopyStatus `json:"offsite,omitempty"`
+}
+
 type retainedBackupStatus struct {
 	backuplifecycle.RepositoryStatus
+	Offsite         *attachedCopyStatus   `json:"offsite,omitempty"`
 	AppliedPlanHash string                `json:"appliedPlanHash"`
 	Warning         retainedBackupWarning `json:"warning"`
 }

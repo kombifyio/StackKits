@@ -31,10 +31,20 @@ type nativeV2AppliedAuthority struct {
 type nativeV2InspectionOptions struct {
 	requireApply bool
 	readOnly     bool
+	// backup admits the Home node of a Modern Homelab (brief B1a).
+	backup bool
 }
 
 func inspectNativeV2AppliedAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2AppliedAuthority, error) {
 	return inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{requireApply: true})
+}
+
+// inspectNativeV2BackupAppliedAuthority is the applied authority of the local
+// backup commands.
+// Only the admitted backup commands pass modernHome (brief B1a); every other
+// caller keeps the refusal on a Modern Homelab.
+func inspectNativeV2BackupAppliedAuthority(ctx context.Context, workspace, requestedSpec string, modernHome bool) (nativeV2AppliedAuthority, error) {
+	return inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{requireApply: true, backup: modernHome})
 }
 
 func inspectNativeV2GeneratedAuthority(ctx context.Context, workspace, requestedSpec string) (nativeV2AppliedAuthority, error) {
@@ -160,7 +170,11 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
 	}
-	ownerSummary, _, err := verifyArchitectureV2LocalState(ctx, workspace, plan, manifest, true)
+	verifyLocal := verifyArchitectureV2LocalState
+	if options.backup {
+		verifyLocal = verifyArchitectureV2LocalBackupState
+	}
+	ownerSummary, _, err := verifyLocal(ctx, workspace, plan, manifest, true)
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
 	}

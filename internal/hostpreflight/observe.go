@@ -342,7 +342,7 @@ func observeDisks(workspace, dockerRoot string) []DiskFact {
 		}
 		seen[path] = true
 		fact := DiskFact{Path: path}
-		if free, ok := freeBytes(path); ok {
+		if free, ok := FreeBytes(path); ok {
 			fact.FreeGB = float64(free) / (1 << 30)
 			fact.Observed = true
 		}

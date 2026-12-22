@@ -121,6 +121,8 @@ type Inspection struct {
 	// (Inspector.PinnedInventory). The target execution must resolve the same
 	// document or its plan cannot equal the verified shadow plan.
 	PinnedInventory []byte `json:"-"`
+	// Images are the container images the shadow generation pins.
+	Images GeneratedImages `json:"-"`
 }
 
 type Target struct {
@@ -280,6 +282,10 @@ func (inspector Inspector) Inspect(ctx context.Context, resolution releaseindex.
 		}
 		result = buildInspection(resolution, filepath.Base(targetBinary), current, target)
 		result.PinnedInventory = append([]byte(nil), inspector.PinnedInventory...)
+		result.Images, err = ReadGeneratedImages(shadow, target.OutputRoot, target.Manifest.Artifacts)
+		if err != nil {
+			return fmt.Errorf("list the images of the target generation: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

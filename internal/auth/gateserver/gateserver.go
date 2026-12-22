@@ -256,6 +256,9 @@ func (l identityLauncher) LaunchURL(target, state string) (string, error) {
 	return identity.HomeLaunchURL(l.root, target, state)
 }
 
+// HubURL is the Hub page a refused browser is led to.
+func (l identityLauncher) HubURL() (string, error) { return identity.HomeHubURL(l.root) }
+
 func (l identityLauncher) CompleteLaunch(_ context.Context, launch accessgate.LaunchRequest) (string, time.Duration, error) {
 	verifier, err := identity.HomeVerifierFor(l.root)
 	if err != nil {

@@ -37,12 +37,16 @@ const HomeDeviceRegistryFile = homeDeviceRegistryPath
 
 // Approval modes of a registry entry (#DeviceEnrollmentPolicy): approved
 // automatically at home, confirmed away by a step-up from the person's own
-// enrolled device or by the Owner at the Authority, or still pending.
+// enrolled device or by the Owner at the Authority, admitted by the Owner's
+// passkey on a standalone Cloud home (as the first device, or after the wait
+// that brings an Owner back who lost every device), or still pending.
 const (
-	HomeApprovalHome      = "home"
-	HomeApprovalOwnDevice = "own-device"
-	HomeApprovalOwner     = "owner"
-	HomeApprovalPending   = "pending"
+	HomeApprovalHome        = "home"
+	HomeApprovalOwnDevice   = "own-device"
+	HomeApprovalOwner       = "owner"
+	HomeApprovalFirstDevice = "first-device"
+	HomeApprovalOwnerReturn = "owner-return"
+	HomeApprovalPending     = "pending"
 )
 
 // Custody classes of a device key (#DeviceCustodyClassV1, Connect D4).
@@ -89,6 +93,9 @@ type HomeDeviceApproval struct {
 	By           string     `json:"by,omitempty"`
 	At           *time.Time `json:"at,omitempty"`
 	PendingUntil *time.Time `json:"pendingUntil,omitempty"`
+	// PasskeyFrom is when the Owner's own passkey completes this waiting entry
+	// on a standalone Cloud home if no device confirmed or declined it.
+	PasskeyFrom *time.Time `json:"passkeyFrom,omitempty"`
 }
 
 // ExpiresAt is when the entry lapses without another use.
@@ -212,8 +219,8 @@ func validHomeCustody(value string) bool {
 
 func validHomeApproval(approval HomeDeviceApproval) bool {
 	switch approval.Mode {
-	case HomeApprovalHome, HomeApprovalOwnDevice, HomeApprovalOwner:
-		return approval.PendingUntil == nil
+	case HomeApprovalHome, HomeApprovalOwnDevice, HomeApprovalOwner, HomeApprovalFirstDevice, HomeApprovalOwnerReturn:
+		return approval.PendingUntil == nil && approval.PasskeyFrom == nil
 	case HomeApprovalPending:
 		return approval.PendingUntil != nil
 	}

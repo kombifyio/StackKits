@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
@@ -54,6 +55,17 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 	backupRunCmd.Flags().BoolVar(&backupRunScheduled, "scheduled", false, "Execute only through the current signed local schedule authorization")
 	originalRun := backupRunCmd.RunE
 	backupRunCmd.RunE = func(cmd *cobra.Command, args []string) error {
+		if backupRunScheduled && cmd.Flags().Changed("operation-id") {
+			return errors.New("scheduled backup operation IDs are derived from the approved UTC slot")
+		}
+		// A repository or schedule that did not follow the last Apply or upgrade
+		// is repaired by the next run. The run decides on its own evidence, so a
+		// failed repair is reported here and refused there.
+		if strings.TrimSpace(lifecycleJoinOperation) == "" {
+			if _, err := ensureBackupBaseline(cmd.Context(), getWorkDir()); err != nil {
+				_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "local backup not carried forward before this run: %v\n", err)
+			}
+		}
 		if !backupRunScheduled {
 			err := originalRun(cmd, args)
 			var offsite *offsiteCopyError
@@ -62,15 +74,6 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 				followBackupWithCopies(cmd)
 			}
 			return err
-		}
-		if cmd.Flags().Changed("operation-id") {
-			return errors.New("scheduled backup operation IDs are derived from the approved UTC slot")
-		}
-		// A schedule that did not follow the last Apply or upgrade is repaired
-		// by its own next run. The run below decides on its own evidence, so a
-		// failed repair is reported here and refused there.
-		if _, err := ensureBackupBaseline(cmd.Context(), getWorkDir()); err != nil {
-			_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "local backup not carried forward before this run: %v\n", err)
 		}
 		if err := runNativeV2BackupRequest(cmd, nativeV2BackupRun, nativeV2BackupRequest{Scheduled: true}); err != nil {
 			return err
@@ -93,9 +96,7 @@ func writeScheduledRecoverySet(cmd *cobra.Command) {
 		return
 	}
 	destinations := recoverySetDestinations{}
-	if _, _, _, targetErr := inspectBackupTargetAuthority(cmd.Context()); targetErr == nil {
-		destinations.backupTarget = true
-	}
+	destinations.backupTarget = hasBackupTarget(cmd.Context())
 	written, err := writeRecoverySetEverywhere(cmd.Context(), root, destinations, "")
 	if err != nil {
 		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "scheduled recovery set not written: %v (retry: stackkit break-glass write)\n", err)
@@ -121,8 +122,8 @@ type nativeBackupScheduleNoop struct {
 }
 
 func nativeBackupScheduleInputs(ctx context.Context, authority nativeV2BackupAuthority) (*localbackupschedule.Scheduler, localbackupschedule.RenderRequest, localbackupschedule.AuthorizationBinding, error) {
-	if authority.AppliedAuthority == nil || authority.Policy.Schedule == nil {
-		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, errors.New("local scheduling requires a current native Apply with CUE backup schedule intent")
+	if (authority.AppliedAuthority == nil && authority.Retained == nil) || authority.Policy.Schedule == nil {
+		return nil, localbackupschedule.RenderRequest{}, localbackupschedule.AuthorizationBinding{}, errors.New("local scheduling requires a signed native Apply with CUE backup schedule intent")
 	}
 	cliPath, err := clibinding.Sibling()
 	if err != nil {
@@ -159,15 +160,15 @@ func enableNativeBackupSchedule(cmd *cobra.Command, ownerApproved bool) error {
 	if !ownerApproved {
 		return errors.New("backup schedule enable requires --owner-approve")
 	}
-	ctx, workspace := cmd.Context(), getWorkDir()
-	initial, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+	ctx, workspace := admitModernHomeBackup(cmd.Context()), getWorkDir()
+	initial, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
 	if err != nil {
 		return err
 	}
 	var result localbackupschedule.Authorization
 	err = withLifecycleMutation(workspace, "backup schedule enable", func() error {
 		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
-			current, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+			current, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
 			if err != nil {
 				return err
 			}
@@ -251,7 +252,7 @@ func disableNativeBackupSchedule(cmd *cobra.Command, ownerApproved bool) error {
 }
 
 func statusNativeBackupSchedule(cmd *cobra.Command, _ []string) error {
-	ctx, workspace := cmd.Context(), getWorkDir()
+	ctx, workspace := admitModernHomeBackup(cmd.Context()), getWorkDir()
 	result := nativeBackupScheduleStatus{APIVersion: "stackkit.local-backup-schedule-status/v1", State: "not-configured"}
 	record, err := localbackupschedule.LoadAuthorization(workspace)
 	if errors.Is(err, os.ErrNotExist) {
@@ -266,7 +267,7 @@ func statusNativeBackupSchedule(cmd *cobra.Command, _ []string) error {
 	} else {
 		result.Reason = "timer-unavailable"
 	}
-	if current, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile); err == nil {
+	if current, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile); err == nil {
 		if scheduler, request, binding, err := nativeBackupScheduleInputs(ctx, current); err == nil && reflect.DeepEqual(binding, record.Binding) {
 			result.AuthorizationCurrent = true
 			if err := scheduler.VerifyInstalled(request); err != nil {

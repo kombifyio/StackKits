@@ -276,7 +276,7 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 	forMedia := options.purpose == driveUseMedia
 	if !forMedia {
 		// A server without a backup must not format or claim a drive for one.
-		if _, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile); err != nil {
+		if _, err := inspectHomeBackupAuthority(ctx, workspace, specFile); err != nil {
 			return fmt.Errorf("this server has no local backup to copy: %w", err)
 		}
 	}
@@ -340,7 +340,7 @@ func runDriveStatus(cmd *cobra.Command, options driveOptions) error {
 	workspace := getWorkDir()
 	var schedule *localbackuppolicy.Schedule
 	var photos photoCopiesResult
-	if authority, err := inspectNativeV2BackupAuthority(cmd.Context(), workspace, specFile); err == nil {
+	if authority, err := inspectHomeBackupAuthority(cmd.Context(), workspace, specFile); err == nil {
 		schedule, photos = authority.Policy.Schedule, readPhotoCopies(workspace, authority.Policy)
 	}
 	status := readDriveCopyStatus(workspace, scheduleMaximumCopyAge(schedule))
@@ -478,7 +478,7 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 		if err != nil {
 			return fmt.Errorf("%w: connect %s and run `stackkit drive sync`, or let the next backup run catch up", hostdrive.ErrNotAttached, selection.Name)
 		}
-		authority, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+		authority, err := inspectHomeBackupAuthority(ctx, workspace, specFile)
 		if err != nil {
 			return err
 		}

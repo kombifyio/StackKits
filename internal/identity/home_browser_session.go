@@ -113,7 +113,7 @@ func (v *HomeVerifier) AuthenticateLaunch(launch HomeLaunch) (HomeAuthentication
 	}
 	// A joined server opens a session only while the Authority's state is
 	// current: during a partition new sign-ins fail closed.
-	if v.snapshot.joined && now.Sub(v.snapshot.stateAt) > homeJoinedStateFresh {
+	if v.snapshot.joined && !v.snapshot.joinedStateFresh(now) {
 		return deny()
 	}
 	if !v.rememberLocked(proof.Thumbprint, "launch\x00"+proof.ID, proof.IssuedAt.Add(homeLaunchReplayRetention), now) {
@@ -228,6 +228,16 @@ func (v *HomeVerifier) activeDevice(id, account string, now time.Time) bool {
 // Hub signs the launch for target and state there. A joined server serves no
 // Hub of its own; the device key a launch needs is at the Authority's.
 func HomeLaunchURL(root, target, state string) (string, error) {
+	hub, err := HomeHubURL(root)
+	if err != nil {
+		return "", err
+	}
+	return hub + "launch?" + url.Values{"target": {target}, "state": {state}}.Encode(), nil
+}
+
+// HomeHubURL is the Hub page of this homelab. A joined server names the Hub of
+// its Authority.
+func HomeHubURL(root string) (string, error) {
 	hub, ok := homeHubOrigin(root)
 	if homeJoined(root) {
 		bundle, err := LoadHomeJoinedTrust(root)
@@ -239,7 +249,7 @@ func HomeLaunchURL(root, target, state string) (string, error) {
 	if !ok {
 		return "", errors.New("identity: no Hub origin")
 	}
-	return hub + HomeHubPathPrefix + "launch?" + url.Values{"target": {target}, "state": {state}}.Encode(), nil
+	return hub + HomeHubPathPrefix, nil
 }
 
 // homeLaunchTargetOnHost admits an absolute https URL on exactly host with no

@@ -37,7 +37,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -620,19 +619,18 @@ func copyRecoverySet(ctx context.Context, root string, destinations recoverySetD
 	if !destinations.backupTarget && !destinations.backupTargetIfBound {
 		return nil
 	}
-	authority, workspace, _, err := inspectBackupTargetAuthority(ctx)
-	if err != nil {
-		if destinations.backupTargetIfBound {
-			return nil
-		}
-		return err
-	}
 	if destinations.backupTargetIfBound {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, recoveryCopyLimit)
 		defer cancel()
 	}
-	object, err := backupcustody.PutS3TargetObject(ctx, workspace, authority, recoverySetObjectPrefix+manifest.SiteRef+"/"+manifest.NodeRef+".age", local.set)
+	object, noTarget, err := putBackupTargetObject(ctx, recoverySetObjectPrefix+manifest.SiteRef+"/"+manifest.NodeRef+".age", local.set)
+	if noTarget {
+		if destinations.backupTargetIfBound {
+			return nil
+		}
+		return err
+	}
 	local.BackupTargetObject = object
 	if err == nil {
 		err = identity.RecordRecoverySetOffServer(root, manifest)

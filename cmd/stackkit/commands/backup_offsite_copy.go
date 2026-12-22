@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
@@ -60,11 +61,20 @@ type offsiteCopyOutcome struct {
 	Reason      string `json:"reason,omitempty"`
 	// Warning names a retention maintenance failure after a good copy.
 	Warning string `json:"warning,omitempty"`
+	// Bytes, RecoveryKey and Photos are known for an attached store only.
+	Bytes int64 `json:"bytes,omitempty"`
+	// RecoveryKey is set when the copies are encrypted with this server's own
+	// key: without the Owner's recovery key nobody can open them after a loss.
+	RecoveryKey string                `json:"recoveryKey,omitempty"`
+	Photos      []offsitePhotoOutcome `json:"photos,omitempty"`
 }
 
-type backupRunWithOffsite struct {
+// backupRunResult adds to the snapshot its off-site copy and, on a home that is
+// backed up from its last signed Apply, what that backup leaves open.
+type backupRunResult struct {
 	backuplifecycle.SnapshotAnchor
-	Offsite *offsiteCopyOutcome `json:"offsite"`
+	Offsite *offsiteCopyOutcome    `json:"offsite,omitempty"`
+	Warning *retainedBackupWarning `json:"warning,omitempty"`
 }
 
 type offsiteCopyError struct {
@@ -108,6 +118,11 @@ type offsiteWindowRecord struct {
 // boundOffsiteTarget reports the binding hash of the off-site target the
 // applied Plan binds to this node, or "" when there is none.
 func boundOffsiteTarget(current nativeV2BackupAuthority) (string, error) {
+	if current.Retained != nil && slices.Contains(current.Retained.apply.OffsiteTargetSites, current.Retained.owner.Binding.SiteRef) {
+		// The target's custody is bound to the plan it was approved for. A copy
+		// that cannot run is reported, never left out.
+		return "", errors.New("the stored StackSpec no longer verifies, so the off-site target cannot be opened; the copy continues after the next Apply")
+	}
 	if current.AppliedAuthority == nil || current.Policy.Source.CoreModuleRef != localbackuppolicy.CloudCoreModuleRef {
 		return "", nil
 	}

@@ -15,7 +15,7 @@ func init() { backupCmd.AddCommand(newBackupTargetCommand()) }
 
 func newBackupTargetCommand() *cobra.Command {
 	target := &cobra.Command{Use: "target", Short: "Bind an owner-supplied S3 target to the generated backup policy", Args: cobra.NoArgs}
-	importCommand := &cobra.Command{Use: "import", Short: "Import encrypted S3 custody from JSON on stdin", Long: "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+	importCommand := &cobra.Command{Use: "import", Short: "Import encrypted S3 custody from JSON on stdin", Long: "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key. A later import replaces the store or its policy.", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		Example: `  # Import the S3 target from a private JSON file with the fields listed above
   stackkit backup target import --owner-approve < s3-target.json`}
 	approved := false
@@ -77,7 +77,15 @@ func newBackupTargetCommand() *cobra.Command {
   stackkit backup target status`, RunE: func(cmd *cobra.Command, _ []string) error {
 		authority, root, _, err := inspectBackupTargetAuthority(cmd.Context())
 		if err != nil {
-			return err
+			attached, attachedErr := backupcustody.LoadAttachedS3Target(getWorkDir())
+			backupcustody.Clear(attached.Material.Passphrase)
+			if errors.Is(attachedErr, backupcustody.ErrMissing) {
+				return err
+			}
+			if attachedErr != nil {
+				return attachedErr
+			}
+			return writeAttachedTargetSummary(cmd, attached)
 		}
 		material, err := backupcustody.LoadS3Target(root, authority)
 		backupcustody.Clear(material.Passphrase)
@@ -86,7 +94,8 @@ func newBackupTargetCommand() *cobra.Command {
 		}
 		return writeBackupTargetSummary(cmd, authority)
 	}}
-	target.AddCommand(importCommand, recipient, status)
+	target.AddCommand(importCommand, recipient, status, newBackupTargetCopyCommand())
+	cleanUpOnInterrupt(target)
 	return target
 }
 

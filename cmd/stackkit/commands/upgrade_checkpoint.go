@@ -60,66 +60,11 @@ func createPublicUpgradeCheckpoint(
 	kit string,
 	target releaseindex.Resolution,
 ) (publicUpgradeCheckpoint, error) {
-	checkpointContext, cancelCheckpoint := nativeV2BackupOperationContext(
-		ctx, backupLongOperationTimeout,
-	)
+	checkpointContext, cancelCheckpoint := publicUpgradeDataContext(ctx)
 	defer cancelCheckpoint()
 
 	inspectCheckpointAuthority := func() (nativeV2BackupAuthority, error) {
-		current, currentErr := inspectPublicUpgradeBackupAuthority(
-			checkpointContext, workspace, specFile,
-		)
-		if currentErr == nil {
-			return current, nil
-		}
-		// The attested compiler must rebind its persisted Plan to the Inventory
-		// sealed in that Plan, even after a restore changes measured host facts.
-		attested, attestedErr := inspectAttestedCurrentBackupAuthority(
-			checkpointContext, workspace, specFile, kit, target, true,
-		)
-		if attestedErr == nil {
-			return attested, nil
-		}
-		stableV012, stableV012Err := inspectPublishedV012BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if stableV012Err == nil {
-			return stableV012, nil
-		}
-		stableV011, stableV011Err := inspectPublishedV011BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if stableV011Err == nil {
-			return stableV011, nil
-		}
-		stableV010, stableV010Err := inspectPublishedV010BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if stableV010Err == nil {
-			return stableV010, nil
-		}
-		stableV09, stableV09Err := inspectPublishedV09BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if stableV09Err == nil {
-			return stableV09, nil
-		}
-		stableV08, stableV08Err := inspectPublishedV08BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if stableV08Err == nil {
-			return stableV08, nil
-		}
-		legacy, legacyErr := inspectExactBeta4BackupAuthority(
-			checkpointContext, workspace, specFile, kit, target,
-		)
-		if legacyErr != nil {
-			return nativeV2BackupAuthority{}, errors.Join(
-				currentErr, attestedErr, stableV012Err, stableV011Err, stableV010Err,
-				stableV09Err, stableV08Err, legacyErr,
-			)
-		}
-		return legacy, nil
+		return inspectPublicUpgradeCheckpointAuthority(checkpointContext, workspace, kit, target)
 	}
 	initial, err := inspectCheckpointAuthority()
 	if err != nil {
@@ -177,6 +122,69 @@ func createPublicUpgradeCheckpoint(
 		return publicUpgradeCheckpoint{}, err
 	}
 	return checkpoint, nil
+}
+
+// inspectPublicUpgradeCheckpointAuthority reads the backup authority of the
+// installed generation, whichever release rendered it.
+func inspectPublicUpgradeCheckpointAuthority(
+	ctx context.Context,
+	workspace, kit string,
+	target releaseindex.Resolution,
+) (nativeV2BackupAuthority, error) {
+	current, currentErr := inspectPublicUpgradeBackupAuthority(
+		ctx, workspace, specFile,
+	)
+	if currentErr == nil {
+		return current, nil
+	}
+	// The attested compiler must rebind its persisted Plan to the Inventory
+	// sealed in that Plan, even after a restore changes measured host facts.
+	attested, attestedErr := inspectAttestedCurrentBackupAuthority(
+		ctx, workspace, specFile, kit, target, true,
+	)
+	if attestedErr == nil {
+		return attested, nil
+	}
+	stableV012, stableV012Err := inspectPublishedV012BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if stableV012Err == nil {
+		return stableV012, nil
+	}
+	stableV011, stableV011Err := inspectPublishedV011BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if stableV011Err == nil {
+		return stableV011, nil
+	}
+	stableV010, stableV010Err := inspectPublishedV010BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if stableV010Err == nil {
+		return stableV010, nil
+	}
+	stableV09, stableV09Err := inspectPublishedV09BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if stableV09Err == nil {
+		return stableV09, nil
+	}
+	stableV08, stableV08Err := inspectPublishedV08BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if stableV08Err == nil {
+		return stableV08, nil
+	}
+	legacy, legacyErr := inspectExactBeta4BackupAuthority(
+		ctx, workspace, specFile, kit, target,
+	)
+	if legacyErr != nil {
+		return nativeV2BackupAuthority{}, errors.Join(
+			currentErr, attestedErr, stableV012Err, stableV011Err, stableV010Err,
+			stableV09Err, stableV08Err, legacyErr,
+		)
+	}
+	return legacy, nil
 }
 
 func publicUpgradeOperationID(target releaseindex.Resolution, nonce []byte) string {
@@ -291,12 +299,9 @@ func createPublicUpgradeSnapshot(
 	var anchor backuplifecycle.SnapshotAnchor
 	err = withGameServersHeld(ctx, authority.WorkspaceRoot, false, func() error {
 		var runErr error
-		anchor, runErr = service.Run(snapshotContext, backuplifecycle.RunInput{
-			OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
-			Lineage: authority.Lineage, PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
-			OperationID:     "backup-" + operationID,
-			ProtectRecovery: true,
-		})
+		anchor, runErr = service.Run(
+			snapshotContext, publicUpgradeSnapshotInput(authority, publicUpgradeSnapshotPrefix+operationID),
+		)
 		return runErr
 	})
 	cancelSnapshot()
@@ -306,6 +311,18 @@ func createPublicUpgradeSnapshot(
 		)
 	}
 	return anchor, nil
+}
+
+// publicUpgradeSnapshotPrefix names the snapshot operation of an upgrade.
+const publicUpgradeSnapshotPrefix = "backup-"
+
+func publicUpgradeSnapshotInput(authority nativeV2BackupAuthority, snapshotOperation string) backuplifecycle.RunInput {
+	return backuplifecycle.RunInput{
+		OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
+		Lineage: authority.Lineage, PolicyArtifact: append([]byte(nil), authority.PolicyArtifact...),
+		OperationID:     snapshotOperation,
+		ProtectRecovery: true,
+	}
 }
 
 func sealAndCapturePublicUpgradeExecutorState(

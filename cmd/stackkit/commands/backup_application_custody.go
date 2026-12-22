@@ -67,7 +67,7 @@ func nativeBackupApplicationDeployments(authority nativeV2BackupAuthority, selec
 	if len(runtimes) == 0 {
 		return nil, nil
 	}
-	if (authority.AppliedAuthority == nil || authority.AppliedAuthority.Lineage != authority.Lineage || authority.AppliedAuthority.WorkspaceRoot != authority.WorkspaceRoot) && authority.HistoricalCustody == nil {
+	if (authority.AppliedAuthority == nil || authority.AppliedAuthority.Lineage != authority.Lineage || authority.AppliedAuthority.WorkspaceRoot != authority.WorkspaceRoot) && authority.HistoricalCustody == nil && authority.Retained == nil {
 		return nil, errors.New("application backup requires the current signed application Apply authority")
 	}
 	deployments := make(map[string]nativehost.SelectedPaaSWorkloadDeployment, len(runtimes))
@@ -92,6 +92,8 @@ func nativeBackupApplicationDeployments(authority nativeV2BackupAuthority, selec
 			deployment, err = nativehost.OwnApplicationDeployment(record.Bundle)
 		} else if authority.AppliedAuthority != nil {
 			deployment, err = nativeAppliedWorkloadDeploymentForBackup(*authority.AppliedAuthority, graph.WorkloadRef)
+		} else if authority.Retained != nil {
+			deployment, err = authority.Retained.deployment(graph.WorkloadRef)
 		} else {
 			h := authority.HistoricalCustody
 			if h.Binding() != authority.Lineage.Binding || h.ManifestHash() != authority.Lineage.ManifestHash || h.OutputRoot() != authority.OutputRoot {
@@ -216,6 +218,12 @@ func verifyNativeV2SelectedApplications(ctx context.Context, authority nativeV2B
 			record := state.Applications[strings.TrimPrefix(graph.WorkloadRef, "own-")]
 			if _, e = runtime.Read(ctx, record.Bundle, false); e != nil {
 				return e
+			}
+			continue
+		}
+		if authority.Retained != nil && deployment.RuntimeAdapter.ID != "coolify" {
+			if err := nativehost.VerifyHistoricalStandaloneComposeWorkload(ctx, authority.WorkspaceRoot, deployment); err != nil {
+				return fmt.Errorf("verify application %q of the last Apply: %w", graph.WorkloadRef, err)
 			}
 			continue
 		}

@@ -17,7 +17,7 @@
     "foundation/architecture_v2_adguard_home.cue": "sha256:b6ef9b137bb3fcd9bd0dd9e3c9473213c5e0e0e38859aef9ba1c01b6e1ccdc88",
     "foundation/architecture_v2_application_choices.cue": "sha256:cec88b37134b33281a3d04a2dbbbdaa9fe27da2b7f7f67c9be42c6948cf7989d",
     "foundation/architecture_v2_backup.cue": "sha256:45bd702835e69e6209325fd7b6a3108f06ec6f80aa0a35c127ec2f5d968e1d2b",
-    "foundation/architecture_v2_catalog.cue": "sha256:40978e1bc46164394fc8a92d5c66ec3747fc2e29333dc0d4f458b1034ae8e799",
+    "foundation/architecture_v2_catalog.cue": "sha256:b79857bccd37b5f04f3b996e1b5fafb409d590726d77dac5cf46f0c2229e36fb",
     "foundation/architecture_v2_cloud_core.cue": "sha256:06815629e0273c4082984142174b6bafd363045f0cd52970bf5cdc82fda478c0",
     "foundation/architecture_v2_definition_binding.cue": "sha256:a4af8adb34097cbdf1c6f034937ec9b94b8f253aa5ed4e93c8d071e7a6e8c2cd",
     "foundation/architecture_v2_dev_ci.cue": "sha256:3733078031661fa8a64c32913431baba333d40be767e26e8837010b010d00175",

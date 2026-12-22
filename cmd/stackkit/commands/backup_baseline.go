@@ -69,7 +69,8 @@ func ensureBackupBaseline(ctx context.Context, workspace string) (backupBaseline
 		ctx = context.Background()
 	}
 	result := backupBaselineResult{APIVersion: backupBaselineAPIVersion, Repository: backupBaselineNoSource, Schedule: backupBaselineNoSource}
-	initial, err := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+	ctx = admitModernHomeBackup(ctx)
+	initial, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
 	if errors.Is(err, errBackupSourceAbsent) {
 		return result, nil
 	}
@@ -78,7 +79,7 @@ func ensureBackupBaseline(ctx context.Context, workspace string) (backupBaseline
 	}
 	err = withLifecycleMutation(workspace, "backup ensure", func() error {
 		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
-			current, inspectErr := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+			current, inspectErr := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
 			if inspectErr != nil {
 				return inspectErr
 			}
@@ -196,6 +197,13 @@ func reportBackupBaseline(result backupBaselineResult, err error) {
 	var scheduleErr *backupBaselineScheduleError
 	if errors.As(err, &scheduleErr) {
 		phase, label = "backup-schedule", "start the local backup schedule"
+	}
+	if err != nil && isModernCloudBackupError(err) {
+		// Nothing to try again: the Cloud server of a Modern Homelab has no
+		// local backup until B1.
+		printWarning("%s", modernCloudBackupMessage)
+		rolloutEvent(phase, "skipped", modernCloudBackupMessage, map[string]string{"reasonCode": reasonModernCloudBackupNotAvailable})
+		return
 	}
 	if err != nil {
 		printWarning("this server is not backed up by itself yet: %v; run `stackkit backup ensure` to try again", err)

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "stackkits.direct-qualification-runs/v1",
+  "proofs": [
+    {
+      "id": "v0.69.11-upgrade-3",
+      "proof": "upgrade",
+      "release": "v0.69.11",
+      "result": "failed",
+      "startedAt": "2026-12-22T13:12:42Z",
+      "finishedAt": "2026-12-22T13:40:53Z",
+      "installedVersion": "0.69.11",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.11_linux_amd64.tar.gz",
+        "sha256": "d92df26dfc7db8c580d4acbdf1c1801f4f46a71edfab844b16875560708d8f55"
+      },
+      "releaseChecksumsSha256": "2f58a80a621c9d8c4fc10c91aa3f47281ac043ee738895ec36a8543fc85cb1ce",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "setup-files": "passed",
+        "setup-photos": "passed",
+        "setup-vault": "not-run",
+        "verify": "passed",
+        "upgrade": "failed",
+        "verify-after-upgrade": "not-run"
+      },
+      "cleanup": "not-run",
+      "failure": "target-apply-killed-at-transaction-timeout",
+      "evidence": {
+        "logSha256": "3c2aca5218eb26fc0a741a5cb412d0832a2ae2d11202017c2eeec03adb1915c3"
+      },
+      "facts": null
+    }
+  ],
+  "snapshots": {}
+}

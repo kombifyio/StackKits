@@ -22,6 +22,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 )
 
 const (
@@ -66,6 +67,12 @@ func NewOSPublicTLSOperations(workspaceRoot string) (*osPublicTLSOperations, err
 			return http.ErrUseLastResponse
 		},
 	}
+	var declared func(context.Context) ([]traefikHTTPRouter, error)
+	if _, err := fleetmember.LoadCustody(root); err == nil {
+		declared = joinedCoreRouters
+	} else if !fleetmember.IsNotMember(err) {
+		return nil, fmt.Errorf("local Cloud public TLS: %w", err)
+	}
 	return &osPublicTLSOperations{
 		workspaceRoot: root,
 		probe: &traefikPublicTLSProbe{
@@ -75,6 +82,7 @@ func NewOSPublicTLSOperations(workspaceRoot string) (*osPublicTLSOperations, err
 			retryInterval: certificateIssuanceInterval,
 			issuance:      dockerTraefikIssuanceEvidence{},
 			now:           func() time.Time { return time.Now().UTC() },
+			declared:      declared,
 			originCertificateMissing: func(host string) bool {
 				return originCertificateMissing(root, host)
 			},
@@ -436,6 +444,9 @@ type traefikPublicTLSProbe struct {
 	// certificate covers. It is optional: without it a router without an ACME
 	// resolver stays the generic issuance failure.
 	originCertificateMissing func(host string) bool
+	// declared replaces the router API on a node whose router serves none,
+	// the joined Cloud core.
+	declared func(ctx context.Context) ([]traefikHTTPRouter, error)
 }
 
 type traefikHTTPRouter struct {
@@ -522,6 +533,9 @@ func (p *traefikPublicTLSProbe) issuanceRefusal(ctx context.Context, route archi
 }
 
 func (p *traefikPublicTLSProbe) routers(ctx context.Context) ([]traefikHTTPRouter, error) {
+	if p.declared != nil {
+		return p.declared(ctx)
+	}
 	base, err := url.Parse(strings.TrimRight(p.apiBaseURL, "/"))
 	if err != nil || base.Scheme != "http" || base.Host != "127.0.0.1:8080" {
 		return nil, errors.New("Traefik public TLS API endpoint is not the fixed local endpoint")

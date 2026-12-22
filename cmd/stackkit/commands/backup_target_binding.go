@@ -55,7 +55,8 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	}
 	var input struct {
 		backupcustody.S3TargetMaterial
-		Passphrase string `json:"passphrase"`
+		Passphrase string                    `json:"passphrase"`
+		CopyPolicy *backupcustody.CopyPolicy `json:"copyPolicy"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -68,6 +69,12 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	material := input.S3TargetMaterial
 	material.Passphrase = []byte(input.Passphrase)
 	defer backupcustody.Clear(material.Passphrase)
+	if input.CopyPolicy != nil {
+		if rebind {
+			return errors.New("an attached backup target is replaced by a new import, not by --rebind")
+		}
+		return attachBackupTarget(cmd, material, *input.CopyPolicy)
+	}
 	if rebind {
 		if !nativeV2BackupDigestPattern.MatchString(candidateDigest) {
 			return errors.New("rebind requires --candidate-digest")

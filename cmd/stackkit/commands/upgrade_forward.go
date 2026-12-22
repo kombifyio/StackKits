@@ -19,12 +19,6 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// publicUpgradeForwardTimeout bounds one forward completion. A full target
-// Apply can outlast the upgrade transaction's own budget, and a forward run
-// that times out mid-Apply would only interrupt it again; an earlier caller
-// deadline still applies.
-const publicUpgradeForwardTimeout = 90 * time.Minute
-
 // forwardPublicUpgradeSession is the recovery-only re-admission of target
 // Apply, or of a newer target's Generate, that an explicit lifecycle recovery
 // session offers.
@@ -70,8 +64,6 @@ func completePublicUpgradeForward(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	operationCtx, cancel := context.WithTimeout(ctx, publicUpgradeForwardTimeout)
-	defer cancel()
 	return withPublicUpgradeTransactionLock(workspace, func(control *confinedfs.Transaction) error {
 		snapshot, err := loadPublicUpgradeRecoveryCheckpoint(workspace, checkpoint.ExecutorStateSnapshotID)
 		if err != nil {
@@ -91,15 +83,15 @@ func completePublicUpgradeForward(
 		regenerate := retargetTo == "" && !lifecyclemutation.ForwardRecoveryPhase(record.Phase)
 		var receipt releaseindex.Receipt
 		if retargetTo == "" {
-			receipt, err = forwardPublicUpgradeTargetReceipt(operationCtx, workspace, record.Target)
+			receipt, err = forwardPublicUpgradeTargetReceipt(ctx, workspace, record.Target)
 		} else {
-			receipt, err = installForwardRetargetRelease(operationCtx, workspace, retargetTo, record.Target)
+			receipt, err = installForwardRetargetRelease(ctx, workspace, retargetTo, record.Target)
 		}
 		if err != nil {
 			return err
 		}
 		result.Target.ReleaseVersion = receipt.Version
-		return withPublicUpgradeInstalledExecutable(operationCtx, receipt, func(binary string) error {
+		return withPublicUpgradeInstalledExecutable(ctx, receipt, func(binary string) error {
 			executableDigest, err := hashPublicUpgradeExecutable(binary)
 			if err != nil {
 				return fmt.Errorf("hash the exact target executable: %w", err)
@@ -123,7 +115,7 @@ func completePublicUpgradeForward(
 				return fmt.Errorf("remove stale upgrade success authority before forward recovery: %w", err)
 			}
 			return runPublicUpgradeForward(
-				operationCtx, workspace, requestedSpec, binary, executableDigest,
+				ctx, workspace, requestedSpec, binary, executableDigest,
 				record, snapshot, receipt, retarget, mutation, forwarder, control, result,
 			)
 		})
@@ -219,7 +211,7 @@ func runPublicUpgradeForward(
 			)...),
 			"generate",
 		)
-		if _, err := runner.Run(ctx, binary, withInventory(generateArgs), workspace); err != nil {
+		if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, withInventory(generateArgs), workspace); err != nil {
 			emitPublicUpgradeTransactionEvent(operationID, "forward-generate", "failed")
 			return &publicUpgradePhaseError{phase: "target-generate", cause: err}
 		}
@@ -234,7 +226,7 @@ func runPublicUpgradeForward(
 			return err
 		}
 	}
-	rawPlan, err := runner.Run(ctx, binary, withInventory(append(common, "plan", "--json")), workspace)
+	rawPlan, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, withInventory(append(common, "plan", "--json")), workspace)
 	if err != nil {
 		return &publicUpgradePhaseError{phase: "target-plan", cause: err}
 	}
@@ -251,6 +243,14 @@ func runPublicUpgradeForward(
 	result.Target.PlanHash = plan.Binding.PlanHash
 	result.Target.ManifestHash = plan.Manifest.Hash
 	result.Target.PlanVerified = true
+
+	images, err := upgradelifecycle.ReadGeneratedImages(workspace, plan.OutputRoot, plan.Manifest.Artifacts)
+	if err == nil {
+		err = downloadPublicUpgradeImages(ctx, images)
+	}
+	if err != nil {
+		return &publicUpgradePhaseError{phase: "target-images", cause: err}
+	}
 
 	checkpointed, checkpointedRaw, err := forwardCheckpointedOwnerBinding(workspace, snapshot)
 	if err != nil {
@@ -287,7 +287,7 @@ func runPublicUpgradeForward(
 		)...),
 		"apply", "--auto-approve",
 	)
-	if _, err := runner.Run(ctx, binary, withInventory(applyArgs), workspace); err != nil {
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, withInventory(applyArgs), workspace); err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "failed")
 		return applyErr(&publicUpgradePhaseError{phase: "target-apply", cause: err})
 	}
@@ -315,7 +315,7 @@ func runPublicUpgradeForward(
 		)...),
 		"verify", "--json",
 	)
-	rawVerify, err := runner.Run(ctx, binary, withInventory(verifyArgs), workspace)
+	rawVerify, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, withInventory(verifyArgs), workspace)
 	if err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "forward-verify", "failed")
 		return &publicUpgradePhaseError{phase: "target-verify", cause: err}

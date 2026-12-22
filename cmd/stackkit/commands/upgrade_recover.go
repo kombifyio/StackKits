@@ -38,7 +38,7 @@ func recoverPublicUpgradeOperation(
 			Status: publicUpgradeRollbackFailed,
 		},
 	}
-	mutation, record, err := openPublicUpgradeRecovery(workspace, operationID)
+	mutation, record, err := openSettledPublicUpgradeRecovery(ctx, workspace, operationID)
 	if err != nil {
 		result.Status = "failed"
 		return result, err
@@ -115,6 +115,22 @@ func recoverPublicUpgradeOperation(
 			return result, nil
 		}
 	}
+	if record.Phase == lifecyclemutation.PhaseRollbackSucceeded {
+		// The prior release runs again and is verified; only the end of the
+		// operation was not signed.
+		if err := backupcustody.SettleS3TargetMove(workspace); err != nil {
+			result.Status = "failed"
+			return result, fmt.Errorf("restore the backup target custody: %w", err)
+		}
+		if err := mutation.Complete(lifecyclemutation.StatusRecovered); err != nil {
+			result.Status = "failed"
+			return result, fmt.Errorf("complete already restored lifecycle operation: %w", err)
+		}
+		result.Status = "recovered"
+		result.Rollback.Status = publicUpgradeRollbackRestored
+		result.Rollback.Verified = true
+		return result, nil
+	}
 	if !explicitRollbackStartPhase(record.Phase) {
 		result.Status = "failed"
 		return result, fmt.Errorf(
@@ -183,7 +199,11 @@ func explicitRollbackStartPhase(phase string) bool {
 		lifecyclemutation.PhaseCommitStarted,
 		lifecyclemutation.PhaseRollbackStarted,
 		lifecyclemutation.PhaseRollbackGenerateStarted,
-		lifecyclemutation.PhaseRollbackGenerateDone:
+		lifecyclemutation.PhaseRollbackGenerateDone,
+		lifecyclemutation.PhaseRollbackApplyStarted,
+		lifecyclemutation.PhaseRollbackApplyDone,
+		lifecyclemutation.PhaseRollbackVerifyStarted,
+		lifecyclemutation.PhaseRollbackVerifyDone:
 		return true
 	default:
 		return false

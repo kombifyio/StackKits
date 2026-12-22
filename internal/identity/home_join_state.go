@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -16,6 +17,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,7 +46,45 @@ const (
 	homeJoinedStateMax     = 256 << 10
 	homeJoinProofWindow    = 30 * time.Second
 	homeJoinProofRefused   = "join_proof_refused"
+
+	// How a Cloud member's server ended its last read of the state, for Verify
+	// only: it grants nothing.
+	homeJoinedStateReadPath       = ".stackkit/custody/home-verifier/joined-state-read.json"
+	homeJoinedStateReadSchema     = "stackkit.joined-state-read/v1"
+	homeJoinedStateReadCurrent    = "current"
+	homeJoinedStateReadUnreached  = "unreachable"
+	homeJoinedStateReadRefused    = "refused"
+	homeJoinedStateReadClock      = "clock"
+	homeJoinedStateReadUnverified = "unverified"
+	// homeJoinedStateReadRecent is how long that outcome explains a missing
+	// state: a few reads.
+	homeJoinedStateReadRecent = 90 * time.Second
+	// homeJoinedStateRelayIdle is the wait of a relay reader without a trust:
+	// one look at a local file, so an install shows within seconds.
+	homeJoinedStateRelayIdle = 5 * time.Second
 )
+
+// homeJoinedStateRead is the outcome of one read under the trust issued at
+// TrustIssuedAt.
+type homeJoinedStateRead struct {
+	Schema        string    `json:"schema"`
+	Outcome       string    `json:"outcome"`
+	At            time.Time `json:"at"`
+	TrustIssuedAt time.Time `json:"trustIssuedAt"`
+}
+
+// homeJoinedStateReadError is a failed read with its outcome.
+type homeJoinedStateReadError struct {
+	outcome string
+	err     error
+}
+
+func (e *homeJoinedStateReadError) Error() string { return e.err.Error() }
+func (e *homeJoinedStateReadError) Unwrap() error { return e.err }
+
+// HomeJoinedStateLaunchAge is the age up to which a joined server opens
+// sessions on the Authority's state.
+const HomeJoinedStateLaunchAge = homeJoinedStateFresh
 
 type homeJoinedStateClaims struct {
 	jwt.Claims
@@ -233,7 +274,8 @@ func signHomeJoinedState(root string, server homeJoinedServer, now time.Time) (s
 		RevokedDevices: []string{}, RevokedAccounts: append([]string{}, registry.RemovedAccounts...), Groups: map[string][]string{},
 		Servers: map[string]homeJoinedStateServer{},
 	}
-	if joined, joinedErr := loadHomeJoinedServers(root); joinedErr == nil {
+	// A Cloud member serves no LAN zone, so its state names no other server.
+	if joined, joinedErr := loadHomeJoinedServers(root); joinedErr == nil && server.MemberKeyID == "" {
 		for _, other := range joined.Servers {
 			if !other.Removed && now.Before(other.ExpiresAt) {
 				claims.Servers[other.Server.OwnerRef] = homeJoinedStateServer{Hostnames: append([]string(nil), other.Server.Hostnames...), LANAddress: other.Server.LANAddress}
@@ -292,9 +334,11 @@ func verifyHomeJoinedState(bundle HomeTrustBundle, raw string, now time.Time) (h
 	}
 	public, ok := bundle.DeviceIssuer.Key.Key.(ed25519.PublicKey)
 	if !ok || token.Claims(public, &claims) != nil || claims.Issuer != bundle.DeviceIssuer.Issuer || claims.IssuedAt == nil ||
-		len(claims.Audience) != 1 || claims.Audience[0] != bundle.Server.OwnerRef || claims.Subject != bundle.Server.SiteRef ||
-		claims.IssuedAt.Time().After(now.Add(HomeClockLeeway)) {
+		len(claims.Audience) != 1 || claims.Audience[0] != bundle.Server.OwnerRef || claims.Subject != bundle.Server.SiteRef {
 		return claims, ErrHomeAccessDenied
+	}
+	if claims.IssuedAt.Time().After(now.Add(HomeClockLeeway)) {
+		return claims, errors.Join(ErrHomeAccessDenied, errHomeJoinedStateClock)
 	}
 	return claims, nil
 }
@@ -307,21 +351,59 @@ func RefreshHomeJoinedState(ctx context.Context, root string, now time.Time) err
 	if err != nil {
 		return err
 	}
+	return readHomeJoinedState(ctx, root, bundle, homeJoinedStateClient(bundle), "", now)
+}
+
+// readHomeJoinedState is one read over client. With relay (host:port) the
+// request goes to that relay in plain HTTP; the proof still names the
+// Authority's own route, and only the Authority's signature on the answer
+// counts. A failed read is a homeJoinedStateReadError.
+func readHomeJoinedState(ctx context.Context, root string, bundle HomeTrustBundle, client *http.Client, relay string, now time.Time) error {
+	failed := func(outcome string, err error) error {
+		return &homeJoinedStateReadError{outcome: outcome, err: err}
+	}
 	request, err := newHomeJoinedStateRequest(ctx, root, bundle, now)
 	if err != nil {
-		return err
+		return failed(homeJoinedStateReadUnverified, err)
 	}
-	response, err := homeJoinedStateClient(bundle).Do(request)
+	if relay != "" {
+		request.URL.Scheme, request.URL.Host = "http", relay
+	}
+	response, err := client.Do(request)
 	if err != nil {
-		return err
+		return failed(homeJoinedStateReadUnreached, err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(response.Body, homeJoinedStateMax+1))
 	if err != nil || response.StatusCode != http.StatusOK {
-		return errors.New("identity: the Authority refused or did not answer the verification state read")
+		outcome := homeJoinedStateReadUnreached
+		if err == nil && HomeJoinedStateRefusal(response.StatusCode, raw) {
+			outcome = homeJoinedStateReadRefused
+			if date, dateErr := http.ParseTime(response.Header.Get("Date")); dateErr == nil && homeJoinProofClockOff(now.Sub(date)) {
+				outcome = homeJoinedStateReadClock
+			}
+		}
+		return failed(outcome, errors.New("identity: the Authority refused or did not answer the verification state read"))
 	}
-	return acceptHomeJoinedState(root, bundle, raw)
+	if err := acceptHomeJoinedState(root, bundle, raw); err != nil {
+		outcome := homeJoinedStateReadUnverified
+		if errors.Is(err, errHomeJoinedStateClock) {
+			outcome = homeJoinedStateReadClock
+		}
+		return failed(outcome, err)
+	}
+	return nil
 }
+
+// homeJoinProofClockOff reports that the reader's clock, ahead by ahead of the
+// Authority's, is a reason for the Authority to refuse its proof.
+func homeJoinProofClockOff(ahead time.Duration) bool {
+	return ahead > HomeClockLeeway || ahead < -homeJoinProofWindow
+}
+
+// errHomeJoinedStateClock is a state the Authority signed later than this
+// server's clock says it is, or earlier than the one it signed before.
+var errHomeJoinedStateClock = errors.New("identity: the clocks of the Authority and this server differ")
 
 // newHomeJoinedStateRequest is one state read, signed by the state-read key
 // for GET on exactly the bundle's state route.
@@ -355,14 +437,21 @@ func newHomeJoinedStateRequest(ctx context.Context, root string, bundle HomeTrus
 }
 
 // acceptHomeJoinedState keeps a state that verifies under the bundle's issuer
-// key and is not older than the one held.
+// key, was signed within homeJoinedStateFresh and is not older than the one
+// held. The Authority signs a state when it answers, so an older one is a
+// recorded answer: without the age limit a server that holds no state yet, as
+// after joining again, would take one from before a revocation.
 func acceptHomeJoinedState(root string, bundle HomeTrustBundle, raw []byte) error {
-	claims, err := verifyHomeJoinedState(bundle, string(raw), time.Now())
+	now := time.Now()
+	claims, err := verifyHomeJoinedState(bundle, string(raw), now)
 	if err != nil {
 		return err
 	}
+	if now.Sub(claims.IssuedAt.Time()) > homeJoinedStateFresh {
+		return fmt.Errorf("%w: the answered verification state is too old", errHomeJoinedStateClock)
+	}
 	if prior, priorErr := loadHomeJoinedState(root, bundle); priorErr == nil && claims.IssuedAt.Time().Before(prior.IssuedAt.Time()) {
-		return errors.New("identity: the Authority answered an older verification state")
+		return fmt.Errorf("%w: the Authority answered an older verification state", errHomeJoinedStateClock)
 	}
 	if err := writeHomePrivate(root, homeJoinedStateFile, raw, false); err != nil {
 		return err
@@ -443,7 +532,12 @@ func loadHomeJoinedSnapshot(root string, bundle HomeTrustBundle) (homeDeviceSnap
 // KeepHomeJoinedStateCurrent reads the Authority's verification state every
 // homeJoinedStateRefresh on a joined server until ctx ends. A server that has
 // not joined is checked again every homeJoinedStateIdle without a warning.
-func KeepHomeJoinedStateCurrent(ctx context.Context, root string) {
+//
+// relay (host:port, validated by ValidateHomeJoinedStateRelay) is set only on
+// a Modern Homelab Cloud member: it reads through its own node's relay of the
+// inter-site link and over no other path, looks for a trust every
+// homeJoinedStateRelayIdle, and notes how each read ended for Verify.
+func KeepHomeJoinedStateCurrent(ctx context.Context, root, relay string) {
 	delay, failing := time.Duration(0), false
 	for {
 		select {
@@ -453,10 +547,18 @@ func KeepHomeJoinedStateCurrent(ctx context.Context, root string) {
 		}
 		if !homeJoined(root) {
 			delay = homeJoinedStateIdle
+			if relay != "" {
+				delay = homeJoinedStateRelayIdle
+			}
 			continue
 		}
 		read, cancel := context.WithTimeout(ctx, 20*time.Second)
-		err := RefreshHomeJoinedState(read, root, time.Now())
+		var err error
+		if relay == "" {
+			err = RefreshHomeJoinedState(read, root, time.Now())
+		} else {
+			err = refreshHomeJoinedStateByRelay(read, root, relay)
+		}
 		cancel()
 		switch {
 		case err != nil && !failing:
@@ -468,6 +570,71 @@ func KeepHomeJoinedStateCurrent(ctx context.Context, root string) {
 		}
 		delay = homeJoinedStateRefresh
 	}
+}
+
+// ValidateHomeJoinedStateRelay admits only host:port.
+func ValidateHomeJoinedStateRelay(relay string) error {
+	host, port, err := net.SplitHostPort(relay)
+	number, portErr := strconv.ParseUint(port, 10, 16)
+	if err != nil || portErr != nil || number == 0 || host == "" || strings.ContainsAny(host, "/@?# ") {
+		return errors.New("identity: the joined-state relay must be host:port")
+	}
+	return nil
+}
+
+// refreshHomeJoinedStateByRelay is one read of a Cloud member and the note of
+// its outcome.
+func refreshHomeJoinedStateByRelay(ctx context.Context, root, relay string) error {
+	bundle, err := LoadHomeJoinedTrust(root)
+	if err != nil {
+		return err
+	}
+	err = readHomeJoinedState(ctx, root, bundle, homeJoinedStateRelayClient, relay, time.Now())
+	if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
+		return err
+	}
+	outcome := homeJoinedStateReadCurrent
+	var failed *homeJoinedStateReadError
+	if errors.As(err, &failed) {
+		outcome = failed.outcome
+	}
+	raw, marshalErr := json.Marshal(homeJoinedStateRead{Schema: homeJoinedStateReadSchema, Outcome: outcome, At: time.Now().UTC(), TrustIssuedAt: bundle.IssuedAt.UTC()})
+	if marshalErr != nil {
+		return errors.Join(err, marshalErr)
+	}
+	return errors.Join(err, writeHomePrivate(root, homeJoinedStateReadPath, raw, false))
+}
+
+// homeJoinedStateRelayClient dials exactly the relay: no proxy, no redirect.
+var homeJoinedStateRelayClient = &http.Client{
+	Timeout: 15 * time.Second,
+	Transport: &http.Transport{
+		Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		ResponseHeaderTimeout: 10 * time.Second, DisableKeepAlives: true,
+	},
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+func readHomeJoinedStateRead(root string) (homeJoinedStateRead, error) {
+	var read homeJoinedStateRead
+	raw, err := readHomePrivate(root, homeJoinedStateReadPath, 4<<10)
+	if err != nil {
+		return read, err
+	}
+	if decodeHomeJoinStrict(raw, &read) != nil || read.Schema != homeJoinedStateReadSchema {
+		return homeJoinedStateRead{}, ErrHomeJoinRefused
+	}
+	return read, nil
+}
+
+// loadHomeJoinedStateRead is the outcome of a recent read under exactly this
+// trust, or "" when there is none.
+func loadHomeJoinedStateRead(root string, bundle HomeTrustBundle, now time.Time) string {
+	read, err := readHomeJoinedStateRead(root)
+	if err != nil || !read.TrustIssuedAt.Equal(bundle.IssuedAt) || now.Sub(read.At).Abs() > homeJoinedStateReadRecent {
+		return ""
+	}
+	return read.Outcome
 }
 
 func removeHomePrivate(root, path string) error {
@@ -506,7 +673,7 @@ func homeJoinedStatus(root string, bundle HomeTrustBundle, now time.Time) HomeJo
 		ExpiresAt: bundle.ExpiresAt, VerificationState: bundle.VerificationState}
 	if claims, stateErr := loadHomeJoinedState(root, bundle); stateErr == nil {
 		at := claims.IssuedAt.Time().UTC()
-		status.StateAt, status.Current = &at, now.Sub(at) <= homeJoinedStateFresh
+		status.StateAt, status.Current = &at, now.Sub(at) <= homeJoinedStateFresh && !at.After(now.Add(HomeClockLeeway))
 	}
 	return status
 }

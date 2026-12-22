@@ -31,6 +31,7 @@ input, select { box-sizing: border-box; min-width: 0; max-width: 100%; }
 #open-list button { margin: 0; min-height: 2.75rem; }
 #open-list button:disabled { opacity: .65; cursor: default; }
 #reach-list li { display: grid; gap: .15rem; padding-block: .6rem; }
+#reach-list a { color: var(--accent); }
 #reach-list span, #reach-vpn { font-size: .92rem; }
 #reach-list time { white-space: nowrap; }
 #reach-list span::before { content: ""; display: inline-block; width: .55rem; height: .55rem; margin-inline-end: .5rem; border: 1.5px solid var(--accent); border-radius: 50%; }

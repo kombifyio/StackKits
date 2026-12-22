@@ -139,7 +139,7 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 	}
 	if result.Preparation != "" {
 		if result.EmailVerification == applicationlifecycle.OwnerEmailVerificationPending {
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s setup preparation %q recorded; PocketID SMTP is configured, but the owner email still needs confirmation from the owner's PocketID account before native Vault sign-in. Complete that confirmation, then finish the encrypted account setup in the official client.\nPlan: %s\n", workload, result.Preparation, result.Authority.PlanHash)
+			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s setup preparation %q recorded. Open the vault through the Homelab Hub and create the encrypted account there with the owner email and a master password. Vaultwarden's own single sign-on also needs a confirmed owner email in PocketID, which needs SMTP settings.\nPlan: %s\n", workload, result.Preparation, result.Authority.PlanHash)
 			return err
 		}
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s setup preparation %q recorded; owner email confirmation is verified. Complete the owner's encrypted account setup in the official client.\nPlan: %s\n", workload, result.Preparation, result.Authority.PlanHash)

@@ -141,6 +141,9 @@ func continueNativeV2BackupProduction(
 				verifyContext context.Context,
 				verifyRequest backuplifecycle.RestoreVerificationRequest,
 			) (backuplifecycle.RestoreVerification, error) {
+				if modernHomeBackupAdmitted(ctx) {
+					verifyContext = admitModernHomeBackup(verifyContext)
+				}
 				return verifyNativeV2BackupRestore(verifyContext, authority, verifyRequest, false)
 			},
 		})
@@ -164,11 +167,22 @@ func continueNativeV2BackupProduction(
 	}
 }
 
+type nativeV2BackupDataLimitKey struct{}
+
+// withNativeV2BackupDataLimit lets the long backup operations below ctx (a
+// snapshot, a staged restore) run up to limit instead of the general phase
+// policy. How long they take follows from how much data the home holds.
+func withNativeV2BackupDataLimit(ctx context.Context, limit time.Duration) context.Context {
+	return context.WithValue(ctx, nativeV2BackupDataLimitKey{}, limit)
+}
+
 func nativeV2BackupOperationContext(parent context.Context, maximum time.Duration) (context.Context, context.CancelFunc) {
 	if parent == nil {
 		parent = context.Background()
 	}
-	if maximum <= 0 || maximum > nativeV2BackupMaximumOperationTimeout {
+	if limit, ok := parent.Value(nativeV2BackupDataLimitKey{}).(time.Duration); ok && limit > 0 && maximum == backupLongOperationTimeout {
+		maximum = limit
+	} else if maximum <= 0 || maximum > nativeV2BackupMaximumOperationTimeout {
 		maximum = nativeV2BackupMaximumOperationTimeout
 	}
 	if deadline, ok := parent.Deadline(); ok && time.Until(deadline) <= maximum {

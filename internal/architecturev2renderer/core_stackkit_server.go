@@ -211,8 +211,6 @@ const (
         target: /run/stackkit-server
         read_only: true
 `
-	stackKitServerComposeServiceEnvironment = stackKitServerComposeServiceEnvironmentHead + stackKitServerComposeServiceVolumes +
-		"    tmpfs: [/var/lib/stackkit-server, /tmp]\n"
 	// The Basement core is the Authority (homelab identity target §4). Its
 	// enrollment listener, Access Gate verifier and Hub work on the
 	// Authority's verification custody only (StackKits enpy): the device
@@ -227,7 +225,7 @@ const (
 	// workspace.
 	basementStackKitServerIdentityEnvironment = `      STACKKIT_POCKETID_LOCAL_API: http://pocketid:1411
 `
-	basementStackKitServerIdentityVolumes = `      - type: bind
+	authorityStackKitServerIdentityVolumes = `      - type: bind
         source: ${STACKKIT_WORKSPACE_DIR:?}/.stackkit/own-applications
         target: /var/lib/stackkit-identity/.stackkit/own-applications
         read_only: true
@@ -256,14 +254,20 @@ const (
         read_only: true
         bind:
           create_host_path: false
-      - type: bind
+`
+	stackKitServerIdentityTmpfs           = "    tmpfs: [/var/lib/stackkit-server, /var/lib/stackkit-identity, /tmp]\n"
+	basementStackKitServerIdentityVolumes = authorityStackKitServerIdentityVolumes + `      - type: bind
         source: ${STACKKIT_CUSTODY_DIR:?}/lan-tls/live
         target: /var/lib/stackkit-identity/.stackkit/custody/lan-tls/live
         read_only: true
         bind:
           create_host_path: false
-    tmpfs: [/var/lib/stackkit-server, /var/lib/stackkit-identity, /tmp]
-`
+` + stackKitServerIdentityTmpfs
+	// The standalone Cloud core is its own Authority too: the same
+	// verification custody, without the LAN-name certificate, because it has
+	// no LAN listener.
+	cloudStackKitServerComposeServiceEnvironment = stackKitServerComposeServiceEnvironmentHead + basementStackKitServerIdentityEnvironment +
+		stackKitServerComposeServiceVolumes + authorityStackKitServerIdentityVolumes + stackKitServerIdentityTmpfs
 	basementStackKitServerComposeServiceEnvironment = stackKitServerComposeServiceEnvironmentHead + basementStackKitServerIdentityEnvironment +
 		stackKitServerComposeServiceVolumes + basementStackKitServerIdentityVolumes
 	stackKitServerComposeServiceHealthcheck = `    healthcheck:
@@ -402,7 +406,26 @@ const (
 		stackKitServerComposeServiceTailLAN
 	cloudStackKitServerComposeServiceTail = stackKitServerComposeServiceTailHead +
 		"      - traefik.http.routers.stackkit-mcp.tls.certresolver=stackkits\n" + stackKitServerMCPRouterService +
-		"      - traefik.http.routers.stackkit-mcp.middlewares=stackkit-mcp-ratelimit@docker,stackkit-access-gate-remote@docker\n" + stackKitServerComposeServiceTailRest
+		"      - traefik.http.routers.stackkit-mcp.middlewares=stackkit-mcp-ratelimit@docker,stackkit-access-gate-remote@docker\n" + stackKitServerComposeServiceTailRest +
+		cloudStackKitServerHubLabels
+	// The Homelab Hub of a standalone Cloud home, on its one public listener
+	// behind the remote gate, and the Gate's own paths on every gated host. No
+	// router presents the Hub LAN credential, so every LAN-only Hub route
+	// refuses. The compiler inserts one router per gated host after the last
+	// line (cloudGateLaunchAnchor).
+	cloudStackKitServerHubLabels = `      - traefik.http.routers.stackkit-hub.rule=` + "Host(`base.{{STACKKIT_DOMAIN}}`) && (PathPrefix(`/device/`) || PathPrefix(`/api/v1/identity/`))" + `
+      - traefik.http.routers.stackkit-hub.priority=900
+      - traefik.http.routers.stackkit-hub.entrypoints=websecure
+      - traefik.http.routers.stackkit-hub.tls=true
+      - traefik.http.routers.stackkit-hub.tls.certresolver=stackkits
+      - traefik.http.routers.stackkit-hub.middlewares=stackkit-access-gate-remote@docker
+      - traefik.http.routers.stackkit-hub.service=stackkit-hub
+      - traefik.http.services.stackkit-hub.loadbalancer.server.port=8084
+      - ` + cloudGateLaunchAnchor + "\n"
+	// cloudGateLaunchAnchor is the label the per-host Gate launch routers of
+	// the standalone Cloud core follow. Its template is decoded and encoded
+	// again (withCloudKopiaCompose), which drops comment markers.
+	cloudGateLaunchAnchor = "traefik.http.services.stackkit-gate.loadbalancer.server.port=8083"
 )
 
 func init() {
@@ -411,15 +434,16 @@ func init() {
 	}
 }
 
-// The Cloud Core serves only the loopback API. The Basement Core adds the Home
+// The Cloud Core publishes only the loopback API on the host; its Hub (8084) is
+// reached through the router alone. The Basement Core adds the Home
 // device enrollment listener (catalog listener stackkit-server-home-enroll):
 // TLS 1.3 on port 9443, published only on the node site address, which the
 // renderer substitutes for 0.0.0.0 from the verified plan. Both run the Access
 // Gate on port 8083 inside the core network only; no host port publishes it.
 const (
 	cloudStackKitServerComposeService = stackKitServerComposeServiceHead +
-		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--access-gate-listen", "0.0.0.0:8083"]
-` + stackKitServerComposeServiceEnvironment + `    ports: ["127.0.0.1:8082:8082"]
+		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--identity-signer-socket", "/run/stackkit-identity-signer/signer.sock", "--access-gate-listen", "0.0.0.0:8083", "--hub-listen", "0.0.0.0:8084", "--hub-lan-credential-file", "/run/stackkit-server/hub-lan-credential"]
+` + cloudStackKitServerComposeServiceEnvironment + `    ports: ["127.0.0.1:8082:8082"]
 ` + cloudStackKitServerComposeServiceTail + "    networks: [cloud-core]\n"
 	// The joined Cloud core serves the loopback API and the remote Access
 	// Gate inside its core network; no host port publishes the gate. That
@@ -427,8 +451,13 @@ const (
 	// loopback API on 127.0.0.1:8082, from a container on internal networks
 	// only, and the router on the same network publishes 80 and 443 and needs
 	// egress for ACME. The gate's 8083 stays unpublished on it.
+	//
+	// It reads Home's verification state only through the node's relay of the
+	// inter-site link, which listens on Docker's own host gateway address, port
+	// 18087 (internal/federationdataplane, fabric section 6.1).
 	cloudJoinedStackKitServerComposeService = stackKitServerComposeServiceHead +
-		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--access-gate-listen", "0.0.0.0:8083"]
+		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--access-gate-listen", "0.0.0.0:8083", "--joined-state-relay", "stackkit-home-link:18087"]
+    extra_hosts: ["stackkit-home-link:host-gateway"]
 ` + stackKitServerComposeServiceEnvironmentHead + stackKitServerComposeServiceVolumes + cloudJoinedStackKitServerIdentityVolumes + `    ports: ["127.0.0.1:8082:8082"]
 ` + cloudJoinedStackKitServerComposeServiceTail + "    networks: [cloud-core]\n"
 	basementStackKitServerComposeService = stackKitServerComposeServiceHead +

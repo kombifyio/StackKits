@@ -149,7 +149,9 @@ type OwnerEmailVerification struct {
 // ConfigureOwnerEmailVerification configures authenticated SMTP delivery for
 // the exact bound owner and reports whether PocketID has observed a real email
 // confirmation. It deliberately works before passkey activation so automatic
-// application setup cannot prevent the owner from reaching activation.
+// application setup cannot prevent the owner from reaching activation. An empty
+// SMTP configuration leaves PocketID's mail settings as they are and only reads
+// the confirmation state back.
 func (s *Service) ConfigureOwnerEmailVerification(ctx context.Context, email string, smtp pocketid.SMTPConfiguration) (OwnerEmailVerification, error) {
 	owner, client, err := s.ready(ctx)
 	if err != nil {
@@ -162,8 +164,10 @@ func (s *Service) ConfigureOwnerEmailVerification(ctx context.Context, email str
 	if err != nil || binding.OwnerRef != owner.OwnerRef {
 		return OwnerEmailVerification{}, errors.New("localowner: owner email verification requires the signed PocketID binding")
 	}
-	if err := client.ConfigureEmailVerificationSMTP(ctx, smtp); err != nil {
-		return OwnerEmailVerification{}, errors.New("localowner: PocketID SMTP configuration failed")
+	if smtp != (pocketid.SMTPConfiguration{}) {
+		if err := client.ConfigureEmailVerificationSMTP(ctx, smtp); err != nil {
+			return OwnerEmailVerification{}, errors.New("localowner: PocketID SMTP configuration failed")
+		}
 	}
 	user, err := client.GetUser(ctx, binding.PocketIDSubject)
 	if err != nil || user == nil || user.ID != binding.PocketIDSubject || user.Email != owner.PocketID.Email {

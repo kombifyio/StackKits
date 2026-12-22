@@ -111,6 +111,8 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 			denyHomeIdentity(w, http.StatusConflict, "device_cap_reached", false)
 		case errors.Is(err, ErrHomeRegistryFull):
 			denyHomeIdentity(w, http.StatusInsufficientStorage, "registry_full", false)
+		case errors.Is(err, ErrHomeActorInUndoWindow):
+			denyHomeIdentity(w, http.StatusForbidden, "acting_device_in_undo_window", false)
 		case err != nil:
 			denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
 		default:

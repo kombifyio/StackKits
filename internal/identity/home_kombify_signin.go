@@ -593,7 +593,7 @@ func (v *HomeVerifier) accountAllowed(account string, now time.Time) bool {
 		v.mu.Lock()
 		defer v.mu.Unlock()
 		v.refreshLocked(now, now.Sub(v.attempted) >= homeRevocationRefresh)
-		if v.snapshot == nil || !v.snapshot.joined || now.Sub(v.snapshot.stateAt) > homeJoinedStateFresh {
+		if v.snapshot == nil || !v.snapshot.joined || !v.snapshot.joinedStateFresh(now) {
 			return false
 		}
 		return !v.snapshot.revokedAccounts[account]

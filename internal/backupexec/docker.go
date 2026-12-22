@@ -157,7 +157,9 @@ func inspectDockerV2SourceRuntime(ctx context.Context, newClient dockerV2ClientF
 	if newClient == nil {
 		return nil, nil, fmt.Errorf("native-v2 Docker client factory is required")
 	}
-	client := newClient(dockerTimeout(ctx, LongOperationTimeout))
+	// The caller's deadline is the limit: a home with much data gets a longer
+	// one for its upgrade snapshot than LongOperationTimeout.
+	client := newClient(dockerTimeout(ctx, 0))
 	if !client.IsInstalled() {
 		return nil, nil, fmt.Errorf("docker is not installed on this host — the backup engine requires the local %s service", v2ComposeService)
 	}
@@ -588,7 +590,7 @@ var ErrContainerNotPresent = errors.New("container not present on this node")
 // classify it as skipped rather than failed.
 func DockerContainerExecutor() ContainerExecutor {
 	return func(ctx context.Context, container string, command []string) (string, error) {
-		client := docker.NewClient(docker.WithTimeout(dockerTimeout(ctx, LongOperationTimeout)))
+		client := docker.NewClient(docker.WithTimeout(dockerTimeout(ctx, 0)))
 		if !client.IsInstalled() {
 			return "", fmt.Errorf("docker is not installed on this host")
 		}

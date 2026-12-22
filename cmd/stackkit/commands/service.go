@@ -120,11 +120,14 @@ func runServiceMutation(cmd *cobra.Command, action, serviceKey string, ownerAppr
 		}
 		return writeServiceJSON(cmd, result)
 	}
+	var result servicecontrol.Result
 	controller, err := serviceController(commandContext(cmd))
-	if err != nil {
-		return machineAwareCommandError(cmd, err)
+	switch {
+	case err == nil:
+		result, err = controller.Mutate(commandContext(cmd), action, serviceKey, ownerApproved)
+	case sourceReleaseServiceAction(action, err):
+		result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, err)
 	}
-	result, err := controller.Mutate(commandContext(cmd), action, serviceKey, ownerApproved)
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
 	}

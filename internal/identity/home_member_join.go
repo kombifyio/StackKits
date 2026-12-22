@@ -374,46 +374,57 @@ func currentHomeMemberEntry(root string, issuer fleetmember.HomeVerifier, stackI
 }
 
 // InstallHomeJoinRenewal runs on the Cloud member. It requires the fleet
-// member custody and an installed member bundle, and installs bundle only
-// when the Home key the custody pinned signed it, it changes nothing but the
-// times and the hostnames (and the issuer keys and revocations it carries),
-// it carries no intermediate and no request nonce, and it is newer than the
-// installed one in both times, valid now and at most 90 days long. An
-// expired installed bundle is renewed.
-//
-//nolint:gocyclo // One ordered list of independent refusals.
-func InstallHomeJoinRenewal(root string, bundle HomeTrustBundle, now time.Time) error {
+// member custody and this member's own installed trust, and installs bundle
+// only when the Home key the custody pinned signed it, it changes nothing but
+// the times and the hostnames (and the issuer keys and revocations it
+// carries), it carries no intermediate and no request nonce, and it is newer
+// than the installed one in both times, valid now and at most 90 days long.
+// An expired installed trust is renewed. The trust is written before the
+// record, so an interruption leaves a valid, newer trust. Installing the
+// installed trust again is a success and reported as such.
+func InstallHomeJoinRenewal(root string, bundle HomeTrustBundle, now time.Time) (already bool, err error) {
 	now = now.UTC()
 	custody, err := fleetmember.LoadCustody(root)
 	if fleetmember.IsNotMember(err) {
-		return fmt.Errorf("%w: this workspace holds no fleet member custody", ErrMemberJoinInstall)
+		return false, fmt.Errorf("%w: this workspace holds no fleet member custody", ErrMemberJoinInstall)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	// The installed bundle is read, compared and replaced under one lock, so
 	// two renewals installed at once never roll back the newer one.
-	release, err := localevidence.AcquireCustodyLock(root, homeJoinedTrustPath, homeJoinedServersLockAttempts)
+	release, err := lockHomeMemberJoin(root)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer release()
-	installed, err := LoadHomeJoinedTrust(root)
+	installed, err := loadHomeMemberTrust(root, custody)
 	if err != nil {
-		return fmt.Errorf("%w: no installed member identity bundle: %v", ErrMemberJoinInstall, err)
+		return false, fmt.Errorf("%w: no installed member identity bundle: %w", ErrMemberJoinInstall, err)
+	}
+	key, err := localevidence.LoadMemberEvidenceKey(root)
+	if err != nil {
+		return false, err
+	}
+	if sameHomeTrustBundle(installed, bundle) {
+		refuse := func(reason string) error { return fmt.Errorf("%w: %s", ErrMemberJoinInstall, reason) }
+		if err := checkHomeMemberBundle(bundle, custody, now, refuse); err != nil {
+			return false, err
+		}
+		return true, writeHomeMemberJoinRecord(root, custody, key, bundle)
 	}
 	if err := verifyHomeJoinRenewal(bundle, installed, custody, now); err != nil {
-		return err
+		return false, err
 	}
 	raw, err := json.Marshal(bundle)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := writeHomePrivate(root, homeJoinedTrustPath, raw, false); err != nil {
-		return err
+		return false, err
 	}
 	invalidateHomeVerifier(root)
-	return nil
+	return false, writeHomeMemberJoinRecord(root, custody, key, bundle)
 }
 
 // signedByPinnedHome reports whether the Home key this member's fleet custody
@@ -431,31 +442,6 @@ func signedByPinnedHome(bundle HomeTrustBundle, custody fleetmember.Custody) boo
 func namesMember(bundle HomeTrustBundle, custody fleetmember.Custody) bool {
 	return bundle.Server.OwnerRef == custody.StackID+"/"+custody.Binding.NodeRef &&
 		bundle.Server.SiteRef == custody.Binding.SiteRef && bundle.Server.NodeRef == custody.Binding.NodeRef
-}
-
-// LoadHomeMemberJoinedStatus is LoadHomeJoinedStatus for a fleet member. The
-// installed bundle counts only when the pinned Home key signed it for this
-// member; the state counts only under that bundle's issuer, for this member.
-// A missing bundle is fs.ErrNotExist: Home has not confirmed the member yet.
-func LoadHomeMemberJoinedStatus(root string, custody fleetmember.Custody, now time.Time) (HomeJoinedStatus, error) {
-	bundle, err := LoadHomeJoinedTrust(root)
-	if err != nil {
-		return HomeJoinedStatus{}, err
-	}
-	switch {
-	case !signedByPinnedHome(bundle, custody):
-		err = errors.New("identity: the installed trust is not signed by the pinned Home key")
-	case !namesMember(bundle, custody) || bundle.IntermediateCertificatePEM != "":
-		err = errors.New("identity: the installed trust is not this member's")
-	case bundle.IssuedAt.After(now.Add(HomeClockLeeway)):
-		err = errors.New("identity: the installed trust is issued in the future")
-	default:
-		err = verifyHomeJoinIssuer(bundle)
-	}
-	if err != nil {
-		return HomeJoinedStatus{}, err
-	}
-	return homeJoinedStatus(root, bundle, now), nil
 }
 
 // verifyHomeJoinRenewal is the whole check of a renewal against the installed
@@ -483,6 +469,31 @@ func verifyHomeJoinRenewal(bundle, installed HomeTrustBundle, custody fleetmembe
 		!same(bundle.RootCertificatePEM, installed.RootCertificatePEM) || !namesMember(bundle, custody) {
 		return refuse("identity: the Authority, member, client key, identity domain or root changed")
 	}
+	if err := checkHomeMemberBundle(bundle, custody, now, refuse); err != nil {
+		return err
+	}
+	if !bundle.IssuedAt.After(installed.IssuedAt) || !bundle.ExpiresAt.After(installed.ExpiresAt) {
+		return refuse("times: not newer than the installed bundle")
+	}
+	return nil
+}
+
+// checkHomeMemberBundle is what a first trust and a renewal have in common:
+// the pinned Home key signed it for this member, without an intermediate, for
+// names inside the homelab's domain, valid now, with the Authority's own
+// issuer and origins.
+//
+//nolint:gocyclo // One ordered list of independent refusals.
+func checkHomeMemberBundle(bundle HomeTrustBundle, custody fleetmember.Custody, now time.Time, refuse func(string) error) error {
+	if !signedByPinnedHome(bundle, custody) {
+		return refuse("signature: not signed by the pinned Home key")
+	}
+	if bundle.IntermediateCertificatePEM != "" {
+		return refuse("intermediate: a member bundle carries no intermediate CA")
+	}
+	if !namesMember(bundle, custody) || bundle.AuthoritySiteRef != custody.Authority.SiteRef || bundle.Server.LANAddress != "" {
+		return refuse("identity: issued for another homelab, Site or node")
+	}
 	address := bundle.identityAddress()
 	if bundle.Server.Hostnames == nil || !validHomeMemberHostnames(bundle.Server.Hostnames) {
 		return refuse("hostnames: 0 to 32 sorted, unique, lowercase DNS names")
@@ -493,9 +504,6 @@ func verifyHomeJoinRenewal(bundle, installed HomeTrustBundle, custody fleetmembe
 	if bundle.IssuedAt.Location() != time.UTC || bundle.ExpiresAt.Location() != time.UTC || !bundle.ExpiresAt.After(bundle.IssuedAt) ||
 		bundle.ExpiresAt.Sub(bundle.IssuedAt) > homeMemberJoinLifetime {
 		return refuse("times: not UTC, or not a life of at most 90 days")
-	}
-	if !bundle.IssuedAt.After(installed.IssuedAt) || !bundle.ExpiresAt.After(installed.ExpiresAt) {
-		return refuse("times: not newer than the installed bundle")
 	}
 	if bundle.IssuedAt.After(now.Add(HomeClockLeeway)) || !now.Before(bundle.ExpiresAt) {
 		return refuse("times: not valid now")

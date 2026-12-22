@@ -31,7 +31,49 @@ func kopiaSourceForComposeUnit(unit RenderUnit) (localbackuppolicy.Source, error
 	if err := localbackuppolicy.ValidateSourceProjection(source); err != nil {
 		return localbackuppolicy.Source{}, err
 	}
+	siteRef, hasSite := unit.SiteRef()
+	nodeRef, hasNode := unit.NodeRef()
+	if hasSite && hasNode {
+		source.ManagedVolumeNames = kopiaSourceVolumeNamesForNode(source, siteRef, nodeRef)
+	}
 	return source, nil
+}
+
+// kopiaSourceVolumeNamesForNode keeps the Core volumes and every application
+// and Marketplace volume placed on this node, in their order. The source
+// projection spans every node of the plan, as the local Kopia policy narrows
+// it for its own node: a Modern Home must not mount the volume of an
+// application its Cloud server runs. Only a name with no placement on this
+// node is dropped, so a name placed here and elsewhere stays. A one-node kit
+// keeps every name.
+func kopiaSourceVolumeNamesForNode(source localbackuppolicy.Source, siteRef, nodeRef string) []string {
+	here, elsewhere := map[string]struct{}{}, map[string]struct{}{}
+	place := func(name, site, node string) {
+		if site == siteRef && node == nodeRef {
+			here[name] = struct{}{}
+		} else {
+			elsewhere[name] = struct{}{}
+		}
+	}
+	for _, volume := range source.ApplicationVolumes {
+		place(volume.VolumeName, volume.SiteRef, volume.NodeRef)
+	}
+	for _, service := range source.MarketplaceServices {
+		place(service.VolumeName, service.SiteRef, service.NodeRef)
+	}
+	for name := range here {
+		delete(elsewhere, name)
+	}
+	if len(elsewhere) == 0 {
+		return source.ManagedVolumeNames
+	}
+	names := make([]string, 0, len(source.ManagedVolumeNames))
+	for _, name := range source.ManagedVolumeNames {
+		if _, skip := elsewhere[name]; !skip {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func kopiaSourceVolumeBind(source localbackuppolicy.Source, volumeName string) string {

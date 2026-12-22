@@ -223,6 +223,7 @@ func inspectAttestedSourceAuthority(
 var legacyInventoryFacts = []struct{ fact, since string }{
 	{fact: "accelerators", since: "v0.47.5"},
 	{fact: "containerRuntimes", since: "v0.47.10"},
+	{fact: "hostKernelCapabilities", since: "v0.66.0"},
 }
 
 func legacyInventoryProjectionNeeded(sourceVersion string) bool {

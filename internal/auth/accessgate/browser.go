@@ -424,6 +424,21 @@ func isNavigation(header http.Header, method string) bool {
 	return strings.Contains(header.Get("Accept"), "text/html")
 }
 
+// carriesProgramCredential reports a caller without fetch metadata that sends
+// a credential no browser navigation carries, so its generic Accept header
+// does not make it a browser.
+func carriesProgramCredential(header http.Header) bool {
+	if header.Get("Sec-Fetch-Mode") != "" {
+		return false
+	}
+	for _, name := range []string{HeaderAuthorization, HeaderDPoP, HeaderAppPass, HeaderAppOIDC, HeaderGatewayAgentEnvelope} {
+		if header.Get(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 func singleCookie(header http.Header, name string) (string, bool) {
 	found := ""
 	count := 0

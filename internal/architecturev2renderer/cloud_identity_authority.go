@@ -13,6 +13,9 @@ import (
 
 const cloudIdentityAuthorityPolicyToken = "@@POLICY@@"
 
+// The policy document describes what this generated unit contains, which is no
+// enrollment and no issuer. The enrollment rule of a standalone Cloud home is
+// recorded by Apply (identity.RecordCloudHomeEnrollmentPolicy).
 const cloudIdentityAuthorityPolicyTemplate = `{"apiVersion":"stackkit.cloud-identity-trust-policy/v1","kind":"CloudIdentityTrustPolicy","contract":{"cloudDeviceEnrollment":"deny","cloudDeviceIssuance":"deny","credentialIssuanceRuntime":"unverified","credentialMaterial":"not-included","enrollmentAuthority":"not-owned","externalDeviceIssuer":"owner-bound","jwksBytes":"not-included","privateKeys":"not-included","runtimeEndpoints":"not-included","runtimeEnforcement":"unverified","scope":"generation-only","signingRuntime":"not-included"},"policy":@@POLICY@@}
 `
 

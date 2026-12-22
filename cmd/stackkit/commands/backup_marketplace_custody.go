@@ -39,6 +39,8 @@ func nativeBackupMarketplaceDocument(ctx context.Context, authority nativeV2Back
 		request, err = loadArchitectureV2AppliedRuntimeRequest(ctx, a.WorkspaceRoot, a.Plan, a.Manifest)
 	} else if h := authority.HistoricalCustody; h != nil && h.Binding() == authority.Lineage.Binding && h.ManifestHash() == authority.Lineage.ManifestHash && h.OutputRoot() == authority.OutputRoot {
 		request = h.Request()
+	} else if authority.Retained != nil {
+		request, err = authority.Retained.marketplaceRequest(ctx, authority.WorkspaceRoot)
 	} else {
 		return architecturev2renderer.MarketplaceCoolifyDocument{}, errors.New("Marketplace backup requires signed node Apply custody")
 	}

@@ -1,17 +1,12 @@
 package commands
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/federationcontrol"
-	"github.com/kombifyio/stackkits/internal/fleetmember"
-	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
@@ -49,29 +44,14 @@ func architectureV2ModernSpecFacts(raw []byte) (modern, remotePrivateRoute bool,
 	return true, false, nil
 }
 
-// architectureV2ModernCloudIdentityStop is why the Cloud identity verifier
-// stops a member's Apply. Before the person confirmed the member at Home it
-// waits for that; once confirmed, the verifier's host side is what is missing.
-func architectureV2ModernCloudIdentityStop(workspaceRoot string, now time.Time) error {
-	custody, err := fleetmember.LoadCustody(workspaceRoot)
-	if err != nil {
-		return fmt.Errorf("%s: this server is not a certified member of the homelab: %w", nativehost.ModernIdentityUnavailableCode, err)
-	}
-	if _, err := identity.LoadHomeMemberJoinedStatus(workspaceRoot, custody, now); errors.Is(err, fs.ErrNotExist) {
-		return errors.New(memberIdentityWaiting + ": this server has not been confirmed at Home yet, so it opens no application; this release cannot confirm a Cloud server yet (member identity join)")
-	}
-	return errors.New(nativehost.ModernIdentityUnavailableCode + ": this release does not yet apply the Home sign-in trust on the Cloud server; that comes with the member identity join")
-}
-
 // architectureV2ModernNodeLocalRegistrations are the Modern Homelab owners
 // each node runs on its own Site and node under an Inventory execution
 // channel; every other kit keeps them dispatched. The control agent and
 // publication keep their OpenTofu contract root as on the Advanced path, so
 // under an OpenTofu or Terramate target their roots exist on their own node,
-// as the Apply root admission and per-stack convergence expect. The identity
-// owners refuse with the reason the node is waiting for; their host side
-// comes with the member identity join. Neither they nor private remote
-// access have an OpenTofu root, so convergence tolerates their missing root.
+// as the Apply root admission and per-stack convergence expect. Neither the
+// identity owners nor private remote access have an OpenTofu root, so
+// convergence tolerates their missing root.
 func architectureV2ModernNodeLocalRegistrations(workspaceRoot, runtimeVersion string, openTofuRuntime opentofu.Runtime, modern, remotePrivateRoute bool) ([]architecturev2.ProductRuntimeOwnerRegistration, error) {
 	if !modern {
 		return nil, nil
@@ -91,15 +71,11 @@ func architectureV2ModernNodeLocalRegistrations(workspaceRoot, runtimeVersion st
 		return nil, fmt.Errorf("register the Modern publication owner: %w", err)
 	}
 	registrations := []architecturev2.ProductRuntimeOwnerRegistration{controlAgent, publication}
-	homeIdentity, err := architecturev2.NewProductModernHomeIdentityRegistration(runtimeVersion, nativehost.NewPendingModernHomeIdentityOperations(func() error {
-		return errors.New(nativehost.ModernIdentityUnavailableCode + ": this release does not yet hand the Home sign-in trust to the Cloud server; that comes with the member identity join")
-	}))
+	homeIdentity, err := architecturev2.NewProductModernHomeIdentityRegistration(runtimeVersion, nativehost.NewModernHomeIdentityOperations(workspaceRoot))
 	if err != nil {
 		return nil, fmt.Errorf("register the Modern Home identity owner: %w", err)
 	}
-	cloudIdentity, err := architecturev2.NewProductModernCloudIdentityRegistration(runtimeVersion, nativehost.NewPendingModernCloudIdentityOperations(func() error {
-		return architectureV2ModernCloudIdentityStop(workspaceRoot, time.Now())
-	}))
+	cloudIdentity, err := architecturev2.NewProductModernCloudIdentityRegistration(runtimeVersion, nativehost.NewModernCloudIdentityOperations(workspaceRoot))
 	if err != nil {
 		return nil, fmt.Errorf("register the Modern Cloud identity owner: %w", err)
 	}

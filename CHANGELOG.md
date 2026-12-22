@@ -1,5 +1,21 @@
 # Changelog
 
+- Added: the apps of a home that runs on one Cloud server open in a browser. The home now has its own Homelab Hub at `https://base.<home>/device/`. The owner connects the first phone or computer there with one passkey sign-in, without a terminal; every further device is confirmed on a connected one. Until now such a home had no Hub and no way to connect a first device, so an app like Vaultwarden answered every browser with a refusal. A home that already runs gets this with `stackkit upgrade`, without a new set-up and with the passkeys it has (platform-7rni.10.69).
+- Added: an owner of such a home who lost every device connects a new one with the passkey after 24 hours. Every device of the owner is told and can decline it in that time (platform-7rni.10.69).
+- Fixed: the owner of a home can create the account of the password vault. Vaultwarden accepts only an invited address, and `stackkit apply` sent the owner's invitation only when a mail server was configured. It now sends it always: open the vault from the Hub, choose "Create account", enter the owner email and set a master password. A mail server is needed only for Vaultwarden's own single sign-on. A home that already runs gets this with its next Apply (platform-7rni.10.69).
+- Changed: a browser that may not open an address of the homelab sees a page with the next step and a way to the Hub, in seven languages, instead of a JSON text. Programs keep the JSON answer (platform-7rni.10.69).
+- Fixed: the Hub continues to the app a person came for once the device is connected, works on a phone or computer whose clock is wrong, and offers to start over when the homelab no longer accepts the device (platform-7rni.10.69).
+- Fixed: a homelab set up by an older release can always be backed up. Status, the daily backup, `stackkit backup run`, `configure`, `ensure` and the staged restore stopped with `invalid_stackspec` as soon as the installed release no longer accepted a field of the stored StackSpec. They now read the last Apply the owner signed, which the server keeps with every file it installed. When a later Apply did not finish, the backup covers the last finished one and says so (`backup_apply_unfinished`). `backup run` also sets up a missing repository and timer first. If neither the StackSpec nor that Apply can be read, the backup says so with `backup_retained_apply_unusable` and names the field to correct. Putting restored data back into the running apps (`backup restore activate`) still needs a StackSpec the release accepts (platform-7rni.10.65).
+- Changed: a refused StackSpec names the fields the release does not accept, for example `access.cloud-public-admin.exposure`, never their values (platform-7rni.10.65).
+- Fixed: `stackkit upgrade` no longer stops after 15 minutes on a home with much data or a slow line. One limit covered the verified copy of the data, the image downloads and the start of every application together. Each step now has its own limit, and all new images are downloaded while the applications still run (kombify-StackKits-qa4u).
+- Fixed: an interrupted `stackkit upgrade` is finished by running the same command again. Until now it needed a recovery command with an operation ID, or left the applications stopped after an interruption during the data snapshot, and an interruption while the previous release was being restored had no way out at all (kombify-StackKits-qa4u).
+- Fixed: `stackkit apply` and `stackkit upgrade` no longer fail when the first start of an app takes longer than its own health check allows, as Open WebUI does on a slow server. They wait up to 10 minutes for it (kombify-StackKits-qa4u).
+- Changed: `stackkit upgrade` stops before it interrupts anything when the new images do not fit on the disk, and removes what it had downloaded (kombify-StackKits-qa4u).
+- Fixed: `stackkit service start` and `stop` work with the command of a new release while the home still runs the previous one, for homes from v0.66.0 on. The upgrade refuses to run while the owner keeps a service stopped, and the new command could not start it (kombify-StackKits-qa4u).
+- Fixed: the Home server of a Modern Homelab, which is not released yet, now backs itself up like a Basement Kit. Apply sets up the local backup and its schedule, and `stackkit backup run`, `status` and a staged `backup restore` work there, also when an application runs on the Cloud server; before, every backup command was refused, and the backup container also tried to mount the Cloud application's data. The Cloud server is not backed up yet: Apply warns, `stackkit backup` refuses and `stackkit verify` lists `local-backup: not-backed-up`, each with `modern_cloud_backup_not_available`. Home's backup covers Home only. Verify now lists `local-backup` on both servers. Activating a staged restore is refused on a Modern Homelab with `modern_restore_activation_unsupported`, and the other commands that change a running Home server, such as `stackkit service` or a use-case upgrade, with `modern_lifecycle_unsupported`. Basement Kit and Cloud Kit do not change (platform-zfxjx0.7).
+- Added: an off-site store can be attached to a running server. `stackkit backup target import` with a `copyPolicy` keeps the store and how long copies stay there apart from the setup and from the local backup, on Basement Kit and Cloud Kit. Every `stackkit backup run` then copies the finished local backup there without stopping an application, and `stackkit backup target copy` does it on demand. A missing or failing store never stops a setup, a change or the local backup.
+- Added: the Cloud server of a Modern Homelab, which is not released yet, signs people in with the passkeys of their home. `stackkit identity join request --member` and `install --member` run there; the owner approves the request at home with a passkey. The server reads who may sign in only through the link between the two servers. If home does not answer for 90 seconds, no new session opens there; if home removes the server, the same happens. `stackkit apply` now finishes on both servers, before and after that approval, and `stackkit verify` and `identity join status` name what is missing, for example `member_identity_stale`, `member_identity_refused` or `member_identity_clock`. An application placed on the Cloud server now installs there and proves its public certificate (platform-zfxjx0.7).
+- Security: a server that joined another server's home admits nobody by a trust that was removed or has expired within 10 seconds, also to pages that are already open. The running server kept the last trust until those sessions ended, up to an hour. After its clock was set back it also no longer opens sessions on an outdated state.
 - Fixed: `stackkit verify` and `stackkit apply` work directly after an upgrade. The new release measured a fact the old one had never recorded (KVM and TUN support of the host) and refused the plan the upgrade had just applied with `binding_mismatch` until `stackkit generate` ran once (kombify-StackKits-qa4u).
 - Fixed: `stackkit verify` works directly after an upgrade that kept its own copy of the OpenTofu providers. It refused the homelab ("not bound to the packaged offline provider closure") until the next Apply, although the copy is the very same provider set (kombify-StackKits-qa4u).
 - Fixed: `stackkit upgrade` fetches the new release before it stops the apps for the data snapshot. A slow or broken download used to end the upgrade after every app had already been stopped once (kombify-StackKits-qa4u).
@@ -700,6 +716,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
 
+## 0.69.12 (2026-12-22)
+
+### Highlights
+
+This version follows v0.69.11 and repairs it. v0.69.10 and v0.69.11 were never the recommended version; what is new since v0.67.18 is in their sections below.
+
+- **Cloud servers:** the apps of a home that runs on one Cloud server open in a browser. The owner connects the first phone or computer with one passkey sign-in in the new Homelab Hub, without a terminal. The owner creates the account of the password vault directly in the browser; no mail server is needed (#6149, #6151).
+- **Upgrades:** `stackkit upgrade` is no longer ended after 15 minutes. Each step has its own limit, the new images are downloaded while the applications still run, and an interrupted upgrade is finished by running the same command again (#6143, #6147, #6153).
+- **Backup:** a homelab of any age is backed up again, also when the installed version no longer accepts a field of its stored description.
+
+### Added
+
+* **backup:** an off-site store can be attached to a running server
+
+### Fixed
+
+* **cloud-kit:** the apps of a standalone Cloud home open in a browser. An existing home gets this with `stackkit generate` and `stackkit apply` of this version
+* **upgrade:** no single limit covers the whole upgrade any more; an interrupted upgrade continues with the same command; it stops before it interrupts anything when the new images do not fit on the disk (#6143, #6147, #6153)
+* **upgrade:** `stackkit service start` and `stop` work with the new command while the home still runs the previous version, for homes from v0.66.0 on (#6143, #6147)
+* **apply:** `stackkit apply` and `stackkit upgrade` wait up to 10 minutes for the first start of an application
+* **backup:** the backup of a home reads the last Apply the owner signed, and a refused description names the fields that are not accepted
+* **vault:** the owner creates the account of the password vault directly in the browser; no mail server is needed
+
+### Changed
+
+* **modern-homelab:** the Cloud server signs people in with the passkeys of its home. The Modern Homelab is not released yet
+* **modern-homelab:** the home server backs itself up like a Basement Kit
+
 ## 0.69.11 (2026-12-22)
 
 ### Highlights
@@ -707,7 +751,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This version follows v0.69.10 and repairs it. v0.69.10 was never the recommended version; what is new since v0.67.18 is in its section below.
 
 - **Cloud servers with off-site backup:** `stackkit apply` finishes again. In v0.69.10 it stopped with "Cloud offsite snapshot did not complete".
-- **Upgrades:** `stackkit verify`, `stackkit apply` and the automatic local backup work directly after an upgrade, and the new version is downloaded before the applications stop.
+- **Upgrades:** `stackkit verify`, `stackkit apply` and the automatic local backup work directly after an upgrade, and the new version is downloaded before the applications stop. During the upgrade, each application stands still for about 1 to 5 minutes.
 
 ### Fixed
 

@@ -30,6 +30,12 @@ func isHomeCoreModule(moduleID string) bool {
 	return moduleID == basementCoreLiteModuleID
 }
 
+// isIdentityAuthorityCoreModule reports a core that holds its homelab's own
+// Pocket ID, device registry and Homelab Hub.
+func isIdentityAuthorityCoreModule(moduleID string) bool {
+	return isHomeCoreModule(moduleID) || moduleID == cloudStandaloneCoreModuleID
+}
+
 // coreServiceHost is the host the core template routes a core endpoint on.
 func coreServiceHost(unit RenderUnit, serviceRef string) (string, error) {
 	domain, _ := unit.NetworkDomainBase()
@@ -187,12 +193,14 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 		table.Routes = append(table.Routes, mcp)
 	}
-	// The Homelab Hub on a Home core: the device client PWA and the
+	// The Homelab Hub on a core that is its own identity authority (a Home
+	// core or the standalone Cloud core): the device client PWA and the
 	// device-facing identity routes on the Hub host. They are the Authority's
 	// sign-in surface for devices, reachable wherever its Pocket ID sign-in
 	// is: every identity route verifies a device proof or a passkey sign-in
-	// itself, and only the LAN enrollment listener attests home.
-	if isHomeCoreModule(unit.ModuleID()) && signInRoute != nil {
+	// itself, and only the LAN enrollment listener attests home. The joined
+	// Cloud core has none; its servers use the Hub of their home.
+	if isIdentityAuthorityCoreModule(unit.ModuleID()) && signInRoute != nil {
 		for _, hubPath := range []struct{ id, path string }{{"core-hub-device", "/device/"}, {"core-hub-identity", accessgatetable.DeviceProofEndpointPath}} {
 			// A phone away installs the Hub where it signs in (homelab
 			// identity target §6.2, P1 exit), so the shell has the sign-in

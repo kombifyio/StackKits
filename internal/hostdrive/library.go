@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	// PlaceDrive and PlaceServer say where the copy of a library is.
-	PlaceDrive  = "drive"
-	PlaceServer = "server"
+	// PlaceDrive, PlaceServer and PlaceOffsite say where the copy of a library is.
+	PlaceDrive   = "drive"
+	PlaceServer  = "server"
+	PlaceOffsite = "offsite"
 
 	librariesDirectory   = "libraries"
 	libraryRecordFolder  = ".stackkit/backup-photos"
@@ -321,6 +322,10 @@ func RestoreLibraries(ctx context.Context, repositories []string, expected []Lib
 
 // LoadLibraryCopies returns what is known about every copied library.
 func LoadLibraryCopies(workspace string) map[string]LibraryCopy {
+	return loadCopies(workspace, libraryRecordFolder, libraryRecordName)
+}
+
+func loadCopies(workspace, folder, name string) map[string]LibraryCopy {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return map[string]LibraryCopy{}
@@ -330,7 +335,7 @@ func LoadLibraryCopies(workspace string) map[string]LibraryCopy {
 		APIVersion string                 `json:"apiVersion"`
 		Libraries  map[string]LibraryCopy `json:"libraries"`
 	}
-	raw, err := root.ReadFile(path.Join(libraryRecordFolder, libraryRecordName))
+	raw, err := root.ReadFile(path.Join(folder, name))
 	if err != nil || json.Unmarshal(raw, &record) != nil || record.Libraries == nil {
 		return map[string]LibraryCopy{} // the next copy writes it again
 	}
@@ -342,7 +347,11 @@ func loadLibraryCopy(workspace, volume string) LibraryCopy {
 }
 
 func saveLibraryCopy(workspace string, item LibraryCopy) error {
-	copies := LoadLibraryCopies(workspace)
+	return saveCopy(workspace, libraryRecordFolder, libraryRecordName, item)
+}
+
+func saveCopy(workspace, folder, name string, item LibraryCopy) error {
+	copies := loadCopies(workspace, folder, name)
 	copies[item.Volume] = item
 	raw, err := json.MarshalIndent(map[string]any{"apiVersion": libraryRecordVersion, "libraries": copies}, "", "  ")
 	if err != nil {
@@ -353,7 +362,7 @@ func saveLibraryCopy(workspace string, item LibraryCopy) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	return writeSmall(root, path.Join(libraryRecordFolder, libraryRecordName), append(raw, '\n'))
+	return writeSmall(root, path.Join(folder, name), append(raw, '\n'))
 }
 
 func folderBytes(ctx context.Context, folder string, excludes []string) (int64, error) {

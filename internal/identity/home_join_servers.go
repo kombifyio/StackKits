@@ -44,6 +44,8 @@ type HomeJoinedServer struct {
 	ExpiresAt  time.Time  `json:"expiresAt"`
 	Removed    bool       `json:"removed"`
 	RemovedAt  *time.Time `json:"removedAt,omitempty"`
+	// Member is true for a Modern Homelab Cloud member.
+	Member bool `json:"member,omitempty"`
 }
 
 func loadHomeJoinedServers(root string) (homeJoinedServers, error) {
@@ -95,7 +97,7 @@ func ListHomeJoinedServers(root string) ([]HomeJoinedServer, error) {
 	out := make([]HomeJoinedServer, 0, len(servers.Servers))
 	for _, entry := range servers.Servers {
 		out = append(out, HomeJoinedServer{SiteRef: entry.Server.SiteRef, NodeRef: entry.Server.NodeRef, OwnerRef: entry.Server.OwnerRef,
-			Hostnames: entry.Server.Hostnames, ApprovedAt: entry.ApprovedAt, ExpiresAt: entry.ExpiresAt, Removed: entry.Removed, RemovedAt: entry.RemovedAt})
+			Hostnames: entry.Server.Hostnames, ApprovedAt: entry.ApprovedAt, ExpiresAt: entry.ExpiresAt, Removed: entry.Removed, RemovedAt: entry.RemovedAt, Member: entry.MemberKeyID != ""})
 	}
 	return out, nil
 }

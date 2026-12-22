@@ -29,6 +29,10 @@ const KOMBIFY_CLOUD_HANDOFF_PATH = '/auth/homelab-signin';
 let afterVerification = null;
 // Pending user-tier launch eligible for optional kombify-account sign-in.
 let pendingKombifyLaunch = null;
+// The home checks every proof against its own clock. A computer or phone whose
+// clock is off signs with the home's time instead of failing without a reason.
+let clockSkew = 0;
+const homeNow = () => Date.now() + clockSkew;
 
 // ---- storage -------------------------------------------------------------
 function openStore() {
@@ -79,7 +83,7 @@ async function signJWT(pair, header, claims) {
 }
 async function proof(method, url, jti, credential) {
   const pair = await deviceKey();
-  const claims = { jti: jti || random(), htm: method, htu: url, iat: Math.floor(Date.now() / 1000) };
+  const claims = { jti: jti || random(), htm: method, htu: url, iat: Math.floor(homeNow() / 1000) };
   if (credential) claims.ath = await sha256(credential);
   return signJWT(pair, { typ: 'dpop+jwt', alg: 'ES256', jwk: await publicJWK(pair) }, claims);
 }
@@ -89,6 +93,8 @@ let config;
 async function loadConfig() {
   const response = await fetch('/api/v1/identity/hub/config', { cache: 'no-store', redirect: 'error' });
   if (!response.ok) throw new Error('The Hub is not ready on this server yet.');
+  const served = Date.parse(response.headers.get('Date'));
+  if (served) clockSkew = Math.abs(served - Date.now()) > 5000 ? served - Date.now() : 0;
   config = await response.json();
 }
 async function answer(response) {
@@ -123,7 +129,7 @@ async function deviceRequest(method, path, body, signal, expected) {
 async function currentCredential() {
   const credential = await stored('credential');
   if (!credential) throw new Error('This device is not connected yet.');
-  if (Date.parse(credential.expiresAt) - Date.now() < 5 * 60 * 1000) return renew();
+  if (Date.parse(credential.expiresAt) - homeNow() < 5 * 60 * 1000) return renew();
   return credential;
 }
 
@@ -228,15 +234,53 @@ async function submitEnrollment(flow, idToken) {
     }
   }
   if (!response) response = await post(config.awayEnrollmentUrl);
-  const outcome = await answer(response);
+  let outcome;
+  try {
+    outcome = await answer(response);
+  } catch (error) {
+    if (error.reason === 'device_key_revoked') await stored('deviceKey', null);
+    // The answer to an earlier submission of this key was lost on its way.
+    if (error.reason !== 'device_conflict' || !await reclaimEnrollment(flow.name)) throw error;
+    return openWaitingService();
+  }
   await stored('name', flow.name);
   if (outcome.credential) {
     await stored('credential', outcome.credential);
     await stored('pending', null);
-    status('This device is connected. Your other devices and the Owner were told and can undo it within 24 hours.');
+    if (await openWaitingService()) return;
+    status(config.firstDevice ? copy.connected : 'This device is connected. Your other devices and the Owner were told and can undo it within 24 hours.');
   } else {
-    await stored('pending', { deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil, confirmer: outcome.notice?.confirmer });
+    await stored('pending', {
+      deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil,
+      confirmer: outcome.notice?.confirmer, passkeyFrom: outcome.device.approval.passkeyFrom,
+    });
   }
+}
+// The Authority knows this key already: it is connected, or it still waits.
+async function reclaimEnrollment(name) {
+  try {
+    await renew();
+  } catch (error) {
+    if (error.reason !== 'enrollment_pending') return false;
+    if (!await stored('pending')) await stored('pending', { name, until: new Date(homeNow() + 24 * 60 * 60 * 1000).toISOString() });
+  }
+  await stored('name', name);
+  return true;
+}
+
+// ---- the service a person came for ----------------------------------------
+// It waits while this browser connects. Opening its address again makes the
+// Gate start a fresh launch, so no launch state is kept.
+function servedHost(host) {
+  return (config.launchHosts || []).includes(host) || (config.launchDomains || []).some(domain => host.endsWith('.' + domain));
+}
+async function openWaitingService() {
+  const waiting = await stored('service');
+  await stored('service', null);
+  if (!waiting || Date.now() - waiting.at > 60 * 60 * 1000 || !servedHost(new URL(waiting.target).hostname)) return false;
+  status('Opening ' + new URL(waiting.target).hostname + ' ...');
+  location.replace(waiting.target);
+  return true;
 }
 
 // ---- browser launch (homelab identity target §6.3) ------------------------
@@ -245,18 +289,17 @@ async function submitEnrollment(flow, idToken) {
 // the Gate exchanges it for a session of this browser on that host.
 async function launchInto(target, state) {
   const url = new URL(target);
-  const served = (config.launchHosts || []).includes(url.hostname) ||
-    (config.launchDomains || []).some(domain => url.hostname.endsWith('.' + domain));
-  if (url.protocol !== 'https:' || url.port !== '' || !served) {
+  if (url.protocol !== 'https:' || url.port !== '' || !servedHost(url.hostname)) {
     throw new Error('This link does not lead to a service of your homelab.');
   }
   const canKombify = config.kombifySignInEnabled === true &&
     Array.isArray(config.kombifyLaunchHosts) &&
     config.kombifyLaunchHosts.includes(url.hostname);
   pendingKombifyLaunch = canKombify ? { host: url.hostname, target, state } : null;
-  const existing = await stored('credential');
-  if (!existing && canKombify) {
+  if (!await stored('credential')) {
+    await stored('service', { target, at: Date.now() });
     await render();
+    if (!$('#connect').hidden) status(copy.connectFirst + ' ' + url.hostname);
     return;
   }
   afterVerification = { launch: { target, state } };
@@ -264,7 +307,7 @@ async function launchInto(target, state) {
   const launchURL = 'https://' + url.host + '/.well-known/stackkit/launch';
   const pair = await deviceKey();
   const proof = await signJWT(pair, { typ: 'stackkit-launch+jwt', alg: 'ES256', jwk: await publicJWK(pair) },
-    { jti: random(), htm: 'GET', htu: launchURL, iat: Math.floor(Date.now() / 1000), ath: await sha256(credential.credential), state, target });
+    { jti: random(), htm: 'GET', htu: launchURL, iat: Math.floor(homeNow() / 1000), ath: await sha256(credential.credential), state, target });
   status('Opening ' + url.hostname + ' ...');
   location.replace(launchURL + '?' + new URLSearchParams({ state, target, credential: credential.credential, proof }).toString());
 }
@@ -390,7 +433,10 @@ async function enablePush() {
 
 // ---- view ----------------------------------------------------------------
 function status(message) { $('#status').textContent = message; }
-function fail(error) { status(error && error.message ? error.message : 'Something went wrong.'); }
+function fail(error) {
+  const text = { enrollment_denied: copy.again, sign_in_failed: copy.again, device_key_revoked: copy.again, device_conflict: copy.nameTaken }[error?.reason];
+  status(text || error?.message || 'Something went wrong.');
+}
 function item(text, actions) {
   const li = document.createElement('li');
   const label = document.createElement('span');
@@ -443,6 +489,13 @@ const messages = {
     passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
     oidcHelp: "Choose this option for supported Pocket ID apps with custom headers. Sign in with your passkey and copy the header into the app. Renew access before it expires.",
     connectHint: "Your homelab keeps its own passkey because it protects administration, the vault, and recovery. At home this device connects at once; away, confirm on another connected device or ask the Owner.",
+    connectHintFirst: "Your homelab keeps its own passkey because it protects administration, the vault, and recovery. The Owner's first device connects at once with it. Every further device is confirmed on a connected one.",
+    connectFirst: "Connect this device with your passkey to open",
+    lostDevices: "If you have no other device any more, your passkey connects this one from",
+    withPasskey: "Connect with my passkey",
+    ended: "Your homelab no longer accepts this device. It was ended there, or not used for a long time. Check again, or start over and connect it with your passkey.",
+    again: "This sign-in could not be used. Connect once more with your passkey.",
+    nameTaken: "This name is already in use. Choose another device name and connect again.",
     kombifyTitle: "Or sign in with kombify",
     kombifyHint: "Opens this user service for up to 1 hour with your kombify account. Administration, Vault, secrets, recovery, and native Pocket ID apps always require your homelab passkey.",
     kombifyButton: "Sign in with kombify",
@@ -487,6 +540,13 @@ const messages = {
     passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
     oidcHelp: "Für unterstützte Pocket-ID-Apps mit eigenen HTTP-Headern. Melde dich per Passkey an und kopiere den Header in die App. Erneuere den Zugang vor Ablauf.",
     connectHint: "Dein Homelab behält einen eigenen Passkey, weil er Verwaltung, Tresor und Wiederherstellung schützt. Zuhause verbindet sich dieses Gerät sofort; unterwegs bestätigst du es auf einem anderen verbundenen Gerät oder fragst den Owner.",
+    connectHintFirst: "Dein Homelab behält einen eigenen Passkey, weil er Verwaltung, Tresor und Wiederherstellung schützt. Das erste Gerät des Owners verbindet sich damit sofort. Jedes weitere bestätigst du auf einem verbundenen Gerät.",
+    connectFirst: "Verbinde dieses Gerät mit deinem Passkey und öffne",
+    lostDevices: "Hast du kein anderes Gerät mehr, verbindet dein Passkey dieses hier ab",
+    withPasskey: "Mit meinem Passkey verbinden",
+    ended: "Dein Homelab nimmt dieses Gerät nicht mehr an. Es wurde dort beendet oder lange nicht genutzt. Prüfe erneut oder beginne neu und verbinde es mit deinem Passkey.",
+    again: "Diese Anmeldung ließ sich nicht verwenden. Verbinde dich noch einmal mit deinem Passkey.",
+    nameTaken: "Dieser Name ist schon vergeben. Wähle einen anderen Gerätenamen und verbinde dich erneut.",
     kombifyTitle: "Oder mit kombify anmelden",
     kombifyHint: "Öffnet diesen Nutzerdienst für bis zu 1 Stunde mit deinem kombify-Konto. Administration, Vault, Secrets, Wiederherstellung und native Pocket-ID-Apps verlangen immer den Homelab-Passkey.",
     kombifyButton: "Mit kombify anmelden",
@@ -531,6 +591,13 @@ const messages = {
     passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
     oidcHelp: "Pour les applications Pocket ID compatibles avec les en-têtes personnalisés. Utilisez votre clé d’accès et copiez l’en-tête dans l’application. Renouvelez l’accès avant son expiration.",
     connectHint: "Votre homelab garde sa propre clé d’accès, parce qu’elle protège l’administration, le coffre et la récupération. À la maison, cet appareil se connecte aussitôt ; à distance, confirmez sur un autre appareil connecté ou demandez au propriétaire.",
+    connectHintFirst: "Votre homelab garde sa propre clé d’accès, parce qu’elle protège l’administration, le coffre et la récupération. Le premier appareil du propriétaire se connecte aussitôt avec elle. Chaque autre appareil est confirmé sur un appareil connecté.",
+    connectFirst: "Connectez cet appareil avec votre clé d’accès pour ouvrir",
+    lostDevices: "Si vous n’avez plus d’autre appareil, votre clé d’accès connecte celui-ci à partir du",
+    withPasskey: "Se connecter avec ma clé d’accès",
+    ended: "Votre homelab n’accepte plus cet appareil. Il y a été retiré ou n’a pas servi depuis longtemps. Vérifiez à nouveau, ou recommencez et connectez-le avec votre clé d’accès.",
+    again: "Cette connexion n’a pas pu être utilisée. Connectez-vous encore une fois avec votre clé d’accès.",
+    nameTaken: "Ce nom est déjà utilisé. Choisissez un autre nom d’appareil et reconnectez-vous.",
     kombifyTitle: "Ou se connecter avec kombify",
     kombifyHint: "Ouvre ce service utilisateur pendant 1 heure maximum avec votre compte kombify. L’administration, le coffre, les secrets, la récupération et les applications Pocket ID natives exigent toujours la clé d’accès du homelab.",
     kombifyButton: "Se connecter avec kombify",
@@ -575,6 +642,13 @@ const messages = {
     passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
     oidcHelp: "Para aplicaciones de Pocket ID compatibles con encabezados personalizados. Usa tu clave de acceso y copia el encabezado en la aplicación. Renueva el acceso antes de que caduque.",
     connectHint: "Tu homelab conserva su propia clave de acceso porque protege la administración, la bóveda y la recuperación. En casa este dispositivo se conecta al momento; fuera, confírmalo en otro dispositivo conectado o pídeselo al propietario.",
+    connectHintFirst: "Tu homelab conserva su propia clave de acceso porque protege la administración, la bóveda y la recuperación. El primer dispositivo del propietario se conecta al momento con ella. Cada dispositivo más se confirma en uno conectado.",
+    connectFirst: "Conecta este dispositivo con tu clave de acceso para abrir",
+    lostDevices: "Si ya no tienes otro dispositivo, tu clave de acceso conecta este a partir del",
+    withPasskey: "Conectar con mi clave de acceso",
+    ended: "Tu homelab ya no acepta este dispositivo. Se retiró allí o no se usó durante mucho tiempo. Compruébalo de nuevo, o empieza otra vez y conéctalo con tu clave de acceso.",
+    again: "No se pudo usar este inicio de sesión. Conéctate otra vez con tu clave de acceso.",
+    nameTaken: "Este nombre ya está en uso. Elige otro nombre de dispositivo y vuelve a conectarte.",
     kombifyTitle: "O inicia sesión con kombify",
     kombifyHint: "Abre este servicio de usuario hasta 1 hora con tu cuenta de kombify. La administración, Vault, los secretos, la recuperación y las apps nativas de Pocket ID siempre requieren la clave de acceso del homelab.",
     kombifyButton: "Iniciar sesión con kombify",
@@ -619,6 +693,13 @@ const messages = {
     passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
     oidcHelp: "لتطبيقات Pocket ID المتوافقة مع الترويسات المخصصة. استخدم مفتاح المرور وانسخ الترويسة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
     connectHint: "يحتفظ homelab بمفتاح مرور خاص به لأنه يحمي الإدارة والخزنة والاستعادة. في المنزل يتصل هذا الجهاز فورًا؛ وخارج المنزل أكّده من جهاز آخر متصل أو اطلب ذلك من المالك.",
+    connectHintFirst: "يحتفظ homelab بمفتاح مرور خاص به لأنه يحمي الإدارة والخزنة والاستعادة. يتصل به أول جهاز للمالك فورًا، ويُؤكَّد كل جهاز آخر من جهاز متصل.",
+    connectFirst: "وصّل هذا الجهاز بمفتاح مرورك لفتح",
+    lostDevices: "إذا لم يعد لديك جهاز آخر، يوصل مفتاح مرورك هذا الجهاز ابتداءً من",
+    withPasskey: "الاتصال بمفتاح مروري",
+    ended: "لم يعد homelab يقبل هذا الجهاز. أُنهي هناك أو لم يُستخدم منذ مدة طويلة. تحقّق مجددًا، أو ابدأ من جديد ووصّله بمفتاح مرورك.",
+    again: "تعذّر استخدام تسجيل الدخول هذا. اتصل مرة أخرى بمفتاح مرورك.",
+    nameTaken: "هذا الاسم مستخدم بالفعل. اختر اسمًا آخر للجهاز واتصل مجددًا.",
     kombifyTitle: "أو سجّل الدخول عبر kombify",
     kombifyHint: "يفتح خدمة المستخدم هذه لمدة تصل إلى ساعة واحدة بحساب kombify. الإدارة وVault والأسرار والاستعادة وتطبيقات Pocket ID الأصلية تتطلب دائمًا مفتاح مرور homelab.",
     kombifyButton: "تسجيل الدخول عبر kombify",
@@ -663,6 +744,13 @@ const messages = {
     passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
     oidcHelp: "कस्टम हेडर वाले समर्थित Pocket ID ऐप के लिए। पासकी से साइन इन करें और हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
     connectHint: "आपका होमलब अपनी पासकी रखता है, क्योंकि यही प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। घर पर यह डिवाइस तुरंत जुड़ जाता है; बाहर होने पर दूसरे जुड़े डिवाइस से पुष्टि करें या मालिक से पूछें।",
+    connectHintFirst: "आपका होमलैब अपनी पासकी रखता है, क्योंकि यही प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। मालिक का पहला डिवाइस इससे तुरंत जुड़ जाता है। हर अगले डिवाइस की पुष्टि किसी जुड़े डिवाइस पर होती है।",
+    connectFirst: "इसे खोलने के लिए इस डिवाइस को अपनी पासकी से जोड़ें:",
+    lostDevices: "अगर आपके पास कोई दूसरा डिवाइस नहीं बचा है, तो आपकी पासकी इस डिवाइस को इस समय से जोड़ेगी:",
+    withPasskey: "मेरी पासकी से जोड़ें",
+    ended: "आपका होमलैब अब इस डिवाइस को स्वीकार नहीं करता। इसे वहाँ हटाया गया है या इसका लंबे समय से इस्तेमाल नहीं हुआ। फिर जाँचें, या फिर से शुरू करके इसे अपनी पासकी से जोड़ें।",
+    again: "यह साइन इन इस्तेमाल नहीं हो सका। अपनी पासकी से एक बार फिर जोड़ें।",
+    nameTaken: "यह नाम पहले से इस्तेमाल में है। डिवाइस का दूसरा नाम चुनें और फिर से जोड़ें।",
     kombifyTitle: "या kombify से साइन इन करें",
     kombifyHint: "आपके kombify अकाउंट से इस उपयोगकर्ता सेवा को अधिकतम 1 घंटे के लिए खोलता है। एडमिनिस्ट्रेशन, Vault, सीक्रेट्स, रिकवरी और नेटिव Pocket ID ऐप्स के लिए हमेशा होमलैब की पासकी चाहिए।",
     kombifyButton: "kombify से साइन इन करें",
@@ -707,6 +795,13 @@ const messages = {
     passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
     oidcHelp: "适用于支持自定义请求头的 Pocket ID 应用。使用通行密钥登录并将请求头复制到应用中。请在到期前续期。",
     connectHint: "你的 homelab 保留自己的通行密钥，因为它保护管理、保险库和恢复。在家中此设备会立即连接；外出时请在另一台已连接设备上确认，或联系所有者。",
+    connectHintFirst: "你的 homelab 保留自己的通行密钥，因为它保护管理、保险库和恢复。所有者的第一台设备用它即可立即连接。之后的每台设备都在已连接的设备上确认。",
+    connectFirst: "请用通行密钥连接此设备以打开",
+    lostDevices: "如果你已没有其他设备，从以下时间起可用通行密钥连接此设备：",
+    withPasskey: "用我的通行密钥连接",
+    ended: "你的 homelab 不再接受此设备。它已在那里被移除，或很久没有使用。请重新检查，或重新开始并用通行密钥连接它。",
+    again: "此次登录无法使用。请再次用通行密钥连接。",
+    nameTaken: "此名称已被使用。请选择其他设备名称并重新连接。",
     kombifyTitle: "或使用 kombify 登录",
     kombifyHint: "使用你的 kombify 账号打开此用户服务（最长 1 小时）。管理功能、Vault、密钥、恢复以及原生 Pocket ID 应用始终需要 homelab 通行密钥。",
     kombifyButton: "使用 kombify 登录",
@@ -776,7 +871,7 @@ async function waitForApproval(pending, reason) {
   const denied = reason === 'renewal_denied';
   const unavailable = !denied && reason !== 'enrollment_pending';
   const expiry = Date.parse(pending.until);
-  const expired = !Number.isFinite(expiry) || expiry <= Date.now();
+  const expired = !Number.isFinite(expiry) || expiry <= homeNow();
   // A missed confirmation may already have succeeded. On transport errors
   // keep the signed recheck available even after the local deadline.
   const restart = $('#restart');
@@ -804,11 +899,28 @@ async function waitForApproval(pending, reason) {
   $('#pending-name').textContent = pending.name || pending.deviceId?.slice(0, 8) || '';
   $('#approval-guidance').textContent = pending.confirmer === 'own-enrolled-device'
     ? copy.ownDevice : pending.confirmer === 'owner' ? copy.askOwner : copy.unknown;
+  // An Owner without any device left finishes with the passkey after the wait.
+  const passkeyFrom = Date.parse(pending.passkeyFrom);
+  if (!denied && !expired && Number.isFinite(passkeyFrom)) {
+    const open = passkeyFrom <= homeNow();
+    $('#approval-guidance').textContent += ' ' + copy.lostDevices + ' ' + new Date(passkeyFrom).toLocaleString();
+    restart.hidden = !open;
+    restart.textContent = open ? copy.withPasskey : copy.restart;
+    restart.onclick = open ? () => enroll(pending.name).catch(fail) : null;
+  } else if (!denied && expired && config.firstDevice) {
+    // The answer that named the end of the wait was lost. Asking again is safe:
+    // the server still decides whether the wait is over.
+    restart.hidden = false;
+    restart.textContent = copy.withPasskey;
+    restart.onclick = () => enroll(pending.name).catch(fail);
+  } else {
+    restart.textContent = copy.restart;
+  }
   $('#approval-deadline').textContent = Number.isFinite(expiry)
     ? copy.deadline + ' ' + new Date(expiry).toLocaleString() : '';
   status(denied ? copy.denied : unavailable ? copy.unavailable : expired ? copy.checkLater : '');
   if (!expired && !denied && !document.hidden) {
-    approvalTimer = setTimeout(() => checkApproval().catch(fail), Math.min(approvalDelay, expiry - Date.now()));
+    approvalTimer = setTimeout(() => checkApproval().catch(fail), Math.min(approvalDelay, expiry - homeNow()));
     approvalDelay = Math.min(60000, approvalDelay * 2);
   }
 }
@@ -827,7 +939,7 @@ function serviceDestination(entry) {
   const host = entry?.host;
   if (typeof host !== 'string' || host.length > 253 ||
       !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) ||
-      !(Date.parse(entry.expiresAt) > Date.now())) return null;
+      !(Date.parse(entry.expiresAt) > homeNow())) return null;
   return 'https://' + host + '/';
 }
 
@@ -835,17 +947,27 @@ function serviceDestination(entry) {
 // when the Gate let it through that way; an open way without one says so.
 // Without an answer nothing of an earlier one stays on the page.
 function showReach(reach) {
-  const services = Array.isArray(reach?.services) ? reach.services : [];
+  // The Hub is not a way to itself, and a home without a LAN has only one way.
+  const services = (Array.isArray(reach?.services) ? reach.services : []).filter(service => service.host !== location.hostname);
+  const cloudHome = config?.firstDevice === true;
   $('#reach').hidden = services.length === 0;
   const time = value => new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
-  $('#reach-vpn').textContent = !services.length ? '' :
+  $('#reach-vpn').textContent = !services.length || cloudHome ? '' :
     { on: copy.reachVpnOn, off: copy.reachVpnOff }[reach.vpn] || copy.reachVpnUnknown;
   $('#reach-list').replaceChildren(...services.map(service => {
     const row = document.createElement('li');
     const address = document.createElement('strong');
     address.dir = 'ltr';
     address.textContent = service.host + (service.path === '/' ? '' : service.path);
-    row.append(address, ...[[copy.reachHome, service.home], [copy.reachAway, service.away]].map(([place, way]) => {
+    const target = 'https://' + service.host + service.path;
+    if ((service.home?.allowed || service.away?.allowed) && new URL(target).hostname === service.host && servedHost(service.host)) {
+      const link = document.createElement('a');
+      link.href = target;
+      link.rel = 'noreferrer';
+      link.append(...address.childNodes);
+      address.append(link);
+    }
+    row.append(address, ...(cloudHome ? [[copy.reachAway, service.away]] : [[copy.reachHome, service.home], [copy.reachAway, service.away]]).map(([place, way]) => {
       const line = document.createElement('span');
       line.dataset.way = !way?.allowed ? 'off' : way.lastAt ? 'seen' : 'open';
       if (!way?.allowed) line.textContent = place + ' · ' + copy.reachOff;
@@ -930,7 +1052,7 @@ async function renderServices(device, signal, hasApps) {
     if (entries.length) {
       const until = Math.min(...entries.map(entry => Date.parse(entry.expiresAt)));
       const expire = () => {
-        const remaining = until - Date.now();
+        const remaining = until - homeNow();
         if (remaining <= 0) return reset(copy.recheckAccess, true);
         expiration = setTimeout(expire, Math.min(remaining, 2147483647));
       };
@@ -976,8 +1098,40 @@ async function renderServices(device, signal, hasApps) {
   await refresh();
 }
 
+// The Authority refuses the key this browser holds: the device was ended there.
+// Only the person decides to start over; a refusal can also be temporary.
+async function showEnded() {
+  $('#connected').hidden = true;
+  $('#connect').hidden = true;
+  $('#waiting').hidden = false;
+  $('#pending-name').textContent = (await stored('name')) || '';
+  $('#approval-guidance').textContent = copy.ended;
+  $('#approval-deadline').textContent = '';
+  const restart = $('#restart');
+  restart.hidden = false;
+  restart.textContent = copy.restart;
+  restart.onclick = async () => {
+    for (const key of ['credential', 'pending', 'deviceKey', 'name']) await stored(key, null);
+    status('');
+    await render().catch(fail);
+  };
+}
+async function ownDevices() {
+  try {
+    return await deviceRequest('GET', paths.devices);
+  } catch (error) {
+    if (error.status !== 401 || error.reason === 'renewal_denied') throw error;
+    await renew();
+    return deviceRequest('GET', paths.devices);
+  }
+}
+
 async function render() {
   clearTimeout(approvalTimer);
+  if (config?.firstDevice) {
+    $('#connect-hint').textContent = copy.connectHintFirst;
+    $('#connect-setup')?.setAttribute('hidden', '');
+  }
   clearServices();
   const view = serviceView.signal;
   let credential = await stored('credential');
@@ -994,6 +1148,7 @@ async function render() {
       return waitForApproval(pending, error.reason);
     }
     status(copy.connected);
+    if (await openWaitingService()) return;
   }
   $('#waiting').hidden = true;
   $('#connect').hidden = Boolean(credential);
@@ -1001,16 +1156,22 @@ async function render() {
   $('#connected').hidden = !credential;
   if (!credential) return;
   $('#device-name').textContent = (await stored('name')) || credential.device.name;
-  const { devices } = await deviceRequest('GET', paths.devices);
+  let devices;
+  try {
+    ({ devices } = await ownDevices());
+  } catch (error) {
+    if (error.reason !== 'renewal_denied') throw error;
+    return showEnded();
+  }
   const self = credential.device.id;
   $('#devices').replaceChildren(...(devices ?? []).map((device) => item(
     device.name + (device.id === self ? ' (this device)' : '') + (device.revoked ? ' - revoked' : device.approval.mode === 'pending' ? ' - waiting' : '') +
       (Date.parse(device.lastUsedAt) > 0 ? ' · ' + copy.lastUsed + ' ' + new Date(device.lastUsedAt).toLocaleString() : ''),
-    device.revoked ? [] : [['Revoke', async () => { await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(device.id) + '/revoke', {}); if (device.id === self) { await stored('credential', null); } }]],
+    device.revoked ? [] : [['Revoke', async () => { await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(device.id) + '/revoke', {}); if (device.id === self) { for (const key of ['credential', 'deviceKey', 'name']) await stored(key, null); } }]],
   )));
   const { notices } = await deviceRequest('GET', paths.notices);
-  $('#notices').replaceChildren(...(notices ?? []).filter((n) => n.state === 'open').map((notice) => item(
-    (notice.kind === 'enrollment-pending' ? 'Waiting: ' : 'Enrolled at home: ') + notice.deviceName,
+  $('#notices').replaceChildren(...(notices ?? []).filter((n) => n.state === 'open' && !(n.kind === 'enrolled-by-passkey' && n.deviceId === self)).map((notice) => item(
+    ({ 'enrollment-pending': 'Waiting: ', 'enrolled-by-passkey': 'Connected with the Owner passkey: ' }[notice.kind] || 'Enrolled at home: ') + notice.deviceName,
     [['Undo', () => deviceRequest('POST', paths.notices + '/' + encodeURIComponent(notice.id) + '/undo', {})]]
       .concat(notice.kind === 'enrollment-pending' && notice.deviceId !== self ? [['Confirm', () => confirmNotice(notice)]] : []),
   )));
@@ -1073,7 +1234,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(approvalTimer);
   else if (!$('#waiting').hidden) checkApproval().catch(fail);
 });
-if (!$('#name').value) $('#name').value = /Android|iPhone|iPad/i.test(navigator.userAgent) ? 'my-phone' : 'my-computer';
+// Names are unique per person. The suffix keeps a second computer, or this one
+// after its browser data was cleared, from taking a name that is in use.
+if (!$('#name').value) $('#name').value = (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'my-phone-' : 'my-computer-') + random().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 3);
 $('#enroll').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => enroll($('#name').value)).catch(fail); });
 $('#kombify-signin-button').addEventListener('click', () => ensureConfig().then(() => startKombifySignIn()).catch(fail));
 $('#renew').addEventListener('click', () => ensureConfig().then(() => renew()).then(render).then(() => status('Renewed.')).catch(fail));
@@ -1095,4 +1258,9 @@ async function start() {
   }
   await render();
 }
-start().catch(error => navigator.onLine ? fail(error) : status(copy.offline));
+start().catch(async error => {
+  if (!navigator.onLine) return status(copy.offline);
+  // A failed sign-in or launch leaves the person in front of the next step.
+  if (config) await render().catch(() => {});
+  fail(error);
+});

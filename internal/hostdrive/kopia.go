@@ -18,13 +18,17 @@ import (
 	"time"
 )
 
-// kopiaRun is one short-lived Kopia container without network. It works on a
-// repository folder of this computer, wherever that folder is.
+// kopiaRun is one short-lived Kopia container. It works on a repository folder
+// of this computer, wherever that folder is, and has no network unless it
+// copies to an off-site store.
 type kopiaRun struct {
 	image      string
 	passphrase []byte
 	mounts     []string
 	log        io.Writer
+	online     bool
+	// secrets are further lines on standard input, which the script reads.
+	secrets [][]byte
 }
 
 func bindMount(source, target string, readOnly bool) (string, error) {
@@ -49,6 +53,9 @@ func bindMount(source, target string, readOnly bool) (string, error) {
 const (
 	kopiaLabel      = "io.kombify.stackkit.task=backup-copy"
 	kopiaNamePrefix = "stackkit-backup-copy-"
+	// keysFolder is memory inside the container: Kopia keeps the connection to
+	// the off-site store, with its key, in a file.
+	keysFolder = "/keys"
 )
 
 var kopiaRuns atomic.Int64
@@ -57,7 +64,13 @@ var kopiaRuns atomic.Int64
 func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byte, error) {
 	removeStoppedRuns(ctx)
 	name := fmt.Sprintf("%s%d-%d", kopiaNamePrefix, os.Getpid(), kopiaRuns.Add(1))
-	command := []string{"run", "--rm", "--interactive", "--name", name, "--label", kopiaLabel, "--network", "none", "--cpu-shares", "128"}
+	command := []string{"run", "--rm", "--interactive", "--name", name, "--label", kopiaLabel, "--cpu-shares", "128"}
+	if k.online {
+		// Only the off-site store is contacted. Credentials stay in memory.
+		command = append(command, "--memory", "1g", "--tmpfs", keysFolder+":mode=0700")
+	} else {
+		command = append(command, "--network", "none")
+	}
 	for _, mount := range k.mounts {
 		command = append(command, "--mount", mount)
 	}
@@ -72,11 +85,19 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 	// Docker passes the signal on, so a stopped copy also stops its container.
 	process.Cancel = func() error { return process.Process.Signal(syscall.SIGTERM) }
 	process.WaitDelay = 30 * time.Second
-	input := append(slices.Clone(k.passphrase), '\n')
+	var input []byte
+	for _, line := range append([][]byte{k.passphrase}, k.secrets...) {
+		if len(line) == 0 || bytes.ContainsAny(line, "\r\n\x00") {
+			return nil, errors.New("a repository key is not a single line")
+		}
+		input = append(append(input, line...), '\n')
+	}
 	defer clear(input)
 	var stderr tail
-	process.Stdin, process.Stderr = bytes.NewReader(input), io.MultiWriter(&stderr, k.log)
+	progress := &quietWriter{to: k.log, clean: func(line string) string { return withoutSecrets(line, k.passphrase, k.secrets) }}
+	process.Stdin, process.Stderr = bytes.NewReader(input), io.MultiWriter(&stderr, progress)
 	out, err := process.Output()
+	progress.flush()
 	if err != nil {
 		if ctx.Err() != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -84,9 +105,45 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 			_ = exec.CommandContext(cleanup, "docker", "rm", "--force", "--volumes", name).Run() // #nosec G204 -- the container started above.
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("%s: %w", stderr.lastLine(), err)
+		return nil, fmt.Errorf("%s: %w", withoutSecrets(stderr.lastLine(), k.passphrase, k.secrets), err)
 	}
 	return out, nil
+}
+
+// quietWriter passes the progress on line by line without the secrets. The log
+// ends up in the server's journal.
+type quietWriter struct {
+	to      io.Writer
+	clean   func(string) string
+	pending []byte
+}
+
+func (w *quietWriter) Write(content []byte) (int, error) {
+	w.pending = append(w.pending, content...)
+	if end := bytes.LastIndexAny(w.pending, "\r\n") + 1; end > 0 {
+		line := w.clean(string(w.pending[:end]))
+		w.pending = append(w.pending[:0], w.pending[end:]...)
+		if _, err := io.WriteString(w.to, line); err != nil {
+			return 0, err
+		}
+	}
+	return len(content), nil
+}
+
+func (w *quietWriter) flush() {
+	if len(w.pending) > 0 {
+		_, _ = io.WriteString(w.to, w.clean(string(w.pending)))
+		w.pending = nil
+	}
+}
+
+func withoutSecrets(text string, passphrase []byte, secrets [][]byte) string {
+	for _, secret := range append([][]byte{passphrase}, secrets...) {
+		if len(secret) != 0 {
+			text = strings.ReplaceAll(text, string(secret), "***")
+		}
+	}
+	return text
 }
 
 // removeStoppedRuns clears what an interruption left behind. A run stopped

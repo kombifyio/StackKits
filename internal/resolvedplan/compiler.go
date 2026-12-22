@@ -197,7 +197,7 @@ func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
 		if errors.As(err, &bindingErr) && bindingErr.profileMismatch {
 			code = ErrProfileMismatch
 		}
-		return nil, fail(code, "input.binding", "CUE #KitSpecBinding rejected definition/spec: %v", err)
+		return nil, &CompileError{Code: code, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + err.Error(), cause: err}
 	}
 	normalizedInventory, err := c.options.ContractValidator.normalizeInventory(input.Inventory)
 	if err != nil {

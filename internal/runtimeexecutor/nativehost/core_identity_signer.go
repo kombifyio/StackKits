@@ -16,14 +16,16 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
-// The Basement core's identity workspace holds verification custody only
+// The identity workspace of a core that is its own Authority (the Basement
+// core and the standalone Cloud core) holds verification custody only
 // (homelab identity target §4, §9; StackKits enpy). Apply prepares what the
 // core mounts (internal/architecturev2renderer): the verification custody
 // directory (read-write: device registry, device issuer, Home trust, sessions,
 // app passes), the public Authority record (read-only) and the directory of
 // the host-side identity signer's socket, and runs that signer as a systemd
 // service with the Owner custody, the step-ca root and the Pocket ID admin
-// key, which never enter the container.
+// key, which never enter the container. The joined Cloud core and a Fleet
+// member are no Authority: Apply prepares none of this there.
 const (
 	coreIdentitySignerUnit       = "stackkit-identity-signer.service"
 	coreIdentitySignerSystemdDir = "/etc/systemd/system"
@@ -43,10 +45,8 @@ func prepareCoreIdentityCustody(workspaceRoot string) error {
 	// lan-certificate issue` obtained it; the core mounts it read-only.
 	// public-tls/live holds the public-names certificate of a public identity
 	// origin (`stackkit reach public-certificate issue`); the router mounts it.
-	for _, directory := range []string{".stackkit/own-applications", ".stackkit/custody/home-verifier", localevidence.HomeAuthorityCustodyRelDir, CoreIdentitySignerSocketDir, ".stackkit/custody/lan-tls/live", localevidence.PublicRouterCertificateRelDir} {
-		if err := os.MkdirAll(filepath.Join(workspaceRoot, filepath.FromSlash(directory)), 0o700); err != nil {
-			return fmt.Errorf("create %s for the Basement core: %w", directory, err)
-		}
+	if err := createCoreIdentityDirectories(workspaceRoot, ".stackkit/custody/lan-tls/live", localevidence.PublicRouterCertificateRelDir); err != nil {
+		return err
 	}
 	if _, err := localevidence.WriteHomeAuthorityPublic(workspaceRoot, time.Now()); err != nil {
 		if errors.Is(err, localevidence.ErrOwnerCustodyMissing) {
@@ -55,11 +55,47 @@ func prepareCoreIdentityCustody(workspaceRoot string) error {
 		}
 		return fmt.Errorf("write the public Authority record the core verifies against: %w", err)
 	}
+	return startCoreIdentitySigner(workspaceRoot)
+}
+
+// prepareCloudCoreIdentityCustody is the same preparation for the standalone
+// Cloud core, which is its own Authority. A server without Owner custody (a
+// Fleet member) is refused before anything is created. The Hub LAN credential
+// is minted because the Hub listener does not start without one; no Cloud
+// router presents it, so the Hub's LAN-only routes stay closed there. A
+// server an earlier release started has no Hub listener; the changed Compose
+// project recreates it, so it needs no separate recreate.
+func prepareCloudCoreIdentityCustody(workspaceRoot string) error {
+	if _, err := localevidence.LoadOwnerCustody(workspaceRoot); err != nil {
+		return fmt.Errorf("a standalone Cloud home is its own Authority and needs its Owner custody: %w", err)
+	}
+	if err := createCoreIdentityDirectories(workspaceRoot); err != nil {
+		return err
+	}
+	if _, err := localevidence.WriteHomeAuthorityPublic(workspaceRoot, time.Now()); err != nil {
+		return fmt.Errorf("write the public Authority record the core verifies against: %w", err)
+	}
+	if _, _, err := localevidence.EnsureHomeHubLANCredential(workspaceRoot); err != nil {
+		return fmt.Errorf("mint the Hub listener credential: %w", err)
+	}
+	return startCoreIdentitySigner(workspaceRoot)
+}
+
+func createCoreIdentityDirectories(workspaceRoot string, additional ...string) error {
+	for _, directory := range append([]string{".stackkit/own-applications", ".stackkit/custody/home-verifier", localevidence.HomeAuthorityCustodyRelDir, CoreIdentitySignerSocketDir}, additional...) {
+		if err := os.MkdirAll(filepath.Join(workspaceRoot, filepath.FromSlash(directory)), 0o700); err != nil {
+			return fmt.Errorf("create %s for the core: %w", directory, err)
+		}
+	}
+	return nil
+}
+
+func startCoreIdentitySigner(workspaceRoot string) error {
 	if err := handCoreCustodyToWorkspaceOwner(workspaceRoot); err != nil {
 		return err
 	}
 	if err := ensureCoreIdentitySigner(workspaceRoot); err != nil {
-		return fmt.Errorf("start the host-side identity signer (stackkit-identity-signer.service), which holds the Authority's Owner custody for the Basement core: %w; run stackkit apply as root on a systemd host", err)
+		return fmt.Errorf("start the host-side identity signer (stackkit-identity-signer.service), which holds the Authority's Owner custody for the core: %w; run stackkit apply as root on a systemd host", err)
 	}
 	return nil
 }
@@ -72,7 +108,7 @@ func handCoreCustodyToWorkspaceOwner(workspaceRoot string) error {
 	if err := localevidence.HandCoreCustodyToWorkspaceOwner(workspaceRoot,
 		".stackkit/custody", CoreIdentitySignerSocketDir, ".stackkit/own-applications", ".stackkit/evidence",
 		".stackkit/runtime/basement-core/router-tls", "deploy/.stackkit"); err != nil {
-		return fmt.Errorf("give the Basement core custody to the workspace owner: %w", err)
+		return fmt.Errorf("give the core custody to the workspace owner: %w", err)
 	}
 	return nil
 }
@@ -118,7 +154,7 @@ func ensureCoreIdentitySigner(workspaceRoot string) error {
 		return err
 	}
 	socket := filepath.Join(root, filepath.FromSlash(CoreIdentitySignerSocketDir), coreIdentitySignerSocketName)
-	unit := "[Unit]\nDescription=StackKits identity signer: the Authority's Owner custody for the Basement core\n" +
+	unit := "[Unit]\nDescription=StackKits identity signer: the Authority's Owner custody for its core\n" +
 		"After=network-online.target docker.service\nWants=network-online.target\n\n" +
 		"[Service]\nType=simple\nUser=" + strconv.Itoa(uid) + "\nGroup=" + strconv.Itoa(gid) + "\nWorkingDirectory=" + root + "\n" +
 		"ExecStart=" + coreIdentitySignerBinary + " --chdir " + root + " device signer --socket " + socket + " --peer-uid " + strconv.Itoa(uid) + "\n" +

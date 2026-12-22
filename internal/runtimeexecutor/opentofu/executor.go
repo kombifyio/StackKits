@@ -321,6 +321,8 @@ func healthTargetsRuntime(health runtimeexecutor.HealthTarget, target runtimeexe
 type ApplyExitFailure struct {
 	exitCode int
 	code     string
+	// unhealthy reports a container that runs but fails its health check.
+	unhealthy bool
 }
 
 func (err *ApplyExitFailure) Error() string {
@@ -351,7 +353,10 @@ func requireTofuStep(step string, result *tofu.Result, err error) error {
 				case strings.Contains(output, "Failed to save state"):
 					code = "opentofu_apply_state_write_error"
 				}
-				return &ApplyExitFailure{exitCode: exitCode, code: code}
+				return &ApplyExitFailure{
+					exitCode: exitCode, code: code,
+					unhealthy: strings.Contains(output, "is unhealthy"),
+				}
 			}
 		}
 		// OpenTofu diagnostics may quote encryption configuration or provider

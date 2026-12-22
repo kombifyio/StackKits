@@ -40,6 +40,9 @@ func runNativeV2RestoreActivationCommand(
 	if !ownerApproved {
 		return errors.New("native v2 restore activation requires --owner-approve")
 	}
+	if err := refuseModernRestoreActivation(getWorkDir()); err != nil {
+		return err
+	}
 	if !nativeV2BackupDigestPattern.MatchString(strings.TrimSpace(restoreResultID)) {
 		return errors.New("native v2 restore activation requires a sha256 restore-result ID")
 	}
@@ -72,6 +75,9 @@ func runNativeV2RestoreActivationCommand(
 	)
 	if err != nil {
 		return restoreactivation.NotStarted(restoreactivation.StagePlanManifest, err)
+	}
+	if architectureV2ModernPlan(plan) {
+		return restoreactivation.NotStarted(restoreactivation.StagePlanManifest, modernRestoreActivationRefusal())
 	}
 	if plan.Binding() != authority.Lineage.Binding {
 		return restoreactivation.NotStarted(restoreactivation.StagePlanManifest, errors.New("backup restore activation Plan differs from current Apply authority"))

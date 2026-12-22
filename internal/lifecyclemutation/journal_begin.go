@@ -369,5 +369,8 @@ func recoveryHint(record Record) string {
 	if record.Kind != KindUpgrade || record.Status != StatusActive {
 		return ""
 	}
+	if record.RepeatableUpgrade() {
+		return fmt.Sprintf("; run the same stackkit upgrade again to finish it, or settle it with stackkit upgrade --recover %s", record.OperationID)
+	}
 	return fmt.Sprintf("; settle it with stackkit upgrade --recover %s", record.OperationID)
 }

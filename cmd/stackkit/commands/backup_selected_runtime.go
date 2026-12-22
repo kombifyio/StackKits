@@ -43,7 +43,13 @@ func requireNativeBackupDelivery(workspace string, plan generationartifact.Verif
 	if err != nil {
 		return err
 	}
+	onNode := nativeV2BackupWorkloadsOnNode(plan, binding.SiteRef, binding.NodeRef)
 	for _, contract := range contracts {
+		if onNode != nil && !onNode[contract.WorkloadRef] {
+			// Another server of a Modern Homelab runs it; this backup
+			// does not hold its data.
+			continue
+		}
 		if applicationLifecycleStageSupportedByDelivery(contract, "backup") {
 			continue
 		}

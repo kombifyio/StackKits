@@ -257,6 +257,10 @@ func (session *Session) requireClaimantGone(claimPath string) error {
 	}
 }
 
+// ErrRecoveryClaimantAlive reports that the child of the interrupted run still
+// works on the claimed phase; recovery is possible as soon as it has ended.
+var ErrRecoveryClaimantAlive = errors.New("lifecycle mutation: the interrupted run is still working")
+
 func (session *Session) acquireRecoveryClaimLock() error {
 	if session == nil || session.transaction == nil ||
 		session.record.OperationID == "" {
@@ -278,6 +282,9 @@ func (session *Session) acquireRecoveryClaimLock() error {
 	}
 	lock, err := session.transaction.TryAcquireOutputLock(operationRoot)
 	if err != nil {
+		if errors.Is(err, confinedfs.ErrOutputLockBusy) {
+			err = fmt.Errorf("%w: %w", ErrRecoveryClaimantAlive, err)
+		}
 		return fmt.Errorf(
 			"acquire exclusive explicit-recovery join-claim lock (a claimed child may still run): %w", err,
 		)

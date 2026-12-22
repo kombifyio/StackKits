@@ -141,13 +141,14 @@ func readBackupDigestInput(ctx context.Context, wd string, plan resolvedplan.Res
 // readNativeV2BackupRepositoryStatus runs the same read-only observation as
 // `stackkit backup status` without taking the output lock.
 func readNativeV2BackupRepositoryStatus(ctx context.Context, wd string) (backuplifecycle.RepositoryStatus, error) {
-	initial, err := inspectNativeV2BackupAuthorityForRequest(ctx, wd, specFile)
+	ctx = admitModernHomeBackup(ctx)
+	initial, err := inspectHomeBackupAuthorityForRequest(ctx, wd, specFile)
 	if err != nil {
 		return backuplifecycle.RepositoryStatus{}, err
 	}
 	var status backuplifecycle.RepositoryStatus
 	err = withArchitectureV2ReadOnlyOutput(wd, initial.OutputRoot, func() error {
-		current, err := inspectNativeV2BackupAuthorityForRequest(ctx, wd, specFile)
+		current, err := inspectHomeBackupAuthorityForRequest(ctx, wd, specFile)
 		if err != nil {
 			return err
 		}

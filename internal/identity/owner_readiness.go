@@ -31,7 +31,8 @@ func currentOwnerDevice(devices []HomeDevice, subject string, movedAt, now time.
 		if device.AccountSubject == subject && device.Active(now) && device.Approval.PendingUntil == nil &&
 			device.EnrolledAt.After(movedAt) && !device.EnrolledAt.After(now) &&
 			!device.LastUsedAt.Before(device.EnrolledAt) && !device.LastUsedAt.After(now) &&
-			(device.Approval.Mode == HomeApprovalHome || device.Approval.Mode == HomeApprovalOwnDevice || device.Approval.Mode == HomeApprovalOwner) {
+			(device.Approval.Mode == HomeApprovalHome || device.Approval.Mode == HomeApprovalOwnDevice || device.Approval.Mode == HomeApprovalOwner ||
+				device.Approval.Mode == HomeApprovalFirstDevice || device.Approval.Mode == HomeApprovalOwnerReturn) {
 			return device, true
 		}
 	}

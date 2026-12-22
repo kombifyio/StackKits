@@ -113,10 +113,11 @@ exact target generate/apply/verify transaction. A failed target transaction
 can restore and verify the prior executor only before target Apply is admitted.
 After Apply, prior-runtime restart is blocked until verified prior-data
 activation exists; isolated Kopia staging alone does not authorize it.
---recover with --forward is the owner's approval to finish such an operation
-forward: it reruns the exact signed target Apply and Verify, then commits.
-Add --to with a newer release when the signed target cannot finish: that
-verified release becomes the target and regenerates, applies and verifies.
+Run the same command again to finish an interrupted upgrade: before target
+Apply it is taken back and starts afresh, after it the exact signed target
+Apply and Verify run again, or those of a newer requested release.
+--recover does the same for one named operation; with --forward it finishes
+the operation, and with --to it does so with a newer verified release.
 A completed target commit keeps its success proof for explicit finalization.
 Fresh upgrades require support in the embedded CUE Kit policy, and a kit whose
 policy requires Owner approval upgrades only with --owner-approve (--dry-run
@@ -240,6 +241,16 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		ArchiveSHA256: resolution.Asset.Archive.SHA256, DryRun: publicUpgradeDryRun,
 		Policy: &policy,
 	}
+	if !publicUpgradeDryRun {
+		done, resumeErr := resumeInterruptedPublicUpgrade(ctx, workspace, specFile, kit, resolution, &result)
+		if resumeErr != nil {
+			return failPublicUpgrade(cmd, result, resumeErr)
+		}
+		if done {
+			ensureBackupAfterUpgrade(ctx, workspace, result.Version)
+			return reportPublicUpgrade(cmd, result, policy)
+		}
+	}
 	bridge, bridgeErr := inspectPublicUpgradeBridge(
 		ctx, workspace, specFile, kit, resolution,
 	)
@@ -331,6 +342,11 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		result.Inspection = &inspection
 	}
 	if !publicUpgradeDryRun {
+		if !bridge.Enabled {
+			if err := downloadPublicUpgradeImages(ctx, inspection.Images); err != nil {
+				return machineAwareCommandError(cmd, fmt.Errorf("nothing was changed: %w", err))
+			}
+		}
 		var checkpoint publicUpgradeCheckpoint
 		var receipt releaseindex.Receipt
 		mutation, mutationErr := beginPublicUpgradeMutation(
@@ -347,6 +363,25 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 						"install verified StackKit release: %w", installErr,
 					)
 				}
+				if bridge.Enabled {
+					// The same holds for the target's inspection and images. The
+					// checkpoint reads neither.
+					var inspectErr error
+					inspection, inspectErr = inspectPublicUpgradeTarget(
+						ctx, releaseindex.NewInstalledAssetSource(source, resolution.Asset, installed.InstallDir),
+						attestations, newUpgradeInspectionRunner(),
+						resolution, workspace, specFile, current,
+					)
+					if inspectErr != nil {
+						return lifecyclemutation.BeginRequest{}, fmt.Errorf(
+							"inspect verified StackKit upgrade: %w", inspectErr,
+						)
+					}
+					result.Inspection = &inspection
+					if imageErr := downloadPublicUpgradeImages(ctx, inspection.Images); imageErr != nil {
+						return lifecyclemutation.BeginRequest{}, fmt.Errorf("nothing was changed: %w", imageErr)
+					}
+				}
 				prepared, checkpointErr := preparePublicUpgradeCheckpoint(
 					ctx, workspace, kit, resolution,
 				)
@@ -354,20 +389,6 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 					return lifecyclemutation.BeginRequest{}, fmt.Errorf(
 						"create pre-upgrade rollback checkpoint: %w", checkpointErr,
 					)
-				}
-				if bridge.Enabled {
-					inspection, checkpointErr = inspectPublicUpgradeTarget(
-						ctx, releaseindex.NewInstalledAssetSource(source, resolution.Asset, installed.InstallDir),
-						attestations, newUpgradeInspectionRunner(),
-						resolution, workspace, specFile, current,
-					)
-					if checkpointErr != nil {
-						return lifecyclemutation.BeginRequest{}, fmt.Errorf(
-							"inspect verified target after beta.4 rollback checkpoint: %w",
-							checkpointErr,
-						)
-					}
-					result.Inspection = &inspection
 				}
 				if checkpointErr := prepared.validate(); checkpointErr != nil {
 					return lifecyclemutation.BeginRequest{}, checkpointErr
@@ -501,18 +522,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			}
 		}
 		if transactionErr != nil {
-			if publicUpgradeJSON {
-				if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), "failed", result); writeErr != nil {
-					return errors.Join(transactionErr, writeErr)
-				}
-			} else {
-				_, _ = fmt.Fprintf(
-					cmd.OutOrStdout(),
-					"Upgrade failed during %s; rollback status: %s\n",
-					transaction.FailedPhase, transaction.Rollback.Status,
-				)
-			}
-			return transactionErr
+			return failPublicUpgrade(cmd, result, transactionErr)
 		}
 		// The backup takes the lifecycle lock itself, and the settled upgrade
 		// would hold it until this function returns.
@@ -522,17 +532,40 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			ensureBackupAfterUpgrade(ctx, workspace, receipt.Version)
 		}
 	}
+	return reportPublicUpgrade(cmd, result, policy)
+}
+
+// failPublicUpgrade reports a failed upgrade. Past target Apply the same
+// command finishes it, so the owner needs no recovery command.
+func failPublicUpgrade(cmd *cobra.Command, result releaseCommandResult, cause error) error {
+	if result.Transaction == nil {
+		return machineAwareCommandError(cmd, cause)
+	}
+	if publicUpgradeJSON {
+		return errors.Join(cause, writeCommandResultStatus(cmd, cmd.CommandPath(), "failed", result))
+	}
+	out := cmd.OutOrStdout()
+	_, _ = fmt.Fprintf(out, "Upgrade failed during %s; rollback status: %s\n",
+		result.Transaction.FailedPhase, result.Transaction.Rollback.Status)
+	switch result.Transaction.Rollback.Status {
+	case publicUpgradeRollbackDataRequired, publicUpgradeRollbackCommitRequired:
+		_, _ = fmt.Fprintf(out, "Your data is kept. To finish this upgrade, %s.\n", publicUpgradeRepeatHint)
+	}
+	return cause
+}
+
+func reportPublicUpgrade(cmd *cobra.Command, result releaseCommandResult, policy publicUpgradePolicy) error {
 	if publicUpgradeJSON {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
 	}
 	if publicUpgradeDryRun {
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Inspected verified %s %s (%s, %s/%s)\nAsset: %s\nSHA-256: %s\nPlan changed: %t\nArtifacts: %d\nUpgrade policy: %s (Owner approval required: %t, Kopia snapshot anchor required: %t, executor-state rollback anchor required: %t)\nApply: not invoked\n",
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Inspected verified %s %s (%s, %s/%s)\nAsset: %s\nSHA-256: %s\nPlan changed: %t\nArtifacts: %d\nUpgrade policy: %s (Owner approval required: %t, Kopia snapshot anchor required: %t, executor-state rollback anchor required: %t)\nApply: not invoked\n",
 			result.Kit, result.Version, result.Channel, result.Platform.OS, result.Platform.Arch,
 			result.Asset, result.ArchiveSHA256, result.Inspection.Plan.Changed, len(result.Inspection.Artifacts),
 			policy.Support, policy.OwnerApprovalRequired, policy.SnapshotRequired, policy.RollbackAnchorRequired)
 		return err
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Upgraded and verified %s %s from %s\nRollback checkpoint: %s (Kopia %s)\nApply: completed\n",
+	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Upgraded and verified %s %s from %s\nRollback checkpoint: %s (Kopia %s)\nApply: completed\n",
 		result.Kit, result.Version, result.InstallDir,
 		result.Checkpoint.ExecutorStateSnapshotID, result.Checkpoint.KopiaAnchorID)
 	if err == nil && !runningRelease(result.Version) {
@@ -628,8 +661,10 @@ func inspectVerifiedPublicUpgradeTarget(
 	if err != nil {
 		return upgradelifecycle.Inspection{}, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, publicUpgradeCheckLimit)
+	defer cancel()
 	return (upgradelifecycle.Inspector{
-		Source: source, Attestations: attestations, Runner: runner,
+		Source: source, Attestations: attestations, Runner: runner, Timeout: publicUpgradeCheckLimit,
 		InventoryPath:   filepath.ToSlash(inventoryRelative),
 		PinnedInventory: pinned,
 	}).Inspect(ctx, resolution, workspace, requestedSpec, current)

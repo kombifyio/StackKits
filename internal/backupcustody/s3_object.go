@@ -23,13 +23,36 @@ import (
 // upper-case letter is never listed or collected by Kopia maintenance. It
 // returns the s3://bucket/key location.
 func PutS3TargetObject(ctx context.Context, workspace string, authority S3TargetAuthority, name string, body []byte) (string, error) {
-	if name == "" || name[0] < 'A' || name[0] > 'Z' || strings.Contains(name, "..") || strings.ContainsAny(name, "\\\r\n\x00") {
-		return "", errors.New("backupcustody: invalid object name")
-	}
 	material, err := LoadS3Target(workspace, authority)
 	defer Clear(material.Passphrase)
 	if err != nil {
 		return "", err
+	}
+	return putS3Object(ctx, material, name, body)
+}
+
+// PutAttachedTargetObject stores one already encrypted object in the store
+// attached to this server, for the same purpose as PutS3TargetObject.
+func PutAttachedTargetObject(ctx context.Context, workspace, name string, body []byte) (string, error) {
+	attached, err := LoadAttachedS3Target(workspace)
+	if err != nil {
+		return "", err
+	}
+	defer Clear(attached.Material.Passphrase)
+	if len(attached.Material.Passphrase) == 0 {
+		_, passphrase, err := Load(workspace)
+		if err != nil {
+			return "", err
+		}
+		attached.Material.Passphrase = passphrase
+		defer Clear(passphrase)
+	}
+	return putS3Object(ctx, attached.Material, name, body)
+}
+
+func putS3Object(ctx context.Context, material S3TargetMaterial, name string, body []byte) (string, error) {
+	if name == "" || name[0] < 'A' || name[0] > 'Z' || strings.Contains(name, "..") || strings.ContainsAny(name, "\\\r\n\x00") {
+		return "", errors.New("backupcustody: invalid object name")
 	}
 	repository, err := backupexec.CanonicalS3Repository(material.repository(), material.Passphrase)
 	if err != nil {

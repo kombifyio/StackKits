@@ -398,6 +398,9 @@ func backupRestoreDecisionRequest(cmd *cobra.Command, workspace, resultID, expec
 }
 
 func runBackupRestoreRecover(cmd *cobra.Command, args []string) error {
+	if err := refuseModernRestoreActivation(getWorkDir()); err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
 	rollback, err := cmd.Flags().GetBool("rollback")
 	if err != nil {
 		return machineAwareCommandError(cmd, err)

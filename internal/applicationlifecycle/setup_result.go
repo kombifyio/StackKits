@@ -301,7 +301,7 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 					run.Status, run.Phase = "waiting", "configured"
 					if result.ActionRef == VaultOwnerInviteActionRef {
 						if result.EmailVerification == OwnerEmailVerificationPending {
-							run.Message = "Vaultwarden owner invitation and PocketID SMTP are prepared; confirm the owner email before native sign-in"
+							run.Message = "Vaultwarden owner invitation is prepared; the owner creates the encrypted account in the Web Vault with the invited email"
 						} else if result.EmailVerification == OwnerEmailVerificationVerified {
 							run.Message = "Vaultwarden owner invitation and owner email confirmation are verified; complete encrypted account setup in the official client"
 						} else {

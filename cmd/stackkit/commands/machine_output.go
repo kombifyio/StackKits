@@ -19,6 +19,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/managedentitlement"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
@@ -299,6 +300,9 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 			reason = typedReason
 		}
 		message = "StackKits rejected the command at a typed product boundary."
+		if fields := resolvedplan.RefusedStackSpecFields(err); len(fields) > 0 {
+			message = "This release does not accept these StackSpec fields as they are stored: " + strings.Join(fields, ", ") + "."
+		}
 	}
 	if stageReason, ok := restoreActivationFailureReason(err); ok && !typed {
 		reason = stageReason

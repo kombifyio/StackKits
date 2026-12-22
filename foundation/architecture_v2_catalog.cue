@@ -7115,7 +7115,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:86c297d374ae6e4288d354f5036f51a798c557672d797b4defb5516380152e5e"
+			contractHash:    "sha256:0585a34b85f65b95b798ba3cf614386e1d602e3c55a56faeecbf7753748b7ffa"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7127,7 +7127,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:d69b0750a202d12a892aa473157e6e1fe9f31da4b1891963ea83d06301e0425c"
+			contractHash:    "sha256:c025f0ba2ec0a7a65ff577a6c4a9db5821bc6894404696b530d9825eb4e05f5b"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7139,7 +7139,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:e59a31d361ab48074084308f4a30a77286c11febf770642c22d5d113486e2c1e"
+			contractHash:    "sha256:9ffea049d4dcda2cde0b4777ad1fb748f6fcf47080b83ae48d0acf6d7f6e4e3f"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7238,7 +7238,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind: "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd"
+			contractHash:    "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7250,7 +7250,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind: "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a"
+			contractHash:    "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7262,7 +7262,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind: "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4"
+			contractHash:    "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7274,17 +7274,17 @@ _architectureV2Modules: list.Concat([[
 		}]
 		renderVariants: [{
 			id:           "compose", target: "compose", rendererRef: "stackkit"
-			contractHash: "sha256:0c449e3d3adcd67ae3a6d0e5e514ad43c8ca87d01b4301f2d6c07b0279a360bd"
+			contractHash: "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e"
 			unitRefs: ["compose"], artifactRefs: ["cloud-core-joined-compose"]
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
 		}, {
 			id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-			contractHash: "sha256:08d9f389eca0af7abdcbea75d305fa8019571f758f7a93468501fe9b009dca3a"
+			contractHash: "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910"
 			unitRefs: ["opentofu"], artifactRefs: ["cloud-core-joined-opentofu"]
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
 		}, {
 			id:           "terramate", target: "terramate", rendererRef: "stackkit"
-			contractHash: "sha256:8c5ff1c7a72b209dbfd0c8ad644f59e8224ca19a93990a4e54a945a61cf945b4"
+			contractHash: "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d"
 			unitRefs: ["terramate"], artifactRefs: ["cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack"]
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
 		}]

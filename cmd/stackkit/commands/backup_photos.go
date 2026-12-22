@@ -196,7 +196,7 @@ func runBackupPhotosCopy(cmd *cobra.Command, background bool) error {
 	} else if !errors.Is(err, hostdrive.ErrNotSelected) {
 		return err
 	} else {
-		authority, err := inspectNativeV2BackupAuthority(cmd.Context(), workspace, specFile)
+		authority, err := inspectHomeBackupAuthority(admitModernHomeBackup(cmd.Context()), workspace, specFile)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ func runBackupPhotosCopy(cmd *cobra.Command, background bool) error {
 
 func runBackupPhotosStatus(cmd *cobra.Command) error {
 	workspace := getWorkDir()
-	authority, err := inspectNativeV2BackupAuthority(cmd.Context(), workspace, specFile)
+	authority, err := inspectHomeBackupAuthority(admitModernHomeBackup(cmd.Context()), workspace, specFile)
 	if err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func runBackupPhotosRestore(cmd *cobra.Command, target string) error {
 		return err
 	}
 	workspace := getWorkDir()
-	authority, err := inspectNativeV2BackupAuthority(cmd.Context(), workspace, specFile)
+	authority, err := inspectHomeBackupAuthority(admitModernHomeBackup(cmd.Context()), workspace, specFile)
 	if err != nil {
 		return err
 	}
@@ -406,7 +406,7 @@ func followBackupWithCopies(cmd *cobra.Command) {
 	selection, err := hostdrive.LoadSelection(workspace)
 	switch {
 	case errors.Is(err, hostdrive.ErrNotSelected):
-		authority, authorityErr := inspectNativeV2BackupAuthority(cmd.Context(), workspace, specFile)
+		authority, authorityErr := inspectHomeBackupAuthority(admitModernHomeBackup(cmd.Context()), workspace, specFile)
 		if authorityErr == nil && len(separatePhotoLibraries(authority.Policy)) == 0 {
 			return
 		}

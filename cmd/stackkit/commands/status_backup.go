@@ -52,7 +52,8 @@ func readArchitectureV2BackupStatus(ctx context.Context, workspace string) *arch
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	authority, authorityErr := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
+	ctx = admitModernHomeBackup(ctx)
+	authority, authorityErr := inspectHomeBackupAuthority(ctx, workspace, specFile)
 	schedule, scheduleErr := localbackupschedule.LoadAuthorization(workspace)
 	result := buildArchitectureV2BackupStatus(ctx, workspace, authority, authorityErr, schedule, scheduleErr)
 	if result != nil && authorityErr == nil {
@@ -82,11 +83,16 @@ func buildArchitectureV2BackupStatus(
 		Schedule:      backupBindingUnavailable,
 	}
 	hasSchedule := scheduleErr == nil
+	if cloud := (*modernCloudBackupError)(nil); errors.As(authorityErr, &cloud) {
+		result.Reason = modernCloudBackupMessage
+		result.Attention = cloud.Guidance()
+		return result
+	}
 	if authorityErr != nil {
 		if !hasSchedule && errors.Is(scheduleErr, os.ErrNotExist) {
 			return nil
 		}
-		result.Reason = "backup authority unavailable: " + authorityErr.Error()
+		result.Reason = "backup authority unavailable: " + backupRefusalText(authorityErr)
 	} else {
 		input := backuplifecycle.StatusInput{
 			OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,

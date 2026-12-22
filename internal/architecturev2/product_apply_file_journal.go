@@ -329,54 +329,64 @@ func (j *ProductApplyFileJournal) LoadAppliedRuntimeRequest(ctx context.Context,
 	return runtimeexecutor.CloneExecutionRequest(capsule.Shared), nil
 }
 
-// loadProductApplyRecovery is the read-only journal boundary used by all
-// recovery projections. It deliberately avoids the mutation helper so a
-// missing or successful lookup cannot create directories or acquire a lock.
-func (j *ProductApplyFileJournal) loadProductApplyRecovery(ctx context.Context, requestDigest string) (recoveryPath string, result []byte, capsule productApplyRecoveryCapsule, returnErr error) {
+// readProductApplyRecovery returns the private capsule bytes stored for one
+// request digest, without interpreting them.
+func (j *ProductApplyFileJournal) readProductApplyRecovery(ctx context.Context, requestDigest string) (recoveryPath string, data []byte, returnErr error) {
 	if err := validateProductApplyJournalContext(ctx); err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, err
+		return "", nil, err
 	}
 	recoveryPath, err := productApplyRecoveryPath(requestDigest)
 	if err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, err
+		return "", nil, err
 	}
 	if j == nil {
-		return "", nil, productApplyRecoveryCapsule{}, errors.New("Product Apply journal is not initialized")
+		return "", nil, errors.New("Product Apply journal is not initialized")
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	if j.root == nil {
-		return "", nil, productApplyRecoveryCapsule{}, errors.New("Product Apply journal is closed")
+		return "", nil, errors.New("Product Apply journal is closed")
 	}
 	if err := ctx.Err(); err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, fmt.Errorf("Product Apply journal context: %w", err)
+		return "", nil, fmt.Errorf("Product Apply journal context: %w", err)
 	}
 	transaction, err := j.root.BeginTransaction()
 	if err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, fmt.Errorf("begin Product Apply recovery transaction: %w", err)
+		return "", nil, fmt.Errorf("begin Product Apply recovery transaction: %w", err)
 	}
 	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
 	if err := validateProductApplyJournalDirectories(transaction); err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, err
+		return "", nil, err
 	}
 	exists, _, err := transaction.Exists(recoveryPath)
 	if err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, err
+		return "", nil, err
 	}
 	if !exists {
-		return "", nil, productApplyRecoveryCapsule{}, errors.New("Product Apply recovery capsule does not exist")
+		return "", nil, errors.New("Product Apply recovery capsule does not exist")
 	}
 	data, info, err := transaction.ReadStableBounded(recoveryPath, productApplyRecoveryMaxBytes)
 	if err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, err
+		return "", nil, err
 	}
 	if info == nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
-		return "", nil, productApplyRecoveryCapsule{}, errors.New("Product Apply recovery capsule is not private")
+		return "", nil, errors.New("Product Apply recovery capsule is not private")
 	}
 	if err := ctx.Err(); err != nil {
-		return "", nil, productApplyRecoveryCapsule{}, fmt.Errorf("Product Apply journal context: %w", err)
+		return "", nil, fmt.Errorf("Product Apply journal context: %w", err)
 	}
-	capsule, err = parseProductApplyRecoveryCapsule(data)
+	return recoveryPath, data, nil
+}
+
+// loadProductApplyRecovery is the read-only journal boundary used by all
+// recovery projections. It deliberately avoids the mutation helper so a
+// missing or successful lookup cannot create directories or acquire a lock.
+func (j *ProductApplyFileJournal) loadProductApplyRecovery(ctx context.Context, requestDigest string) (string, []byte, productApplyRecoveryCapsule, error) {
+	recoveryPath, data, err := j.readProductApplyRecovery(ctx, requestDigest)
+	if err != nil {
+		return "", nil, productApplyRecoveryCapsule{}, err
+	}
+	capsule, err := parseProductApplyRecoveryCapsule(data)
 	if err != nil {
 		return "", nil, productApplyRecoveryCapsule{}, err
 	}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 )
@@ -26,6 +27,49 @@ func RequireSettledRuntimeControls(workspace, resumeOperation string) error {
 		}
 		return nil
 	})
+}
+
+// InterruptedSnapshot is an ordinary snapshot that ended before it had started
+// the applications it stopped again. Running exactly that snapshot once more
+// finishes it and starts them.
+type InterruptedSnapshot struct {
+	OperationID string
+	// Stopped are the containers it found running and has to start again.
+	Stopped []string
+	// Blocking reports that every other mutation is refused until then.
+	Blocking bool
+}
+
+// FindInterruptedSnapshot returns the interrupted snapshot whose ID starts with
+// prefix: the blocking one, else the newest. It reports false without one.
+func FindInterruptedSnapshot(workspace, prefix string) (InterruptedSnapshot, bool, error) {
+	var found InterruptedSnapshot
+	var startedAt time.Time
+	err := eachSnapshotOperation(workspace, func(op snapshotOperation) error {
+		q := op.Quiescence
+		if q == nil || q.TransferHoldID != "" || !strings.HasPrefix(op.Input.OperationID, prefix) {
+			return nil
+		}
+		blocking := runtimeControlsPending(op)
+		if !blocking && (op.State != "pending" || q.Phase == "restored") {
+			return nil
+		}
+		var started time.Time
+		if q.CaptureStartedAt != nil {
+			started = *q.CaptureStartedAt
+		}
+		if found.OperationID != "" && !blocking && (found.Blocking || !started.After(startedAt)) {
+			return nil
+		}
+		found, startedAt = InterruptedSnapshot{OperationID: op.Input.OperationID, Blocking: blocking}, started
+		for _, container := range q.Containers {
+			if container.WasRunning {
+				found.Stopped = append(found.Stopped, container.ID)
+			}
+		}
+		return nil
+	})
+	return found, err == nil && found.OperationID != "", err
 }
 
 // RetainedStoppedContainers returns the exact container IDs that a snapshot

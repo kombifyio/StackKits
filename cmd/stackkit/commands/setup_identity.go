@@ -58,6 +58,8 @@ func newSetupIdentityCommand() *cobra.Command {
      later with stackkit break-glass acknowledge;
   4. the Owner's first device: open the printed Hub address on a phone or
      laptop at home and connect it with the passkey; it is enrolled at once.
+     A standalone Cloud home has no home network: there the first device is
+     connected from anywhere.
 
 Every step that is already done is skipped, so the command can be run again
 after an interruption. The recovery key and code are never shown again.`,
@@ -249,7 +251,13 @@ func awaitFirstOwnerDevice(ctx context.Context, root, owner, hub string, out io.
 	if name := find(); name != "" {
 		return name, nil
 	}
-	_, _ = fmt.Fprintf(out, "Connect your first device at home: open %s on your phone or laptop on the home network, install it, and connect it with your passkey.\n", hub)
+	policy, err := identity.LoadHomeEnrollmentPolicy(root)
+	anywhere := err == nil && policy.FirstDevice
+	if anywhere {
+		_, _ = fmt.Fprintf(out, "Connect your first device: open %s on your phone or computer and connect it with your passkey.\n", hub)
+	} else {
+		_, _ = fmt.Fprintf(out, "Connect your first device at home: open %s on your phone or laptop on the home network, install it, and connect it with your passkey.\n", hub)
+	}
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		select {
@@ -261,6 +269,9 @@ func awaitFirstOwnerDevice(ctx context.Context, root, owner, hub string, out io.
 			_, _ = fmt.Fprintf(out, "First Owner device enrolled: %s\n", name)
 			return name, nil
 		}
+	}
+	if anywhere {
+		return "", errors.New("no Owner device was connected in time; open the Hub and run 'stackkit setup identity --owner-approve' again")
 	}
 	return "", errors.New("no Owner device was enrolled in time; open the Hub at home and run 'stackkit setup identity --owner-approve' again")
 }

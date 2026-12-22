@@ -79,6 +79,7 @@ func main() {
 	accessGateListen := flag.String("access-gate-listen", "", "Optional Access Gate forward-auth listener for the core routers (route table from STACKKIT_ACCESS_GATE_ROUTES); disabled by default")
 	hubListen := flag.String("hub-listen", "", "Optional Homelab Hub listener for the core routers: the Hub PWA and the device-facing identity routes; disabled by default")
 	joinedStateListen := flag.String("joined-state-listen", "", "Optional joined-state listener of a Modern Home node: only the verification state a joined server reads over the inter-site link, behind its one-use proof; disabled by default")
+	joinedStateRelay := flag.String("joined-state-relay", "", "Relay (host:port) of the inter-site link through which a Modern Homelab Cloud member reads Home's verification state, and the only path it uses; disabled by default")
 	hubLANCredentialFile := flag.String("hub-lan-credential-file", "", "Per-install Hub LAN credential file (minted by stackkit apply); the core router presents it only on its LAN-gated Hub router, and the Hub's LAN-only routes refuse a request without it; required with --hub-listen")
 	identityBaseDir := flag.String("identity-base-dir", "", "Workspace that holds the Authority's verification custody, device registry and applied plan for the enrollment listener, the Access Gate verifier and the Hub (default: --base-dir)")
 	identitySignerSocket := flag.String("identity-signer-socket", "", "Unix socket of the host-side identity signer (stackkit device signer), which holds the Owner custody: the enrollment listener's certificate and the Owner recovery routes; without it both fail closed")
@@ -98,7 +99,7 @@ func main() {
 		// ZERO MCP token, ZERO workspace or Docker access.
 		if *identitySignerSocket != "" || *identityBaseDir != "" || *mcpToken != "" || *mcpAllowWrite ||
 			*apiKey != "" || *baseDir != "" || *accessGateListen != "" || *hubListen != "" || *hubLANCredentialFile != "" ||
-			*joinedStateListen != "" || *homeEnrollListen != "" || *originListen != "" || *controlListen != "" || *edgeListen != "" {
+			*joinedStateListen != "" || *joinedStateRelay != "" || *homeEnrollListen != "" || *originListen != "" || *controlListen != "" || *edgeListen != "" {
 			slog.Error("cookie-scrubber mode forbids custody, API, identity, signer, MCP, and workspace flags")
 			os.Exit(1)
 		}
@@ -179,8 +180,15 @@ func main() {
 	serverContext, stopServerContext := context.WithCancel(context.Background())
 	defer stopServerContext()
 	// A server that joined an Authority reads its verification state toward
-	// the 60 s revocation target; on any other server this idles.
-	go identity.KeepHomeJoinedStateCurrent(serverContext, identityRoot)
+	// the 60 s revocation target; on any other server this idles. A Cloud
+	// member reads through its node's relay of the inter-site link.
+	if *joinedStateRelay != "" {
+		if err := identity.ValidateHomeJoinedStateRelay(*joinedStateRelay); err != nil {
+			slog.Error("joined-state relay configuration rejected", "error", err)
+			os.Exit(1)
+		}
+	}
+	go identity.KeepHomeJoinedStateCurrent(serverContext, identityRoot, *joinedStateRelay)
 	// The Owner custody stays on the host: the host-side identity signer keeps
 	// the Home trust current and answers what needs the Owner key.
 	var signer identity.HomeAuthoritySigner
