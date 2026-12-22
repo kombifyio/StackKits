@@ -1,8 +1,8 @@
 // Package mail defines the consolidated Private Mail use case package
 // (D-2026-12-16-02).
 //
-// Mail stays client-first (Roundcube Webmail or kombify Paperwork) for a
-// mailbox the owner already has at an external provider. An optional own mail
+// Mail stays client-first (Roundcube Webmail, SnappyMail or kombify Paperwork)
+// for a mailbox the owner already has at an external provider. An optional own mail
 // server (Stalwart on a dedicated Cloud node, workload `mail-server`) is
 // selectable as a supporting add-on under this single Mail package.
 package mail
@@ -14,11 +14,11 @@ Package: foundation.#UseCasePackage & {
 		name:        "mail"
 		useCaseRef:  "mail"
 		displayName: "Private Mail"
-		version:     "0.3.0"
+		version:     "0.4.0"
 		layer:       "application"
 		category:    "mail"
 		lifecycle:   "experimental"
-		description: "Client-first private webmail through Roundcube (or kombify Paperwork) with an optional own mail server add-on through Stalwart on a dedicated Cloud node."
+		description: "Client-first private webmail through Roundcube or SnappyMail (or kombify Paperwork) with an optional own mail server add-on through Stalwart on a dedicated Cloud node."
 	}
 
 	selection: {
@@ -30,7 +30,7 @@ Package: foundation.#UseCasePackage & {
 			rationale:  "Roundcube is a mature, self-contained webmail client: it gives the owner a private web interface to an existing mailbox without taking on mail delivery, reputation or DNS."
 			capabilities: ["webmail-client", "mailbox-access", "address-book"]
 		}
-		alternatives: []
+		alternatives: [tools.snappymail]
 	}
 
 	defaultRuntimeProfile: "self-hosted-webmail"
@@ -89,6 +89,13 @@ Package: foundation.#UseCasePackage & {
 			rationale:  "Digest-pinned Roundcube Webmail with native login, login rate limiting, IP-bound sessions and a key derived from owner custody."
 			capabilities: ["webmail-client", "mailbox-access", "address-book"]
 		}
+		snappymail: {
+			moduleSlug: "snappymail"
+			role:       "primary"
+			required:   false
+			rationale:  "Digest-pinned SnappyMail with built-in PGP and a mobile-friendly interface on a private route. It connects only to the IMAP and SMTP servers the owner-approved setup stores for the mailbox domain."
+			capabilities: ["webmail-client", "mailbox-access", "address-book"]
+		}
 		stalwart: {
 			moduleSlug: "stalwart"
 			role:       "supporting"
@@ -114,6 +121,10 @@ Package: foundation.#UseCasePackage & {
 			name:        "mailbox-login"
 			policy:      "on_demand"
 			description: "After owner approval, store the owner's IMAP and SMTP servers for Roundcube and device setup, then verify that the existing mailbox signs in through Roundcube's own login form and sign out. A failed check restores the previous servers. The password is used once and never stored."
+		}, {
+			name:        "snappymail-mailbox-login"
+			policy:      "on_demand"
+			description: "After owner approval, store the owner's IMAP and SMTP servers as SnappyMail's TLS-verified domain for the mailbox address, then verify that the existing mailbox signs in through SnappyMail's own login API and sign out. A failed check restores the previous domain. The password is used once and never stored."
 		}, {
 			name:        "mail-domain"
 			policy:      "on_demand"
@@ -148,6 +159,12 @@ Package: foundation.#UseCasePackage & {
 			source:   "stackkits"
 			path:     "use-cases/mail/agent/mail-client/SKILL.md"
 		}, {
+			id:       "snappymail-webmail"
+			alternatives: ["snappymail"]
+			audience: "product-user"
+			source:   "stackkits"
+			path:     "use-cases/mail/agent/snappymail-webmail/SKILL.md"
+		}, {
 			id:       "mail-server"
 			alternatives: ["stalwart"]
 			audience: "stack-operator"
@@ -159,17 +176,21 @@ Package: foundation.#UseCasePackage & {
 			alternatives: ["roundcube"]
 			purpose: "Verify a real mailbox login through Roundcube after owner approval."
 		}, {
+			command: "stackkit setup mail --credentials-file .stackkit/setup/snappymail-mailbox.json --owner-approve --json"
+			alternatives: ["snappymail"]
+			purpose: "Store the owner's IMAP and SMTP servers for SnappyMail and verify a real mailbox login after owner approval."
+		}, {
 			command: "stackkit setup mail-server"
 			alternatives: ["stalwart"]
 			purpose: "Create the mail domain and first mailbox on the optional Stalwart Cloud node after owner approval."
 		}, {
 			command: "stackkit agent mcp-config"
-			alternatives: ["roundcube", "stalwart"]
+			alternatives: ["roundcube", "snappymail", "stalwart"]
 			purpose: "Print the stackkit lifecycle MCP client connection."
 		}]
 		configBaseline: {
 			status: "omitted"
-			reason: "Roundcube reads a governed StackKits startup file; the owner's mailbox servers are stored by the setup action on the persistent mailbox volume, so there is no separate owner configuration file."
+			reason: "Roundcube reads a governed StackKits startup file and SnappyMail its own data volume; the owner's mailbox servers are stored by the setup action on the persistent volume, so there is no separate owner configuration file."
 		}
 	}
 }

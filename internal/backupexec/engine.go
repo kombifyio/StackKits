@@ -732,28 +732,9 @@ func (e V2Engine) FindSnapshot(ctx context.Context, request SnapshotRequest, pas
 	if len(request.Sources) > 0 {
 		return e.findClassSnapshots(ctx, request, password)
 	}
-	input, err := repositoryPasswordInput(password, 1)
+	matched, err := e.operationSnapshots(ctx, request, password)
 	if err != nil {
 		return Snapshot{}, false, err
-	}
-	defer clear(input)
-	out, err := e.invoke(ctx, []string{
-		"snapshot", "list", request.Source,
-		"--tags", "stackkit.operation:" + request.OperationID,
-		"--json",
-	}, input)
-	if err != nil {
-		return Snapshot{}, false, fmt.Errorf("lookup kopia snapshot operation: %w", err)
-	}
-	snapshots, err := parseSnapshotListPTY(out)
-	if err != nil {
-		return Snapshot{}, false, fmt.Errorf("parse kopia snapshot lookup: %w", err)
-	}
-	var matched []Snapshot
-	for _, snapshot := range snapshots {
-		if snapshot.OperationID == request.OperationID {
-			matched = append(matched, snapshot)
-		}
 	}
 	if len(matched) == 0 {
 		return Snapshot{}, false, nil
@@ -771,6 +752,77 @@ func (e V2Engine) FindSnapshot(ctx context.Context, request SnapshotRequest, pas
 		return Snapshot{}, false, fmt.Errorf("snapshot operation %q conflicts with requested source or description", request.OperationID)
 	}
 	return snapshot, true, nil
+}
+
+// operationSnapshots lists the finished snapshots one operation took of one source.
+func (e V2Engine) operationSnapshots(ctx context.Context, request SnapshotRequest, password []byte) ([]Snapshot, error) {
+	input, err := repositoryPasswordInput(password, 1)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(input)
+	out, err := e.invoke(ctx, []string{
+		"snapshot", "list", request.Source,
+		"--tags", "stackkit.operation:" + request.OperationID,
+		"--json",
+	}, input)
+	if err != nil {
+		return nil, fmt.Errorf("lookup kopia snapshot operation: %w", err)
+	}
+	snapshots, err := parseSnapshotListPTY(out)
+	if err != nil {
+		return nil, fmt.Errorf("parse kopia snapshot lookup: %w", err)
+	}
+	return slices.DeleteFunc(snapshots, func(snapshot Snapshot) bool {
+		return snapshot.OperationID != request.OperationID
+	}), nil
+}
+
+// DiscardSnapshots removes what an unfinished operation left in the repository,
+// so that the operation can take its whole set anew: one volume of several, or a
+// copy that ran beside a running application. Only an operation without a signed
+// anchor may ask for it; its copies never counted as a backup.
+func (e V2Engine) DiscardSnapshots(ctx context.Context, request SnapshotRequest, password []byte) error {
+	request.Sources = localbackuppolicy.CloneSnapshotSources(request.Sources)
+	if err := e.validateSnapshotSelection(request, false); err != nil {
+		return err
+	}
+	type part struct {
+		engine  V2Engine
+		request SnapshotRequest
+	}
+	parts := []part{{engine: e, request: request}}
+	if len(request.Sources) > 0 {
+		parts = nil
+		for _, source := range request.Sources {
+			engine, err := e.withSnapshotSource(source)
+			if err != nil {
+				return err
+			}
+			parts = append(parts, part{engine: engine, request: memberSnapshotRequest(request, source)})
+		}
+	}
+	for _, part := range parts {
+		left, err := part.engine.operationSnapshots(ctx, part.request, password)
+		if err != nil {
+			return err
+		}
+		for _, snapshot := range left {
+			if !validPortableID(snapshot.ID) || snapshot.SourcePath != part.request.Source || snapshot.SourceHost != part.engine.hostname {
+				return errors.New("unfinished snapshot differs from its exact source and operation")
+			}
+			input, err := repositoryPasswordInput(password, 1)
+			if err != nil {
+				return err
+			}
+			_, err = part.engine.invoke(ctx, []string{"snapshot", "delete", snapshot.ID, "--delete"}, input)
+			clear(input)
+			if err != nil {
+				return fmt.Errorf("remove unfinished snapshot: %w", err)
+			}
+		}
+	}
+	return nil
 }
 
 // RestoreSnapshot performs a full repository-content verification before and
@@ -1172,11 +1224,16 @@ type snapshotJSONRow struct {
 			Size int64 `json:"size"`
 		} `json:"summ"`
 	} `json:"rootEntry"`
+	// Incomplete is Kopia's reason why a snapshot does not hold its whole source.
+	Incomplete string `json:"incomplete"`
 }
 
 func (row snapshotJSONRow) snapshot() (Snapshot, error) {
 	if strings.TrimSpace(row.ID) == "" {
 		return Snapshot{}, fmt.Errorf("snapshot create result has no id")
+	}
+	if row.Incomplete != "" {
+		return Snapshot{}, fmt.Errorf("snapshot is incomplete")
 	}
 	totalSize := row.Stats.TotalSize
 	if totalSize == 0 {
@@ -1202,6 +1259,9 @@ func parseSnapshotListPTY(raw string) ([]Snapshot, error) {
 	}
 	snapshots := make([]Snapshot, 0, len(rows))
 	for _, row := range rows {
+		if row.Incomplete != "" {
+			continue
+		}
 		snapshot, err := row.snapshot()
 		if err != nil {
 			return nil, err

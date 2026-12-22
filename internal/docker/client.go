@@ -415,6 +415,8 @@ type ContainerState struct {
 	ExitCode   int          `json:"ExitCode"`
 	OOMKilled  bool         `json:"OOMKilled"`
 	Error      string       `json:"Error"`
+	StartedAt  time.Time    `json:"StartedAt"`
+	FinishedAt time.Time    `json:"FinishedAt"`
 	Health     *HealthState `json:"Health,omitempty"`
 }
 

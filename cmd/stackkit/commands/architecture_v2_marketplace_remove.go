@@ -40,6 +40,9 @@ func appliedMarketplaceRemovalPlacement(applied architecturev2.VerifiedApplyResu
 			}
 		}
 	}
+	if matches == 0 {
+		return candidate, noLocalWorkloadPlacement{"Marketplace removal requires exactly one verified local Apply placement; found 0"}
+	}
 	if matches != 1 {
 		return candidate, fmt.Errorf("Marketplace removal requires exactly one verified local Apply placement; found %d", matches)
 	}

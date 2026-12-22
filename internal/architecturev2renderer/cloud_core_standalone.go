@@ -155,6 +155,10 @@ func renderCloudCoreUnit(ctx context.Context, unit RenderUnit, contract Renderer
 	if err != nil {
 		return nil, err
 	}
+	output, err = renderCloudHubAddresses(unit, output)
+	if err != nil {
+		return nil, err
+	}
 	return []UnitOutput{{Ref: profile.outputRef, Bytes: output}}, nil
 }
 
@@ -262,7 +266,7 @@ func ValidateCloudStandaloneCoreComposeArtifact(content []byte) bool {
 	if !launchOK {
 		return false
 	}
-	stripped, aclOK := stripTinyAuthRouteACLs(stripped)
+	stripped, aclOK := stripTinyAuthRouteACLs(stripCloudHubAddresses(stripped))
 	return expected != nil && aclOK && bytes.Equal(stripped, expected)
 }
 

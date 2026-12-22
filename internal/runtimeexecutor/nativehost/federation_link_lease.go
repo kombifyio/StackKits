@@ -146,7 +146,7 @@ func (o *OSFederationLinkOperations) SignLease(binding *LinkBinding, validFor ti
 	if validFor < FederationLinkLeaseMin || validFor > FederationLinkLeaseMax {
 		return LinkLeaseSignResult{}, ErrLinkLeaseWindow
 	}
-	releasePins, err := fleetmember.LockMemberKeyPins(o.root)
+	releasePins, err := lockLinkMemberPins(o.root)
 	if err != nil {
 		return LinkLeaseSignResult{}, err
 	}
@@ -247,7 +247,7 @@ func (o *OSFederationLinkOperations) storeLease(ctx context.Context, binding *Li
 		return refuse(err)
 	}
 	if id.siteKind == "home" {
-		releasePins, err := fleetmember.LockMemberKeyPins(o.root)
+		releasePins, err := lockLinkMemberPins(o.root)
 		if err != nil {
 			return refuse(err)
 		}

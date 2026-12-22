@@ -200,6 +200,12 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		}
 		_, err := architecturev2renderer.ParseRoundcubeWorkloadBundle(deployment.Bundle)
 		return err
+	case appsetup.SnappyMailMailboxLoginAction:
+		if options.completeOnboarding {
+			return errors.New("the mailbox login check has no separate onboarding; omit --complete-onboarding")
+		}
+		_, err := parsePrivateSetupBundle("snappymail", deployment.Bundle)
+		return err
 	case "stalwart-mail-domain-setup":
 		if options.completeOnboarding {
 			return errors.New("the mail domain setup has no separate onboarding; omit --complete-onboarding")
@@ -650,6 +656,8 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		return executeOllamaModels(ctx, workspace, deployment, options)
 	case "roundcube-mailbox-login":
 		return executeRoundcubeMailboxSetup(ctx, client, baseURL, workspace, deployment, release, options)
+	case appsetup.SnappyMailMailboxLoginAction:
+		return executeSnappyMailMailboxSetup(ctx, client, baseURL, workspace, deployment, release, options)
 	case "stalwart-mail-domain-setup":
 		return executeStalwartMailDomainSetup(ctx, client, baseURL, workspace, deployment, options)
 	case applicationlifecycle.VaultOwnerInviteActionRef:
@@ -788,6 +796,65 @@ func executeRoundcubeMailboxSetup(ctx context.Context, client *http.Client, base
 		return nativeOwnerSetupObservation{}, err
 	}
 	printInfo("Mail is set up: IMAP %s, SMTP %s. Device setup: see the mail-client guide.", imap.URI(), smtp.URI())
+	return nativeOwnerSetupObservation{AccountRef: observed.MailboxRef, Initialized: true, AdminLoginVerified: true}, nil
+}
+
+// executeSnappyMailMailboxSetup stores the owner's IMAP and SMTP servers as
+// the SnappyMail domain of the mailbox address on the Mail workload's
+// persistent data volume (never the password), then verifies a real login
+// through SnappyMail's own login API. A failed login restores the previous
+// domain, so a typo never replaces a working setup.
+func executeSnappyMailMailboxSetup(ctx context.Context, client *http.Client, baseURL, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, release string, options nativeSetupOptions) (nativeOwnerSetupObservation, error) {
+	if _, err := parsePrivateSetupBundle("snappymail", deployment.Bundle); err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	var credentials struct {
+		IMAPHost     string `json:"imapHost"`
+		IMAPPort     int    `json:"imapPort"`
+		IMAPSecurity string `json:"imapSecurity"`
+		SMTPHost     string `json:"smtpHost"`
+		SMTPPort     int    `json:"smtpPort"`
+		SMTPSecurity string `json:"smtpSecurity"`
+		Email        string `json:"email"`
+		Password     string `json:"password"`
+	}
+	if err := readNativeSetupCredentialJSON(workspace, options.credentialsFile, &credentials); err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	defer func() { credentials.Password = "" }()
+	domain, err := appsetup.SnappyMailMailboxDomain(credentials.Email)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	imap, err := appsetup.ResolveRoundcubeMailboxEndpoint("IMAP", credentials.IMAPHost, credentials.IMAPPort, credentials.IMAPSecurity)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	smtp, err := appsetup.ResolveRoundcubeMailboxEndpoint("SMTP", credentials.SMTPHost, credentials.SMTPPort, credentials.SMTPSecurity)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	imapServer, err := nativehost.SnappyMailServerFrom(imap.Host, imap.Port, imap.Security)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	smtpServer, err := nativehost.SnappyMailServerFrom(smtp.Host, smtp.Port, smtp.Security)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	if err := nativehost.ConfigureStandaloneComposeSnappyMailDomain(ctx, workspace, deployment, domain, imapServer, smtpServer); err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	observed, err := appsetup.VerifySnappyMailMailboxLogin(ctx, client, baseURL, appsetup.SnappyMailMailboxLoginRequest{
+		IMAP: imap, Email: credentials.Email, Password: credentials.Password, ExpectedRelease: release,
+	})
+	if err != nil {
+		if revertErr := nativehost.RevertStandaloneComposeSnappyMailDomain(context.WithoutCancel(ctx), workspace, deployment); revertErr != nil {
+			return nativeOwnerSetupObservation{}, errors.Join(err, fmt.Errorf("restore the previous mail servers: %w", revertErr))
+		}
+		return nativeOwnerSetupObservation{}, err
+	}
+	printInfo("Mail is set up for %s in SnappyMail: IMAP %s, SMTP %s.", domain, imap.URI(), smtp.URI())
 	return nativeOwnerSetupObservation{AccountRef: observed.MailboxRef, Initialized: true, AdminLoginVerified: true}, nil
 }
 

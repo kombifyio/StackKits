@@ -174,15 +174,18 @@ func DecodeHomeAgentLinkRequest(raw []byte) (HomeAgentLinkRequest, error) {
 // references may change; a lower generation, a retired key or another node,
 // server or tenant is refused (remove the link first).
 func InstallHomeAgentLink(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts, now time.Time) (HomeAgentLink, error) {
-	_, priorErr := LoadHomeAgentLink(root)
+	prior, priorErr := LoadHomeAgentLink(root)
 	freshLink := errors.Is(priorErr, ErrHomeAgentLinkAbsent)
 	link, err := prepareHomeAgentLink(root, request, accounts, now)
 	if err != nil {
 		return HomeAgentLink{}, err
 	}
-	// A fresh link (including after an unlink or a crash between removes) must
-	// never inherit a leftover kombify-account sign-in policy.
-	if freshLink {
+	// Clear any kombify-account sign-in policy on a fresh link, new binding
+	// generation, master key rotation, or owner subject change so a stale
+	// policy file never lingers on disk or silently re-activates later.
+	// Updating D10 household members under the exact same pinned key and owner
+	// preserves homeAgentLinkKeyRef and keeps the Owner's approval intact.
+	if freshLink || homeAgentLinkKeyRef(prior) != homeAgentLinkKeyRef(link) {
 		if err := clearHomeKombifySignInPolicy(root); err != nil {
 			return HomeAgentLink{}, err
 		}

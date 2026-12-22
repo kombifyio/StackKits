@@ -282,6 +282,7 @@ type CloudPublicEdgeRoute struct {
 	Port                  int                                  `json:"port"`
 	TargetPort            int                                  `json:"targetPort"`
 	Host                  string                               `json:"host"`
+	Addresses             []rawServiceRouteAddressV1           `json:"addresses,omitempty"`
 	LANSignIn             string                               `json:"lanSignIn,omitempty"`
 	LANSignInZone         string                               `json:"lanSignInZone,omitempty"`
 	Path                  string                               `json:"path"`
@@ -364,8 +365,14 @@ type cloudOffsiteBackupExecutorPlan struct {
 
 func (cloudOffsiteBackupExecutorPlan) executorContractPlanMarker() {}
 
-func normalizeCloudRouteIngressAuth(routes []CloudPublicEdgeRoute, path string) error {
+// normalizeCloudRoutes fills the default ingress auth and admits the further
+// public names of a route. The names are the only addresses an executor
+// contract carries (admittedRouteAddresses).
+func normalizeCloudRoutes(routes []CloudPublicEdgeRoute, path string) error {
 	for index := range routes {
+		if err := validateRouteAddresses(routes[index].Host, routes[index].Addresses, fmt.Sprintf("%s.routes[%d].addresses", path, index)); err != nil {
+			return err
+		}
 		if routes[index].IngressAuth == "" {
 			routes[index].IngressAuth = "native"
 		}
@@ -382,7 +389,7 @@ func decodeCloudRuntimeExecutorPlan(raw []byte, path string, spec executorContra
 		if err := decodeStrict(raw, &exact); err != nil {
 			return nil, wrap(ErrInvalidPlan, path, "decode exact Cloud admin-mesh executor contract", err)
 		}
-		if err := normalizeCloudRouteIngressAuth(exact.CloudAdminMesh.Routes, path+".cloudAdminMesh"); err != nil {
+		if err := normalizeCloudRoutes(exact.CloudAdminMesh.Routes, path+".cloudAdminMesh"); err != nil {
 			return nil, err
 		}
 		if err := validateExecutorContractPlanCommon(exact.StackID, exact.Kit, exact.Sites, exact.ModuleTargets, exact.ModuleCapabilities, exact.ControlPlane, spec, path); err != nil {
@@ -403,7 +410,7 @@ func decodeCloudRuntimeExecutorPlan(raw []byte, path string, spec executorContra
 		if err := decodeStrict(raw, &exact); err != nil {
 			return nil, wrap(ErrInvalidPlan, path, "decode exact Cloud public-edge executor contract", err)
 		}
-		if err := normalizeCloudRouteIngressAuth(exact.PublicEdge.Routes, path+".publicEdge"); err != nil {
+		if err := normalizeCloudRoutes(exact.PublicEdge.Routes, path+".publicEdge"); err != nil {
 			return nil, err
 		}
 		if err := validateExecutorContractPlanCommon(exact.StackID, exact.Kit, exact.Sites, exact.ModuleTargets, exact.ModuleCapabilities, exact.ControlPlane, spec, path); err != nil {

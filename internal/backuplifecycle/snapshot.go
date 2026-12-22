@@ -103,6 +103,13 @@ func (s *Service) run(ctx context.Context, input RunInput, stage *string) (Snaps
 			}
 			return SnapshotAnchor{}, ErrAppGroupFailed
 		case operation.State == "pending" && operation.Anchor == nil:
+			anchor, err := s.signedAnchor(ctx, input.OperationID)
+			if err != nil {
+				return SnapshotAnchor{}, err
+			}
+			if anchor != nil {
+				return s.finishSigned(ctx, operationPath, operation, *anchor)
+			}
 			pending, pendingOperation = true, operation
 		default:
 			return SnapshotAnchor{}, errors.New("backuplifecycle: snapshot operation journal is malformed")
@@ -286,6 +293,34 @@ func (s *Service) completeSnapshot(
 		return SnapshotAnchor{}, err
 	}
 	return anchor, nil
+}
+
+// signedAnchor finds the anchor of an operation that died after it had signed
+// the anchor and before it recorded its own end.
+func (s *Service) signedAnchor(ctx context.Context, operationID string) (*SnapshotAnchor, error) {
+	ids, err := s.historyIDs(ctx, anchorDirectory)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		if anchor, err := s.loadStoredSnapshotAnchor(id); err == nil && anchor.OperationID == operationID {
+			return &anchor, nil
+		}
+	}
+	return nil, nil
+}
+
+// finishSigned records the end of such an operation. Its backup counts already:
+// it is never taken again, and its snapshot stays in the repository.
+func (s *Service) finishSigned(ctx context.Context, path string, operation snapshotOperation, anchor SnapshotAnchor) (SnapshotAnchor, error) {
+	if !anchorMatchesOperation(anchor, operation) {
+		return SnapshotAnchor{}, errors.New("backuplifecycle: signed snapshot anchor differs from its unfinished operation")
+	}
+	operation.State, operation.Anchor = "completed", &anchor
+	if err := s.writeSnapshotOperation(path, operation); err != nil {
+		return SnapshotAnchor{}, err
+	}
+	return anchor, s.closeCompletedSnapshotGroups(ctx, path, operation)
 }
 
 func (s *Service) loadStoredSnapshotAnchor(anchorID string) (SnapshotAnchor, error) {

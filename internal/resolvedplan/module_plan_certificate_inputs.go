@@ -467,9 +467,26 @@ func safeModulePublicTLS(moduleID string, module map[string]any, capabilities, p
 		if err != nil {
 			return nil, err
 		}
-		routesByID[id] = map[string]any{
-			"id": id, "host": host, "port": port, "path": pathValue, "exposure": exposure, "protocol": protocol,
-			"tls": map[string]any{"mode": "terminate-at-edge", "minVersion": minimumVersion, "profileRef": profileID, "issuerRef": issuerID},
+		// Every further address of the service (#ServiceRouteAddressV1) is a
+		// route of its own here: apply proves the certificate name by name.
+		names := []string{host}
+		for _, name := range routeNames(route) {
+			if name != host {
+				names = append(names, name)
+			}
+		}
+		for index, name := range names {
+			routeID := id
+			if index > 0 {
+				routeID = fmt.Sprintf("%s-address-%d", id, index)
+			}
+			if _, duplicate := routesByID[routeID]; duplicate {
+				return nil, fail(ErrContractConflict, path+".id", "public TLS route %q is declared twice", routeID)
+			}
+			routesByID[routeID] = map[string]any{
+				"id": routeID, "host": name, "port": port, "path": pathValue, "exposure": exposure, "protocol": protocol,
+				"tls": map[string]any{"mode": "terminate-at-edge", "minVersion": minimumVersion, "profileRef": profileID, "issuerRef": issuerID},
+			}
 		}
 	}
 	projectedRoutes := make([]any, 0, len(routesByID))

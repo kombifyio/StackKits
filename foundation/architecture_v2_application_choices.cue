@@ -26,6 +26,24 @@ SingleServiceApplications: {
 		limits:      {memoryLimit: "2g", memoryReservation: "512m"}
 		ramGB:       0.5
 	}
+	// SnappyMail is the second webmail client for an existing external
+	// mailbox. Its unconfigured wildcard domain points at the container's own
+	// localhost, so every login fails until the owner-approved setup stores
+	// the owner's IMAP and SMTP servers for the mailbox domain.
+	snappymail: {
+		workload:    "mail"
+		title:       "SnappyMail"
+		description: "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included."
+		repository:  "docker.io/djmaze/snappymail"
+		upstream:    "the-djmaze/snappymail"
+		tag:         "v3.3.3.1"
+		digest:      "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f"
+		port:        8888
+		probe:       "/"
+		persist:     [{id: "data", target: "/var/lib/snappymail"}]
+		environment: {SECURE_COOKIES: "true", UPLOAD_MAX_SIZE: "25M", MEMORY_LIMIT: "128M"}
+		setupSpec:   {mode: "on-demand", owner: "module", actionRefs: ["snappymail-mailbox-login"]}
+	}
 	papra: {
 		workload:          "documents"
 		title:             "Papra"

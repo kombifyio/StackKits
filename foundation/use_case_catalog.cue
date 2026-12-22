@@ -1311,12 +1311,13 @@ UseCaseCatalog: #UseCaseCatalog & {
 		mail: {
 			slug:        "mail"
 			displayName: "Private Mail"
-			description: "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02)."
+			description: "We recommend Roundcube for a private webmail client with device setup for your existing mailbox. Choose SnappyMail for a lighter, mobile-friendly interface with built-in PGP, or kombify Paperwork with kombify Cloud. To host mail too, add Stalwart on a dedicated Cloud node (D-2026-12-16-02)."
 			owner:       "stackkits"
 			mainUseCase: id: "mail"
 			docs: "/guides/stackkits/use-cases/mail"
 			components: {
 				roundcube: {id: "roundcube", name: "Roundcube Webmail", role: "primary", kind: "application"}
+				snappymail: {id: "snappymail", name: "SnappyMail", role: "alternative", kind: "application"}
 				// D-2026-11-13-20: Until its self-hostable edition's image is
 				// published, Paperwork binds the hosted instance; nothing is deployed on the Node.
 				paperwork: {id: "paperwork", name: "kombify Paperwork", role: "alternative", kind: "connector"}
@@ -1325,7 +1326,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 			capabilities: [{
 				id:       "node-role"
 				name:     "Mail on this node"
-				help:     "Choose Roundcube for an existing mailbox. To host mail too, create a separate Cloud Kit on a dedicated node with a fixed public IPv4 and select Stalwart there. Publish the DNS records after setup."
+				help:     "Choose Roundcube for an existing mailbox, or SnappyMail through --use-case-alternative mail=snappymail. To host mail too, create a separate Cloud Kit on a dedicated node with a fixed public IPv4 and select Stalwart there. Publish the DNS records after setup."
 				required: true
 				default: {id: "roundcube", name: "Roundcube Webmail", realization: "install", workloadRef: "mail", alternativeRef: "roundcube"}
 				alternative: {id: "stalwart", name: "Stalwart Mail Server", note: "Dedicated Cloud node only. Keep the webmail client on another node.", realization: "install", workloadRef: "mail-server", alternativeRef: "stalwart"}

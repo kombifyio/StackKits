@@ -5,7 +5,7 @@
   "type": "module",
   "license": "Apache-2.0",
   "packageManager": "pnpm@12.10.1",
-  "engines": { "node": ">=24.22.1 <25 || >=26.12.1" },
+  "engines": { "node": ">=24.22.1 <25 || >=26.15.1" },
   "scripts": {
     "prebuild": "node scripts/prebuild.mjs",
     "dev": "node scripts/prebuild.mjs && vp dev --host 127.0.0.1",

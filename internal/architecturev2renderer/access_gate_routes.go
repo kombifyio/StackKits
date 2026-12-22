@@ -168,6 +168,15 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		if endpoint.ServiceRef == "basement-hub" || endpoint.ServiceRef == "base" {
 			hub := route
 			hubRoute = &hub
+			names, err := cloudHubAddresses(unit)
+			if err != nil {
+				return accessgatetable.Table{}, err
+			}
+			for index, name := range names {
+				address := route
+				address.ID, address.Host = fmt.Sprintf("%s-address-%d", route.ID, index+1), name
+				table.Routes = append(table.Routes, address)
+			}
 		}
 		if endpoint.ServiceRef == "id" {
 			signIn := route

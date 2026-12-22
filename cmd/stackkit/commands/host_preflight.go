@@ -18,6 +18,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/hostconformance"
 	"github.com/kombifyio/stackkits/internal/hostpreflight"
+	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -504,10 +505,28 @@ configures anything. Apply runs the same admission before it mutates the host.`,
 	return cmd
 }
 
-// workspaceKitSlug reports which kit this workspace selected. An unreadable or
-// absent spec yields an empty slug: the runtime checks still run, only the
-// kit-declared resource floors are unavailable.
+// workspaceKitSlug reports which kit this workspace selected: the kit of the
+// StackSpec, else the kit the last completed apply recorded. Homelab keeps the
+// StackSpec of a managed home under another name, and a command that knows only
+// the folder (the host pre-step, Guard) does not name it. Without either the
+// slug is empty: the runtime checks still run, only what the kit declares
+// (resource floors, the site a host stands in) is unavailable.
 func workspaceKitSlug(workspace string) string {
+	if kit := selectedKitSlug(workspace); kit != "" {
+		return kit
+	}
+	raw, err := os.ReadFile(filepath.Join(workspace, ".stackkit", "access.json")) // #nosec G304 -- This reads the fixed .stackkit/access.json file in the local CLI workspace.
+	if err != nil {
+		return ""
+	}
+	var applied accessSummary
+	if err := json.Unmarshal(raw, &applied); err != nil || !productkits.IsActive(applied.StackKit) {
+		return ""
+	}
+	return applied.StackKit
+}
+
+func selectedKitSlug(workspace string) string {
 	path, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile)
 	if err != nil {
 		return ""

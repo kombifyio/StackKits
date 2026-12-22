@@ -163,6 +163,14 @@ func NativeActionMetadata(action string) (NativeActionDescription, bool) {
 			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/mail/agent/mail-client/SKILL.md#verify-the-mailbox",
 			SupportsOnboardingCompletion: false,
 		}, true
+	case SnappyMailMailboxLoginAction:
+		return NativeActionDescription{
+			Title:                        "Mailbox login check (SnappyMail)",
+			CredentialFields:             []string{"imapHost", "imapPort", "imapSecurity", "smtpHost", "smtpPort", "smtpSecurity", "email", "password"},
+			CredentialsFile:              ".stackkit/setup/snappymail-mailbox.json",
+			GuideURL:                     "https://github.com/kombifyio/stackKits/blob/main/use-cases/mail/agent/snappymail-webmail/SKILL.md#verify-the-mailbox",
+			SupportsOnboardingCompletion: false,
+		}, true
 	case "stalwart-mail-domain-setup":
 		return NativeActionDescription{
 			Title:                        "Mail domain and first mailbox",

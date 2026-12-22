@@ -213,6 +213,9 @@ func runNativeV2BackupRequest(
 					return inspectErr
 				}
 				if alreadyHandled {
+					if resumeErr := resumeInterruptedSnapshots(current, ""); resumeErr != nil {
+						return fmt.Errorf("resume the applications of an interrupted backup: %w", resumeErr)
+					}
 					result = nativeBackupScheduleNoop{APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: "no-snapshot-due", LastExecution: scheduleAuthorization.Execution}
 					return nil
 				}
@@ -223,6 +226,11 @@ func runNativeV2BackupRequest(
 				ctx, inspectErr = lifecyclemutation.BindAppGroupScheduledSnapshotContext(ctx, workspace, request.OperationID)
 				if inspectErr != nil {
 					return inspectErr
+				}
+			}
+			if operation == nativeV2BackupRun {
+				if resumeErr := resumeInterruptedSnapshots(current, request.OperationID); resumeErr != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "applications stopped by an earlier interrupted backup could not be resumed: %v\n", resumeErr)
 				}
 			}
 			var (

@@ -6539,6 +6539,7 @@
       "flags": [],
       "subcommands": [
         "stackkit fleet admit-member",
+        "stackkit fleet authorize-member-removal",
         "stackkit fleet certify-member-key",
         "stackkit fleet import-member-key",
         "stackkit fleet join",
@@ -6586,6 +6587,50 @@
           "type": "duration",
           "default": "24h0m0s",
           "description": "Join window of the admission (at most 24h)",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit fleet authorize-member-removal",
+      "name": "authorize-member-removal",
+      "parent": "stackkit fleet",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit fleet authorize-member-removal [flags]",
+      "short": "Owner-sign the removal of one application from a Cloud member",
+      "description": "Sign, on the Foundation Node, Home's approval to remove one application\nfrom a Cloud member.\n\nThe member holds no Owner key. This grant names the member, the application,\nthe plan Home last admitted the member under and whether its data is kept or\ndeleted; it is valid for 15 minutes. The member runs\n\"stackkit remove --workload <ref> --home-authorization <grant>\" and verifies\nthe grant against the Home key it pinned at fleet join. A revoked member is\nrefused with member_revoked, a node Home never admitted with\nmember_removal_not_admitted.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit fleet authorize-member-removal --node cloud-edge --workload wiki --output member-removal.json",
+          "description": "On the Foundation Node; relay member-removal.json to the Cloud host"
+        }
+      ],
+      "flags": [
+        {
+          "name": "delete-data",
+          "type": "bool",
+          "description": "Approve deleting the application's data volumes (default keeps them)",
+          "required": false
+        },
+        {
+          "name": "node",
+          "type": "string",
+          "description": "Member node ID the application runs on",
+          "required": false
+        },
+        {
+          "name": "output",
+          "type": "string",
+          "description": "Workspace-confined grant output (default .stackkit/fleet/member-removals/<node>-<workload>.json)",
+          "required": false
+        },
+        {
+          "name": "workload",
+          "type": "string",
+          "description": "Exact workload ref of the application to remove",
           "required": false
         }
       ],
@@ -7851,6 +7896,7 @@
       "subcommands": [
         "stackkit identity agent-link",
         "stackkit identity join",
+        "stackkit identity kombify-signin",
         "stackkit identity projection",
         "stackkit identity workload-peer"
       ]
@@ -8395,6 +8441,119 @@
       "runnable": true,
       "examples": [],
       "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity kombify-signin",
+      "name": "kombify-signin",
+      "parent": "stackkit identity",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity kombify-signin [flags]",
+      "short": "Enable, disable or inspect Owner-approved kombify-account sign-in on this homelab",
+      "description": "Sign-in with a kombify account is an optional, Owner-approved addition for user-tier homelab services. It defaults to OFF even when an agent link is pinned, requires an explicit Owner passkey step-up in the Hub to turn on or off, and clears automatically on unlink, key rotation, new binding generation, or owner change. Disabling kombify-account sign-in leaves the agent link untouched. The homelab's own passkey always keeps working offline and remains required for administration, Vault, secrets and recovery.",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit identity kombify-signin disable",
+        "stackkit identity kombify-signin enable",
+        "stackkit identity kombify-signin status"
+      ]
+    },
+    {
+      "path": "stackkit identity kombify-signin disable",
+      "name": "disable",
+      "parent": "stackkit identity kombify-signin",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity kombify-signin disable [flags]",
+      "short": "Disable kombify-account sign-in with an Owner passkey step-up without modifying the agent link",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the updated projection as a command result",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve requesting an Owner passkey step-up to disable kombify-account sign-in",
+          "required": false
+        },
+        {
+          "name": "wait",
+          "type": "duration",
+          "default": "5m0s",
+          "description": "How long to wait for the Owner's passkey step-up in the Hub",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity kombify-signin enable",
+      "name": "enable",
+      "parent": "stackkit identity kombify-signin",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity kombify-signin enable [flags]",
+      "short": "Enable kombify-account sign-in with an Owner passkey step-up bound to the pinned node key and sign-in origin",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the updated projection as a command result",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve requesting an Owner passkey step-up to enable kombify-account sign-in",
+          "required": false
+        },
+        {
+          "name": "signin-origin",
+          "type": "string",
+          "description": "Canonical https://<host> sign-in origin (defaults to this node's public Hub or key-bound kombifyid.com origin)",
+          "required": false
+        },
+        {
+          "name": "wait",
+          "type": "duration",
+          "default": "5m0s",
+          "description": "How long to wait for the Owner's passkey step-up in the Hub",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity kombify-signin status",
+      "name": "status",
+      "parent": "stackkit identity kombify-signin",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity kombify-signin status [flags]",
+      "short": "Show the local kombify-account sign-in policy, projected key, sign-in origin and D10 member mapping",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the projection as a command result",
+          "required": false
+        }
+      ],
       "subcommands": []
     },
     {
@@ -11973,6 +12132,12 @@
           "name": "generation-receipt",
           "type": "string",
           "description": "Architecture v2 generation receipt",
+          "required": false
+        },
+        {
+          "name": "home-authorization",
+          "type": "string",
+          "description": "Modern Cloud member: Home's signed removal grant for this --workload (stackkit fleet authorize-member-removal)",
           "required": false
         },
         {

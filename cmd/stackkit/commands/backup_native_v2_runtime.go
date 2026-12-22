@@ -190,3 +190,17 @@ func nativeV2BackupOperationContext(parent context.Context, maximum time.Duratio
 	}
 	return context.WithTimeout(parent, maximum)
 }
+
+// resumeInterruptedSnapshots starts the applications that an earlier local
+// snapshot left stopped when it was cut off. except is the operation this run
+// continues itself.
+func resumeInterruptedSnapshots(current nativeV2BackupAuthority, except string) error {
+	return backuplifecycle.ResumeInterruptedSnapshots(current.WorkspaceRoot, current.Lineage, except,
+		func(request backuplifecycle.RepositorySnapshotRequest, journal backuplifecycle.SnapshotQuiescence, persist func(backuplifecycle.SnapshotQuiescence) error) error {
+			runtime, err := newNativeV2BackupRuntime(current)
+			if err != nil {
+				return err
+			}
+			return runtime.ResumeInterruptedSnapshot(request, journal, persist)
+		})
+}

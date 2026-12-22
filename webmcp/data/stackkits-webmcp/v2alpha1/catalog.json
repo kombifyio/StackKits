@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "8b4ee726abe15276b8ee1cad5e39cb90275c3976",
-  "authority_bundle_sha256": "651eb57a046e1427ff69a0ba1974217e5baba05b3ea785e68c5c5ecfffa7fc54",
+  "source_sha": "2981c35d9ff991f94cd31b71f0d69d1cf1bf2cb6",
+  "authority_bundle_sha256": "15b0271f047c0e422c55aa4c5c535d7dc5de1506b6ca51f8d4c47f814c5924c4",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -4815,6 +4815,54 @@
           "accelerator_profiles": []
         },
         {
+          "module_id": "stackkits-snappymail-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "mail"
+          ],
+          "capabilities": [],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "experimental",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "reservation": {
+                "ram_gb": 0.125
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "snappymail"
+              ],
+              "capabilities": [],
+              "degradations": [],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "reservation": {
+                  "source": "policy",
+                  "ref": "Kombify reservation policy; declared, not a sum of component limits"
+                }
+              },
+              "profile_sha256": "0682f673c3756dc837346f8c4c6727e2635cb436aa6a3a9eda401552a590708e"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-speechkit-runtime",
           "role": "workload",
           "required": false,
@@ -6097,7 +6145,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02).",
+          "description": "We recommend Roundcube for a private webmail client with device setup for your existing mailbox. Choose SnappyMail for a lighter, mobile-friendly interface with built-in PGP, or kombify Paperwork with kombify Cloud. To host mail too, add Stalwart on a dedicated Cloud node (D-2026-12-16-02).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -6106,6 +6154,20 @@
             {
               "alternative_id": "roundcube",
               "module_id": "stackkits-roundcube-runtime",
+              "functions": [
+                "address-book",
+                "mailbox-access",
+                "webmail-client"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
+              "alternative_id": "snappymail",
+              "module_id": "stackkits-snappymail-runtime",
               "functions": [
                 "address-book",
                 "mailbox-access",
@@ -11122,6 +11184,54 @@
           "accelerator_profiles": []
         },
         {
+          "module_id": "stackkits-snappymail-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "mail"
+          ],
+          "capabilities": [],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "experimental",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "reservation": {
+                "ram_gb": 0.125
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "snappymail"
+              ],
+              "capabilities": [],
+              "degradations": [],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "reservation": {
+                  "source": "policy",
+                  "ref": "Kombify reservation policy; declared, not a sum of component limits"
+                }
+              },
+              "profile_sha256": "0682f673c3756dc837346f8c4c6727e2635cb436aa6a3a9eda401552a590708e"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-speechkit-runtime",
           "role": "workload",
           "required": false,
@@ -12345,7 +12455,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02).",
+          "description": "We recommend Roundcube for a private webmail client with device setup for your existing mailbox. Choose SnappyMail for a lighter, mobile-friendly interface with built-in PGP, or kombify Paperwork with kombify Cloud. To host mail too, add Stalwart on a dedicated Cloud node (D-2026-12-16-02).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -12354,6 +12464,20 @@
             {
               "alternative_id": "roundcube",
               "module_id": "stackkits-roundcube-runtime",
+              "functions": [
+                "address-book",
+                "mailbox-access",
+                "webmail-client"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
+              "alternative_id": "snappymail",
+              "module_id": "stackkits-snappymail-runtime",
               "functions": [
                 "address-book",
                 "mailbox-access",
@@ -17608,6 +17732,54 @@
           "accelerator_profiles": []
         },
         {
+          "module_id": "stackkits-snappymail-runtime",
+          "role": "workload",
+          "required": false,
+          "use_case_ids": [
+            "mail"
+          ],
+          "capabilities": [],
+          "default_compute_profile": "standard",
+          "compute_profiles": [
+            {
+              "id": "standard",
+              "capacity_declaration": "declared",
+              "maturity": "experimental",
+              "executable": true,
+              "realization": "apply-ready",
+              "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+              "host_floor": {
+                "cpu_cores": 2,
+                "ram_gb": 4,
+                "storage_gb": 20
+              },
+              "reservation": {
+                "ram_gb": 0.125
+              },
+              "architectures": [],
+              "virtualization": [],
+              "components": [
+                "snappymail"
+              ],
+              "capabilities": [],
+              "degradations": [],
+              "provenance": {
+                "host_floor": {
+                  "source": "policy",
+                  "ref": "Kombify host floor support policy"
+                },
+                "reservation": {
+                  "source": "policy",
+                  "ref": "Kombify reservation policy; declared, not a sum of component limits"
+                }
+              },
+              "profile_sha256": "0682f673c3756dc837346f8c4c6727e2635cb436aa6a3a9eda401552a590708e"
+            }
+          ],
+          "storage_profiles": [],
+          "accelerator_profiles": []
+        },
+        {
           "module_id": "stackkits-speechkit-runtime",
           "role": "workload",
           "required": false,
@@ -18933,7 +19105,7 @@
         {
           "use_case_id": "mail",
           "title": "Private Mail",
-          "description": "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02).",
+          "description": "We recommend Roundcube for a private webmail client with device setup for your existing mailbox. Choose SnappyMail for a lighter, mobile-friendly interface with built-in PGP, or kombify Paperwork with kombify Cloud. To host mail too, add Stalwart on a dedicated Cloud node (D-2026-12-16-02).",
           "required": false,
           "selected_by_default": false,
           "default_alternative_id": "roundcube",
@@ -18942,6 +19114,20 @@
             {
               "alternative_id": "roundcube",
               "module_id": "stackkits-roundcube-runtime",
+              "functions": [
+                "address-book",
+                "mailbox-access",
+                "webmail-client"
+              ],
+              "load": {
+                "residency": "always-on",
+                "baseline": "idle-resident",
+                "burst": "interactive"
+              }
+            },
+            {
+              "alternative_id": "snappymail",
+              "module_id": "stackkits-snappymail-runtime",
               "functions": [
                 "address-book",
                 "mailbox-access",
@@ -21130,5 +21316,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "a95b3b025293d912a3a124a7f2d3def588f59855054405ac99f40867bd35e62a"
+  "catalog_sha256": "27e267bf3dd9572ea490bae1faecc39a70cbe06ed568b163c31a77382f359e5d"
 }

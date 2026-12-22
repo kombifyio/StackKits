@@ -174,10 +174,11 @@ func (o *OSFederationLinkOperations) LinkKey(ctx context.Context, binding *LinkB
 	case id.siteKind == "home" && (addresses == nil || !validLinkAddressPair(addresses.Home, addresses.Cloud)):
 		return LinkKeyResult{}, ErrLinkAddressesInvalid
 	case id.siteKind == "home":
-		if err := o.refuseTunnelCollision(ctx, name, addresses.Home, addresses.Cloud); err != nil {
+		home, cloud, err := o.freeTunnelPair(ctx, name, addresses.Home, addresses.Cloud)
+		if err != nil {
 			return LinkKeyResult{}, err
 		}
-		statement.HomeAddress, statement.CloudAddress, statement.ServicePort = addresses.Home, addresses.Cloud, FederationLinkServicePort
+		statement.HomeAddress, statement.CloudAddress, statement.ServicePort = home, cloud, FederationLinkServicePort
 	}
 	release, err := lockFederationLink(o.root, binding.FabricRef)
 	if err != nil {
@@ -371,7 +372,7 @@ func (o *OSFederationLinkOperations) BindLink(ctx context.Context, binding *Link
 	// The pin lock comes before the link lock (as in the revocation); every
 	// file read that decides the bind runs under the link lock.
 	if id.siteKind == "home" {
-		releasePins, err := fleetmember.LockMemberKeyPins(o.root)
+		releasePins, err := lockLinkMemberPins(o.root)
 		if err != nil {
 			return LinkBindResult{}, err
 		}
@@ -525,6 +526,12 @@ func (o *OSFederationLinkOperations) RemoveLink(ctx context.Context, fabricRef s
 		if _, err := o.run(ctx, nil, "nft", "delete", "table", "inet", name); err != nil {
 			return LinkRemoveResult{}, err
 		}
+	}
+	// The Cloud's host firewall loses the link's port and the relay's rule
+	// before the custody that says a link was here; the relay's rule also when
+	// an earlier attempt already removed the relay.
+	if err := errors.Join(o.closeLinkHostFirewall(ctx, FederationLinkListenPort), o.closeRelayHostFirewall(ctx)); err != nil {
+		return LinkRemoveResult{}, err
 	}
 	for _, file := range before.files {
 		if _, err := removeFederationLinkFile(o.root, file); err != nil {

@@ -638,6 +638,17 @@
           "operations": []
         },
         {
+          "id": "snappymail-webmail",
+          "audience": "product-user",
+          "source": "stackkits",
+          "path": "use-cases/mail/agent/snappymail-webmail/SKILL.md",
+          "surface": "local",
+          "alternatives": [
+            "snappymail"
+          ],
+          "operations": []
+        },
+        {
           "id": "mail-server",
           "audience": "stack-operator",
           "source": "stackkits",
@@ -660,6 +671,13 @@
         },
         {
           "alternatives": [
+            "snappymail"
+          ],
+          "command": "stackkit setup mail --credentials-file .stackkit/setup/snappymail-mailbox.json --owner-approve --json",
+          "purpose": "Store the owner's IMAP and SMTP servers for SnappyMail and verify a real mailbox login after owner approval."
+        },
+        {
+          "alternatives": [
             "stalwart"
           ],
           "command": "stackkit setup mail-server",
@@ -668,6 +686,7 @@
         {
           "alternatives": [
             "roundcube",
+            "snappymail",
             "stalwart"
           ],
           "command": "stackkit agent mcp-config",
@@ -676,7 +695,7 @@
       ],
       "configBaseline": {
         "status": "omitted",
-        "reason": "Roundcube reads a governed StackKits startup file; the owner's mailbox servers are stored by the setup action on the persistent mailbox volume, so there is no separate owner configuration file."
+        "reason": "Roundcube reads a governed StackKits startup file and SnappyMail its own data volume; the owner's mailbox servers are stored by the setup action on the persistent volume, so there is no separate owner configuration file."
       }
     },
     "marketplace": {

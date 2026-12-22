@@ -23,6 +23,7 @@ func PrivateServices() []PrivateService {
 		{"pihole", "Pi-hole", "network", false},
 		{"openhab", "openHAB", "smart-home", false},
 		{"papra", "Papra", "documents", false},
+		{"snappymail", "SnappyMail", "mail", false},
 	}
 }
 

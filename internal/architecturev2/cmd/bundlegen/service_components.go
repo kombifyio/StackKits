@@ -25,7 +25,7 @@ func writeServiceComponents(out *bytes.Buffer, modules []catalogRendererModule, 
 			continue
 		}
 		switch id {
-		case "stackkits-openhab-runtime", "stackkits-dokuwiki-runtime", "stackkits-pihole-runtime", "stackkits-papra-runtime":
+		case "stackkits-openhab-runtime", "stackkits-dokuwiki-runtime", "stackkits-pihole-runtime", "stackkits-papra-runtime", "stackkits-snappymail-runtime":
 		default:
 			continue
 		}

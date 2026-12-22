@@ -2,6 +2,7 @@ package architecturev2renderer
 
 import (
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 
@@ -25,7 +26,8 @@ func validateRouteAddresses(host string, addresses []rawServiceRouteAddressV1, p
 	}
 	seen := map[string]bool{}
 	for index, address := range addresses {
-		if (index > 0) == address.Primary || !basementDomainPattern.MatchString(address.Host) || seen[address.Host] ||
+		_, notIP := netip.ParseAddr(address.Host)
+		if (index > 0) == address.Primary || notIP == nil || !basementDomainPattern.MatchString(address.Host) || seen[address.Host] ||
 			foundation.IsManagedSignInName(address.Host) {
 			return fail(ErrInvalidPlan, path, "address %q is not a unique non-primary service name", address.Host)
 		}

@@ -6,7 +6,9 @@ import "crypto/ed25519"
 // design revision 5, section 4.1). Each domain is a package constant used
 // only inside its own Sign/Verify pair, and no exported function takes a
 // domain, so the member evidence key signs under exactly these domains, the
-// evidence key request and the member Apply result, never under an Owner
+// evidence key request, the member Apply result and the member lifecycle
+// mutation of a Home-authorized workload removal
+// (member_workload_removal.go), never under an Owner
 // domain: Owner signing loads the Owner key from Owner custody, and a
 // workspace with Owner custody holds no member key.
 const (

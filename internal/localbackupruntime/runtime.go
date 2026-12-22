@@ -36,6 +36,7 @@ type engineAPI interface {
 	RepositoryStatus(context.Context, []byte) (backupexec.RepositoryStatus, error)
 	FindSnapshot(context.Context, backupexec.SnapshotRequest, []byte) (backupexec.Snapshot, bool, error)
 	CreateSnapshot(context.Context, backupexec.SnapshotRequest, []byte) (backupexec.Snapshot, error)
+	DiscardSnapshots(context.Context, backupexec.SnapshotRequest, []byte) error
 	RestoreSnapshot(context.Context, backupexec.RestoreRequest, []byte) (backupexec.RestoreResult, error)
 }
 
@@ -431,6 +432,16 @@ func (r *Runtime) CreateSnapshotWithQuiescence(
 	if engineErr != nil {
 		return backuplifecycle.RepositorySnapshotReceipt{}, errors.New("localbackupruntime: snapshot lookup failed")
 	}
+	if found && hasJournal {
+		// Only the journal proves that the copy was on the disk when it ended: a
+		// copy whose process or server died before that may miss its last data.
+		found = journal.Phase == "snapshot-created"
+	}
+	if found && hasJournal {
+		if found, err = r.writersStoodStill(ctx, journal, existing); err != nil {
+			return backuplifecycle.RepositorySnapshotReceipt{}, err
+		}
+	}
 	if found {
 		return snapshotReceipt(request, engineRequest, existing)
 	}
@@ -471,6 +482,12 @@ func (r *Runtime) CreateSnapshotWithQuiescence(
 	// needs its own settlement if that attempt fails before cleanup.
 	settlementComplete = false
 	snapshotAttempted = true
+	if hasJournal {
+		if err := r.newEngine().DiscardSnapshots(ctx, engineRequest, secret); err != nil {
+			backupcustody.Clear(secret)
+			return backuplifecycle.RepositorySnapshotReceipt{}, errors.New("localbackupruntime: the unfinished copy of this operation could not be removed")
+		}
+	}
 	snapshot, engineErr := r.newEngine().CreateSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
@@ -512,6 +529,27 @@ func (r *Runtime) CreateSnapshotWithQuiescence(
 		return backuplifecycle.RepositorySnapshotReceipt{}, backuplifecycle.ErrApplicationTransferHeld
 	}
 	return snapshotReceipt(request, engineRequest, snapshot)
+}
+
+// writersStoodStill reports whether every writer this journal stopped was
+// stopped from before the first byte of the found snapshot until after its last.
+// A copy can outlive the process that started it, and a person can start an
+// application again meanwhile. Such a copy is not taken over: the operation
+// removes it and takes a new one.
+func (r *Runtime) writersStoodStill(ctx context.Context, journal backuplifecycle.SnapshotQuiescence, snapshot backupexec.Snapshot) (bool, error) {
+	for _, expected := range journal.Containers {
+		if !expected.WasRunning {
+			continue
+		}
+		current, err := r.quiescer.InspectContainer(ctx, expected.ID)
+		if err != nil {
+			return false, err
+		}
+		if current.FinishedAt.After(snapshot.StartTime) || current.Running && current.StartedAt.Before(snapshot.EndTime) {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (r *Runtime) settleSnapshotRuntime() error {
@@ -750,6 +788,8 @@ func (r *Runtime) restoreQuiescence(journal backuplifecycle.SnapshotQuiescence, 
 			currentByID[expected.ID] = settled
 		}
 	}
+	// One application that does not start keeps no other one stopped.
+	var failed error
 	for _, expected := range quiescenceRestoreOrder(journal) {
 		current := currentByID[expected.ID]
 		if expected.WasRunning && !current.Running {
@@ -757,12 +797,14 @@ func (r *Runtime) restoreQuiescence(journal backuplifecycle.SnapshotQuiescence, 
 				continue
 			}
 			if current.Lifecycle == "one-shot" {
-				return fmt.Errorf("localbackupruntime: recovery-required: one-shot Docker component %q cannot be restarted from the quiescence journal", current.ComponentRef)
+				failed = errors.Join(failed, fmt.Errorf("localbackupruntime: recovery-required: one-shot Docker component %q cannot be restarted from the quiescence journal", current.ComponentRef))
+				continue
 			}
-			if err := r.quiescer.StartContainer(ctx, current.ID); err != nil {
-				return err
-			}
+			failed = errors.Join(failed, r.quiescer.StartContainer(ctx, current.ID))
 		}
+	}
+	if failed != nil {
+		return failed
 	}
 	journal.Phase = "restored"
 	if err := persist(journal); err != nil {

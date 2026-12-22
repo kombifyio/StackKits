@@ -7,6 +7,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -52,6 +53,11 @@ func prepareRemovedUseCaseIntent(workspace, slug, inventoryPath string) (*remove
 	// resolves the plan the rollout applied (kombify-StackKits-uoe2).
 	if slug == "basement-core" || slug == "cloud-core" {
 		return nil, nil
+	}
+	// A Cloud member's desired state is Home's: the plan update Home signs
+	// after the removal retires the selection there.
+	if member, err := localevidence.IsFleetMember(workspace); err != nil || member {
+		return nil, err
 	}
 	specPath, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile)
 	if err != nil {

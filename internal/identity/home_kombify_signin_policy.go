@@ -2,6 +2,7 @@ package identity
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -12,10 +13,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/foundation"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
 // Owner-approved enablement for signing in to user-tier homelab services with a
@@ -29,7 +32,8 @@ import (
 // Re-keying, changing the owner subject, or removing agent-link.json
 // immediately invalidates human sign-in until the Owner re-approves.
 const (
-	HomeKombifySignInPolicySchema = "stackkit.home-kombify-signin-policy/v1"
+	HomeKombifySignInPolicySchema     = "stackkit.home-kombify-signin-policy/v1"
+	HomeKombifySignInProjectionSchema = "stackkit.home-kombify-signin-projection/v1"
 
 	homeKombifySignInPolicyPath     = ".stackkit/custody/home-verifier/kombify-signin-policy.json"
 	homeKombifySignInPolicyMaxBytes = 8 << 10
@@ -71,6 +75,43 @@ type HomeKombifySignInPolicy struct {
 type HomeKombifySignInActiveLink struct {
 	Policy HomeKombifySignInPolicy
 	Link   HomeAgentLink
+}
+
+// HomeKombifySignInKey is the projected per-node Ed25519 verification key for
+// kombify-account human sign-in assertions (typ: kombify-homelab-signin+jwt),
+// derived from the pinned agent-link key without introducing a second trust
+// store.
+type HomeKombifySignInKey struct {
+	Alg               string       `json:"alg"`
+	Typ               string       `json:"typ"`
+	Iss               string       `json:"iss"`
+	Aud               string       `json:"aud"`
+	Kid               string       `json:"kid"`
+	JWK               HomeAgentJWK `json:"jwk"`
+	JKT               string       `json:"jkt"`
+	BindingGeneration int64        `json:"binding_generation"`
+}
+
+// HomeKombifySignInProjection is the secret-free local custody projection of
+// kombify-account sign-in state: Owner enablement policy (default OFF),
+// projected per-node Ed25519 sign-in key (typ: kombify-homelab-signin+jwt),
+// validated sign-in origin, and D10 household member mapping. On an unlinked
+// or offline homelab, Linked, Enabled and Active are all false with nil error.
+type HomeKombifySignInProjection struct {
+	Schema             string                `json:"schema"`
+	Linked             bool                  `json:"linked"`
+	Enabled            bool                  `json:"enabled"`
+	Active             bool                  `json:"active"`
+	FeatureFlagEnabled bool                  `json:"featureFlagEnabled"`
+	SignInOrigin       string                `json:"signinOrigin,omitempty"`
+	LinkKeyRef         string                `json:"linkKeyRef,omitempty"`
+	ApprovedBy         string                `json:"approvedBy,omitempty"`
+	UpdatedAt          *time.Time            `json:"updatedAt,omitempty"`
+	ServerID           string                `json:"serverId,omitempty"`
+	TenantID           string                `json:"tenantId,omitempty"`
+	OwnerSubject       string                `json:"ownerSubject,omitempty"`
+	SignInKey          *HomeKombifySignInKey `json:"signinKey,omitempty"`
+	Subjects           []HomeAgentSubject    `json:"subjects,omitempty"`
 }
 
 // HomeKombifySignInEnableRequest is the canonical action bound into the Owner
@@ -188,11 +229,7 @@ func EnableHomeKombifySignIn(root, signinOrigin, challenge, idToken string, now 
 		ApprovedBy:   approver,
 		UpdatedAt:    now.UTC().Truncate(time.Second),
 	}
-	raw, err := json.Marshal(policy)
-	if err != nil {
-		return HomeKombifySignInPolicy{}, err
-	}
-	if err := writeHomePrivate(root, homeKombifySignInPolicyPath, raw, false); err != nil {
+	if err := writeHomeKombifySignInPolicy(root, policy); err != nil {
 		return HomeKombifySignInPolicy{}, err
 	}
 	return policy, nil
@@ -215,14 +252,109 @@ func DisableHomeKombifySignIn(root, challenge, idToken string, now time.Time) (H
 		ApprovedBy: approver,
 		UpdatedAt:  now.UTC().Truncate(time.Second),
 	}
-	raw, err := json.Marshal(policy)
-	if err != nil {
-		return HomeKombifySignInPolicy{}, err
-	}
-	if err := writeHomePrivate(root, homeKombifySignInPolicyPath, raw, false); err != nil {
+	if err := writeHomeKombifySignInPolicy(root, policy); err != nil {
 		return HomeKombifySignInPolicy{}, err
 	}
 	return policy, nil
+}
+
+// AwaitEnableHomeKombifySignIn waits for the Owner to approve request in the
+// Hub with a fresh, single-use passkey step-up bound to the exact current
+// pinned node link and sign-in origin, re-verifies that the link did not
+// change while waiting, and persists enablement in kombify-signin-policy.json.
+func AwaitEnableHomeKombifySignIn(ctx context.Context, root, signinOrigin string, request HomeOwnerStepUpRequest, poll time.Duration) (HomeKombifySignInPolicy, error) {
+	action, req, err := HomeKombifySignInEnableStepUpAction(root, signinOrigin)
+	if err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	if request.Action != action {
+		return HomeKombifySignInPolicy{}, ErrHomeStepUpDenied
+	}
+	approver, err := AwaitHomeOwnerStepUp(ctx, root, request, poll)
+	if err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	// Re-check that the pinned agent link did not rotate, change owner, or
+	// get removed while awaiting the Owner's approval.
+	_, currentReq, err := HomeKombifySignInEnableStepUpAction(root, signinOrigin)
+	if err != nil || currentReq != req {
+		return HomeKombifySignInPolicy{}, ErrHomeKombifySignInPolicyRefused
+	}
+	policy := HomeKombifySignInPolicy{
+		Schema:       HomeKombifySignInPolicySchema,
+		Enabled:      true,
+		LinkKeyRef:   req.LinkKeyRef,
+		SignInOrigin: req.SignInOrigin,
+		ApprovedBy:   approver,
+		UpdatedAt:    time.Now().UTC().Truncate(time.Second),
+	}
+	if err := writeHomeKombifySignInPolicy(root, policy); err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	return policy, nil
+}
+
+// AwaitDisableHomeKombifySignIn waits for the Owner to approve request in the
+// Hub with a fresh, single-use passkey step-up bound to the disable action,
+// then disables kombify-account sign-in without modifying agent-link.json.
+func AwaitDisableHomeKombifySignIn(ctx context.Context, root string, request HomeOwnerStepUpRequest, poll time.Duration) (HomeKombifySignInPolicy, error) {
+	action, err := HomeKombifySignInDisableStepUpAction()
+	if err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	if request.Action != action {
+		return HomeKombifySignInPolicy{}, ErrHomeStepUpDenied
+	}
+	approver, err := AwaitHomeOwnerStepUp(ctx, root, request, poll)
+	if err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	policy := HomeKombifySignInPolicy{
+		Schema:     HomeKombifySignInPolicySchema,
+		Enabled:    false,
+		ApprovedBy: approver,
+		UpdatedAt:  time.Now().UTC().Truncate(time.Second),
+	}
+	if err := writeHomeKombifySignInPolicy(root, policy); err != nil {
+		return HomeKombifySignInPolicy{}, err
+	}
+	return policy, nil
+}
+
+func writeHomeKombifySignInPolicy(root string, policy HomeKombifySignInPolicy) error {
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return err
+	}
+	return writeHomePrivate(root, homeKombifySignInPolicyPath, raw, false)
+}
+
+// DefaultHomeKombifySignInOrigin resolves the canonical HTTPS sign-in origin
+// from this node's local identity runtime custody, preferring the Hub origin
+// (https://base.<domain> on an own domain) and falling back to the Pocket ID
+// sign-in origin (including the key-bound https://h<hash>.kombifyid.com site).
+// Local-only and kombify.me origins fail closed with
+// ErrHomeKombifySignInPolicyRefused.
+func DefaultHomeKombifySignInOrigin(root string) (string, error) {
+	if hub, ok := homeHubOrigin(root); ok {
+		if canonical, valid := ParseHomeKombifySignInOrigin(hub); valid {
+			return canonical, nil
+		}
+	}
+	if address, err := localevidence.LocalIdentityRuntimeAddress(root); err == nil {
+		if canonical, valid := ParseHomeKombifySignInOrigin("https://" + address.ServiceHost("base")); valid {
+			return canonical, nil
+		}
+		if canonical, valid := ParseHomeKombifySignInOrigin(address.PocketIDOrigin()); valid {
+			return canonical, nil
+		}
+	}
+	if address, err := homeIdentityAddress(root); err == nil {
+		if canonical, valid := ParseHomeKombifySignInOrigin(address.PocketIDOrigin()); valid {
+			return canonical, nil
+		}
+	}
+	return "", ErrHomeKombifySignInPolicyRefused
 }
 
 func clearHomeKombifySignInPolicy(root string) error {
@@ -280,4 +412,55 @@ func HomeKombifySignInActive(root string) (HomeKombifySignInActiveLink, bool) {
 		return HomeKombifySignInActiveLink{}, false
 	}
 	return HomeKombifySignInActiveLink{Policy: policy, Link: link}, true
+}
+
+// LoadHomeKombifySignInProjection returns the secret-free local custody
+// projection combining the Owner policy (default OFF), the per-node Ed25519
+// sign-in key (typ: kombify-homelab-signin+jwt), the validated sign-in origin,
+// and the D10 household member mapping. Unlinked or offline homelabs return
+// Linked=false, Enabled=false, Active=false with nil error; corrupt custody
+// files fail closed.
+func LoadHomeKombifySignInProjection(root string) (HomeKombifySignInProjection, error) {
+	policy, err := LoadHomeKombifySignInPolicy(root)
+	if err != nil {
+		return HomeKombifySignInProjection{}, err
+	}
+	link, linkErr := LoadHomeAgentLink(root)
+	if linkErr != nil && !errors.Is(linkErr, ErrHomeAgentLinkAbsent) {
+		return HomeKombifySignInProjection{}, linkErr
+	}
+	linked := linkErr == nil
+	projection := HomeKombifySignInProjection{
+		Schema:             HomeKombifySignInProjectionSchema,
+		Linked:             linked,
+		Enabled:            policy.Enabled,
+		FeatureFlagEnabled: HomeKombifySignInFeatureEnabled(),
+		ApprovedBy:         policy.ApprovedBy,
+	}
+	if !policy.UpdatedAt.IsZero() {
+		updatedAt := policy.UpdatedAt.UTC()
+		projection.UpdatedAt = &updatedAt
+	}
+	if policy.Enabled {
+		projection.SignInOrigin = policy.SignInOrigin
+		projection.LinkKeyRef = policy.LinkKeyRef
+	}
+	if linked {
+		projection.ServerID = link.ServerID
+		projection.TenantID = link.TenantID
+		projection.OwnerSubject = link.OwnerSubject
+		projection.SignInKey = &HomeKombifySignInKey{
+			Alg:               link.Key.Alg,
+			Typ:               HomeKombifySignInAssertionType,
+			Iss:               HomeKombifySignInIssuer,
+			Aud:               link.Key.Aud,
+			Kid:               link.Key.Kid,
+			JWK:               link.Key.JWK,
+			JKT:               link.Key.JKT,
+			BindingGeneration: link.Key.BindingGeneration,
+		}
+		projection.Subjects = slices.Clone(link.Subjects)
+		projection.Active = policy.Enabled && policy.LinkKeyRef == homeAgentLinkKeyRef(link)
+	}
+	return projection, nil
 }

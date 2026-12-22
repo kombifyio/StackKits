@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"os"
 	"os/exec"
 	"reflect"
 	"runtime"
@@ -18,8 +19,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/kombifyio/stackkits/internal/fleetmember"
 )
 
 // linkHandshakeWait bounds how long Verify waits for the peer: one keepalive
@@ -46,6 +45,21 @@ func NewOSFederationLinkOperations(root string) *OSFederationLinkOperations {
 	return &OSFederationLinkOperations{root: root, hostRoot: "/", serverBinary: releaseStackKitServerBinary, clockSynchronized: hostClockSynchronized}
 }
 
+// linkSystemPath is where the link owner takes its commands from; the
+// caller's PATH is never consulted.
+var linkSystemPath = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin"}
+
+// linkSystemCommand resolves name in linkSystemPath, or exec.ErrNotFound.
+func linkSystemCommand(name string) (string, error) {
+	for _, directory := range linkSystemPath {
+		candidate := directory + "/" + name
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate, nil
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
 // run is internal to this owner. Callers supply only typed policy/custody;
 // the invocations below never read WireGuard private keys or execute a shell.
 func (o *OSFederationLinkOperations) run(ctx context.Context, input []byte, name string, args ...string) ([]byte, error) {
@@ -55,14 +69,24 @@ func (o *OSFederationLinkOperations) run(ctx context.Context, input []byte, name
 	if runtime.GOOS != "linux" {
 		return nil, errors.New("federation: external WireGuard activation requires Linux")
 	}
+	path, err := linkSystemCommand(name)
+	if err != nil {
+		return nil, fmt.Errorf("federation: %s operation failed: %w", name, err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	command := exec.CommandContext(ctx, name, args...)
-	command.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C"}
+	command := exec.CommandContext(ctx, path, args...)
+	command.Env = []string{"PATH=" + strings.Join(linkSystemPath, ":"), "LANG=C", "LC_ALL=C"}
 	command.Stdin = bytes.NewReader(input)
+	// Only stdout is the readback: a warning on stderr never reaches a JSON
+	// parser. stderr names the cause of a failure.
 	output := &cloudHostSecurityBoundedBuffer{remaining: 64 << 10}
-	command.Stdout, command.Stderr = output, output
+	diagnostics := &cloudHostSecurityBoundedBuffer{remaining: 512}
+	command.Stdout, command.Stderr = output, diagnostics
 	if err := command.Run(); err != nil {
+		if text := strings.TrimSpace(diagnostics.String()); text != "" {
+			return nil, fmt.Errorf("federation: %s operation failed: %w (%s)", name, err, text)
+		}
 		return nil, fmt.Errorf("federation: %s operation failed: %w", name, err)
 	}
 	if output.exceeded {
@@ -155,7 +179,7 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	}
 	defer func() {
 		if err != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
 			relayErr := o.stopDataplane(cleanup, record.FabricRef)
 			_, stopErr := o.run(cleanup, nil, "ip", "link", "set", "dev", name, "down")
@@ -165,6 +189,18 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 			err = errors.Join(err, relayErr, stopErr)
 		}
 	}()
+	opened, err := o.openLinkHostFirewall(ctx, record)
+	defer func() {
+		// A failed Apply takes back the firewall rules this run opened.
+		if err != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			err = errors.Join(err, opened.undo(cleanup, o))
+		}
+	}()
+	if err != nil {
+		return result, err
+	}
 	if err = o.raiseLink(ctx, record, false); err != nil {
 		return result, err
 	}
@@ -188,8 +224,38 @@ func (o *OSFederationLinkOperations) raiseLink(ctx context.Context, record feder
 	}
 	// Linux removes unicast device routes when an interface goes down. Add only
 	// the adopted peer /32; never replace a route owned by another interface.
-	_, err := o.run(ctx, nil, "ip", "route", "add", record.Peer.Address+"/32", "dev", name)
-	return err
+	if _, err := o.run(ctx, nil, "ip", "route", "add", record.Peer.Address+"/32", "dev", name); err != nil {
+		return err
+	}
+	return o.refusePolicyRouting(ctx, name, record.Peer.Address)
+}
+
+// refusePolicyRouting requires that the kernel sends the peer's tunnel address
+// through the link. A VPN that takes all traffic by policy routing (an exit
+// node, a rule ahead of the main table) would carry it elsewhere; StackKits
+// does not change the host's routing rules, it names the VPN.
+func (o *OSFederationLinkOperations) refusePolicyRouting(ctx context.Context, name, peer string) error {
+	raw, err := o.run(ctx, nil, "ip", "-j", "-4", "route", "get", peer)
+	if err != nil {
+		return err
+	}
+	return linkPolicyRouted(name, peer, raw)
+}
+
+// linkPolicyRouted reads `ip -j -4 route get <peer>`: one route that leaves by
+// the link's interface, or link_vpn_policy_routing.
+func linkPolicyRouted(name, peer string, raw []byte) error {
+	var routes []struct {
+		Dev   string `json:"dev"`
+		Table string `json:"table"`
+	}
+	if err := json.Unmarshal(raw, &routes); err != nil || len(routes) != 1 {
+		return fmt.Errorf("federation: the route to the peer %s cannot be read", peer)
+	}
+	if routes[0].Dev != name {
+		return fmt.Errorf("%w: the kernel sends the peer's tunnel address %s through %s, not through %s", ErrLinkVPNPolicyRouting, peer, routes[0].Dev, name)
+	}
+	return nil
 }
 
 // installGuardAndActivate installs the guard and marks the custody active
@@ -208,7 +274,7 @@ func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context
 // for a link that must still be active: a restore never activates.
 func (o *OSFederationLinkOperations) installLinkGuard(ctx context.Context, record federationLinkCustody, restoring bool) error {
 	if record.SiteKind == "home" {
-		releasePins, err := fleetmember.LockMemberKeyPins(o.root)
+		releasePins, err := lockLinkMemberPins(o.root)
 		if err != nil {
 			return err
 		}
@@ -308,6 +374,9 @@ func (o *OSFederationLinkOperations) stopInterSiteLink(ctx context.Context, fabr
 		if flag == "UP" {
 			return errors.New("federation: interface remained active")
 		}
+	}
+	if err := o.closeLinkHostFirewall(ctx, FederationLinkListenPort); err != nil {
+		return err
 	}
 	return setFederationLinkActivation(o.root, fabricRef, false)
 }
@@ -527,27 +596,88 @@ func (o *OSFederationLinkOperations) refuseTunnelCollision(ctx context.Context, 
 	return tunnelCollision(name, local, peer, routes, addresses)
 }
 
+// freeTunnelPair returns the proposed tunnel addresses when no route or
+// address of the host covers them, and otherwise the first free /30 after
+// them in the tunnel range, wrapping around. The link's own interface does not
+// count against it. Only a host without any free /30 refuses
+// (link_address_collision with the proposal's reason).
+func (o *OSFederationLinkOperations) freeTunnelPair(ctx context.Context, name, home, cloud string) (string, string, error) {
+	routes, err := o.run(ctx, nil, "ip", "-j", "-4", "route", "show", "table", "all")
+	if err != nil {
+		return "", "", err
+	}
+	addresses, err := o.run(ctx, nil, "ip", "-j", "-4", "addr", "show")
+	if err != nil {
+		return "", "", err
+	}
+	return nextFreeTunnelPair(name, home, cloud, routes, addresses)
+}
+
+// nextFreeTunnelPair is freeTunnelPair over the readbacks of
+// `ip -j -4 route show table all` and `ip -j -4 addr show`, decoded once.
+func nextFreeTunnelPair(name, home, cloud string, routesJSON, addressesJSON []byte) (string, string, error) {
+	held, readErr := hostPrefixes(name, routesJSON, addressesJSON)
+	if readErr != nil {
+		return "", "", wrapLinkCollision(readErr)
+	}
+	first := pairCollision(held, home, cloud)
+	if first == nil || errors.Is(first, ErrLinkAddressesInvalid) {
+		return home, cloud, first
+	}
+	start, err := netip.ParseAddr(home)
+	if err != nil || !federationLinkTunnelPrefix.Contains(start) {
+		return "", "", ErrLinkAddressesInvalid
+	}
+	base := federationLinkTunnelPrefix.Addr().As4()
+	origin := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
+	offset := start.As4()
+	block := (uint32(offset[0])<<24 | uint32(offset[1])<<16 | uint32(offset[2])<<8 | uint32(offset[3]) - origin) / 4
+	blocks := uint32(1) << (32 - federationLinkTunnelPrefix.Bits() - 2)
+	for step := uint32(1); step < blocks; step++ {
+		at := origin + ((block+step)%blocks)*4
+		candidateHome := netip.AddrFrom4([4]byte{byte(at >> 24), byte(at >> 16), byte(at >> 8), byte(at + 1)}).String()
+		candidateCloud := netip.AddrFrom4([4]byte{byte(at >> 24), byte(at >> 16), byte(at >> 8), byte(at + 2)}).String()
+		if pairCollision(held, candidateHome, candidateCloud) == nil {
+			return candidateHome, candidateCloud, nil
+		}
+	}
+	return "", "", first
+}
+
 // tunnelCollision is the collision rule over `ip -j -4 route show table all`
 // and `ip -j -4 addr show`: any prefix other than a default route, held by
 // another device or by no device, that contains the local or the peer tunnel
 // address refuses the link. A route it cannot read refuses it too. Every
 // refusal is link_address_collision.
 func tunnelCollision(name, localAddress, peerAddress string, routesJSON, addressesJSON []byte) error {
+	held, err := hostPrefixes(name, routesJSON, addressesJSON)
+	if err != nil {
+		return wrapLinkCollision(err)
+	}
+	return pairCollision(held, localAddress, peerAddress)
+}
+
+// heldPrefix is a route or an address of the host and the device that holds it.
+type heldPrefix struct {
+	prefix netip.Prefix
+	owner  string
+}
+
+// pairCollision refuses a tunnel pair that one of the held prefixes covers.
+func pairCollision(held []heldPrefix, localAddress, peerAddress string) error {
 	local, localErr := netip.ParseAddr(localAddress)
 	peer, peerErr := netip.ParseAddr(peerAddress)
 	if localErr != nil || peerErr != nil {
 		return ErrLinkAddressesInvalid
 	}
-	conflict := func(prefix netip.Prefix, owner string) error {
-		if prefix.Bits() > 0 && (prefix.Contains(local) || prefix.Contains(peer)) {
-			return fmt.Errorf("%w: tunnel addresses %s and %s overlap %s on %s; the link would shadow that network", ErrLinkAddressCollision, localAddress, peerAddress, prefix, owner)
+	for _, h := range held {
+		// A split default route (0.0.0.0/1 and 128.0.0.0/1, as a full-tunnel
+		// VPN sets it) is a default route: the link's /32 is more specific.
+		if h.prefix.Bits() > 1 && (h.prefix.Contains(local) || h.prefix.Contains(peer)) {
+			return fmt.Errorf("%w: tunnel addresses %s and %s overlap %s on %s; the link would shadow that network", ErrLinkAddressCollision, localAddress, peerAddress, h.prefix, h.owner)
 		}
-		return nil
 	}
-	if err := routeCollision(name, routesJSON, conflict); err != nil {
-		return wrapLinkCollision(err)
-	}
-	return wrapLinkCollision(addressCollision(name, addressesJSON, conflict))
+	return nil
 }
 
 func wrapLinkCollision(err error) error {
@@ -557,38 +687,35 @@ func wrapLinkCollision(err error) error {
 	return fmt.Errorf("%w: %v", ErrLinkAddressCollision, err)
 }
 
-// routeCollision applies conflict to every route other than a default route
-// or the link's own; an unreadable route refuses.
-func routeCollision(name string, routesJSON []byte, conflict func(netip.Prefix, string) error) error {
+// hostPrefixes reads every route other than a default route, a throw route or
+// the link's own, and every IPv4 address of another interface. A route or an
+// address it cannot read is an error.
+func hostPrefixes(name string, routesJSON, addressesJSON []byte) ([]heldPrefix, error) {
 	var routes []struct {
-		Dst string `json:"dst"`
-		Dev string `json:"dev"`
+		Type string `json:"type"`
+		Dst  string `json:"dst"`
+		Dev  string `json:"dev"`
 	}
 	if err := json.Unmarshal(routesJSON, &routes); err != nil {
-		return fmt.Errorf("federation: host routes cannot be read: %w", err)
+		return nil, fmt.Errorf("federation: host routes cannot be read: %w", err)
 	}
+	var held []heldPrefix
 	for _, route := range routes {
-		if route.Dev == name || route.Dst == "default" {
+		// A throw route sends the lookup on to the next rule; it carries no
+		// traffic itself.
+		if route.Dev == name || route.Dst == "default" || route.Type == "throw" {
 			continue
 		}
 		prefix, ok := parseRouteDestination(route.Dst)
 		if !ok {
-			return fmt.Errorf("federation: route %q cannot be read; refusing to add the tunnel", route.Dst)
+			return nil, fmt.Errorf("federation: route %q cannot be read; refusing to add the tunnel", route.Dst)
 		}
 		owner := route.Dev
 		if owner == "" {
 			owner = "a route without device"
 		}
-		if err := conflict(prefix, owner); err != nil {
-			return err
-		}
+		held = append(held, heldPrefix{prefix, owner})
 	}
-	return nil
-}
-
-// addressCollision applies conflict to every IPv4 address of another
-// interface; an unreadable address refuses.
-func addressCollision(name string, addressesJSON []byte, conflict func(netip.Prefix, string) error) error {
 	var links []struct {
 		Name      string `json:"ifname"`
 		Addresses []struct {
@@ -597,7 +724,7 @@ func addressCollision(name string, addressesJSON []byte, conflict func(netip.Pre
 		} `json:"addr_info"`
 	}
 	if err := json.Unmarshal(addressesJSON, &links); err != nil {
-		return fmt.Errorf("federation: host addresses cannot be read: %w", err)
+		return nil, fmt.Errorf("federation: host addresses cannot be read: %w", err)
 	}
 	for _, link := range links {
 		if link.Name == name {
@@ -606,14 +733,12 @@ func addressCollision(name string, addressesJSON []byte, conflict func(netip.Pre
 		for _, address := range link.Addresses {
 			parsed, err := netip.ParseAddr(address.Local)
 			if err != nil || !parsed.Is4() || address.Prefix < 0 || address.Prefix > 32 {
-				return fmt.Errorf("federation: address %q on %s cannot be read; refusing to add the tunnel", address.Local, link.Name)
+				return nil, fmt.Errorf("federation: address %q on %s cannot be read; refusing to add the tunnel", address.Local, link.Name)
 			}
-			if err := conflict(netip.PrefixFrom(parsed, address.Prefix).Masked(), link.Name); err != nil {
-				return err
-			}
+			held = append(held, heldPrefix{netip.PrefixFrom(parsed, address.Prefix).Masked(), link.Name})
 		}
 	}
-	return nil
+	return held, nil
 }
 
 func parseRouteDestination(dst string) (netip.Prefix, bool) {

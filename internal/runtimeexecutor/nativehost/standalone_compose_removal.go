@@ -228,7 +228,7 @@ func (r standaloneComposeRemover) remove(
 	if err != nil {
 		return workloadremoval.Result{}, err
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(r.ops.workspaceRoot, payload, localevidence.OwnerLifecycleMutationSignature{
+	if err := localevidence.VerifyLocalLifecycleMutation(r.ops.workspaceRoot, payload, localevidence.OwnerLifecycleMutationSignature{
 		OwnerRef: request.Authorization.OwnerRef, KeyID: request.Authorization.KeyID, Value: request.Authorization.Value,
 	}); err != nil {
 		return workloadremoval.Result{}, fmt.Errorf("verify workload-removal Owner authorization: %w", err)
@@ -777,7 +777,7 @@ func (r standaloneComposeRemover) persistVolumeCustody(
 	if err != nil {
 		return fmt.Errorf("canonicalize volume custody: %w", err)
 	}
-	signature, err := localevidence.SignOwnerLifecycleMutation(r.ops.workspaceRoot, canonical)
+	signature, err := localevidence.SignLocalLifecycleMutation(r.ops.workspaceRoot, canonical)
 	if err != nil {
 		return fmt.Errorf("sign volume custody: %w", err)
 	}
@@ -847,7 +847,7 @@ func (r standaloneComposeRemover) loadVolumeCustody(
 	if err != nil {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: %v", errVolumeCustodyInvalid, err)
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(r.ops.workspaceRoot, canonical, record.Signature); err != nil {
+	if err := localevidence.VerifyLocalLifecycleMutation(r.ops.workspaceRoot, canonical, record.Signature); err != nil {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: %v", errVolumeCustodyInvalid, err)
 	}
 	target := request.Applied.RuntimeTargets[0]

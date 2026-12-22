@@ -87,6 +87,7 @@ func init() {
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.localSiteRef, "local-site", "", "Exact applied Site placement owned by this removal process")
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.localNodeRef, "local-node", "", "Exact applied node placement owned by this removal process")
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.localChannelRef, "local-execution-channel", "", "Exact applied execution channel owned by this removal process")
+	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.homeGrantPath, "home-authorization", "", "Modern Cloud member: Home's signed removal grant for this --workload (stackkit fleet authorize-member-removal)")
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.inventoryPath, "inventory", "", "Architecture v2 observed Inventory (otherwise one conventional inventory file is selected)")
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.planPath, "resolved-plan", "", "Architecture v2 canonical ResolvedPlan")
 	removeCmd.Flags().StringVar(&removeV2ExecutionOptions.manifestPath, "artifact-manifest", "", "Architecture v2 generation manifest")
@@ -250,6 +251,10 @@ func runRemove(cmd *cobra.Command, args []string) error {
 	if classified && sourceVersion.IsV2() && (removePurge || removeForce) {
 		return errors.New("canonical Architecture v2 workload removal does not accept legacy --purge or --force authority")
 	}
+	if err := defaultMemberRemovalPlacement(wd, &removeV2ExecutionOptions); err != nil {
+		return err
+	}
+	removeV2ExecutionOptions.removalOutput = cmd.OutOrStdout()
 	retirement, err := prepareRemovedUseCaseIntent(wd, removeWorkloadRef, removeV2ExecutionOptions.inventoryPath)
 	if err != nil {
 		return err

@@ -1,0 +1,77 @@
+name: stackkit-mail-main
+services:
+    snappymail:
+        image: docker.io/djmaze/snappymail:v3.3.3.1@sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 512m
+                reservations:
+                    memory: 128m
+        environment:
+            MEMORY_LIMIT: 128M
+            SECURE_COOKIES: "true"
+            UPLOAD_MAX_SIZE: 25M
+        volumes:
+            - snappymail-data:/var/lib/snappymail
+        networks:
+            - snappymail-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::8888
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: mail-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-mail
+            io.stackkit.route.id: mail-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8888"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-mail-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-mail-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-mail-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-mail-kombify-session.rule: Host(`mail.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-mail-kombify-session.service: stackkit-mail
+            traefik.http.routers.stackkit-mail-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-mail-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-mail-remote.entrypoints: remote
+            traefik.http.routers.stackkit-mail-remote.rule: Host(`mail.home.example`)
+            traefik.http.routers.stackkit-mail-remote.service: stackkit-mail
+            traefik.http.routers.stackkit-mail.entrypoints: websecure
+            traefik.http.routers.stackkit-mail.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-mail.rule: Host(`mail.home.example`)
+            traefik.http.routers.stackkit-mail.tls: "true"
+            traefik.http.routers.stackkit-mail.tls.certresolver: stackkits
+            traefik.http.services.stackkit-mail.loadbalancer.server.port: "8888"
+            traefik.http.services.stackkit-mail.loadbalancer.server.scheme: http
+networks:
+    snappymail-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    snappymail-data: {}

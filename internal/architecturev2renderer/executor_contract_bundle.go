@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -470,6 +471,12 @@ func executorContractBundleTemplateHash(template []byte) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// admittedRouteAddresses are the only two places an executor contract names
+// addresses: the public names of a Cloud route, which the typed plan has
+// validated as DNS names (validateRouteAddresses). Everywhere else the key
+// stands for a node or management address.
+var admittedRouteAddresses = regexp.MustCompile(`\.planInputs\.(?:publicEdge|cloudAdminMesh)\.routes\[[0-9]+\]\.addresses$`)
+
 func rejectExecutorContractProjectionLeaks(raw []byte, path string) error {
 	var value any
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -489,7 +496,7 @@ func rejectExecutorContractProjectionLeaks(raw []byte, path string) error {
 		case map[string]any:
 			for key, nested := range typed {
 				lowerKey := strings.ToLower(key)
-				if _, forbidden := forbiddenKeys[lowerKey]; forbidden {
+				if _, forbidden := forbiddenKeys[lowerKey]; forbidden && !admittedRouteAddresses.MatchString(currentPath+"."+key) {
 					return fail(ErrInvalidPlan, currentPath+"."+key, "field is outside the closed executor contract projection")
 				}
 				if lowerKey == "management" && !strings.HasSuffix(currentPath, ".hostRuntimePolicy.install.platform") {

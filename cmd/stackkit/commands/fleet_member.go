@@ -279,7 +279,7 @@ member evidence key request for the Foundation Node to certify.`,
 			return writeFleetFailure(cmd, runFleetImportMemberKey(cmd, deps, args[0]))
 		},
 	}
-	command.AddCommand(admit, join, certify, importKey, revoke, updatePlan)
+	command.AddCommand(admit, join, certify, importKey, revoke, updatePlan, newFleetAuthorizeMemberRemovalCommand(deps))
 	return command
 }
 
@@ -561,7 +561,9 @@ func runFleetRevokeMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, op
 	}
 	revocation, err := identity.RevokeHomeMemberKey(workspace, node, deps.now(), flush)
 	if err != nil {
-		return err
+		// A pin, link or joined-servers lock that another step holds is the
+		// same retryable link_lock_busy as in every other link step.
+		return nativehost.LinkLockBusy(err)
 	}
 	outcome := "revoked"
 	if revocation.AlreadyRevoked {

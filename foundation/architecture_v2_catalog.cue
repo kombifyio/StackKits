@@ -1913,7 +1913,7 @@ _architectureV2WorkloadContracts: [
 		metadata: {
 			id:          "mail"
 			version:     "1.0.0"
-			description: "Client-first private mail: Roundcube webmail for an existing external IMAP/SMTP mailbox. No mail server, DNS or MX record is created."
+			description: "Client-first private mail: Roundcube or SnappyMail webmail for an existing external IMAP/SMTP mailbox. No mail server, DNS or MX record is created."
 		}
 		kind:       "application"
 		useCaseRef: "mail"
@@ -1953,7 +1953,7 @@ _architectureV2WorkloadContracts: [
 				}
 			}
 			infrastructure: _architectureV2MailInfrastructure
-		}]
+		}, SingleServiceApplications.snappymail.alternative]
 	},
 	// ADR-0046 & D-2026-12-16-02: the own mail server is a separate optional
 	// workload consolidated under the Mail use case; it never changes the
@@ -2470,7 +2470,7 @@ _architectureV2ApplicationLifecycleContracts: [
 	},
 	#ApplicationLifecycleContractV1 & {metadata: {id: "documents", version: "1.0.0", description: "Lifecycle of the selected Paperless-ngx or Papra document archive in Files."}, workloadRef: "documents", useCaseRef: "files", packageRef: "files", lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}},
 	#ApplicationLifecycleContractV1 & {
-		metadata: {id: "mail", version: "1.0.0", description: "Owner-controlled Roundcube webmail lifecycle; the mailbox stays with the owner's external provider and is verified by the owner-approved setup action."}
+		metadata: {id: "mail", version: "1.0.0", description: "Owner-controlled Roundcube or SnappyMail webmail lifecycle; the mailbox stays with the owner's external provider and is verified by the owner-approved setup action."}
 		workloadRef: "mail", useCaseRef: "mail", packageRef: "mail"
 		lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 	},

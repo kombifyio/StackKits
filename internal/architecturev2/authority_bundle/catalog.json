@@ -4445,7 +4445,7 @@
         }
       },
       "metadata": {
-        "description": "Owner-controlled Roundcube webmail lifecycle; the mailbox stays with the owner's external provider and is verified by the owner-approved setup action.",
+        "description": "Owner-controlled Roundcube or SnappyMail webmail lifecycle; the mailbox stays with the owner's external provider and is verified by the owner-approved setup action.",
         "id": "mail",
         "version": "1.0.0"
       },
@@ -10902,6 +10902,16 @@
       },
       {
         "governanceMatches": [
+          "stackkits-snappymail-runtime"
+        ],
+        "matches": [
+          "stackkits-snappymail"
+        ],
+        "module": "stackkits-snappymail-runtime",
+        "provider": "stackkits-snappymail"
+      },
+      {
+        "governanceMatches": [
           "stackkits-papra-runtime"
         ],
         "matches": [
@@ -11900,6 +11910,12 @@
             "smart-home"
           ],
           "providerID": "stackkits-openhab"
+        },
+        {
+          "contracts": [
+            "mail"
+          ],
+          "providerID": "stackkits-snappymail"
         },
         {
           "contracts": [
@@ -13106,6 +13122,13 @@
         ],
         "module": "stackkits-openhab-runtime",
         "provider": "stackkits-openhab"
+      },
+      {
+        "matches": [
+          "stackkits-snappymail-runtime"
+        ],
+        "module": "stackkits-snappymail-runtime",
+        "provider": "stackkits-snappymail"
       },
       {
         "matches": [
@@ -15277,6 +15300,34 @@
         "matches": [
           "runtime-paas"
         ],
+        "provider": "stackkits-snappymail"
+      },
+      {
+        "capability": "service-catalog",
+        "matches": [
+          "service-catalog"
+        ],
+        "provider": "stackkits-snappymail"
+      },
+      {
+        "capability": "storage-data-policy",
+        "matches": [
+          "storage-data-policy"
+        ],
+        "provider": "stackkits-snappymail"
+      },
+      {
+        "capability": "backup-core",
+        "matches": [
+          "backup-core"
+        ],
+        "provider": "stackkits-snappymail"
+      },
+      {
+        "capability": "runtime-paas",
+        "matches": [
+          "runtime-paas"
+        ],
         "provider": "stackkits-papra"
       },
       {
@@ -16144,6 +16195,12 @@
           "issuerBindings": [],
           "issuerIDsUnique": true,
           "provider": "stackkits-openhab"
+        },
+        {
+          "capabilityBindings": [],
+          "issuerBindings": [],
+          "issuerIDsUnique": true,
+          "provider": "stackkits-snappymail"
         },
         {
           "capabilityBindings": [],
@@ -19033,6 +19090,93 @@
             {
               "capabilityAliasForbidden": [],
               "providerID": "stackkits-roundcube",
+              "workloadOwnership": [
+                "mail"
+              ]
+            }
+          ],
+          "workloadID": "mail"
+        },
+        {
+          "alternativeID": "snappymail",
+          "moduleMatches": [
+            {
+              "capabilityProvides": [],
+              "moduleID": "stackkits-snappymail-runtime",
+              "moduleSiteKinds": [
+                {
+                  "kind": "home",
+                  "matches": [
+                    "home"
+                  ]
+                },
+                {
+                  "kind": "cloud",
+                  "matches": [
+                    "cloud"
+                  ]
+                }
+              ],
+              "providerSiteKinds": [
+                {
+                  "workloadCoverage": [
+                    {
+                      "kind": "home",
+                      "matches": [
+                        "home"
+                      ]
+                    },
+                    {
+                      "kind": "cloud",
+                      "matches": [
+                        "cloud"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "runtimeDelivery": [
+                "application-adapter"
+              ],
+              "runtimeKind": [
+                "container"
+              ],
+              "secretRefs": [],
+              "serviceMatches": [
+                {
+                  "dataContract": {
+                    "bindingRef": "mail",
+                    "locality": "primary-site",
+                    "requiredClasses": [
+                      "personal"
+                    ]
+                  },
+                  "endpointDataClasses": [
+                    {
+                      "class": "personal",
+                      "matches": [
+                        "personal"
+                      ]
+                    }
+                  ],
+                  "unitID": "snappymail",
+                  "workloadDataClasses": [
+                    {
+                      "class": "personal",
+                      "matches": [
+                        "personal"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "settingsRefs": []
+            }
+          ],
+          "providerMatches": [
+            {
+              "capabilityAliasForbidden": [],
+              "providerID": "stackkits-snappymail",
               "workloadOwnership": [
                 "mail"
               ]
@@ -56196,6 +56340,340 @@
       "computeProfiles": {
         "standard": {
           "components": [
+            "snappymail"
+          ],
+          "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+          "executable": true,
+          "hostFloor": {
+            "minCpuCores": 2,
+            "minRamGB": 4,
+            "minStorageGB": 20
+          },
+          "maturity": "experimental",
+          "provenance": {
+            "hostFloor": {
+              "ref": "Kombify host floor support policy",
+              "source": "policy"
+            },
+            "reservation": {
+              "ref": "Kombify reservation policy; declared, not a sum of component limits",
+              "source": "policy"
+            }
+          },
+          "realization": "apply-ready",
+          "reservation": {
+            "ramGB": 0.125
+          }
+        }
+      },
+      "defaultComputeProfile": "standard",
+      "evidence": [
+        "snappymail-selected-paas-runtime-contract"
+      ],
+      "health": [
+        {
+          "expectedStatuses": [
+            200
+          ],
+          "id": "snappymail-http",
+          "kind": "http",
+          "path": "/",
+          "phase": "continuous",
+          "port": 8888,
+          "timeoutSeconds": 10
+        }
+      ],
+      "metadata": {
+        "description": "Lightweight webmail client with PGP and a mobile-friendly interface for an existing external IMAP/SMTP mailbox. No mail server is included.",
+        "id": "stackkits-snappymail-runtime",
+        "version": "1.0.0"
+      },
+      "nodeSelection": {
+        "authority": "control-authority-site",
+        "controlPlaneMembers": "any",
+        "requiredRoles": [
+          "worker"
+        ]
+      },
+      "providerRef": "stackkits-snappymail",
+      "provides": [],
+      "realizationSupport": {
+        "artifacts": {
+          "contracts": [
+            {
+              "compatibleTargets": [
+                "compose",
+                "opentofu"
+              ],
+              "format": "json",
+              "id": "snappymail-workload-bundle",
+              "kind": "native-config",
+              "mode": "0640",
+              "outputRef": "workloads/snappymail/bundle.json",
+              "required": true,
+              "unitRef": "snappymail"
+            },
+            {
+              "compatibleTargets": [
+                "terramate"
+              ],
+              "format": "hcl",
+              "id": "snappymail-terramate-stack",
+              "kind": "terramate",
+              "mode": "0640",
+              "outputRef": "platform/applications/snappymail/stack.tm.hcl",
+              "required": true,
+              "unitRef": "terramate-stack"
+            }
+          ],
+          "outputBindings": [
+            {
+              "artifactRef": "snappymail-workload-bundle",
+              "outputRef": "workloads/snappymail/bundle.json",
+              "unitRef": "snappymail"
+            },
+            {
+              "artifactRef": "snappymail-terramate-stack",
+              "outputRef": "platform/applications/snappymail/stack.tm.hcl",
+              "unitRef": "terramate-stack"
+            }
+          ],
+          "requiredRefs": [
+            "snappymail-workload-bundle",
+            "snappymail-terramate-stack"
+          ]
+        },
+        "compatibleRendererRefs": [
+          "stackkit"
+        ],
+        "contractVersion": "1.0.0",
+        "evidence": {
+          "requiredRefs": [
+            "snappymail-selected-paas-runtime-contract"
+          ]
+        },
+        "inputs": {
+          "contractComplete": true,
+          "requiredRefs": []
+        },
+        "level": "apply-ready",
+        "planInputs": {
+          "contractComplete": true,
+          "requiredRefs": []
+        },
+        "scope": "concrete"
+      },
+      "renderUnits": [
+        {
+          "applyMode": "runtime",
+          "compatibleTargets": [
+            "compose",
+            "opentofu"
+          ],
+          "contractHash": "sha256:936ef7f49e88f4d2d26d28c5bfd75ef3121796176980750396754e902bb9b105",
+          "id": "snappymail",
+          "inputBindings": [
+            {
+              "cardinality": "single",
+              "defaultValue": null,
+              "required": false,
+              "sourceRef": "network.moduleRoute",
+              "targetRef": "delivery-route",
+              "valueType": "authority-bound-module-route-v1"
+            }
+          ],
+          "kind": "native-config",
+          "outputs": [
+            "workloads/snappymail/bundle.json"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [],
+          "providesInterfaces": [],
+          "publicInputRefs": [
+            "delivery-route"
+          ],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [
+            {
+              "allowedExposures": [
+                "local",
+                "remote-private"
+              ],
+              "allowedIngressProtocols": [
+                "https"
+              ],
+              "data": {
+                "bindingRef": "mail",
+                "locality": "primary-site",
+                "requiredClasses": [
+                  "personal"
+                ]
+              },
+              "healthRef": "snappymail-http",
+              "ingressAuth": "forward-auth",
+              "originSelector": "control-authority-site",
+              "requiredPrivilege": "user",
+              "serviceRef": "mail",
+              "targetPort": 8888,
+              "upstreamProtocol": "http"
+            }
+          ],
+          "templateRef": "builtin://workloads/snappymail/bundle/v2.json",
+          "version": "2.0.0"
+        },
+        {
+          "applyMode": "artifact-only",
+          "compatibleTargets": [
+            "terramate"
+          ],
+          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "id": "terramate-stack",
+          "inputBindings": [],
+          "kind": "terramate",
+          "outputs": [
+            "platform/applications/snappymail/stack.tm.hcl"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [],
+          "providesInterfaces": [],
+          "publicInputRefs": [],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [],
+          "templateRef": "builtin://terramate/stack/workload/v1",
+          "version": "1.0.0"
+        }
+      ],
+      "renderVariants": [
+        {
+          "artifactRefs": [
+            "snappymail-workload-bundle"
+          ],
+          "contractHash": "sha256:45f1d4de2d081f579816b43a1b2b30cd420a312815d44cff30b25977a67e42b6",
+          "id": "compose",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "delivery-route"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "compose",
+          "unitRefs": [
+            "snappymail"
+          ]
+        },
+        {
+          "artifactRefs": [
+            "snappymail-workload-bundle"
+          ],
+          "contractHash": "sha256:321bdb07d7338d689eb28d986b65ca5cf7df609893648ac064d5b9cbc553dbaa",
+          "id": "opentofu",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "delivery-route"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "opentofu",
+          "unitRefs": [
+            "snappymail"
+          ]
+        },
+        {
+          "artifactRefs": [
+            "snappymail-workload-bundle",
+            "snappymail-terramate-stack"
+          ],
+          "contractHash": "sha256:8687273722f07c5bed8eb4c3e7c7615eff7beea8d60fd2406da30f2489992d88",
+          "id": "terramate",
+          "planInputRefs": [],
+          "publicInputRefs": [
+            "delivery-route"
+          ],
+          "rendererRef": "stackkit",
+          "secretInputRefs": [],
+          "target": "terramate",
+          "unitRefs": [
+            "snappymail",
+            "terramate-stack"
+          ]
+        }
+      ],
+      "rilActionPrimitives": [],
+      "role": "workload",
+      "runtime": {
+        "components": [
+          {
+            "dependsOn": [],
+            "egress": true,
+            "environment": {
+              "MEMORY_LIMIT": "128M",
+              "SECURE_COOKIES": "true",
+              "UPLOAD_MAX_SIZE": "25M"
+            },
+            "health": {
+              "kind": "http",
+              "path": "/",
+              "port": 8888
+            },
+            "id": "snappymail",
+            "image": {
+              "digest": "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f",
+              "ref": "docker.io/djmaze/snappymail:v3.3.3.1"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [
+              "snappymail-internal"
+            ],
+            "resources": {
+              "memoryLimit": "512m",
+              "memoryReservation": "128m"
+            },
+            "role": "application",
+            "secretEnvironment": {},
+            "volumes": [
+              {
+                "backup": true,
+                "class": "persistent",
+                "id": "data",
+                "target": "/var/lib/snappymail"
+              }
+            ]
+          }
+        ],
+        "delivery": "application-adapter",
+        "engine": "docker",
+        "entryComponentRef": "snappymail",
+        "execution": "executable",
+        "image": {
+          "digest": "sha256:fde20b42f6f9fcfdba0b7304abd6d341cb4461943e657e6c5110ca3ef6e3e28f",
+          "ref": "docker.io/djmaze/snappymail:v3.3.3.1"
+        },
+        "kind": "container"
+      },
+      "serviceControls": [],
+      "supportedSiteKinds": [
+        "home",
+        "cloud"
+      ]
+    },
+    {
+      "computeProfiles": {
+        "standard": {
+          "components": [
             "papra"
           ],
           "description": "Single-container document archive with local disk storage, SQLite full-text search and built-in OCR. Private use only; no Paperless-ngx data import.",
@@ -62720,6 +63198,54 @@
     {
       "certificateIssuers": [],
       "evidence": [
+        "snappymail-selected-paas-runtime-contract"
+      ],
+      "metadata": {
+        "id": "stackkits-snappymail",
+        "version": "1.0.0"
+      },
+      "overlayContracts": [],
+      "provides": [],
+      "realization": {
+        "kind": "modules",
+        "moduleRefs": {
+          "optional": [
+            "stackkits-snappymail-runtime"
+          ],
+          "required": []
+        }
+      },
+      "remoteActionContracts": [],
+      "requires": [
+        {
+          "id": "runtime-paas",
+          "optional": false
+        },
+        {
+          "id": "service-catalog",
+          "optional": false
+        },
+        {
+          "id": "storage-data-policy",
+          "optional": false
+        },
+        {
+          "id": "backup-core",
+          "optional": false
+        }
+      ],
+      "runtimeAdapterRefs": [],
+      "supportedSiteKinds": [
+        "home",
+        "cloud"
+      ],
+      "workloadRefs": [
+        "mail"
+      ]
+    },
+    {
+      "certificateIssuers": [],
+      "evidence": [
         "papra-selected-paas-runtime-contract"
       ],
       "metadata": {
@@ -68571,6 +69097,106 @@
             "mode": "on-demand",
             "owner": "module"
           }
+        },
+        {
+          "id": "snappymail",
+          "infrastructure": {
+            "backupSource": {
+              "allocations": [
+                {
+                  "backupDataClass": "user-content",
+                  "componentRef": "snappymail",
+                  "dataClasses": [
+                    "personal"
+                  ],
+                  "volumeRef": "data"
+                }
+              ],
+              "moduleRef": "stackkits-backup-source"
+            },
+            "dataBinding": {
+              "bindingRef": "mail",
+              "classes": [
+                "personal"
+              ],
+              "locality": "primary-site",
+              "moduleRef": "stackkits-workload-data-binding"
+            },
+            "recovery": {
+              "moduleRef": "stackkits-recovery"
+            },
+            "restore": {
+              "moduleRef": "stackkits-restore"
+            },
+            "snapshot": {
+              "moduleRef": "stackkits-snapshot"
+            },
+            "storageAllocation": {
+              "allocations": [
+                {
+                  "backup": true,
+                  "class": "persistent",
+                  "componentRef": "snappymail",
+                  "dataBindingRef": "mail",
+                  "dataClasses": [
+                    "personal"
+                  ],
+                  "target": "/var/lib/snappymail",
+                  "volumeRef": "data"
+                }
+              ],
+              "moduleRef": "stackkits-storage-allocation"
+            }
+          },
+          "inputs": {
+            "secretInputs": {
+              "allowedRefs": [],
+              "requiredRefs": []
+            },
+            "settings": {
+              "allowedRefs": [],
+              "descriptors": [],
+              "requiredRefs": []
+            }
+          },
+          "moduleRef": "stackkits-snappymail-runtime",
+          "providerRef": "stackkits-snappymail",
+          "route": {
+            "healthRef": "snappymail-http",
+            "serviceRef": "mail"
+          },
+          "runtime": {
+            "allowedAdapterRefs": [
+              "standalone-compose"
+            ],
+            "allowedDeliveries": [
+              "application-adapter"
+            ],
+            "allowedKinds": [
+              "container"
+            ],
+            "compatibility": [
+              {
+                "adapterRef": "standalone-compose",
+                "capabilities": {
+                  "backupRestore": true,
+                  "deployment": true,
+                  "routeTLS": true,
+                  "statusEvidence": true
+                },
+                "maturity": "beta"
+              }
+            ],
+            "defaultAdapterRef": "standalone-compose",
+            "defaultFallbackAdapterRefs": []
+          },
+          "setup": {
+            "actionRefs": [
+              "snappymail-mailbox-login"
+            ],
+            "mode": "on-demand",
+            "owner": "module"
+          }
         }
       ],
       "computeTiers": {
@@ -68598,7 +69224,7 @@
       ],
       "kind": "application",
       "metadata": {
-        "description": "Client-first private mail: Roundcube webmail for an existing external IMAP/SMTP mailbox. No mail server, DNS or MX record is created.",
+        "description": "Client-first private mail: Roundcube or SnappyMail webmail for an existing external IMAP/SMTP mailbox. No mail server, DNS or MX record is created.",
         "id": "mail",
         "version": "1.0.0"
       },

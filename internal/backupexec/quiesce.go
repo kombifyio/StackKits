@@ -54,6 +54,10 @@ type QuiesceContainer struct {
 	Image                string         `json:"image,omitempty"`
 	StopOrder            int            `json:"stopOrder,omitempty"`
 	Mounts               []QuiesceMount `json:"mounts"`
+	// Docker's record of the last start and the last stop. A start keeps the
+	// stop before it.
+	StartedAt  time.Time `json:"-"`
+	FinishedAt time.Time `json:"-"`
 }
 
 // ContainerQuiescer is the narrow Docker control boundary used by the local
@@ -621,6 +625,7 @@ func ObserveQuiesceContainer(value docker.ContainerInfo) (QuiesceContainer, erro
 		OOMKilled: info.State.OOMKilled, Error: info.State.Error,
 		StopSignal: info.Config.StopSignal, ComposeProject: labels["com.docker.compose.project"],
 		ComposeService: labels["com.docker.compose.service"], Image: image, Mounts: mounts,
+		StartedAt: info.State.StartedAt, FinishedAt: info.State.FinishedAt,
 	}, nil
 }
 

@@ -10010,9 +10010,9 @@ _otlpTransportPostureV1: {
 						materialSlots:        publicTLSIssuers[0].materialSlots
 						renewal:              publicTLSIssuers[0].renewal
 					}
-					routes: [for route in network.routes if route.exposure == "public" && route.protocol == "https" && route.tls.mode == "terminate-at-edge" && route.tls.profileRef == publicTLSCapabilities[0].tlsProfile.id && route.tls.issuerRef == publicTLSIssuers[0].id {
-						id:       route.id
-						host:     route.host
+					routes: [for route in network.routes if route.exposure == "public" && route.protocol == "https" && route.tls.mode == "terminate-at-edge" && route.tls.profileRef == publicTLSCapabilities[0].tlsProfile.id && route.tls.issuerRef == publicTLSIssuers[0].id for name in [{id: route.id, host: route.host}, if route.addresses != _|_ for index, address in route.addresses if index > 0 {id: "\(route.id)-address-\(index)", host: address.host}] {
+						id:       name.id
+						host:     name.host
 						port:     route.port
 						path:     route.path
 						exposure: route.exposure

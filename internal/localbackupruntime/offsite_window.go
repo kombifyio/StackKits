@@ -62,3 +62,24 @@ func (r *Runtime) ResumeWriters(
 	}
 	return r.restoreQuiescence(journal, persist)
 }
+
+// ResumeInterruptedSnapshot starts exactly the writers a cut-off snapshot
+// stopped. Unlike an off-site copy, that snapshot can still be continued under
+// its own operation ID, so what is left of its copy has to end before the first
+// writer starts: a copy that ran beside running applications must never be
+// found later and counted.
+func (r *Runtime) ResumeInterruptedSnapshot(
+	request backuplifecycle.RepositorySnapshotRequest,
+	journal backuplifecycle.SnapshotQuiescence,
+	persist func(backuplifecycle.SnapshotQuiescence) error,
+) error {
+	if quiescenceNeedsSettlement(journal.Phase) {
+		if err := r.authorizeSnapshotSettlement(request); err != nil {
+			return err
+		}
+		if err := r.settleSnapshotRuntime(); err != nil {
+			return err
+		}
+	}
+	return r.ResumeWriters(request.OperationID, journal, persist)
+}

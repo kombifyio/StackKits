@@ -116,6 +116,7 @@ _architectureV2VolumeBackupClasses: {
 	"roundcube/database":          "database"
 	"roundcube/mailbox":           "user-content"
 	"stalwart/data":               "user-content"
+	"snappymail/data":             "user-content"
 	"jellyfin/config":             "config"
 	"emby/config":                 "config"
 	"navidrome/data":              "config"

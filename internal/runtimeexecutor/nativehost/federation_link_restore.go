@@ -158,7 +158,7 @@ func (o *OSFederationLinkOperations) restoreLink(ctx context.Context, synchroniz
 	}
 	defer func() {
 		if err != nil {
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 			defer cancel()
 			relayErr := errors.Join(o.haltDataplane(cleanup), o.closeRelay(cleanup, installed))
 			_, linkErr := o.run(cleanup, nil, "ip", "link", "set", "dev", name, "down")
@@ -169,6 +169,18 @@ func (o *OSFederationLinkOperations) restoreLink(ctx context.Context, synchroniz
 		return "", err
 	}
 	if _, err = o.run(ctx, nil, "ip", "link", "set", "dev", name, "down"); err != nil {
+		return "", err
+	}
+	opened, err := o.openLinkHostFirewall(ctx, record)
+	defer func() {
+		// A failed restore takes back the firewall rules this run opened.
+		if err != nil {
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			err = errors.Join(err, opened.undo(cleanup, o))
+		}
+	}()
+	if err != nil {
 		return "", err
 	}
 	if err = o.raiseLink(ctx, record, true); err != nil {

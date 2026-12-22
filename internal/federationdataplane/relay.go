@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/netip"
+	"reflect"
 	"slices"
 	"sync"
 	"syscall"
@@ -45,7 +46,7 @@ func Run(ctx context.Context) error {
 		slog.Warn("the inter-site link's lease has ended; the relay serves nothing", "notAfter", descriptor.NotAfter)
 		return nil
 	}
-	go endWithLease(ctx, cancel, descriptor.NotAfter)
+	go endWithLease(ctx, cancel, descriptor, func() (Descriptor, error) { return Load(ServicePath) })
 	config := net.ListenConfig{Control: freeBind}
 	listener, err := config.Listen(ctx, "tcp4", descriptor.Listen.String())
 	if err != nil {
@@ -55,16 +56,22 @@ func Run(ctx context.Context) error {
 	return Serve(ctx, listener, descriptor)
 }
 
-// endWithLease cancels once the wall clock has reached notAfter, also when it
-// got there by a correction or while the host slept.
-func endWithLease(ctx context.Context, cancel context.CancelFunc, notAfter time.Time) {
+// endWithLease cancels once the wall clock has reached the lease's end, also
+// when it got there by a correction or while the host slept. At every check it
+// reads the descriptor again: a renewed lease rewrites it in place, and a
+// valid descriptor that differs from the running one only by a later end
+// extends the relay without closing a connection. Anything else waits for the
+// next start.
+func endWithLease(ctx context.Context, cancel context.CancelFunc, running Descriptor, reload func() (Descriptor, error)) {
 	ticker := time.NewTicker(leaseCheck)
 	defer ticker.Stop()
+	notAfter := running.NotAfter
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			notAfter = renewedEnd(running, notAfter, reload)
 			if !time.Now().Before(notAfter) {
 				slog.Warn("the inter-site link's lease has ended; the relay stops", "notAfter", notAfter)
 				cancel()
@@ -72,6 +79,21 @@ func endWithLease(ctx context.Context, cancel context.CancelFunc, notAfter time.
 			}
 		}
 	}
+}
+
+// renewedEnd is the end the relay enforces after reading its descriptor again.
+func renewedEnd(running Descriptor, notAfter time.Time, reload func() (Descriptor, error)) time.Time {
+	next, err := reload()
+	if err != nil || !next.NotAfter.After(notAfter) {
+		return notAfter
+	}
+	compare := next
+	compare.NotAfter = running.NotAfter
+	if !reflect.DeepEqual(compare, running) {
+		return notAfter
+	}
+	slog.Info("the inter-site link's lease was renewed", "notAfter", next.NotAfter)
+	return next.NotAfter
 }
 
 // Serve relays every admitted connection of listener to the descriptor's

@@ -227,13 +227,37 @@ func SelectAppliedWorkloadPlacement(applied runtimeexecutor.ExecutionRequest, pl
 	target.SiteRefs = []string{placement.SiteRef}
 	target.NodeRefs = []string{placement.NodeRef}
 	target.ExecutionChannelRef = placement.ExecutionChannelRef
-	for index := range selected.Artifacts {
-		artifact := &selected.Artifacts[index]
+	// A runtime adapter that runs on several nodes binds its handoff
+	// artifact of each node; the removal on one node keeps only that node's.
+	// The workload's own artifacts must all lie inside the placement.
+	elsewhere := map[string]bool{}
+	kept := selected.Artifacts[:0]
+	for _, artifact := range selected.Artifacts {
 		if !containsString(artifact.SiteRefs, placement.SiteRef) || !containsString(artifact.NodeRefs, placement.NodeRef) {
-			return runtimeexecutor.ExecutionRequest{}, errors.New("applied workload placement is outside referenced artifact authority")
+			if containsString(target.ArtifactRefs, artifact.ID) || !adapterReferences(target.RuntimeAdapter, artifact.ID) {
+				return runtimeexecutor.ExecutionRequest{}, errors.New("applied workload placement is outside referenced artifact authority")
+			}
+			elsewhere[artifact.ID] = true
+			continue
 		}
 		artifact.SiteRefs = []string{placement.SiteRef}
 		artifact.NodeRefs = []string{placement.NodeRef}
+		kept = append(kept, artifact)
+	}
+	selected.Artifacts = kept
+	if len(elsewhere) > 0 {
+		adapter := target.RuntimeAdapter
+		adapter.ArtifactRefs = withoutRefs(adapter.ArtifactRefs, elsewhere)
+		agents := adapter.Agents[:0]
+		for _, agent := range adapter.Agents {
+			if agent.ArtifactRefs = withoutRefs(agent.ArtifactRefs, elsewhere); len(agent.ArtifactRefs) > 0 {
+				agents = append(agents, agent)
+			}
+		}
+		adapter.Agents = agents
+		if len(adapter.ArtifactRefs) == 0 {
+			return runtimeexecutor.ExecutionRequest{}, errors.New("applied workload placement has no runtime adapter artifact on its node")
+		}
 	}
 	selected.RequestDigest = ""
 	sealed, err := runtimeexecutor.SealRequest(selected)
@@ -241,6 +265,31 @@ func SelectAppliedWorkloadPlacement(applied runtimeexecutor.ExecutionRequest, pl
 		return runtimeexecutor.ExecutionRequest{}, fmt.Errorf("seal applied workload placement authority: %w", err)
 	}
 	return sealed, nil
+}
+
+func adapterReferences(adapter *runtimeexecutor.RuntimeAdapterBinding, ref string) bool {
+	if adapter == nil {
+		return false
+	}
+	if containsString(adapter.ArtifactRefs, ref) {
+		return true
+	}
+	for _, agent := range adapter.Agents {
+		if containsString(agent.ArtifactRefs, ref) {
+			return true
+		}
+	}
+	return false
+}
+
+func withoutRefs(refs []string, drop map[string]bool) []string {
+	kept := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if !drop[ref] {
+			kept = append(kept, ref)
+		}
+	}
+	return kept
 }
 
 func containsString(values []string, candidate string) bool {

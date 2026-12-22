@@ -55,6 +55,8 @@ var (
 	ErrLinkBindingMissing     = errors.New("link_binding_missing: the Inventory holds no inter-site link binding for this node")
 	ErrLinkCustodyUnavailable = errors.New("link_custody_unavailable: this workspace holds neither the Home Owner custody nor a Cloud member custody with its member key")
 	ErrLinkAddressesInvalid   = errors.New("link_addresses_invalid: the tunnel addresses must be the two host addresses of one /30 inside 198.18.0.0/15, proposed on Home only")
+	ErrLinkVPNPolicyRouting   = errors.New("link_vpn_policy_routing: a VPN or a routing rule on this host takes the link's traffic")
+	ErrLinkLockBusy           = errors.New("link_lock_busy: another StackKits step holds the link; nothing changed, try again")
 	ErrLinkAddressCollision   = errors.New("link_address_collision: a route or address of this host covers a tunnel address")
 	ErrLinkKeyMissing         = errors.New("link_key_missing: run 'stackkit federation link key' for the current binding first")
 	ErrLinkStatementInvalid   = errors.New("link_statement_invalid: the peer link statement is malformed")
@@ -149,7 +151,30 @@ func wireGuardKeyPath(fabricRef string, generation int) string {
 // and every read-modify-write of its custody runs under it; where the member
 // key pin lock is also needed, the pin lock is taken first.
 func lockFederationLink(root, fabricRef string) (func(), error) {
-	return localevidence.AcquireCustodyLock(root, federationLinkPath(fabricRef, ""), federationLinkLockAttempts)
+	release, err := localevidence.AcquireCustodyLock(root, federationLinkPath(fabricRef, ""), federationLinkLockAttempts)
+	return release, linkLockBusy(err)
+}
+
+// lockLinkMemberPins takes the member pin lock for a link step, so a busy pin
+// lock ends in the same retryable code as a busy link lock.
+func lockLinkMemberPins(root string) (func(), error) {
+	release, err := fleetmember.LockMemberKeyPins(root)
+	return release, linkLockBusy(err)
+}
+
+// LinkLockBusy gives a lock of a link step (fleet revoke-member-key included)
+// that another step still holds after every attempt its own code,
+// link_lock_busy: the step can run again.
+func LinkLockBusy(err error) error { return linkLockBusy(err) }
+
+// linkLockBusy gives a lock that another step still holds after every
+// attempt its own code: the step changed nothing and can run again.
+func linkLockBusy(err error) error {
+	var busy *confinedfs.OutputLockBusyError
+	if err != nil && !errors.Is(err, ErrLinkLockBusy) && (errors.As(err, &busy) || errors.Is(err, confinedfs.ErrOutputLockBusy)) {
+		return fmt.Errorf("%w (%v)", ErrLinkLockBusy, err)
+	}
+	return err
 }
 
 func validWireGuardPublicKey(value string) bool {

@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:a928d41e9322f55638fcc449f38295fae8f60f46e59d360a2880a8286aa84f22",
+  "contentDigest": "sha256:29f5e4ed4597638a684db33952719ee9e86c5ed711600f4954f411d1842efdb1",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -3958,6 +3958,43 @@
             }
           ],
           "name": "roundcube"
+        },
+        {
+          "id": "snappymail",
+          "modules": [
+            {
+              "computeProfileFacts": {
+                "standard": {
+                  "executable": true,
+                  "hostFloor": {
+                    "minCpuCores": 2,
+                    "minRamGB": 4,
+                    "minStorageGB": 20
+                  },
+                  "maturity": "experimental",
+                  "provenance": {
+                    "hostFloor": {
+                      "ref": "Kombify host floor support policy",
+                      "source": "policy"
+                    },
+                    "reservation": {
+                      "ref": "Kombify reservation policy; declared, not a sum of component limits",
+                      "source": "policy"
+                    }
+                  },
+                  "realization": "apply-ready",
+                  "reservation": {
+                    "ramGB": 0.125
+                  }
+                }
+              },
+              "computeProfiles": [
+                "standard"
+              ],
+              "id": "stackkits-snappymail-runtime"
+            }
+          ],
+          "name": "snappymail"
         }
       ],
       "capabilities": [
@@ -3978,7 +4015,7 @@
             "workloadRef": "mail"
           },
           "enabledByDefault": true,
-          "help": "Choose Roundcube for an existing mailbox. To host mail too, create a separate Cloud Kit on a dedicated node with a fixed public IPv4 and select Stalwart there. Publish the DNS records after setup.",
+          "help": "Choose Roundcube for an existing mailbox, or SnappyMail through --use-case-alternative mail=snappymail. To host mail too, create a separate Cloud Kit on a dedicated node with a fixed public IPv4 and select Stalwart there. Publish the DNS records after setup.",
           "id": "node-role",
           "name": "Mail on this node",
           "required": true,
@@ -3999,6 +4036,13 @@
           "kind": "application",
           "name": "Roundcube Webmail",
           "role": "primary"
+        },
+        {
+          "id": "snappymail",
+          "kind": "application",
+          "name": "SnappyMail",
+          "realization": "install",
+          "role": "alternative"
         },
         {
           "id": "stalwart",
@@ -4061,7 +4105,7 @@
         }
       },
       "defaultAlternative": "roundcube",
-      "description": "Client-first private webmail (Roundcube or kombify Paperwork) with an optional own mail server (Stalwart on a dedicated Cloud node; D-2026-12-16-02).",
+      "description": "We recommend Roundcube for a private webmail client with device setup for your existing mailbox. Choose SnappyMail for a lighter, mobile-friendly interface with built-in PGP, or kombify Paperwork with kombify Cloud. To host mail too, add Stalwart on a dedicated Cloud node (D-2026-12-16-02).",
       "docs": "/guides/stackkits/use-cases/mail",
       "id": "mail",
       "layer": "application",

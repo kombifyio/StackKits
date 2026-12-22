@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/hostpreflight"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
@@ -91,7 +93,10 @@ type architectureV2ExecutionCLIOptions struct {
 	workloadRef         string
 	workloadRefs        []string
 	dataDisposition     string
+	homeGrantPath       string // a Cloud member's Home-signed removal grant
+	memberGranted       bool   // the member verified that grant first
 	removalJSON         bool
+	removalOutput       io.Writer
 	removalSink         func(workloadremoval.Result) error
 	removalEvidenceJSON bool
 	removalEvidenceSink func(workloadremoval.Evidence) error
@@ -517,7 +522,27 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 				options.inventoryData = append([]byte(nil), stableInventory...)
 			}
 		}
-		if err := persisted.VerifyCurrentResolution(resolved.CanonicalPlan); err != nil {
+		// A Cloud member that took Home's plan update but has not applied it
+		// yet removes what its last Apply runs: its spec already names the
+		// updated plan, the generated plan and the Apply the previous one.
+		// The removal checks Home's grant against the held admission and the
+		// last Apply instead.
+		memberRemoval := false
+		if mode == architectureV2Remove {
+			if memberRemoval, err = localevidence.IsFleetMember(wd); err != nil {
+				return err
+			}
+		}
+		currentCanonical := resolved.CanonicalPlan
+		if memberRemoval {
+			// The persisted plan stands for the current one only under the
+			// same output root; every other execution check still runs
+			// against it.
+			if persisted.OutputRoot() != current.OutputRoot() {
+				return fmt.Errorf("member removal: the generated plan (%s) and the updated plan (%s) use different output roots; apply the plan first", persisted.OutputRoot(), current.OutputRoot())
+			}
+			currentCanonical = persisted.Canonical()
+		} else if err := persisted.VerifyCurrentResolution(resolved.CanonicalPlan); err != nil {
 			return err
 		}
 		if err := persisted.VerifyCompatibility(g.versions); err != nil {
@@ -604,7 +629,7 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		if err := persisted.RequireReady(phase); err != nil {
 			return err
 		}
-		return g.continueV2Execution(wd, mode, options, authority, currentResolution, persisted, resolved.CanonicalPlan, defaultManifestPath, defaultReceiptPath, transaction, outputLock)
+		return g.continueV2Execution(wd, mode, options, authority, currentResolution, persisted, currentCanonical, defaultManifestPath, defaultReceiptPath, transaction, outputLock)
 	}
 	if mode == architectureV2Generate {
 		return withLifecycleMutation(wd, "generate", func() error {
@@ -1320,6 +1345,17 @@ func (g architectureV2ExecutionGate) removeV2Workload(
 		}
 		return removeLabeledDockerResources(wd, options.context, err)
 	}
+	if workloadRef != "" {
+		now := time.Now
+		if g.now != nil {
+			now = g.now
+		}
+		member, err := verifyMemberRemovalGrant(wd, options, applied.Summary().AppliedAt, now().UTC())
+		if err != nil {
+			return err
+		}
+		options.memberGranted = member
+	}
 	if len(options.workloadRefs) > 0 {
 		prepared := make([]preparedArchitectureV2WorkloadRemoval, 0, len(options.workloadRefs))
 		for _, ref := range options.workloadRefs {
@@ -1399,6 +1435,11 @@ func (g architectureV2ExecutionGate) removeOneAppliedV2Workload(
 	applied architecturev2.VerifiedApplyResult,
 ) error {
 	ready, err := g.prepareAppliedV2WorkloadRemoval(wd, options, authority, plan, applied)
+	if errors.Is(err, errNoLocalWorkloadPlacement) {
+		if absent, absentErr := reportMemberWorkloadAbsent(wd, options); absent || absentErr != nil {
+			return absentErr
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -1489,7 +1530,12 @@ func validateNativeWorkloadRemovalTarget(wd string, options architectureV2Execut
 	if err := requireArchitectureV2RemovalCapability(plan, target); err != nil {
 		return "", err
 	}
-	processChannel := architectureV2TargetUsesProcessChannel(target, configured)
+	// The channel this process owns (--local-* or a member's custody binding)
+	// is removed here, as Apply runs it here.
+	ownChannel := target.ExecutionChannelRef != "" && target.ExecutionChannelRef == strings.TrimSpace(options.localChannelRef) &&
+		len(target.SiteRefs) == 1 && target.SiteRefs[0] == strings.TrimSpace(options.localSiteRef) &&
+		len(target.NodeRefs) == 1 && target.NodeRefs[0] == strings.TrimSpace(options.localNodeRef)
+	processChannel := architectureV2TargetUsesProcessChannel(target, configured) && !ownChannel
 	removalKind, err := architectureV2WorkloadRemovalDispatch(target, processChannel)
 	if err != nil {
 		if options.dataDisposition == workloadremoval.DataDispositionDelete {
@@ -1497,13 +1543,13 @@ func validateNativeWorkloadRemovalTarget(wd string, options architectureV2Execut
 		}
 		return "", err
 	}
-	owner, err := localevidence.LoadOwnerCustody(wd)
+	binding, err := nativeRemovalLocalBinding(wd)
 	if err != nil {
 		return "", fmt.Errorf("load native removal owner placement: %w", err)
 	}
 	if len(target.SiteRefs) != 1 || len(target.NodeRefs) != 1 ||
-		target.SiteRefs[0] != owner.Binding.SiteRef || target.NodeRefs[0] != owner.Binding.NodeRef ||
-		target.ExecutionChannelRef != owner.Binding.ChannelRef {
+		target.SiteRefs[0] != binding.SiteRef || target.NodeRefs[0] != binding.NodeRef ||
+		target.ExecutionChannelRef != binding.ChannelRef {
 		return "", errors.New("native removal target differs from this workspace's local owner placement")
 	}
 	return removalKind, nil
@@ -1524,11 +1570,24 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 	if err != nil {
 		return err
 	}
-	signature, err := localevidence.SignOwnerLifecycleMutation(wd, authorizationBytes)
+	member, err := localevidence.IsFleetMember(wd)
+	if err != nil {
+		return err
+	}
+	if member && !options.memberGranted {
+		return fleetmember.ErrWorkloadRemovalRequired
+	}
+	if member && removalKind != architectureV2WorkloadRemovalStandaloneCompose {
+		return fmt.Errorf("a Cloud member removes standalone Compose applications only, not a %s workload", removalKind)
+	}
+	if !member && options.homeGrantPath != "" {
+		return errors.New("--home-authorization is for a Cloud member; this workspace holds its own Owner custody")
+	}
+	signature, err := localevidence.SignLocalLifecycleMutation(wd, authorizationBytes)
 	if err != nil {
 		return fmt.Errorf("sign workload-removal Owner authorization: %w", err)
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(wd, authorizationBytes, signature); err != nil {
+	if err := localevidence.VerifyLocalLifecycleMutation(wd, authorizationBytes, signature); err != nil {
 		return fmt.Errorf("verify workload-removal Owner authorization: %w", err)
 	}
 	request, err := workloadremoval.SealRequestForPlacement(
@@ -1728,6 +1787,9 @@ func appliedWorkloadRemovalPlacement(applied architecturev2.VerifiedApplyResult,
 				matches++
 			}
 		}
+	}
+	if matches == 0 {
+		return workloadremoval.AppliedPlacement{}, noLocalWorkloadPlacement{fmt.Sprintf("applied workload %q has 0 exact local placements; one is required", workloadRef)}
 	}
 	if matches != 1 {
 		return workloadremoval.AppliedPlacement{}, fmt.Errorf("applied workload %q has %d exact local placements; one is required", workloadRef, matches)
