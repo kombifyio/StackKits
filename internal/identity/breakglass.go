@@ -38,6 +38,7 @@ import (
 	stackcrypto "github.com/kombifyio/stackkits/internal/crypto"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
+	"github.com/kombifyio/stackkits/internal/passkeylink"
 	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
@@ -648,7 +649,7 @@ func LocalRecoveryPasskeyIssuer(root string) RecoveryPasskeyIssuer {
 		if err != nil {
 			return RecoveryPasskeyLink{}, err
 		}
-		token, err := pocketid.NewClient(localowner.PocketIDLocalAPI(), key).CreateOneTimeAccessToken(ctx, subject, RecoveryPasskeyLinkLifetime)
+		token, err := passkeylink.Issue(ctx, root, pocketid.NewClient(localowner.PocketIDLocalAPI(), key), subject, RecoveryPasskeyLinkLifetime)
 		if err != nil || strings.TrimSpace(token) == "" {
 			return RecoveryPasskeyLink{}, errors.New("identity: Pocket ID refused the Owner passkey registration link")
 		}

@@ -16,8 +16,10 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/auth/accessgate"
+	"github.com/kombifyio/stackkits/internal/auth/passkeyguard"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 )
 
@@ -34,7 +36,8 @@ func init() {
 }
 
 // New is the Access Gate listener of stackkit-server. It answers the routers'
-// forward-auth calls only and carries no API key, CORS or other route: the
+// forward-auth calls and the few requests they route here, and carries no API
+// key, CORS or other route: the
 // router reaches it inside the core network, and no host port publishes it.
 // arrivals receives which listener each admitted request used.
 func New(baseDir, listen string, table accessgate.Table, arrivals *accessgatetable.Arrivals) (*http.Server, error) {
@@ -68,7 +71,8 @@ func Options(baseDir string) accessgate.Options {
 }
 
 // Handler is the listener's routing: the remote and both LAN gate paths, with
-// the own-application route expansion, and the DBSC endpoints.
+// the own-application route expansion, the DBSC endpoints, and the guard of
+// Pocket ID's passkey registration.
 func Handler(baseDir string, table accessgate.Table, options accessgate.Options) (http.Handler, error) {
 	baseGate, err := accessgate.New(table, options)
 	if err != nil {
@@ -136,6 +140,7 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 	// carry; a router per gated host sends them here (identity.HomeDBSCHandler).
 	mux.Handle(identity.HomeDBSCRegisterPath, identity.HomeDBSCHandler(baseDir))
 	mux.Handle(identity.HomeDBSCRefreshPath, identity.HomeDBSCHandler(baseDir))
+	passkeyguard.New(baseDir, localowner.PocketIDLocalAPI()).Register(mux)
 	return mux, nil
 }
 

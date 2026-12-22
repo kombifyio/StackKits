@@ -189,9 +189,10 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	mux.Handle("POST "+HomeDeviceRenewalPath, HomeDeviceRenewalHandler(root))
 	// Recovery and the Owner's approvals stay on the LAN listener (homelab
 	// identity target §8): a readable edge never carries a recovery code, a
-	// passkey registration link or a custody step-up. The recovery state and
-	// the Pocket ID admin key are the host's, so the host-side signer answers
-	// the recovery routes; the notices are projected here.
+	// passkey registration link or a custody step-up. A home without a LAN
+	// serves the approval of a custody change (homeAwayApprovals). The recovery
+	// state and the Pocket ID admin key are the host's, so the host-side signer
+	// answers the recovery routes; the notices are projected here.
 	var recovery http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		denyHomeIdentity(w, http.StatusServiceUnavailable, "recovery_unavailable", true)
 	})
@@ -207,8 +208,16 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts)
 	approvals := http.NewServeMux()
 	registerHomeStepUpRequestRoutes(approvals, root)
-	mux.Handle(HomeStepUpRequestsPath, homeLANListenerOnly(options.LANCredential, approvals))
-	mux.Handle(HomeStepUpRequestsPath+"/", homeLANListenerOnly(options.LANCredential, approvals))
+	approvalsAtHome := homeLANListenerOnly(options.LANCredential, approvals)
+	approvalRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if homeAwayApprovals(root) {
+			approvals.ServeHTTP(w, r)
+			return
+		}
+		approvalsAtHome.ServeHTTP(w, r)
+	})
+	mux.Handle(HomeStepUpRequestsPath, approvalRoutes)
+	mux.Handle(HomeStepUpRequestsPath+"/", approvalRoutes)
 }
 
 // homeLANListenerOnly serves a route only for a request the Access Gate

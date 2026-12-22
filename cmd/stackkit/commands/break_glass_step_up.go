@@ -47,7 +47,7 @@ func requireCustodyChangeStepUp(cmd *cobra.Command, root, operation, summary str
 	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Approve \"%s\" with your passkey on an enrolled Owner device: open %s and choose Approve (request %s, valid for 5 minutes).\n", summary, hub, request.ID)
 	if _, err := identity.AwaitHomeOwnerStepUp(cmd.Context(), root, request, time.Second); err != nil {
 		if errors.Is(err, identity.ErrHomeStepUpRequestExpired) {
-			return fmt.Errorf("%w; enroll an Owner device in the Hub at home first if you have none, then run the command again", err)
+			return fmt.Errorf("%w; connect an Owner device in the Hub first if you have none, then run the command again", err)
 		}
 		return fmt.Errorf("the Owner step-up for %q was not accepted: %w", summary, err)
 	}

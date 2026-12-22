@@ -226,8 +226,8 @@ func relocateSiteAccess(catalog resolvedplan.Catalog, definition, spec map[strin
 		if cloudSite == nil {
 			return resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q cannot be placed on cloud site %q: this kit declares no Cloud site for workloads", id, site), nil)
 		}
-		if !usecasecatalog.CloudEligibleModule(catalogModule(catalog, moduleID)) {
-			return resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q cannot be placed on cloud site %q: module %q is not eligible for a cloud site", id, site, moduleID), nil)
+		if reason := usecasecatalog.CloudIneligibility(catalogModule(catalog, moduleID)); reason != "" {
+			return resolveError(ErrInvalidStackSpec, cloudIneligibleText(id, site, moduleID, reason), nil)
 		}
 		domain, _ := nestedString(spec, "network", "domain", "base")
 		if isLocalOnlySpec(spec, domain) {
@@ -433,4 +433,14 @@ func freshAccessPolicyRef(access map[string]any, base string) string {
 			return candidate
 		}
 	}
+}
+
+// cloudIneligibleText refuses a workload on a Cloud site and says why
+// (usecasecatalog.CloudIneligibility).
+func cloudIneligibleText(id, site, moduleID, reason string) string {
+	text := fmt.Sprintf("workload %q cannot be placed on cloud site %q: module %q is not eligible for a cloud site", id, site, moduleID)
+	if reason != "" {
+		text += ": " + reason
+	}
+	return text
 }

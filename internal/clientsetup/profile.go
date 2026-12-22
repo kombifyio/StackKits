@@ -24,7 +24,11 @@ const Path = "/device/setup"
 var linuxAdapter string
 
 type Profile struct {
-	Domain      string
+	Domain string
+	// SignInHost is the homelab's sign-in host when it lies outside Domain
+	// (h<hash>.kombifyid.com or an own domain). Only the homelab's DNS is sure
+	// to answer it, so a device asks that DNS for it as well.
+	SignInHost  string
 	Address     string
 	Fingerprint string
 	RootPEM     string
@@ -45,7 +49,7 @@ func loadPublic(root string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return build(authority.IdentityDomain, authority.LANSiteAddress, []byte(authority.StepCARootCertificatePEM))
+	return build(authority.IdentityDomain, authority.IdentitySignInHost, authority.LANSiteAddress, []byte(authority.StepCARootCertificatePEM))
 }
 
 func URL(address string) string {
@@ -59,6 +63,10 @@ func Load(wd string) (Profile, error) {
 		return Profile{}, err
 	}
 	domain := custody.Domain
+	identityAddress, err := localevidence.LocalIdentityRuntimeAddress(wd)
+	if err != nil {
+		return Profile{}, err
+	}
 	address, err := localevidence.BasementLANDNSResolverAddress(wd)
 	if err != nil {
 		return Profile{}, err
@@ -67,10 +75,10 @@ func Load(wd string) (Profile, error) {
 	if err != nil {
 		return Profile{}, err
 	}
-	return build(domain, address, raw)
+	return build(domain, identityAddress.OwnSignInHost(), address, raw)
 }
 
-func build(domain, address string, raw []byte) (Profile, error) {
+func build(domain, signInHost, address string, raw []byte) (Profile, error) {
 	if !models.IsLocalDomain(domain) || !strings.Contains(domain, ".") || models.IsKombifyMeDomain(domain) {
 		return Profile{}, errors.New("client_trust_profile_invalid: this domain uses public DNS and certificates; open its printed HTTPS Hub URL")
 	}
@@ -90,21 +98,18 @@ func build(domain, address string, raw []byte) (Profile, error) {
 	if certificate.PublicKeyAlgorithm == x509.Ed25519 {
 		return Profile{}, actionableerror.WithDiagnostic("client_trust_browser_ca_unsupported", errors.New("browser-facing CA requires a supported X.509 algorithm"))
 	}
-	for _, label := range strings.Split(domain, ".") {
-		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
-			return Profile{}, errors.New("client_trust_profile_invalid: invalid private DNS label")
-		}
-		for _, c := range label {
-			if c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
-				return Profile{}, errors.New("client_trust_profile_invalid: invalid private DNS label")
-			}
-		}
+	signInHost = strings.ToLower(signInHost)
+	if signInHost == domain || strings.HasSuffix(signInHost, "."+domain) {
+		signInHost = ""
+	}
+	if !validDNSName(domain) || (signInHost != "" && (!strings.Contains(signInHost, ".") || signInHost == "kombifyid.com" || !validDNSName(signInHost))) {
+		return Profile{}, errors.New("client_trust_profile_invalid: invalid private DNS label")
 	}
 	digest := sha256.Sum256(certificate.Raw)
 	hexDigest := hex.EncodeToString(digest[:])
 	zoneDigest := sha256.Sum256([]byte(domain))
 	id := hexDigest[:16] + "-" + hex.EncodeToString(zoneDigest[:4])
-	header := fmt.Sprintf("#!/bin/sh\n# Public StackKits client trust; no account or device credential.\nset -eu\nZONE='%s'\nRESOLVER='%s'\nCA_SHA256='%s'\nPROFILE_ID='%s'\n", domain, address, hexDigest, id)
+	header := fmt.Sprintf("#!/bin/sh\n# Public StackKits client trust; no account or device credential.\nset -eu\nZONE='%s'\nSIGN_IN_HOST='%s'\nRESOLVER='%s'\nCA_SHA256='%s'\nPROFILE_ID='%s'\n", domain, signInHost, address, hexDigest, id)
 	diagnostics, err := diagnosticShell()
 	if err != nil {
 		return Profile{}, err
@@ -115,7 +120,21 @@ func build(domain, address string, raw []byte) (Profile, error) {
 	for i, b := range digest {
 		groups[i] = fmt.Sprintf("%02X", b)
 	}
-	return Profile{Domain: domain, Address: address, Fingerprint: "SHA256:" + strings.Join(groups, ":"), RootPEM: rootPEM, Linux: body}, nil
+	return Profile{Domain: domain, SignInHost: signInHost, Address: address, Fingerprint: "SHA256:" + strings.Join(groups, ":"), RootPEM: rootPEM, Linux: body}, nil
+}
+
+func validDNSName(name string) bool {
+	for _, label := range strings.Split(name, ".") {
+		if label == "" || strings.HasPrefix(label, "-") || strings.HasSuffix(label, "-") {
+			return false
+		}
+		for _, c := range label {
+			if c != '-' && (c < 'a' || c > 'z') && (c < '0' || c > '9') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func diagnosticShell() (string, error) {

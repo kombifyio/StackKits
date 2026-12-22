@@ -197,7 +197,7 @@ async function finishSignIn() {
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
   if (flow.action === 'approve') {
     await deviceRequest('POST', paths.approvals + '/' + encodeURIComponent(flow.id), { stepUp: idToken });
-    return status('Approved. The console continues now.');
+    return status(copy.approved);
   }
   if (flow.action === 'confirm') {
     await deviceRequest('POST', '/api/v1/identity/home/enrollments/' + encodeURIComponent(flow.deviceId) + '/confirm', { challenge: flow.challenge, stepUp: idToken });
@@ -502,6 +502,12 @@ const messages = {
     kombifyRedirecting: "Opening kombify sign-in…",
     kombifyExpired: "The kombify sign-in expired or could not be matched. Try again or use your homelab passkey.",
     kombifyUnavailable: "Sign in with kombify is not available for this service. Use your homelab passkey.",
+    approvals: "Owner approvals",
+    approve: "Approve",
+    approved: "Approved. The command on your server continues now.",
+    approveFrom: "This device connected with the passkey alone. It can approve from",
+    newRecoveryCode: "Replace the recovery code. Your current code stops working.",
+    newRecoveryKey: "Replace the recovery key and code. Your current code stops working, and new recovery sets need the new key.",
   },
   de: {
     restart: "Neu beginnen",
@@ -553,6 +559,12 @@ const messages = {
     kombifyRedirecting: "kombify-Anmeldung wird geöffnet…",
     kombifyExpired: "Die kombify-Anmeldung ist abgelaufen oder konnte nicht zugeordnet werden. Versuche es erneut oder nutze den Homelab-Passkey.",
     kombifyUnavailable: "Die Anmeldung mit kombify ist für diesen Dienst nicht verfügbar. Nutze den Homelab-Passkey.",
+    approvals: "Freigaben des Owners",
+    approve: "Freigeben",
+    approved: "Freigegeben. Der Befehl auf deinem Server läuft jetzt weiter.",
+    approveFrom: "Dieses Gerät hat sich nur mit dem Passkey verbunden. Es kann freigeben ab",
+    newRecoveryCode: "Wiederherstellungscode ersetzen. Dein bisheriger Code gilt dann nicht mehr.",
+    newRecoveryKey: "Wiederherstellungsschlüssel und -code ersetzen. Dein bisheriger Code gilt dann nicht mehr, neue Sicherungen brauchen den neuen Schlüssel.",
   },
   fr: {
     restart: "Recommencer",
@@ -604,6 +616,12 @@ const messages = {
     kombifyRedirecting: "Ouverture de la connexion kombify…",
     kombifyExpired: "La connexion kombify a expiré ou n’a pas pu être associée. Réessayez ou utilisez la clé d’accès du homelab.",
     kombifyUnavailable: "La connexion avec kombify n’est pas disponible pour ce service. Utilisez la clé d’accès du homelab.",
+    approvals: "Approbations du propriétaire",
+    approve: "Approuver",
+    approved: "Approuvé. La commande continue sur votre serveur.",
+    approveFrom: "Cet appareil s’est connecté avec la seule clé d’accès. Il peut approuver à partir du",
+    newRecoveryCode: "Remplacer le code de récupération. Le code actuel ne fonctionnera plus.",
+    newRecoveryKey: "Remplacer la clé et le code de récupération. Le code actuel ne fonctionnera plus et les nouvelles sauvegardes exigeront la nouvelle clé.",
   },
   es: {
     restart: "Empezar de nuevo",
@@ -655,6 +673,12 @@ const messages = {
     kombifyRedirecting: "Abriendo el inicio de sesión de kombify…",
     kombifyExpired: "El inicio de sesión de kombify ha caducado o no se pudo asociar. Inténtalo de nuevo o usa la clave de acceso del homelab.",
     kombifyUnavailable: "El inicio de sesión con kombify no está disponible para este servicio. Usa la clave de acceso del homelab.",
+    approvals: "Aprobaciones del propietario",
+    approve: "Aprobar",
+    approved: "Aprobado. El comando continúa en tu servidor.",
+    approveFrom: "Este dispositivo se conectó solo con la clave de acceso. Puede aprobar a partir del",
+    newRecoveryCode: "Sustituir el código de recuperación. El código actual dejará de funcionar.",
+    newRecoveryKey: "Sustituir la clave y el código de recuperación. El código actual dejará de funcionar y las copias nuevas necesitarán la clave nueva.",
   },
   ar: {
     restart: "البدء من جديد",
@@ -706,6 +730,12 @@ const messages = {
     kombifyRedirecting: "جارٍ فتح تسجيل الدخول في kombify…",
     kombifyExpired: "انتهت صلاحية تسجيل الدخول عبر kombify أو تعذّرت مطابقته. حاول مجددًا أو استخدم مفتاح مرور homelab.",
     kombifyUnavailable: "تسجيل الدخول عبر kombify غير متاح لهذه الخدمة. استخدم مفتاح مرور homelab.",
+    approvals: "موافقات المالك",
+    approve: "موافقة",
+    approved: "تمت الموافقة. يتابع الأمر الآن على خادمك.",
+    approveFrom: "اتصل هذا الجهاز بمفتاح المرور وحده. يمكنه الموافقة ابتداءً من",
+    newRecoveryCode: "استبدال رمز الاسترداد. سيتوقف رمزك الحالي عن العمل.",
+    newRecoveryKey: "استبدال مفتاح الاسترداد ورمزه. سيتوقف رمزك الحالي عن العمل، وستحتاج النسخ الجديدة إلى المفتاح الجديد.",
   },
   hi: {
     restart: "फिर से शुरू करें",
@@ -757,6 +787,12 @@ const messages = {
     kombifyRedirecting: "kombify साइन-इन खुल रहा है…",
     kombifyExpired: "kombify साइन-इन की समय सीमा समाप्त हो गई या मिलान नहीं हो सका। फिर कोशिश करें या होमलैब की पासकी इस्तेमाल करें।",
     kombifyUnavailable: "इस सेवा के लिए kombify साइन-इन उपलब्ध नहीं है। होमलैब की पासकी इस्तेमाल करें।",
+    approvals: "मालिक की मंज़ूरी",
+    approve: "मंज़ूर करें",
+    approved: "मंज़ूर हो गया। आपके सर्वर पर कमांड अब आगे बढ़ रही है।",
+    approveFrom: "यह डिवाइस केवल पासकी से जुड़ा है। यह इस समय से मंज़ूरी दे सकता है:",
+    newRecoveryCode: "रिकवरी कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा।",
+    newRecoveryKey: "रिकवरी कुंजी और कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा और नए बैकअप के लिए नई कुंजी चाहिए होगी।",
   },
   zh: {
     restart: "重新开始",
@@ -808,6 +844,12 @@ const messages = {
     kombifyRedirecting: "正在打开 kombify 登录…",
     kombifyExpired: "kombify 登录已过期或无法匹配。请重试或使用 homelab 通行密钥。",
     kombifyUnavailable: "此服务不支持使用 kombify 登录。请使用 homelab 通行密钥。",
+    approvals: "所有者批准",
+    approve: "批准",
+    approved: "已批准。服务器上的命令现在继续执行。",
+    approveFrom: "此设备仅通过通行密钥连接。从以下时间起可以批准：",
+    newRecoveryCode: "更换恢复代码。当前代码将失效。",
+    newRecoveryKey: "更换恢复密钥和恢复代码。当前代码将失效，新的恢复备份需要使用新密钥。",
   },
 };
 const language = navigator.language.split('-')[0].toLowerCase();
@@ -819,7 +861,7 @@ reachSection.id = 'reach';
 reachSection.hidden = true;
 reachSection.innerHTML = '<h3 id="reach-title"></h3><ul id="reach-list"></ul><p id="reach-vpn"></p>';
 $('#open-services').after(reachSection);
-if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#reach').dir = $('#connect').dir = $('#kombify-signin').dir = 'rtl';
+if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#reach').dir = $('#connect').dir = $('#kombify-signin').dir = $('#approvals-section').dir = 'rtl';
 $('#restart').textContent = copy.restart;
 $('#reach-title').textContent = copy.reachTitle;
 $('#reach').lang = messages[language] ? language : 'en';
@@ -830,6 +872,14 @@ $('#connect-hint').textContent = copy.connectHint;
 $('#kombify-signin-title').textContent = copy.kombifyTitle;
 $('#kombify-signin-hint').textContent = copy.kombifyHint;
 $('#kombify-signin-button').textContent = copy.kombifyButton;
+// The server's own command names the action; any other text shows as it is.
+const approvalTexts = new Map([
+  ['Replace the recovery code', copy.newRecoveryCode],
+  ['Replace the recovery key and recovery code', copy.newRecoveryKey],
+]);
+const approvalText = request => (request.stepUp?.class === 'custody-change' && approvalTexts.get(request.summary)) || request.summary;
+$('#approvals-section h3').textContent = copy.approvals;
+$('#approvals-section').lang = messages[language] ? language : 'en';
 let approvalTimer;
 let approvalDelay = 5000;
 async function checkApproval() {
@@ -1198,13 +1248,16 @@ async function render() {
   // A slow route read must not delay the Owner's approval queue.
   void renderServices(credential.device, view, passes.length + oidcSessions.length > 0)
     .catch(error => { if (!view.aborted) fail(error); });
-  // Owner approvals answer only on the home network; away the list is empty.
-  const { requests } = await deviceRequest('GET', paths.approvals).catch((error) => {
+  // A home with a LAN answers Owner approvals only there; away the list is empty.
+  const { requests, approvableFrom } = await deviceRequest('GET', paths.approvals).catch((error) => {
     if (error.reason === 'lan_only') return { requests: [] };
     throw error;
   });
   $('#approvals-section').hidden = !requests?.length;
-  $('#approvals').replaceChildren(...(requests ?? []).map((request) => item(request.summary, [['Approve', () => approve(request)]])));
+  $('#approvals').replaceChildren(...(requests ?? []).map((request) => item(
+    approvalText(request) + (approvableFrom ? ' ' + copy.approveFrom + ' ' + new Date(approvableFrom).toLocaleString() : ''),
+    approvableFrom ? [] : [[copy.approve, () => approve(request)]],
+  )));
 }
 
 // The handlers are attached before anything is awaited, so an early tap is

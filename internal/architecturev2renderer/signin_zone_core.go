@@ -28,7 +28,7 @@ import (
 // registers the client. The renderer inserts the services between exact
 // markers so the CUE-owned template stays byte-comparable after stripping.
 //
-// When the plan carries identity.signIn the Pocket ID LAN router also answers
+// When the plan carries identity.signIn the Pocket ID LAN routers also answer
 // the sign-in host (h<hash>.kombifyid.com or id.<own domain>), so the Owner CA
 // (step-ca ACME) issues its certificate and LAN passkey sign-in works offline.
 // The remote router is unchanged: public serving of the sign-in host belongs
@@ -42,6 +42,8 @@ const (
 	basementCoreVolumesLine  = "volumes:\n  pocketid-data: {}\n"
 
 	pocketIDLANRuleTemplate = "traefik.http.routers.pocketid.rule=Host(`id.%s`)"
+	// The requests of the same host the passkey guard answers (pocketIDProofRule).
+	pocketIDLANProofRuleTemplate = "traefik.http.routers.pocketid-proof.rule=(Host(`id.%s`)"
 	// TinyAuthZoneSecretsDir is the custody directory (under the identity
 	// custody root) holding one Pocket ID client environment per zone.
 	TinyAuthZoneSecretsDir = "tinyauth-zones"
@@ -59,7 +61,7 @@ func TinyAuthZoneClientSecretFile(zone TinyAuthZone) string {
 }
 
 // renderTinyAuthZones inserts the owned-zone TinyAuth services and volumes and
-// the sign-in host of the Pocket ID LAN router. A core template without the
+// the sign-in host of the Pocket ID LAN routers. A core template without the
 // insertion points (the Cloud graph) refuses owned zones fail-closed.
 func renderTinyAuthZones(unit RenderUnit, compose []byte, plan SignInZonePlan) ([]byte, error) {
 	compose, err := renderPocketIDSignInHost(unit, compose)
@@ -186,8 +188,8 @@ func tinyAuthZoneService(zone TinyAuthZone, image string) (string, error) {
 `, nil
 }
 
-// renderPocketIDSignInHost adds the compiled sign-in host to the Pocket ID LAN
-// router. Without identity.signIn, or with the legacy id.<domain> host, the
+// renderPocketIDSignInHost adds the compiled sign-in host to both Pocket ID LAN
+// routers. Without identity.signIn, or with the legacy id.<domain> host, the
 // template is unchanged.
 func renderPocketIDSignInHost(unit RenderUnit, compose []byte) ([]byte, error) {
 	host, ok := unit.SignInHost()
@@ -204,26 +206,36 @@ func renderPocketIDSignInHost(unit RenderUnit, compose []byte) ([]byte, error) {
 		// of its own to serve.
 		return compose, nil
 	}
-	return bytes.Replace(compose, rule, append(append([]byte(nil), rule...), []byte(" || Host(`"+host+"`)")...), 1), nil
+	proofRule := []byte(fmt.Sprintf(pocketIDLANProofRuleTemplate, domain))
+	if bytes.Count(compose, proofRule) != 1 {
+		return nil, fail(ErrOutputChanged, "renderer.pocketid-sign-in-host", "Compose template lacks the exact Pocket ID proof router")
+	}
+	for _, rule := range [][]byte{rule, proofRule} {
+		compose = bytes.Replace(compose, rule, append(append([]byte(nil), rule...), []byte(" || Host(`"+host+"`)")...), 1)
+	}
+	return compose, nil
 }
 
 var pocketIDLANRulePattern = regexp.MustCompile("traefik\\.http\\.routers\\.pocketid\\.rule=Host\\(`id\\.([a-z0-9.-]+)`\\)")
 
-var pocketIDSignInHostPattern = regexp.MustCompile("(traefik\\.http\\.routers\\.pocketid\\.rule=Host\\(`id\\.[a-z0-9.-]+`\\)) \\|\\| Host\\(`([a-z0-9.-]+)`\\)")
+// pocketIDSignInHostPattern matches the added host once in each of both rules,
+// in the order of the template.
+var pocketIDSignInHostPattern = regexp.MustCompile("(traefik\\.http\\.routers\\.(pocketid\\.rule=|pocketid-proof\\.rule=\\()Host\\(`id\\.[a-z0-9.-]+`\\)) \\|\\| Host\\(`([a-z0-9.-]+)`\\)")
 
 // stripTinyAuthZones removes exactly what renderTinyAuthZones inserted, after
 // checking each inserted service is a well-formed zone TinyAuth instance.
 func stripTinyAuthZones(content []byte) ([]byte, bool) {
 	signInHost := ""
-	if matches := pocketIDSignInHostPattern.FindAllSubmatchIndex(content, -1); len(matches) > 1 {
-		return nil, false
-	} else if len(matches) == 1 {
-		host := string(content[matches[0][4]:matches[0][5]])
+	if matches := pocketIDSignInHostPattern.FindAllSubmatch(content, -1); len(matches) != 0 {
+		if len(matches) != 2 || bytes.Equal(matches[0][2], matches[1][2]) || !bytes.Equal(matches[0][3], matches[1][3]) {
+			return nil, false
+		}
+		host := string(matches[0][3])
 		signInHost = host
 		if !basementDomainPattern.MatchString(host) || (foundation.IsManagedSignInName(host) && !foundation.IsKeyBoundSignInSite(host)) {
 			return nil, false
 		}
-		content = append(append(append([]byte(nil), content[:matches[0][0]]...), content[matches[0][2]:matches[0][3]]...), content[matches[0][1]:]...)
+		content = pocketIDSignInHostPattern.ReplaceAll(content, []byte("$1"))
 	}
 	services, ok := cutMarkedBlock(content, tinyAuthZonesBeginMarker, tinyAuthZonesEndMarker)
 	if !ok {
@@ -439,7 +451,7 @@ func BasementCoreTinyAuthZoneClients(content []byte) []TinyAuthZoneClient {
 func BasementCoreLANSignInNames(content []byte, domain string) []string {
 	var names []string
 	if match := pocketIDSignInHostPattern.FindSubmatch(content); match != nil {
-		names = append(names, string(match[2]))
+		names = append(names, string(match[3]))
 	}
 	for _, client := range BasementCoreTinyAuthZoneClients(content) {
 		appURL := strings.TrimSuffix(client.CallbackURL, tinyAuthOAuthCallbackPath)

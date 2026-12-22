@@ -10,8 +10,9 @@ import (
 const activationRedirect = "/settings/account"
 
 // ActivationURL is the link a new owner or household member follows to enroll
-// a passkey. PocketID v2 serves one-time codes at /lc/<code> (an alias for
-// /login/alternative/code); it has no /setup-account route, which would drop
+// a passkey. PocketID serves one-time codes at /lc/<code> (an alias for
+// /login/alternative/code) and since v3 redeems them only when the holder presses
+// Sign in; it has no /setup-account route, which would drop
 // the token and land on /login.
 func ActivationURL(origin, token string) string {
 	return strings.TrimRight(origin, "/") + "/lc/" + url.PathEscape(token) +

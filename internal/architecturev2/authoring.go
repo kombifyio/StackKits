@@ -308,8 +308,10 @@ type useCaseWorkloadSelection struct {
 	// its private route needs no data binding.
 	HoldsNoData bool
 	// CloudEligible is the selected module's Cloud-site eligibility, the
-	// predicate the use-case catalog exports as cloudEligible.
-	CloudEligible bool
+	// predicate the use-case catalog exports as cloudEligible, and
+	// CloudIneligibility the reason when it is not.
+	CloudEligible      bool
+	CloudIneligibility string
 }
 
 func containsStringValue(values []string, want string) bool {

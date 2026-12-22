@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/passkeylink"
 	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
@@ -304,7 +305,7 @@ func (s *Service) IssueOwnerActivation(ctx context.Context) (OwnerActivation, er
 	if err := retirePreviousOwnerActivation(ctx, s.workspaceRoot, client, binding.PocketIDSubject); err != nil {
 		return OwnerActivation{}, err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, binding.PocketIDSubject, ownerEnrollmentTTL)
+	token, err := passkeylink.Issue(ctx, s.workspaceRoot, client, binding.PocketIDSubject, ownerEnrollmentTTL)
 	if err != nil || strings.TrimSpace(token) == "" {
 		return OwnerActivation{}, errors.New("localowner: PocketID owner activation reissue failed")
 	}
@@ -463,7 +464,7 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	if err := s.ensureTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
 		return Result{}, err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, subject, ownerEnrollmentTTL)
+	token, err := passkeylink.Issue(ctx, s.workspaceRoot, client, subject, ownerEnrollmentTTL)
 	if err != nil || strings.TrimSpace(token) == "" {
 		return Result{}, enrollmentFailure(err)
 	}

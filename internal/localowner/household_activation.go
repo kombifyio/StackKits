@@ -12,6 +12,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/passkeylink"
 )
 
 // householdActivationRecord keeps the last enrollment link of one member, so
@@ -33,7 +34,7 @@ func (s *Service) issueHouseholdActivation(ctx context.Context, client pocketIDO
 	if err := s.retireHouseholdActivation(ctx, client, subject); err != nil {
 		return "", err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, subject, ownerEnrollmentTTL)
+	token, err := passkeylink.Issue(ctx, s.workspaceRoot, client, subject, ownerEnrollmentTTL)
 	if err != nil || strings.TrimSpace(token) == "" {
 		return "", errors.New("localowner: household enrollment creation failed")
 	}

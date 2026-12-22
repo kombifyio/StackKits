@@ -98,6 +98,12 @@ func readArchitectureV2Inventory(wd, explicit string) ([]byte, error) {
 	return data, err
 }
 
+// measuredCapacityFacts are the host size facts a workload removal reads from
+// the generated plan instead of the host: a removal only takes capacity back,
+// so more or less RAM, CPU or disk since the last generate cannot make it
+// unsafe. Every other fact is still compared.
+var measuredCapacityFacts = []string{"cpuCores", "ramGB", "storageGB"}
+
 // inventoryForGeneratedPlan retains the generated local free-space sample for
 // identity verification and leaves out a fact the plan never recorded: a newer
 // CLI measures facts the release that wrote the Inventory did not know, and
@@ -144,6 +150,17 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 		if _, known := recorded[fact]; !known {
 			delete(node, fact)
 			changed = true
+		}
+	}
+	if options.retainMeasuredCapacity {
+		for _, fact := range measuredCapacityFacts {
+			previous, recordedFact := recorded[fact]
+			current, measured := node[fact]
+			// The plan records JSON numbers, the Inventory YAML integers.
+			if recordedFact && measured && fmt.Sprint(current) != fmt.Sprint(previous) {
+				node[fact] = previous
+				changed = true
+			}
 		}
 	}
 	capacity, _ := node["storageCapacity"].(map[string]any)

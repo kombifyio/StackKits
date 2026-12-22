@@ -164,7 +164,7 @@ var (
 
 // writeDenialPage answers a refused navigation and reports whether it did.
 func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status int, reason Reason) bool {
-	kind, language := denialPageKind(reason), denialPageLanguage(header.Get("Accept-Language"))
+	kind, language := denialPageKind(reason), PersonLanguage(header.Get("Accept-Language"))
 	text := denialPageTexts[kind][language]
 	hub, _ := g.hubURL()
 	reload := 0
@@ -191,9 +191,9 @@ func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status
 	return true
 }
 
-// denialPageLanguage is the first language the browser asks for that the page
-// has; browsers list them in the order of preference.
-func denialPageLanguage(accept string) string {
+// PersonLanguage is the first language the browser asks for that the products
+// have; browsers list them in the order of preference.
+func PersonLanguage(accept string) string {
 	for _, entry := range strings.Split(accept, ",") {
 		tag, _, _ := strings.Cut(strings.TrimSpace(entry), ";")
 		primary, _, _ := strings.Cut(strings.ToLower(tag), "-")

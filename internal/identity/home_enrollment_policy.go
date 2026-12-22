@@ -30,6 +30,7 @@ var ErrHomeEnrollmentUnavailable = errors.New("identity: this server has no appl
 // device key custody classes. Every other field of the contract is fixed and
 // checked, never configurable here.
 type HomeEnrollmentPolicy struct {
+	AuthoritySiteRef     string
 	MaxDevicesPerAccount int
 	RateLimitAttempts    int
 	RateLimitWindow      time.Duration
@@ -193,6 +194,7 @@ func LoadHomeEnrollmentPolicy(root string) (HomeEnrollmentPolicy, error) {
 		return HomeEnrollmentPolicy{}, ErrHomeEnrollmentUnavailable
 	}
 	return HomeEnrollmentPolicy{
+		AuthoritySiteRef:     contract.AuthoritySiteRef,
 		MaxDevicesPerAccount: contract.MaxDevicesPerAccount, RateLimitAttempts: contract.RateLimit.Attempts,
 		RateLimitWindow: time.Duration(contract.RateLimit.WindowSeconds) * time.Second,
 		CustodyClasses:  append([]string(nil), contract.CustodyClasses...),

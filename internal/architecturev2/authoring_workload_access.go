@@ -225,7 +225,7 @@ func projectInitialWorkloadAccess(spec, authoring map[string]any, selections map
 		effective := contract
 		if onCloud {
 			if !selection.CloudEligible {
-				return resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q cannot be placed on cloud site %q: module %q is not eligible for a cloud site", id, site, selection.ModuleRef), nil)
+				return resolveError(ErrInvalidStackSpec, cloudIneligibleText(id, site, selection.ModuleRef, selection.CloudIneligibility), nil)
 			}
 			domain, _ := nestedString(spec, "network", "domain", "base")
 			if isLocalOnlySpec(spec, domain) {

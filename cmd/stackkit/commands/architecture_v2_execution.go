@@ -64,43 +64,46 @@ const (
 )
 
 type architectureV2ExecutionCLIOptions struct {
-	inventoryPath       string
-	planPath            string
-	manifestPath        string
-	stackSpecData       []byte
-	inventoryData       []byte
-	receiptPath         string
-	expectedPlanHash    string
-	localSiteRef        string
-	localNodeRef        string
-	localChannelRef     string
-	outputRoot          string
-	fragments           bool
-	force               bool
-	context             context.Context
-	planOut             string
-	planDestroy         bool
-	inventoryReadOnly   bool
-	inspectionSink      func(generationartifact.PlanInspection) error
-	verifiedPlanSink    func(generationartifact.VerifiedPlan) error
-	applySink           func(architectureV2ApplyCommandResult) error
-	afterApply          func(func() error)
-	verifySink          func(architectureV2VerifyReport) error
-	verifyOffline       bool
-	httpProbe           bool
-	driftObservation    bool
-	legacyPlanFile      string
-	workloadRef         string
-	workloadRefs        []string
-	dataDisposition     string
-	homeGrantPath       string // a Cloud member's Home-signed removal grant
-	memberGranted       bool   // the member verified that grant first
-	removalJSON         bool
-	removalOutput       io.Writer
-	removalSink         func(workloadremoval.Result) error
-	removalEvidenceJSON bool
-	removalEvidenceSink func(workloadremoval.Evidence) error
-	preflightPolicy     string
+	inventoryPath     string
+	planPath          string
+	manifestPath      string
+	stackSpecData     []byte
+	inventoryData     []byte
+	receiptPath       string
+	expectedPlanHash  string
+	localSiteRef      string
+	localNodeRef      string
+	localChannelRef   string
+	outputRoot        string
+	fragments         bool
+	force             bool
+	context           context.Context
+	planOut           string
+	planDestroy       bool
+	inventoryReadOnly bool
+	// retainMeasuredCapacity reads a removal's RAM, CPU and disk facts from the
+	// generated plan (see measuredCapacityFacts).
+	retainMeasuredCapacity bool
+	inspectionSink         func(generationartifact.PlanInspection) error
+	verifiedPlanSink       func(generationartifact.VerifiedPlan) error
+	applySink              func(architectureV2ApplyCommandResult) error
+	afterApply             func(func() error)
+	verifySink             func(architectureV2VerifyReport) error
+	verifyOffline          bool
+	httpProbe              bool
+	driftObservation       bool
+	legacyPlanFile         string
+	workloadRef            string
+	workloadRefs           []string
+	dataDisposition        string
+	homeGrantPath          string // a Cloud member's Home-signed removal grant
+	memberGranted          bool   // the member verified that grant first
+	removalJSON            bool
+	removalOutput          io.Writer
+	removalSink            func(workloadremoval.Result) error
+	removalEvidenceJSON    bool
+	removalEvidenceSink    func(workloadremoval.Evidence) error
+	preflightPolicy        string
 	// executionScope is the host scope of a multi-host Apply, derived from the
 	// same local custody the product authority is composed from.
 	executionScope *generationartifact.ApplyExecutionScope
@@ -504,6 +507,7 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		if mode != architectureV2Generate {
 			// Disk usage can change merely from writing generated artifacts. Keep
 			// fresh admission separate from the exact generated input identity.
+			options.retainMeasuredCapacity = mode == architectureV2Remove
 			stableInventory, changed, err := inventoryForGeneratedPlan(wd, rawSpec, inventory, options, persisted)
 			if err != nil {
 				return err

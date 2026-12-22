@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:29f5e4ed4597638a684db33952719ee9e86c5ed711600f4954f411d1842efdb1",
+  "contentDigest": "sha256:c7ef360f137409881d82bbe4c2d15f10549d256722246b9f94d2f19f559f350a",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -2472,7 +2472,6 @@
           "id": "forgejo",
           "modules": [
             {
-              "cloudEligible": true,
               "computeProfileFacts": {
                 "high": {
                   "executable": true,

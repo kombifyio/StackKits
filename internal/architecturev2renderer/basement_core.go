@@ -217,11 +217,21 @@ services:
       - traefik.http.routers.pocketid.entrypoints=websecure
       - traefik.http.routers.pocketid.tls=true
       - traefik.http.routers.pocketid.tls.certresolver=` + basementCoreRouteCertResolver + `
+      - traefik.http.routers.pocketid.middlewares=stackkit-passkey-guard@docker
       # The sign-in surface on the remote listener; the Access Gate keeps
       # the identity administration on this host LAN-bound.
       - traefik.http.routers.pocketid-remote.rule=Host(` + "`id.{{STACKKIT_DOMAIN}}`" + `)
       - traefik.http.routers.pocketid-remote.entrypoints=remote
+      - traefik.http.routers.pocketid-remote.middlewares=stackkit-passkey-guard@docker
       - traefik.http.routers.pocketid-remote.service=pocketid
+` + pocketIDPasskeyGuardMiddleware + `      - traefik.http.routers.pocketid-proof.rule=` + pocketIDProofRule + `
+      - traefik.http.routers.pocketid-proof.entrypoints=websecure
+      - traefik.http.routers.pocketid-proof.tls=true
+      - traefik.http.routers.pocketid-proof.tls.certresolver=` + basementCoreRouteCertResolver + `
+      - traefik.http.routers.pocketid-proof.service=stackkit-gate
+      - traefik.http.routers.pocketid-proof-remote.rule=` + pocketIDProofRule + `
+      - traefik.http.routers.pocketid-proof-remote.entrypoints=remote
+      - traefik.http.routers.pocketid-proof-remote.service=stackkit-gate
       - io.stackkit.remote-listener=true
       - traefik.http.services.pocketid.loadbalancer.server.port=1411
     networks: [basement-core]

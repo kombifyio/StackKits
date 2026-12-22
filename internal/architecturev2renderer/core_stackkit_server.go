@@ -347,6 +347,20 @@ const (
       # The remote router reads the gate middlewares from this container.
       - io.stackkit.remote-listener=true
 `
+	// The guard of Pocket ID's passkey registration (internal/auth/passkeyguard,
+	// platform-7rni.10.70) is asked about every request to Pocket ID, and the
+	// requests that earn or spend a proof go through it. Its labels are on the
+	// Pocket ID container, so a core without one has neither. If the guard does
+	// not answer, neither does Pocket ID.
+	pocketIDPasskeyGuardMiddleware = `      # A signed-in session alone adds no passkey: the guard asks for a
+      # passkey confirmation or a one-time link of this homelab.
+      - traefik.http.middlewares.stackkit-passkey-guard.forwardauth.address=http://stackkit-server:8083/v1/gate/passkey
+      - traefik.http.middlewares.stackkit-passkey-guard.forwardauth.trustForwardHeader=false
+`
+	// pocketIDProofRule names exactly the routes of passkeyguard.Register.
+	pocketIDProofRule = "(Host(`id.{{STACKKIT_DOMAIN}}`)) && Method(`POST`) && (" +
+		"Path(`/api/webauthn/reauthenticate`) || Path(`/api/webauthn/register/finish`) || Path(`/api/one-time-access-token`) || " +
+		"Path(`/api/signup`) || Path(`/api/admin/signup-tokens`) || PathRegexp(`^/api/admin/users/[^/]+/one-time-access-token`))"
 	stackKitServerRemoteGateEdgeHeaderStrip = `      # A Cloudflare edge adds its CF-* headers to every tunneled request (and
       # True-Client-IP where enabled); no backend behind the remote listener
       # receives one (the gate answers none, so a match only removes them).

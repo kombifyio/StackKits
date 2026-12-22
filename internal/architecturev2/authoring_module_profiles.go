@@ -157,6 +157,7 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 			RequiredSecretRefs: workloadAlternativeRequiredSecretRefs(contract, alternativeID),
 			PlatformManagement: platformManagement,
 			CloudEligible:      usecasecatalog.CloudEligibleModule(module),
+			CloudIneligibility: usecasecatalog.CloudIneligibility(module),
 			HoldsNoData:        workloadContractHoldsNoData(contract),
 		}
 		if id == "cloud-core" {

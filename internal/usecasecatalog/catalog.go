@@ -197,8 +197,8 @@ type AuthoringModule struct {
 	AcceleratorProfileFacts map[string]AcceleratorProfileFacts `json:"acceleratorProfileFacts,omitempty"`
 	// CloudEligible is true when the module may run on the Cloud site of a
 	// Modern Homelab: any authority site, any control-plane membership, the
-	// cloud site kind and no endpoint bound to the control authority site.
-	// Absent means false.
+	// cloud site kind, no endpoint bound to the control authority site and no
+	// secret slot (CloudIneligibility). Absent means false.
 	CloudEligible bool `json:"cloudEligible,omitempty"`
 }
 

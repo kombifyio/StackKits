@@ -88,9 +88,15 @@ services:
       - traefik.enable=true
       - traefik.http.routers.pocketid.rule=Host(` + "`id.{{STACKKIT_DOMAIN}}`" + `)
       - traefik.http.routers.pocketid.entrypoints=websecure
-      - traefik.http.routers.pocketid.middlewares=stackkit-access-gate-remote@docker
+      - traefik.http.routers.pocketid.middlewares=stackkit-access-gate-remote@docker,stackkit-passkey-guard@docker
       - traefik.http.routers.pocketid.tls=true
       - traefik.http.routers.pocketid.tls.certresolver=stackkits
+` + pocketIDPasskeyGuardMiddleware + `      - traefik.http.routers.pocketid-proof.rule=` + pocketIDProofRule + `
+      - traefik.http.routers.pocketid-proof.entrypoints=websecure
+      - traefik.http.routers.pocketid-proof.middlewares=stackkit-access-gate-remote@docker
+      - traefik.http.routers.pocketid-proof.tls=true
+      - traefik.http.routers.pocketid-proof.tls.certresolver=stackkits
+      - traefik.http.routers.pocketid-proof.service=stackkit-gate
       - traefik.http.services.pocketid.loadbalancer.server.port=1411
     networks: [cloud-core]
   tinyauth:

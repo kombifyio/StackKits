@@ -1551,7 +1551,7 @@ Owner recovery at the Authority (guide: `OWNER-RECOVERY.md`, contract: `IDENTITY
 - `break-glass write [--target <dir>] [--backup-target|--backup-target-if-bound] [--json]` writes a new recovery set and reads it back.
 - `break-glass restore --from <set> --owner-approve [--key-file <file>] [--nothing-removed-since]` restores a set onto a replacement Authority before `generate` and `apply`. Without `--nothing-removed-since` every device enrolls again and every person but the Owner stays suspended until `user activate <username> --owner-approve`.
 - `break-glass redeem --owner-approve [--code-file <file>]` redeems the recovery code at the console for a 20-minute Owner passkey link.
-- `break-glass code --owner-approve` replaces the recovery code; `break-glass cancel --owner-approve` cancels a pending Owner device recovery. `code` and `setup --rotate` are custody changes: they wait up to five minutes for the Owner's passkey step-up on an enrolled Owner device in the Hub (Owner approvals) and verify it before they act.
+- `break-glass code --owner-approve` replaces the recovery code; `break-glass cancel --owner-approve` cancels a pending Owner device recovery. `code` and `setup --rotate` are custody changes: they wait up to five minutes for the Owner's passkey step-up on an enrolled Owner device in the Hub (Owner approvals) and verify it before they act. The Hub shows the approval on the home network; a standalone Cloud home has none and shows it everywhere.
 - `break-glass status`, `break-glass notices`, `break-glass list` and `break-glass show-bundle <node>` read state, notices and local sets.
 
 Keys and codes are read from a file or standard input, never from an argument. Scheduled backups write a new recovery set after each snapshot.

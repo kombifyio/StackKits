@@ -21,6 +21,9 @@ printf '%s\n' "$OWNER_CA" > "$work/root.crt"
 actual=$(openssl x509 -in "$work/root.crt" -outform DER | openssl dgst -sha256 | awk '{print $NF}')
 [ "$actual" = "$CA_SHA256" ] || fail client_trust_ca_mismatch
 printf 'server=/%s/%s\n' "$ZONE" "$RESOLVER" > "$work/dns.conf"
+cp "$work/dns.conf" "$work/dns-zone-only.conf"
+# The sign-in host lies outside the private zone and only this resolver is sure to know it.
+[ -z "$SIGN_IN_HOST" ] || printf 'server=/%s/%s\n' "$SIGN_IN_HOST" "$RESOLVER" >> "$work/dns.conf"
 printf '[main]\ndns=dnsmasq\nsystemd-resolved=false\nrc-manager=symlink\n' > "$work/manager.conf"
 profile_root=/var/lib/stackkit-client-trust
 manager_state=$profile_root/manager
@@ -42,7 +45,8 @@ nickname=StackKits-$PROFILE_ID
 owned_or_absent() {
   [ ! -e "$1" ] || cmp -s "$1" "$2" || fail client_trust_local_conflict "$1"
 }
-owned_or_absent "$dns_path" "$work/dns.conf"
+# An earlier profile forwarded the zone alone; it is ours and is replaced.
+cmp -s "$dns_path" "$work/dns-zone-only.conf" || owned_or_absent "$dns_path" "$work/dns.conf"
 owned_or_absent "$ca_path" "$work/root.crt"
 owned_or_absent "$manager_path" "$work/manager.conf"
 if [ -d "$nss_path" ] && runuser -u "$client_user" -- certutil -L -d "sql:$nss_path" -n "$nickname" -a > "$work/browser.crt" 2>/dev/null; then
@@ -107,7 +111,7 @@ if ! runuser -u "$client_user" -- certutil -L -d "sql:$nss_path" >/dev/null 2>&1
 fi
 runuser -u "$client_user" -- certutil -A -d "sql:$nss_path" -n "$nickname" -t C,, -i "$ca_path"
 # NetworkManager retains each connection's original DHCP/static upstream DNS.
-# dnsmasq forwards only this private zone to the kit's resolver.
+# dnsmasq forwards only this private zone and the sign-in host to the kit's resolver.
 ln -sfn /run/NetworkManager/resolv.conf /etc/resolv.conf
 nmcli general reload conf
 nmcli general reload dns-full

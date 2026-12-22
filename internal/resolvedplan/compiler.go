@@ -1834,6 +1834,12 @@ func (c *Compiler) buildData(profile *profileView, spec *specView, resolved *res
 		}
 		bindings[bindingRef] = binding
 	}
+	for _, workloadID := range resolved.workloadIDs {
+		workload := resolved.workloads[workloadID]
+		if err := requireNoSecretOnCloudMember(workloadID, workload.moduleID, workload.siteRefs, spec, c.catalog); err != nil {
+			return nil, err
+		}
+	}
 	data["bindings"] = bindings
 	return data, nil
 }

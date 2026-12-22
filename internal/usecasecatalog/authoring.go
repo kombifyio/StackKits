@@ -203,18 +203,28 @@ func authoringModuleFromCatalog(id string, keys []string, module map[string]any)
 }
 
 // CloudEligibleModule derives Cloud-site eligibility from the catalog module
-// alone: nodeSelection admits any authority site and any control-plane
-// membership, the module supports the cloud site kind, and no render-unit
-// endpoint selects the control authority site as its origin. The use-case
-// catalog export and initial authoring share this one predicate.
+// alone (CloudIneligibility). The use-case catalog export and initial
+// authoring share this one predicate.
 func CloudEligibleModule(module map[string]any) bool {
+	return CloudIneligibility(module) == ""
+}
+
+// CloudIneligibility names why a module may not run on the Cloud site of a
+// Modern Homelab, or returns "" when it may: nodeSelection admits any
+// authority site and any control-plane membership, the module supports the
+// cloud site kind, no render-unit endpoint selects the control authority site
+// as its origin, and no render unit needs a secret slot. The Cloud server is a
+// fleet member without an Owner key, so it cannot hold a workload secret; such
+// a module runs at home. A standalone Cloud Kit holds its own Owner and never
+// asks this question.
+func CloudIneligibility(module map[string]any) string {
 	selection, _ := module["nodeSelection"].(map[string]any)
 	if selection["authority"] != "any" || selection["controlPlaneMembers"] != "any" {
-		return false
+		return "it runs only on the node that holds the control authority"
 	}
 	siteKinds, _ := module["supportedSiteKinds"].([]any)
 	if !slices.Contains(siteKinds, any("cloud")) {
-		return false
+		return "it does not support a cloud site"
 	}
 	units, _ := module["renderUnits"].([]any)
 	for _, rawUnit := range units {
@@ -223,11 +233,33 @@ func CloudEligibleModule(module map[string]any) bool {
 		for _, rawEndpoint := range endpoints {
 			endpoint, _ := rawEndpoint.(map[string]any)
 			if endpoint["originSelector"] == "control-authority-site" {
-				return false
+				return "it serves from the control authority site"
 			}
 		}
 	}
-	return true
+	if ModuleNeedsSecret(module) {
+		return CloudMemberSecretReason
+	}
+	return ""
+}
+
+// CloudMemberSecretReason explains why a module with a secret slot cannot run
+// on the Cloud member of a Modern Homelab.
+const CloudMemberSecretReason = "it needs a secret, and the Cloud server of a Modern Homelab holds no secrets; it can run at home"
+
+// ModuleNeedsSecret reports whether any render unit of the catalog module
+// declares a secret slot (secretInputRefs or secretInputBindings).
+func ModuleNeedsSecret(module map[string]any) bool {
+	units, _ := module["renderUnits"].([]any)
+	for _, rawUnit := range units {
+		unit, _ := rawUnit.(map[string]any)
+		refs, _ := unit["secretInputRefs"].([]any)
+		bindings, _ := unit["secretInputBindings"].(map[string]any)
+		if len(refs) > 0 || len(bindings) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func computeProfileIDs(module map[string]any) []string {

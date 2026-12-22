@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/usecasecatalog"
 )
 
 type resolvedWorkloadSelection struct {
@@ -850,4 +852,22 @@ func workloadPlacement(workloadID string, selection, contract map[string]any, sp
 	}
 	sort.Strings(nodes)
 	return sortStringsUnique(sites), nodes, nil
+}
+
+// requireNoSecretOnCloudMember refuses a workload whose module needs a secret
+// on a cloud site that does not hold the control authority. Such a site is the
+// Cloud member of a Modern Homelab: it has no Owner key and cannot materialize
+// secrets, so the Apply there would fail. A standalone Cloud Kit holds the
+// authority on its cloud site and is not affected.
+func requireNoSecretOnCloudMember(id, moduleID string, siteRefs []string, spec *specView, catalog *indexedCatalog) error {
+	if !usecasecatalog.ModuleNeedsSecret(catalog.modules[moduleID]) {
+		return nil
+	}
+	for _, site := range spec.sites {
+		if site.kind != "cloud" || site.id == spec.authoritySiteRef || !contains(siteRefs, site.id) {
+			continue
+		}
+		return fail(ErrInvalidInput, "spec.workloads."+id+".placement", "workload %q cannot be placed on cloud site %q: module %q is not eligible for a cloud site: %s", id, site.id, moduleID, usecasecatalog.CloudMemberSecretReason)
+	}
+	return nil
 }
