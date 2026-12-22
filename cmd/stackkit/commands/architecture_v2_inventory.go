@@ -98,9 +98,12 @@ func readArchitectureV2Inventory(wd, explicit string) ([]byte, error) {
 	return data, err
 }
 
-// inventoryForGeneratedPlan retains only the generated local free-space sample
-// for identity verification. Every other current fact remains an input to CUE;
-// the independently observed resolution still governs current Apply readiness.
+// inventoryForGeneratedPlan retains the generated local free-space sample for
+// identity verification and leaves out a fact the plan never recorded: a newer
+// CLI measures facts the release that wrote the Inventory did not know, and
+// after an upgrade that is no change of this host. The next generate records
+// it. Every other current fact remains an input to CUE; the independently
+// observed resolution still governs current Apply readiness.
 func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options architectureV2ExecutionCLIOptions, plan generationartifact.VerifiedPlan) ([]byte, bool, error) {
 	if options.inventoryPath != "" {
 		return inventory, false, nil
@@ -118,9 +121,7 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 		Source struct {
 			Inventory struct {
 				Document struct {
-					Nodes map[string]struct {
-						StorageCapacity map[string]any `json:"storageCapacity"`
-					} `json:"nodes"`
+					Nodes map[string]map[string]any `json:"nodes"`
 				} `json:"document"`
 			} `json:"inventory"`
 		} `json:"source"`
@@ -134,13 +135,27 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 	}
 	nodes, _ := document["nodes"].(map[string]any)
 	node, _ := nodes[nodeRef].(map[string]any)
-	capacity, _ := node["storageCapacity"].(map[string]any)
-	previous := snapshot.Source.Inventory.Document.Nodes[nodeRef].StorageCapacity
-	previousFree, exists := previous["freeGiB"]
-	if !exists || capacity == nil || capacity["sourceRef"] != previous["sourceRef"] || capacity["path"] != previous["path"] || capacity["freeGiB"] == previousFree {
+	recorded := snapshot.Source.Inventory.Document.Nodes[nodeRef]
+	if len(recorded) == 0 {
 		return inventory, false, nil
 	}
-	capacity["freeGiB"] = previousFree
+	changed := false
+	for fact := range node {
+		if _, known := recorded[fact]; !known {
+			delete(node, fact)
+			changed = true
+		}
+	}
+	capacity, _ := node["storageCapacity"].(map[string]any)
+	previous, _ := recorded["storageCapacity"].(map[string]any)
+	previousFree, exists := previous["freeGiB"]
+	if exists && capacity != nil && capacity["sourceRef"] == previous["sourceRef"] && capacity["path"] == previous["path"] && capacity["freeGiB"] != previousFree {
+		capacity["freeGiB"] = previousFree
+		changed = true
+	}
+	if !changed {
+		return inventory, false, nil
+	}
 	encoded, err := json.Marshal(document)
 	return encoded, err == nil, err
 }

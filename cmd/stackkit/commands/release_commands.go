@@ -336,6 +336,17 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		mutation, mutationErr := beginPublicUpgradeMutation(
 			workspace,
 			func() (lifecyclemutation.BeginRequest, error) {
+				// The checkpoint stops every application for its data snapshot.
+				// Download the target first, so a slow or broken download costs
+				// no interruption.
+				installed, installErr := installPublicUpgradeRelease(
+					ctx, source, attestations, resolution, workspace,
+				)
+				if installErr != nil {
+					return lifecyclemutation.BeginRequest{}, fmt.Errorf(
+						"install verified StackKit release: %w", installErr,
+					)
+				}
 				prepared, checkpointErr := preparePublicUpgradeCheckpoint(
 					ctx, workspace, kit, resolution,
 				)
@@ -346,7 +357,8 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				}
 				if bridge.Enabled {
 					inspection, checkpointErr = inspectPublicUpgradeTarget(
-						ctx, source, attestations, newUpgradeInspectionRunner(),
+						ctx, releaseindex.NewInstalledAssetSource(source, resolution.Asset, installed.InstallDir),
+						attestations, newUpgradeInspectionRunner(),
 						resolution, workspace, specFile, current,
 					)
 					if checkpointErr != nil {
@@ -359,14 +371,6 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				}
 				if checkpointErr := prepared.validate(); checkpointErr != nil {
 					return lifecyclemutation.BeginRequest{}, checkpointErr
-				}
-				installed, installErr := installPublicUpgradeRelease(
-					ctx, source, attestations, resolution, workspace,
-				)
-				if installErr != nil {
-					return lifecyclemutation.BeginRequest{}, fmt.Errorf(
-						"install verified StackKit release: %w", installErr,
-					)
 				}
 				snapshot, loadErr := loadPublicUpgradeRecoveryCheckpoint(
 					workspace, prepared.ExecutorStateSnapshotID,
@@ -510,7 +514,13 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			}
 			return transactionErr
 		}
-		ensureBackupAfterUpgrade(ctx, workspace, receipt)
+		// The backup takes the lifecycle lock itself, and the settled upgrade
+		// would hold it until this function returns.
+		if closeErr := mutation.Close(); closeErr != nil {
+			reportBackupBaseline(backupBaselineResult{}, closeErr)
+		} else {
+			ensureBackupAfterUpgrade(ctx, workspace, receipt.Version)
+		}
 	}
 	if publicUpgradeJSON {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
@@ -525,6 +535,9 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 	_, err = fmt.Fprintf(cmd.OutOrStdout(), "Upgraded and verified %s %s from %s\nRollback checkpoint: %s (Kopia %s)\nApply: completed\n",
 		result.Kit, result.Version, result.InstallDir,
 		result.Checkpoint.ExecutorStateSnapshotID, result.Checkpoint.KopiaAnchorID)
+	if err == nil && !runningRelease(result.Version) {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "This server's stackkit command is still the previous release. Update it to work with the upgraded homelab, then carry its backup forward:\n  curl -sSL https://install.stackkit.cc | STACKKIT_CLI_ONLY=1 STACKKIT_RELEASE_VERSION=v%s sh\n  stackkit backup ensure\n", strings.TrimPrefix(result.Version, "v"))
+	}
 	return err
 }
 

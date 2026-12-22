@@ -235,7 +235,7 @@ func (e *modernIdentitySitePolicyExecutor) Execute(ctx context.Context, request 
 
 func validateModernIdentitySitePolicyRequest(request runtimeexecutor.ExecutionRequest, binding ModernIdentitySitePolicyBinding, authority ModernIdentityTrustPolicyAuthority, spec modernIdentitySiteSpec) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, ModernIdentitySiteRuntimePolicy, error) {
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
-	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.Artifacts) != 1 || len(request.AccessBindings) != 0 {
+	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.AccessBindings) != 0 {
 		return emptyTarget, emptyHealth, ModernIdentitySiteRuntimePolicy{}, errors.New("Modern identity Site executor requires exactly one runtime target, health target, artifact, and no access binding")
 	}
 	instanceRef := modernIdentitySiteUnitRef + "-node-" + binding.NodeRef
@@ -253,7 +253,11 @@ func validateModernIdentitySitePolicyRequest(request runtimeexecutor.ExecutionRe
 		health.RouteRef != "" || health.BackendPoolRef != "" || !slices.Equal(health.SiteRefs, target.SiteRefs) || !slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, ModernIdentitySiteRuntimePolicy{}, errors.New("health target is not the exact Modern identity Site postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, artifactRef)
+	if err != nil {
+		return emptyTarget, emptyHealth, ModernIdentitySiteRuntimePolicy{}, fmt.Errorf("Modern identity Site executor: %w", err)
+	}
 	if artifact.ID != artifactRef || artifact.Kind != "native-config" || artifact.Format != "json" || artifact.Mode != "0640" || artifact.OwnerKind != "render-instance" || artifact.OwnerRef != instanceRef ||
 		artifact.OwnerContractHash != spec.contract.ContractHash || artifact.ProviderRef != modernIdentityTrustProviderRef || artifact.ProviderContractHash != authority.ProviderContractHash || artifact.ModuleRef != spec.moduleRef ||
 		artifact.ModuleContractHash != authority.ModuleContractHash || artifact.UnitRef != modernIdentitySiteUnitRef || artifact.UnitContractHash != spec.contract.ContractHash || artifact.InstanceRef != instanceRef || artifact.OutputRef != spec.outputRef ||

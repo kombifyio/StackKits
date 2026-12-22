@@ -118,10 +118,13 @@ type FederationLinkObservation struct {
 // FederationLinkOperations is the node-local link owner. Apply runs only
 // EstablishInterSiteLink, which also takes down links this node activated for
 // an earlier binding; it never waits for the peer, so either Site can apply
-// first. VerifyInterSiteLink changes nothing and requires the handshake.
+// first. VerifyInterSiteLink changes nothing and requires the handshake;
+// VerifyInterSiteRelay changes nothing and requires an answer of Home's
+// joined-state listener through this node's relay.
 type FederationLinkOperations interface {
 	EstablishInterSiteLink(context.Context, FederationLinkApplyPolicy) (FederationLinkObservation, error)
 	VerifyInterSiteLink(context.Context, FederationLinkExpectation) (FederationLinkObservation, error)
+	VerifyInterSiteRelay(context.Context, FederationLinkExpectation) error
 }
 
 type FederationLinkAuthority struct {

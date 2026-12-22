@@ -731,13 +731,16 @@ per compiler-selected Home or Cloud node. It verifies the sealed request,
 artifact digest, Site, node, execution channel and requirement/binding hashes
 immediately before calling the injected local operations, which also require
 a link lease Home signed (at most 24 hours) to be installed. Apply runs only the link
-owner's `EstablishInterSiteLink`. It also takes down the node's links of
-earlier bindings, and its readback proves the local half: accepted peer key,
+owner's `EstablishInterSiteLink`, which also installs the node's relay for
+the link's one service port (`stackkit-server --mode=federation-dataplane`)
+and the unit that restores both after a restart of the node.
+It takes down the node's links of earlier bindings, and its readback proves the local half: accepted peer key,
 declared flows only, default deny, no default route, no broad/private-subnet
 advertisement, no general LAN access, and no Cloud-to-Home inbound authority.
 Its result is `configured` and claims nothing about the peer. `stackkit verify`
-runs `VerifyInterSiteLink` on each node, which requires the WireGuard handshake
-and then the relay path. StackKits still does not own the fabric,
+runs `VerifyInterSiteLink` on each node, which requires the WireGuard
+handshake, and then `VerifyInterSiteRelay`, which requires Home's joined-state
+listener to answer through the relay. StackKits still does not own the fabric,
 transport implementation, endpoints, credentials, provider control plane,
 lease, or lifecycle behind the opaque binding.
 

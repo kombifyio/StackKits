@@ -97,6 +97,54 @@ func stripStackKitServerDataProfile(content []byte) ([]byte, bool) {
 	return content, true
 }
 
+// The joined-state listener of a Modern Home core (design 6.1, d2): the one
+// route a Cloud node reads over the inter-site link, published on the node's
+// loopback, where Home's relay reaches it. The catalog declares the listener
+// for the Modern Homelab only, so a Basement Kit plan has none and its core
+// stays byte-identical.
+const (
+	// StackKitServerJoinedStateListenerID is its catalog listener.
+	StackKitServerJoinedStateListenerID = "stackkit-server-joined-state"
+
+	coreJoinedStateContractSalt = "|joined-state:plan-listener-conditional,loopback-18087,get-only-v1"
+
+	coreJoinedStateCommandAnchor  = `"/run/stackkit-server/hub-lan-credential"]` + "\n"
+	coreJoinedStateCommand        = `"/run/stackkit-server/hub-lan-credential", "--joined-state-listen", "0.0.0.0:18087"]` + "\n"
+	coreJoinedStatePortsAnchor    = `    ports: ["127.0.0.1:8082:8082", `
+	coreJoinedStatePortsPublished = coreJoinedStatePortsAnchor + `"127.0.0.1:18087:18087", `
+)
+
+// renderCoreJoinedStateListener adds the listener exactly when the plan
+// declares it for this unit; the parity check then holds the published port
+// to the declaration.
+func renderCoreJoinedStateListener(unit RenderUnit, compose []byte) ([]byte, error) {
+	var listeners []rawModuleRuntimeListener
+	if err := decodeStrict(unit.RuntimeListenersJSON(), &listeners); err != nil {
+		return nil, wrap(ErrInvalidPlan, "renderer.stackkit-server.joinedState", "decode runtime listeners", err)
+	}
+	for _, listener := range listeners {
+		if listener.ID != StackKitServerJoinedStateListenerID {
+			continue
+		}
+		if bytes.Count(compose, []byte(coreJoinedStateCommandAnchor)) != 1 || bytes.Count(compose, []byte(coreJoinedStatePortsAnchor)) != 1 {
+			return nil, fail(ErrOutputChanged, "renderer.stackkit-server.joinedState", "missing unique governed server insertion point")
+		}
+		compose = bytes.Replace(compose, []byte(coreJoinedStateCommandAnchor), []byte(coreJoinedStateCommand), 1)
+		return bytes.Replace(compose, []byte(coreJoinedStatePortsAnchor), []byte(coreJoinedStatePortsPublished), 1), nil
+	}
+	return compose, nil
+}
+
+// stripCoreJoinedStateListener removes the whole fragment for the closed
+// artifact comparison. A part of it, or another shape, stays and fails there.
+func stripCoreJoinedStateListener(content []byte) []byte {
+	if bytes.Count(content, []byte(coreJoinedStateCommand)) != 1 || bytes.Count(content, []byte(coreJoinedStatePortsPublished)) != 1 {
+		return content
+	}
+	content = bytes.Replace(content, []byte(coreJoinedStateCommand), []byte(coreJoinedStateCommandAnchor), 1)
+	return bytes.Replace(content, []byte(coreJoinedStatePortsPublished), []byte(coreJoinedStatePortsAnchor), 1)
+}
+
 // Every v2 Core runs stackkit-server so the installation's existing router can
 // publish the StackKits MCP on the base host (ADR-0044). The pinned image is
 // only a runtime base: the executable is the stackkit-server binary of the

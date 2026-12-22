@@ -35,8 +35,8 @@ type runtimeListenerPhysicalBinding struct {
 	owner   string
 }
 
-func normalizeRuntimeListenerContracts(unit map[string]any, path string) error {
-	listeners, err := objectListOptional(unit, "runtimeListeners")
+func normalizeRuntimeListenerContracts(unit map[string]any, path, kitSlug string) error {
+	listeners, err := projectKitRuntimeListeners(unit, path, kitSlug)
 	if err != nil {
 		return err
 	}
@@ -61,6 +61,38 @@ func normalizeRuntimeListenerContracts(unit map[string]any, path string) error {
 	})
 	unit["runtimeListeners"] = objectMapsAsAny(normalized)
 	return nil
+}
+
+// projectKitRuntimeListeners keeps the listeners a render unit has in a plan of
+// kitSlug: every declaration without kitRefs and those that name the Kit. It
+// removes kitRefs, so a plan carries only its own listeners and no other
+// Kit's. The declarations of unit itself stay unchanged.
+func projectKitRuntimeListeners(unit map[string]any, path, kitSlug string) ([]map[string]any, error) {
+	declarations, err := objectListOptional(unit, "runtimeListeners")
+	if err != nil {
+		return nil, err
+	}
+	listeners := make([]map[string]any, 0, len(declarations))
+	for index, declaration := range declarations {
+		if _, limited := declaration["kitRefs"]; !limited {
+			listeners = append(listeners, declaration)
+			continue
+		}
+		kitRefs, err := stringListField(declaration, fmt.Sprintf("%s.runtimeListeners[%d]", path, index), "kitRefs", true)
+		if err != nil {
+			return nil, err
+		}
+		if !contains(kitRefs, kitSlug) {
+			continue
+		}
+		listener, err := cloneObject(declaration, true)
+		if err != nil {
+			return nil, err
+		}
+		delete(listener, "kitRefs")
+		listeners = append(listeners, listener)
+	}
+	return listeners, nil
 }
 
 func buildRuntimeListeners(modules, routes []any, inventory map[string]any) ([]any, error) {

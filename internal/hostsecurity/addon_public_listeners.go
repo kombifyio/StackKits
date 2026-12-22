@@ -8,6 +8,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/federationdataplane"
 )
 
 // SetAddOnPublicListeners opens (or, with empty lists, closes) the public
@@ -17,8 +19,58 @@ import (
 // false; a live table that differs from its record is refused, never
 // replaced. The policy is recorded, so baseline repairs keep the ports.
 func (e Engine) SetAddOnPublicListeners(ctx context.Context, tcp, udp []int) (bool, error) {
+	tcp, udp = sortedUniquePorts(tcp), sortedUniquePorts(udp)
+	return e.amendHomeFirewall(ctx, func(policy *FirewallPolicy) bool {
+		current := policy.normalized()
+		if slices.Equal(tcp, current.AddOnPublicTCP) && slices.Equal(udp, current.AddOnPublicUDP) {
+			return false
+		}
+		policy.AddOnPublicTCP, policy.AddOnPublicUDP = tcp, udp
+		return true
+	})
+}
+
+// SetInterSiteLink admits the service port of a Modern Homelab's inter-site
+// link on its WireGuard interface and this node's tunnel address in the
+// StackKits Home firewall, or closes it with two empty values, under the same
+// rules as SetAddOnPublicListeners. A baseline repair reads the link from the
+// relay's descriptor instead, so it also admits a link that was applied before
+// there was a firewall.
+func (e Engine) SetInterSiteLink(ctx context.Context, link, address string) (bool, error) {
+	return e.amendHomeFirewall(ctx, func(policy *FirewallPolicy) bool {
+		if policy.InterSiteLink == link && policy.InterSiteAddress == address {
+			return false
+		}
+		policy.InterSiteLink, policy.InterSiteAddress = link, address
+		return true
+	})
+}
+
+// interSiteLink is the interface and tunnel address of the link whose relay
+// this Home node runs, or empty. A descriptor that cannot be read admits
+// nothing.
+func (e Engine) interSiteLink() (link, address string) {
+	if relay, ok := e.interSiteRelay(); ok && relay.Role == federationdataplane.RoleHome {
+		return relay.Link, relay.Listen.Addr().String()
+	}
+	return "", ""
+}
+
+func (e Engine) interSiteRelay() (federationdataplane.Descriptor, bool) {
+	raw, err := e.Host.ReadFile(federationdataplane.DescriptorPath)
+	if err != nil {
+		return federationdataplane.Descriptor{}, false
+	}
+	relay, err := federationdataplane.Decode(raw)
+	return relay, err == nil && relay.Active
+}
+
+// amendHomeFirewall changes one owner's part of the recorded Home firewall.
+// change reports whether it changed the policy; without a change a live table
+// stays as it is.
+func (e Engine) amendHomeFirewall(ctx context.Context, change func(*FirewallPolicy) bool) (bool, error) {
 	if e.Host.Geteuid() != 0 {
-		return false, errors.New("opening an add-on's public ports requires root")
+		return false, errors.New("changing the Home firewall requires root")
 	}
 	unlock, err := e.lockFirewall()
 	if err != nil {
@@ -53,11 +105,9 @@ func (e Engine) SetAddOnPublicListeners(ctx context.Context, tcp, udp []int) (bo
 	if query.ExitCode == 0 && normalizeRuleset(query.Stdout) != normalizeRuleset(policy.Render()) {
 		return false, errors.New("Home firewall differs from its recorded ownership; refusing to replace it (run stackkit host security repair)")
 	}
-	tcp, udp = sortedUniquePorts(tcp), sortedUniquePorts(udp)
-	if slices.Equal(tcp, policy.normalized().AddOnPublicTCP) && slices.Equal(udp, policy.normalized().AddOnPublicUDP) && query.ExitCode == 0 {
+	if !change(&policy) && query.ExitCode == 0 {
 		return true, nil
 	}
-	policy.AddOnPublicTCP, policy.AddOnPublicUDP = tcp, udp
 	if err := policy.Validate(); err != nil {
 		return false, err
 	}

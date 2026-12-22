@@ -182,33 +182,7 @@ func writeState(root, path string, value any) error {
 		return err
 	}
 	raw, _ = json.Marshal(state)
-	fs, err := confinedfs.Open(root)
-	if err != nil {
-		return err
-	}
-	defer fs.Close()
-	tx, err := fs.BeginTransaction()
-	if err != nil {
-		return err
-	}
-	defer tx.Close()
-	dir := filepath.ToSlash(filepath.Dir(path))
-	if err = tx.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	view, err := fs.View(".")
-	if err != nil {
-		return err
-	}
-	result, err := view.WriteAtomic0600(path, raw)
-	if err != nil {
-		return err
-	}
-	if !result.Installed || !result.FileSynced {
-		return errors.New("control: custody not durable")
-	}
-	_, err = tx.SyncDirectory(dir)
-	return err
+	return writePrivate(root, path, raw)
 }
 
 func hashBytes(raw []byte) string {

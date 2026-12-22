@@ -167,6 +167,7 @@ type publicTLSExecutorRouteTLS struct {
 // handles only; material bytes and ACME credentials never enter this value.
 type PublicTLSExecutorArtifact struct {
 	StackID string
+	KitSlug string
 	SiteRef string
 	NodeRef string
 	Profile PublicTLSRuntimeProfile
@@ -387,6 +388,7 @@ func ValidatePublicTLSExecutorArtifact(raw []byte, siteRef, nodeRef string) (Pub
 	projection := document.PlanInputs.PublicTLS
 	result := PublicTLSExecutorArtifact{
 		StackID: document.PlanInputs.StackID,
+		KitSlug: document.PlanInputs.Kit.Slug,
 		SiteRef: siteRef,
 		NodeRef: nodeRef,
 		Profile: PublicTLSRuntimeProfile{

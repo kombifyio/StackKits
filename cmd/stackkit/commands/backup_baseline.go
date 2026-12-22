@@ -5,16 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
-	"github.com/kombifyio/stackkits/internal/logging"
-	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/spf13/cobra"
 )
 
@@ -175,24 +171,24 @@ func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
 	reportBackupBaseline(result, err)
 }
 
-// ensureBackupAfterUpgrade lets the installed target release carry the local
-// backup forward. Its Apply ran as a joined child from a temporary copy, and
-// the timer has to call the installed CLI, so only that CLI can bind it. The
-// upgrade is already committed and verified; a failure is reported and the
-// next Apply or timer run tries again.
-func ensureBackupAfterUpgrade(ctx context.Context, workspace string, receipt releaseindex.Receipt) {
-	installed := filepath.Join(receipt.InstallDir, executorRecoveryBinaryPath(receipt.Platform))
-	args := append(publicUpgradeCommandPrefix(workspace, specFile), "backup", "ensure")
-	output, err := exec.CommandContext(ctx, installed, args...).CombinedOutput() // #nosec G204 -- the verified installed release of this upgrade; no PATH lookup or shell.
-	if err == nil {
+// ensureBackupAfterUpgrade carries the local backup forward once the upgrade is
+// committed and verified. Its Apply ran as a joined child from a temporary
+// copy, and the timer has to call an installed command that belongs to the
+// upgraded homelab, so only a running command of the target release can bind
+// it. A command of the previous release cannot read the new generation: the
+// upgrade names the steps that update it and start the backup instead. A
+// failure is reported and the next Apply or timer run tries again.
+func ensureBackupAfterUpgrade(ctx context.Context, workspace, target string) {
+	if !runningRelease(target) {
 		return
 	}
-	detail := strings.TrimSpace(logging.RedactText(string(output)))
-	if detail == "" {
-		detail = err.Error()
-	}
-	printWarning("the upgrade succeeded, but its local backup was not carried forward: %s; run `%s backup ensure` in %s", detail, installed, workspace)
-	rolloutFailure("backup-configure", fmt.Errorf("carry the local backup forward after the upgrade: %w", err))
+	result, err := ensureBackupBaseline(ctx, workspace)
+	reportBackupBaseline(result, err)
+}
+
+// runningRelease reports whether this command is the given public release.
+func runningRelease(target string) bool {
+	return strings.TrimPrefix(version, "v") == strings.TrimPrefix(target, "v")
 }
 
 func reportBackupBaseline(result backupBaselineResult, err error) {

@@ -34,6 +34,10 @@ const (
 	// Me registration: the first Apply of a kombify.me homelab happens before
 	// the connector can start, and `stackkit reach enable --kombify-me` follows.
 	HomePrivateRemoteAccessPathMeRegistration = "kombify-me-registration"
+	// HomePrivateRemoteAccessPathNone is a Modern Homelab Home that has no
+	// reach path and no route that needs one: nothing outside the home
+	// network reaches it through this capability.
+	HomePrivateRemoteAccessPathNone = "none"
 )
 
 // HomePrivateRemoteAccessObservation names the remote reach path that realizes
@@ -75,6 +79,31 @@ func (o osHomePrivateRemoteAccessOperations) RequireReachPath(context.Context) (
 		"for a kombify.me homelab run 'stackkit reach registration enroll --email <email>' (or 'stackkit reach registration set --base <base> --key-file <file>') and then 'sudo stackkit reach enable --kombify-me'; " +
 		"for your own Cloudflare Tunnel or a Wallet-delivered token apply once without the remote-private route, run 'sudo stackkit reach enable --owner-token-file <file>' " +
 		"or '--wallet-item <tenant>/<item>', and apply again. Without a reach path the route would be reachable from the LAN only")
+}
+
+type modernHomePrivateRemoteAccessOperations struct {
+	reach              HomePrivateRemoteAccessOperations
+	remotePrivateRoute bool
+	now                func() time.Time
+}
+
+// NewModernHomePrivateRemoteAccessOperations is the owner on a Modern
+// Homelab's Home. The Modern Kit always requires the capability, also when
+// no route is exposed remote-private. It reports the node's reach path when
+// one exists and refuses as the standalone owner does when a remote-private
+// route needs one; without such a route it reports that nothing is set up.
+func NewModernHomePrivateRemoteAccessOperations(workspace string, remotePrivateRoute bool) HomePrivateRemoteAccessOperations {
+	return modernHomePrivateRemoteAccessOperations{
+		reach: NewOSHomePrivateRemoteAccessOperations(workspace), remotePrivateRoute: remotePrivateRoute, now: time.Now,
+	}
+}
+
+func (o modernHomePrivateRemoteAccessOperations) RequireReachPath(ctx context.Context) (HomePrivateRemoteAccessObservation, error) {
+	observation, err := o.reach.RequireReachPath(ctx)
+	if err == nil || o.remotePrivateRoute {
+		return observation, err
+	}
+	return HomePrivateRemoteAccessObservation{Path: HomePrivateRemoteAccessPathNone, ObservedAt: o.now().UTC().Format(time.RFC3339Nano)}, nil
 }
 
 // HomePrivateRemoteAccessAuthority is service-owned catalog authority selected

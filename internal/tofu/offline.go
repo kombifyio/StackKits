@@ -23,6 +23,7 @@ import (
 const (
 	ProvidersDirEnv               = "STACKKIT_TOFU_PROVIDERS_DIR"
 	ProvidersDirName              = "providers"
+	KeptProviderMirrorsDirName    = "provider-mirrors"
 	ProviderRegistryHost          = "registry.opentofu.org"
 	PinnedLocalProviderVersion    = "2.5.3"
 	PinnedDockerProviderVersion   = "4.6.0"
@@ -263,6 +264,20 @@ func VerifyReleaseProviderMirror(dir string, manifest []byte) error {
 // carries, without validating them.
 func ReadProviderManifest(dir string) ([]byte, error) {
 	return readProviderMetadata(filepath.Join(dir, ProviderManifestFile))
+}
+
+// KeptProviderMirrorsDir is the directory in which an upgrade keeps the
+// verified provider mirrors of releases whose provider set differs from the
+// installation's.
+func KeptProviderMirrorsDir(workspace string) string {
+	return filepath.Join(workspace, ".stackkit", KeptProviderMirrorsDirName)
+}
+
+// KeptProviderMirror is where an upgrade keeps the verified mirror of exactly
+// this provider manifest.
+func KeptProviderMirror(workspace string, manifest []byte) string {
+	sum := sha256.Sum256(manifest)
+	return filepath.Join(KeptProviderMirrorsDir(workspace), "sha256-"+hex.EncodeToString(sum[:]))
 }
 
 // OfflineCLIConfigMirror returns the mirror path of a configuration that is

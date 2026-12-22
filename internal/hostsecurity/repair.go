@@ -575,6 +575,7 @@ func (r *repairer) firewallPolicyFor() FirewallPolicy {
 		// connector runs yet: the rule exists before the first relay does.
 		RemoteConnectorIsolation: true,
 	}
+	policy.InterSiteLink, policy.InterSiteAddress = r.engine.interSiteLink()
 	if record := r.obs.recordedFirewall(); record != nil {
 		policy.Containers = record.Policy.Containers
 		// Add-on public ports stay until the add-on clears them.

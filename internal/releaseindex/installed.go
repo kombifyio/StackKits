@@ -142,3 +142,28 @@ func readInstalledFileBounded(filePath string, limit int64) ([]byte, error) {
 	}
 	return buffer.Bytes(), nil
 }
+
+// installedAssetSource serves the files of one installed release from its
+// cache and everything else from the release source. The caller still verifies
+// every digest and the attestation of what it fetches.
+type installedAssetSource struct {
+	Source
+	files map[string]string
+}
+
+// NewInstalledAssetSource lets a later inspection of a release that was just
+// installed read its files without downloading them again.
+func NewInstalledAssetSource(source Source, asset Asset, installDir string) Source {
+	files := make(map[string]string, 3)
+	for _, blob := range []Blob{asset.Archive, asset.SBOM, asset.Attestation.Blob} {
+		files[blob.URL] = filepath.Join(installDir, blob.Name)
+	}
+	return installedAssetSource{Source: source, files: files}
+}
+
+func (source installedAssetSource) Fetch(ctx context.Context, location string, limit int64) ([]byte, error) {
+	if file, installed := source.files[location]; installed {
+		return readInstalledFileBounded(file, limit)
+	}
+	return source.Source.Fetch(ctx, location, limit)
+}

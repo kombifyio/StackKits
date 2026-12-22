@@ -206,7 +206,10 @@ type architectureV2RuntimeVerifySummary struct {
 	// bridge observability owners of every node: this node's as checked, the
 	// other server's as its responsibility.
 	FederationContracts []nativehost.FederationContractObservation `json:"federationContracts,omitempty"`
-	cloud               *nativehost.CloudCoreVerifyObservation
+	// ModernOwners lists the control agent, private remote access and
+	// publication of a Modern Homelab per node.
+	ModernOwners []architectureV2ModernOwnerSummary `json:"modernOwners,omitempty"`
+	cloud        *nativehost.CloudCoreVerifyObservation
 }
 
 // architectureV2WorkloadVerifySummary is one applied add-on workload running
@@ -329,8 +332,10 @@ func expectedArchitectureV2OpenTofuStateRoots(workspaceRoot string, plan generat
 		coreRuntimeDirs[binding.ModuleRef] = binding.RuntimeDir
 	}
 	contractRoots := map[string]struct{}{
-		string(architecturev2.ProductRuntimeOwnerBridgeOriginMTLS): {},
-		string(architecturev2.ProductRuntimeOwnerFederationLink):   {},
+		string(architecturev2.ProductRuntimeOwnerBridgeOriginMTLS):       {},
+		string(architecturev2.ProductRuntimeOwnerFederationLink):         {},
+		string(architecturev2.ProductRuntimeOwnerFederationControlAgent): {},
+		string(architecturev2.ProductRuntimeOwnerBridgePublication):      {},
 	}
 	byRoot := make(map[string]opentofu.ExpectedStateRoot)
 	add := func(root, moduleRef, instanceRef string) error {
@@ -1038,6 +1043,12 @@ func printArchitectureV2VerifyReport(w io.Writer, report architectureV2VerifyRep
 	for _, contract := range report.Runtime.FederationContracts {
 		if _, err := fmt.Fprintf(w, "Federation %s on %s/%s: %s (%s)\n",
 			contract.Owner, contract.SiteRef, contract.NodeRef, contract.Status, contract.Message); err != nil {
+			return err
+		}
+	}
+	for _, owner := range report.Runtime.ModernOwners {
+		if _, err := fmt.Fprintf(w, "Modern %s on %s/%s: %s (%s)\n",
+			owner.Owner, owner.SiteRef, owner.NodeRef, owner.Status, owner.Message); err != nil {
 			return err
 		}
 	}

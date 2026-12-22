@@ -195,9 +195,10 @@ func (r Runtime) InspectStates(ctx context.Context, expected []ExpectedStateRoot
 	if err != nil {
 		return nil, err
 	}
+	keptMirror := r.keptProviderMirror()
 	inspections := make([]StateInspection, len(roots))
 	for index, portableRoot := range roots {
-		inspection, err := r.inspectState(ctx, portableRoot, binary, providers.Directory())
+		inspection, err := r.inspectState(ctx, portableRoot, binary, providers.Directory(), keptMirror)
 		if err != nil {
 			return nil, fmt.Errorf("inspect OpenTofu state root %s: %w", portableRoot, err)
 		}
@@ -238,10 +239,40 @@ func requirePlainDirectory(filename string) error {
 	return nil
 }
 
-func (r Runtime) inspectState(ctx context.Context, portableRoot, binary, providers string) (StateInspection, error) {
+// keptProviderMirror returns the copy of exactly this CLI's provider manifest an
+// upgrade kept in this workspace, or "" when there is none that verifies. After
+// an upgrade the roots stay bound to that copy until the next Apply.
+func (r Runtime) keptProviderMirror() string {
+	workspace, err := filepath.Abs(r.WorkspaceRoot)
+	if err != nil {
+		return ""
+	}
+	manifest := tofu.CanonicalProviderManifest()
+	mirror := tofu.KeptProviderMirror(workspace, manifest)
+	for _, directory := range []string{filepath.Join(workspace, ".stackkit"), tofu.KeptProviderMirrorsDir(workspace), mirror} {
+		if err := requirePlainDirectory(directory); err != nil {
+			return ""
+		}
+	}
+	if err := tofu.VerifyReleaseProviderMirror(mirror, manifest); err != nil {
+		return ""
+	}
+	return mirror
+}
+
+func boundToProviderMirror(cliConfig []byte, mirrors ...string) bool {
+	for _, mirror := range mirrors {
+		if mirror != "" && bytes.Equal(cliConfig, tofu.OfflineCLIConfig(mirror)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Runtime) inspectState(ctx context.Context, portableRoot, binary, providers, keptMirror string) (StateInspection, error) {
 	root := filepath.Join(r.WorkspaceRoot, filepath.FromSlash(portableRoot))
 	cliConfig, exists, err := readBoundedRegularFile(filepath.Join(root, CLIConfigFile), 1<<20)
-	if err != nil || !exists || !bytes.Equal(cliConfig, tofu.OfflineCLIConfig(providers)) {
+	if err != nil || !exists || !boundToProviderMirror(cliConfig, providers, keptMirror) {
 		clear(cliConfig)
 		return StateInspection{}, errors.New("current OpenTofu root is not bound to the packaged offline provider closure")
 	}

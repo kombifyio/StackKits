@@ -29,16 +29,20 @@ const (
 // control policy handed to a service-owned Operations implementation. It has
 // no endpoint, credential, tunnel, provider, lease, or LAN authority.
 type FederationControlAgentApplyPolicy struct {
-	PolicyDigest        string                                                 `json:"policyDigest"`
-	StackID             string                                                 `json:"stackId"`
-	SiteRef             string                                                 `json:"siteRef"`
-	NodeRef             string                                                 `json:"nodeRef"`
-	SiteKind            string                                                 `json:"siteKind"`
-	ExecutionChannelRef string                                                 `json:"executionChannelRef"`
-	EvaluatedAt         string                                                 `json:"evaluatedAt"`
-	ContractHash        string                                                 `json:"contractHash"`
-	Actions             []architecturev2renderer.FederationControlAgentAction  `json:"actions"`
-	Partition           architecturev2renderer.FederationControlAgentPartition `json:"partition"`
+	PolicyDigest        string `json:"policyDigest"`
+	StackID             string `json:"stackId"`
+	SiteRef             string `json:"siteRef"`
+	NodeRef             string `json:"nodeRef"`
+	SiteKind            string `json:"siteKind"`
+	ExecutionChannelRef string `json:"executionChannelRef"`
+	EvaluatedAt         string `json:"evaluatedAt"`
+	ContractHash        string `json:"contractHash"`
+	// ArtifactDigest is the digest of the applied CUE control-agent artifact.
+	// Verify rebuilds it from the sealed applied request; the policy digest
+	// also binds the per-step request digest, which Verify cannot rebuild.
+	ArtifactDigest string                                                 `json:"artifactDigest,omitempty"`
+	Actions        []architecturev2renderer.FederationControlAgentAction  `json:"actions"`
+	Partition      architecturev2renderer.FederationControlAgentPartition `json:"partition"`
 }
 
 type FederationControlAgentExpectation = FederationControlAgentApplyPolicy
@@ -171,7 +175,7 @@ func (e *FederationControlAgentExecutor) Execute(ctx context.Context, request ru
 
 func validateFederationControlAgentRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority FederationControlAgentAuthority, evaluatedAt time.Time) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, FederationControlAgentApplyPolicy, error) {
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
-	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.AccessBindings) != 0 || len(request.Artifacts) != 1 || !validCoreHostBootstrapDigest(request.RequestDigest) {
+	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.AccessBindings) != 0 || !validCoreHostBootstrapDigest(request.RequestDigest) {
 		return emptyTarget, emptyHealth, FederationControlAgentApplyPolicy{}, errors.New("federation control-agent executor requires one sealed runtime, health target, artifact, and no access binding")
 	}
 	target := request.RuntimeTargets[0]
@@ -192,13 +196,18 @@ func validateFederationControlAgentRequest(request runtimeexecutor.ExecutionRequ
 		return emptyTarget, emptyHealth, FederationControlAgentApplyPolicy{}, errors.New("runtime target does not bind the exact node-local federation control-agent artifact")
 	}
 	health := request.HealthTargets[0]
-	if health.RequirementID != federationControlAgentHealthSourceRef+"/"+instance || health.SourceRef != federationControlAgentHealthSourceRef ||
+	// The compiler names a module postcondition module-<module>-<source>-node-<node>.
+	if health.RequirementID != "module-"+federationControlAgentModuleRef+"-"+federationControlAgentHealthSourceRef+"-node-"+binding.NodeRef || health.SourceRef != federationControlAgentHealthSourceRef ||
 		health.ContractHash != authority.HealthContractHash || health.Phase != "post-apply" || health.Kind != "contract" ||
 		health.TargetKind != "module" || health.TargetRef != federationControlAgentModuleRef || health.RouteRef != "" || health.BackendPoolRef != "" ||
 		!slices.Equal(health.SiteRefs, target.SiteRefs) || !slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, FederationControlAgentApplyPolicy{}, errors.New("health target is not the exact federation control-agent postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, artifactID)
+	if err != nil {
+		return emptyTarget, emptyHealth, FederationControlAgentApplyPolicy{}, fmt.Errorf("federation control-agent executor: %w", err)
+	}
 	if artifact.ID != artifactID || artifact.Kind != "native-config" || artifact.Format != "json" || artifact.Mode != "0640" ||
 		artifact.OwnerKind != "render-instance" || artifact.OwnerRef != instance || artifact.OwnerContractHash != target.UnitContractHash ||
 		artifact.ProviderRef != federationControlAgentProviderRef || artifact.ProviderContractHash != target.ProviderContractHash ||
@@ -231,7 +240,7 @@ func validateFederationControlAgentRequest(request runtimeexecutor.ExecutionRequ
 		return emptyTarget, emptyHealth, FederationControlAgentApplyPolicy{}, fmt.Errorf("bind federation control-agent policy: %w", err)
 	}
 	policySum := sha256.Sum256(digestInput)
-	return target, health, FederationControlAgentApplyPolicy{PolicyDigest: "sha256:" + hex.EncodeToString(policySum[:]), StackID: governed.StackID, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef, SiteKind: governed.SiteKind, ExecutionChannelRef: binding.ExecutionChannelRef, EvaluatedAt: evaluatedAt.Format(time.RFC3339Nano), ContractHash: governed.ContractHash, Actions: append([]architecturev2renderer.FederationControlAgentAction(nil), governed.Actions...), Partition: governed.Partition}, nil
+	return target, health, FederationControlAgentApplyPolicy{PolicyDigest: "sha256:" + hex.EncodeToString(policySum[:]), StackID: governed.StackID, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef, SiteKind: governed.SiteKind, ExecutionChannelRef: binding.ExecutionChannelRef, EvaluatedAt: evaluatedAt.Format(time.RFC3339Nano), ContractHash: governed.ContractHash, ArtifactDigest: artifact.Digest, Actions: append([]architecturev2renderer.FederationControlAgentAction(nil), governed.Actions...), Partition: governed.Partition}, nil
 }
 
 func cloneFederationControlAgentPolicy(policy FederationControlAgentApplyPolicy) FederationControlAgentApplyPolicy {
@@ -260,3 +269,53 @@ func validFederationControlAgentObservation(observation FederationControlAgentOb
 }
 
 var _ runtimeexecutor.Executor = (*FederationControlAgentExecutor)(nil)
+
+// FederationControlAgentRecordExpectation is what this node's control-agent
+// record must hold for the sealed applied request: the stack, the applied
+// artifact digest, the provider contract and the closed action list.
+type FederationControlAgentRecordExpectation struct {
+	StackID        string
+	ArtifactDigest string
+	ContractHash   string
+	Actions        []architecturev2renderer.FederationControlAgentAction
+}
+
+// AppliedFederationControlAgentRecord selects this node's control-agent
+// target and artifact from the sealed applied request and returns the
+// record they require. It reads no host state.
+func AppliedFederationControlAgentRecord(applied runtimeexecutor.ExecutionRequest, binding LocalTargetBinding) (FederationControlAgentRecordExpectation, error) {
+	var target *runtimeexecutor.RuntimeTarget
+	for index := range applied.RuntimeTargets {
+		candidate := applied.RuntimeTargets[index]
+		if candidate.ModuleRef != federationControlAgentModuleRef || !slices.Equal(candidate.NodeRefs, []string{binding.NodeRef}) {
+			continue
+		}
+		if target != nil {
+			return FederationControlAgentRecordExpectation{}, errors.New("applied request has more than one control-agent target on this node")
+		}
+		target = &candidate
+	}
+	instance := federationControlAgentUnitRef + "-node-" + binding.NodeRef
+	if target == nil || !slices.Equal(target.SiteRefs, []string{binding.SiteRef}) || target.ExecutionChannelRef != binding.ExecutionChannelRef ||
+		target.InstanceRef != instance || !slices.Equal(target.ArtifactRefs, []string{federationControlAgentArtifactPrefix + instance}) {
+		return FederationControlAgentRecordExpectation{}, errors.New("applied request holds no exact control-agent target of this server")
+	}
+	for _, artifact := range applied.Artifacts {
+		if artifact.ID != target.ArtifactRefs[0] {
+			continue
+		}
+		sum := sha256.Sum256(artifact.Content)
+		if len(artifact.Content) == 0 || len(artifact.Content) > federationControlAgentMaxArtifactSize || artifact.Digest != "sha256:"+hex.EncodeToString(sum[:]) {
+			return FederationControlAgentRecordExpectation{}, errors.New("applied control-agent artifact digest does not match its content")
+		}
+		governed, err := architecturev2renderer.ValidateFederationControlAgentExecutorArtifact(artifact.Content, binding.SiteRef, binding.NodeRef)
+		if err != nil {
+			return FederationControlAgentRecordExpectation{}, fmt.Errorf("validate the applied control-agent policy: %w", err)
+		}
+		return FederationControlAgentRecordExpectation{
+			StackID: governed.StackID, ArtifactDigest: artifact.Digest, ContractHash: governed.ContractHash,
+			Actions: append([]architecturev2renderer.FederationControlAgentAction(nil), governed.Actions...),
+		}, nil
+	}
+	return FederationControlAgentRecordExpectation{}, errors.New("applied request lost the control-agent artifact of this server")
+}

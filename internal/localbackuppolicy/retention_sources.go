@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -82,6 +83,29 @@ func (policy Policy) SnapshotSources() ([]SnapshotSource, error) {
 		}
 	}
 	return result, nil
+}
+
+// CoreSnapshotSources narrows SnapshotSources to the volumes of the Core itself.
+// It stays nil for a historical whole-root policy.
+func (policy Policy) CoreSnapshotSources() ([]SnapshotSource, error) {
+	all, err := policy.SnapshotSources()
+	if err != nil || all == nil {
+		return nil, err
+	}
+	profile, err := coreProfile(policy.Source.CoreModuleRef)
+	if err != nil {
+		return nil, err
+	}
+	core := make([]SnapshotSource, 0, len(profile.managedVolumeNames))
+	for _, source := range all {
+		if slices.Contains(profile.managedVolumeNames, source.VolumeName) {
+			core = append(core, source)
+		}
+	}
+	if len(core) != len(profile.managedVolumeNames) {
+		return nil, fmt.Errorf("Core backup selection is incomplete")
+	}
+	return core, nil
 }
 
 // ClassifiedSnapshotSources also admits lookup of signed historical class

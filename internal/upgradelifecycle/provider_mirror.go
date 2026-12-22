@@ -2,8 +2,6 @@ package upgradelifecycle
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -32,7 +30,7 @@ import (
 // stackkit.tofurc, and a release refuses a root bound to another path.
 const (
 	releaseProviderMirrorFile = "stackkit-provider-mirror"
-	providerMirrorsDir        = "provider-mirrors"
+	providerMirrorsDir        = tofu.KeptProviderMirrorsDirName
 	maxProviderMirrorPathSize = 4 << 10
 	maxProviderMirrorFiles    = 2_000
 	maxProviderMirrorBytes    = int64(1 << 30)
@@ -115,18 +113,13 @@ func releaseWorkspaceRoot(receipt releaseindex.Receipt) (string, error) {
 	return filepath.Dir(stackkitDir), nil
 }
 
-func providerMirrorsRoot(workspace string) string {
-	return filepath.Join(workspace, ".stackkit", providerMirrorsDir)
-}
-
 // ensureDurableProviderMirror keeps the verified mirror of one manifest at
 // .stackkit/provider-mirrors/sha256-<manifest digest>. An existing copy is
 // reused only when it still verifies; a copy that does not is refused, never
 // repaired in place, because current roots may be bound to it.
 func ensureDurableProviderMirror(workspace, extracted string, manifest []byte) (string, error) {
-	sum := sha256.Sum256(manifest)
-	root := providerMirrorsRoot(workspace)
-	target := filepath.Join(root, "sha256-"+hex.EncodeToString(sum[:]))
+	root := tofu.KeptProviderMirrorsDir(workspace)
+	target := tofu.KeptProviderMirror(workspace, manifest)
 	if _, err := os.Lstat(target); err == nil {
 		if err := requirePlainProviderMirrorDir(target); err != nil {
 			return "", err
@@ -378,10 +371,10 @@ func recoveredReleaseProviderMirror(workspace string, executable []byte) (string
 	if installed, ok := installationProviderMirror(); ok {
 		candidates = append(candidates, installed)
 	}
-	if entries, err := os.ReadDir(providerMirrorsRoot(workspace)); err == nil {
+	if entries, err := os.ReadDir(tofu.KeptProviderMirrorsDir(workspace)); err == nil {
 		for _, entry := range entries {
 			if entry.IsDir() && entry.Type()&os.ModeSymlink == 0 && strings.HasPrefix(entry.Name(), "sha256-") {
-				candidates = append(candidates, filepath.Join(providerMirrorsRoot(workspace), entry.Name()))
+				candidates = append(candidates, filepath.Join(tofu.KeptProviderMirrorsDir(workspace), entry.Name()))
 			}
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"reflect"
 	"slices"
@@ -73,9 +74,8 @@ type LinkLeaseSignResult struct {
 }
 
 // LinkLeaseInstallResult is the result of `federation link lease install`.
-// Kernel is "installed" when the peer set was refreshed, or "pending-apply"
-// when the guard table does not exist yet and Apply takes the timeout from
-// the custody.
+// Kernel is "installed" when the kernel link holds the lease, or "pending-apply"
+// when the link is not up and the next Apply creates it from the custody.
 type LinkLeaseInstallResult struct {
 	FabricRef      string `json:"fabricRef"`
 	IssuedAt       string `json:"issuedAt"`
@@ -181,63 +181,112 @@ func (o *OSFederationLinkOperations) SignLease(binding *LinkBinding, validFor ti
 
 // InstallLease installs Home's lease on this node (design 4.3). On Home it
 // takes the pin lock, then the link lock; every check runs under the link
-// lock, in the order of brief S1b item 8. When the guard table exists, one
-// nft transaction replaces the peer element with the lease's timeout and a
-// readback proves it; without the table only the custody records the lease
-// for the next Apply. The custody is written only after every check and a
-// good readback, so a failed install changes nothing on disk. now is the
-// time of the call; the checks advance it by the time spent waiting for the
-// locks.
+// lock, in the order of brief S1b item 8. When the link is active and its guard
+// table exists, one nft transaction replaces the peer element with the lease's
+// timeout and a readback proves it; otherwise only the custody records the
+// lease for the next Apply, because the kernel may still hold the previous
+// peer's key. The custody is written only after every check and a good
+// readback, so a refused lease changes nothing on disk. now is the time of the
+// call; the checks advance it by the time spent waiting for the locks.
+//
+// With the lease stored, an active link follows it: its relay gets the new end,
+// and a link that did not come back after a restart of this node, because its
+// lease had ended or its clock never reports to be synchronized, comes back as
+// the last Apply left it.
 func (o *OSFederationLinkOperations) InstallLease(ctx context.Context, binding *LinkBinding, raw []byte, now time.Time) (LinkLeaseInstallResult, error) {
+	result, record, err := o.storeLease(ctx, binding, raw, now)
+	if err != nil || !record.Activated {
+		return result, err
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := o.followLease(ctx, record, result.Kernel == "installed"); err != nil {
+		slog.Warn("the lease is installed, but the link is not up with it; run stackkit apply", "reason", err)
+		result.Kernel, result.TimeoutSeconds = "pending-apply", 0
+	} else if result.Kernel != "installed" {
+		notAfter, err := exactFederationLinkTime(result.NotAfter)
+		if err != nil {
+			return LinkLeaseInstallResult{}, err
+		}
+		result.Kernel, result.TimeoutSeconds = "installed", leaseKernelTimeout(notAfter, time.Now())
+	}
+	return result, nil
+}
+
+// followLease takes an active link along with its new lease: an open one gets a
+// relay with the new end, a closed one is brought back. guarded says that the
+// guard already holds the lease.
+func (o *OSFederationLinkOperations) followLease(ctx context.Context, record federationLinkCustody, guarded bool) error {
+	// A boot unit that is still trying ends here, so what follows is this
+	// call's alone.
+	if err := o.haltLinkBoot(ctx, false); err != nil {
+		return err
+	}
+	up, err := o.linkUp(ctx, WireGuardFabricInterface(record.FabricRef))
+	if err != nil {
+		return err
+	}
+	if up && guarded {
+		return o.extendRelay(ctx, record)
+	}
+	return o.reopenLink(ctx)
+}
+
+// storeLease checks the lease, renews the peer element of an open link with it
+// and stores it.
+func (o *OSFederationLinkOperations) storeLease(ctx context.Context, binding *LinkBinding, raw []byte, now time.Time) (LinkLeaseInstallResult, federationLinkCustody, error) {
+	refuse := func(err error) (LinkLeaseInstallResult, federationLinkCustody, error) {
+		return LinkLeaseInstallResult{}, federationLinkCustody{}, err
+	}
 	start := time.Now()
 	id, err := loadLinkLocalIdentity(o.root)
 	if err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
 	if _, _, err := resolveLinkBinding(binding, id); err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
 	if id.siteKind == "home" {
 		releasePins, err := fleetmember.LockMemberKeyPins(o.root)
 		if err != nil {
-			return LinkLeaseInstallResult{}, err
+			return refuse(err)
 		}
 		defer releasePins()
 	}
 	release, err := lockFederationLink(o.root, binding.FabricRef)
 	if err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
 	defer release()
 	// Every check and the kernel timeout run at the time after the locks.
 	now = now.Add(time.Since(start))
 	record, err := boundLinkCustody(o.root, id, binding)
 	if err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
 	lease, issued, notAfter, err := o.admitLease(id, record, raw, now)
 	if err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
 	result := LinkLeaseInstallResult{FabricRef: record.FabricRef, IssuedAt: lease.IssuedAt, NotAfter: lease.NotAfter, Kernel: "pending-apply"}
 	name := WireGuardFabricInterface(record.FabricRef)
 	table, err := o.nftTableExists(ctx, name)
 	if err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
-	if table {
+	if table && record.Activated {
 		timeout := leaseKernelTimeout(notAfter, now)
 		if err := o.replacePeerElement(ctx, name, record.Peer.Address, timeout); err != nil {
-			return LinkLeaseInstallResult{}, err
+			return refuse(err)
 		}
 		result.Kernel, result.TimeoutSeconds = "installed", timeout
 	}
 	record.Lease = federationLinkLease{IssuedAt: lease.IssuedAt, NotAfter: lease.NotAfter}
 	record.LastInstalledLeaseIssuedAt = issued.Format(time.RFC3339Nano)
 	if err := writeFederationLinkCustody(o.root, id, record); err != nil {
-		return LinkLeaseInstallResult{}, err
+		return refuse(err)
 	}
-	return result, nil
+	return result, record, nil
 }
 
 // admitLease runs the install checks in order: shape, signature by the
@@ -351,8 +400,9 @@ func (o *OSFederationLinkOperations) replacePeerElement(ctx context.Context, nam
 }
 
 // leasedPeerExpiry reads `nft -j list set inet <iface> peer`: exactly one set
-// named peer holding exactly one element, the peer, with a timeout. It
-// returns the element's expires.
+// named peer holding exactly one element, the peer. It returns the element's
+// expires, which is 0 for one that never does. nft lists no timeout of an
+// element when it equals the set's own, so its absence says nothing.
 func leasedPeerExpiry(raw []byte, name, peer string) (int64, error) {
 	var listing struct {
 		Objects []map[string]json.RawMessage `json:"nftables"`
@@ -376,7 +426,6 @@ func leasedPeerExpiry(raw []byte, name, peer string) (int64, error) {
 		Elements []struct {
 			Elem struct {
 				Val     string `json:"val"`
-				Timeout int64  `json:"timeout"`
 				Expires int64  `json:"expires"`
 			} `json:"elem"`
 		} `json:"elem"`
@@ -384,7 +433,7 @@ func leasedPeerExpiry(raw []byte, name, peer string) (int64, error) {
 	if err := json.Unmarshal(sets[0], &fields); err != nil || fields.Family != "inet" || fields.Name != "peer" || fields.Table != name {
 		return 0, errors.New("the peer set cannot be read back")
 	}
-	if len(fields.Elements) != 1 || fields.Elements[0].Elem.Val != peer || fields.Elements[0].Elem.Timeout <= 0 {
+	if len(fields.Elements) != 1 || fields.Elements[0].Elem.Val != peer {
 		return 0, errors.New("the peer set does not hold exactly the leased peer")
 	}
 	return fields.Elements[0].Elem.Expires, nil

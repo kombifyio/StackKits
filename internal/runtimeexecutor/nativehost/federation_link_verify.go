@@ -15,10 +15,6 @@ import (
 // Refusals of the link's Verify. Each message starts with its code.
 var (
 	ErrLinkHandshakeTimeout = errors.New("link_handshake_timeout: no recent WireGuard handshake with the peer; check that the other node is applied and running and that UDP 51820 reaches the Cloud server")
-	// ErrLinkDataplaneMissing is the result while this release installs no
-	// relay. A relay that is installed but down is another refusal, which
-	// comes with the relay itself.
-	ErrLinkDataplaneMissing = errors.New("link_dataplane_missing: the tunnel is up, but this StackKits release has no relay for its service port 18087 (stackkit-federation-dataplane.service), so the Cloud server cannot reach Home's sign-in state over the link")
 )
 
 const linkStateUnverifiedCode = "link_state_unverified"
@@ -103,12 +99,44 @@ func VerifyAppliedFederationLink(ctx context.Context, request runtimeexecutor.Ex
 	case !validFederationLinkObservation(observation, policy, FederationLinkHandshakeVerified, evaluatedAt, checkedAt):
 		return FederationLinkVerification{}, errors.New("verification observation does not prove the exact federation link")
 	default:
-		// The relay is not part of this release, so there is nothing to probe
-		// and the link cannot be verified as a whole.
-		result.Relay = FederationLinkPartMissing
-		result.fail(ErrLinkDataplaneMissing)
+		if err := verifyLinkRelay(ctx, &result, policy, operations); err != nil {
+			return FederationLinkVerification{}, err
+		}
 	}
 	return result, nil
+}
+
+// verifyLinkRelay proves the relay path of a link whose tunnel is up. A
+// failure of the custody meanwhile (lease, pin, binding) is the
+// configuration's, not the relay's.
+func verifyLinkRelay(ctx context.Context, result *FederationLinkVerification, policy FederationLinkExpectation, operations FederationLinkOperations) error {
+	err := operations.VerifyInterSiteRelay(ctx, cloneFederationLinkPolicy(policy))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	result.ObservedAt = time.Now().UTC().Format(time.RFC3339Nano)
+	switch {
+	case err == nil:
+		result.Relay = FederationLinkPartVerified
+		return nil
+	case errors.Is(err, ErrLinkDataplaneMissing):
+		result.Relay = FederationLinkPartMissing
+	case isLinkRelayFailure(err):
+		result.Relay = FederationLinkPartFailed
+	default:
+		result.Configuration = FederationLinkPartFailed
+	}
+	result.fail(err)
+	return nil
+}
+
+func isLinkRelayFailure(err error) bool {
+	for _, relay := range []error{ErrLinkDataplaneChanged, ErrLinkDataplaneDown, ErrLinkJoinedStateUnavailable, ErrLinkRelayUnanswered, ErrLinkRelayAnswerUnexpected, ErrLinkRelayUnreachable, ErrLinkDockerGateway} {
+		if errors.Is(err, relay) {
+			return true
+		}
+	}
+	return false
 }
 
 // appliedFederationLinkRequest selects this node's link target, its health

@@ -159,8 +159,12 @@ lease must be signed by the pinned Home key, name this node's binding, be
 newer than the installed lease and have at least 60 seconds left. On Home the
 member key of the Cloud must still be pinned. When the link's firewall table
 exists, the peer is admitted again with the lease's timeout and read back;
-before the first apply the lease waits in custody for it. A failed install
-changes nothing; ask Home for a new lease.`, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+before the first apply the lease waits in custody for it. A link that did not
+come back after a restart of this node, because its lease had ended or the
+clock is not known to be synchronized, comes back with the new lease. The
+result is "installed" when the link is up with the lease and "pending-apply"
+when it needs 'stackkit apply'. A refused lease changes nothing; ask Home for
+a new one.`, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		workspace, err := federationWorkspace(getWorkDir())
 		if err != nil {
 			return err

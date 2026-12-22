@@ -187,7 +187,7 @@ func (e *BridgeOriginMTLSExecutor) Execute(ctx context.Context, request runtimee
 
 func validateBridgeOriginMTLSRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority BridgeOriginMTLSAuthority, evaluatedAt time.Time) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, BridgeOriginMTLSApplyPolicy, BridgeOriginMTLSExpectation, error) {
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
-	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.AccessBindings) != 0 || len(request.Artifacts) != 1 {
+	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.AccessBindings) != 0 {
 		return emptyTarget, emptyHealth, BridgeOriginMTLSApplyPolicy{}, BridgeOriginMTLSExpectation{}, errors.New("origin mTLS executor requires exactly one runtime, one health target, one artifact, and no access binding")
 	}
 	if !validCoreHostBootstrapDigest(request.RequestDigest) {
@@ -213,14 +213,19 @@ func validateBridgeOriginMTLSRequest(request runtimeexecutor.ExecutionRequest, b
 		return emptyTarget, emptyHealth, BridgeOriginMTLSApplyPolicy{}, BridgeOriginMTLSExpectation{}, errors.New("runtime target does not bind the exact node-local origin mTLS artifact")
 	}
 	health := request.HealthTargets[0]
-	if health.RequirementID != bridgeOriginMTLSHealthSourceRef+"/"+wantInstance ||
+	// The compiler names a module postcondition module-<module>-<source>-node-<node>.
+	if health.RequirementID != "module-"+bridgeOriginMTLSModuleRef+"-"+bridgeOriginMTLSHealthSourceRef+"-node-"+binding.NodeRef ||
 		health.SourceRef != bridgeOriginMTLSHealthSourceRef || health.ContractHash != authority.HealthContractHash ||
 		health.Phase != "post-apply" || health.Kind != "contract" || health.TargetKind != "module" ||
 		health.TargetRef != bridgeOriginMTLSModuleRef || health.RouteRef != "" || health.BackendPoolRef != "" ||
 		!slices.Equal(health.SiteRefs, target.SiteRefs) || !slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, BridgeOriginMTLSApplyPolicy{}, BridgeOriginMTLSExpectation{}, errors.New("health target is not the exact origin mTLS postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, wantArtifactID)
+	if err != nil {
+		return emptyTarget, emptyHealth, BridgeOriginMTLSApplyPolicy{}, BridgeOriginMTLSExpectation{}, fmt.Errorf("origin mTLS executor: %w", err)
+	}
 	if artifact.ID != wantArtifactID || artifact.Kind != "native-config" || artifact.Format != "json" || artifact.Mode != "0640" ||
 		artifact.OwnerKind != "render-instance" || artifact.OwnerRef != wantInstance ||
 		artifact.OwnerContractHash != target.UnitContractHash || artifact.ProviderRef != bridgeOriginMTLSProviderRef ||

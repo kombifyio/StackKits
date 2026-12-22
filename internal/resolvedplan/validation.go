@@ -82,6 +82,7 @@ type specView struct {
 	legacyComputeTier   bool
 	stackID             string
 	fleetRef            string
+	kitSlug             string
 	kitVersion          string
 	sites               []siteView
 	nodes               []nodeView
@@ -499,7 +500,7 @@ func parseSpec(profile *profileView, definition, spec, inventory map[string]any)
 	}
 	view := &specView{
 		apiVersion: apiVersion, legacyComputeTier: apiVersion == architectureAPIVersionV2Alpha1,
-		stackID: identity.stackID, fleetRef: identity.fleetRef, kitVersion: identity.kitVersion,
+		stackID: identity.stackID, fleetRef: identity.fleetRef, kitSlug: profile.slug, kitVersion: identity.kitVersion,
 		siteByID: make(map[string]siteView, len(siteObjects)),
 		nodeByID: make(map[string]nodeView), siteKinds: make(map[string]struct{}),
 		originalSpec: spec, originalDefinition: definition, originalInventory: inventory,

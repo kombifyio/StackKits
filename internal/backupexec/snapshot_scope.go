@@ -15,3 +15,17 @@ func (e V2Engine) WithApplicationSnapshotScope(workloads []string) (V2Engine, er
 	e.sources = sources
 	return e, nil
 }
+
+// WithCoreSnapshotScope narrows the exact create selection to the Core's own
+// volumes under the same held policy and mount authority.
+func (e V2Engine) WithCoreSnapshotScope() (V2Engine, error) {
+	if e.policy == nil {
+		return V2Engine{}, errors.New("snapshot scope requires held policy")
+	}
+	sources, err := e.policy.CoreSnapshotSources()
+	if err != nil {
+		return V2Engine{}, err
+	}
+	e.sources = sources
+	return e, nil
+}

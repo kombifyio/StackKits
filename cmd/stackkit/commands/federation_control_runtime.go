@@ -43,13 +43,27 @@ func init() {
 		return writeCommandResult(cmd, cmd.CommandPath(), map[string]any{"bound": true, "mutateCapabilities": "unavailable"})
 	}}
 	bind.Flags().StringVar(&bindFile, "file", "", "Owner-reviewed receiver custody JSON; no private keys")
-	withdraw := &cobra.Command{Use: "withdraw", Args: cobra.NoArgs, Short: "Persistently withdraw receiver authority, including existing TLS sessions", RunE: func(cmd *cobra.Command, _ []string) error {
+	withdraw := &cobra.Command{Use: "withdraw", Args: cobra.NoArgs, Short: "Persistently withdraw receiver authority and this node's control-agent record", Long: `Withdraw an admitted receiver, including existing TLS sessions, and delete
+this node's outbound control-agent record (Home Owner or Cloud member).
+Withdrawing what is already gone succeeds. The record is deleted even when the
+receiver custody cannot be read; that error is still reported.
+
+Withdrawal does not wait for a running Apply. If an Apply of this server is
+running, its control-agent step may record the policy again after the
+withdrawal; stackkit verify afterwards reports what is on disk, so run it
+once that Apply has ended and withdraw again if it still shows the control
+agent as verified.`, RunE: func(cmd *cobra.Command, _ []string) error {
 		// Withdrawal must remain available while a remote action holds the
 		// lifecycle lock. The signed custody replacement is atomic.
-		if err := federationcontrol.WithdrawReceiver(getWorkDir()); err != nil {
+		withdrawErr := federationcontrol.WithdrawReceiver(getWorkDir())
+		if errors.Is(withdrawErr, os.ErrNotExist) {
+			withdrawErr = nil
+		}
+		removed, removeErr := federationcontrol.RemoveAgentPolicy(getWorkDir())
+		if err := errors.Join(withdrawErr, removeErr); err != nil {
 			return err
 		}
-		return writeCommandResult(cmd, cmd.CommandPath(), map[string]any{"active": false})
+		return writeCommandResult(cmd, cmd.CommandPath(), map[string]any{"active": false, "agentPolicyRemoved": removed})
 	}}
 	sign := &cobra.Command{Use: "sign", Args: cobra.NoArgs, Short: "Sign one exact short-lived action with current Home custody", RunE: func(cmd *cobra.Command, _ []string) error {
 		var a federationcontrol.Action

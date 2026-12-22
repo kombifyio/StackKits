@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 )
 
@@ -124,6 +126,75 @@ func ObserveStandaloneComposeContainerCustody(
 		return nil, errors.New("standalone Compose operations have an unexpected implementation")
 	}
 	return o.observeContainerCustody(ctx, deployment)
+}
+
+// ObserveHistoricalStandaloneComposeContainerCustody identifies the containers
+// of a workload an earlier release rendered. This release renders the same
+// signed bundle differently or no longer renders it at all, so nothing is
+// rendered here: the release that wrote the project files has verified them
+// live before an upgrade asks. The component set and the image pins still have
+// to match the signed bundle.
+func ObserveHistoricalStandaloneComposeContainerCustody(
+	ctx context.Context,
+	workspace string,
+	deployment SelectedPaaSWorkloadDeployment,
+) (map[string]string, error) {
+	operations, err := NewOSStandaloneComposeWorkloadOperations(workspace)
+	if err != nil {
+		return nil, err
+	}
+	o, ok := operations.(*osStandaloneComposeWorkloadOperations)
+	if !ok {
+		return nil, errors.New("standalone Compose operations have an unexpected implementation")
+	}
+	if deployment.RuntimeAdapter.ID != standaloneComposeAdapterRef || deployment.RuntimeAdapter.ModuleRef != standaloneComposeModuleRef {
+		return nil, errors.New("deployment is not bound to the selected workload adapter")
+	}
+	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
+	if err != nil {
+		return nil, fmt.Errorf("validate standalone workload bundle: %w", err)
+	}
+	if bundle.WorkloadRef != deployment.WorkloadRef || bundle.ModuleRef != deployment.ModuleRef ||
+		bundle.SiteRef != deployment.SiteRef || bundle.NodeRef != deployment.NodeRef {
+		return nil, errors.New("standalone workload bundle differs from the authorized deployment")
+	}
+	name := standaloneComposeProjectName(bundle)
+	project := standaloneComposeProject{
+		name: name, directory: standaloneComposeProjectDirectory(o.workspaceRoot, name), bundle: bundle,
+	}
+	if err := requirePlainStandaloneComposeFiles(project.directory); err != nil {
+		return nil, err
+	}
+	raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
+	if err != nil {
+		return nil, fmt.Errorf("standalone Docker Compose custody observation failed: %w", err)
+	}
+	statuses, err := parseStandaloneComposeStatuses(raw)
+	if err != nil {
+		return nil, err
+	}
+	return standaloneComposeContainerIdentities(bundle.Components, statuses, true)
+}
+
+func requirePlainStandaloneComposeFiles(directory string) error {
+	root, err := confinedfs.Open(directory)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = transaction.Close() }()
+	for _, name := range []string{"compose.yaml", ".env"} {
+		raw, info, err := transaction.ReadStable(name)
+		clear(raw)
+		if err != nil || info == nil || !info.Mode().IsRegular() {
+			return errors.New("standalone Compose runtime custody is unavailable")
+		}
+	}
+	return nil
 }
 
 func (o *osStandaloneComposeWorkloadOperations) observeContainerCustody(

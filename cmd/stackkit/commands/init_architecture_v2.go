@@ -453,7 +453,9 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 				printSuccess("Sign-in site: https://%s (fixed for life; served at home without kombify)", site)
 			}
 		}
-		if stackkitName == "basement-kit" || stackkitName == "cloud-kit" {
+		// A Modern Homelab's Home node runs the Basement core, so it needs the same
+		// runtime custody; its Cloud node is a member and never runs init.
+		if stackkitName == productkits.Basement || stackkitName == productkits.Cloud || stackkitName == productkits.Modern {
 			runtimeAddress, err := architectureV2CanonicalAddress(validation.CanonicalStackSpec)
 			if err != nil {
 				return fmt.Errorf("read %s runtime domain: %w", stackkitName, err)

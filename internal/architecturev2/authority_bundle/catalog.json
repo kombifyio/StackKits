@@ -27815,7 +27815,7 @@
           "compatibleTargets": [
             "compose"
           ],
-          "contractHash": "sha256:08bd9bac69bb9577400857d190fc66497ae18304cb91c88ba5f039f04b8f246f",
+          "contractHash": "sha256:4558dfa1ced9179a5f9aeedb6ed2b8857f7d88dde96f258231f0edc735a4c0fc",
           "id": "compose",
           "inputBindings": [
             {
@@ -27953,6 +27953,20 @@
               "sourceServiceRefs": [],
               "targetPort": 9443,
               "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-joined-state",
+              "kitRefs": [
+                "modern-homelab"
+              ],
+              "port": 18087,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 18087,
+              "transport": "tcp"
             }
           ],
           "secretInputBindings": {},
@@ -28018,7 +28032,7 @@
           "compatibleTargets": [
             "opentofu"
           ],
-          "contractHash": "sha256:10a071049b6c065a94cc61d4976b59bf3e6585d70edbdf4dbe48723ee0a6a462",
+          "contractHash": "sha256:44992971d9c61c0536de8909893d8236c1ded3a252014c47489f232ea42d5b48",
           "id": "opentofu",
           "inputBindings": [
             {
@@ -28156,6 +28170,20 @@
               "sourceServiceRefs": [],
               "targetPort": 9443,
               "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-joined-state",
+              "kitRefs": [
+                "modern-homelab"
+              ],
+              "port": 18087,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 18087,
+              "transport": "tcp"
             }
           ],
           "secretInputBindings": {},
@@ -28221,7 +28249,7 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:880c7666c4f356b505149e4e38286639113859421c3d73ae047eaddc3551c79e",
+          "contractHash": "sha256:3bec13328cd28c4da83f79983390a0e7c9f9f0dccfff89f7668d3a330126131a",
           "id": "terramate",
           "inputBindings": [
             {
@@ -28359,6 +28387,20 @@
               "sharing": "exclusive",
               "sourceServiceRefs": [],
               "targetPort": 9443,
+              "transport": "tcp"
+            },
+            {
+              "bindAddress": "127.0.0.1",
+              "componentRef": "stackkit-server",
+              "exposure": "remote-private",
+              "id": "stackkit-server-joined-state",
+              "kitRefs": [
+                "modern-homelab"
+              ],
+              "port": 18087,
+              "sharing": "exclusive",
+              "sourceServiceRefs": [],
+              "targetPort": 18087,
               "transport": "tcp"
             }
           ],

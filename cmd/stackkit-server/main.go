@@ -15,6 +15,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
@@ -23,6 +24,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -34,6 +36,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/auth/cookiescrubber"
 	"github.com/kombifyio/stackkits/internal/auth/gateserver"
 	"github.com/kombifyio/stackkits/internal/federationcontrol"
+	"github.com/kombifyio/stackkits/internal/federationdataplane"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localorigin"
 	"github.com/kombifyio/stackkits/internal/localowner"
@@ -75,10 +78,11 @@ func main() {
 	homeEnrollListen := flag.String("home-enroll-listen", "", "Optional Home LAN device enrollment listener (TLS 1.3, step-ca server certificate); enrolls a person's device at once only for a direct peer on the site network; disabled by default")
 	accessGateListen := flag.String("access-gate-listen", "", "Optional Access Gate forward-auth listener for the core routers (route table from STACKKIT_ACCESS_GATE_ROUTES); disabled by default")
 	hubListen := flag.String("hub-listen", "", "Optional Homelab Hub listener for the core routers: the Hub PWA and the device-facing identity routes; disabled by default")
+	joinedStateListen := flag.String("joined-state-listen", "", "Optional joined-state listener of a Modern Home node: only the verification state a joined server reads over the inter-site link, behind its one-use proof; disabled by default")
 	hubLANCredentialFile := flag.String("hub-lan-credential-file", "", "Per-install Hub LAN credential file (minted by stackkit apply); the core router presents it only on its LAN-gated Hub router, and the Hub's LAN-only routes refuse a request without it; required with --hub-listen")
 	identityBaseDir := flag.String("identity-base-dir", "", "Workspace that holds the Authority's verification custody, device registry and applied plan for the enrollment listener, the Access Gate verifier and the Hub (default: --base-dir)")
 	identitySignerSocket := flag.String("identity-signer-socket", "", "Unix socket of the host-side identity signer (stackkit device signer), which holds the Owner custody: the enrollment listener's certificate and the Owner recovery routes; without it both fail closed")
-	mode := flag.String("mode", "", "Server mode: api (default) or cookie-scrubber (isolated zero-custody reverse proxy; or set STACKKIT_SERVER_MODE)")
+	mode := flag.String("mode", "", "Server mode: api (default), cookie-scrubber (isolated zero-custody reverse proxy) or federation-dataplane (the inter-site link's TCP relay; reads only "+federationdataplane.DescriptorPath+", which its systemd service binds) or federation-link-restore (one run at boot as root: brings the inter-site link of the last Apply in --base-dir up); or set STACKKIT_SERVER_MODE")
 	scrubberListen := flag.String("scrubber-listen", "", "Listen address for --mode=cookie-scrubber (or set STACKKIT_SCRUBBER_LISTEN; default :8085)")
 	scrubberUpstream := flag.String("scrubber-upstream", "", "Upstream HTTP URL for --mode=cookie-scrubber (or set STACKKIT_SCRUBBER_UPSTREAM)")
 	scrubberTinyAuthCookies := flag.String("scrubber-tinyauth-cookies", "", "Comma-separated TinyAuth cookie names to scrub in --mode=cookie-scrubber (or set STACKKIT_SCRUBBER_TINYAUTH_COOKIES)")
@@ -94,7 +98,7 @@ func main() {
 		// ZERO MCP token, ZERO workspace or Docker access.
 		if *identitySignerSocket != "" || *identityBaseDir != "" || *mcpToken != "" || *mcpAllowWrite ||
 			*apiKey != "" || *baseDir != "" || *accessGateListen != "" || *hubListen != "" || *hubLANCredentialFile != "" ||
-			*homeEnrollListen != "" || *originListen != "" || *controlListen != "" || *edgeListen != "" {
+			*joinedStateListen != "" || *homeEnrollListen != "" || *originListen != "" || *controlListen != "" || *edgeListen != "" {
 			slog.Error("cookie-scrubber mode forbids custody, API, identity, signer, MCP, and workspace flags")
 			os.Exit(1)
 		}
@@ -122,9 +126,23 @@ func main() {
 		)
 		runServer(scrubberServer)
 		return
+	case "federation-dataplane":
+		// Only the relay: no API, custody, signer, MCP, workspace or Docker
+		// access, and no setting beyond the descriptor the link owner wrote.
+		if err := runFederationDataplane(); err != nil {
+			slog.Error("inter-site relay stopped", "error", err)
+			os.Exit(1)
+		}
+		return
+	case "federation-link-restore":
+		if err := runFederationLinkRestore(*baseDir); err != nil {
+			slog.Error("the inter-site link did not come up", "error", err)
+			os.Exit(1)
+		}
+		return
 	case "api":
 	default:
-		slog.Error("unsupported server mode; expected api or cookie-scrubber", "mode", serverMode)
+		slog.Error("unsupported server mode; expected api, cookie-scrubber, federation-dataplane or federation-link-restore", "mode", serverMode)
 		os.Exit(1)
 	}
 
@@ -264,7 +282,59 @@ func main() {
 		}
 		servePlainListener("hub", hubServer)
 	}
+	if *joinedStateListen != "" {
+		joinedStateServer, joinedStateErr := identity.NewHomeJoinedStateServer(identityRoot, *joinedStateListen)
+		if joinedStateErr != nil {
+			slog.Error("joined-state listener configuration rejected", "error", joinedStateErr)
+			os.Exit(1)
+		}
+		servePlainListener("joined-state", joinedStateServer)
+	}
 	runServer(httpServer, originServer, controlServer, edgeServer, enrollServer)
+}
+
+// runFederationDataplane is --mode=federation-dataplane. The mode takes no
+// other flag, so a unit cannot widen the relay beyond its descriptor.
+func runFederationDataplane() error {
+	if err := onlyFlags("mode", "log-level"); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return federationdataplane.Run(ctx)
+}
+
+// runFederationLinkRestore is --mode=federation-link-restore, the boot unit of
+// the link owner. A link that must not come back is no failure: systemd would
+// only try again.
+func runFederationLinkRestore(workspace string) error {
+	if err := onlyFlags("mode", "log-level", "base-dir"); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(workspace) {
+		return errors.New("federation-link-restore mode needs the workspace as an absolute --base-dir")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	link, err := nativehost.NewOSFederationLinkOperations(workspace).RestoreInterSiteLink(ctx)
+	if errors.Is(err, nativehost.ErrLinkNotRestored) {
+		slog.Warn("the inter-site link stays down", "reason", err)
+		return nil
+	}
+	if err == nil {
+		slog.Info("inter-site link up", "link", link)
+	}
+	return err
+}
+
+func onlyFlags(admitted ...string) error {
+	var refused error
+	flag.Visit(func(set *flag.Flag) {
+		if !slices.Contains(admitted, set.Name) {
+			refused = fmt.Errorf("this server mode takes no --%s", set.Name)
+		}
+	})
+	return refused
 }
 
 func initServerTelemetry(version string) func() {

@@ -440,7 +440,7 @@ func (c *Compiler) resolveSelectedModule(spec *specView, resolved *resolution, m
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	module, err := c.resolveModuleContract(moduleID, providerID, provides, siteRefs, nodeRefs, contract, rawIntent, capabilitySecretRefs, spec.nodes, generationTarget, profile)
+	module, err := c.resolveModuleContract(spec.kitSlug, moduleID, providerID, provides, siteRefs, nodeRefs, contract, rawIntent, capabilitySecretRefs, spec.nodes, generationTarget, profile)
 	return module, siteRefs, nodeRefs, err
 }
 
@@ -927,7 +927,7 @@ func moduleProvidesTypedImplementation(moduleID string, contract map[string]any)
 	return false, nil
 }
 
-func (c *Compiler) resolveModuleContract(moduleID, providerID string, provides, siteRefs, nodeRefs []string, contract map[string]any, rawIntent any, capabilitySecretRefs map[string]any, nodes []nodeView, generationTarget string, profile moduleProfileSelection) (map[string]any, error) {
+func (c *Compiler) resolveModuleContract(kitSlug, moduleID, providerID string, provides, siteRefs, nodeRefs []string, contract map[string]any, rawIntent any, capabilitySecretRefs map[string]any, nodes []nodeView, generationTarget string, profile moduleProfileSelection) (map[string]any, error) {
 	version, err := metadataVersion(contract, "catalog.modules."+moduleID)
 	if err != nil {
 		return nil, err
@@ -936,7 +936,7 @@ func (c *Compiler) resolveModuleContract(moduleID, providerID string, provides, 
 	if err != nil {
 		return nil, err
 	}
-	placement := newModuleRenderPlacementContext(siteRefs, nodeRefs, nodes)
+	placement := newModuleRenderPlacementContext(kitSlug, siteRefs, nodeRefs, nodes)
 	resolvedRuntime, resolvedRenderUnits, resolvedSupport, resolvedVariant, renderTarget, err := resolveModuleRuntimeContracts(moduleID, contract, rawIntent, capabilitySecretRefs, placement, generationTarget)
 	if err != nil {
 		return nil, err
@@ -1761,7 +1761,7 @@ func resolveModuleRenderUnit(moduleID string, contract, moduleValues, moduleSecr
 		return nil, err
 	}
 	resolved["instances"] = instances
-	if err := normalizeRuntimeListenerContracts(resolved, unitPath); err != nil {
+	if err := normalizeRuntimeListenerContracts(resolved, unitPath, placement.kitSlug); err != nil {
 		return nil, err
 	}
 	if err := normalizeResolvedUnitInterfaces(resolved, unitPath); err != nil {

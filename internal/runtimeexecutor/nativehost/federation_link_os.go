@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os/exec"
 	"reflect"
@@ -30,10 +31,19 @@ type OSFederationLinkOperations struct {
 	mu   sync.Mutex
 	// runner replaces process execution in tests; nil runs the command.
 	runner func(ctx context.Context, input []byte, name string, args ...string) ([]byte, error)
+	// hostRoot confines the relay's host files in tests; empty is this host.
+	// dial and setHomeFirewall replace the relay's connection and the Home
+	// firewall in tests; nil uses them.
+	hostRoot string
+	// clockSynchronized replaces the kernel's clock state in tests.
+	clockSynchronized func() bool
+	serverBinary      stackKitServerBinarySource
+	dial              func(ctx context.Context, address string) (net.Conn, error)
+	setHomeFirewall   func(ctx context.Context, link, address string) error
 }
 
 func NewOSFederationLinkOperations(root string) *OSFederationLinkOperations {
-	return &OSFederationLinkOperations{root: root}
+	return &OSFederationLinkOperations{root: root, hostRoot: "/", serverBinary: releaseStackKitServerBinary, clockSynchronized: hostClockSynchronized}
 }
 
 // run is internal to this owner. Callers supply only typed policy/custody;
@@ -106,8 +116,9 @@ func overlayPolicyScoped(p FederationLinkApplyPolicy) bool {
 }
 
 // EstablishInterSiteLink configures and activates this node's half of the
-// link and reads the configuration back. It does not wait for the peer: the
-// other Site may not have applied yet, so the handshake belongs to Verify.
+// link with its relay and reads the configuration back. It does not wait for
+// the peer: the other Site may not have applied yet, so the handshake belongs
+// to Verify.
 func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context, p FederationLinkApplyPolicy) (result FederationLinkObservation, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -122,6 +133,9 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 		return result, err
 	}
 	name := WireGuardFabricInterface(record.FabricRef)
+	if err := o.haltLinkBoot(ctx, false); err != nil {
+		return result, err
+	}
 	if err := o.ensureInterface(ctx, record); err != nil {
 		return result, err
 	}
@@ -131,6 +145,11 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	if err := o.reconcileObsolete(ctx, p); err != nil {
 		return result, err
 	}
+	// The relay starts again at the end; it never runs while its interface is
+	// down.
+	if err := o.haltDataplane(ctx); err != nil {
+		return result, err
+	}
 	if _, err := o.run(ctx, nil, "ip", "link", "set", "dev", name, "down"); err != nil {
 		return result, err
 	}
@@ -138,25 +157,39 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 		if err != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 			defer cancel()
+			relayErr := o.stopDataplane(cleanup, record.FabricRef)
 			_, stopErr := o.run(cleanup, nil, "ip", "link", "set", "dev", name, "down")
 			if stopErr == nil {
 				stopErr = setFederationLinkActivation(o.root, record.FabricRef, false)
 			}
-			err = errors.Join(err, stopErr)
+			err = errors.Join(err, relayErr, stopErr)
 		}
 	}()
-	if err = o.installGuardAndActivate(ctx, record); err != nil {
+	if err = o.raiseLink(ctx, record, false); err != nil {
 		return result, err
 	}
-	if _, err = o.run(ctx, nil, "ip", "link", "set", "dev", name, "up"); err != nil {
-		return result, err
-	}
-	// Linux removes unicast device routes when an interface goes down. Add only
-	// the adopted peer /32; never replace a route owned by another interface.
-	if _, err = o.run(ctx, nil, "ip", "route", "add", record.Peer.Address+"/32", "dev", name); err != nil {
+	// The relay needs no answer of the peer: Apply proves that it accepts on
+	// this node, and Verify proves the path.
+	if err = o.installDataplane(ctx, record); err != nil {
 		return result, err
 	}
 	return o.observe(ctx, p, FederationLinkConfigured)
+}
+
+// raiseLink takes the configured link up: first the guard, then the interface
+// and the peer route.
+func (o *OSFederationLinkOperations) raiseLink(ctx context.Context, record federationLinkCustody, restoring bool) error {
+	if err := o.installLinkGuard(ctx, record, restoring); err != nil {
+		return err
+	}
+	name := WireGuardFabricInterface(record.FabricRef)
+	if _, err := o.run(ctx, nil, "ip", "link", "set", "dev", name, "up"); err != nil {
+		return err
+	}
+	// Linux removes unicast device routes when an interface goes down. Add only
+	// the adopted peer /32; never replace a route owned by another interface.
+	_, err := o.run(ctx, nil, "ip", "route", "add", record.Peer.Address+"/32", "dev", name)
+	return err
 }
 
 // installGuardAndActivate installs the guard and marks the custody active
@@ -168,6 +201,12 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 // timeout from the lease in force now, and a link rebound since the
 // interface was configured is refused.
 func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context, record federationLinkCustody) error {
+	return o.installLinkGuard(ctx, record, false)
+}
+
+// installLinkGuard is installGuardAndActivate, or for a restore the same guard
+// for a link that must still be active: a restore never activates.
+func (o *OSFederationLinkOperations) installLinkGuard(ctx context.Context, record federationLinkCustody, restoring bool) error {
 	if record.SiteKind == "home" {
 		releasePins, err := fleetmember.LockMemberKeyPins(o.root)
 		if err != nil {
@@ -196,7 +235,10 @@ func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context
 			return err
 		}
 	}
-	if err := o.installGuard(ctx, current, time.Now()); err != nil {
+	if restoring && !current.Activated {
+		return fmt.Errorf("%w: the link was stopped meanwhile", ErrLinkNotRestored)
+	}
+	if err := o.installGuard(ctx, current, time.Now()); err != nil || restoring {
 		return err
 	}
 	return setFederationLinkActivationLocked(o.root, record.FabricRef, true)
@@ -231,15 +273,18 @@ func (o *OSFederationLinkOperations) VerifyInterSiteLink(ctx context.Context, p 
 	return o.observe(ctx, p, FederationLinkHandshakeVerified)
 }
 
-// stopInterSiteLink takes down an obsolete link this node activated, reads
-// back that it is down and clears its activation. Deleting it is `link
-// remove`.
+// stopInterSiteLink takes down an obsolete link this node activated, its relay
+// first, reads back that it is down and clears its activation. Deleting it is
+// `link remove`.
 func (o *OSFederationLinkOperations) stopInterSiteLink(ctx context.Context, fabricRef string) error {
 	id, err := loadLinkLocalIdentity(o.root)
 	if err != nil {
 		return err
 	}
 	if _, err := loadFederationLinkCustody(o.root, id, fabricRef); err != nil {
+		return err
+	}
+	if err := o.stopDataplane(ctx, fabricRef); err != nil {
 		return err
 	}
 	name := WireGuardFabricInterface(fabricRef)
@@ -384,6 +429,27 @@ func (o *OSFederationLinkOperations) setPrivateKey(ctx context.Context, name str
 	input[len(input)-1] = '\n'
 	_, err = o.run(ctx, input, "wg", "set", name, "private-key", "/dev/stdin")
 	return err
+}
+
+// linkUp reports whether the interface exists and is up.
+func (o *OSFederationLinkOperations) linkUp(ctx context.Context, name string) (bool, error) {
+	raw, err := o.run(ctx, nil, "ip", "-j", "-d", "link", "show")
+	if err != nil {
+		return false, err
+	}
+	var links []struct {
+		Name  string   `json:"ifname"`
+		Flags []string `json:"flags"`
+	}
+	if err := json.Unmarshal(raw, &links); err != nil {
+		return false, err
+	}
+	for _, link := range links {
+		if link.Name == name {
+			return slices.Contains(link.Flags, "UP"), nil
+		}
+	}
+	return false, nil
 }
 
 func (o *OSFederationLinkOperations) linkKind(ctx context.Context, name string) (string, bool, error) {
@@ -814,9 +880,10 @@ func (o *OSFederationLinkOperations) observe(ctx context.Context, p FederationLi
 	}, nil
 }
 
-// The guard admits only the link's one service port over one authenticated
-// /32 peer, never forwarded LAN traffic. The peer set expires in-kernel even
-// if no StackKits process remains running to perform cleanup.
+// The guard admits only the link's one service port between the two tunnel
+// addresses, never another address of this node or forwarded LAN traffic. The
+// peer set expires in-kernel even if no StackKits process remains running to
+// perform cleanup.
 func wireGuardGuard(record federationLinkCustody, ttl time.Duration) []map[string]any {
 	name := WireGuardFabricInterface(record.FabricRef)
 	peerAddress := record.Peer.Address
@@ -836,9 +903,9 @@ func wireGuardGuard(record federationLinkCustody, ttl time.Duration) []map[strin
 	for _, chain := range []string{"input", "output", "forward"} {
 		commands = append(commands, map[string]any{"add": map[string]any{"chain": object(map[string]any{"name": chain, "type": "filter", "hook": chain, "prio": 0, "policy": "accept"})}})
 		if chain != "forward" {
-			device, address, port := "iifname", "saddr", "dport"
+			device, address, own, port := "iifname", "saddr", "daddr", "dport"
 			if chain == "output" {
-				device, address, port = "oifname", "daddr", "sport"
+				device, address, own, port = "oifname", "daddr", "saddr", "sport"
 			}
 			if record.SiteKind == "cloud" {
 				if port == "dport" {
@@ -847,7 +914,7 @@ func wireGuardGuard(record federationLinkCustody, ttl time.Duration) []map[strin
 					port = "dport"
 				}
 			}
-			expr := []any{match(meta(device), name), match(payload("ip", address), "@peer"), match(payload("tcp", port), int(record.ServicePort))}
+			expr := []any{match(meta(device), name), match(payload("ip", address), "@peer"), match(payload("ip", own), record.Local.Address), match(payload("tcp", port), int(record.ServicePort))}
 			if port == "sport" {
 				// A source service port alone is not response authority: otherwise
 				// Home could originate a new connection to arbitrary Cloud ports.
@@ -895,7 +962,8 @@ func (o *OSFederationLinkOperations) installGuard(ctx context.Context, record fe
 
 // verifyGuard reads the guard table back: the chains and rules exactly as
 // wireGuardGuard writes them, and one peer element whose expires is at most
-// lease.notAfter - now + 1 s.
+// lease.notAfter - now + 1 s. The Cloud's relay chain in the same table is
+// judged with the relay (verifyRelayChain).
 func (o *OSFederationLinkOperations) verifyGuard(ctx context.Context, record federationLinkCustody, now time.Time) error {
 	until, err := leaseInForce(record, now)
 	if err != nil {
@@ -915,6 +983,9 @@ func (o *OSFederationLinkOperations) verifyGuard(ctx context.Context, record fed
 	var actualRules, actualChains []any
 	peerActive := false
 	for _, entry := range live.Objects {
+		if record.SiteKind == "cloud" && (entry["rule"]["chain"] == linkRelayChain || entry["chain"]["name"] == linkRelayChain) {
+			continue
+		}
 		if rule := entry["rule"]; rule != nil {
 			actualRules = append(actualRules, []any{rule["chain"], rule["expr"]})
 		}

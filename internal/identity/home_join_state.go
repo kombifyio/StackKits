@@ -42,6 +42,7 @@ const (
 	homeJoinedStateIdle    = 10 * time.Minute
 	homeJoinedStateMax     = 256 << 10
 	homeJoinProofWindow    = 30 * time.Second
+	homeJoinProofRefused   = "join_proof_refused"
 )
 
 type homeJoinedStateClaims struct {
@@ -114,7 +115,7 @@ func registerHomeJoinedStateRoute(mux *http.ServeMux, root string) {
 		now := time.Now().UTC()
 		server, ok := authenticateHomeJoinProof(root, r, now)
 		if !ok {
-			denyHomeIdentity(w, http.StatusUnauthorized, "join_proof_refused", false)
+			denyHomeIdentity(w, http.StatusUnauthorized, homeJoinProofRefused, false)
 			return
 		}
 		state, err := signHomeJoinedState(root, server, now)
@@ -126,6 +127,53 @@ func registerHomeJoinedStateRoute(mux *http.ServeMux, root string) {
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = io.WriteString(w, state)
 	})
+}
+
+// NewHomeJoinedStateServer is the joined-state listener of a Modern Home
+// node: only GET HomeJoinedStatePath, for the Cloud node that reads it over the
+// inter-site link. The core publishes it on the node's loopback, where Home's
+// relay (internal/federationdataplane) reaches it. Another path answers 404,
+// another method, HEAD included, 405. It takes the same one-use proof as the
+// Hub's route and shares its replay memory, so a proof used on one listener is
+// spent on the other.
+func NewHomeJoinedStateServer(root, listen string) (*http.Server, error) {
+	if _, _, err := net.SplitHostPort(listen); err != nil {
+		return nil, errors.New("identity: the joined-state listener needs host:port")
+	}
+	absolute, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	registerHomeJoinedStateRoute(mux, absolute)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Before the mux, which would redirect an unclean path and answer HEAD
+		// through the GET pattern.
+		switch {
+		case r.URL.Path != HomeJoinedStatePath:
+			http.NotFound(w, r)
+		case r.Method != http.MethodGet:
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
+		default:
+			mux.ServeHTTP(w, r)
+		}
+	})
+	return &http.Server{
+		Addr: listen, Handler: handler,
+		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 32 << 10,
+	}, nil
+}
+
+// HomeJoinedStateRefusal reports whether an answer is this route's refusal of a
+// read without a proof. Verify of the inter-site link asks without one: the
+// refusal shows that the route answers, and reveals nothing.
+func HomeJoinedStateRefusal(status int, body []byte) bool {
+	var refusal struct {
+		Reason string `json:"reason_code"`
+	}
+	return status == http.StatusUnauthorized && json.Unmarshal(body, &refusal) == nil && refusal.Reason == homeJoinProofRefused
 }
 
 // authenticateHomeJoinProof admits a proof signed by the state-read key of a

@@ -22,14 +22,16 @@ var dockerHTTPReadonlyBaselineScopes = []string{
 // may narrow that set only when the authority contract is unambiguous; it may
 // never manufacture a node or choose the lexicographically first candidate.
 type moduleRenderPlacementContext struct {
+	kitSlug     string
 	siteRefs    []string
 	nodeRefs    []string
 	nodeSites   map[string]string
 	nodeDaemons map[string]map[string]runtimeDaemonFact
 }
 
-func newModuleRenderPlacementContext(siteRefs, nodeRefs []string, nodes []nodeView) moduleRenderPlacementContext {
+func newModuleRenderPlacementContext(kitSlug string, siteRefs, nodeRefs []string, nodes []nodeView) moduleRenderPlacementContext {
 	context := moduleRenderPlacementContext{
+		kitSlug:     kitSlug,
 		siteRefs:    sortStringsUnique(siteRefs),
 		nodeRefs:    sortStringsUnique(nodeRefs),
 		nodeSites:   make(map[string]string, len(nodeRefs)),

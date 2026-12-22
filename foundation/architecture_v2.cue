@@ -2794,6 +2794,10 @@ _stackBrandAccentHexV1: {
 	listenerGroupRef?:  #ContractID
 	exposure:           #ServiceExposureV2
 	sourceServiceRefs: [...#ContractID] | *[]
+	// kitRefs limits a declaration to the named Kits. The compiler projects the
+	// listener into the render unit of such a Kit's plan only and drops this
+	// field there, so every other Kit's plan does not know the listener.
+	kitRefs?: [...#KitSlug] & list.MinItems(1)
 
 	_sourceServiceRefsUnique: list.UniqueItems(sourceServiceRefs) & true
 	if sharing == "exclusive" {

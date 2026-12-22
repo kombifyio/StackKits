@@ -49,6 +49,9 @@ func nativeBackupApplicationCustody(authority nativeV2BackupAuthority, selected 
 		if deployment.RuntimeAdapter.ID == "coolify" {
 			return nativehost.ObserveCoolifyContainerCustody(ctx, authority.WorkspaceRoot, deployment)
 		}
+		if authority.AppliedAuthority == nil && !strings.HasPrefix(requested.WorkloadRef, "own-") {
+			return nativehost.ObserveHistoricalStandaloneComposeContainerCustody(ctx, authority.WorkspaceRoot, deployment)
+		}
 		return nativehost.ObserveStandaloneComposeContainerCustody(ctx, authority.WorkspaceRoot, deployment)
 	}, nil
 }

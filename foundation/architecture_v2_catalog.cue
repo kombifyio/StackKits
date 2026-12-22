@@ -5949,6 +5949,10 @@ _basementCoreRuntimeListeners: list.Concat([[
 	// device must reach it from the LAN; the server admits the real transport
 	// peer address and refuses the route on every other listener.
 	{id: "stackkit-server-home-enroll", componentRef: "stackkit-server", bindAddressSource: "node-site", transport: "tcp", bindAddress: "0.0.0.0", port: 9443, targetPort: 9443, sharing: "exclusive", exposure: "lan", sourceServiceRefs: []},
+	// The verification state a Modern Homelab's Cloud node reads over the
+	// inter-site link. Home's relay takes it from this node's loopback; a
+	// Basement Kit core has no such listener.
+	{id: "stackkit-server-joined-state", componentRef: "stackkit-server", transport: "tcp", bindAddress: "127.0.0.1", port: 18087, targetPort: 18087, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: [], kitRefs: ["modern-homelab"]},
 ]])
 
 // Two core components may bind a host listener another device can reach, and
@@ -7462,7 +7466,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:08bd9bac69bb9577400857d190fc66497ae18304cb91c88ba5f039f04b8f246f"
+				contractHash:    "sha256:4558dfa1ced9179a5f9aeedb6ed2b8857f7d88dde96f258231f0edc735a4c0fc"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7475,7 +7479,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:10a071049b6c065a94cc61d4976b59bf3e6585d70edbdf4dbe48723ee0a6a462"
+				contractHash:    "sha256:44992971d9c61c0536de8909893d8236c1ded3a252014c47489f232ea42d5b48"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7488,7 +7492,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:880c7666c4f356b505149e4e38286639113859421c3d73ae047eaddc3551c79e"
+				contractHash:    "sha256:3bec13328cd28c4da83f79983390a0e7c9f9f0dccfff89f7668d3a330126131a"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs

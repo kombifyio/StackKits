@@ -145,8 +145,17 @@ func (o *osCloudOffsiteBackupOperations) VerifyOffsiteBackupTarget(ctx context.C
 	if status, err := engine.SourcePolicy(ctx, policy.Source.ContainerPath, policy.Source.ExcludePaths, material.Passphrase); err != nil || !status.Exact {
 		return CloudOffsiteBackupObservation{}, offsiteEngineFailure("Cloud offsite source policy has drifted", err)
 	}
+	// Apply proves the target with the Core's own volumes. It runs before the
+	// applications it installs hold any data; `backup run` copies all of them.
+	sources, err := policy.CoreSnapshotSources()
+	if err != nil {
+		return CloudOffsiteBackupObservation{}, fmt.Errorf("Cloud offsite source selection does not verify: %w", err)
+	}
+	if engine, err = engine.WithCoreSnapshotScope(); err != nil {
+		return CloudOffsiteBackupObservation{}, fmt.Errorf("Cloud offsite source selection does not verify: %w", err)
+	}
 	operation := "cloud-offsite-" + strings.TrimPrefix(e.RequestDigest, "sha256:")
-	snapshot, err := engine.CreateSnapshot(ctx, backupexec.SnapshotRequest{Source: policy.Source.ContainerPath, Description: "StackKits Cloud offsite verification", OperationID: operation}, material.Passphrase)
+	snapshot, err := engine.CreateSnapshot(ctx, backupexec.SnapshotRequest{Source: policy.Source.ContainerPath, Description: "StackKits Cloud offsite verification", OperationID: operation, Sources: sources}, material.Passphrase)
 	if err != nil {
 		settleCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), backupexec.QuickOperationTimeout)
 		defer cancel()
@@ -171,7 +180,7 @@ func (o *osCloudOffsiteBackupOperations) VerifyOffsiteBackupTarget(ctx context.C
 			o.mu.Unlock()
 		}
 	}()
-	restore, err := engine.RestoreSnapshot(ctx, backupexec.RestoreRequest{SnapshotID: snapshot.ID, OperationID: operation, StagingPath: localbackuppolicy.RestorePathForOperation(operation)}, material.Passphrase)
+	restore, err := engine.RestoreSnapshot(ctx, backupexec.RestoreRequest{SnapshotID: snapshot.ID, OperationID: operation, StagingPath: localbackuppolicy.RestorePathForOperation(operation), Snapshot: &snapshot}, material.Passphrase)
 	if err != nil || !restore.RepositoryContentVerified {
 		return CloudOffsiteBackupObservation{}, offsiteEngineFailure("Cloud offsite staged restore did not verify", err)
 	}

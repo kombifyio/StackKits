@@ -1660,7 +1660,8 @@ baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline
   (the `--freshness` budget) and `overall`. `unknown` never counts as compliant,
   and a control that cannot be observed (no root, a missing tool) is `unknown`
   with its reason rather than a failure. Declared services come from
-  `--resolved-plan` and `--declared-port`; without either, undeclared listeners
+  `--resolved-plan` and `--declared-port`; a plan listener bound to loopback
+  declares nothing beyond loopback. Without either, undeclared listeners
   are `unknown`, not compliant. The evidence is also written to
   `.stackkit/host-security-evidence.json`. `--fail-on-drift` exits `5` for
   `drifted` and `6` for `unknown`; without it a verification that produced

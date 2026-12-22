@@ -205,7 +205,7 @@ func (e *BridgePublicationExecutor) Execute(ctx context.Context, request runtime
 func validateBridgePublicationRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority BridgePublicationAuthority, evaluatedAt time.Time) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, BridgePublicationApplyPolicy, error) {
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
 	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 ||
-		len(request.AccessBindings) != 0 || len(request.Artifacts) != 1 {
+		len(request.AccessBindings) != 0 {
 		return emptyTarget, emptyHealth, BridgePublicationApplyPolicy{}, errors.New("publication executor requires exactly one runtime, one health target, one artifact, and no access binding")
 	}
 	if !validCoreHostBootstrapDigest(request.RequestDigest) {
@@ -232,14 +232,19 @@ func validateBridgePublicationRequest(request runtimeexecutor.ExecutionRequest, 
 		return emptyTarget, emptyHealth, BridgePublicationApplyPolicy{}, errors.New("runtime target does not bind the exact node-local publication artifact")
 	}
 	health := request.HealthTargets[0]
-	if health.RequirementID != bridgePublicationHealthSourceRef+"/"+wantInstance ||
+	// The compiler names a module postcondition module-<module>-<source>-node-<node>.
+	if health.RequirementID != "module-"+bridgePublicationModuleRef+"-"+bridgePublicationHealthSourceRef+"-node-"+binding.NodeRef ||
 		health.SourceRef != bridgePublicationHealthSourceRef || health.ContractHash != authority.HealthContractHash ||
 		health.Phase != "post-apply" || health.Kind != "contract" || health.TargetKind != "module" ||
 		health.TargetRef != bridgePublicationModuleRef || health.RouteRef != "" || health.BackendPoolRef != "" ||
 		!slices.Equal(health.SiteRefs, target.SiteRefs) || !slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, BridgePublicationApplyPolicy{}, errors.New("health target is not the exact publication postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, wantArtifactID)
+	if err != nil {
+		return emptyTarget, emptyHealth, BridgePublicationApplyPolicy{}, fmt.Errorf("publication executor: %w", err)
+	}
 	if artifact.ID != wantArtifactID || artifact.Kind != "native-config" || artifact.Format != "json" ||
 		artifact.Mode != "0640" || artifact.OwnerKind != "render-instance" || artifact.OwnerRef != wantInstance ||
 		artifact.OwnerContractHash != target.UnitContractHash || artifact.ProviderRef != bridgePublicationProviderRef ||

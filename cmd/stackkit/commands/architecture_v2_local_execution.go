@@ -25,7 +25,9 @@ import (
 // dispatches the targets of its own node through its own channel; the
 // Foundation Node also dispatches them for a node no certified member holds.
 // The Modern federation policy, backup and observability owners are not in
-// this list: every node runs its own instance locally.
+// this list: every node runs its own instance locally. On a Modern Homelab
+// node the control agent, publication, private remote access and identity
+// owners are local as well (architectureV2DispatchedOwners).
 var architectureV2ProcessDispatchedOwners = []architecturev2.ProductRuntimeOwnerID{
 	architecturev2.ProductRuntimeOwnerModernHomeIdentity,
 	architecturev2.ProductRuntimeOwnerModernCloudIdentity,
@@ -34,6 +36,20 @@ var architectureV2ProcessDispatchedOwners = []architecturev2.ProductRuntimeOwner
 	architecturev2.ProductRuntimeOwnerHomePrivateRemoteAccess,
 	architecturev2.ProductRuntimeOwnerHAModernWarm,
 	architecturev2.ProductRuntimeOwnerHAModernQuorum,
+}
+
+// architectureV2DispatchedOwners are the dispatched owners of one plan's kit.
+// A Modern Homelab node runs the control agent, publication, private remote
+// access and its identity owner itself; every other kit keeps them dispatched.
+func architectureV2DispatchedOwners(modern bool) []architecturev2.ProductRuntimeOwnerID {
+	if !modern {
+		return architectureV2ProcessDispatchedOwners
+	}
+	return slices.DeleteFunc(slices.Clone(architectureV2ProcessDispatchedOwners), func(id architecturev2.ProductRuntimeOwnerID) bool {
+		return id == architecturev2.ProductRuntimeOwnerFederationControlAgent || id == architecturev2.ProductRuntimeOwnerBridgePublication ||
+			id == architecturev2.ProductRuntimeOwnerHomePrivateRemoteAccess ||
+			id == architecturev2.ProductRuntimeOwnerModernHomeIdentity || id == architecturev2.ProductRuntimeOwnerModernCloudIdentity
+	})
 }
 
 // architectureV2AdvancedDispatched reports whether this process runs inside an
@@ -48,26 +64,26 @@ func architectureV2AdvancedDispatched(workspaceRoot string) bool {
 	return err == nil
 }
 
-// architectureV2NodeLocalAdvancedOwners are the process-dispatched owners that
-// have a node-local implementation. Inside an Advanced workspace they run on
-// their own node under Homelab dispatch (N5), so their stacks need their
-// OpenTofu roots there.
-var architectureV2NodeLocalAdvancedOwners = []architecturev2.ProductRuntimeOwnerID{
+// architectureV2NodeLocalRootOwners are the dispatched owners whose node-local
+// registration keeps an OpenTofu contract root: on a Modern Homelab node
+// (Inventory channel) and inside an Advanced mutation Homelab dispatches.
+var architectureV2NodeLocalRootOwners = []architecturev2.ProductRuntimeOwnerID{
 	architecturev2.ProductRuntimeOwnerFederationControlAgent,
 	architecturev2.ProductRuntimeOwnerBridgePublication,
 }
 
-// architectureV2RemoteOwnedModules are the module refs whose owner no host of
-// this workspace runs. No host materializes their OpenTofu roots, so per-stack
-// Advanced convergence and drift tolerate only their missing roots. A
-// workspace holding an Owner-signed Advanced trust bundle runs the node-local
-// owners itself and tolerates nothing for them.
-func architectureV2RemoteOwnedModules(workspaceRoot string) []string {
-	_, trustErr := advancedtrust.Load(workspaceRoot)
-	dispatched := trustErr == nil
+// architectureV2RemoteOwnedModules are the module refs whose OpenTofu root no
+// host of this workspace materializes, so per-stack Advanced convergence and
+// drift tolerate only their missing roots. Only a Modern plan carries the
+// control-agent and publication modules, and every path that runs them for a
+// Modern node (the Modern node-local owners and an Advanced mutation)
+// materializes their contract roots on their own node, so they are never
+// tolerated. The identity owners and private remote access have no root on
+// any path.
+func architectureV2RemoteOwnedModules(string) []string {
 	modules := make([]string, 0, len(architectureV2ProcessDispatchedOwners))
 	for _, owner := range architectureV2ProcessDispatchedOwners {
-		if dispatched && slices.Contains(architectureV2NodeLocalAdvancedOwners, owner) {
+		if slices.Contains(architectureV2NodeLocalRootOwners, owner) {
 			continue
 		}
 		modules = append(modules, string(owner))
@@ -239,9 +255,13 @@ func architectureV2ScopeBinding(binding localevidence.LocalBinding) generationar
 	}
 }
 
+// architectureV2DispatchedOwnerRefs are the dispatched owners of an execution
+// scope. A scope exists only for a Modern Homelab, whose nodes run private
+// remote access and the identity owners themselves.
 func architectureV2DispatchedOwnerRefs() []string {
-	refs := make([]string, 0, len(architectureV2ProcessDispatchedOwners))
-	for _, id := range architectureV2ProcessDispatchedOwners {
+	owners := architectureV2DispatchedOwners(true)
+	refs := make([]string, 0, len(owners))
+	for _, id := range owners {
 		refs = append(refs, string(id))
 	}
 	sort.Strings(refs)

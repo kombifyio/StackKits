@@ -149,6 +149,12 @@ func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, 
 		options.DeclaredAuthority = "resolved plan " + request.PlanHash
 		options.DeclaredListeners = []hostsecurity.Listener{}
 		for _, listener := range request.RequiredListeners {
+			// A loopback listener declares nothing beyond loopback: another
+			// process on the same port there is undeclared, and the firewall
+			// has no port to open.
+			if bind, err := netip.ParseAddr(listener.BindAddress); err == nil && bind.IsLoopback() {
+				continue
+			}
 			options.DeclaredListeners = append(options.DeclaredListeners, hostsecurity.Listener{Transport: listener.Transport, Port: listener.Port})
 		}
 		if options.Kit == "" {

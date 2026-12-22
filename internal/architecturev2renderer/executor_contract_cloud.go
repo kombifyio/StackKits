@@ -262,6 +262,8 @@ type cloudPublicEdgeExecutorPlan struct {
 
 func (cloudPublicEdgeExecutorPlan) executorContractPlanMarker() {}
 
+// CloudPublicEdgeRoute is read strictly, so it carries the LAN sign-in markers
+// of #ModulePublicResolvedRouteV4: a flat kombify.me host always has LANSignIn.
 type CloudPublicEdgeRoute struct {
 	IngressAuth           string                               `json:"ingressAuth"`
 	ID                    string                               `json:"id"`
@@ -280,6 +282,8 @@ type CloudPublicEdgeRoute struct {
 	Port                  int                                  `json:"port"`
 	TargetPort            int                                  `json:"targetPort"`
 	Host                  string                               `json:"host"`
+	LANSignIn             string                               `json:"lanSignIn,omitempty"`
+	LANSignInZone         string                               `json:"lanSignInZone,omitempty"`
 	Path                  string                               `json:"path"`
 	Access                CloudPublicEdgeAccess                `json:"access"`
 	TLS                   CloudPublicEdgeTLS                   `json:"tls"`

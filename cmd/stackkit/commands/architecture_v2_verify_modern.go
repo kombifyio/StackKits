@@ -2,13 +2,16 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/federationcontrol"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/identity"
@@ -155,7 +158,162 @@ func verifyArchitectureV2ModernState(
 		return ownerSummary, nil, err
 	}
 	runtime.FederationContracts = contracts
+	if runtime.ModernOwners, err = verifyArchitectureV2ModernNodeOwners(ctx, workspaceRoot, plan, appliedRequest, localBinding); err != nil {
+		return ownerSummary, nil, err
+	}
 	return ownerSummary, runtime, nil
+}
+
+// The Modern owners each node runs itself besides the federation contracts.
+const (
+	architectureV2ModernOwnerControlAgent  = "control-agent"
+	architectureV2ModernOwnerRemoteAccess  = "private-remote-access"
+	architectureV2ModernOwnerPublication   = "publication"
+	architectureV2ModernOwnerVerified      = "verified"
+	architectureV2ModernOwnerNone          = "none"
+	architectureV2ModernOwnerFailed        = "failed"
+	architectureV2ModernControlAgentModule = "stackkits-federation-control-agent-runtime"
+	architectureV2ModernRemoteAccessModule = "stackkits-home-private-remote-access-runtime"
+	architectureV2ModernPublicationModule  = "stackkits-bridge-publication-runtime"
+)
+
+// architectureV2ModernOwnerSummary is one Modern node-local owner in Verify.
+type architectureV2ModernOwnerSummary struct {
+	Owner   string `json:"owner"`
+	SiteRef string `json:"siteRef"`
+	NodeRef string `json:"nodeRef"`
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// verifyArchitectureV2ModernNodeOwners reports the control agent, private
+// remote access and publication of a Modern Homelab per node. Another node's
+// instance is that server's. An instance of this node that its applied
+// request lacks is not applied, and one whose live state does not hold has
+// failed. A Cloud node without a publication instance publishes nothing,
+// because the compiler selects the publication module only for a declared
+// publication.
+func verifyArchitectureV2ModernNodeOwners(
+	ctx context.Context,
+	workspaceRoot string,
+	plan generationartifact.VerifiedPlan,
+	appliedRequest runtimeexecutor.ExecutionRequest,
+	localBinding localevidence.LocalBinding,
+) ([]architectureV2ModernOwnerSummary, error) {
+	owners := map[string]string{
+		architectureV2ModernControlAgentModule: architectureV2ModernOwnerControlAgent,
+		architectureV2ModernRemoteAccessModule: architectureV2ModernOwnerRemoteAccess,
+		architectureV2ModernPublicationModule:  architectureV2ModernOwnerPublication,
+	}
+	facts, err := architectureV2ReadModernPlanFacts(plan)
+	if err != nil {
+		return nil, err
+	}
+	nodeBinding := nativehost.LocalTargetBinding{SiteRef: localBinding.SiteRef, NodeRef: localBinding.NodeRef, ExecutionChannelRef: localBinding.ChannelRef}
+	var result []architectureV2ModernOwnerSummary
+	publicationHere := false
+	for _, target := range plan.ApplyRequirements().RuntimeInstances {
+		owner, ok := owners[target.ModuleRef]
+		if !ok || len(target.SiteRefs) != 1 || len(target.NodeRefs) != 1 {
+			continue
+		}
+		summary := architectureV2ModernOwnerSummary{Owner: owner, SiteRef: target.SiteRefs[0], NodeRef: target.NodeRefs[0]}
+		if summary.SiteRef != localBinding.SiteRef || summary.NodeRef != localBinding.NodeRef {
+			summary.Status, summary.Message = nativehost.FederationContractStatusOtherServer, "the server "+summary.NodeRef+" applies and verifies it"
+			result = append(result, summary)
+			continue
+		}
+		publicationHere = publicationHere || owner == architectureV2ModernOwnerPublication
+		if !architectureV2AppliedModuleOnNode(appliedRequest, target.ModuleRef, nodeBinding) {
+			summary.Status, summary.Message = architectureV2FederationContractNotApplied, "this server has not applied it; run stackkit apply on this server"
+			result = append(result, summary)
+			continue
+		}
+		summary.Status = architectureV2ModernOwnerVerified
+		switch owner {
+		case architectureV2ModernOwnerControlAgent:
+			summary.Message = "outbound only; this server accepts no control path from the other site"
+			want, err := nativehost.AppliedFederationControlAgentRecord(appliedRequest, nodeBinding)
+			if err == nil {
+				err = federationcontrol.VerifyAgentPolicyRecord(workspaceRoot, time.Now(), localBinding, want)
+			}
+			if err != nil {
+				summary.Status, summary.Message = architectureV2ModernOwnerFailed, err.Error()
+			}
+		case architectureV2ModernOwnerRemoteAccess:
+			observation, err := nativehost.NewModernHomePrivateRemoteAccessOperations(workspaceRoot, facts.hasRemotePrivateRoute()).RequireReachPath(ctx)
+			switch {
+			case err != nil:
+				summary.Status, summary.Message = architectureV2ModernOwnerFailed, err.Error()
+			case observation.Path == nativehost.HomePrivateRemoteAccessPathNone:
+				summary.Status, summary.Message = architectureV2ModernOwnerNone, "no route needs remote access and none is set up; this home is reachable only from inside"
+			default:
+				summary.Message = "reachable from outside through " + observation.Path
+			}
+		case architectureV2ModernOwnerPublication:
+			summary.Status, summary.Message = architectureV2ModernOwnerFailed, nativehost.BridgePublicationUnavailableCode+": this server applied a publication it does not support"
+		}
+		result = append(result, summary)
+	}
+	if !publicationHere && localBinding.SiteRef != "" && facts.siteKind(localBinding.SiteRef) == "cloud" {
+		result = append(result, architectureV2ModernOwnerSummary{
+			Owner: architectureV2ModernOwnerPublication, SiteRef: localBinding.SiteRef, NodeRef: localBinding.NodeRef,
+			Status: architectureV2ModernOwnerNone, Message: "the plan publishes no Home service on this server",
+		})
+	}
+	return result, nil
+}
+
+func architectureV2AppliedModuleOnNode(applied runtimeexecutor.ExecutionRequest, moduleRef string, binding nativehost.LocalTargetBinding) bool {
+	for _, target := range applied.RuntimeTargets {
+		if target.ModuleRef == moduleRef && slices.Equal(target.SiteRefs, []string{binding.SiteRef}) &&
+			slices.Equal(target.NodeRefs, []string{binding.NodeRef}) && target.ExecutionChannelRef == binding.ExecutionChannelRef {
+			return true
+		}
+	}
+	return false
+}
+
+// architectureV2ModernPlanFacts is the part of the canonical plan the Modern
+// node-local Verify reads: route exposures and Site kinds.
+type architectureV2ModernPlanFacts struct {
+	Network struct {
+		Routes []struct {
+			Access struct {
+				Exposure string `json:"exposure"`
+			} `json:"access"`
+		} `json:"routes"`
+	} `json:"network"`
+	Sites []struct {
+		ID   string `json:"id"`
+		Kind string `json:"kind"`
+	} `json:"sites"`
+}
+
+func architectureV2ReadModernPlanFacts(plan generationartifact.VerifiedPlan) (architectureV2ModernPlanFacts, error) {
+	var facts architectureV2ModernPlanFacts
+	if err := json.Unmarshal(plan.Canonical(), &facts); err != nil {
+		return facts, fmt.Errorf("read the Modern routes and Sites of the plan: %w", err)
+	}
+	return facts, nil
+}
+
+func (facts architectureV2ModernPlanFacts) hasRemotePrivateRoute() bool {
+	for _, route := range facts.Network.Routes {
+		if route.Access.Exposure == "remote-private" {
+			return true
+		}
+	}
+	return false
+}
+
+func (facts architectureV2ModernPlanFacts) siteKind(siteRef string) string {
+	for _, site := range facts.Sites {
+		if site.ID == siteRef {
+			return site.Kind
+		}
+	}
+	return ""
 }
 
 // verifyArchitectureV2FederationContracts re-checks this node's federation
@@ -267,6 +425,14 @@ func architectureV2ModernVerifyFailure(report architectureV2VerifyReport) error 
 		for _, contract := range runtime.FederationContracts {
 			if contract.Status == architectureV2FederationContractNotApplied {
 				reasons = append(reasons, "federation_contract_not_applied: federation "+string(contract.Owner)+" "+contract.Message)
+			}
+		}
+		for _, owner := range runtime.ModernOwners {
+			switch owner.Status {
+			case architectureV2FederationContractNotApplied:
+				reasons = append(reasons, "modern_owner_not_applied: "+owner.Owner+" "+owner.Message)
+			case architectureV2ModernOwnerFailed:
+				reasons = append(reasons, "modern_owner_failed: "+owner.Owner+" "+owner.Message)
 			}
 		}
 	}

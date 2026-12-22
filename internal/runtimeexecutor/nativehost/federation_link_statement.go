@@ -353,6 +353,9 @@ func wellFormedLinkStatement(s FederationLinkStatement) bool {
 // endpoint and verifies under the pinned Home key. A bound peer key is
 // replaced only on Home, and only after the bound member key was revoked.
 // An identical rebind writes nothing. Nothing is written when a check fails.
+// A changed bind of an active link first closes it: the running relay and the
+// interface still serve the previous peer. Only Apply opens the link again,
+// after it configured the new one.
 func (o *OSFederationLinkOperations) BindLink(ctx context.Context, binding *LinkBinding, peerStatement []byte, peerEndpoint string, now time.Time) (LinkBindResult, error) {
 	id, err := loadLinkLocalIdentity(o.root)
 	if err != nil {
@@ -407,10 +410,15 @@ func (o *OSFederationLinkOperations) BindLink(ctx context.Context, binding *Link
 			result.Unchanged = true
 			return result, nil
 		}
-		// A changed bind starts without a lease: the lease in force was signed
-		// and installed for the bound peer. The last installed time stays
-		// for replay protection and the activation for obsolete-link cleanup.
-		record.Lease = federationLinkLease{}
+		// A changed bind starts closed and without a lease: the lease in force
+		// was signed and installed for the bound peer. The last installed time
+		// stays for replay protection.
+		if existing.Activated {
+			if err := o.closeLink(ctx, binding.FabricRef); err != nil {
+				return LinkBindResult{}, err
+			}
+		}
+		record.Activated, record.Lease = false, federationLinkLease{}
 	}
 	return result, writeFederationLinkCustody(o.root, id, record)
 }
@@ -458,11 +466,33 @@ func newFederationLinkCustody(id linkLocalIdentity, binding *LinkBinding, own Fe
 	return record
 }
 
-// RemoveLink deletes the link of fabricRef on this node: the interface (its
-// peer route goes with it), the nft table, the custody, the statement and
-// every key file, then reads back that none is left. It verifies no custody
-// signature and deletes only paths derived from fabricRef, so it also clears
-// a corrupt record; each step is idempotent.
+// closeLink stops the relay, takes the interface down and empties the peer set
+// of fabricRef, whichever of them exist. It does not touch the custody.
+func (o *OSFederationLinkOperations) closeLink(ctx context.Context, fabricRef string) error {
+	state, err := o.linkState(ctx, fabricRef)
+	if err != nil {
+		return err
+	}
+	name := WireGuardFabricInterface(fabricRef)
+	if err := o.stopDataplane(ctx, fabricRef); err != nil {
+		return err
+	}
+	if state.link {
+		if _, err := o.run(ctx, nil, "ip", "link", "set", "dev", name, "down"); err != nil {
+			return err
+		}
+	}
+	if !state.table {
+		return nil
+	}
+	return o.flushPeerSet(ctx, name)
+}
+
+// RemoveLink deletes the link of fabricRef on this node: the relay, the
+// interface (its peer route goes with it), the nft table, the custody, the
+// statement and every key file, then reads back that none is left. It verifies
+// no custody signature and deletes only paths derived from fabricRef, so it
+// also clears a corrupt record; each step is idempotent.
 func (o *OSFederationLinkOperations) RemoveLink(ctx context.Context, fabricRef string) (LinkRemoveResult, error) {
 	if !validFederationFabricRef(fabricRef) {
 		return LinkRemoveResult{}, errors.New("federation: --fabric-ref must be one federation-link-fabric://sha256/<digest> reference")
@@ -479,6 +509,12 @@ func (o *OSFederationLinkOperations) RemoveLink(ctx context.Context, fabricRef s
 	before, err := o.linkState(ctx, fabricRef)
 	if err != nil {
 		return LinkRemoveResult{}, err
+	}
+	// The relay ends before its interface and route, the guard outlasts both.
+	if before.relay {
+		if err := o.removeDataplane(ctx, fabricRef); err != nil {
+			return LinkRemoveResult{}, err
+		}
 	}
 	if before.link {
 		if _, err := o.run(ctx, nil, "ip", "link", "del", "dev", name); err != nil {
@@ -519,14 +555,16 @@ func requireLinkCustodyHolder(root string) error {
 }
 
 type federationLinkState struct {
-	link, table bool
-	files       []string
+	link, table, relay bool
+	files              []string
 }
 
-func (s federationLinkState) present() bool { return s.link || s.table || len(s.files) > 0 }
+func (s federationLinkState) present() bool {
+	return s.link || s.table || s.relay || len(s.files) > 0
+}
 
 // linkState is what of the link of fabricRef exists on this host: the
-// interface, the nft table and the custody, statement and key files.
+// interface, the nft table, the relay and the custody, statement and key files.
 func (o *OSFederationLinkOperations) linkState(ctx context.Context, fabricRef string) (federationLinkState, error) {
 	name := WireGuardFabricInterface(fabricRef)
 	kind, link, err := o.linkKind(ctx, name)
@@ -544,7 +582,11 @@ func (o *OSFederationLinkOperations) linkState(ctx context.Context, fabricRef st
 	if err != nil {
 		return federationLinkState{}, err
 	}
-	state := federationLinkState{link: link, table: table}
+	_, relay, err := o.ownsDataplane(ctx, fabricRef)
+	if err != nil {
+		return federationLinkState{}, err
+	}
+	state := federationLinkState{link: link, table: table, relay: relay}
 	for _, file := range files {
 		base := strings.TrimPrefix(file, federationLinkCustodyDir+"/")
 		if base == name+".json" || base == name+".statement.json" || federationLinkKeyFile(name, base) {
@@ -655,14 +697,7 @@ func (o *OSFederationLinkOperations) flushLinkPeer(ctx context.Context, id linkL
 		return err
 	}
 	if table {
-		flush, err := json.Marshal(map[string]any{"nftables": []map[string]any{{"flush": map[string]any{"set": map[string]any{"family": "inet", "table": name, "name": "peer"}}}}})
-		if err != nil {
-			return err
-		}
-		if _, err := o.run(ctx, flush, "nft", "-j", "-f", "-"); err != nil {
-			return err
-		}
-		if err := o.requireEmptyPeerSet(ctx, name); err != nil {
+		if err := o.flushPeerSet(ctx, name); err != nil {
 			return err
 		}
 	}
@@ -671,6 +706,18 @@ func (o *OSFederationLinkOperations) flushLinkPeer(ctx context.Context, id linkL
 	}
 	record.Lease = federationLinkLease{}
 	return writeFederationLinkCustody(o.root, id, record)
+}
+
+// flushPeerSet empties the guard's peer set and reads that back.
+func (o *OSFederationLinkOperations) flushPeerSet(ctx context.Context, name string) error {
+	flush, err := json.Marshal(map[string]any{"nftables": []map[string]any{{"flush": map[string]any{"set": map[string]any{"family": "inet", "table": name, "name": "peer"}}}}})
+	if err != nil {
+		return err
+	}
+	if _, err := o.run(ctx, flush, "nft", "-j", "-f", "-"); err != nil {
+		return err
+	}
+	return o.requireEmptyPeerSet(ctx, name)
 }
 
 // requireEmptyPeerSet reads back `nft -j list set inet <iface> peer`: exactly

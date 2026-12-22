@@ -508,7 +508,7 @@ func validateBasementCoreComposeArtifact(content []byte, render func(string) []b
 		return false
 	}
 	expected = alignKopiaSourceVolumeBinds(content, expected, core)
-	stripped, ok := stripTinyAuthRouteACLs(content)
+	stripped, ok := stripTinyAuthRouteACLs(stripCoreJoinedStateListener(content))
 	stripped, profileOK := stripStackKitServerDataProfile(stripped)
 	return expected != nil && ok && profileOK && bytes.Equal(stripped, expected)
 }
@@ -526,7 +526,7 @@ type BasementCoreServiceContract struct {
 }
 
 func basementCoreContract(kind, templateRef, schema string) RendererContract {
-	sum := sha256.Sum256([]byte(schema + tinyAuthRouteACLContractSalt + coreDataProfileContractSalt))
+	sum := sha256.Sum256([]byte(schema + tinyAuthRouteACLContractSalt + coreDataProfileContractSalt + coreJoinedStateContractSalt))
 	return RendererContract{
 		Kind: kind, RendererRef: basementCoreRendererRef, TemplateRef: templateRef,
 		Version: basementCoreVersion, ContractHash: "sha256:" + hex.EncodeToString(sum[:]),
@@ -631,7 +631,10 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 	if len(expectedEndpoints) != 0 {
 		return nil, fail(ErrInvalidPlan, path+".serviceEndpoints", "%s service endpoint set is incomplete", profile.displayName)
 	}
-	siteBound := renderSiteListenerBindings(unit, profile.renderCompose(domain))
+	siteBound, err := renderCoreJoinedStateListener(unit, renderSiteListenerBindings(unit, profile.renderCompose(domain)))
+	if err != nil {
+		return nil, err
+	}
 	if err := validateRuntimeListenerComposeParity(unit.RuntimeListenersJSON(), siteBound, path+".runtimeListeners"); err != nil {
 		return nil, err
 	}

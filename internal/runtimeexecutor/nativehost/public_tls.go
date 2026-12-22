@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/productkits"
 )
 
 const (
@@ -31,6 +32,7 @@ const (
 type PublicTLSApplyPolicy struct {
 	PolicyDigest        string                                         `json:"policyDigest"`
 	StackID             string                                         `json:"stackId"`
+	KitSlug             string                                         `json:"-"`
 	SiteRef             string                                         `json:"siteRef"`
 	NodeRef             string                                         `json:"nodeRef"`
 	ExecutionChannelRef string                                         `json:"executionChannelRef"`
@@ -112,6 +114,21 @@ func (e *PublicTLSExecutor) Execute(ctx context.Context, request runtimeexecutor
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
+	if policy.KitSlug == productkits.Modern && len(policy.Routes) == 0 {
+		// A Modern Homelab is founded with every application at home, so its
+		// Cloud server publishes nothing until one is added there. No host is
+		// named, so there is no certificate to obtain, renew or prove.
+		evidence, err := json.Marshal(struct {
+			SchemaVersion string   `json:"schemaVersion"`
+			PolicyDigest  string   `json:"policyDigest"`
+			EvaluatedAt   string   `json:"evaluatedAt"`
+			RouteRefs     []string `json:"routeRefs"`
+		}{"stackkit.public-tls-evidence/v1", policy.PolicyDigest, policy.EvaluatedAt, []string{}})
+		if err != nil {
+			return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("marshal public TLS evidence: %w", err)
+		}
+		return publicTLSOutcome(target, health, evidence), nil
+	}
 	materialized, err := e.operations.MaterializePublicTLS(ctx, clonePublicTLSApplyPolicy(policy))
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, publicTLSOperationFailure(target, "materialize exact public TLS policy", err)
@@ -142,6 +159,10 @@ func (e *PublicTLSExecutor) Execute(ctx context.Context, request runtimeexecutor
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("marshal public TLS evidence: %w", err)
 	}
+	return publicTLSOutcome(target, health, evidence), nil
+}
+
+func publicTLSOutcome(target runtimeexecutor.RuntimeTarget, health runtimeexecutor.HealthTarget, evidence []byte) runtimeexecutor.ExecutionOutcome {
 	digest := sha256.Sum256(evidence)
 	digestString := "sha256:" + hex.EncodeToString(digest[:])
 	return runtimeexecutor.ExecutionOutcome{
@@ -155,7 +176,7 @@ func (e *PublicTLSExecutor) Execute(ctx context.Context, request runtimeexecutor
 			Status:         runtimeexecutor.HealthStatusHealthy,
 			ObservationRef: "health-observation://public-tls/" + target.InstanceRef, ObservationDigest: digestString,
 		}},
-	}, nil
+	}
 }
 
 func validatePublicTLSRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority PublicTLSAuthority, evaluatedAt time.Time) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, PublicTLSApplyPolicy, PublicTLSExpectation, error) {
@@ -235,7 +256,7 @@ func validatePublicTLSRequest(request runtimeexecutor.ExecutionRequest, binding 
 	}
 	evaluatedAtText := evaluatedAt.Format(time.RFC3339Nano)
 	policy := PublicTLSApplyPolicy{
-		PolicyDigest: policyDigest, StackID: governed.StackID, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef,
+		PolicyDigest: policyDigest, StackID: governed.StackID, KitSlug: governed.KitSlug, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef,
 		ExecutionChannelRef: binding.ExecutionChannelRef, EvaluatedAt: evaluatedAtText,
 		Profile: governed.Profile, Issuer: governed.Issuer, Routes: governed.Routes,
 	}

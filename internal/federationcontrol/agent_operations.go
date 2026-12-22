@@ -18,9 +18,15 @@ const agentPolicyPath = ".stackkit/custody/federation-control/agent-policy.json"
 // agentPolicyRecord is the Home owner's signed record of the outbound control
 // policy it holds. It carries digests and the closed action list only.
 type agentPolicyRecord struct {
-	PolicyDigest string                                                `json:"policyDigest"`
-	ContractHash string                                                `json:"contractHash"`
-	Actions      []architecturev2renderer.FederationControlAgentAction `json:"actions"`
+	PolicyDigest   string                                                `json:"policyDigest"`
+	StackID        string                                                `json:"stackId"`
+	ArtifactDigest string                                                `json:"artifactDigest"`
+	ContractHash   string                                                `json:"contractHash"`
+	Actions        []architecturev2renderer.FederationControlAgentAction `json:"actions"`
+}
+
+func newAgentPolicyRecord(p nativehost.FederationControlAgentApplyPolicy) agentPolicyRecord {
+	return agentPolicyRecord{PolicyDigest: p.PolicyDigest, StackID: p.StackID, ArtifactDigest: p.ArtifactDigest, ContractHash: p.ContractHash, Actions: p.Actions}
 }
 
 type agentOperations struct {
@@ -59,17 +65,26 @@ func (o *agentOperations) reconcile(ctx context.Context, p nativehost.Federation
 	if err := ctx.Err(); err != nil {
 		return nativehost.FederationControlAgentObservation{}, err
 	}
-	owner, err := localevidence.LoadOwnerCustody(o.root)
-	if err != nil {
-		return nativehost.FederationControlAgentObservation{}, err
-	}
-	if owner.Binding.SiteRef != p.SiteRef || owner.Binding.NodeRef != p.NodeRef || owner.Binding.ChannelRef != p.ExecutionChannelRef {
-		return nativehost.FederationControlAgentObservation{}, errors.New("control agent: target differs from current local custody")
-	}
 	part := p.Partition
 	if part.OnCloudLoss != "local-continues" || part.OnLinkLoss != "local-continues" || part.CloudEdge != "fail-closed" ||
 		!part.LocalIdentityAuthorityAvailable || !part.DenyNewCrossSiteSessions {
 		return nativehost.FederationControlAgentObservation{}, errors.New("control agent: partition policy does not keep Home authority and fail new cross-site sessions closed")
+	}
+	owner, err := localevidence.LoadOwnerCustody(o.root)
+	var member *localevidence.MemberSigningDenial
+	switch {
+	case errors.As(err, &member):
+		o.mu.Lock()
+		defer o.mu.Unlock()
+		if err := o.holdMemberOutboundOnly(p, status); err != nil {
+			return nativehost.FederationControlAgentObservation{}, err
+		}
+		return o.observation(p, status), nil
+	case err != nil:
+		return nativehost.FederationControlAgentObservation{}, err
+	}
+	if owner.Binding.SiteRef != p.SiteRef || owner.Binding.NodeRef != p.NodeRef || owner.Binding.ChannelRef != p.ExecutionChannelRef {
+		return nativehost.FederationControlAgentObservation{}, errors.New("control agent: target differs from current local custody")
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -84,6 +99,11 @@ func (o *agentOperations) reconcile(ctx context.Context, p nativehost.Federation
 	if err != nil {
 		return nativehost.FederationControlAgentObservation{}, err
 	}
+	return o.observation(p, status), nil
+}
+
+func (o *agentOperations) observation(p nativehost.FederationControlAgentApplyPolicy, status string) nativehost.FederationControlAgentObservation {
+	part := p.Partition
 	at := o.now().UTC().Format(time.RFC3339Nano)
 	return nativehost.FederationControlAgentObservation{
 		PolicyDigest: p.PolicyDigest, Status: status, EvaluatedAt: p.EvaluatedAt, ObservedAt: at, ConfigurationObservedAt: at,
@@ -94,7 +114,7 @@ func (o *agentOperations) reconcile(ctx context.Context, p nativehost.Federation
 		LocalIdentityAuthorityAvailable: part.LocalIdentityAuthorityAvailable, DenyNewCrossSiteSessions: part.DenyNewCrossSiteSessions,
 		OutboundOnly: true, InboundCloudToHomeAllowed: false, GeneralLANAccess: false,
 		LocalAuthorityContinues: true, NewCrossSiteSessionsFailClosed: true,
-	}, nil
+	}
 }
 
 // holdReceiver requires the admitted Cloud receiver custody to match the
@@ -135,9 +155,7 @@ func (o *agentOperations) holdOutboundOnly(p nativehost.FederationControlAgentAp
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	}
-	return writeState(o.root, agentPolicyPath, agentPolicyRecord{
-		PolicyDigest: p.PolicyDigest, ContractHash: p.ContractHash, Actions: p.Actions,
-	})
+	return writeState(o.root, agentPolicyPath, newAgentPolicyRecord(p))
 }
 
 var _ nativehost.FederationControlAgentOperations = (*agentOperations)(nil)

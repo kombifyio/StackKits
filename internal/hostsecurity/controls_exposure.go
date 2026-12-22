@@ -7,11 +7,14 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"net"
 	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/federationdataplane"
 )
 
 // benignListeners are sockets every managed host has and that are not a
@@ -191,6 +194,55 @@ func (o *observation) allowedListeners(ctx context.Context) map[Listener]bool {
 	return allowed
 }
 
+// interSiteListeners reports the sockets of a Modern Homelab's inter-site
+// link, which the plan does not list: the relay's own socket on its
+// descriptor's address and the link's WireGuard port, which Home picks at
+// random and the kernel holds without a process. Another process on either is
+// not the link. Without an active link it reports none.
+func (o *observation) interSiteListeners(ctx context.Context) func(observedListener) bool {
+	relay, active := o.engine.interSiteRelay()
+	if !active {
+		return func(observedListener) bool { return false }
+	}
+	sockets, pid := "", 0
+	if output, err := o.engine.run(ctx, "ss", "-H", "-l", "-n", "-t", "-u", "-p"); err == nil && output.ExitCode == 0 {
+		sockets = output.Stdout
+	}
+	if output, err := o.engine.run(ctx, "systemctl", "show", "-p", "MainPID", "--value", federationdataplane.ServiceUnit); err == nil && output.ExitCode == 0 {
+		pid, _ = strconv.Atoi(strings.TrimSpace(output.Stdout))
+	}
+	relayOwned := federationdataplane.ListenerOwnedBy(sockets, relay.Listen, pid)
+	wireGuard := 0
+	if output, err := o.engine.run(ctx, "wg", "show", relay.Link, "listen-port"); err == nil && output.ExitCode == 0 {
+		wireGuard, _ = strconv.Atoi(strings.TrimSpace(output.Stdout))
+	}
+	return func(listener observedListener) bool {
+		if listener.Transport == "udp" {
+			return wireGuard != 0 && listener.Port == wireGuard && kernelSocket(sockets, wireGuard)
+		}
+		return relayOwned && net.JoinHostPort(listener.Address, strconv.Itoa(listener.Port)) == relay.Listen.String()
+	}
+}
+
+// kernelSocket reports whether the UDP port is held by the kernel alone, over
+// the lines of `ss -H -l -n -t -u -p`: a process that bound it shows there.
+func kernelSocket(sockets string, port int) bool {
+	held := false
+	for _, line := range strings.Split(sockets, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || fields[0] != "udp" {
+			continue
+		}
+		if _, bound, ok := splitHostPort(fields[4]); ok && bound == port {
+			if strings.Contains(line, "pid=") {
+				return false
+			}
+			held = true
+		}
+	}
+	return held
+}
+
 // judgeExposure turns a set of observed non-loopback listeners into the control
 // state. Anything not declared is drifted (or unknown when there is no
 // declared-service authority); reasonCode marks the distinct finding.
@@ -199,10 +251,14 @@ func (o *observation) judgeExposure(ctx context.Context, c Control, found []obse
 		return o.unknown(c, note)
 	}
 	allowed := o.allowedListeners(ctx)
+	link := o.interSiteListeners(ctx)
 	var undeclared []string
 	seen := map[string]bool{}
 	for _, listener := range found {
 		if allowed[listener.Listener] {
+			continue
+		}
+		if listener.Source == "socket" && link(listener) {
 			continue
 		}
 		if text := listener.String(); !seen[text] {

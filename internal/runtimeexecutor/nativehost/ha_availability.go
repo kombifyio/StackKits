@@ -213,7 +213,7 @@ func validateHAAvailabilityRequest(request runtimeexecutor.ExecutionRequest, bin
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
 	profile, ok := haAvailabilityProfiles[moduleRef]
 	if !ok || len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 ||
-		len(request.AccessBindings) != 0 || len(request.BackupTargetBindings) != 0 || len(request.Artifacts) != 1 ||
+		len(request.AccessBindings) != 0 || len(request.BackupTargetBindings) != 0 ||
 		!validCoreHostBootstrapDigest(request.RequestDigest) {
 		return emptyTarget, emptyHealth, HAAvailabilityApplyPolicy{}, errors.New("HA availability executor requires one known realization, runtime, health target, artifact, and no external binding")
 	}
@@ -244,7 +244,11 @@ func validateHAAvailabilityRequest(request runtimeexecutor.ExecutionRequest, bin
 		!slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, HAAvailabilityApplyPolicy{}, errors.New("health target is not the exact member-local HA postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, artifactID)
+	if err != nil {
+		return emptyTarget, emptyHealth, HAAvailabilityApplyPolicy{}, fmt.Errorf("HA availability executor: %w", err)
+	}
 	if artifact.ID != artifactID || artifact.Kind != "native-config" || artifact.Format != "json" || artifact.Mode != "0640" ||
 		artifact.OwnerKind != "render-instance" || artifact.OwnerRef != instanceRef || artifact.OwnerContractHash != target.UnitContractHash ||
 		artifact.ProviderRef != profile.providerRef || artifact.ProviderContractHash != target.ProviderContractHash ||

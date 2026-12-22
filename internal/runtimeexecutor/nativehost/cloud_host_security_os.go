@@ -15,9 +15,10 @@ import (
 )
 
 const (
-	cloudHostSecurityTable     = "stackkits_cloud_host_security"
-	cloudHostSecurityBaseChain = "stackkits_cloud_host_base"
-	cloudHostSecurityEdgeChain = "stackkits_cloud_public_edge"
+	cloudHostSecurityTable      = "stackkits_cloud_host_security"
+	cloudHostSecurityBaseChain  = "stackkits_cloud_host_base"
+	cloudHostSecurityEdgeChain  = "stackkits_cloud_public_edge"
+	cloudHostSecurityRelayChain = "stackkits_inter_site_relay"
 	// OpenSSH keeps the first value obtained across included drop-ins, so the
 	// StackKits authority must sort before provider and cloud-init defaults.
 	cloudHostSecuritySSHDropIn       = "/etc/ssh/sshd_config.d/00-stackkits-cloud-host-security.conf"

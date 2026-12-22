@@ -77,7 +77,7 @@ var lifecycleDiagnostics = []Contract{
 		[]string{"Inspect the reported deficient resource and its observed and required values. Increase that resource or reduce selected profile demand, then regenerate; do not replace attested inventory with guessed capacity."}, true),
 	New("stackkit_command_failed", "host_virtualization_unrecognized",
 		"The observed virtualization label is not recognized by this CLI.",
-		[]string{"Use the current released CLI and regenerate the measured inventory; EC2 Nitro's systemd `amazon` label is recognized as KVM. Do not substitute an invented inventory fact."}, true),
+		[]string{"Use the current released CLI and regenerate the measured inventory; systemd's `amazon` (EC2 Nitro) and `google` (Compute Engine) labels are recognized as KVM. Do not substitute an invented inventory fact."}, true),
 	New("stackkit_command_failed", "authorization_time_mismatch",
 		"A runtime child differs from its sealed invocation authorization instant.",
 		[]string{"Use the current released CLI, regenerate and retry the same Apply; retain the node's offsite backup-target binding and do not override authorization time."}, true),

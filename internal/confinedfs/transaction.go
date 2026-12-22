@@ -348,7 +348,7 @@ func (t *Transaction) WriteFileExclusiveStream(relative string, mode os.FileMode
 		return err
 	}
 	if _, err := t.root.fs.Lstat(nativePath(full)); err == nil {
-		return fail(ErrUnsafeEntry, "transaction-write-exclusive", full, "target already exists")
+		return wrap(ErrUnsafeEntry, "transaction-write-exclusive", full, "target already exists", os.ErrExist)
 	} else if !os.IsNotExist(err) {
 		return wrap(ErrIO, "transaction-write-exclusive", full, "inspect exclusive target", err)
 	}

@@ -684,11 +684,20 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		// Public TLS is a StackKits-owned edge operation. Keep it out of the
 		// remote static set so an Inventory-backed hybrid channel cannot route
 		// certificate verification through an unbound Homelab adapter.
-		remote, err := architecturev2.NewProductRemoteStaticRuntimeOwnerRegistrations(architectureV2ProcessDispatchedOwners...)
+		modern, remotePrivateRoute, err := architectureV2ModernSpecFacts(options.stackSpecData)
+		if err != nil {
+			return nil, err
+		}
+		remote, err := architecturev2.NewProductRemoteStaticRuntimeOwnerRegistrations(architectureV2DispatchedOwners(modern)...)
 		if err != nil {
 			return nil, fmt.Errorf("register Modern process runtime owners: %w", err)
 		}
 		registrations = append(registrations, remote...)
+		nodeLocal, err := architectureV2ModernNodeLocalRegistrations(workspaceRoot, runtimeVersion, openTofuRuntime, modern, remotePrivateRoute)
+		if err != nil {
+			return nil, err
+		}
+		registrations = append(registrations, nodeLocal...)
 		const adapterRef, adapterModuleRef = "coolify", "stackkits-coolify-runtime"
 		applications := []func() (architecturev2.ProductRuntimeOwnerRegistration, error){
 			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {

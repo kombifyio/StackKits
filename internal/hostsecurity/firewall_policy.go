@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/federationdataplane"
 )
 
 // Names of the firewall tables. The home table is owned by this package; the
@@ -23,6 +25,7 @@ const (
 // policy still admit the management path" without parsing rule text.
 type Packet struct {
 	Source      netip.Addr
+	Destination netip.Addr
 	Interface   string
 	Protocol    string // tcp, udp or icmp
 	Port        int    // destination port
@@ -88,6 +91,12 @@ type FirewallPolicy struct {
 	// and kept across baseline repairs.
 	AddOnPublicTCP []int `json:"add_on_public_tcp,omitempty"`
 	AddOnPublicUDP []int `json:"add_on_public_udp,omitempty"`
+	// InterSiteLink is the WireGuard interface of a Modern Homelab's
+	// inter-site link and InterSiteAddress this node's tunnel address. Only
+	// the link's service port on that address is admitted; the link's own
+	// guard bounds the peer. Empty on every other node.
+	InterSiteLink    string `json:"inter_site_link,omitempty"`
+	InterSiteAddress string `json:"inter_site_address,omitempty"`
 }
 
 // The Basement core's connector network and its stable Linux bridge. The
@@ -194,6 +203,11 @@ func (p FirewallPolicy) Validate() error {
 	for _, port := range ports {
 		if port < 1 || port > 65535 {
 			return fmt.Errorf("port %d is outside 1-65535", port)
+		}
+	}
+	if p.InterSiteLink != "" || p.InterSiteAddress != "" {
+		if address, err := netip.ParseAddr(p.InterSiteAddress); err != nil || !address.Is4() || !federationdataplane.ValidLink(p.InterSiteLink) {
+			return fmt.Errorf("%q with address %q is not an inter-site link", p.InterSiteLink, p.InterSiteAddress)
 		}
 	}
 	return nil
@@ -335,6 +349,15 @@ func (p FirewallPolicy) rules() []firewallRule {
 	if len(p.AddOnPublicUDP) > 0 {
 		ports := p.AddOnPublicUDP
 		add("udp dport "+portSet(ports)+" accept", true, func(k Packet) bool { return k.Protocol == "udp" && containsPort(ports, k.Port) })
+	}
+
+	if p.InterSiteLink != "" {
+		// The Cloud peer reaches Home's relay and nothing else on this host.
+		link, address, port := p.InterSiteLink, p.InterSiteAddress, int(federationdataplane.ServicePort)
+		add(`iifname "`+link+`" ip daddr `+address+" tcp dport "+strconv.Itoa(port)+" accept", true,
+			func(k Packet) bool {
+				return k.Interface == link && k.Destination.String() == address && k.Protocol == "tcp" && k.Port == port
+			})
 	}
 
 	tcpPorts := sortedUniquePorts(append(slices.Clone(p.DeclaredTCP), p.SSHPorts...))

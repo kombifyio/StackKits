@@ -807,8 +807,8 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 			configFiles[name] = data
 		}
 	}
-	name := "stackkit-" + bundle.WorkloadRef + "-" + bundle.NodeRef
-	directory := filepath.Join(o.workspaceRoot, ".stackkit", "runtime", "applications", name)
+	name := standaloneComposeProjectName(bundle)
+	directory := standaloneComposeProjectDirectory(o.workspaceRoot, name)
 	return standaloneComposeProject{
 		unitRef: deployment.UnitRef,
 		name:    name, directory: directory, compose: compose, environment: environment,
@@ -1589,6 +1589,14 @@ func standaloneComposeRecreateArgs(project standaloneComposeProject, service str
 		"compose", "--project-name", project.name, "--env-file", filepath.Join(project.directory, ".env"),
 		"-f", filepath.Join(project.directory, "compose.yaml"), "up", "-d", "--no-deps", "--force-recreate", service,
 	}
+}
+
+func standaloneComposeProjectName(bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor) string {
+	return "stackkit-" + bundle.WorkloadRef + "-" + bundle.NodeRef
+}
+
+func standaloneComposeProjectDirectory(workspaceRoot, name string) string {
+	return filepath.Join(workspaceRoot, ".stackkit", "runtime", "applications", name)
 }
 
 func standaloneComposeArgs(project standaloneComposeProject, operation string) []string {

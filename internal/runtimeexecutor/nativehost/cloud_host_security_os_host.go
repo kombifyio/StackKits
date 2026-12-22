@@ -18,6 +18,7 @@ import (
 
 	cryptossh "golang.org/x/crypto/ssh"
 
+	"github.com/kombifyio/stackkits/internal/federationdataplane"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -109,11 +110,27 @@ func renderCloudHostFirewallTable(policy CloudFirewallPolicy) string {
 		"table inet " + cloudHostSecurityTable + " {",
 		"\tchain " + cloudHostSecurityEdgeChain + " {",
 		"\t}",
-		"\tchain " + cloudHostSecurityBaseChain + " {",
-		"\t\ttype filter hook input priority filter; policy " + cloudHostFirewallDefaultPolicy(policy) + ";",
+	}
+	hybrid := strings.TrimSpace(policy.NetworkMode) == "hybrid"
+	if hybrid {
+		lines = append(lines, "\tchain "+cloudHostSecurityRelayChain+" {", "\t}")
+	}
+	lines = append(lines,
+		"\tchain "+cloudHostSecurityBaseChain+" {",
+		"\t\ttype filter hook input priority filter; policy "+cloudHostFirewallDefaultPolicy(policy)+";",
 		"\t\tct state established,related accept",
 		"\t\tiif \"lo\" accept",
 		"\t\tct state invalid drop",
+	)
+	// The inter-site link's relay port is decided before the transport subnet,
+	// which admits everything. The link owner fills the delegated chain while
+	// its relay runs; it is empty otherwise.
+	if hybrid {
+		relayPort := strconv.Itoa(int(federationdataplane.ServicePort))
+		lines = append(lines,
+			"\t\ttcp dport "+relayPort+" jump "+cloudHostSecurityRelayChain,
+			"\t\ttcp dport "+relayPort+" drop",
+		)
 	}
 	if subnet := strings.TrimSpace(policy.TransportSubnet); subnet != "" {
 		lines = append(lines, "\t\tip saddr "+subnet+" accept")
@@ -127,7 +144,7 @@ func renderCloudHostFirewallTable(policy CloudFirewallPolicy) string {
 	// A Modern Cloud node (hybrid network) terminates the inter-site link:
 	// the Home side dials its WireGuard port. The link owner's own guard then
 	// admits only the authenticated peer's declared service over the tunnel.
-	if strings.TrimSpace(policy.NetworkMode) == "hybrid" {
+	if hybrid {
 		lines = append(lines, "\t\tudp dport "+strconv.Itoa(int(FederationLinkListenPort))+" accept")
 	}
 	lines = append(lines,

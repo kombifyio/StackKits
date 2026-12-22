@@ -141,11 +141,16 @@ func (e *FederationContractExecutor) Execute(ctx context.Context, request runtim
 	if err := request.Validate(); err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("validate sealed federation %s request: %w", e.owner, err)
 	}
-	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.Artifacts) != 1 ||
+	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 || len(request.RuntimeTargets[0].ArtifactRefs) != 1 ||
 		len(request.AccessBindings) != 0 || len(request.BackupTargetBindings) != 0 {
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("federation %s executor requires one runtime target, health target and artifact and no external binding", e.owner)
 	}
-	target, health, artifact := request.RuntimeTargets[0], request.HealthTargets[0], request.Artifacts[0]
+	target, health := request.RuntimeTargets[0], request.HealthTargets[0]
+	// Apply hands every owner the plan's metadata beside its own artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, target.ArtifactRefs[0])
+	if err != nil {
+		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("federation %s executor: %w", e.owner, err)
+	}
 	observation, err := checkFederationContract(e.owner, target, health, artifact, e.binding, &e.authority)
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, err

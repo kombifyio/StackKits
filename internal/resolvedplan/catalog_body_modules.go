@@ -11,6 +11,14 @@ func validateResolvedModuleBodies(plan ResolvedPlan, catalog *indexedCatalog, ca
 	if err != nil {
 		return err
 	}
+	kit, err := objectField(map[string]any(plan), "resolvedPlan", "kit")
+	if err != nil {
+		return err
+	}
+	kitSlug, err := stringField(kit, "resolvedPlan.kit", "slug")
+	if err != nil {
+		return err
+	}
 	actual := make(map[string]map[string]any, len(values))
 	for index, value := range values {
 		path := fmt.Sprintf("resolvedPlan.modules[%d]", index)
@@ -217,7 +225,7 @@ func validateResolvedModuleBodies(plan ResolvedPlan, catalog *indexedCatalog, ca
 		if !reflect.DeepEqual(haveNodes, wantNodes) || !reflect.DeepEqual(haveSites, wantSites) {
 			return fmt.Errorf("%s site/node placement is not the exact bound module projection", path)
 		}
-		if err := validateResolvedRenderUnitBodies(module, contract, path); err != nil {
+		if err := validateResolvedRenderUnitBodies(module, contract, kitSlug, path); err != nil {
 			return err
 		}
 		if err := validateResolvedModuleInputProjection(module, contract, path); err != nil {
@@ -771,7 +779,7 @@ func validateResolvedModuleInputProjection(module, contract map[string]any, path
 	return nil
 }
 
-func validateResolvedRenderUnitBodies(module, contract map[string]any, path string) error {
+func validateResolvedRenderUnitBodies(module, contract map[string]any, kitSlug, path string) error {
 	haveUnits, err := objectListField(module, path, "renderUnits")
 	if err != nil {
 		return err
@@ -839,7 +847,7 @@ func validateResolvedRenderUnitBodies(module, contract map[string]any, path stri
 		if err := validateResolvedServiceEndpointBodies(have, want, unitPath); err != nil {
 			return err
 		}
-		if err := validateResolvedRuntimeListenerBodies(have, want, unitPath); err != nil {
+		if err := validateResolvedRuntimeListenerBodies(have, want, kitSlug, unitPath); err != nil {
 			return err
 		}
 		if err := validateResolvedProvidedInterfaceBodies(have, want, unitPath); err != nil {
@@ -1112,10 +1120,15 @@ func validateResolvedServiceEndpointBodies(haveUnit, wantUnit map[string]any, pa
 	)
 }
 
-func validateResolvedRuntimeListenerBodies(haveUnit, wantUnit map[string]any, path string) error {
+func validateResolvedRuntimeListenerBodies(haveUnit, wantUnit map[string]any, kitSlug, path string) error {
+	// The plan carries the catalog's listeners as projected for its own Kit.
+	want, err := projectKitRuntimeListeners(wantUnit, "catalog.modules."+path, kitSlug)
+	if err != nil {
+		return err
+	}
 	return validateResolvedIndexedBodies(
 		haveUnit,
-		wantUnit,
+		map[string]any{"runtimeListeners": objectMapsAsAny(want)},
 		path,
 		"runtimeListeners",
 		"runtime listener",
