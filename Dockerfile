@@ -50,7 +50,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-w -s -X main.Version=${VERSION}
 # -----------------------------------------------------------------------------
 # Stage 2: Install OpenTofu (pinned version, no piped shell script)
 # -----------------------------------------------------------------------------
-FROM alpine:3.24 AS tofu-installer
+FROM alpine:3.25 AS tofu-installer
 
 ARG TOFU_VERSION=1.12.6
 
@@ -65,7 +65,7 @@ RUN apk add --no-cache curl && \
 # -----------------------------------------------------------------------------
 # Stage 3: Final Runtime Image
 # -----------------------------------------------------------------------------
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Install runtime dependencies
 RUN apk add --no-cache \
