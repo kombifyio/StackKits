@@ -1,7 +1,7 @@
 // Package deploy defines the engine-agnostic Layer-3 application deployment
 // contract for optional homelab extensibility platforms (currently Coolify
 // 4.7.5+ per ADR-0054 / D-2026-11-27-20; kept decoupled from Coolify internals
-// so future engines such as post-1.0 Dokploy can plug in without rewriting the
+// so future engines can plug in without rewriting the
 // Dev use case or Sites Factory integrations).
 //
 // Core StackKits workloads stay exclusively on OpenTofu Stage 1 over Compose

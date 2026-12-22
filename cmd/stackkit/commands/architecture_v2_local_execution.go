@@ -21,16 +21,16 @@ import (
 
 // architectureV2ProcessDispatchedOwners are the remote-only Runtime Owners an
 // Inventory-declared execution channel dispatches as a digest-pinned
-// operations process (Homelab-bound). In a multi-host StackInstance the
-// Foundation Node dispatches them for every Site; a member never does.
+// operations process (Homelab-bound). In a multi-host StackInstance each host
+// dispatches the targets of its own node through its own channel; the
+// Foundation Node also dispatches them for a node no certified member holds.
+// The Modern federation policy, backup and observability owners are not in
+// this list: every node runs its own instance locally.
 var architectureV2ProcessDispatchedOwners = []architecturev2.ProductRuntimeOwnerID{
 	architecturev2.ProductRuntimeOwnerModernHomeIdentity,
 	architecturev2.ProductRuntimeOwnerModernCloudIdentity,
 	architecturev2.ProductRuntimeOwnerFederationControlAgent,
 	architecturev2.ProductRuntimeOwnerBridgePublication,
-	architecturev2.ProductRuntimeOwnerModernFederationPolicy,
-	architecturev2.ProductRuntimeOwnerFederationBackup,
-	architecturev2.ProductRuntimeOwnerFederationObservability,
 	architecturev2.ProductRuntimeOwnerHomePrivateRemoteAccess,
 	architecturev2.ProductRuntimeOwnerHAModernWarm,
 	architecturev2.ProductRuntimeOwnerHAModernQuorum,

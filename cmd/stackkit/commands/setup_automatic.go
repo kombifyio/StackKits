@@ -41,7 +41,7 @@ const cleanRolloutSkipDetail = "bootstrap level clean skipped Tier-2 application
 
 // Catalog alternative.setup.mode values the automatic setup admits. The
 // catalog mode is a module capability fact, not the operator's bootstrap
-// level: automatic-mode refs (marketplace/runtipi) stay with their own
+// level: automatic-mode refs (marketplace) stay with their own
 // optional contracts and are never newly automated here.
 const (
 	catalogSetupModeOnDemand = "on-demand"

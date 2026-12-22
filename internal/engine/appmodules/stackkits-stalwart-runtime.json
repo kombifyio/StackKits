@@ -1,0 +1,142 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-stalwart-runtime",
+  "workloadRef": "mail-server",
+  "alternativeRef": "stalwart",
+  "release": "v0.16.23",
+  "entryComponent": "stalwart",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "mail-server",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "stalwart-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "public"
+    ]
+  },
+  "secrets": {
+    "admin-password": {
+      "purpose": "Password of the recovery administrator"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "stalwart",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "mail-server-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "stalwart",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/stalwartlabs/stalwart:v0.16.23",
+        "digest": "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-c",
+        "set -eu; printf '%s' '{\"@type\":\"RocksDb\",\"path\":\"/var/lib/stalwart/\"}' > /etc/stalwart/config.json; secret=$(cat \"$STACKKIT_ADMIN_SECRET_FILE\"); export STALWART_RECOVERY_ADMIN=\"admin:${secret:?}\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \"$i\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \"%s\"\\n' \"$STALWART_RECOVERY_ADMIN\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\"using\":[\"urn:ietf:params:jmap:core\",\"urn:stalwart:jmap\"],\"methodCalls\":[[\"x:Tracer/get\",{\"properties\":[\"id\"]},\"t0\"],[\"x:Tracer/set\",{\"#destroy\":{\"resultOf\":\"t0\",\"name\":\"x:Tracer/get\",\"path\":\"/list/*/id\"},\"create\":{\"stdout\":{\"@type\":\"Stdout\",\"level\":\"info\",\"ansi\":false}}},\"t1\"],[\"x:NetworkListener/set\",{\"create\":{\"submission\":{\"name\":\"submission\",\"bind\":{\"[::]:587\":true},\"protocol\":\"smtp\",\"tlsImplicit\":false}}},\"l1\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\"submission\":{\"id\"' /tmp/stackkit-seed.json; grep -q '\"stdout\":{\"id\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \"$pid\"; wait \"$pid\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "STALWART_HOSTNAME": "route-host"
+      },
+      "secretFiles": [
+        {
+          "slot": "admin-password",
+          "target": "/run/secrets/admin-password",
+          "pathEnvironment": "STACKKIT_ADMIN_SECRET_FILE",
+          "uid": 2000,
+          "gid": 2000
+        }
+      ],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/etc/stalwart",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "data",
+          "target": "/var/lib/stalwart",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "mail-server-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/healthz/ready",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "publishedPorts": [
+          {
+            "hostPort": 25,
+            "containerPort": 25,
+            "protocol": "tcp"
+          },
+          {
+            "hostPort": 465,
+            "containerPort": 465,
+            "protocol": "tcp"
+          },
+          {
+            "hostPort": 587,
+            "containerPort": 587,
+            "protocol": "tcp"
+          },
+          {
+            "hostPort": 993,
+            "containerPort": 993,
+            "protocol": "tcp"
+          },
+          {
+            "hostPort": 4190,
+            "containerPort": 4190,
+            "protocol": "tcp"
+          }
+        ],
+        "acmeTLSALPNPort": 443
+      }
+    }
+  ]
+}

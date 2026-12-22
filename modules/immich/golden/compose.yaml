@@ -94,7 +94,7 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: one-shot
     immich-server:
-        image: ghcr.io/immich-app/immich-server:v3.3.4@sha256:f6475c58b07a8d89ec845aa8782731d36656c3c17d943e0a101dc6ed99a2e53f
+        image: ghcr.io/immich-app/immich-server:v3.3.6@sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a
         restart: unless-stopped
         logging:
             driver: json-file
@@ -136,7 +136,7 @@ services:
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: photos-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-photos
             io.stackkit.route.id: photos-remote-private
@@ -153,6 +153,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-photos-app-credential.entrypoints: websecure
+            traefik.http.routers.stackkit-photos-app-credential.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-photos-app-credential.priority: "1500"
+            traefik.http.routers.stackkit-photos-app-credential.rule: Host(`photos.home.example`) && (HeaderRegexp(`Stackkit-App-OIDC`,`.+`) || HeaderRegexp(`Stackkit-App-Pass`,`.+`))
+            traefik.http.routers.stackkit-photos-app-credential.service: stackkit-photos
+            traefik.http.routers.stackkit-photos-app-credential.tls: "true"
+            traefik.http.routers.stackkit-photos-app-credential.tls.certresolver: stackkits
             traefik.http.routers.stackkit-photos-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-photos-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-photos-kombify-session.priority: "1400"

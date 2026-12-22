@@ -30,8 +30,6 @@ const (
 	executorStateRoot                          = ".stackkit/upgrades/executor-state"
 	executorStateMaxSnapshotBytes              = 1 << 20
 	executorStateMaxBlobBytes                  = 512 << 20
-	basementCoreComposeArtifactPath            = "platform/basement-core/compose.yaml"
-	basementCoreRuntimeComposePath             = ".stackkit/runtime/basement-core/compose.yaml"
 	executorStateStandaloneComposeIDPrefix     = "standalone-compose-"
 	executorStateStandaloneEnvironmentIDPrefix = "standalone-env-"
 	executorStateStandaloneConfigIDPrefix      = "standalone-config-"
@@ -1086,8 +1084,7 @@ func OwnerBindingMatchesLineage(
 
 // verifyExecutorStateSnapshotAnchorWithAuthority binds the anchor to the
 // exact local Kopia repository of the sealed kit core (the Cloud standalone
-// core writes kopia:local:cloud, every Basement core kopia:local:basement);
-// an empty core module is a pre-profile Full-Core snapshot.
+// core writes kopia:local:cloud, the Basement core kopia:local:basement).
 func verifyExecutorStateSnapshotAnchorWithAuthority(
 	workspaceRoot, ownerRef, coreModuleRef string,
 	lineage backuplifecycle.AuthorityLineage,

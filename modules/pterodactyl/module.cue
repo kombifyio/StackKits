@@ -245,14 +245,14 @@ Contract: foundation.#ModuleContract & {
 	}
 }
 
-// AppModuleV3 is the #AppModuleV3 declaration of pterodactyl (ADR-0055 Phase 2A).
+// AppModuleV3 is the #AppModuleV3 declaration of Pterodactyl (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-pterodactyl-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-pterodactyl-runtime"
 	workloadRef:    "game"
 	alternativeRef: "pterodactyl"
-	release:        "v1.15.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: requiredSafetyInit: ["panel-bootstrap"]
@@ -260,88 +260,173 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		serviceRef:        "game"
 		targetPort:        80
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
-		healthRef:         "pterodactyl-http"
+		ingressAuth:       "native"
+		healthRef:         "pterodactyl-panel-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"database-password": purpose: "Custody secret slot database-password for pterodactyl"
-		"database-root-password": purpose: "Custody secret slot database-root-password for pterodactyl"
+		"app-key": purpose:                "Application key of the Panel"
+		"application-api-key": purpose:    "Application key of the setup action"
+		"client-api-key": purpose:         "The owner's client key"
+		"database-password": purpose:      "MariaDB password of the Panel user"
+		"database-root-password": purpose: "MariaDB root password"
+		"hashids-salt": purpose:           "Salt of the public identifiers"
+		"owner-password": purpose:         "Password of the owner account the bootstrap creates"
 	}
+	// The startup files carry no secret; custody values arrive as secret files.
+	let _files = [
+		{target: "/stackkit/credentials.sh", configRendererRef: "config/pterodactyl-credentials"},
+		{target: "/stackkit/artisan.sh", configRendererRef: "config/pterodactyl-artisan-script"},
+		{target: "/stackkit/panel-entrypoint.sh", configRendererRef: "config/pterodactyl-panel-entrypoint"},
+		{target: "/stackkit/nginx-panel.conf", configRendererRef: "config/pterodactyl-nginx-conf"},
+		{target: "/stackkit/bootstrap.sh", configRendererRef: "config/pterodactyl-bootstrap-script"},
+		{target: "/stackkit/bootstrap.php", configRendererRef: "config/pterodactyl-bootstrap-php"},
+		{target: "/stackkit/eggs/minecraft-bedrock.json", configRendererRef: "config/game-egg-minecraft-bedrock"},
+		{target: "/stackkit/eggs/terraria-vanilla.json", configRendererRef: "config/game-egg-terraria-vanilla"},
+		{target: "/stackkit/eggs/valheim-vanilla.json", configRendererRef: "config/game-egg-valheim-vanilla"},
+	]
+	configFiles: [for ref in ["panel", "panel-bootstrap"] for file in _files {componentRef: ref, file}]
 	backup: {
 		volumes: [
+			{componentRef: "wings", volumeRef: "data"},
 			{componentRef: "panel", volumeRef: "var"},
 			{componentRef: "panel-database", volumeRef: "database"},
-			{componentRef: "panel-bootstrap", volumeRef: "data"},
-			{componentRef: "wings", volumeRef: "data"},
 		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
-	networks: {
-		"game-internal": {}
-	}
+	networks: "game-internal": {}
 	components: [
 		{
-			id:        "panel"
+			id:        "wings"
 			role:      "application"
 			lifecycle: "daemon"
-			image:     _images["panel"]
-			entrypoint: ["/bin/ash", "/stackkit/panel-entrypoint.sh"]
-			command: ["supervisord", "-n", "-c", "/etc/supervisord.conf"]
-			stopSignal: "SIGTERM"
-			dependsOn: ["panel-cache", "panel-database"]
+			image:     _images["wings"]
+			command: ["--config", "/stackkit/game-data/config.yml"]
+			dependsOn: ["panel-bootstrap"]
 			environment: {
-				APP_ENV: "production"
-				APP_ENVIRONMENT_ONLY: "false"
-				APP_TIMEZONE: "UTC"
-				CACHE_DRIVER: "redis"
-				DB_DATABASE: "panel"
-				DB_HOST: "panel-database"
-				DB_PORT: "3306"
-				DB_USERNAME: "pterodactyl"
-				MAIL_DRIVER: "log"
-				PTERODACTYL_TELEMETRY_ENABLED: "false"
-				QUEUE_DRIVER: "redis"
-				RECAPTCHA_ENABLED: "false"
-				REDIS_HOST: "panel-cache"
-				SESSION_DRIVER: "redis"
-				TRUSTED_PROXIES: "*"
+				TZ:             "UTC"
+				WINGS_GID:      "988"
+				WINGS_UID:      "988"
+				WINGS_USERNAME: "pterodactyl"
 			}
 			secretEnvironment: {}
 			volumes: [
-				{id: "var", target: "/app/var", class: "persistent", backup: true},
+				{id: "logs", target: "/var/log/pterodactyl", class: "cache"},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, selfPath: true},
+			]
+			networks: ["game-internal"]
+			health: {kind: "image"}
+			resources: {memoryLimit: "512m", memoryReservation: "128m"}
+			labels: {}
+			traits: {
+				dockerLifecycleOwner: true
+			}
+		},
+		{
+			id:         "panel-bootstrap"
+			role:       "database-init"
+			lifecycle:  "one-shot"
+			image:      _images["panel-bootstrap"]
+			stopSignal: "SIGTERM"
+			entrypoint: ["/bin/ash"]
+			command: ["/stackkit/bootstrap.sh"]
+			dependsOn: ["panel"]
+			environment: {
+				APP_ENV:                       "production"
+				APP_ENVIRONMENT_ONLY:          "false"
+				APP_TIMEZONE:                  "UTC"
+				CACHE_DRIVER:                  "redis"
+				DB_DATABASE:                   "panel"
+				DB_HOST:                       "panel-database"
+				DB_PORT:                       "3306"
+				DB_USERNAME:                   "pterodactyl"
+				MAIL_DRIVER:                   "log"
+				PTERODACTYL_TELEMETRY_ENABLED: "false"
+				QUEUE_DRIVER:                  "redis"
+				RECAPTCHA_ENABLED:             "false"
+				REDIS_HOST:                    "panel-cache"
+				SESSION_DRIVER:                "redis"
+				TRUSTED_PROXIES:               "*"
+			}
+			environmentFromRoute: {
+				APP_URL:               "https-base-url"
+				STACKKIT_PANEL_ORIGIN: "https-base-url"
+				STACKKIT_ROUTE_HOST:   "route-host"
+			}
+			ownerEnvironment: {
+				STACKKIT_OWNER_EMAIL: "email"
+			}
+			secretEnvironment: {}
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "app-key", target: "/run/secrets/app-key", pathEnvironment: "STACKKIT_APP_KEY_FILE", uid: 0, gid: 0},
+				{slot: "hashids-salt", target: "/run/secrets/hashids-salt", pathEnvironment: "STACKKIT_HASHIDS_SALT_FILE", uid: 0, gid: 0},
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKIT_OWNER_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "application-api-key", target: "/run/secrets/application-api-key", pathEnvironment: "STACKKIT_APPLICATION_API_KEY_FILE", uid: 0, gid: 0},
+				{slot: "client-api-key", target: "/run/secrets/client-api-key", pathEnvironment: "STACKKIT_CLIENT_API_KEY_FILE", uid: 0, gid: 0},
+			]
+			volumes: [
+				{id: "stackkit", target: "/stackkit", class: "cache"},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, sharedFrom: {componentRef: "wings", volumeRef: "data"}},
+			]
+			networks: ["game-internal"]
+			health: {kind: "completion"}
+			labels: {}
+			traits: {}
+		},
+		{
+			id:         "panel"
+			role:       "application"
+			lifecycle:  "daemon"
+			image:      _images["panel"]
+			stopSignal: "SIGTERM"
+			entrypoint: ["/bin/ash", "/stackkit/panel-entrypoint.sh"]
+			command: ["supervisord", "-n", "-c", "/etc/supervisord.conf"]
+			dependsOn: ["panel-cache", "panel-database"]
+			environment: {
+				APP_ENV:                       "production"
+				APP_ENVIRONMENT_ONLY:          "false"
+				APP_TIMEZONE:                  "UTC"
+				CACHE_DRIVER:                  "redis"
+				DB_DATABASE:                   "panel"
+				DB_HOST:                       "panel-database"
+				DB_PORT:                       "3306"
+				DB_USERNAME:                   "pterodactyl"
+				MAIL_DRIVER:                   "log"
+				PTERODACTYL_TELEMETRY_ENABLED: "false"
+				QUEUE_DRIVER:                  "redis"
+				RECAPTCHA_ENABLED:             "false"
+				REDIS_HOST:                    "panel-cache"
+				SESSION_DRIVER:                "redis"
+				TRUSTED_PROXIES:               "*"
+			}
+			environmentFromRoute: {
+				APP_URL:             "https-base-url"
+				STACKKIT_ROUTE_HOST: "route-host"
+			}
+			ownerEnvironment: {
+				APP_SERVICE_AUTHOR: "email"
+			}
+			secretEnvironment: {}
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "app-key", target: "/run/secrets/app-key", pathEnvironment: "STACKKIT_APP_KEY_FILE", uid: 0, gid: 0},
+				{slot: "hashids-salt", target: "/run/secrets/hashids-salt", pathEnvironment: "STACKKIT_HASHIDS_SALT_FILE", uid: 0, gid: 0},
+			]
+			volumes: [
 				{id: "nginx", target: "/etc/nginx/http.d", class: "cache"},
 				{id: "stackkit", target: "/stackkit", class: "cache"},
+				{id: "var", target: "/app/var", class: "persistent", backup: true},
 			]
 			networks: ["game-internal"]
 			health: {kind: "http", path: "/auth/login", port: 80}
 			resources: {memoryLimit: "1g", memoryReservation: "384m"}
 			labels: {}
-			traits: {}
-		},
-		{
-			id:        "panel-database"
-			role:      "database"
-			lifecycle: "daemon"
-			image:     _images["panel-database"]
-			environment: {
-				MARIADB_DATABASE: "panel"
-				MARIADB_USER: "pterodactyl"
+			traits: {
+				routeHostLoopback: true
 			}
-			secretEnvironment: {
-				MARIADB_PASSWORD: "database-password"
-				MARIADB_ROOT_PASSWORD: "database-root-password"
-			}
-			volumes: [
-				{id: "database", target: "/var/lib/mysql", class: "persistent", backup: true},
-			]
-			networks: ["game-internal"]
-			health: {kind: "command", command: ["healthcheck.sh", "--connect", "--innodb_initialized"]}
-			resources: {memoryLimit: "768m", memoryReservation: "256m"}
-			labels: {}
-			traits: {}
 		},
 		{
 			id:        "panel-cache"
@@ -361,66 +446,26 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			traits: {}
 		},
 		{
-			id:        "panel-bootstrap"
-			role:      "database-init"
-			lifecycle: "one-shot"
-			image:     _images["panel-bootstrap"]
-			entrypoint: ["/bin/ash"]
-			command: ["/stackkit/bootstrap.sh"]
-			stopSignal: "SIGTERM"
-			dependsOn: ["panel"]
+			id:        "panel-database"
+			role:      "database"
+			lifecycle: "daemon"
+			image:     _images["panel-database"]
 			environment: {
-				APP_ENV: "production"
-				APP_ENVIRONMENT_ONLY: "false"
-				APP_TIMEZONE: "UTC"
-				CACHE_DRIVER: "redis"
-				DB_DATABASE: "panel"
-				DB_HOST: "panel-database"
-				DB_PORT: "3306"
-				DB_USERNAME: "pterodactyl"
-				MAIL_DRIVER: "log"
-				PTERODACTYL_TELEMETRY_ENABLED: "false"
-				QUEUE_DRIVER: "redis"
-				RECAPTCHA_ENABLED: "false"
-				REDIS_HOST: "panel-cache"
-				SESSION_DRIVER: "redis"
-				TRUSTED_PROXIES: "*"
+				MARIADB_DATABASE: "panel"
+				MARIADB_USER:     "pterodactyl"
 			}
-			secretEnvironment: {}
+			secretEnvironment: {
+				MARIADB_PASSWORD:      "database-password"
+				MARIADB_ROOT_PASSWORD: "database-root-password"
+			}
 			volumes: [
-				{id: "stackkit", target: "/stackkit", class: "cache"},
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
+				{id: "database", target: "/var/lib/mysql", class: "persistent", backup: true},
 			]
 			networks: ["game-internal"]
-			health: {kind: "completion"}
+			health: {kind: "command", command: ["healthcheck.sh", "--connect", "--innodb_initialized"]}
+			resources: {memoryLimit: "768m", memoryReservation: "256m"}
 			labels: {}
 			traits: {}
-		},
-		{
-			id:        "wings"
-			role:      "application"
-			lifecycle: "daemon"
-			image:     _images["wings"]
-			command: ["--config", "/stackkit/game-data/config.yml"]
-			dependsOn: ["panel-bootstrap"]
-			environment: {
-				TZ: "UTC"
-				WINGS_GID: "988"
-				WINGS_UID: "988"
-				WINGS_USERNAME: "pterodactyl"
-			}
-			secretEnvironment: {}
-			volumes: [
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
-				{id: "logs", target: "/var/log/pterodactyl", class: "cache"},
-			]
-			networks: ["game-internal"]
-			health: {kind: "completion"}
-			resources: {memoryLimit: "512m", memoryReservation: "128m"}
-			labels: {}
-			traits: {
-				dockerLifecycleOwner: true
-			}
 		},
 	]
 }

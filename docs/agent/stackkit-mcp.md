@@ -246,8 +246,7 @@ and the next apply starts the selected release.
 Tool inputs carry values, file paths and references by name, never passwords,
 API keys, tokens, private keys or passphrases. Commands that would put a secret
 value into the MCP transcript stay CLI-only exceptions: `secrets reveal`,
-`backup target import` (S3 keys and passphrase on stdin), `cluster join-token`,
-`user add` (one-time passkey setup URL) and `user owner activate` (activation
+`backup target import` (S3 keys and passphrase on stdin), `user add` (one-time passkey setup URL) and `user owner activate` (activation
 URL). `stackkit_user_owner_status`, `stackkit_backup_target_status` and
 `stackkit_secrets_materialize` cover the non-secret parts.
 
@@ -257,7 +256,7 @@ URL). `stackkit_user_owner_status`, `stackkit_backup_target_status` and
 a tool, grouped by scope: CLI user experience (`help`, `completion`,
 `version`, `operations`, help-only groups, the interactive `use-cases pick`),
 agent bootstrap (`agent *`), aliases of projected operations (`logs get`,
-`logs latest`, `kit upgrade`, `kit verify`), exact-v0.6 compatibility verbs,
+`logs latest`, `kit upgrade`, `kit verify`),
 the secret-bearing commands above, the signed `runtime execute` channel, and
 StackKits source-repository tooling (`docs emit-*`, `registry` generators,
 `compat emit-os-matrix`).
@@ -295,17 +294,8 @@ already-applied retries are idempotent. Current native builds do not register
 the legacy combined rollout, update, node-local HTTP verify/doctor, or
 arbitrary provider/SSH inputs.
 
-## Exact-v0.6 HTTP Compatibility
-
-Current source preserves only the protected node-local HTTP-backed
-`stackkit_verify` and `stackkit_doctor` MCP tools when built for exact v0.6.
-Process-backed v1 init/generate/apply/update and the combined rollout macro are
-not rebuilt. Immutable published v0.6 artifacts remain the historical rollback
-boundary.
-
 Not implemented yet:
 
-- `stackkit app add`
 - customer app rollout
 - managed-serverless provisioning
 - SaaS placement orchestration

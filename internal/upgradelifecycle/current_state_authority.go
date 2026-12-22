@@ -28,7 +28,6 @@ const (
 	currentStateApplyReceiptAPIVersion = "stackkit.apply-result-receipt/v1"
 	currentStateApplyReceiptKind       = "OwnerSignedApplyResultReceipt"
 	currentStateKopiaPolicyArtifactID  = "local-kopia-backup-source-policy-instance-source-policy-node-main"
-	currentStateComposeArtifactID      = "basement-core-compose-instance-compose-node-main"
 )
 
 type verifiedCurrentApplyResult struct {
@@ -251,19 +250,12 @@ func currentStateCoreProfileForCapture(
 	input ExecutorStateCaptureInput,
 ) (CurrentStateCoreProfile, error) {
 	moduleRef := strings.TrimSpace(input.CoreModuleRef)
-	if moduleRef == "" {
-		// Snapshots produced before profile binding were Full-Core only. Keep
-		// that persisted format readable while requiring explicit metadata for
-		// every new CoreLite snapshot.
-		moduleRef = localbackuppolicy.CoreModuleRef
-	}
 	runtimeProfile, supported := nativehost.LocalCoreRecoveryProfileForModule(moduleRef)
 	if !supported {
 		return CurrentStateCoreProfile{}, errors.New("current state authority: executor-state Core profile is unsupported")
 	}
-	if moduleRef != localbackuppolicy.CoreModuleRef &&
-		(strings.TrimSpace(input.CoreComposeArtifactID) == "" || strings.TrimSpace(input.CorePolicyArtifactID) == "") {
-		return CurrentStateCoreProfile{}, errors.New("current state authority: CoreLite and Cloud executor-state captures require explicit profile artifact identities")
+	if strings.TrimSpace(input.CoreComposeArtifactID) == "" || strings.TrimSpace(input.CorePolicyArtifactID) == "" {
+		return CurrentStateCoreProfile{}, errors.New("current state authority: executor-state captures require explicit profile artifact identities")
 	}
 	coreArtifactOutputRef := runtimeProfile.OutputRef
 	if executorStateTargetExecutesOpenTofu(strings.TrimSpace(input.GenerationTarget)) {
@@ -461,29 +453,17 @@ func verifyCurrentStateArtifactsForProfile(
 	input CurrentStateAuthorityInput,
 	owner localevidence.OwnerCustody,
 ) (CurrentStateCoreProfile, string, error) {
-	profile := CurrentStateCoreProfile{
-		ModuleRef:         localbackuppolicy.CoreModuleRef,
-		ComposeArtifactID: currentStateComposeArtifactID,
-		ComposeOutputRef:  basementCoreComposeArtifactPath,
-		PolicyArtifactID:  currentStateKopiaPolicyArtifactID,
-		// The legacy fieldless path is Full-Core only.
-		RuntimeComposePath: basementCoreRuntimeComposePath,
-	}
+	var profile CurrentStateCoreProfile
+	var err error
 	if len(input.Plan.Canonical()) != 0 {
-		var err error
 		profile, err = CurrentStateCoreProfileForPlan(
 			input.Plan, owner.Binding.SiteRef, owner.Binding.NodeRef,
 		)
-		if err != nil {
-			return CurrentStateCoreProfile{}, "", err
-		}
-	} else if input.Capture.CoreModuleRef != "" ||
-		input.Capture.CoreComposeArtifactID != "" || input.Capture.CorePolicyArtifactID != "" {
-		var err error
+	} else {
 		profile, err = currentStateCoreProfileForCapture(input.Capture)
-		if err != nil {
-			return CurrentStateCoreProfile{}, "", err
-		}
+	}
+	if err != nil {
+		return CurrentStateCoreProfile{}, "", err
 	}
 	if len(input.Capture.Artifacts) != len(input.Manifest.Artifacts) {
 		return CurrentStateCoreProfile{}, "", errors.New("current state authority: capture artifact set differs from complete manifest")
@@ -530,10 +510,7 @@ func verifyCurrentStateArtifactsForProfile(
 	if err != nil {
 		return CurrentStateCoreProfile{}, "", fmt.Errorf("current state authority: decode local Kopia policy: %w", err)
 	}
-	if profile.ModuleRef != localbackuppolicy.CoreModuleRef && policy.Source.CoreModuleRef != profile.ModuleRef {
-		return CurrentStateCoreProfile{}, "", errors.New("current state authority: CoreLite or Cloud policy is not explicitly bound to its selected profile")
-	}
-	if policy.Source.CoreModuleRef != "" && policy.Source.CoreModuleRef != profile.ModuleRef {
+	if policy.Source.CoreModuleRef != profile.ModuleRef {
 		return CurrentStateCoreProfile{}, "", errors.New("current state authority: local Kopia policy differs from the selected Core profile")
 	}
 	if policy.Target.SiteRef != owner.Binding.SiteRef || policy.Target.NodeRef != owner.Binding.NodeRef {

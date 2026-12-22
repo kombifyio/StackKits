@@ -192,7 +192,7 @@ func validateDockerV2RuntimeState(container *docker.ContainerInfo, network *dock
 		return fmt.Errorf("container and network inspection are required")
 	}
 	if err := localbackuppolicy.ValidateSourceProjection(source); err != nil {
-		return fmt.Errorf("source selection is not the governed Full-Core or CoreLite projection: %w", err)
+		return fmt.Errorf("source selection is not the governed Core projection: %w", err)
 	}
 	runtime := source.RuntimeProfile()
 	config := container.Config

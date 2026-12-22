@@ -185,6 +185,8 @@ type architectureV2MemberVerifySummary struct {
 	Binding               localevidence.LocalBinding `json:"localBinding"`
 	EvidenceKeyID         string                     `json:"evidenceKeyId"`
 	CertificateValidUntil string                     `json:"certificateValidUntil"`
+	// Identity is set on the Cloud member of a Modern Homelab.
+	Identity *architectureV2MemberIdentitySummary `json:"identity,omitempty"`
 }
 
 // architectureV2RuntimeVerifySummary counts the core project and every
@@ -198,7 +200,13 @@ type architectureV2RuntimeVerifySummary struct {
 	ServiceCount  int                                   `json:"serviceCount"`
 	ProbeCount    int                                   `json:"probeCount"`
 	Workloads     []architectureV2WorkloadVerifySummary `json:"workloads,omitempty"`
-	cloud         *nativehost.CloudCoreVerifyObservation
+	// FederationLink is set by the live Verify of a Modern Homelab node.
+	FederationLink *nativehost.FederationLinkVerification `json:"federationLink,omitempty"`
+	// FederationContracts lists the federation policy, cross-site backup and
+	// bridge observability owners of every node: this node's as checked, the
+	// other server's as its responsibility.
+	FederationContracts []nativehost.FederationContractObservation `json:"federationContracts,omitempty"`
+	cloud               *nativehost.CloudCoreVerifyObservation
 }
 
 // architectureV2WorkloadVerifySummary is one applied add-on workload running
@@ -250,24 +258,6 @@ func verifyArchitectureV2AppliedWorkloads(
 		return err
 	}
 	observations = append(observations, coolifyObservations...)
-	runtipiOperations, err := nativehost.NewOSRuntipiWorkloadOperations(workspaceRoot)
-	if err != nil {
-		return err
-	}
-	runtipiObservations, err := nativehost.VerifyAppliedRuntipiWorkloads(ctx, appliedRequest, binding, runtipiOperations)
-	if err != nil {
-		return err
-	}
-	observations = append(observations, runtipiObservations...)
-	dokployOperations, err := opentofu.NewDokployWorkloadOwner(opentofu.Runtime{WorkspaceRoot: workspaceRoot})
-	if err != nil {
-		return err
-	}
-	dokployObservations, err := nativehost.VerifyAppliedDokployWorkloads(ctx, appliedRequest, binding, dokployOperations)
-	if err != nil {
-		return err
-	}
-	observations = append(observations, dokployObservations...)
 	for _, observation := range observations {
 		runtime.Workloads = append(runtime.Workloads, architectureV2WorkloadVerifySummary{
 			WorkloadRef: observation.WorkloadRef, ProjectRef: observation.ProjectRef, Status: observation.Status,
@@ -315,37 +305,22 @@ func verifyArchitectureV2OpenTofuState(
 	return states, nil
 }
 
-// coolifyAPIManagedWorkload reports a Coolify or Runtipi workload its platform API
-// owns without an OpenTofu root, proven by its owner-signed node deployment
-// record (manager equal to the adapter, no provider recipe). Owner observation verifies its
-// runtime. A missing or unreadable record keeps the OpenTofu root expectation.
+// coolifyAPIManagedWorkload reports a Coolify workload its platform API owns
+// without an OpenTofu root, proven by its owner-signed node deployment record
+// (manager equal to the adapter, no provider recipe). Owner observation verifies
+// its runtime. A missing or unreadable record keeps the OpenTofu root expectation.
 func coolifyAPIManagedWorkload(workspaceRoot string, adapter *generationartifact.ApplyRuntimeAdapterRequirement, project string) bool {
-	if workspaceRoot == "" || adapter == nil || (adapter.ID != "coolify" && adapter.ID != "runtipi" && adapter.ID != "dokploy") {
+	if workspaceRoot == "" || adapter == nil || adapter.ID != "coolify" {
 		return false
 	}
 	state, err := deploymentcontract.LoadOwnerHostDeployment(workspaceRoot, project)
-	if err != nil || state.Manager != adapter.ID {
-		return false
-	}
-	if adapter.ID != "dokploy" {
-		return state.RecipeDigest == ""
-	}
-	// Dokploy custody always signs its recipe. The held-ID provider path also
-	// writes an OpenTofu root; without one, the API owner's recipe comparison
-	// still fails a workload whose provider root was removed.
-	relative, err := opentofu.WorkloadRootRelativePath(project)
-	if err != nil {
-		return false
-	}
-	_, err = os.Lstat(filepath.Join(workspaceRoot, filepath.FromSlash(relative), opentofu.MarkerFile))
-	return errors.Is(err, os.ErrNotExist)
+	return err == nil && state.Manager == adapter.ID && state.RecipeDigest == ""
 }
 
 // nativeMarketplaceRequirement names the natively executed Marketplace unit,
 // which the native owner installs without an OpenTofu state root.
 func nativeMarketplaceRequirement(moduleRef, unitRef string) bool {
-	return (moduleRef == architecturev2renderer.MarketplaceCoolifyModuleRef && unitRef == architecturev2renderer.MarketplaceCoolifyUnitRef) ||
-		(moduleRef == architecturev2renderer.MarketplaceRuntipiModuleRef && unitRef == architecturev2renderer.MarketplaceRuntipiUnitRef)
+	return moduleRef == architecturev2renderer.MarketplaceCoolifyModuleRef && unitRef == architecturev2renderer.MarketplaceCoolifyUnitRef
 }
 
 func expectedArchitectureV2OpenTofuStateRoots(workspaceRoot string, plan generationartifact.VerifiedPlan, target string) ([]opentofu.ExpectedStateRoot, error) {
@@ -435,20 +410,22 @@ func verifyArchitectureV2LocalState(
 	if len(appliedRequests) == 1 {
 		appliedRequest = appliedRequests[0]
 	}
-	// The owner-bound Cloud core Verify never runs for the joined core, which
-	// has no local owner binding (brief M2b G29). Offline Verify loads no
+	// The owner-bound Verify never runs for the joined core, which has no
+	// local owner binding (brief M2b G29): backup, restore and upgrade build
+	// on that binding and stay refused on a Modern Homelab. Its nodes are
+	// verified by verifyArchitectureV2ModernState. Offline callers load no
 	// applied request, so the plan's own runtime instances decide before any
-	// custody read; a Modern plan has no local Verify on any of its hosts.
+	// custody read.
 	joined := "stackkits-cloud-core-joined-runtime"
 	for _, target := range appliedRequest.RuntimeTargets {
 		if target.ModuleRef == joined {
-			return architectureV2OwnerVerifySummary{}, nil, errors.New("joined Cloud core verification is the member's (S2a)")
+			return architectureV2OwnerVerifySummary{}, nil, errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")
 		}
 	}
 	if len(appliedRequest.RuntimeTargets) == 0 {
 		for _, instance := range plan.ApplyRequirements().RuntimeInstances {
 			if instance.ModuleRef == joined {
-				return architectureV2OwnerVerifySummary{}, nil, errors.New("joined Cloud core verification is the member's (S2a)")
+				return architectureV2OwnerVerifySummary{}, nil, errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")
 			}
 		}
 	}
@@ -466,10 +443,26 @@ func verifyArchitectureV2LocalState(
 	if kitSlug != "basement-kit" {
 		return architectureV2OwnerVerifySummary{}, nil, fmt.Errorf("local Architecture v2 Verify is not implemented for kit %q", kitSlug)
 	}
+	return verifyArchitectureV2LocalBasementState(ctx, workspaceRoot, plan, manifest, appliedRequest, ownerSummary, localBinding, offline)
+}
+
+// verifyArchitectureV2LocalBasementState verifies the Basement core and the
+// applications of the node that holds the Homelab owner: the one node of a
+// Basement Kit, or the Home node of a Modern Homelab.
+func verifyArchitectureV2LocalBasementState(
+	ctx context.Context,
+	workspaceRoot string,
+	plan generationartifact.VerifiedPlan,
+	manifest generationartifact.ArtifactManifest,
+	appliedRequest runtimeexecutor.ExecutionRequest,
+	ownerSummary architectureV2OwnerVerifySummary,
+	localBinding localevidence.LocalBinding,
+	offline bool,
+) (architectureV2OwnerVerifySummary, *architectureV2RuntimeVerifySummary, error) {
 	if _, err := localevidence.LoadBasementRuntimeCustody(workspaceRoot); err != nil {
 		return architectureV2OwnerVerifySummary{}, nil, fmt.Errorf("verify local Basement runtime custody: %w", err)
 	}
-	binding, err := localevidence.LoadOwnerRuntimeBinding(workspaceRoot)
+	binding, err := localevidence.CurrentOwnerRuntimeBinding(workspaceRoot)
 	if err != nil {
 		return architectureV2OwnerVerifySummary{}, nil, fmt.Errorf("verify PocketID/step-ca owner binding: %w", err)
 	}
@@ -559,16 +552,10 @@ func verifyArchitectureV2LocalCloudState(
 	if offline {
 		return ownerSummary, nil, nil
 	}
-	newOperations := nativehost.NewOSCloudCoreOperations
-	for _, target := range appliedRequest.RuntimeTargets {
-		if target.OwnerKind == "module" && target.ModuleRef == "stackkits-cloud-core-standalone-runtime" {
-			newOperations = nativehost.NewOSCloudStandaloneCoreOperations
-		}
-	}
 	if err := verifyArchitectureV2CloudCoreOpenTofuRoot(workspaceRoot, appliedRequest); err != nil {
 		return ownerSummary, nil, fmt.Errorf("verify live Cloud core: %w", err)
 	}
-	operations, err := newOperations(workspaceRoot)
+	operations, err := nativehost.NewOSCloudCoreOperations(workspaceRoot)
 	if err != nil {
 		return ownerSummary, nil, err
 	}
@@ -630,10 +617,11 @@ func (e *architectureV2AppliedRequestError) Error() string { return e.err.Error(
 
 // verifyArchitectureV2HostState observes the owner and runtime Verify
 // reports. A host whose Inventory declares execution channels proves only its
-// Apply evidence, except a managed Cloud Kit host: it is hybrid, its channel
-// dispatches the remote owners while the Cloud core and its PocketID owner
-// run under local owner custody, so Verify observes them like Basement and
-// carries the signed owner binding. localCloudCore reports that hybrid case.
+// Apply evidence, except two hybrid cases whose channel dispatches only the
+// remote owners: a managed Cloud Kit host, whose Cloud core and PocketID owner
+// run under local owner custody, and a node of a Modern Homelab, whose core,
+// applications and inter-site link run under its own custody. Verify observes
+// those live. localOwners reports them.
 func verifyArchitectureV2HostState(
 	ctx context.Context,
 	workspaceRoot string,
@@ -642,9 +630,10 @@ func verifyArchitectureV2HostState(
 	offline, processRuntime bool,
 	applied architecturev2.ApplyResultSummary,
 	loadAppliedRequest func() (runtimeexecutor.ExecutionRequest, error),
-) (owner architectureV2OwnerVerifySummary, runtime *architectureV2RuntimeVerifySummary, localCloudCore bool, err error) {
-	localCloudCore = processRuntime && architectureV2LocalCloudCoreOwner(workspaceRoot, plan)
-	if processRuntime && !localCloudCore {
+) (owner architectureV2OwnerVerifySummary, runtime *architectureV2RuntimeVerifySummary, localOwners bool, err error) {
+	modern := architectureV2ModernPlan(plan)
+	localOwners = modern || processRuntime && architectureV2LocalCloudCoreOwner(workspaceRoot, plan)
+	if processRuntime && !localOwners {
 		owner, _, err = verifyArchitectureV2OwnerCustody(workspaceRoot)
 		return owner, &architectureV2RuntimeVerifySummary{
 			ExecutionMode: "standard-process", Live: false, Status: "verified-apply-evidence",
@@ -654,11 +643,15 @@ func verifyArchitectureV2HostState(
 	var appliedRequest runtimeexecutor.ExecutionRequest
 	if !offline {
 		if appliedRequest, err = loadAppliedRequest(); err != nil {
-			return architectureV2OwnerVerifySummary{}, nil, localCloudCore, &architectureV2AppliedRequestError{err: err}
+			return architectureV2OwnerVerifySummary{}, nil, localOwners, &architectureV2AppliedRequestError{err: err}
 		}
 	}
+	if modern {
+		owner, runtime, err = verifyArchitectureV2ModernState(ctx, workspaceRoot, plan, manifest, offline, appliedRequest)
+		return owner, runtime, localOwners, err
+	}
 	owner, runtime, err = verifyArchitectureV2LocalState(ctx, workspaceRoot, plan, manifest, offline, appliedRequest)
-	return owner, runtime, localCloudCore, err
+	return owner, runtime, localOwners, err
 }
 
 // architectureV2LocalCloudCoreOwner reports whether a Cloud Kit plan runs its
@@ -811,7 +804,7 @@ func verifyBasementCoreWorkspace(
 		return nativehost.BasementCoreVerifyObservation{}, err
 	}
 	if observation.ProjectRef != project.ProjectRef || observation.ArtifactDigest != project.ArtifactDigest ||
-		observation.Status != "ready" || len(observation.Services) != len(project.Services) ||
+		observation.Status != "ready" || len(observation.Services) != len(observation.ExpectedServices(project)) ||
 		len(observation.Probes) != len(project.Health) {
 		return nativehost.BasementCoreVerifyObservation{}, errors.New("live Basement observation does not prove the exact ready project")
 	}
@@ -976,7 +969,7 @@ func verifiedBasementCoreHealth(
 
 func printArchitectureV2VerifyReport(w io.Writer, report architectureV2VerifyReport) error {
 	status := "success"
-	if architectureV2HTTPProbeFailed(report.Observations) {
+	if architectureV2HTTPProbeFailed(report.Observations) || architectureV2ModernVerifyFailure(report) != nil {
 		status = "failed"
 	}
 	if _, err := fmt.Fprintf(w, "Architecture v2 verify: %s\nPlan: %s\nApply result: %s\nApply evidence: %s\nOwner: %s (%s)\n",
@@ -999,6 +992,11 @@ func printArchitectureV2VerifyReport(w io.Writer, report architectureV2VerifyRep
 			if _, err := fmt.Fprintf(w, "  %s (%s): %s\n", receipt.Channel, receipt.Type, receipt.Result); err != nil {
 				return err
 			}
+		}
+	}
+	if member := report.Owner.Member; member != nil && member.Identity != nil {
+		if _, err := fmt.Fprintf(w, "Sign-in from Home: %s\n", member.Identity.describe()); err != nil {
+			return err
 		}
 	}
 	if report.Offline {
@@ -1024,6 +1022,23 @@ func printArchitectureV2VerifyReport(w io.Writer, report architectureV2VerifyRep
 			if _, err := fmt.Fprintf(w, "  %s: %s (%s)\n", component.ID, component.Status, component.Reason); err != nil {
 				return err
 			}
+		}
+	}
+	if link := report.Runtime.FederationLink; link != nil {
+		if _, err := fmt.Fprintf(w, "Inter-site link: %s (configuration %s, handshake %s, relay %s)\n",
+			link.Status, link.Configuration, link.Handshake, link.Relay); err != nil {
+			return err
+		}
+		if link.Message != "" {
+			if _, err := fmt.Fprintf(w, "  %s\n", link.Message); err != nil {
+				return err
+			}
+		}
+	}
+	for _, contract := range report.Runtime.FederationContracts {
+		if _, err := fmt.Fprintf(w, "Federation %s on %s/%s: %s (%s)\n",
+			contract.Owner, contract.SiteRef, contract.NodeRef, contract.Status, contract.Message); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -146,7 +146,6 @@ type standaloneComposeVolumeCustody struct {
 	Project              string                                `json:"project"`
 	WorkingDir           string                                `json:"workingDir"`
 	EntryContainerID     string                                `json:"entryContainerId"`
-	AppGroupLineage      *runtipiVolumeCustodyLineage          `json:"appGroupLineage,omitempty"`
 	Volumes              []standaloneComposeVolumeCustodyEntry `json:"volumes"`
 }
 
@@ -566,20 +565,8 @@ func (r standaloneComposeRemover) admitOwnedVolumes(
 		return nil, err
 	}
 	if err == nil {
-		if existing.AppGroupLineage != nil {
-			current := currentRuntipiCustody(existing)
-			allowed := map[string]string{}
-			for _, c := range current.Containers {
-				allowed[c.ComponentRef] = c.ID
-			}
-			for _, c := range present {
-				if allowed[c.Service] != c.ID {
-					return nil, errors.New("removal sees unauthorized app-group successor")
-				}
-			}
-		}
 		for _, container := range present {
-			if container.Service == project.bundle.EntryComponent && container.ID != runtipiCustodyEntry(existing, false) {
+			if container.Service == project.bundle.EntryComponent && container.ID != existing.EntryContainerID {
 				return nil, errors.New("entry container differs from the original removal custody")
 			}
 		}
@@ -732,7 +719,7 @@ func mountedMatchesCustody(mounted map[string]dockerVolumeInspect, custody stand
 	}
 	for key, inspected := range mounted {
 		entry, ok := byKey[key]
-		if !ok || (custody.AppGroupLineage == nil && !volumeObservationMatchesCustody(inspected, entry)) || (custody.AppGroupLineage != nil && !runtipiVolumeMatchesCustody(inspected, entry, custody)) {
+		if !ok || !volumeObservationMatchesCustody(inspected, entry) {
 			return errors.New("surviving container mounts differ from admitted volume custody")
 		}
 	}
@@ -873,9 +860,6 @@ func (r standaloneComposeRemover) loadVolumeCustody(
 		filepath.Clean(record.Custody.WorkingDir) != filepath.Clean(project.directory) {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: record does not bind this applied workload", errVolumeCustodyInvalid)
 	}
-	if err := validateRuntipiVolumeCustody(record.Custody); err != nil {
-		return standaloneComposeVolumeCustody{}, err
-	}
 	return record.Custody, nil
 }
 
@@ -913,14 +897,10 @@ func (r standaloneComposeRemover) inspectCustodyIdentities(
 			}
 			return nil, fmt.Errorf("inspect admitted standalone Compose volume %q: %w", entry.Key, err)
 		}
-		if custody.AppGroupLineage == nil {
-			if err := verifyAdmittedLocalVolume(project, entry.Key, inspected); err != nil {
-				return nil, err
-			}
-		} else if !runtipiVolumeMatchesCustody(inspected, entry, custody) {
-			return nil, errors.New("external app-group volume identity changed")
+		if err := verifyAdmittedLocalVolume(project, entry.Key, inspected); err != nil {
+			return nil, err
 		}
-		if custody.AppGroupLineage == nil && !volumeObservationMatchesCustody(inspected, entry) {
+		if !volumeObservationMatchesCustody(inspected, entry) {
 			return nil, errors.New("standalone Compose volume identity differs from admitted custody")
 		}
 		found[entry.Key] = inspected
@@ -1142,7 +1122,7 @@ func (r standaloneComposeRemover) withdrawOrigin(request workloadremoval.Request
 	}
 	return localorigin.WithdrawBackend(r.ops.workspaceRoot, localorigin.Backend{
 		ModuleRef: project.bundle.ModuleRef, UnitRef: project.unitRef, InstanceRef: project.bundle.InstanceRef,
-		NodeRef: project.bundle.NodeRef, ServiceRef: project.bundle.Route.ServiceRef, ContainerID: runtipiCustodyEntry(custody, true),
+		NodeRef: project.bundle.NodeRef, ServiceRef: project.bundle.Route.ServiceRef, ContainerID: custody.EntryContainerID,
 	})
 }
 

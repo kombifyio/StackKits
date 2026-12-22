@@ -25,7 +25,6 @@ import (
 	cuepkg "github.com/kombifyio/stackkits/internal/cue"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/kombifyio/stackkits/internal/standaloneoperations"
@@ -47,11 +46,6 @@ type endpointInput struct {
 type specPathInput struct {
 	SpecPath string `json:"spec_path,omitempty" jsonschema:"path to stack-spec.yaml"`
 	BaseDir  string `json:"base_dir,omitempty" jsonschema:"workspace or kit catalog root"`
-}
-
-type verifyInput struct {
-	HTTP   bool `json:"http,omitempty"`
-	Strict bool `json:"strict,omitempty"`
 }
 
 type runIDInput struct {
@@ -274,7 +268,7 @@ func (a *App) applicationDeliveryCompatibility(
 func (a *App) installPlan(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	steps := []map[string]any{
 		{"command": "stackkit version", "purpose": "require the exact candidate bundle and its packaged definitions", "mutation": false},
-		{"command": "stackkit init basement-kit --api-version stackkit/v2alpha2 --use-case-alternative basement-core=standalone --module-compute-profile stackkits-basement-core-runtime=standard --non-interactive --owner-source=local --owner-email <owner-email>", "purpose": "materialize explicit module-local intent and local owner custody from embedded CUE authority; <owner-email> is the email address of the person who becomes the first owner of the homelab", "mutation": true, "requires_inputs": []string{"owner_email"}},
+		{"command": "stackkit init basement-kit --api-version stackkit/v2alpha2 --catalog-defaults --non-interactive --owner-source=local --owner-email <owner-email>", "purpose": "materialize the default intent and local owner custody from embedded CUE authority; <owner-email> is the email address of the person who becomes the first owner of the homelab", "mutation": true, "requires_inputs": []string{"owner_email"}},
 		{"command": "stackkit validate", "purpose": "validate desired StackSpec v2 intent only", "mutation": false},
 		{"command": "stackkit generate", "purpose": "resolve, persist, and render the exact authorized ResolvedPlan", "mutation": true},
 		{"command": "stackkit plan", "purpose": "preview the exact persisted plan", "mutation": false},
@@ -371,8 +365,8 @@ func (a *App) validateSpec(ctx context.Context, req *mcp.CallToolRequest, in spe
 	out := map[string]any{
 		"valid": result.Valid, "errors": result.Errors, "warnings": result.Warnings,
 		"source_version": loaded.Document.Version, "stackkit": spec.StackKit,
-		"operational":        !stackspecadmission.RejectOperationalV1(a.opts.Version),
-		"migration_required": stackspecadmission.RejectOperationalV1(a.opts.Version),
+		"operational":        false,
+		"migration_required": true,
 		"validation_scope":   "legacy-read-only",
 	}
 	return JSONResult(out), out, nil
@@ -440,10 +434,6 @@ func (a *App) status(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) 
 	return a.serverRequest(ctx, http.MethodGet, "/api/v1/status", nil)
 }
 
-func (a *App) verify(ctx context.Context, req *mcp.CallToolRequest, in verifyInput) (*mcp.CallToolResult, any, error) {
-	return a.serverRequest(ctx, http.MethodPost, "/api/v1/verify", in)
-}
-
 func (a *App) logsList(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 	return a.serverRequest(ctx, http.MethodGet, "/api/v1/logs", nil)
 }
@@ -460,10 +450,6 @@ func (a *App) logGet(ctx context.Context, req *mcp.CallToolRequest, in runIDInpu
 		return errorJSONResult(out), out, nil
 	}
 	return a.serverRequest(ctx, http.MethodGet, "/api/v1/logs/"+url.PathEscape(runID), nil)
-}
-
-func (a *App) doctor(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-	return a.serverRequest(ctx, http.MethodPost, "/api/v1/doctor", map[string]any{})
 }
 
 func (a *App) stateConsole(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
@@ -509,53 +495,52 @@ func (a *App) stateConsole(ctx context.Context, req *mcp.CallToolRequest, _ stru
 	if a.opts.OwnerStepUpOrigin != "" {
 		out["device_enrollment_url"] = a.opts.OwnerStepUpOrigin + "/api/v1/identity/home/enroll/start"
 	}
-	if stackspecadmission.RejectOperationalV1(a.opts.Version) {
-		service, serviceErr := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(a.opts.Version))
-		if serviceErr != nil {
-			failure := errorOutput("stackkit_state_console", fmt.Errorf("load embedded Architecture v2 configuration authority: %w", serviceErr))
+	service, serviceErr := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(a.opts.Version))
+	if serviceErr != nil {
+		failure := errorOutput("stackkit_state_console", fmt.Errorf("load embedded Architecture v2 configuration authority: %w", serviceErr))
+		return errorJSONResult(failure), failure, nil
+	}
+	profiles := []stackspecmigration.KitProfile{
+		stackspecmigration.KitProfileBasement,
+		stackspecmigration.KitProfileCloud,
+		stackspecmigration.KitProfileModern,
+	}
+	kitContracts := make([]map[string]any, 0, len(profiles))
+	for _, profile := range profiles {
+		contract, contractErr := service.InitialStackSpecAuthoringContract(profile)
+		if contractErr != nil {
+			failure := errorOutput("stackkit_state_console", fmt.Errorf("load %s configuration contract: %w", profile, contractErr))
 			return errorJSONResult(failure), failure, nil
 		}
-		profiles := []stackspecmigration.KitProfile{
-			stackspecmigration.KitProfileBasement,
-			stackspecmigration.KitProfileCloud,
-			stackspecmigration.KitProfileModern,
-		}
-		kitContracts := make([]map[string]any, 0, len(profiles))
-		for _, profile := range profiles {
-			contract, contractErr := service.InitialStackSpecAuthoringContract(profile)
-			if contractErr != nil {
-				failure := errorOutput("stackkit_state_console", fmt.Errorf("load %s configuration contract: %w", profile, contractErr))
-				return errorJSONResult(failure), failure, nil
-			}
-			kitContracts = append(kitContracts, map[string]any{
-				"id": profile, "authoring_status": contract.Status,
-				"authoring_contract_version": contract.ContractVersion,
-				"required_overrides":         append([]string(nil), contract.RequiredOverrides...),
-			})
-		}
-		out["source_version"] = stackspecmigration.SourceVersionV2Alpha1
-		out["native_source_version"] = stackspecmigration.SourceVersionV2Alpha2
-		out["module_profile_catalog_tool"] = "stackkit_module_profiles"
-		out["planner_url"] = "https://stackkit.cc/planner"
-		out["authoring_mode"] = "cue-initial-spec"
-		out["steps"] = []string{
-			"workspace-and-kit-profile",
-			"cue-governed-configuration",
-			"spec-only-validation",
-			"inventory-and-resolve",
-			"authorized-generation",
-			"operation-approval-and-evidence",
-		}
-		out["defaults"] = map[string]any{
-			"workspace":   ".",
-			"spec_path":   "stack-spec.yaml",
-			"kit_profile": string(stackspecmigration.KitProfileBasement),
-			"domain_base": "",
-		}
-		out["domain_options"] = []map[string]string{}
-		out["stackkits"] = kitContracts
-		out["legacy_fields_forbidden"] = []string{"admin_email", "mode", "context", "compute_tier", "service_profile", "local_dns", "local_name"}
+		kitContracts = append(kitContracts, map[string]any{
+			"id": profile, "authoring_status": contract.Status,
+			"authoring_contract_version": contract.ContractVersion,
+			"required_overrides":         append([]string(nil), contract.RequiredOverrides...),
+		})
 	}
+	out["source_version"] = stackspecmigration.SourceVersionV2Alpha1
+	out["native_source_version"] = stackspecmigration.SourceVersionV2Alpha2
+	out["module_profile_catalog_tool"] = "stackkit_module_profiles"
+	out["planner_url"] = "https://stackkit.cc/planner"
+	out["authoring_mode"] = "cue-initial-spec"
+	out["steps"] = []string{
+		"workspace-and-kit-profile",
+		"cue-governed-configuration",
+		"spec-only-validation",
+		"inventory-and-resolve",
+		"authorized-generation",
+		"operation-approval-and-evidence",
+	}
+	out["defaults"] = map[string]any{
+		"workspace":   ".",
+		"spec_path":   "stack-spec.yaml",
+		"kit_profile": string(stackspecmigration.KitProfileBasement),
+		"domain_base": "",
+	}
+	out["domain_options"] = []map[string]string{}
+	out["stackkits"] = kitContracts
+	out["legacy_fields_forbidden"] = []string{"admin_email", "mode", "context", "compute_tier", "service_profile", "local_dns", "local_name"}
+
 	result := JSONResult(out)
 	result.StructuredContent = out
 	result.Meta = mcp.Meta{"openai/outputTemplate": stateConsoleResourceURI}
@@ -584,7 +569,7 @@ func (a *App) configGet(ctx context.Context, req *mcp.CallToolRequest, in specPa
 		out := errorOutput("stackkit_config_get", fmt.Errorf("classify StackSpec: %w", err))
 		return errorJSONResult(out), out, nil
 	}
-	if document.Version == stackspecmigration.SourceVersionV1 && stackspecadmission.RejectOperationalV1(a.opts.Version) {
+	if document.Version == stackspecmigration.SourceVersionV1 {
 		_, report, _ := stackspecmigration.MigrateDocument(document, stackspecmigration.Options{})
 		out := map[string]any{
 			"base_dir":           baseDir,

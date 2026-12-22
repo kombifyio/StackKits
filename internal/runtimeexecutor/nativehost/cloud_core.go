@@ -18,14 +18,9 @@ import (
 )
 
 const (
-	cloudCoreProviderRef    = "stackkits-cloud-core"
-	cloudCoreModuleRef      = "stackkits-cloud-core-runtime"
-	cloudCoreUnitRef        = "compose"
-	cloudCoreWorkloadRef    = "cloud-core"
-	cloudCoreOutputRef      = "platform/cloud-core/compose.yaml"
-	cloudCoreArtifactPrefix = "cloud-core-compose-instance-"
-	cloudCoreImageRef       = "ghcr.io/coollabsio/coolify:4.1.2"
-	cloudCoreImageDigest    = "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"
+	cloudCoreProviderRef = "stackkits-cloud-core"
+	cloudCoreUnitRef     = "compose"
+	cloudCoreWorkloadRef = "cloud-core"
 )
 
 type CloudCoreProject struct {
@@ -74,12 +69,6 @@ type CloudCoreExecutor struct {
 
 func NewCloudCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
 	return &CloudCoreExecutor{identity: identity, binding: binding, authority: cloneCloudCoreAuthority(authority), operations: operations}
-}
-
-func NewCloudStandaloneCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
-	executor := NewCloudCoreExecutor(identity, binding, authority, operations)
-	executor.profile = cloudCoreExecutionProfile{variant: cloudCoreStandalone}
-	return executor
 }
 
 // NewCloudJoinedCoreExecutor applies the joined core of a Modern Homelab's
@@ -383,17 +372,15 @@ func cloudCoreOpenTofuRootArtifact(artifacts []runtimeexecutor.Artifact, target 
 // Cloud module health contracts use container target ports; the local owner
 // probes the exact host listeners published by the Cloud Compose artifact.
 var cloudCoreHealthSpecs = []basementCoreHealthSpec{
-	{source: "cloud-coolify-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/", port: 8080, probePort: 8000, timeout: 30, statuses: []int{200, 302}},
-	{source: "cloud-hub-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/healthz", port: 80, probePort: 8081, timeout: 30, statuses: []int{200}},
-	{source: "cloud-pocketid-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/", port: 1411, probePort: 1411, timeout: 30, statuses: []int{200, 302}},
-	{source: "cloud-router-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/ping", port: 8080, probePort: 8080, timeout: 30, statuses: []int{200}},
-	{source: "cloud-stackkit-mcp-route", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/api/http/routers/stackkit-mcp@docker", port: 8080, probePort: 8080, timeout: 30, statuses: []int{200}},
-	{source: "cloud-stackkit-server-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/health", port: 8082, probePort: 8082, timeout: 30, statuses: []int{200}},
-	{source: "cloud-tinyauth-http", kind: "http", targetKind: "module", targetRef: cloudCoreModuleRef, path: "/", port: 3000, probePort: 4000, timeout: 30, statuses: []int{200, 302}},
+	{source: "cloud-hub-http", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/healthz", port: 80, probePort: 8081, timeout: 30, statuses: []int{200}},
+	{source: "cloud-pocketid-http", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/", port: 1411, probePort: 1411, timeout: 30, statuses: []int{200, 302}},
+	{source: "cloud-router-http", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/ping", port: 8080, probePort: 8080, timeout: 30, statuses: []int{200}},
+	{source: "cloud-stackkit-mcp-route", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/api/http/routers/stackkit-mcp@docker", port: 8080, probePort: 8080, timeout: 30, statuses: []int{200}},
+	{source: "cloud-stackkit-server-http", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/health", port: 8082, probePort: 8082, timeout: 30, statuses: []int{200}},
+	{source: "cloud-tinyauth-http", kind: "http", targetKind: "module", targetRef: cloudStandaloneCoreModuleRef, path: "/", port: 3000, probePort: 4000, timeout: 30, statuses: []int{200, 302}},
 }
 
 var cloudCoreRouteHealthSources = map[string]string{
-	"cloud-coolify-public":  "cloud-coolify-http",
 	"cloud-hub-public":      "cloud-hub-http",
 	"cloud-pocketid-public": "cloud-pocketid-http",
 	"cloud-tinyauth-public": "cloud-tinyauth-http",

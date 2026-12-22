@@ -145,6 +145,7 @@ type Gate struct {
 	appPasses       AppPassVerifier
 	appOIDC         AppOIDCSessionVerifier
 	agents          AgentEnvelopeVerifier
+	arrivals        *accessgatetable.Arrivals
 	limiter         *anonymousLimiter
 	now             func() time.Time
 }
@@ -159,7 +160,10 @@ type Options struct {
 	AppPasses       AppPassVerifier
 	AppOIDC         AppOIDCSessionVerifier
 	Agents          AgentEnvelopeVerifier
-	Now             func() time.Time
+	// Arrivals, when set, records which listener an admitted request to a
+	// service used.
+	Arrivals *accessgatetable.Arrivals
+	Now      func() time.Time
 }
 
 // New returns a gate for a validated table.
@@ -179,7 +183,7 @@ func New(table Table, options Options) (*Gate, error) {
 		table: table, devices: options.Devices, browsers: options.Browsers,
 		kombifySessions: options.KombifySessions, launcher: options.Launcher,
 		kombifyLauncher: options.KombifyLauncher, appPasses: options.AppPasses,
-		appOIDC: options.AppOIDC, agents: agents, limiter: newAnonymousLimiter(), now: now,
+		appOIDC: options.AppOIDC, agents: agents, arrivals: options.Arrivals, limiter: newAnonymousLimiter(), now: now,
 	}, nil
 }
 
@@ -276,6 +280,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		route.Groups = []string{"owners", "admins"}
 	}
 	if remote {
+		route.AppAccessHome = false
 		if route.Exposure == ExposureLocalOnly {
 			return deny(http.StatusForbidden, ReasonRouteLocalOnly)
 		}
@@ -301,6 +306,17 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	target := (&url.URL{Scheme: "https", Host: route.Host, Path: path}).String()
 
 	if request.RequireKombifySession {
+		// The LAN router for app credentials skips TinyAuth as well, so it also
+		// calls this path: only a verified credential passes, with the route's
+		// groups enforced here. Every other route ignores the credential and
+		// stays on the kombify sign-in below.
+		if route.AppAccessHome && hasAppCredential(request.Header) {
+			principal, reason := g.appCredential(ctx, route, host, path, request.Header)
+			if reason != "" {
+				return deny(http.StatusUnauthorized, reason)
+			}
+			return g.admit(route, path, principal, headers, false)
+		}
 		if !route.KombifySessionAllowed(path) {
 			return deny(http.StatusForbidden, ReasonAuthMethodRefused)
 		}
@@ -443,17 +459,8 @@ func (g *Gate) remoteHuman(ctx context.Context, route Route, host, path, method,
 	if hasDPoPAuthorization(request.Header) {
 		return g.deviceProof(ctx, method, routeOrigin, request)
 	}
-	if len(request.Header.Values(HeaderAppOIDC)) != 0 {
-		if principal, ok := g.appOIDCSession(ctx, route, host, path, request.Header); ok {
-			return principal, ""
-		}
-		return Principal{}, ReasonAppOIDCSessionRefused
-	}
-	if len(request.Header.Values(HeaderAppPass)) != 0 {
-		if principal, ok := g.appPass(ctx, route, host, request.Header); ok {
-			return principal, ""
-		}
-		return Principal{}, ReasonAppPassRefused
+	if hasAppCredential(request.Header) {
+		return g.appCredential(ctx, route, host, path, request.Header)
 	}
 	if principal, ok := g.browserSession(ctx, host, request); ok {
 		return principal, ""

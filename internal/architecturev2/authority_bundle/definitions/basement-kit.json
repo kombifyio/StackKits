@@ -444,7 +444,6 @@
       "public-publish-egress",
       "encrypted-offsite-backup",
       "telemetry-collection",
-      "basement-compose-runtime",
       "availability-ha"
     ],
     "required": [
@@ -504,7 +503,6 @@
         "recommendedStorageGB": 10
       },
       "moduleSubstitutions": {
-        "stackkits-basement-core-runtime": "stackkits-basement-core-lite-runtime",
         "stackkits-immich-runtime": "stackkits-immich-lite-runtime"
       },
       "platformManagement": "standalone"

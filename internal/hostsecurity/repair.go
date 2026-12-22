@@ -1,6 +1,7 @@
 package hostsecurity
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -300,6 +301,14 @@ func (r *repairer) run(ctx context.Context) []RepairStep {
 			sshDone = true
 		}
 		steps = append(steps, r.step(ctx, id, repairable)...)
+	}
+	if !repairable[ControlFirewall] && (len(named) == 0 || named[ControlFirewall]) {
+		// A compliant firewall keeps its unit file, so an apply is what moves
+		// an earlier unit to the current boot order.
+		if err := r.refreshFirewallUnit(ctx); err != nil {
+			steps = append(steps, RepairStep{Control: ControlFirewall, Status: StepFailed, Before: snapshot(r.before, ControlFirewall),
+				Reason: "the firewall unit could not be updated: " + err.Error()})
+		}
 	}
 	return steps
 }
@@ -696,23 +705,22 @@ func (r *repairer) rollbackFirewall(ctx context.Context, prior string, existed b
 	}
 }
 
-// persistFirewall makes the table survive a reboot with a oneshot unit that
-// loads the recorded ruleset. The management path it admits was built from the
-// sessions in use at repair time.
-func (r *repairer) persistFirewall(ctx context.Context) error {
-	if !r.systemdRunning() {
-		r.changes = append(r.changes, "no systemd: the ruleset is not reloaded at boot; verification will report drift after a reboot")
-		return nil
-	}
+// firewallUnit loads the ruleset before the network comes up. Without
+// DefaultDependencies=no the unit waits for sysinit.target, which waits for
+// cloud-init and the network it has to precede: systemd then drops a unit from
+// the boot or the host never finishes booting.
+func (r *repairer) firewallUnit() []byte {
 	nft, _ := r.engine.toolPath("nft")
-	unit := strings.Join([]string{
+	return []byte(strings.Join([]string{
 		"# Managed by StackKits host security. Do not edit.",
 		"[Unit]",
 		"Description=StackKits host security inbound firewall",
+		"DefaultDependencies=no",
 		"Wants=network-pre.target",
-		"Before=network-pre.target",
+		"Before=network-pre.target shutdown.target",
 		"Before=docker.service containerd.service",
-		"After=nftables.service",
+		"After=local-fs.target nftables.service",
+		"Conflicts=shutdown.target",
 		"",
 		"[Service]",
 		"Type=oneshot",
@@ -722,8 +730,28 @@ func (r *repairer) persistFirewall(ctx context.Context) error {
 		"",
 		"[Install]",
 		"WantedBy=multi-user.target", "",
-	}, "\n")
-	if err := r.write(firewallUnitPath, []byte(unit), 0o644); err != nil {
+	}, "\n"))
+}
+
+// refreshFirewallUnit rewrites an existing unit that differs from the current
+// one. systemd reads the new order at the next boot; nothing restarts.
+func (r *repairer) refreshFirewallUnit(ctx context.Context) error {
+	installed, exists := r.readPrevious(firewallUnitPath)
+	if !r.apply || !exists || !r.systemdRunning() || bytes.Equal(installed, r.firewallUnit()) {
+		return nil
+	}
+	return r.persistFirewall(ctx)
+}
+
+// persistFirewall makes the table survive a reboot with a oneshot unit that
+// loads the recorded ruleset. The management path it admits was built from the
+// sessions in use at repair time.
+func (r *repairer) persistFirewall(ctx context.Context) error {
+	if !r.systemdRunning() {
+		r.changes = append(r.changes, "no systemd: the ruleset is not reloaded at boot; verification will report drift after a reboot")
+		return nil
+	}
+	if err := r.write(firewallUnitPath, r.firewallUnit(), 0o644); err != nil {
 		return err
 	}
 	if _, err := r.exec(ctx, "systemctl", "daemon-reload"); err != nil {

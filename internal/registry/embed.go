@@ -125,11 +125,3 @@ func cloneSnapshot(src Snapshot) Snapshot {
 	}
 	return dst
 }
-
-// EmbeddedSnapshotBytes returns the raw JSON bytes of the baked-in
-// snapshot. Useful for `registry info` which prints them verbatim.
-func EmbeddedSnapshotBytes() []byte {
-	out := make([]byte, len(embeddedSnapshotJSON))
-	copy(out, embeddedSnapshotJSON)
-	return out
-}

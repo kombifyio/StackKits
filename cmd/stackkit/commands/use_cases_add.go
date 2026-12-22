@@ -23,7 +23,3 @@ No services are deployed; use the normal plan/apply lifecycle.`,
 	bindUseCaseChangeFlags(cmd, o)
 	return cmd
 }
-
-func runUseCasesAdd(cmd *cobra.Command, slug, expectedHash string) error {
-	return runUseCaseChange(cmd, slug, useCaseChangeOptions{intentChangeOptions: intentChangeOptions{expectedHash: expectedHash}}, true)
-}

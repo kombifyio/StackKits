@@ -155,11 +155,6 @@ func (dl *DeployLogger) Event(msg string, attrs ...slog.Attr) {
 	dl.log(slog.LevelInfo, msg, attrs...)
 }
 
-// Warn logs a warning event. Safe to call on nil receiver.
-func (dl *DeployLogger) Warn(msg string, attrs ...slog.Attr) {
-	dl.log(slog.LevelWarn, msg, attrs...)
-}
-
 // Error logs an error event. Safe to call on nil receiver.
 func (dl *DeployLogger) Error(msg string, attrs ...slog.Attr) {
 	dl.log(slog.LevelError, msg, attrs...)

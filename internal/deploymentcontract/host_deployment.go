@@ -21,7 +21,6 @@ var (
 	hostDeploymentContainerIDPattern   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	hostDeploymentProjectPattern       = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,125}$`)
 	hostDeploymentLogicalVolumePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
-	hostDeploymentHandoverIDPattern    = regexp.MustCompile(`^handover-[0-9a-f]{32}$`)
 )
 
 // HostDeployment is the node's custody of the platform identity for the same
@@ -34,21 +33,17 @@ type HostDeployment struct {
 	SiteRef        string `json:"siteRef"`
 	NodeRef        string `json:"nodeRef"`
 	ServerID       string `json:"serverId"`
-	EnvironmentID  string `json:"environmentId,omitempty"`
-	RuntimeProject string `json:"runtimeProject,omitempty"`
 	RecipeDigest   string `json:"recipeDigest,omitempty"`
 	// ActivationSourceIDs witnesses the runtime before an asynchronous restart.
 	// It is present only while that exact Coolify activation is unsettled.
 	ActivationSourceIDs map[string]string                        `json:"activationSourceIds,omitempty"`
 	Deployment          DeploymentRef                            `json:"deployment"`
 	Manager             string                                   `json:"manager,omitempty"`
-	Handover            *HostManagerHandover                     `json:"handover,omitempty"`
 	PlanBinding         *HostManagerPlanBinding                  `json:"planBinding,omitempty"`
 	Signature           *localevidence.OwnerPolicyStateSignature `json:"signature,omitempty"`
 }
 
-// HostManagerPlanBinding authorizes control of the same applied workload after
-// a manager transfer. It is signed as part of the existing node custody.
+// HostManagerPlanBinding authorizes control of the exact applied workload. It is signed as part of the existing node custody.
 type HostManagerPlanBinding struct {
 	SourceDigest        string            `json:"sourceDigest,omitempty"`
 	VolumeNames         map[string]string `json:"volumeNames,omitempty"`
@@ -61,26 +56,6 @@ type HostManagerPlanBinding struct {
 	ArtifactDigest      string            `json:"artifactDigest"`
 }
 
-// HostManagerHandover retains an interrupted transfer in the existing node
-// custody. Neither manager may act until the exact transfer is completed.
-type HostManagerHandover struct {
-	AttachmentState   string `json:"attachmentState,omitempty"`
-	SourceDetachState string `json:"sourceDetachState,omitempty"`
-	ID                string `json:"id"`
-	From              string `json:"from"`
-	To                string `json:"to"`
-	Status            string `json:"status"`
-	RecipeDigest      string `json:"recipeDigest"`
-	RuntimeDigest     string `json:"runtimeDigest"`
-	SourceServerID    string `json:"sourceServerId,omitempty"`
-	SourceExternalID  string `json:"sourceExternalId,omitempty"`
-	TargetServerID    string `json:"targetServerId,omitempty"`
-	TargetExternalID  string `json:"targetExternalId,omitempty"`
-	TargetPlanHash    string `json:"targetPlanHash,omitempty"`
-	TargetCreateState string `json:"targetCreateState,omitempty"`
-	CoreProtocol      string `json:"coreProtocol,omitempty"`
-}
-
 func HostDeploymentManager(state HostDeployment) string {
 	if state.Manager != "" {
 		return state.Manager
@@ -89,11 +64,8 @@ func HostDeploymentManager(state HostDeployment) string {
 }
 
 func RequireHostDeploymentManager(state HostDeployment, manager string) error {
-	if state.Handover != nil && state.Handover.Status != "succeeded" && state.Handover.Status != "cancelled" {
-		return errors.New("workload manager handover is incomplete; resume its exact transition before control")
-	}
 	if HostDeploymentManager(state) != manager {
-		return fmt.Errorf("workload manager is %q; explicit transition to %q is required", HostDeploymentManager(state), manager)
+		return fmt.Errorf("workload manager is %q, not %q", HostDeploymentManager(state), manager)
 	}
 	return nil
 }
@@ -104,17 +76,6 @@ const hostDeploymentFile = "platform-deployment.json"
 
 var hostProjectPattern = regexp.MustCompile(`^stackkit-[a-z0-9][a-z0-9-]{0,125}$`)
 var hostArtifactDigestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-
-var dokployIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-var runtipiAppNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,49}$`)
-
-func ValidDokployID(id string) bool {
-	return dokployIDPattern.MatchString(id)
-}
-
-func ValidRuntipiAppName(name string) bool {
-	return runtipiAppNamePattern.MatchString(name)
-}
 
 func ValidHostProject(project string) bool {
 	return hostProjectPattern.MatchString(project)
@@ -130,15 +91,15 @@ func validateHostDeployment(project string, state HostDeployment) error {
 		state.WorkloadRef == "" || state.InstanceRef == "" || state.SiteRef == "" || state.NodeRef == "" ||
 		project != "stackkit-"+state.WorkloadRef+"-"+state.NodeRef ||
 		!ValidArtifactDigest(state.ArtifactDigest) ||
-		(state.Deployment.Platform != "komodo" && state.Deployment.Platform != "coolify" && state.Deployment.Platform != "runtipi" && state.Deployment.Platform != "dokploy" && state.Deployment.Platform != "standalone-compose") ||
-		(state.Deployment.Platform != "standalone-compose" && state.Deployment.Platform != "dokploy" && state.ServerID == "") || state.Deployment.AppName != project ||
+		(state.Deployment.Platform != "coolify" && state.Deployment.Platform != "standalone-compose") ||
+		(state.Deployment.Platform != "standalone-compose" && state.ServerID == "") || state.Deployment.AppName != project ||
 		state.Deployment.ExternalID == "" || strings.TrimSpace(state.Deployment.ExternalID) != state.Deployment.ExternalID {
 		return errors.New("platform deployment custody does not bind the exact node project")
 	}
 	if state.APIVersion == hostManagerAPIVersion && state.Manager == "" {
 		return errors.New("v2 workload manager custody requires its explicit manager")
 	}
-	if state.Manager != "" && state.Manager != "komodo" && state.Manager != "coolify" && state.Manager != "runtipi" && state.Manager != "dokploy" && state.Manager != "standalone-compose" {
+	if state.Manager != "" && state.Manager != "coolify" && state.Manager != "standalone-compose" {
 		return errors.New("workload manager custody names an unsupported manager")
 	}
 	if state.Deployment.Platform == "coolify" && state.Manager != "coolify" {
@@ -153,14 +114,6 @@ func validateHostDeployment(project string, state HostDeployment) error {
 				return errors.New("activation runtime witness has an invalid component or container identity")
 			}
 		}
-	}
-	if state.Deployment.Platform == "dokploy" && (state.Manager != "dokploy" || !ValidDokployID(state.Deployment.ExternalID) ||
-		!ValidDokployID(state.EnvironmentID) || !hostDeploymentProjectPattern.MatchString(state.RuntimeProject) ||
-		!ValidArtifactDigest(state.RecipeDigest)) {
-		return errors.New("Dokploy requires explicit signed manager, environment, physical project and recipe custody")
-	}
-	if state.Deployment.Platform == "runtipi" && (state.Manager != "runtipi" || state.Deployment.ExternalID != project+":_user" || !ValidRuntipiAppName(project)) {
-		return errors.New("Runtipi requires its exact custom-app identity and explicit signed workload manager custody")
 	}
 	if state.Deployment.Platform == "coolify" && !hostDeploymentProjectPattern.MatchString(state.Deployment.ExternalID) {
 		return errors.New("Coolify custody has an invalid physical Compose project")
@@ -180,30 +133,12 @@ func validateHostDeployment(project string, state HostDeployment) error {
 		if state.Manager == "" || !ValidArtifactDigest(b.PlanHash) ||
 			!ValidArtifactDigest(b.ApplyResultHash) || !ValidArtifactDigest(b.ServiceContractHash) ||
 			b.ArtifactDigest != state.ArtifactDigest || b.ServiceKey != state.WorkloadRef || b.RuntimeRef != state.WorkloadRef+"-"+state.NodeRef ||
-			(b.SourceAdapter != "application-compose" && b.SourceAdapter != "komodo" && b.SourceAdapter != "coolify") {
+			(b.SourceAdapter != "application-compose" && b.SourceAdapter != "coolify") {
 			return errors.New("manager plan binding differs from the exact applied node workload")
 		}
 	}
 	if state.Deployment.Platform == "standalone-compose" && (state.Manager != "standalone-compose" || state.Deployment.ExternalID != project) {
 		return errors.New("Compose custody does not bind its native project identity")
-	}
-	if h := state.Handover; h != nil {
-		if h.AttachmentState != "" && (h.CoreProtocol != "" || h.From == h.To ||
-			!((h.Status == "pending" && h.AttachmentState == "updating") || (h.Status == "succeeded" && h.AttachmentState == "confirmed"))) {
-			return errors.New("generic manager attachment journal has an invalid signed phase")
-		}
-		detachQualified := h.SourceDetachState == "detached" || (h.Status == "pending" && h.TargetCreateState == "not-started" && (h.SourceDetachState == "not-started" || h.SourceDetachState == "detaching"))
-		coreTransfer := h.CoreProtocol == "komodo-core-detached-create/v2" && detachQualified && h.From == "komodo" && h.To == "komodo" && h.SourceServerID != "" && h.SourceExternalID != "" &&
-			h.TargetServerID != "" && h.TargetServerID != h.SourceServerID && ValidArtifactDigest(h.TargetPlanHash) &&
-			(h.TargetCreateState == "not-started" || h.TargetCreateState == "creating" || h.TargetCreateState == "restoring-source" || ((h.TargetCreateState == "created" || h.TargetCreateState == "attaching") && h.TargetExternalID != "")) &&
-			(((h.Status == "pending" || (h.Status == "cancelled" && h.TargetCreateState == "restoring-source")) && state.ServerID == h.SourceServerID && state.Deployment.ExternalID == h.SourceExternalID) ||
-				(h.Status == "succeeded" && h.TargetCreateState == "attaching" && state.ServerID == h.TargetServerID && state.Deployment.ExternalID == h.TargetExternalID))
-		if state.Manager == "" || !hostDeploymentHandoverIDPattern.MatchString(h.ID) ||
-			(h.From != "komodo" && h.From != "standalone-compose") || (h.To != "komodo" && h.To != "standalone-compose") || (h.From == h.To && !coreTransfer) ||
-			(h.Status != "pending" && h.Status != "succeeded" && !(coreTransfer && h.Status == "cancelled")) || !ValidArtifactDigest(h.RecipeDigest) || !ValidArtifactDigest(h.RuntimeDigest) ||
-			((h.Status == "pending" || h.Status == "cancelled") && state.Manager != h.From) || (h.Status == "succeeded" && state.Manager != h.To) {
-			return errors.New("workload manager handover custody is invalid")
-		}
 	}
 	return nil
 }

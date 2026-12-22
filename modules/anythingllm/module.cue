@@ -124,6 +124,8 @@ Contract: foundation.#ModuleContract & {
 // AppModuleV3 is the #AppModuleV3 declaration of anythingllm (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-anythingllm-runtime"]
+	let _companions = foundation.AppModuleV3CatalogCompanions["stackkits-anythingllm-runtime"]
+	let _accelerators = foundation.AppModuleV3CatalogAccelerators["stackkits-anythingllm-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-anythingllm-runtime"
 	workloadRef:    "ai"
@@ -179,6 +181,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "storage", target: "/app/server/storage", class: "persistent", backup: true},
 			]
+			companions: _companions["anythingllm"]
+			init: true
 			networks: ["private-ai-internal"]
 			health: {kind: "http", path: "/api/ping", port: 3001}
 			resources: {memoryLimit: "2g", memoryReservation: "512m"}
@@ -202,7 +206,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "command", command: ["ollama", "list"]}
 			resources: {memoryLimit: "10g", memoryReservation: "1g"}
 			labels: {}
-			traits: {}
+			traits: {
+				acceleratorProfiles: _accelerators["ollama"]
+			}
 		},
 	]
 }

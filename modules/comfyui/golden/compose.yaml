@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-image-video-main
 services:
     comfyui:
         image: ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime@sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8
@@ -24,26 +24,35 @@ services:
             - "8188"
             - --disable-all-custom-nodes
             - --disable-api-nodes
+            - --cpu
         volumes:
+            - ./files/opt_ComfyUI_user_default_workflows_kombify-image-to-image.json:/opt/ComfyUI/user/default/workflows/kombify-image-to-image.json:ro
+            - ./files/opt_ComfyUI_user_default_workflows_kombify-text-to-image.json:/opt/ComfyUI/user/default/workflows/kombify-text-to-image.json:ro
+            - ./files/opt_ComfyUI_user_default_workflows_kombify-upscale-4x.json:/opt/ComfyUI/user/default/workflows/kombify-upscale-4x.json:ro
+            - ./files/opt_ComfyUI_user_default_workflows_kombify-video-wan22-5b.json:/opt/ComfyUI/user/default/workflows/kombify-video-wan22-5b.json:ro
+            - ./files/opt_ComfyUI_user_stackkit_fetch_model.py:/opt/ComfyUI/user/stackkit/fetch_model.py:ro
             - comfyui-input:/opt/ComfyUI/input
             - comfyui-models:/opt/ComfyUI/models
             - comfyui-output:/opt/ComfyUI/output
             - comfyui-user:/opt/ComfyUI/user
         networks:
             - comfyui-internal
+            - peer-ai-private-ai-internal
             - stackkit-routing
             - stackkit-workload-egress
         ports:
             - 127.0.0.1::8188
+        stop_signal: SIGINT
         labels:
+            io.stackkit.config-digest: sha256:7b5ff6b846a6aae6b11e13704ac7d5ecea83ec617ed68eed6ac8a838b0df8aec
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: comfyui-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: ai-image-video-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-comfyui
-            io.stackkit.route.id: comfyui-remote-private
+            io.stackkit.route.health-gate-ref: route-ai-image-video
+            io.stackkit.route.id: ai-image-video-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -57,26 +66,29 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-comfyui-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-comfyui-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-comfyui-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-comfyui-kombify-session.rule: Host(`comfyui.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-comfyui-kombify-session.service: stackkit-comfyui
-            traefik.http.routers.stackkit-comfyui-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-comfyui-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-comfyui-remote.entrypoints: remote
-            traefik.http.routers.stackkit-comfyui-remote.rule: Host(`comfyui.home.example`)
-            traefik.http.routers.stackkit-comfyui-remote.service: stackkit-comfyui
-            traefik.http.routers.stackkit-comfyui.entrypoints: websecure
-            traefik.http.routers.stackkit-comfyui.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-comfyui.rule: Host(`comfyui.home.example`)
-            traefik.http.routers.stackkit-comfyui.tls: "true"
-            traefik.http.routers.stackkit-comfyui.tls.certresolver: stackkits
-            traefik.http.services.stackkit-comfyui.loadbalancer.server.port: "8188"
-            traefik.http.services.stackkit-comfyui.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.rule: Host(`ai-image-video.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.service: stackkit-ai-image-video
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-image-video-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-image-video-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-image-video-remote.rule: Host(`ai-image-video.home.example`)
+            traefik.http.routers.stackkit-ai-image-video-remote.service: stackkit-ai-image-video
+            traefik.http.routers.stackkit-ai-image-video.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-image-video.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-image-video.rule: Host(`ai-image-video.home.example`)
+            traefik.http.routers.stackkit-ai-image-video.tls: "true"
+            traefik.http.routers.stackkit-ai-image-video.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-image-video.loadbalancer.server.port: "8188"
+            traefik.http.services.stackkit-ai-image-video.loadbalancer.server.scheme: http
 networks:
     comfyui-internal:
         internal: true
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
     stackkit-routing:
         name: stackkit-basement-core
         external: true

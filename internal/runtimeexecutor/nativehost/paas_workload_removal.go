@@ -32,8 +32,7 @@ type paasRemovalJournal struct {
 	ArtifactDigest       string `json:"artifactDigest"`
 	Project              string `json:"project"`
 	// RuntimeProject is the Compose project the manager runs the app as: the
-	// Coolify service UUID, Runtipi's <project>__user. The JSON name is the
-	// one existing Coolify journals carry.
+	// Coolify service UUID, under the JSON name existing journals carry.
 	RuntimeProject   string                            `json:"serviceUuid"`
 	ServerID         string                            `json:"serverId"`
 	DataDisposition  string                            `json:"dataDisposition"`

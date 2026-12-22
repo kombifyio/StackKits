@@ -6,14 +6,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
-	"net/mail"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strings"
 
 	"github.com/kombifyio/stackkits/api/openapi"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
@@ -22,7 +19,6 @@ import (
 	skerrors "github.com/kombifyio/stackkits/internal/errors"
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/stackaction"
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
@@ -76,16 +72,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	defaultsDescription := "Get default StackSpec values for a StackKit"
 	partialValidationDescription := "Validate partial spec fields (wizard step)"
-	if stackspecadmission.RejectOperationalV1(s.config.Version) {
-		defaultsDescription = "Read governed Architecture v2 initial-spec authoring metadata and spec-only evidence when no user override is required"
-		partialValidationDescription = "Materialize and CUE-validate Architecture v2 initial intent from explicitly governed authoring overrides"
-	}
+	defaultsDescription = "Read governed Architecture v2 initial-spec authoring metadata and spec-only evidence when no user override is required"
+	partialValidationDescription = "Materialize and CUE-validate Architecture v2 initial intent from explicitly governed authoring overrides"
+
 	writeSuccess(w, r, http.StatusOK, map[string]interface{}{
 		"service":     "kombify-stackkits",
 		"version":     s.config.Version,
 		"description": "kombify StackKits — pre-packaged homelab infrastructure templates with CUE validation and OpenTofu generation",
 		"openapi":     "/api/v1/openapi.yaml",
-		"capabilities": s.versionedCapabilities([]map[string]interface{}{
+		"capabilities": []map[string]interface{}{
 			// Architecture v2
 			{"name": "architecture.resolve", "description": "Resolve canonical Architecture v2 intent into a deterministic ResolvedPlan", "method": "POST", "path": "/api/v2/resolve"},
 			// Catalog
@@ -98,19 +93,12 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			{"name": "validate.partial", "description": partialValidationDescription, "method": "POST", "path": "/api/v1/validate/partial"},
 			// Management
 			{"name": "management.status", "description": "Read node-local StackKit rollout status", "method": "GET", "path": "/api/v1/status"},
-			{"name": "management.verify", "description": "Run node-local StackKit verification", "method": "POST", "path": "/api/v1/verify"},
-			{"name": "management.doctor", "description": "Run read-only node-local diagnostics", "method": "POST", "path": "/api/v1/doctor"},
-			{"name": "management.plan", "description": "Preview management readiness without mutation", "method": "POST", "path": "/api/v1/plan"},
 			{"name": "management.evidence", "description": "Read rollout evidence by run ID", "method": "GET", "path": "/api/v1/runs/{runID}/evidence"},
 			// Logs
 			{"name": "logs.list", "description": "List all deploy log runs", "method": "GET", "path": "/api/v1/logs"},
 			{"name": "logs.latest", "description": "Get the latest deploy log", "method": "GET", "path": "/api/v1/logs/latest"},
 			{"name": "logs.get", "description": "Get deploy log by run ID", "method": "GET", "path": "/api/v1/logs/{runID}"},
 			{"name": "logs.stream", "description": "Stream live deploy log events (SSE)", "method": "GET", "path": "/api/v1/logs/{runID}/stream"},
-			// Setup actions
-			{"name": "setup.base_hub.protection.status", "description": "Read Base Hub protection state", "method": "GET", "path": "/api/v1/setup/base-hub/protection"},
-			{"name": "setup.base_hub.protection.apply", "description": "Protect Base Hub and the node-local API with TinyAuth", "method": "POST", "path": "/api/v1/setup/base-hub/protection"},
-			{"name": "setup.service.run", "description": "Run or request an on-demand first-run setup action for a service", "method": "POST", "path": "/api/v1/setup/services/{service}/run"},
 			// CUE-governed StackActions
 			{"name": "stackaction.stackkit_rollout", "description": "Run or dry-run StackKits rollout for a Homelab-managed stack", "method": "POST", "path": stackaction.PathStackKitRollout},
 			{"name": "stackaction.verify_rollout", "description": "Verify StackKits rollout state for a Homelab-managed stack", "method": "POST", "path": stackaction.PathStackKitVerify},
@@ -123,46 +111,12 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 			{"name": "stackaction.service_stop", "description": "Stop one non-critical StackKits-managed service", "method": "POST", "path": stackaction.PathServiceStop},
 			{"name": "stackaction.service_restart", "description": "Restart one StackKits-managed service", "method": "POST", "path": stackaction.PathServiceRestart},
 			{"name": "stackaction.service_logs", "description": "Read bounded redacted StackKits service logs", "method": "POST", "path": stackaction.PathServiceLogs},
-			// Registry
-			{"name": "registry.register", "description": "Register stackkit-server instance for Direct Connect", "method": "POST", "path": "/api/v1/registry/instances"},
-			{"name": "registry.heartbeat", "description": "Send instance heartbeat", "method": "PUT", "path": "/api/v1/registry/instances/{instanceId}/heartbeat"},
-			{"name": "registry.deregister", "description": "Remove instance from registry", "method": "DELETE", "path": "/api/v1/registry/instances/{instanceId}"},
 			// Discovery
 			{"name": "health", "description": "Service health check", "method": "GET", "path": "/api/v1/health"},
 			{"name": "capabilities", "description": "List all API capabilities", "method": "GET", "path": "/api/v1/capabilities"},
 			{"name": "openapi", "description": "OpenAPI 3.1 specification", "method": "GET", "path": "/api/v1/openapi.yaml"},
-		}),
+		},
 	})
-}
-
-var retiredV1Capabilities = map[string]bool{
-	"management.verify":                true,
-	"management.doctor":                true,
-	"management.plan":                  true,
-	"runtime.stackkit_rollout":         true,
-	"runtime.verify_rollout":           true,
-	"runtime.restore_drill":            true,
-	"setup.base_hub.protection.status": true,
-	"setup.base_hub.protection.apply":  true,
-	"setup.service.run":                true,
-	"registry.register":                true,
-	"registry.heartbeat":               true,
-	"registry.deregister":              true,
-}
-
-func (s *Server) versionedCapabilities(capabilities []map[string]interface{}) []map[string]interface{} {
-	if !stackspecadmission.RejectOperationalV1(s.config.Version) {
-		return capabilities
-	}
-	filtered := make([]map[string]interface{}, 0, len(capabilities))
-	for _, capability := range capabilities {
-		name, _ := capability["name"].(string)
-		if retiredV1Capabilities[name] {
-			continue
-		}
-		filtered = append(filtered, capability)
-	}
-	return filtered
 }
 
 // ── OpenAPI Spec ──────────────────────────────────────────────────
@@ -321,40 +275,9 @@ func (s *Server) handleGetStackKitDefaults(w http.ResponseWriter, r *http.Reques
 		writeStructuredError(w, r, http.StatusBadRequest, err)
 		return
 	}
-	if stackspecadmission.RejectOperationalV1(s.config.Version) {
-		s.handleGetArchitectureV2AuthoringDefaults(w, r, name)
-		return
-	}
-	audience, err := stackKitAudience(r)
-	if err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
-		return
-	}
+	s.handleGetArchitectureV2AuthoringDefaults(w, r, name)
+	return
 
-	loader := config.NewLoader(s.config.BaseDir)
-	dir, err := loader.FindStackKitDirForAudience(name, audience)
-	if err != nil {
-		writeStructuredError(w, r, http.StatusNotFound, stackKitNotFoundError(name))
-		return
-	}
-
-	sk, err := loader.LoadStackKit(filepath.Join(dir, "stackkit.yaml"))
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "failed to load stackkit")
-		return
-	}
-
-	// Build a default spec from the StackKit's own defaults
-	defaultSpec := models.StackSpec{
-		Name:     "",
-		StackKit: sk.Metadata.Name,
-		Mode:     models.InstallModeBootstrapped,
-		Network:  models.NetworkSpec{Mode: "local", Subnet: "172.20.0.0/16"},
-		Compute:  models.ComputeSpec{Tier: "standard"},
-		SSH:      models.SSHSpec{Port: 22, User: "root"},
-	}
-
-	writeSuccess(w, r, http.StatusOK, defaultSpec)
 }
 
 const (
@@ -500,31 +423,28 @@ func (s *Server) handleValidateSpec(w http.ResponseWriter, r *http.Request) {
 		))
 		return
 	}
-	if stackspecadmission.RejectOperationalV1(s.config.Version) {
-		for _, field := range document.UnknownV1Fields {
-			result.Valid = false
-			result.Errors = append(result.Errors, models.ValidationError{
-				Path:    field,
-				Message: "unknown StackSpec v1 field has no governed validation or v2 migration mapping",
-				Code:    "UNKNOWN_V1_FIELD",
-			})
-		}
-		_, migrationReport, _ := stackspecmigration.MigrateDocument(document, stackspecmigration.Options{})
-		writeSuccess(w, r, http.StatusOK, map[string]any{
-			"valid":              result.Valid,
-			"errors":             result.Errors,
-			"warnings":           result.Warnings,
-			"source_version":     document.Version,
-			"stackkit":           spec.StackKit,
-			"operational":        false,
-			"migration_required": true,
-			"validation_scope":   "legacy-read-only",
-			"migration_report":   migrationReport,
+	for _, field := range document.UnknownV1Fields {
+		result.Valid = false
+		result.Errors = append(result.Errors, models.ValidationError{
+			Path:    field,
+			Message: "unknown StackSpec v1 field has no governed validation or v2 migration mapping",
+			Code:    "UNKNOWN_V1_FIELD",
 		})
-		return
 	}
+	_, migrationReport, _ := stackspecmigration.MigrateDocument(document, stackspecmigration.Options{})
+	writeSuccess(w, r, http.StatusOK, map[string]any{
+		"valid":              result.Valid,
+		"errors":             result.Errors,
+		"warnings":           result.Warnings,
+		"source_version":     document.Version,
+		"stackkit":           spec.StackKit,
+		"operational":        false,
+		"migration_required": true,
+		"validation_scope":   "legacy-read-only",
+		"migration_report":   migrationReport,
+	})
+	return
 
-	writeSuccess(w, r, http.StatusOK, result)
 }
 
 func (s *Server) handleValidatePartial(w http.ResponseWriter, r *http.Request) {
@@ -534,44 +454,9 @@ func (s *Server) handleValidatePartial(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.Body.Close()
-	if stackspecadmission.RejectOperationalV1(s.config.Version) {
-		s.handleValidateArchitectureV2Authoring(w, r, body)
-		return
-	}
+	s.handleValidateArchitectureV2Authoring(w, r, body)
+	return
 
-	// Partial validation accepts a JSON object with a subset of spec fields
-	// and validates only those fields without requiring a full spec
-	var partial map[string]interface{}
-	if err := json.Unmarshal(body, &partial); err != nil {
-		slog.Warn("JSON parse error in partial validate request", "error", err)
-		writeError(w, r, http.StatusBadRequest, "invalid JSON format")
-		return
-	}
-
-	var errors []models.ValidationError
-	var warnings []models.ValidationError
-
-	errors = append(errors, validatePartialStackKit(partial, s.config.BaseDir)...)
-	errors = append(errors, validatePartialMode(partial)...)
-
-	netErrors, netWarnings := validatePartialNetwork(partial)
-	errors = append(errors, netErrors...)
-	warnings = append(warnings, netWarnings...)
-
-	errors = append(errors, validatePartialName(partial)...)
-	errors = append(errors, validatePartialEmail(partial)...)
-	errors = append(errors, validatePartialDomain(partial)...)
-	errors = append(errors, validatePartialCompute(partial)...)
-	errors = append(errors, validatePartialSSH(partial)...)
-	errors = append(errors, validatePartialNodes(partial)...)
-
-	result := models.ValidationResult{
-		Valid:    len(errors) == 0,
-		Errors:   errors,
-		Warnings: warnings,
-	}
-
-	writeSuccess(w, r, http.StatusOK, result)
 }
 
 func (s *Server) handleValidateArchitectureV2Authoring(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -648,191 +533,4 @@ func requireJSONEOF(decoder *json.Decoder) error {
 		return fmt.Errorf("invalid trailing Architecture v2 authoring data: %w", err)
 	}
 	return nil
-}
-
-func validatePartialStackKit(partial map[string]interface{}, baseDir string) []models.ValidationError {
-	name, ok := partial["stackkit"].(string)
-	if !ok || name == "" {
-		return nil
-	}
-	loader := config.NewLoader(baseDir)
-	if _, err := loader.FindStackKitDir(name); err != nil {
-		return []models.ValidationError{{
-			Path:    "stackkit",
-			Message: "stackkit not found: " + name,
-			Code:    "STACKKIT_NOT_FOUND",
-		}}
-	}
-	return nil
-}
-
-func validatePartialMode(partial map[string]interface{}) []models.ValidationError {
-	mode, ok := partial["mode"].(string)
-	if !ok || mode == "" {
-		return nil
-	}
-	if !models.IsKnownInstallMode(mode) {
-		return []models.ValidationError{{
-			Path:    "mode",
-			Message: "invalid mode '" + mode + "', expected bare, bootstrapped, or advanced",
-			Code:    "INVALID_MODE",
-		}}
-	}
-	return nil
-}
-
-func validatePartialNetwork(partial map[string]interface{}) (errors, warnings []models.ValidationError) {
-	network, ok := partial["network"].(map[string]interface{})
-	if !ok {
-		return nil, nil
-	}
-	if netMode, ok := network["mode"].(string); ok {
-		validNetModes := map[string]bool{"local": true, "public": true, "hybrid": true}
-		if !validNetModes[netMode] {
-			warnings = append(warnings, models.ValidationError{
-				Path:    "network.mode",
-				Message: "unusual network mode '" + netMode + "', expected local/public/hybrid",
-				Code:    "UNUSUAL_NET_MODE",
-			})
-		}
-	}
-	if subnet, ok := network["subnet"].(string); ok && subnet != "" {
-		if _, _, err := net.ParseCIDR(subnet); err != nil {
-			errors = append(errors, models.ValidationError{
-				Path:    "network.subnet",
-				Message: "subnet must be in valid CIDR notation (e.g., 172.20.0.0/16)",
-				Code:    "INVALID_SUBNET",
-			})
-		}
-	}
-	return errors, warnings
-}
-
-func validatePartialName(partial map[string]interface{}) []models.ValidationError {
-	name, ok := partial["name"].(string)
-	if !ok || name == "" {
-		return nil
-	}
-	if !stackKitNamePattern.MatchString(name) {
-		return []models.ValidationError{{
-			Path:    "name",
-			Message: "invalid name '" + name + "' — must match ^[a-z0-9][a-z0-9-]*[a-z0-9]$",
-			Code:    "INVALID_NAME",
-		}}
-	}
-	return nil
-}
-
-func validatePartialEmail(partial map[string]interface{}) []models.ValidationError {
-	email, ok := partial["email"].(string)
-	if !ok || email == "" {
-		return nil
-	}
-	if _, err := mail.ParseAddress(email); err != nil {
-		return []models.ValidationError{{
-			Path:    "email",
-			Message: "invalid email format: '" + email + "'",
-			Code:    "INVALID_EMAIL",
-		}}
-	}
-	return nil
-}
-
-// domainPattern matches valid domain names (RFC 1123)
-var domainPattern = regexp.MustCompile(`^[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?)+$`)
-
-func validatePartialDomain(partial map[string]interface{}) []models.ValidationError {
-	domain, ok := partial["domain"].(string)
-	if !ok || domain == "" {
-		return nil
-	}
-	if !domainPattern.MatchString(domain) {
-		return []models.ValidationError{{
-			Path:    "domain",
-			Message: "invalid domain format: '" + domain + "' — must be a valid hostname (e.g., example.com)",
-			Code:    "INVALID_DOMAIN",
-		}}
-	}
-	return nil
-}
-
-func validatePartialCompute(partial map[string]interface{}) []models.ValidationError {
-	compute, ok := partial["compute"].(map[string]interface{})
-	if !ok {
-		return nil
-	}
-	if tier, ok := compute["tier"].(string); ok {
-		validTiers := map[string]bool{"low": true, "standard": true, "high": true}
-		if !validTiers[tier] {
-			return []models.ValidationError{{
-				Path:    "compute.tier",
-				Message: "invalid compute tier '" + tier + "', expected low/standard/high",
-				Code:    "INVALID_COMPUTE_TIER",
-			}}
-		}
-	}
-	return nil
-}
-
-func validatePartialSSH(partial map[string]interface{}) []models.ValidationError {
-	ssh, ok := partial["ssh"].(map[string]interface{})
-	if !ok {
-		return nil
-	}
-	var errs []models.ValidationError
-	if port, ok := ssh["port"].(float64); ok {
-		if port < 1 || port > 65535 {
-			errs = append(errs, models.ValidationError{
-				Path:    "ssh.port",
-				Message: "SSH port must be between 1 and 65535",
-				Code:    "INVALID_SSH_PORT",
-			})
-		}
-	}
-	if user, ok := ssh["user"].(string); ok && user != "" {
-		if strings.ContainsAny(user, " \t/\\") {
-			errs = append(errs, models.ValidationError{
-				Path:    "ssh.user",
-				Message: "SSH user contains invalid characters",
-				Code:    "INVALID_SSH_USER",
-			})
-		}
-	}
-	return errs
-}
-
-func validatePartialNodes(partial map[string]interface{}) []models.ValidationError {
-	nodes, ok := partial["nodes"].([]interface{})
-	if !ok {
-		return nil
-	}
-	var errs []models.ValidationError
-	namesSeen := make(map[string]bool)
-	for i, n := range nodes {
-		node, ok := n.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		prefix := "nodes[" + strings.Repeat("", 0) + fmt.Sprintf("%d", i) + "]"
-		if nodeName, ok := node["name"].(string); ok {
-			if namesSeen[nodeName] {
-				errs = append(errs, models.ValidationError{
-					Path:    prefix + ".name",
-					Message: "duplicate node name: '" + nodeName + "'",
-					Code:    "DUPLICATE_NODE_NAME",
-				})
-			}
-			namesSeen[nodeName] = true
-		}
-		if role, ok := node["role"].(string); ok {
-			if !models.IsKnownNodeRole(role) {
-				errs = append(errs, models.ValidationError{
-					Path:    prefix + ".role",
-					Message: "invalid node role '" + role + "', expected main/worker/storage/control-plane/standalone",
-					Code:    "INVALID_NODE_ROLE",
-				})
-			}
-		}
-	}
-	return errs
 }

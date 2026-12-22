@@ -26,8 +26,16 @@ const (
 	gateLaunchPriority      = 2000
 )
 
+// passkeyOnlyLaunchMatcher admits the homelab-passkey launch exchange and
+// browser-native session endpoints. It does not match the kombify-account
+// launch path (D-2026-12-16-08).
+const passkeyOnlyLaunchMatcher = "(Path(`/.well-known/stackkit/launch`) || PathPrefix(`/.well-known/stackkit/dbsc/`))"
+
 var gateLaunchRouterLinePattern = regexp.MustCompile("^      - traefik\\.http\\.routers\\.stackkit-gate-[0-9a-f]{16}(-remote)?\\.(" +
-	"rule=Host\\(`[a-z0-9.-]+`\\) && PathPrefix\\(`/\\.well-known/stackkit/`\\)|" +
+	"rule=Host\\(`[a-z0-9.-]+`\\) && (?:" +
+	"PathPrefix\\(`/\\.well-known/stackkit/`\\)|" +
+	"\\(Path\\(`/\\.well-known/stackkit/launch`\\) \\|\\| PathPrefix\\(`/\\.well-known/stackkit/dbsc/`\\)\\)" +
+	")|" +
 	"priority=2000|entrypoints=(websecure|remote)|tls=true|tls\\.certresolver=(stackkits|\\$\\{STACKKIT_ROUTER_CERT_RESOLVER\\?\\})|" +
 	"middlewares=stackkit-access-gate-lan@docker|service=stackkit-gate)$")
 
@@ -45,7 +53,9 @@ func PublicNameCovers(domain, host string) bool {
 	return ok && label != "" && !strings.Contains(label, ".")
 }
 
-// gateLaunchHosts includes the personal user/Vault routes opened through the Hub.
+// gateLaunchHosts includes the personal user and Vault routes opened through
+// the Hub. A Vault-only host still gets the passkey launch routers; it does
+// not get the kombify-account launch path (gateLaunchRule).
 func gateLaunchHosts(table accessgatetable.Table) []string {
 	hosts := []string{}
 	seen := map[string]bool{}
@@ -57,6 +67,28 @@ func gateLaunchHosts(table accessgatetable.Table) []string {
 	}
 	sort.Strings(hosts)
 	return hosts
+}
+
+// hostAdmitsKombifyLaunch reports a host with an AuthenticationHuman user
+// route. Personal Vault, administration, secrets and recovery never qualify.
+func hostAdmitsKombifyLaunch(table accessgatetable.Table, host string) bool {
+	for _, route := range table.Routes {
+		if route.Host == host && route.KombifySessionAllowed(route.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+// gateLaunchRule is the Traefik matcher for one gated host. User-route hosts
+// keep the whole Gate well-known prefix, and the Gate still refuses a
+// kombify launch whose target is Vault or privileged. A host with no such
+// user route publishes only the homelab-passkey launch and DBSC paths.
+func gateLaunchRule(host string, kombify bool) string {
+	if kombify {
+		return fmt.Sprintf("Host(`%s`) && PathPrefix(`%s`)", host, gateLaunchPathPrefix)
+	}
+	return fmt.Sprintf("Host(`%s`) && %s", host, passkeyOnlyLaunchMatcher)
 }
 
 // renderGateLaunchRouters inserts the per-host Gate routers directly after
@@ -76,6 +108,21 @@ func renderGateLaunchRouters(unit RenderUnit, compose []byte) ([]byte, error) {
 		return nil, err
 	}
 	domain, _ := unit.NetworkDomainBase()
+	lines, err := basementGateLaunchLines(table, domain)
+	if err != nil {
+		return nil, err
+	}
+	if len(lines) == 0 {
+		return compose, nil
+	}
+	return bytes.Replace(compose, marker, append(append([]byte(nil), marker...), []byte(strings.Join(lines, "\n")+"\n")...), 1), nil
+}
+
+// basementGateLaunchLines is the per-host Gate router tuple for the Basement
+// core. A personal Vault host keeps the homelab-passkey launch and DBSC
+// paths and does not publish the kombify-account launch path. An identity
+// host is not a browser-session host, so it gets no launch routers.
+func basementGateLaunchLines(table accessgatetable.Table, domain string) ([]string, error) {
 	var lines []string
 	for _, host := range gateLaunchHosts(table) {
 		if !basementDomainPattern.MatchString(host) || host != strings.ToLower(host) {
@@ -83,7 +130,7 @@ func renderGateLaunchRouters(unit RenderUnit, compose []byte) ([]byte, error) {
 		}
 		sum := sha256.Sum256([]byte(host))
 		id := "stackkit-gate-" + hex.EncodeToString(sum[:])[:16]
-		rule := fmt.Sprintf("Host(`%s`) && PathPrefix(`%s`)", host, gateLaunchPathPrefix)
+		rule := gateLaunchRule(host, hostAdmitsKombifyLaunch(table, host))
 		// A host the public-names certificate covers names the core resolver
 		// (none while that certificate serves); any other host keeps step-ca.
 		resolver := "stackkits"
@@ -108,10 +155,7 @@ func renderGateLaunchRouters(unit RenderUnit, compose []byte) ([]byte, error) {
 			fmt.Sprintf("      - traefik.http.routers.%s-remote.service=stackkit-gate", id),
 		)
 	}
-	if len(lines) == 0 {
-		return compose, nil
-	}
-	return bytes.Replace(compose, marker, append(append([]byte(nil), marker...), []byte(strings.Join(lines, "\n")+"\n")...), 1), nil
+	return lines, nil
 }
 
 // renderJoinedGateLaunchRouters inserts the joined Cloud core's per-host Gate

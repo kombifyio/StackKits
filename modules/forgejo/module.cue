@@ -116,6 +116,7 @@ Contract: foundation.#ModuleContract & {
 // AppModuleV3 is the #AppModuleV3 declaration of forgejo (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-forgejo-runtime"]
+	let _companions = foundation.AppModuleV3CatalogCompanions["stackkits-forgejo-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-forgejo-runtime"
 	workloadRef:    "dev"
@@ -125,7 +126,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "git"
+		serviceRef:        "dev"
 		targetPort:        3000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -133,7 +134,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
-	secrets: {}
+	secrets: {
+		"owner-password": purpose: "Custody secret slot owner-password for forgejo"
+	}
 	backup: {
 		volumes: [
 			{componentRef: "forgejo", volumeRef: "data"},
@@ -151,6 +154,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["forgejo"]
 			command: ["/bin/sh", "-ec", "forgejo migrate && users=$(forgejo admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Forgejo owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Forgejo users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); forgejo admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec forgejo web"]
+			environmentFromRoute: {
+				FORGEJO__server__ROOT_URL: "https-root-url"
+			}
 			environment: {
 				FORGEJO__actions__ENABLED: "false"
 				FORGEJO__database__DB_TYPE: "sqlite3"
@@ -167,6 +173,11 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "data", target: "/var/lib/gitea", class: "persistent", backup: true},
 			]
+			secretFiles: [
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKITS_OWNER_PASSWORD_FILE", uid: 1000, gid: 1000},
+			]
+			ownerEnvironment: STACKKITS_OWNER_EMAIL: "email"
+			companions: _companions["forgejo"]
 			networks: ["forgejo-internal"]
 			health: {kind: "http", path: "/api/healthz", port: 3000}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}

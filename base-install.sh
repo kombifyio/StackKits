@@ -1066,6 +1066,80 @@ run_stackkit_step() {
   run_stackkit "$@" || report_stackkit_failure "$@"
 }
 
+# Passwordless sudo is how a non-root Basement install changes the host
+# firewall, sshd and fail2ban. Cloud Kit apply stays with the invoking user.
+stackkit_apply_as_root() {
+  [ "$(id -u)" -ne 0 ] || return 1
+  [ "${SELECTED_KIT:-}" != "cloud-kit" ] || return 1
+  command -v sudo >/dev/null 2>&1 || return 1
+  command -v stackkit >/dev/null 2>&1 || return 1
+  sudo -n true >/dev/null 2>&1
+}
+
+# Names sudo must keep for generate, apply, reach and verify. Ubuntu 26.04 ships
+# sudo-rs, which ignores bare `sudo -E` and a bare `--preserve-env` and resets
+# the environment. Generate and apply then observe different host facts and
+# Apply rejects the plan with binding_mismatch. Only names that are set are
+# listed, plus any set `STACKKIT_*` variable. Secret values stay in the
+# environment, not on the command line.
+stackkit_sudo_preserve_env() {
+  _sk_preserve_list=""
+  _sk_env_snapshot=$(env) || _sk_env_snapshot=""
+  for _sk_env_name in \
+    HOME PATH TMPDIR USER LOGNAME \
+    DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG DOCKER_TLS_VERIFY DOCKER_CERT_PATH \
+    XDG_CONFIG_HOME XDG_RUNTIME_DIR \
+    http_proxy https_proxy HTTP_PROXY HTTPS_PROXY no_proxy NO_PROXY ALL_PROXY
+  do
+    if printf '%s\n' "$_sk_env_snapshot" | grep -q "^${_sk_env_name}="; then
+      if [ -z "$_sk_preserve_list" ]; then
+        _sk_preserve_list="$_sk_env_name"
+      else
+        _sk_preserve_list="${_sk_preserve_list},${_sk_env_name}"
+      fi
+    fi
+  done
+  for _sk_env_name in $(printf '%s\n' "$_sk_env_snapshot" | sed -n 's/^\(STACKKIT_[A-Za-z0-9_]*\)=.*/\1/p' | sort -u); do
+    if [ -z "$_sk_preserve_list" ]; then
+      _sk_preserve_list="$_sk_env_name"
+    else
+      _sk_preserve_list="${_sk_preserve_list},${_sk_env_name}"
+    fi
+  done
+  printf '%s' "$_sk_preserve_list"
+}
+
+# Run one stackkit command as root when passwordless sudo exists, then give
+# the workspace files back to the invoking user. The script itself stays that
+# user. Generate uses this whenever apply will, so both resolutions are the
+# same uid and the same preserved environment. Explicit `env HOME=... PATH=...`
+# also survives sudoers `secure_path`, which overrides `--preserve-env=PATH`.
+run_privileged_stackkit() {
+  if ! stackkit_apply_as_root; then
+    run_stackkit "$@"
+    return
+  fi
+  _sk_bin=$(command -v stackkit 2>/dev/null)
+  _sk_preserve=$(stackkit_sudo_preserve_env)
+  _rc=0
+  if [ -n "$_sk_preserve" ]; then
+    sudo -n --preserve-env="$_sk_preserve" env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
+  else
+    sudo -n env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
+  fi
+  # Only what root created goes back. A file owned by a service account, such
+  # as the remote-access connector's owner-only token, stays with that account,
+  # or the service cannot read it at its next start. GNU chown walks through
+  # open directories and checks the owner of the entry it changes; find is only
+  # for a chown without --from.
+  if chown --from=0 --version >/dev/null 2>&1; then
+    sudo -n chown -Rh --from=0 "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
+  else
+    sudo -n find "$PWD" -user 0 -exec chown -h "$(id -un):$(id -gn)" {} + >/dev/null 2>&1 || true
+  fi
+  return "$_rc"
+}
+
 ensure_docker() {
   if [ "${STACKKIT_SKIP_DOCKER_BOOTSTRAP:-}" = "1" ]; then
     warn "Docker bootstrap skipped (STACKKIT_SKIP_DOCKER_BOOTSTRAP=1)."
@@ -1206,7 +1280,16 @@ fi
 info "Preparing deployment artifacts (stackkit generate)"
 installer_phase generate
 info "This can take a minute with little extra CLI output"
-run_stackkit_step generate
+# Apply below runs as root when passwordless sudo exists. Resolve the plan as
+# that same root. A user-side plan does not match a root apply: host facts such
+# as device nodes differ by uid, and Ubuntu 26.04 sudo-rs drops the environment
+# bare `sudo -E` used to keep. Apply then fails with binding_mismatch.
+if stackkit_apply_as_root; then
+  info "Resolving the plan as root, matching the apply that follows"
+  run_privileged_stackkit generate || report_stackkit_failure generate
+else
+  run_stackkit_step generate
+fi
 ok "Deployment artifacts are ready"
 
 if [ "${STACKKIT_SKIP_APPLY:-}" = "1" ]; then
@@ -1250,14 +1333,13 @@ if [ "${SELECTED_KIT:-}" = "cloud-kit" ]; then
 fi
 # Apply configures the host firewall, sshd and fail2ban, which only root can
 # read and change. A non-root run fails there after the port preflight, so hand
-# the one Apply to root when passwordless sudo exists, and give the files back.
+# the one Apply to root when passwordless sudo exists. run_privileged_stackkit
+# keeps the environment named above and gives the workspace files back.
 if [ "$(id -u)" -ne 0 ] && [ "${SELECTED_KIT:-}" != "cloud-kit" ]; then
-  _sk_bin="$(command -v stackkit 2>/dev/null)"
-  if [ -n "$_sk_bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+  if stackkit_apply_as_root; then
     info "Applying as root through sudo (host firewall, sshd and fail2ban need it)"
-    sudo -n -E env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" apply --auto-approve
+    run_privileged_stackkit apply --auto-approve
     APPLY_STATUS=$?
-    sudo -n chown -R "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
   else
     warn "Apply configures the host firewall, SSH hardening and fail2ban, which require administrator privileges."
     echo "  If this step fails without passwordless administrator access, re-run this installer as root or with administrator privileges."
@@ -1300,21 +1382,6 @@ run_stackkit network watch enable >/dev/null 2>&1 || true
 
 DOMAIN_EFFECTIVE=$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")
 [ -n "$DOMAIN_EFFECTIVE" ] || die "Could not determine the applied homelab domain from $HOMELAB_DIR/stack-spec.yaml."
-
-run_privileged_stackkit() {
-  if [ "$(id -u)" -eq 0 ]; then
-    run_stackkit "$@"
-  else
-    _sk_bin="$(command -v stackkit 2>/dev/null)"
-    if [ -n "$_sk_bin" ] && command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-      sudo -n -E env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@"
-      _rc=$?
-      sudo -n chown -R "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
-      return "$_rc"
-    fi
-    run_stackkit "$@"
-  fi
-}
 
 parse_edge_tls_timeout() {
   _raw="${STACKKIT_EDGE_TLS_TIMEOUT:-240}"
@@ -1446,7 +1513,9 @@ fi
 # --- Done: verify, activate Owner passkey, mark complete, print summary -------
 
 installer_phase verify
-run_stackkit_step verify
+# Verify resolves the plan again and compares it with the applied one, so it
+# runs as the same account with the same environment as generate and apply.
+run_privileged_stackkit verify || report_stackkit_failure verify
 
 DASH_URL="https://base.${DOMAIN_EFFECTIVE}"
 AUTH_URL="https://auth.${DOMAIN_EFFECTIVE}"

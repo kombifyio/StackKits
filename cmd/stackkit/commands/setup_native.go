@@ -395,10 +395,6 @@ func nativeApplicationSetupAdapter(deployment nativehost.SelectedPaaSWorkloadDep
 	return nativehost.ResolveApplicationSetupAdapter(deployment.RuntimeAdapter, deployment.RuntimeAdapterCapabilities)
 }
 
-func beginNativeSetup(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requested string) (string, error) {
-	return beginNativeSetupWithIntent(store, contract, requested, "")
-}
-
 func beginNativeSetupWithIntent(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requested, intent string) (string, error) {
 	state, err := store.Load(contract)
 	if err != nil {

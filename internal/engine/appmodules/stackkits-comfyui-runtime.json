@@ -1,0 +1,178 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-comfyui-runtime",
+  "workloadRef": "ai-image-video",
+  "alternativeRef": "comfyui",
+  "release": "comfy0.35.0-torch2.13.0-cuda13.0-runtime",
+  "entryComponent": "comfyui",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-image-video",
+    "targetPort": 8188,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "comfyui-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [
+    {
+      "componentRef": "comfyui",
+      "target": "/opt/ComfyUI/user/stackkit/fetch_model.py",
+      "configRendererRef": "config/comfyui-fetch-model"
+    },
+    {
+      "componentRef": "comfyui",
+      "target": "/opt/ComfyUI/user/default/workflows/kombify-image-to-image.json",
+      "configRendererRef": "config/comfyui-kombify-image-to-image"
+    },
+    {
+      "componentRef": "comfyui",
+      "target": "/opt/ComfyUI/user/default/workflows/kombify-text-to-image.json",
+      "configRendererRef": "config/comfyui-kombify-text-to-image"
+    },
+    {
+      "componentRef": "comfyui",
+      "target": "/opt/ComfyUI/user/default/workflows/kombify-upscale-4x.json",
+      "configRendererRef": "config/comfyui-kombify-upscale-4x"
+    },
+    {
+      "componentRef": "comfyui",
+      "target": "/opt/ComfyUI/user/default/workflows/kombify-video-wan22-5b.json",
+      "configRendererRef": "config/comfyui-kombify-video-wan22-5b"
+    }
+  ],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "comfyui",
+        "volumeRef": "user"
+      },
+      {
+        "componentRef": "comfyui",
+        "volumeRef": "input"
+      },
+      {
+        "componentRef": "comfyui",
+        "volumeRef": "output"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "comfyui-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "comfyui",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime",
+        "digest": "sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8"
+      },
+      "command": [
+        "python",
+        "main.py",
+        "--listen",
+        "0.0.0.0",
+        "--port",
+        "8188",
+        "--disable-all-custom-nodes"
+      ],
+      "commandOptions": [
+        {
+          "arguments": [
+            "--disable-api-nodes"
+          ],
+          "unlessSetting": "comfyui-api-nodes"
+        },
+        {
+          "arguments": [
+            "--cpu"
+          ],
+          "unlessAccelerated": true
+        }
+      ],
+      "stopSignal": "SIGINT",
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "user",
+          "target": "/opt/ComfyUI/user",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "input",
+          "target": "/opt/ComfyUI/input",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "output",
+          "target": "/opt/ComfyUI/output",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "models",
+          "target": "/opt/ComfyUI/models",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "comfyui-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/system_stats",
+        "port": 8188
+      },
+      "resources": {
+        "memoryLimit": "28g",
+        "memoryReservation": "2g"
+      },
+      "labels": {},
+      "traits": {
+        "acceleratorProfiles": {
+          "nvidia": {
+            "access": "cdi"
+          }
+        },
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

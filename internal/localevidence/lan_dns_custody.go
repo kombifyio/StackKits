@@ -35,7 +35,8 @@ type LANDNSOptions struct {
 	// (platform-ko3uj5 slice 4): the homelab's sign-in host (the key-bound
 	// h<hash>.kombifyid.com site) and every owned zone with its own TinyAuth.
 	// Each is a redirect zone to this node, so passkey and OIDC sign-in work
-	// at home without the internet.
+	// at home without the internet. It also holds each other host of a
+	// home-only route, which has no other path.
 	SignIn []string
 }
 
@@ -187,8 +188,10 @@ func validLANDNSSignInNames(domain string, names []string) error {
 }
 
 // InstallBasementLANDNSSignInNames replaces the names this node answers for
-// itself beyond its own domain: the sign-in host and owned zones the rendered
-// core serves. It reports whether the resolver file changed.
+// itself beyond its own domain: the sign-in host, owned zones and home-only
+// hosts the rendered core serves. Names under its own domain, which the domain
+// record already answers, are refused. It reports whether the resolver file
+// changed.
 func InstallBasementLANDNSSignInNames(workspaceRoot string, names []string) (bool, error) {
 	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
 		return false, err

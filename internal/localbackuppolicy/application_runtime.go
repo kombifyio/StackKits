@@ -115,7 +115,7 @@ func validateApplicationRuntime(runtime ApplicationRuntime) error {
 	if runtime.Retained && (!strings.HasPrefix(runtime.WorkloadRef, "own-") || runtime.RuntimeAdapterRef != "standalone-compose") {
 		return fmt.Errorf("only removed own applications retain detached backup volumes")
 	}
-	if runtime.RuntimeAdapterRef != "" && runtime.RuntimeAdapterRef != "standalone-compose" && runtime.RuntimeAdapterRef != "coolify" && runtime.RuntimeAdapterRef != "komodo" && runtime.RuntimeAdapterRef != "runtipi" && runtime.RuntimeAdapterRef != "dokploy" {
+	if runtime.RuntimeAdapterRef != "" && runtime.RuntimeAdapterRef != "standalone-compose" && runtime.RuntimeAdapterRef != "coolify" {
 		return fmt.Errorf("unsupported application runtime adapter")
 	}
 	for _, field := range []struct {
@@ -141,9 +141,6 @@ func validateApplicationRuntime(runtime ApplicationRuntime) error {
 	}
 	seen := make(map[string]struct{}, len(runtime.Components))
 	for index, component := range runtime.Components {
-		if runtime.RuntimeAdapterRef == "runtipi" && component.Lifecycle != "daemon" {
-			return fmt.Errorf("Runtipi app-group source requires daemon components; one-shot backup remains unqualified")
-		}
 		if !contractIDPattern.MatchString(component.ComponentRef) ||
 			!validApplicationRuntimeRole(component.Role) ||
 			!validApplicationRuntimeLifecycle(component.Lifecycle) ||

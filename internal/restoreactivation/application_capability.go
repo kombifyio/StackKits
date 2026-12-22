@@ -17,7 +17,7 @@ const (
 	// data is outside the node's signed Kopia source. Shared with the backup gate.
 	ReasonApplicationRestoreAdapterUnsupported = actionableerror.ReasonSelectedAdapterBackupRestoreUnavailable
 	// The workload restores with the node (standalone Compose); only a
-	// platform-managed workload (Coolify, Komodo) activates on its own.
+	// platform-managed workload (Coolify) activates on its own.
 	ReasonApplicationRestoreScopeUnsupported = "application_restore_scope_unsupported"
 	// The Plan selects no such application workload.
 	ReasonApplicationRestoreWorkloadUnselected = "application_restore_workload_unselected"
@@ -107,7 +107,7 @@ func requireApplicationRestoreCapability(plan map[string]any, workload string) e
 		if err != nil || capabilities["backupRestore"] != true {
 			return &ApplicationRestoreUnsupportedError{WorkloadRef: workload, AdapterRef: adapterRef, Reason: ReasonApplicationRestoreAdapterUnsupported}
 		}
-		if adapterRef != "coolify" && adapterRef != "komodo" && adapterRef != "runtipi" && adapterRef != "dokploy" {
+		if adapterRef != "coolify" {
 			return &ApplicationRestoreUnsupportedError{WorkloadRef: workload, AdapterRef: adapterRef, Reason: ReasonApplicationRestoreScopeUnsupported}
 		}
 		return nil

@@ -237,14 +237,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-speechkit-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-speechkit-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-speech"
 	alternativeRef: "speechkit"
 	release:        "v0.0.0-placeholder"
 	entryComponent: "speechkit"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "speech"
+		serviceRef:        "ai-speech"
 		targetPort:        18080
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -255,6 +255,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	secrets: {
 		"server-token": purpose: "Custody secret slot server-token for speechkit"
 	}
+	configFiles: [
+		{componentRef: "speechkit", target: "/etc/speechkit/config.toml", configRendererRef: "config/speechkit-server-profile"},
+	]
 	backup: {
 		volumes: [
 			{componentRef: "speechkit", volumeRef: "data"},
@@ -286,7 +289,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/healthz", port: 18080}
 			resources: {memoryLimit: "1g", memoryReservation: "256m"}
 			labels: {}
-			traits: {}
+			traits: {
+				lanListeners: [{port: 18080, protocol: "tcp"}]
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 		{
 			id:        "speechkit-stt"

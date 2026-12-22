@@ -9,6 +9,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/hassoidc"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 )
 
 func applyHomeAssistantOIDC(workspace, coreModuleRef string, extension *architecturev2renderer.HomeAssistantOIDCDescriptor, service *standaloneComposeService, files map[string][]byte) error {
@@ -25,15 +26,15 @@ func applyHomeAssistantOIDC(workspace, coreModuleRef string, extension *architec
 	if err != nil {
 		return err
 	}
-	binding, err := localevidence.LoadOwnerRuntimeBinding(workspace)
+	binding, err := localevidence.CurrentOwnerRuntimeBinding(workspace)
 	if err != nil {
 		return err
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+	signIn, err := localowner.ApplicationSignInIssuer(workspace)
 	if err != nil {
 		return err
 	}
-	policy, err := json.Marshal(map[string]string{"issuer": address.PocketIDOrigin(), "subject": binding.PocketIDSubject})
+	policy, err := json.Marshal(map[string]string{"issuer": signIn.Issuer, "subject": binding.PocketIDSubject})
 	if err != nil {
 		return err
 	}

@@ -121,6 +121,38 @@ func (r *Registry) exact(contract renderUnitContract) (UnitRenderer, bool) {
 	return renderer, exists
 }
 
+// Contracts returns every registered renderer identity, sorted, without the
+// implementations. Generators use it to keep catalog contract hashes in step
+// with the renderers compiled into this build.
+func (r *Registry) Contracts() []RendererContract {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	contracts := make([]RendererContract, 0, len(r.renderers))
+	for contract := range r.renderers {
+		contracts = append(contracts, contract)
+	}
+	sort.Slice(contracts, func(i, j int) bool {
+		a, b := contracts[i], contracts[j]
+		if a.TemplateRef != b.TemplateRef {
+			return a.TemplateRef < b.TemplateRef
+		}
+		if a.Version != b.Version {
+			return a.Version < b.Version
+		}
+		if a.RendererRef != b.RendererRef {
+			return a.RendererRef < b.RendererRef
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.ContractHash < b.ContractHash
+	})
+	return contracts
+}
+
 // HasExact reports whether the complete immutable renderer identity is
 // registered. It exposes no implementation and performs no fallback lookup.
 func (r *Registry) HasExact(contract RendererContract) bool {

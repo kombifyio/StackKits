@@ -1,0 +1,121 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-wiki-runtime",
+  "workloadRef": "wiki",
+  "alternativeRef": "wiki",
+  "release": "git-092c18ccacfaa36acfa7cefa424c1136c0092481",
+  "entryComponent": "wiki",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "wiki",
+    "targetPort": 8484,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "wiki-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "read-bearer": {
+      "purpose": "Custody secret slot read-bearer for wiki"
+    },
+    "write-bearer": {
+      "purpose": "Custody secret slot write-bearer for wiki"
+    },
+    "connection": {
+      "purpose": "Custody secret file slot connection for wiki"
+    },
+    "registry-auth": {
+      "purpose": "Custody secret slot registry-auth for wiki"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "wiki",
+        "volumeRef": "state"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "wiki-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "wiki",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481",
+        "digest": "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b"
+      },
+      "command": [
+        "serve",
+        "-initialize"
+      ],
+      "entrypoint": [
+        "/app/wiki"
+      ],
+      "dependsOn": [],
+      "environment": {
+        "WIKI_FILE": "/var/lib/wiki/wiki.db",
+        "WIKI_LISTEN": "0.0.0.0:8484"
+      },
+      "secretEnvironment": {
+        "WIKI_READ_BEARER": "read-bearer",
+        "WIKI_WRITE_BEARER": "write-bearer"
+      },
+      "secretFiles": [
+        {
+          "slot": "connection",
+          "target": "/run/secrets/wiki-connection",
+          "pathEnvironment": "WIKI_CONNECTION_FILE",
+          "uid": 65532,
+          "gid": 65532
+        }
+      ],
+      "volumes": [
+        {
+          "id": "state",
+          "target": "/var/lib/wiki",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "wiki-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/health",
+        "port": 8484
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

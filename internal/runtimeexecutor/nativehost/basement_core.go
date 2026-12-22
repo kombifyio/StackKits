@@ -17,14 +17,9 @@ import (
 
 const (
 	basementCoreProviderRef        = "stackkits-basement-core"
-	basementCoreModuleRef          = "stackkits-basement-core-runtime"
 	basementCoreLiteModuleRef      = "stackkits-basement-core-lite-runtime"
 	basementCoreUnitRef            = "compose"
 	basementCoreWorkloadRef        = "basement-core"
-	basementCoreOutputRef          = "platform/basement-core/compose.yaml"
-	basementCoreArtifactPrefix     = "basement-core-compose-instance-"
-	basementCoreImageRef           = "ghcr.io/coollabsio/coolify:4.1.2"
-	basementCoreImageDigest        = "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"
 	basementCoreLiteOutputRef      = "platform/basement-core-lite/compose.yaml"
 	basementCoreLiteArtifactPrefix = "basement-core-lite-compose-instance-"
 	basementCoreLiteImageRef       = "docker.io/library/nginx:alpine"
@@ -50,7 +45,7 @@ type BasementCoreHealthExpectation struct {
 
 // BasementCoreHealthContract is the public, secret-free projection of one
 // selected Core profile's post-apply health gate. Commands and local runtime
-// owners consume this projection instead of maintaining a second Lite list.
+// owners consume this projection instead of maintaining a second list.
 type BasementCoreHealthContract struct {
 	SourceRef        string
 	Kind             string
@@ -111,8 +106,6 @@ func BasementCoreRuntimeProfileForModule(moduleRef string) (BasementCoreRuntimeP
 
 func (profile BasementCoreRuntimeProfile) ValidateComposeArtifact(content []byte) bool {
 	switch profile.ModuleRef {
-	case basementCoreModuleRef:
-		return architecturev2renderer.ValidateBasementCoreComposeArtifact(content)
 	case basementCoreLiteModuleRef:
 		return architecturev2renderer.ValidateBasementCoreLiteComposeArtifact(content)
 	default:
@@ -200,20 +193,6 @@ type closedLocalCoreExecutionProfile struct {
 	validateComposeArtifact func([]byte) bool
 }
 
-func basementClosedLocalCoreExecutionProfile() closedLocalCoreExecutionProfile {
-	return closedLocalCoreExecutionProfile{
-		displayName: "Basement core", providerRef: basementCoreProviderRef,
-		moduleRef: basementCoreModuleRef, unitRef: basementCoreUnitRef,
-		workloadRef: basementCoreWorkloadRef, outputRef: basementCoreOutputRef,
-		artifactPrefix: basementCoreArtifactPrefix, imageRef: basementCoreImageRef,
-		imageDigest: basementCoreImageDigest, maxArtifactBytes: basementCoreMaxArtifactBytes,
-		healthSpecs:             basementCoreHealthSpecs,
-		rendererContract:        architecturev2renderer.BasementCoreComposeRendererContract,
-		serviceContracts:        architecturev2renderer.BasementCoreServiceContracts,
-		validateComposeArtifact: architecturev2renderer.ValidateBasementCoreComposeArtifact,
-	}
-}
-
 func basementClosedLocalCoreLiteExecutionProfile() closedLocalCoreExecutionProfile {
 	return closedLocalCoreExecutionProfile{
 		displayName: "Basement core lite", providerRef: basementCoreProviderRef,
@@ -221,7 +200,7 @@ func basementClosedLocalCoreLiteExecutionProfile() closedLocalCoreExecutionProfi
 		workloadRef: basementCoreWorkloadRef, outputRef: basementCoreLiteOutputRef,
 		artifactPrefix: basementCoreLiteArtifactPrefix, imageRef: basementCoreLiteImageRef,
 		imageDigest: basementCoreLiteImageDigest, maxArtifactBytes: basementCoreMaxArtifactBytes,
-		healthSpecs:             basementCoreLiteHealthSpecs,
+		healthSpecs:             basementCoreHealthSpecs,
 		rendererContract:        architecturev2renderer.BasementCoreLiteComposeRendererContract,
 		serviceContracts:        architecturev2renderer.BasementCoreLiteServiceContracts,
 		validateComposeArtifact: architecturev2renderer.ValidateBasementCoreLiteComposeArtifact,
@@ -230,8 +209,6 @@ func basementClosedLocalCoreLiteExecutionProfile() closedLocalCoreExecutionProfi
 
 func basementClosedLocalCoreExecutionProfileForModule(moduleRef string) (closedLocalCoreExecutionProfile, bool) {
 	switch moduleRef {
-	case basementCoreModuleRef:
-		return basementClosedLocalCoreExecutionProfile(), true
 	case basementCoreLiteModuleRef:
 		return basementClosedLocalCoreLiteExecutionProfile(), true
 	default:
@@ -429,30 +406,14 @@ type basementCoreHealthSpec struct {
 }
 
 var basementCoreHealthSpecs = []basementCoreHealthSpec{
-	{source: "basement-hub-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/healthz", port: 80, timeout: 30, statuses: []int{200, 301}},
-	{source: "basement-router-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/ping", port: 8080, timeout: 30, statuses: []int{200}},
-	{source: "coolify-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/", port: 8000, timeout: 30, statuses: []int{200, 302}},
-	{source: "local-kopia-runtime-container", kind: "container", targetKind: "module", targetRef: basementCoreModuleRef},
-	{source: "pocketid-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/", port: 1411, timeout: 30, statuses: []int{200, 302}},
-	{source: "stackkit-mcp-route", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/api/http/routers/stackkit-mcp@docker", port: 8080, timeout: 30, statuses: []int{200}},
-	{source: "stackkit-server-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/health", port: 8082, timeout: 30, statuses: []int{200}},
-	{source: "step-ca-tcp", kind: "tcp", targetKind: "module", targetRef: basementCoreModuleRef, port: 9000, timeout: 30},
-	{source: "tinyauth-http", kind: "http", targetKind: "module", targetRef: basementCoreModuleRef, path: "/", port: 4000, timeout: 30, statuses: []int{200, 302}},
-}
-
-var basementCoreLiteHealthSpecs = liteBasementCoreHealthSpecs()
-
-func liteBasementCoreHealthSpecs() []basementCoreHealthSpec {
-	result := make([]basementCoreHealthSpec, 0, len(basementCoreHealthSpecs)-1)
-	for _, spec := range basementCoreHealthSpecs {
-		if spec.source == "coolify-http" {
-			continue
-		}
-		spec.targetRef = basementCoreLiteModuleRef
-		spec.statuses = append([]int(nil), spec.statuses...)
-		result = append(result, spec)
-	}
-	return result
+	{source: "basement-hub-http", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/healthz", port: 80, timeout: 30, statuses: []int{200, 301}},
+	{source: "basement-router-http", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/ping", port: 8080, timeout: 30, statuses: []int{200}},
+	{source: "local-kopia-runtime-container", kind: "container", targetKind: "module", targetRef: basementCoreLiteModuleRef},
+	{source: "pocketid-http", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/", port: 1411, timeout: 30, statuses: []int{200, 302}},
+	{source: "stackkit-mcp-route", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/api/http/routers/stackkit-mcp@docker", port: 8080, timeout: 30, statuses: []int{200}},
+	{source: "stackkit-server-http", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/health", port: 8082, timeout: 30, statuses: []int{200}},
+	{source: "step-ca-tcp", kind: "tcp", targetKind: "module", targetRef: basementCoreLiteModuleRef, port: 9000, timeout: 30},
+	{source: "tinyauth-http", kind: "http", targetKind: "module", targetRef: basementCoreLiteModuleRef, path: "/", port: 4000, timeout: 30, statuses: []int{200, 302}},
 }
 
 func exactClosedLocalCoreHealth(input []runtimeexecutor.HealthTarget, target runtimeexecutor.RuntimeTarget, authority BasementCoreAuthority, profile closedLocalCoreExecutionProfile) ([]runtimeexecutor.HealthTarget, []BasementCoreHealthExpectation, error) {
@@ -500,9 +461,7 @@ func exactClosedLocalCoreHealth(input []runtimeexecutor.HealthTarget, target run
 }
 
 func validateBasementCoreVerification(project BasementCoreProject, observation BasementCoreVerifyObservation) error {
-	if observation.Joined {
-		project.Services = joinedBasementCoreServices(project.Services)
-	}
+	project.Services = observation.ExpectedServices(project)
 	if observation.ProjectRef != project.ProjectRef || observation.ArtifactDigest != project.ArtifactDigest ||
 		observation.OwnerRef == "" || observation.PocketIDSubject == "" ||
 		!validCoreHostBootstrapDigest(observation.OwnerBindingDigest) ||

@@ -244,7 +244,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		targetPort:        8000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
-		healthRef:         "paperless-ngx-http"
+		healthRef:         "paperless-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
@@ -273,6 +273,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["paperless"]
 			dependsOn: ["paperless-postgres", "paperless-valkey"]
+			environmentFromRoute: {
+				PAPERLESS_URL: "https-base-url"
+				PAPERLESS_CSRF_TRUSTED_ORIGINS: "https-trusted-origins"
+			}
 			environment: {
 				PAPERLESS_ADMIN_USER: "owner"
 				PAPERLESS_DBENGINE: "postgresql"

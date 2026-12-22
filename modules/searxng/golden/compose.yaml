@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-search-main
 services:
     searxng:
         image: docker.io/searxng/searxng:2026.9.25-12f8b6515@sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6
@@ -24,16 +24,58 @@ services:
             SEARXNG_PUBLIC_INSTANCE: "false"
             SEARXNG_SECRET: ${STACKKIT_SECRET_SEARXNG_SEARXNG_SECRET:?required}
         networks:
+            - peer-ai-private-ai-internal
             - searxng-internal
+            - stackkit-routing
             - stackkit-workload-egress
-            - stackkit-workload-health
         ports:
             - 127.0.0.1::8080
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: ai-search-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-ai-search
+            io.stackkit.route.id: ai-search-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8080"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-ai-search-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-search-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-search-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-search-kombify-session.rule: Host(`ai-search.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-search-kombify-session.service: stackkit-ai-search
+            traefik.http.routers.stackkit-ai-search-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-search-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-search-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-search-remote.rule: Host(`ai-search.home.example`)
+            traefik.http.routers.stackkit-ai-search-remote.service: stackkit-ai-search
+            traefik.http.routers.stackkit-ai-search.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-search.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-search.rule: Host(`ai-search.home.example`)
+            traefik.http.routers.stackkit-ai-search.tls: "true"
+            traefik.http.routers.stackkit-ai-search.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-search.loadbalancer.server.port: "8080"
+            traefik.http.services.stackkit-ai-search.loadbalancer.server.scheme: http
 networks:
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
     searxng-internal:
         internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
     stackkit-workload-egress: {}
-    stackkit-workload-health: {}

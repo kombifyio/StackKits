@@ -101,14 +101,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-paperclip-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-paperclip-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-control-plane"
 	alternativeRef: "paperclip"
 	release:        "2026.916.1"
 	entryComponent: "paperclip"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "paperclip"
+		serviceRef:        "ai-control-plane"
 		targetPort:        3100
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -139,6 +139,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["paperclip"]
 			entrypoint: ["/bin/sh", "-ec", "export DATABASE_URL=\"$(node -e 'const u = new URL(\"postgres://paperclip@paperclip-postgres:5432/paperclip\"); u.password = require(\"fs\").readFileSync(process.env.STACKKIT_PAPERCLIP_DB_PASSWORD_FILE, \"utf8\"); process.stdout.write(u.href);')\"; export BETTER_AUTH_SECRET=\"$(cat \"$STACKKIT_SESSION_SECRET_FILE\")\"; unset STACKKIT_PAPERCLIP_DB_PASSWORD_FILE STACKKIT_SESSION_SECRET_FILE; exec /usr/bin/tini -- docker-entrypoint.sh node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js"]
 			dependsOn: ["paperclip-postgres"]
+			environmentFromRoute: {
+				PAPERCLIP_ALLOWED_HOSTNAMES: "route-host"
+			}
 			environment: {
 				HOST: "0.0.0.0"
 				PAPERCLIP_DEPLOYMENT_EXPOSURE: "private"
@@ -154,11 +157,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "home", target: "/paperclip", class: "persistent", backup: true},
 			]
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_PAPERCLIP_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "session-secret", target: "/run/secrets/session-secret", pathEnvironment: "STACKKIT_SESSION_SECRET_FILE", uid: 0, gid: 0},
+			]
 			networks: ["paperclip-internal"]
 			health: {kind: "http", path: "/api/health", port: 3100}
 			resources: {memoryLimit: "4g", memoryReservation: "512m", cpus: 2}
 			labels: {}
 			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
 				sandboxRuntime: {runtime: "runsc"}
 			}
 		},

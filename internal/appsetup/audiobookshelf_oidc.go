@@ -23,7 +23,7 @@ type audiobookshelfSetupCall func(context.Context, string, string, string, strin
 func configureAudiobookshelfOIDC(ctx context.Context, call audiobookshelfSetupCall, token string, request AudiobookshelfOIDCRequest) (returnErr error) {
 	issuer, err := url.Parse(request.Issuer)
 	if err != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.User != nil || issuer.Path != "" || issuer.RawQuery != "" || issuer.Fragment != "" ||
-		request.ClientID != "stackkit-media-audiobooks" || strings.TrimSpace(request.ClientSecret) == "" || strings.ContainsAny(request.ClientSecret, "\r\n\x00") {
+		!IsApplicationSignInClient(request.ClientID, "media-audiobooks") || strings.TrimSpace(request.ClientSecret) == "" || strings.ContainsAny(request.ClientSecret, "\r\n\x00") {
 		return errors.New("Audiobookshelf OIDC requires the exact home issuer and custodied application client")
 	}
 	read := func() (map[string]json.RawMessage, error) {

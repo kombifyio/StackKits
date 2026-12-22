@@ -114,6 +114,12 @@ const (
 	StackKitServerStagedBinary = "stackkit-server"
 	// StackKitServerMCPRouter is the Traefik router that publishes /mcp.
 	StackKitServerMCPRouter = "stackkit-mcp"
+	// HubLANListenerMiddleware is the core router's file-provider middleware
+	// that presents the per-install Hub LAN credential. Apply writes it into
+	// the router's private policy directory; only the LAN-gated Hub router
+	// names it, so the Hub's LAN-only routes refuse every other caller of the
+	// Hub listener, including the host and core-network peers.
+	HubLANListenerMiddleware = "stackkit-hub-lan-listener"
 )
 
 const (
@@ -256,12 +262,16 @@ const (
       # grants nothing and every identity route verifies the device proof or
       # the passkey sign-in itself, so neither TinyAuth nor a device proof
       # stands before them; the gate still enforces the listener and exposure.
+      # Only this LAN-gated router presents the Hub LAN credential (a
+      # file-provider middleware Apply writes); the Hub's LAN-only routes and
+      # the client setup on the Hub host refuse a request without it, so a
+      # host process or a core-network peer cannot claim the LAN listener.
       - traefik.http.routers.stackkit-hub.rule=` + "Host(`base.{{STACKKIT_DOMAIN}}`) && (PathPrefix(`/device/`) || PathPrefix(`/api/v1/identity/`))" + `
       - traefik.http.routers.stackkit-hub.priority=900
       - traefik.http.routers.stackkit-hub.entrypoints=websecure
       - traefik.http.routers.stackkit-hub.tls=true
       - traefik.http.routers.stackkit-hub.tls.certresolver=` + basementCoreRouteCertResolver + `
-      - traefik.http.routers.stackkit-hub.middlewares=stackkit-access-gate-lan@docker
+      - traefik.http.routers.stackkit-hub.middlewares=stackkit-access-gate-lan@docker,` + HubLANListenerMiddleware + `@file
       - traefik.http.routers.stackkit-hub.service=stackkit-hub
       - traefik.http.routers.stackkit-hub-remote.rule=` + "Host(`base.{{STACKKIT_DOMAIN}}`) && (PathPrefix(`/device/`) || PathPrefix(`/api/v1/identity/`))" + `
       - traefik.http.routers.stackkit-hub-remote.priority=900
@@ -374,7 +384,7 @@ const (
 ` + stackKitServerComposeServiceEnvironmentHead + stackKitServerComposeServiceVolumes + cloudJoinedStackKitServerIdentityVolumes + `    ports: ["127.0.0.1:8082:8082"]
 ` + cloudJoinedStackKitServerComposeServiceTail + "    networks: [cloud-core]\n"
 	basementStackKitServerComposeService = stackKitServerComposeServiceHead +
-		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--identity-signer-socket", "/run/stackkit-identity-signer/signer.sock", "--home-enroll-listen", "0.0.0.0:9443", "--access-gate-listen", "0.0.0.0:8083", "--hub-listen", "0.0.0.0:8084"]
+		`    command: ["/usr/local/bin/stackkit-server", "--port", "8082", "--base-dir", "/var/lib/stackkit-server", "--identity-base-dir", "/var/lib/stackkit-identity", "--identity-signer-socket", "/run/stackkit-identity-signer/signer.sock", "--home-enroll-listen", "0.0.0.0:9443", "--access-gate-listen", "0.0.0.0:8083", "--hub-listen", "0.0.0.0:8084", "--hub-lan-credential-file", "/run/stackkit-server/hub-lan-credential"]
 ` + basementStackKitServerComposeServiceEnvironment + `    ports: ["127.0.0.1:8082:8082", "0.0.0.0:9443:9443"]
 ` + basementStackKitServerComposeServiceTail + "    networks: [basement-core]\n"
 )

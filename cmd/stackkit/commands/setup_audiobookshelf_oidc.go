@@ -16,10 +16,10 @@ func audiobookshelfOIDCCustody(workspace string, bundle []byte) (*appsetup.Audio
 		if component.PocketIDClient == nil {
 			continue
 		}
-		if _, err := localevidence.LoadOwnerRuntimeBinding(workspace); err != nil {
+		if _, err := localevidence.CurrentOwnerRuntimeBinding(workspace); err != nil {
 			return nil, err
 		}
-		address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+		signIn, err := localowner.ResolveApplicationSignIn(workspace, "media-audiobooks")
 		if err != nil {
 			return nil, err
 		}
@@ -28,7 +28,7 @@ func audiobookshelfOIDCCustody(workspace string, bundle []byte) (*appsetup.Audio
 			return nil, err
 		}
 		defer clear(secret)
-		return &appsetup.AudiobookshelfOIDCRequest{Issuer: address.PocketIDOrigin(), ClientID: localowner.ApplicationOIDCClientID("media-audiobooks"), ClientSecret: string(secret)}, nil
+		return &appsetup.AudiobookshelfOIDCRequest{Issuer: signIn.Issuer, ClientID: signIn.ClientID, ClientSecret: string(secret)}, nil
 	}
 	return nil, nil // Previously applied bundles keep their native login policy.
 }

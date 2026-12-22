@@ -2,10 +2,8 @@
 // STACKKIT: cloud-kit - Cloud single-environment homelab
 // =============================================================================
 //
-// The legacy v1 rollout shape below still derives from foundation.#StackBase and
-// pins cloud context for one-minor compatibility. The additive v2 Definition
-// is the architecture authority for new work: cloud Sites, externally supplied
-// host admission, edge/DNS/TLS intent, host-local hardening, and default-closed service publication
+// Definition is the architecture authority of this kit: cloud Sites, externally
+// supplied host admission, edge/DNS/TLS intent, host-local hardening, and default-closed service publication
 // (ADR-0029). It is not Modern Homelab.
 //
 // Installer: https://cloud.stackkit.cc
@@ -18,13 +16,7 @@ import (
 	"list"
 )
 
-// #CloudKitStack is the legacy v1 compatibility projection. Do not add new
-// product semantics here; add them to Definition/capability contracts.
-#CloudKitStack: foundation.#StackBase & {
-	context: "cloud"
-}
-
-// Definition is the additive v2 architecture profile. Public-capable does not
+// Definition is the v2 architecture profile. Public-capable does not
 // mean publicly open: service publications remain default-closed.
 Definition: foundation.#ProductKitDefinition & {
 	apiVersion: "stackkit/v2alpha1"
@@ -183,9 +175,9 @@ Definition: foundation.#ProductKitDefinition & {
 	generation: {
 		defaultStrategy: "kit-template"
 		allowedStrategies: ["kit-template", "module-fragments"]
-		defaultTarget: "compose"
-		// Cloud core renders Compose and its Stage 1 OpenTofu wrapper
-		// (ADR-0045); Terramate orchestrates the OpenTofu variant.
+		// OpenTofu Stage 1 wraps the same Compose files (ADR-0045, ADR-0054);
+		// Terramate orchestrates that variant.
+		defaultTarget: "opentofu"
 		allowedTargets: ["compose", "opentofu", "terramate"]
 		contractVersion: "1.0.0"
 	}

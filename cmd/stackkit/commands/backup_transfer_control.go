@@ -42,7 +42,7 @@ func readApplicationTransferControlSource(cmd *cobra.Command) (backuplifecycle.A
 	for _, name := range []string{"source-receipt", "source-owner", "source-fingerprint", "transfer-id", "archive-sha256"} {
 		values[name], _ = cmd.Flags().GetString(name)
 		if values[name] == "" {
-			return backuplifecycle.ApplicationTransferExportReceipt{}, backuplifecycle.ApplicationTransfer{}, errors.New("transfer abort requires all exact source admission flags")
+			return backuplifecycle.ApplicationTransferExportReceipt{}, backuplifecycle.ApplicationTransfer{}, errors.New("receiving abort requires all exact source admission flags")
 		}
 	}
 	raw, err := os.ReadFile(values["source-receipt"])
@@ -58,9 +58,17 @@ func readApplicationTransferControlSource(cmd *cobra.Command) (backuplifecycle.A
 }
 
 func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
+	return stopReceivingApplication(cmd, retireAbortedApplicationTransferTarget)
+}
+
+func runApplicationRelocationAbort(cmd *cobra.Command, _ []string) error {
+	return stopReceivingApplication(cmd, restoreRelocatedDestinationIntent)
+}
+
+func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, *cobra.Command, string, backuplifecycle.ApplicationTransfer, []string, string, *backuplifecycle.Service) error) error {
 	approved, _ := cmd.Flags().GetBool("owner-approve")
 	if !approved {
-		return errors.New("receiving transfer abort requires --owner-approve")
+		return errors.New("receiving abort requires --owner-approve")
 	}
 	_, t, err := readApplicationTransferControlSource(cmd)
 	if err != nil {
@@ -71,8 +79,12 @@ func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
 	if err = verifyApplicationTransferIssuedAdmission(getWorkDir(), t, false); err != nil {
 		return err
 	}
-	operation := "transfer-abort." + strings.TrimPrefix(t.ID, "sha256:")
-	join, err := currentLifecycleMutationJoin("backup transfer-abort")
+	verb := "transfer-abort"
+	if strings.Contains(cmd.CommandPath(), "relocate-abort") {
+		verb = "relocate-abort"
+	}
+	operation := verb + "." + strings.TrimPrefix(t.ID, "sha256:")
+	join, err := currentLifecycleMutationJoin("backup " + verb)
 	if err != nil {
 		return err
 	}
@@ -202,7 +214,7 @@ func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
 		if _, e = backuplifecycle.MatchApplicationTransfer(t, policy, closure); e != nil {
 			return e
 		}
-		if absent := restoreactivation.RequireApplicationTransferTargetAbsent(lease, getWorkDir(), policy, workloads, closure); absent != nil {
+		if absent := restoreactivation.SetAsideApplicationTransferTargetNeverStarted(lease, getWorkDir(), t.ID, policy, workloads, closure); absent != nil {
 			if e = verifyApplicationTransferPreparation(getWorkDir(), t, func() string { value, _ := cmd.Flags().GetString("source-fingerprint"); return value }()); e != nil { // compare exact source fingerprint from original pinned provenance below
 				return errors.New("applied target abort requires original successful transfer preparation")
 			}
@@ -242,7 +254,7 @@ func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
 			if e = journal.RecordApplicationTransferOutcome(operation, t.ID, "sha256:"+hex.EncodeToString(sum[:]), "stopped"); e != nil {
 				return e
 			}
-			if e = retireAbortedApplicationTransferTarget(lease, cmd, operation, t, workloads, generated.Plan.Binding().SpecHash, journal); e != nil {
+			if e = retirer(lease, cmd, operation, t, workloads, generated.Plan.Binding().SpecHash, journal); e != nil {
 				return e
 			}
 			retired = true
@@ -299,6 +311,13 @@ func retireAbortedApplicationTransferTarget(ctx context.Context, cmd *cobra.Comm
 	if current.SpecHash != expectedSpec {
 		return errors.New("target desired intent changed before abort retirement")
 	}
+	record, found, err := readApplicationTransferAdmittedIntent(getWorkDir(), t.Destination.Nonce)
+	if err != nil {
+		return err
+	}
+	if found && sameWorkloadIDs(record.BaselineSpec, current.CanonicalStackSpec) {
+		return errors.New("this admission relocated an application inside one StackSpec; restore its placement with stackkit backup relocate-abort, which keeps the application in the shared intent")
+	}
 	var intent struct {
 		Install struct {
 			Mode string `json:"mode"`
@@ -324,6 +343,10 @@ func retireAbortedApplicationTransferTarget(ctx context.Context, cmd *cobra.Comm
 	if err != nil {
 		return err
 	}
+	// This runs on the destination, so the local plan stack is always
+	// t.Destination.StackID. ApplicationTransfer carries no source stack id.
+	// Every relocate-target records an admitted-intent baseline, and the
+	// workload-id guard above already refuses to delete that shared intent.
 	ordered, err := authority.OrderWorkloadRemovals(plan, workloads)
 	if err != nil {
 		return err
@@ -518,9 +541,9 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	nonceHex := hex.EncodeToString(nonce[:])
-	// A managed node receives only the exact Homelab-approved candidate:
-	// the grant names its bytes and the source Owner. A standalone node keeps
-	// its operator-authored, already generated receiving plan.
+	// A managed node, and every relocation, receives the exact candidate and
+	// records the intent it replaces. A standalone transfer keeps its
+	// operator-authored, already generated receiving plan.
 	// Every failure after a managed admit changed the desired intent returns
 	// the node to the intent the admit recorded before it persisted.
 	admitted := false
@@ -533,11 +556,23 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 		}
 		return cause
 	}
-	if managed {
+	// Relocation records the placement it replaces on every node, including a
+	// Standard node that has no Homelab capability. relocate-abort restores
+	// that record. A plain transfer on a standalone node still arrives already
+	// generated and does not take a candidate here.
+	relocate := strings.Contains(cmd.CommandPath(), "relocate-target")
+	if managed || relocate {
 		if candidatePath == "" || sourceOwner == "" || expectedSpec == "" || portableDigest == "" {
-			return errors.New("managed receiving admission requires --candidate-spec, --expected-spec-hash, --source-owner, --portable-configuration-digest and --capability")
+			if managed {
+				return errors.New("managed receiving admission requires --candidate-spec, --expected-spec-hash, --source-owner, --portable-configuration-digest and --capability")
+			}
+			return errors.New("relocation admission records the prior placement and requires --candidate-spec, --expected-spec-hash, --source-owner and --portable-configuration-digest")
 		}
-		planHash, e := admitManagedApplicationTransferCandidate(cmd, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonceHex)
+		admit := admitManagedApplicationTransferCandidate
+		if relocate {
+			admit = admitManagedApplicationRelocationCandidate
+		}
+		planHash, e := admit(cmd, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonceHex)
 		if e != nil {
 			return e
 		}
@@ -574,6 +609,9 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 		return fail(err)
 	}
 	if err = current.Plan.RequireExpectedPlanHash(expected); err != nil {
+		return fail(err)
+	}
+	if err = restoreactivation.RequireApplicationSignInHere(current.WorkspaceRoot, current.Owner.Binding.SiteRef, current.Owner.Binding.NodeRef, current.Plan, current.Manifest); err != nil {
 		return fail(err)
 	}
 	var plan struct {
@@ -741,6 +779,15 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	workloads, err = service.OrderWorkloadRemovals(plan, workloads)
 	if err != nil {
 		return err
+	}
+	var planStack struct {
+		StackID string `json:"stackId"`
+	}
+	if err = json.Unmarshal(plan.Canonical(), &planStack); err != nil {
+		return err
+	}
+	if planStack.StackID != "" && planStack.StackID == t.Destination.StackID {
+		return errors.New("this transfer stays inside one StackSpec; retire only this node's runtime with stackkit backup relocate-finish, which keeps the application in the shared intent")
 	}
 	candidate, err := service.MaterializeWorkloadRemovals(current.CanonicalStackSpec, workloads)
 	if err != nil {

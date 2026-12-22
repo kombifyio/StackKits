@@ -48,7 +48,6 @@ requirements:
 modes:
   bare:
     description: "OpenTofu-only deployment without Base Hub or setup automation"
-    templateDir: "templates/simple"
     engine: "opentofu"
     features:
       - "Direct OpenTofu execution"
@@ -59,7 +58,6 @@ modes:
 
   bootstrapped:
     description: "Default Base Hub rollout with one-click setup actions"
-    templateDir: "templates/simple"
     engine: "opentofu"
     recommended: true
     features:
@@ -76,7 +74,6 @@ modes:
   # mode-support matrix until the full E2E cell lands.
   advanced:
     description: "Advanced lifecycle rollout with Terramate Plus orchestration"
-    templateDir: "templates/advanced"
     engine: "terramate"
     features:
       - "Terramate Plus orchestration"

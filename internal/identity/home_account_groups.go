@@ -30,6 +30,7 @@ const (
 	homeAccountGroupsPath     = ".stackkit/custody/home-verifier/account-groups.json"
 	homeAccountGroupsSchema   = "stackkit.home-account-groups/v1"
 	homeAccountGroupsRefresh  = time.Minute
+	homeAccountGroupsNewCheck = 3 * time.Second
 	homeAccountGroupsMaxAge   = time.Hour
 	homeAccountGroupsMaxBytes = 256 << 10
 	homeAccountGroupsCacheTTL = 5 * time.Second
@@ -97,7 +98,9 @@ func RefreshHomeAccountGroups(ctx context.Context, root string, now time.Time) e
 	return writeHomePrivate(root, homeAccountGroupsPath, raw, false)
 }
 
-// keepHomeAccountGroupsCurrent refreshes the projection every minute.
+// keepHomeAccountGroupsCurrent refreshes the projection every minute, and
+// within seconds of a person's first enrolled device: that person opens an app
+// next, and an account the projection does not know yet is refused.
 func keepHomeAccountGroupsCurrent(ctx context.Context, root string) {
 	for {
 		refresh, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -105,12 +108,37 @@ func keepHomeAccountGroupsCurrent(ctx context.Context, root string) {
 			slog.Warn("household groups were not refreshed; grouped routes away fail closed once the projection is an hour old", "error", err)
 		}
 		cancel()
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(homeAccountGroupsRefresh):
+		for due := time.Now().Add(homeAccountGroupsRefresh); time.Now().Before(due); {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(homeAccountGroupsNewCheck):
+			}
+			if homeAccountGroupsMissing(root) {
+				break
+			}
 		}
 	}
+}
+
+// homeAccountGroupsMissing reports an account with an active device that the
+// projection does not list yet.
+func homeAccountGroupsMissing(root string) bool {
+	if homeJoined(root) {
+		return false
+	}
+	record, err := loadHomeAccountGroups(root)
+	if err != nil {
+		return false
+	}
+	registry, err := loadHomeDeviceRegistry(root)
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(registry.Devices, func(device HomeDevice) bool {
+		_, known := record.Accounts[device.AccountSubject]
+		return !device.Revoked && device.AccountSubject != "" && !known
+	})
 }
 
 type homeAccountGroupsCache struct {

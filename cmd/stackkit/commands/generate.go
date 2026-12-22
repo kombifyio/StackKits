@@ -21,8 +21,8 @@ var generateCmd = &cobra.Command{
 persist the exact ResolvedPlan atomically, and render its governed artifacts
 transactionally beneath the plan-owned outputRoot.
 
-StackSpec v1 generation is retired. Use a published exact-v0.6 binary for a
-historical workspace or migrate the intent to StackSpec v2 before generating.
+StackSpec v1 generation is retired. Migrate the intent to StackSpec v2 before
+generating.
 Legacy --force and --fragments switches are rejected by the native v2 path.`,
 	Example: `  # Resolve the plan and render deployment artifacts into deploy/
   stackkit generate
@@ -78,7 +78,6 @@ func runGenerate(cmd *cobra.Command, args []string) (retErr error) {
 	options.context = cmd.Context()
 
 	gate := newArchitectureV2ExecutionGate()
-	gate.rejectV1 = true
 	if handled, err := gate.preflight(wd, specFile, architectureV2Generate, options); handled {
 		return err
 	}

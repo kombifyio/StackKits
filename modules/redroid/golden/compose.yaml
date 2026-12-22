@@ -1,0 +1,53 @@
+name: stackkit-dev-test-devices-main
+services:
+    redroid:
+        privileged: true
+        image: docker.io/redroid/redroid:16.0.0-250627@sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 4g
+                    cpus: "2"
+                reservations:
+                    memory: 2g
+        command:
+            - androidboot.redroid_gpu_mode=guest
+            - androidboot.use_memfd=true
+        volumes:
+            - redroid-data:/data
+        networks:
+            - redroid-internal
+            - stackkit-workload-egress
+            - stackkit-workload-health
+        ports:
+            - 127.0.0.1::5555
+        devices:
+            - /dev/kvm:/dev/kvm
+            - /dev/binder:/dev/binder
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+        healthcheck:
+            test:
+                - CMD
+                - /system/bin/sh
+                - -ec
+                - '[ "$$(/system/bin/getprop sys.boot_completed)" = "1" ]'
+            interval: 10s
+            timeout: 5s
+            retries: 12
+            start_period: 10s
+networks:
+    redroid-internal:
+        internal: true
+    stackkit-workload-egress: {}
+    stackkit-workload-health: {}
+volumes:
+    redroid-data: {}

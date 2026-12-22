@@ -1,0 +1,88 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-dockur-windows-runtime",
+  "workloadRef": "dev-test-devices",
+  "alternativeRef": "dockur-windows",
+  "release": "6.06",
+  "entryComponent": "dockur-windows",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "dev-test-devices",
+    "targetPort": 8006,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "dockur-windows-http",
+    "requiredPrivilege": "admin",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "dockur-windows-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "dockur-windows",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/dockur/windows:6.06",
+        "digest": "sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea"
+      },
+      "dependsOn": [],
+      "environment": {
+        "CPU_CORES": "2",
+        "DISK_SIZE": "32G",
+        "RAM_SIZE": "4G",
+        "VERSION": "11"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "storage",
+          "target": "/storage",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "dockur-windows-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8006
+      },
+      "resources": {
+        "memoryLimit": "6g",
+        "memoryReservation": "4g",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "hostKernelCapabilities": [
+          "kvm",
+          "tun"
+        ]
+      }
+    }
+  ]
+}

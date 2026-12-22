@@ -1,4 +1,4 @@
-name: stackkit-media-main
+name: stackkit-media-audiobooks-main
 services:
     audiobookshelf:
         image: ghcr.io/advplyr/audiobookshelf:2.36.1@sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358
@@ -28,11 +28,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: audiobooks-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: media-audiobooks-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-audiobooks
-            io.stackkit.route.id: audiobooks-remote-private
+            io.stackkit.route.health-gate-ref: route-media-audiobooks
+            io.stackkit.route.id: media-audiobooks-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -46,23 +46,23 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-audiobooks-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-audiobooks-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-audiobooks-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-audiobooks-kombify-session.rule: Host(`audiobooks.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-audiobooks-kombify-session.service: stackkit-audiobooks
-            traefik.http.routers.stackkit-audiobooks-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-audiobooks-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-audiobooks-remote.entrypoints: remote
-            traefik.http.routers.stackkit-audiobooks-remote.rule: Host(`audiobooks.home.example`)
-            traefik.http.routers.stackkit-audiobooks-remote.service: stackkit-audiobooks
-            traefik.http.routers.stackkit-audiobooks.entrypoints: websecure
-            traefik.http.routers.stackkit-audiobooks.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-audiobooks.rule: Host(`audiobooks.home.example`)
-            traefik.http.routers.stackkit-audiobooks.tls: "true"
-            traefik.http.routers.stackkit-audiobooks.tls.certresolver: stackkits
-            traefik.http.services.stackkit-audiobooks.loadbalancer.server.port: "80"
-            traefik.http.services.stackkit-audiobooks.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.rule: Host(`media-audiobooks.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.service: stackkit-media-audiobooks
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-media-audiobooks-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-media-audiobooks-remote.entrypoints: remote
+            traefik.http.routers.stackkit-media-audiobooks-remote.rule: Host(`media-audiobooks.home.example`)
+            traefik.http.routers.stackkit-media-audiobooks-remote.service: stackkit-media-audiobooks
+            traefik.http.routers.stackkit-media-audiobooks.entrypoints: websecure
+            traefik.http.routers.stackkit-media-audiobooks.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-media-audiobooks.rule: Host(`media-audiobooks.home.example`)
+            traefik.http.routers.stackkit-media-audiobooks.tls: "true"
+            traefik.http.routers.stackkit-media-audiobooks.tls.certresolver: stackkits
+            traefik.http.services.stackkit-media-audiobooks.loadbalancer.server.port: "80"
+            traefik.http.services.stackkit-media-audiobooks.loadbalancer.server.scheme: http
 networks:
     audiobookshelf-internal:
         internal: true

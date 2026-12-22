@@ -1,6 +1,6 @@
 // Package restoreactivation derives and executes the fail-closed authority for
 // promoting an owner-verified staged restore into the live kit core runtime
-// (Basement Full-Core or CoreLite, or the Cloud standalone core).
+// (the Basement core, or the Cloud standalone core).
 package restoreactivation
 
 import (

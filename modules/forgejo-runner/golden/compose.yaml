@@ -1,0 +1,88 @@
+name: stackkit-dev-ci-main
+services:
+    forgejo-runner:
+        image: data.forgejo.org/forgejo/runner:12.13.3@sha256:89b58bbed7d829a0a9f50044440c6d7139df656fdb0e47767c1d7b46e48da3ac
+        restart: unless-stopped
+        runtime: runsc
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 4g
+                    cpus: "2"
+                reservations:
+                    memory: 512m
+        command:
+            - /bin/sh
+            - -ec
+            - 'mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q ''^[^:]*:[^:]*:1000:'' /etc/group || addgroup -g 1000 runner) && grp=$$(awk -F: ''$$3==1000{print $$1;exit}'' /etc/group) && (grep -q ''^[^:]*:[^:]*:1000:'' /etc/passwd || adduser -D -u 1000 -G "$$grp" -h /data runner) && usr=$$(awk -F: ''$$3==1000{print $$1;exit}'' /etc/passwd) && printf ''log:\n  level: info\nrunner:\n  file: /data/.runner\n  capacity: 2\n  timeout: 1h\n  labels:\n    - "linux-host:host"\ncache:\n  enabled: true\n  dir: /data/cache\n  host: 0.0.0.0\n  port: 8088\ncontainer:\n  docker_host: "-"\n'' > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh "$$usr" -c ''export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token "$$FORGEJO_RUNNER_REGISTRATION_TOKEN" --name stackkit-runner --labels "linux-host:host" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'''
+        environment:
+            FORGEJO_RUNNER_REGISTRATION_TOKEN: ${STACKKIT_SECRET_FORGEJO_RUNNER_FORGEJO_RUNNER_REGISTRATION_TOKEN:?required}
+        volumes:
+            - forgejo-runner-cache:/data/cache
+            - forgejo-runner-data:/data
+        networks:
+            - forgejo-runner-internal
+            - peer-dev-forgejo-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::8088
+        user: "0:0"
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: dev-ci-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-dev-ci
+            io.stackkit.route.id: dev-ci-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8088"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-ci-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-ci-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.rule: Host(`dev-ci.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-dev-ci-kombify-session.service: stackkit-dev-ci
+            traefik.http.routers.stackkit-dev-ci-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-ci-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-ci-remote.rule: Host(`dev-ci.home.example`)
+            traefik.http.routers.stackkit-dev-ci-remote.service: stackkit-dev-ci
+            traefik.http.routers.stackkit-dev-ci.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-ci.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-ci.rule: Host(`dev-ci.home.example`)
+            traefik.http.routers.stackkit-dev-ci.tls: "true"
+            traefik.http.routers.stackkit-dev-ci.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev-ci.loadbalancer.server.port: "8088"
+            traefik.http.services.stackkit-dev-ci.loadbalancer.server.scheme: http
+networks:
+    forgejo-runner-internal:
+        internal: true
+    peer-dev-forgejo-internal:
+        name: stackkit-dev-main_forgejo-internal
+        external: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    forgejo-runner-cache: {}
+    forgejo-runner-data: {}

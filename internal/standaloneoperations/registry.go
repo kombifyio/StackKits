@@ -26,9 +26,18 @@ const (
 	Logs                  ID = "stackkit.logs"
 	Backup                ID = "stackkit.backup"
 	BackupStatus          ID = "stackkit.backup.status"
+	BackupEnsure          ID = "stackkit.backup.ensure"
 	BackupScheduleEnable  ID = "stackkit.backup.schedule.enable"
 	BackupScheduleDisable ID = "stackkit.backup.schedule.disable"
 	BackupScheduleStatus  ID = "stackkit.backup.schedule.status"
+	DriveList             ID = "stackkit.drive.list"
+	DriveUse              ID = "stackkit.drive.use"
+	DriveSync             ID = "stackkit.drive.sync"
+	DriveStatus           ID = "stackkit.drive.status"
+	BackupPhotosStatus    ID = "stackkit.backup.photos.status"
+	BackupPhotosCopy      ID = "stackkit.backup.photos.copy"
+	BackupPhotosRestore   ID = "stackkit.backup.photos.restore"
+	DriveStop             ID = "stackkit.drive.stop"
 	Restore               ID = "stackkit.restore"
 	RestoreAbandon        ID = "stackkit.restore.abandon"
 	Upgrade               ID = "stackkit.upgrade"
@@ -102,11 +111,30 @@ var catalog = append([]Contract{
 	{ID: Status, ToolName: "stackkit_status", Title: "Status", Description: "Use to see where the homelab stands and what runs now. Reads deployment state, services, health and URLs; changes nothing.", Command: []string{"status", "--json"}, Idempotent: true},
 	{ID: Setup, ToolName: "stackkit_setup", Title: "Set up application", Description: "Use after apply when an application declares a setup action such as its owner account. Runs that one action against the live application; credentials stay out of the evidence.", Command: []string{"setup", "--json"}, Mutation: true, Idempotent: true, OwnerApproval: true},
 	{ID: Logs, ToolName: "stackkit_logs", Title: "Logs", Description: "Use to find a past run. Lists the local structured rollout logs; then read one with stackkit_logs_read.", Command: []string{"logs", "list", "--json"}, Idempotent: true},
-	{ID: Backup, ToolName: "stackkit_backup", Title: "Backup", Description: "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody; the running services keep running.", Command: []string{"backup", "run", "--json"}, Mutation: true, Idempotent: true, OwnerApproval: true},
+	{ID: Backup, ToolName: "stackkit_backup", Title: "Backup", Description: "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody, then updates the copy of the photos, the copy on a connected backup drive and, where the plan includes it, the copy in another location. Applications pause briefly so their data is consistent.", Command: []string{"backup", "run", "--json"}, Mutation: true, Idempotent: true, OwnerApproval: true},
 	{ID: BackupStatus, ToolName: "stackkit_backup_status", Title: "Backup status", Description: "Use before a restore, or when a backup looks missing. Reads repository readiness, snapshot history and the declared recovery objectives; changes nothing.", Command: []string{"backup", "status", "--json"}, Idempotent: true},
-	{ID: BackupScheduleEnable, ToolName: "stackkit_backup_schedule_enable", Title: "Enable backup schedule", Description: "Use to turn scheduled backups on. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.", Command: []string{"backup", "schedule", "enable", "--json", "--owner-approve"}, Mutation: true, Idempotent: true, OwnerApproval: true},
+	{ID: BackupEnsure, ToolName: "stackkit_backup_ensure", Title: "Repair the local backup", Description: "Use when status reports that this server is not backed up. Every apply sets the local backup up by itself; this repeats that setup, starts its schedule and changes nothing that already works. A schedule the owner stopped stays stopped.", Command: []string{"backup", "ensure", "--json"}, Mutation: true, Idempotent: true, OwnerApproval: true},
+	{ID: BackupScheduleEnable, ToolName: "stackkit_backup_schedule_enable", Title: "Enable backup schedule", Description: "Use to turn scheduled backups on again after the owner stopped them. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.", Command: []string{"backup", "schedule", "enable", "--json", "--owner-approve"}, Mutation: true, Idempotent: true, OwnerApproval: true},
 	{ID: BackupScheduleDisable, ToolName: "stackkit_backup_schedule_disable", Title: "Disable backup schedule", Description: "Use to stop scheduled backups. Stops the backup timer and revokes its authorization; existing snapshots are kept.", Command: []string{"backup", "schedule", "disable", "--json", "--owner-approve"}, Mutation: true, Idempotent: true, OwnerApproval: true},
 	{ID: BackupScheduleStatus, ToolName: "stackkit_backup_schedule_status", Title: "Backup schedule status", Description: "Use to check whether scheduled backups run and when the last one happened. Reads the timer, its authorization and the last snapshot separately; changes nothing.", Command: []string{"backup", "schedule", "status", "--json"}, Idempotent: true},
+	{ID: BackupPhotosStatus, ToolName: "stackkit_backup_photos_status", Title: "Photo backup status", Description: "Use when the user asks whether their photos are in the backup. Shows for every photo library where its copy is, how old it is and what is missing; changes nothing.", Command: []string{"backup", "photos", "status", "--json"}, Idempotent: true},
+	{ID: BackupPhotosCopy, ToolName: "stackkit_backup_photos_copy", Title: "Update the photo backup", Description: "Use when new photos should not wait for the next backup run. Starts copying them in the background while the applications keep running; read stackkit_backup_photos_status for the result.", Command: []string{"backup", "photos", "copy", "--json", "--background"}, Mutation: true, Idempotent: true, OwnerApproval: true},
+	{ID: BackupPhotosRestore, ToolName: "stackkit_backup_photos_restore", Title: "Read photos back", Description: "Use when the user needs photos from the backup. Writes the newest copy of every photo library into an empty folder; the applications and their photos stay as they are.", Command: []string{"backup", "photos", "restore", "--json", "--owner-approve"}, Mutation: true, Idempotent: false, OwnerApproval: true,
+		Arguments: []Argument{requiredFlagArg("to", ArgumentString, "--to", "Empty folder on this server the photos are written to.")}},
+	{ID: DriveList, ToolName: "stackkit_drive_list", Title: "Connected drives", Description: "Use when the user connected a drive or asks where a second backup copy could go. Lists the drives besides the disk of this server and whether each can be used; changes nothing.", Command: []string{"drive", "list", "--json"}, Idempotent: true},
+	{ID: DriveUse, ToolName: "stackkit_drive_use", Title: "Use a drive", Description: "Use after stackkit_drive_list to keep a second copy of the backup on a drive, or to mount a drive for media applications. Files on the drive stay; only an empty drive is formatted, and only with erase.", Command: []string{"drive", "use", "--json", "--owner-approve", "--background"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{
+			positionalArg("drive", "Drive ID from stackkit_drive_list."),
+			enumFlagArg("purpose", "--for", "What the drive is used for; backup when omitted.", "backup", "media"),
+			flagArg("erase", ArgumentBoolean, "--erase", "Format an empty drive first. A drive that already holds files is refused."),
+		}},
+	{ID: DriveSync, ToolName: "stackkit_drive_sync", Title: "Update the backup copy", Description: "Use after a backup drive was connected again and the copy should not wait for the next backup run. Starts updating the copy in the background; read stackkit_drive_status for the result.", Command: []string{"drive", "sync", "--json", "--background"}, Mutation: true, Idempotent: true, OwnerApproval: true},
+	{ID: DriveStatus, ToolName: "stackkit_drive_status", Title: "Backup copy status", Description: "Use to check whether the second backup copy on a drive is up to date and readable with the recovery key. Changes nothing.", Command: []string{"drive", "status", "--json"}, Idempotent: true},
+	{ID: DriveStop, ToolName: "stackkit_drive_stop", Title: "Stop using a drive", Description: "Use when the user wants to stop copying the backup to a drive, or to release a media drive. Everything on the drive stays.", Command: []string{"drive", "stop", "--json", "--owner-approve"}, Mutation: true, Idempotent: true, OwnerApproval: true,
+		Arguments: []Argument{
+			optionalPositionalArg("drive", "Drive ID; required for a media drive."),
+			enumFlagArg("purpose", "--for", "Which use ends; backup when omitted.", "backup", "media"),
+		}},
 	{ID: Restore, ToolName: "stackkit_restore", Title: "Restore", Description: "Use to restore one signed snapshot. Verifies it and restores into isolated staging; live volumes change only with stackkit_backup_restore_activate.", Command: []string{"backup", "restore"}, Mutation: true, Destructive: true, Idempotent: true, OwnerApproval: true},
 	{ID: RestoreAbandon, ToolName: "stackkit_restore_abandon", Title: "Abandon restore", Description: "Use to close a restore that will not continue. Ends one pending or staged restore journal; the repository and live volumes are left alone.", Command: []string{"backup", "restore", "abandon"}, Mutation: true, Destructive: false, Idempotent: true, OwnerApproval: true},
 	{ID: Upgrade, ToolName: "stackkit_upgrade", Title: "Upgrade", Description: "Use to move this homelab to another StackKits release. Verifies the release, checkpoints for rollback, then installs and applies it; the running stack changes.", Command: []string{"upgrade", "--json", "--owner-approve"}, Mutation: true, Destructive: true, Idempotent: false, OpenWorld: true, OwnerApproval: true},

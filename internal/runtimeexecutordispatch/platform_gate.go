@@ -13,7 +13,7 @@ import (
 // Apply. Such a workload is not attempted: its platform was never configured, so
 // it could only wait on a deployment the platform cannot run (Coolify without its
 // own-host connection polled until the Apply deadline and hid the real failure).
-var errMarketplaceNotInstalled = errors.New("not attempted: the Marketplace or Dokploy platform this workload deploys through failed earlier in this Apply; repair that platform and apply again")
+var errMarketplaceNotInstalled = errors.New("not attempted: the Marketplace this workload deploys through failed earlier in this Apply; repair the Marketplace and apply again")
 
 // platformGate carries the Marketplace outcome across the children of one Apply.
 type platformGate struct{ failed bool }

@@ -12,7 +12,6 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/standaloneoperations"
 )
 
@@ -37,7 +36,7 @@ var typedOperationAdapters = map[standaloneoperations.ID]bool{
 // access class. It runs only where the typed adapters of that class register,
 // so mutations stay behind the same write gate and CLI binding.
 func (a *App) addCatalogOperationTools(server *mcp.Server, mutations bool) {
-	if a.cliBinding == nil || !stackspecadmission.RejectOperationalV1(a.opts.Version) {
+	if a.cliBinding == nil {
 		return
 	}
 	if mutations && !a.opts.writeEnabled() {

@@ -69,3 +69,43 @@ Contract: foundation.#ModuleContract & {
 		output: description: "Redroid (Android) application (internal)"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of Redroid (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-redroid-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-redroid-runtime"
+	workloadRef:    "dev-test-devices"
+	alternativeRef: "redroid"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "redroid"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	// The container answers ADB only; the household reaches it through the
+	// loopback port, never through an HTTP route.
+	servicePort: 5555
+	secrets: {}
+	networks: "redroid-internal": {}
+	components: [
+		{
+			id:        "redroid"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["redroid"]
+			command: ["androidboot.redroid_gpu_mode=guest", "androidboot.use_memfd=true"]
+			environment: {}
+			secretEnvironment: {}
+			volumes: [
+				{id: "data", target: "/data", class: "cache"},
+			]
+			networks: ["redroid-internal"]
+			egress: true
+			health: {kind: "command", command: ["/system/bin/sh", "-ec", "[ \"$(/system/bin/getprop sys.boot_completed)\" = \"1\" ]"]}
+			resources: {memoryLimit: "4g", memoryReservation: "2g", cpus: 2}
+			labels: {}
+			traits: {
+				hostKernelCapabilities: ["kvm", "android-binder"]
+			}
+		},
+	]
+}

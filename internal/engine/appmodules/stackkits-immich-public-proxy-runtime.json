@@ -1,0 +1,79 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-immich-public-proxy-runtime",
+  "workloadRef": "photos-share",
+  "alternativeRef": "immich-public-proxy",
+  "release": "3.4.0",
+  "entryComponent": "immich-public-proxy",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "photos-share",
+    "targetPort": 3000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "immich-public-proxy-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "immich-public-proxy-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "immich-public-proxy",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/alangrainger/immich-public-proxy:3.4.0",
+        "digest": "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"
+      },
+      "dependsOn": [],
+      "environment": {
+        "IMMICH_URL": "http://immich-server:2283"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "immich-public-proxy-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/share/healthcheck",
+        "port": 3000
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "photos",
+            "networkRef": "immich-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

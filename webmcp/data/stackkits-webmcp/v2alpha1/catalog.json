@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "6c4495fafc566bc2006405f579228ed41f13fc48",
-  "authority_bundle_sha256": "8638bfb7e155efc0db15196d7d749792e49064cb621ac1e28fb98923483891a4",
+  "source_sha": "ecb91012ba6db72a278656efef6871ab50f3babb",
+  "authority_bundle_sha256": "40df629f563425fbbbddfb17241b9d6817090c93d60fc4588667533c250f51ca",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -662,120 +662,6 @@
                 }
               },
               "profile_sha256": "75183d5908351cd59966165707af4479e10ce3aeaa6a09d83f4692be410f6984"
-            }
-          ],
-          "storage_profiles": [],
-          "accelerator_profiles": []
-        },
-        {
-          "module_id": "stackkits-basement-core-runtime",
-          "role": "workload",
-          "required": false,
-          "use_case_ids": [
-            "basement-core"
-          ],
-          "capabilities": [
-            "local-backup-runtime"
-          ],
-          "default_compute_profile": "standard",
-          "compute_profiles": [
-            {
-              "id": "standard",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "kopia-agent",
-                "lan-dns",
-                "pocketid",
-                "router",
-                "router-remote",
-                "socket-proxy",
-                "stackkit-server",
-                "step-ca",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "6bd601e8f35d6d434834e9e9ec7dcd8d09de155278e2e75e7b24ec2f0f382231"
-            },
-            {
-              "id": "high",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "kopia-agent",
-                "lan-dns",
-                "pocketid",
-                "router",
-                "router-remote",
-                "socket-proxy",
-                "stackkit-server",
-                "step-ca",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "b0d74d36e9d35057f9f7645bb97267855ebc4858dfd5f6fa84d0289fe7aaab50"
             }
           ],
           "storage_profiles": [],
@@ -5843,23 +5729,6 @@
           "availability": "available",
           "alternatives": [
             {
-              "alternative_id": "standalone",
-              "module_id": "stackkits-basement-core-runtime",
-              "functions": [
-                "container-platform",
-                "forward-auth",
-                "internal-ca",
-                "local-routing",
-                "operator-hub",
-                "owner-identity"
-              ],
-              "load": {
-                "residency": "always-on",
-                "baseline": "idle-resident",
-                "burst": "interactive"
-              }
-            },
-            {
               "alternative_id": "standalone-compose",
               "module_id": "stackkits-basement-core-lite-runtime",
               "functions": [
@@ -7331,112 +7200,6 @@
           "accelerator_profiles": []
         },
         {
-          "module_id": "stackkits-cloud-core-runtime",
-          "role": "workload",
-          "required": false,
-          "use_case_ids": [
-            "cloud-core"
-          ],
-          "capabilities": [
-            "cloud-core-runtime"
-          ],
-          "default_compute_profile": "standard",
-          "compute_profiles": [
-            {
-              "id": "standard",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "pocketid",
-                "router",
-                "socket-proxy",
-                "stackkit-server",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "509cce961c5a65a49a670daf15eea15e712db2ebb4ef52a296f9dd098daf448b"
-            },
-            {
-              "id": "high",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "pocketid",
-                "router",
-                "socket-proxy",
-                "stackkit-server",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "e832ee22868a2b906976a091fa81e3e41dc13ec2bd0edc0a77d57cfec35c1f10"
-            }
-          ],
-          "storage_profiles": [],
-          "accelerator_profiles": []
-        },
-        {
           "module_id": "stackkits-cloud-core-standalone-runtime",
           "role": "workload",
           "required": false,
@@ -7454,7 +7217,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify is omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -7490,7 +7253,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "cdc5d7be5845842603c194ee3c0f9a9b16081958ad6420460846d820fd2f036e"
+              "profile_sha256": "0623dd4e16c9a0a751a8d2cd9e82b71d38d5eb60090b0bd42162164e19084cdd"
             },
             {
               "id": "high",
@@ -7498,7 +7261,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify is omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -7534,7 +7297,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "acdd6fad887097c8bec3511bcc3c57d8e48114c34b3f1f968c733aac4e0ea4ac"
+              "profile_sha256": "f60eea2fd78e5685c3e1dad9d1bc4aee109dc944f583d2f0399c48eaf8999ebf"
             }
           ],
           "storage_profiles": [],
@@ -12271,22 +12034,6 @@
               }
             },
             {
-              "alternative_id": "standalone",
-              "module_id": "stackkits-cloud-core-runtime",
-              "functions": [
-                "container-platform",
-                "forward-auth",
-                "operator-hub",
-                "owner-identity",
-                "public-routing"
-              ],
-              "load": {
-                "residency": "always-on",
-                "baseline": "idle-resident",
-                "burst": "interactive"
-              }
-            },
-            {
               "alternative_id": "standalone-compose",
               "module_id": "stackkits-cloud-core-standalone-runtime",
               "functions": [
@@ -13579,120 +13326,6 @@
           "accelerator_profiles": []
         },
         {
-          "module_id": "stackkits-basement-core-runtime",
-          "role": "workload",
-          "required": false,
-          "use_case_ids": [
-            "basement-core"
-          ],
-          "capabilities": [
-            "local-backup-runtime"
-          ],
-          "default_compute_profile": "standard",
-          "compute_profiles": [
-            {
-              "id": "standard",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "kopia-agent",
-                "lan-dns",
-                "pocketid",
-                "router",
-                "router-remote",
-                "socket-proxy",
-                "stackkit-server",
-                "step-ca",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "6bd601e8f35d6d434834e9e9ec7dcd8d09de155278e2e75e7b24ec2f0f382231"
-            },
-            {
-              "id": "high",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "kopia-agent",
-                "lan-dns",
-                "pocketid",
-                "router",
-                "router-remote",
-                "socket-proxy",
-                "stackkit-server",
-                "step-ca",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "b0d74d36e9d35057f9f7645bb97267855ebc4858dfd5f6fa84d0289fe7aaab50"
-            }
-          ],
-          "storage_profiles": [],
-          "accelerator_profiles": []
-        },
-        {
           "module_id": "stackkits-browserless-runtime",
           "role": "workload",
           "required": false,
@@ -13923,112 +13556,6 @@
           "accelerator_profiles": []
         },
         {
-          "module_id": "stackkits-cloud-core-runtime",
-          "role": "workload",
-          "required": false,
-          "use_case_ids": [
-            "cloud-core"
-          ],
-          "capabilities": [
-            "cloud-core-runtime"
-          ],
-          "default_compute_profile": "standard",
-          "compute_profiles": [
-            {
-              "id": "standard",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "pocketid",
-                "router",
-                "socket-proxy",
-                "stackkit-server",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "509cce961c5a65a49a670daf15eea15e712db2ebb4ef52a296f9dd098daf448b"
-            },
-            {
-              "id": "high",
-              "capacity_declaration": "declared",
-              "maturity": "supported",
-              "executable": true,
-              "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability.",
-              "host_floor": {
-                "cpu_cores": 2,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "recommended": {
-                "cpu_cores": 4,
-                "ram_gb": 4,
-                "storage_gb": 20
-              },
-              "architectures": [],
-              "virtualization": [],
-              "components": [
-                "coolify",
-                "coolify-postgres",
-                "coolify-realtime",
-                "coolify-redis",
-                "hub",
-                "pocketid",
-                "router",
-                "socket-proxy",
-                "stackkit-server",
-                "tinyauth"
-              ],
-              "capabilities": [],
-              "degradations": [],
-              "provenance": {
-                "host_floor": {
-                  "source": "policy",
-                  "ref": "Kombify host floor support policy"
-                },
-                "recommended": {
-                  "source": "policy",
-                  "ref": "Kombify recommended sizing policy"
-                }
-              },
-              "profile_sha256": "e832ee22868a2b906976a091fa81e3e41dc13ec2bd0edc0a77d57cfec35c1f10"
-            }
-          ],
-          "storage_profiles": [],
-          "accelerator_profiles": []
-        },
-        {
           "module_id": "stackkits-cloud-core-standalone-runtime",
           "role": "workload",
           "required": false,
@@ -14046,7 +13573,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify is omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -14082,7 +13609,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "cdc5d7be5845842603c194ee3c0f9a9b16081958ad6420460846d820fd2f036e"
+              "profile_sha256": "0623dd4e16c9a0a751a8d2cd9e82b71d38d5eb60090b0bd42162164e19084cdd"
             },
             {
               "id": "high",
@@ -14090,7 +13617,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
+              "description": "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify is omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -14126,7 +13653,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "acdd6fad887097c8bec3511bcc3c57d8e48114c34b3f1f968c733aac4e0ea4ac"
+              "profile_sha256": "f60eea2fd78e5685c3e1dad9d1bc4aee109dc944f583d2f0399c48eaf8999ebf"
             }
           ],
           "storage_profiles": [],
@@ -18995,23 +18522,6 @@
           "availability": "available",
           "alternatives": [
             {
-              "alternative_id": "standalone",
-              "module_id": "stackkits-basement-core-runtime",
-              "functions": [
-                "container-platform",
-                "forward-auth",
-                "internal-ca",
-                "local-routing",
-                "operator-hub",
-                "owner-identity"
-              ],
-              "load": {
-                "residency": "always-on",
-                "baseline": "idle-resident",
-                "burst": "interactive"
-              }
-            },
-            {
               "alternative_id": "standalone-compose",
               "module_id": "stackkits-basement-core-lite-runtime",
               "functions": [
@@ -19059,22 +18569,6 @@
             {
               "alternative_id": "joined",
               "module_id": "stackkits-cloud-core-joined-runtime",
-              "functions": [
-                "container-platform",
-                "forward-auth",
-                "operator-hub",
-                "owner-identity",
-                "public-routing"
-              ],
-              "load": {
-                "residency": "always-on",
-                "baseline": "idle-resident",
-                "burst": "interactive"
-              }
-            },
-            {
-              "alternative_id": "standalone",
-              "module_id": "stackkits-cloud-core-runtime",
               "functions": [
                 "container-platform",
                 "forward-auth",
@@ -20168,7 +19662,7 @@
       "id": "stackkit.backup",
       "tool_name": "stackkit_backup",
       "title": "Backup",
-      "description": "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody; the running services keep running.",
+      "description": "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody, then updates the copy of the photos, the copy on a connected backup drive and, where the plan includes it, the copy in another location. Applications pause briefly so their data is consistent.",
       "command": [
         "backup",
         "run",
@@ -20223,6 +19717,71 @@
       "destructive": false,
       "idempotent": false,
       "owner_approval": true
+    },
+    {
+      "id": "stackkit.backup.ensure",
+      "tool_name": "stackkit_backup_ensure",
+      "title": "Repair the local backup",
+      "description": "Use when status reports that this server is not backed up. Every apply sets the local backup up by itself; this repeats that setup, starts its schedule and changes nothing that already works. A schedule the owner stopped stays stopped.",
+      "command": [
+        "backup",
+        "ensure",
+        "--json"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.backup.photos.copy",
+      "tool_name": "stackkit_backup_photos_copy",
+      "title": "Update the photo backup",
+      "description": "Use when new photos should not wait for the next backup run. Starts copying them in the background while the applications keep running; read stackkit_backup_photos_status for the result.",
+      "command": [
+        "backup",
+        "photos",
+        "copy",
+        "--json",
+        "--background"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.backup.photos.restore",
+      "tool_name": "stackkit_backup_photos_restore",
+      "title": "Read photos back",
+      "description": "Use when the user needs photos from the backup. Writes the newest copy of every photo library into an empty folder; the applications and their photos stay as they are.",
+      "command": [
+        "backup",
+        "photos",
+        "restore",
+        "--json",
+        "--owner-approve"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": false,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.backup.photos.status",
+      "tool_name": "stackkit_backup_photos_status",
+      "title": "Photo backup status",
+      "description": "Use when the user asks whether their photos are in the backup. Shows for every photo library where its copy is, how old it is and what is missing; changes nothing.",
+      "command": [
+        "backup",
+        "photos",
+        "status",
+        "--json"
+      ],
+      "mutation": false,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": false
     },
     {
       "id": "stackkit.backup.restore.activate",
@@ -20280,7 +19839,7 @@
       "id": "stackkit.backup.schedule.enable",
       "tool_name": "stackkit_backup_schedule_enable",
       "title": "Enable backup schedule",
-      "description": "Use to turn scheduled backups on. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.",
+      "description": "Use to turn scheduled backups on again after the owner stopped them. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.",
       "command": [
         "backup",
         "schedule",
@@ -20437,6 +19996,85 @@
       "mutation": true,
       "destructive": true,
       "idempotent": false,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.drive.list",
+      "tool_name": "stackkit_drive_list",
+      "title": "Connected drives",
+      "description": "Use when the user connected a drive or asks where a second backup copy could go. Lists the drives besides the disk of this server and whether each can be used; changes nothing.",
+      "command": [
+        "drive",
+        "list",
+        "--json"
+      ],
+      "mutation": false,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": false
+    },
+    {
+      "id": "stackkit.drive.status",
+      "tool_name": "stackkit_drive_status",
+      "title": "Backup copy status",
+      "description": "Use to check whether the second backup copy on a drive is up to date and readable with the recovery key. Changes nothing.",
+      "command": [
+        "drive",
+        "status",
+        "--json"
+      ],
+      "mutation": false,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": false
+    },
+    {
+      "id": "stackkit.drive.stop",
+      "tool_name": "stackkit_drive_stop",
+      "title": "Stop using a drive",
+      "description": "Use when the user wants to stop copying the backup to a drive, or to release a media drive. Everything on the drive stays.",
+      "command": [
+        "drive",
+        "stop",
+        "--json",
+        "--owner-approve"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.drive.sync",
+      "tool_name": "stackkit_drive_sync",
+      "title": "Update the backup copy",
+      "description": "Use after a backup drive was connected again and the copy should not wait for the next backup run. Starts updating the copy in the background; read stackkit_drive_status for the result.",
+      "command": [
+        "drive",
+        "sync",
+        "--json",
+        "--background"
+      ],
+      "mutation": true,
+      "destructive": false,
+      "idempotent": true,
+      "owner_approval": true
+    },
+    {
+      "id": "stackkit.drive.use",
+      "tool_name": "stackkit_drive_use",
+      "title": "Use a drive",
+      "description": "Use after stackkit_drive_list to keep a second copy of the backup on a drive, or to mount a drive for media applications. Files on the drive stay; only an empty drive is formatted, and only with erase.",
+      "command": [
+        "drive",
+        "use",
+        "--json",
+        "--owner-approve",
+        "--background"
+      ],
+      "mutation": true,
+      "destructive": true,
+      "idempotent": true,
       "owner_approval": true
     },
     {
@@ -21097,8 +20735,7 @@
       "description": "Use before init or apply to see whether this machine is ready. Runs the read-only host checks that apply also runs; installs nothing.",
       "command": [
         "prepare",
-        "--json",
-        "--non-interactive"
+        "--json"
       ],
       "mutation": false,
       "destructive": false,
@@ -21493,5 +21130,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "f6442a0e10da04bc46c7a23118636709ff424ea43fd877d72f34e1b34f22b22a"
+  "catalog_sha256": "e0504c78886bc94a161ae0b3cda6338b4178887a75d229ae31ac2dd3b2f83ee1"
 }

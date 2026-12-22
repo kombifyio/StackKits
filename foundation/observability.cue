@@ -462,9 +462,7 @@ package foundation
 }
 
 // #BackupEngine is the StackKits backup engine contract.
-// Kopia is the active engine. "restic-import" is transitional and exists only
-// to run the one-shot importer before switching the kit back to Kopia.
-#BackupEngine: "kopia" | "restic-import"
+#BackupEngine: "kopia"
 
 // #BackupDataClass owns the legacy configuration/portable-archive vocabulary.
 // The backup add-on aliases this table. Native ResolvedPlan instead uses the

@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-control-plane-main
 services:
     paperclip:
         image: ghcr.io/paperclipai/paperclip:2026.916.1@sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c
@@ -26,6 +26,7 @@ services:
                 condition: service_started
         environment:
             HOST: 0.0.0.0
+            PAPERCLIP_ALLOWED_HOSTNAMES: ai-control-plane.home.example
             PAPERCLIP_DEPLOYMENT_EXPOSURE: private
             PAPERCLIP_DEPLOYMENT_MODE: authenticated
             PAPERCLIP_HIDDEN_SETTINGS: instance.general.feedbackDataSharingPreference
@@ -34,10 +35,13 @@ services:
             PAPERCLIP_SETTING_DEFAULTS: '{"feedbackDataSharingPreference":"not_allowed"}'
             PORT: "3100"
             SERVE_UI: "true"
+            STACKKIT_PAPERCLIP_DB_PASSWORD_FILE: /run/secrets/database-password
+            STACKKIT_SESSION_SECRET_FILE: /run/secrets/session-secret
         volumes:
             - paperclip-home:/paperclip
         networks:
             - paperclip-internal
+            - peer-ai-private-ai-internal
             - stackkit-routing
         ports:
             - 127.0.0.1::3100
@@ -45,11 +49,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: paperclip-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: ai-control-plane-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-paperclip
-            io.stackkit.route.id: paperclip-remote-private
+            io.stackkit.route.health-gate-ref: route-ai-control-plane
+            io.stackkit.route.id: ai-control-plane-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -63,23 +67,34 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-paperclip-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-paperclip-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-paperclip-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-paperclip-kombify-session.rule: Host(`paperclip.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-paperclip-kombify-session.service: stackkit-paperclip
-            traefik.http.routers.stackkit-paperclip-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-paperclip-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-paperclip-remote.entrypoints: remote
-            traefik.http.routers.stackkit-paperclip-remote.rule: Host(`paperclip.home.example`)
-            traefik.http.routers.stackkit-paperclip-remote.service: stackkit-paperclip
-            traefik.http.routers.stackkit-paperclip.entrypoints: websecure
-            traefik.http.routers.stackkit-paperclip.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-paperclip.rule: Host(`paperclip.home.example`)
-            traefik.http.routers.stackkit-paperclip.tls: "true"
-            traefik.http.routers.stackkit-paperclip.tls.certresolver: stackkits
-            traefik.http.services.stackkit-paperclip.loadbalancer.server.port: "3100"
-            traefik.http.services.stackkit-paperclip.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.rule: Host(`ai-control-plane.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.service: stackkit-ai-control-plane
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-control-plane-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-control-plane-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-control-plane-remote.rule: Host(`ai-control-plane.home.example`)
+            traefik.http.routers.stackkit-ai-control-plane-remote.service: stackkit-ai-control-plane
+            traefik.http.routers.stackkit-ai-control-plane.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-control-plane.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-control-plane.rule: Host(`ai-control-plane.home.example`)
+            traefik.http.routers.stackkit-ai-control-plane.tls: "true"
+            traefik.http.routers.stackkit-ai-control-plane.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-control-plane.loadbalancer.server.port: "3100"
+            traefik.http.services.stackkit-ai-control-plane.loadbalancer.server.scheme: http
+        secrets:
+            - source: paperclip-database-password
+              target: /run/secrets/database-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: paperclip-session-secret
+              target: /run/secrets/session-secret
+              uid: "0"
+              gid: "0"
+              mode: 256
     paperclip-postgres:
         image: docker.io/library/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
         restart: unless-stopped
@@ -121,9 +136,17 @@ services:
 networks:
     paperclip-internal:
         internal: true
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
     stackkit-routing:
         name: stackkit-basement-core
         external: true
 volumes:
     paperclip-home: {}
     paperclip-postgres-database: {}
+secrets:
+    paperclip-database-password:
+        environment: STACKKIT_SECRET_PAPERCLIP_FILE_DATABASE_PASSWORD
+    paperclip-session-secret:
+        environment: STACKKIT_SECRET_PAPERCLIP_FILE_SESSION_SECRET

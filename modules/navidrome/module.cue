@@ -115,14 +115,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-navidrome-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-navidrome-runtime"
-	workloadRef:    "media"
+	workloadRef:    "media-music"
 	alternativeRef: "navidrome"
 	release:        "0.64.2"
 	entryComponent: "navidrome"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "music"
+		serviceRef:        "media-music"
 		targetPort:        4533
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -154,7 +154,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			secretEnvironment: {}
 			volumes: [
 				{id: "data", target: "/data", class: "persistent", backup: true},
-				{id: "library", target: "/music", class: "persistent", readOnly: true},
+				{id: "library", target: "/music", class: "persistent", readOnly: true, ownerSource: "media-library"},
 			]
 			networks: ["navidrome-internal"]
 			health: {kind: "http", path: "/ping", port: 4533}

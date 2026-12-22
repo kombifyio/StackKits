@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/mcpagents"
+	"github.com/kombifyio/stackkits/internal/nodelease"
 )
 
 const (
@@ -177,8 +178,16 @@ func ProcessSpoolOnce(
 	if _, err := os.Stat(filepath.Join(workspace, filepath.FromSlash(spoolDir))); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
+	// Host jobs change the node, so a batch runs only under the unified node
+	// action_lease. A held lease leaves every job queued for the next run and
+	// returns *nodelease.HeldError (ADR-0054 §1, ADR-0051).
+	lease, err := nodelease.Acquire(workspace, nodelease.ActorHostExec, "host-exec-spool")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = lease.Release() }()
 	var receipts []SpoolReceipt
-	err := withRepairSpool(workspace, func(s repairSpool) error {
+	err = withRepairSpool(workspace, func(s repairSpool) error {
 		policy, err := LoadRepairPolicy(workspace)
 		if err != nil {
 			return err

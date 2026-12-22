@@ -24,6 +24,10 @@ const (
 	repositoryRestoreAPI     = "stackkit.local-backup-repository-restore/v1"
 	restoreVerificationAPI   = "stackkit.local-backup-restore-verification/v1"
 
+	// CustodyDirectory holds everything a workspace records about its backups.
+	// A workspace without it never configured, took or restored one.
+	CustodyDirectory = ".stackkit/backups"
+
 	configurationPath            = ".stackkit/backups/configuration.json"
 	configurationIntentDirectory = ".stackkit/backups/configuration-intents"
 	anchorDirectory              = ".stackkit/backups/snapshot-anchors"

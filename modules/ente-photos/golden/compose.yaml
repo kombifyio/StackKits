@@ -23,6 +23,7 @@ services:
             ente-web:
                 condition: service_started
         volumes:
+            - ./files/etc_nginx_conf.d_default.conf:/etc/nginx/conf.d/default.conf:ro
             - ente-gateway-config:/etc/nginx/conf.d
         networks:
             - ente-internal
@@ -30,11 +31,12 @@ services:
         ports:
             - 127.0.0.1::8080
         labels:
+            io.stackkit.config-digest: sha256:2d517c5bd4070c09a81186cd1773f73eba3dfcc3873eaec2462dcf1e3a17c36f
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: photos-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-photos
             io.stackkit.route.id: photos-remote-private
@@ -110,6 +112,7 @@ services:
             ente-s3:
                 condition: service_started
         environment:
+            ENTE_APPS_ACCOUNTS: https://photos-accounts.home.example
             ENTE_DB_HOST: ente-postgres
             ENTE_DB_NAME: ente_db
             ENTE_DB_PORT: "5432"
@@ -118,8 +121,11 @@ services:
             ENTE_INTERNAL_DISABLE_REGISTRATION: "false"
             ENTE_S3_ARE_LOCAL_BUCKETS: "false"
             ENTE_S3_B2_EU_CEN_BUCKET: ente-photos
+            ENTE_S3_B2_EU_CEN_ENDPOINT: https://photos-s3.home.example
             ENTE_S3_B2_EU_CEN_REGION: eu-central-1
             ENTE_S3_USE_PATH_STYLE_URLS: "true"
+            ENTE_WEBAUTHN_RPID: photos-accounts.home.example
+            ENTE_WEBAUTHN_RPORIGINS: https://photos-accounts.home.example
             STACKKIT_DB_PASSWORD_FILE: /run/secrets/database-password
             STACKKIT_ENCRYPTION_KEY_FILE: /run/secrets/encryption-key
             STACKKIT_HASH_KEY_FILE: /run/secrets/hash-key
@@ -272,6 +278,8 @@ services:
         depends_on:
             ente-museum:
                 condition: service_started
+        environment:
+            ENTE_API_ORIGIN: https://photos-api.home.example
         networks:
             - ente-internal
         labels:

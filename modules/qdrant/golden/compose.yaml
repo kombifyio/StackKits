@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-vectors-main
 services:
     qdrant:
         image: docker.io/qdrant/qdrant:v1.20.0@sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2
@@ -21,16 +21,58 @@ services:
         volumes:
             - qdrant-storage:/qdrant/storage
         networks:
+            - peer-ai-private-ai-internal
             - qdrant-internal
-            - stackkit-workload-health
+            - stackkit-routing
         ports:
             - 127.0.0.1::6333
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: ai-vectors-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-ai-vectors
+            io.stackkit.route.id: ai-vectors-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "6333"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.rule: Host(`ai-vectors.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.service: stackkit-ai-vectors
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-vectors-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-vectors-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-vectors-remote.rule: Host(`ai-vectors.home.example`)
+            traefik.http.routers.stackkit-ai-vectors-remote.service: stackkit-ai-vectors
+            traefik.http.routers.stackkit-ai-vectors.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-vectors.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-vectors.rule: Host(`ai-vectors.home.example`)
+            traefik.http.routers.stackkit-ai-vectors.tls: "true"
+            traefik.http.routers.stackkit-ai-vectors.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-vectors.loadbalancer.server.port: "6333"
+            traefik.http.services.stackkit-ai-vectors.loadbalancer.server.scheme: http
 networks:
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
     qdrant-internal:
         internal: true
-    stackkit-workload-health: {}
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
 volumes:
     qdrant-storage: {}

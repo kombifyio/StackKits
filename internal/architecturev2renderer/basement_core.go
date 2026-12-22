@@ -7,55 +7,42 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"gopkg.in/yaml.v3"
 	"net/netip"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
 const (
-	basementCoreModuleID = "stackkits-basement-core-runtime"
+	basementCoreComposeUnitID = "compose"
 
-	basementCoreComposeUnitID      = "compose"
-	basementCoreComposeTemplateRef = "builtin://basement/core/compose/v1.yaml"
-	basementCoreComposeOutputRef   = "platform/basement-core/compose.yaml"
-
-	basementCoreOpenTofuUnitID      = "opentofu"
-	basementCoreOpenTofuTemplateRef = "builtin://basement/core/opentofu/v1.tf"
-	basementCoreOpenTofuOutputRef   = "platform/basement-core/main.tf"
+	basementCoreOpenTofuUnitID = "opentofu"
 
 	basementCoreRendererRef = "stackkit"
 	basementCoreVersion     = "1.0.0"
 
-	// basementCoreComposeProjectName and the runtime directory basement-core
-	// are shared by Basement core and Lite in the native executor.
+	// basementCoreComposeProjectName names the runtime directory basement-core
+	// and its Compose project in the native executor.
 	basementCoreComposeProjectName     = "stackkit-basement-core"
 	basementCoreOpenTofuResourcePrefix = "basement_core"
 )
-
-const basementCoreComposeSchema = `stackkit.basement-core-compose/v1|artifact-revision:42|resolved-network-domain:required|runtime-listeners:catalog-bound,direct-loopback-only-except-router-lan-dns-and-home-enroll|services:router,socket-proxy,pocketid,tinyauth,step-ca,lan-dns,coolify,coolify-postgres,coolify-redis,coolify-realtime,kopia-agent,hub,stackkit-server|networks:basement-core-host-reachable,basement-control-internal,basement-backup-internal-no-peer|coolify-control-plane:owner-signed-local-hub-404|coolify-hosts:closed-dual-stack-sinkholes|kopia:idle-owner-command,deterministic-source-hostname,read-only-managed-volume-allowlist,owner-local-repository,isolated-restore-staging,internal-no-peer|hub-endpoints:healthz,verification|healthchecks:container-and-module|credentials:service-scoped-owner-signed-runtime-custody|step-ca:owner-rooted-online-intermediate,lan-dns-resolved-acme-challenges|trust:step-ca-root-for-tinyauth|contact:owner-custody-email|ingress:forward-auth-bound,websecure-step-ca|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|listener-site-address:inventory-bound|acme-leaf-duration:24h-renew-before6h-health-grace10m|komodo-control:private8443,tls13,kit-ca|home-device-enroll:lan9443,tls13,step-ca-server-leaf|access-gate:lan-gate-before-tinyauth,remote-router-entrypoint-gate,connector-network-remote-listener-only|identity-workspace:verification-custody,site-network-recorded,core-network-pocketid,hub-device-client-8084|identity-signer:host-unix-socket,peer-uid,listener-csr-own-names,recovery-forward|access-gate-headers:app-pass-stripped,app-oidc-stripped,cf-stripped-remote|remote-listener-alias:stackkit-remote-listener.internal|lan-name-tls:custody-mount-read-only|public-name-tls:custody-mount-read-only,acme-store-after-public-certificate,core-routes-no-step-ca-resolver-while-public-certificate,router-policy-directory-atomic|identity-placement:authority-profile-pocketid,joined-tinyauth-authority-issuer-lan-host,step-ca-ca-host-alias|gate-launch-router:per-host-well-known|access-gate-mcp:agent-class-lan-remote|own-application-custody:read-only-public-key-verified,isolated-router-networks|router-diagnostics:container-loopback-node-exec`
-const basementCoreOpenTofuSchema = `stackkit.basement-core-opentofu/v1|artifact-revision:45|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-basement-core,local-provider-2.5.3,opentofu-1.12|resolved-network-domain:required|runtime-listeners:catalog-bound,direct-loopback-only-except-router-lan-dns-and-home-enroll|local-file:compose|terraform-data:docker-compose-up-wait|networks:basement-core-host-reachable,basement-control-internal,basement-backup-internal-no-peer|coolify-control-plane:owner-signed-local-hub-404|coolify-hosts:closed-dual-stack-sinkholes|kopia:idle-owner-command,deterministic-source-hostname,read-only-managed-volume-allowlist,owner-local-repository,isolated-restore-staging,internal-no-peer|healthchecks:docker-compose-wait|credentials:service-scoped-owner-signed-runtime-custody|step-ca:owner-rooted-online-intermediate,lan-dns-resolved-acme-challenges|trust:step-ca-root-for-tinyauth|contact:owner-custody-email|ingress:forward-auth-bound,websecure-step-ca|mcp:base-host-path-native-token-file,router-ratelimit,file-credentials,pinned-workspace|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|listener-site-address:inventory-bound|acme-leaf-duration:24h-renew-before6h-health-grace10m|komodo-control:private8443,tls13,kit-ca|home-device-enroll:lan9443,tls13,step-ca-server-leaf|access-gate:lan-gate-before-tinyauth,remote-router-entrypoint-gate,connector-network-remote-listener-only|identity-workspace:verification-custody,site-network-recorded,core-network-pocketid,hub-device-client-8084|identity-signer:host-unix-socket,peer-uid,listener-csr-own-names,recovery-forward|access-gate-headers:app-pass-stripped,app-oidc-stripped,cf-stripped-remote|remote-listener-alias:stackkit-remote-listener.internal|lan-name-tls:custody-mount-read-only|public-name-tls:custody-mount-read-only,acme-store-after-public-certificate,core-routes-no-step-ca-resolver-while-public-certificate,router-policy-directory-atomic|identity-placement:authority-profile-pocketid,joined-tinyauth-authority-issuer-lan-host,step-ca-ca-host-alias|gate-launch-router:per-host-well-known|access-gate-mcp:agent-class-lan-remote|own-application-custody:read-only-public-key-verified,isolated-router-networks|router-diagnostics:container-loopback-node-exec`
 
 // basementCoreComponentsJSON is the closed component graph accepted by both
 // target-specific renderers. It mirrors the CUE catalog and intentionally
 // contains image identities and runtime topology, but no credential material.
 const basementCoreComponentsJSON = `[
-{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy"],"networkRefs":["basement-core","basement-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
+{"id":"router","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy","lan-dns","step-ca"],"networkRefs":["basement-core","basement-control"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"256m"}},
 {"id":"router-remote","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/traefik/traefik:v3","digest":"sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"},"dependsOn":["socket-proxy","stackkit-server"],"networkRefs":["basement-core","basement-control","remote-connector"],"health":{"kind":"http","path":"/ping","port":8080},"resources":{"memoryLimit":"128m"}},
 {"id":"socket-proxy","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tecnativa/docker-socket-proxy:v0.4.2","digest":"sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"},"dependsOn":[],"networkRefs":["basement-control"],"health":{"kind":"image"},"resources":{"memoryLimit":"128m"}},
 {"id":"pocketid","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091","digest":"sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"pocketid-data","target":"/app/data","class":"persistent","backup":true},{"id":"pocketid-cache","target":"/app/cache","class":"cache","backup":false}],"health":{"kind":"command","command":["/app/pocket-id","healthcheck"]},"resources":{"memoryLimit":"512m"}},
 {"id":"tinyauth","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/tinyauthapp/tinyauth:v5.1.2","digest":"sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"},"dependsOn":["pocketid"],"networkRefs":["basement-core"],"volumes":[{"id":"tinyauth-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["tinyauth","healthcheck"]},"resources":{"memoryLimit":"256m"}},
 {"id":"step-ca","role":"application","lifecycle":"daemon","image":{"ref":"smallstep/step-ca:0.30.2","digest":"sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"},"dependsOn":[],"networkRefs":["basement-core"],"volumes":[{"id":"step-ca-db","target":"/home/step/db","class":"persistent","backup":true}],"health":{"kind":"http","path":"/health","port":9000},"resources":{"memoryLimit":"256m"}},
 {"id":"lan-dns","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/klutchell/unbound:1.26.1","digest":"sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"command","command":["drill","@127.0.0.1","localhost","A"]},"resources":{"memoryLimit":"256m"}},
-{"id":"coolify","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/coollabsio/coolify:4.1.2","digest":"sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"},"dependsOn":["coolify-postgres","coolify-redis","coolify-realtime"],"networkRefs":["basement-core","basement-control"],"environment":{"AUTOUPDATE":"false","CDN_URL":"http://hub/.stackkit/offline/coolify/cdn","VERSIONS_URL":"http://hub/.stackkit/offline/coolify/versions.json","UPGRADE_SCRIPT_URL":"http://hub/.stackkit/offline/coolify/upgrade.sh","RELEASES_URL":"http://hub/.stackkit/offline/coolify/releases.json"},"volumes":[{"id":"coolify-data","target":"/var/www/html/storage","class":"persistent","backup":true},{"id":"coolify-ssh","target":"/var/www/html/storage/app/ssh","class":"persistent","backup":true},{"id":"coolify-applications","target":"/var/www/html/storage/app/applications","class":"persistent","backup":true},{"id":"coolify-databases","target":"/var/www/html/storage/app/databases","class":"persistent","backup":true},{"id":"coolify-services","target":"/var/www/html/storage/app/services","class":"persistent","backup":true},{"id":"coolify-backups","target":"/var/www/html/storage/app/backups","class":"persistent","backup":true}],"health":{"kind":"http","path":"/api/health","port":8080},"resources":{"memoryLimit":"1g"}},
-{"id":"coolify-postgres","role":"database","lifecycle":"daemon","image":{"ref":"docker.io/library/postgres:15-alpine","digest":"sha256:3d0f7584ed7d04e27fa050d6683a74746608faf21f202be78460d679cc56461f"},"dependsOn":[],"networkRefs":["basement-control"],"volumes":[{"id":"coolify-postgres-data","target":"/var/lib/postgresql/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["pg_isready","-U","coolify"]},"resources":{"memoryLimit":"512m"}},
-{"id":"coolify-redis","role":"cache","lifecycle":"daemon","image":{"ref":"docker.io/library/redis:7-alpine","digest":"sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"},"dependsOn":[],"networkRefs":["basement-control"],"volumes":[{"id":"coolify-redis-data","target":"/data","class":"persistent","backup":true}],"health":{"kind":"command","command":["redis-cli","ping"]},"resources":{"memoryLimit":"256m"}},
-{"id":"coolify-realtime","role":"application","lifecycle":"daemon","image":{"ref":"ghcr.io/coollabsio/coolify-realtime:1.0.16","digest":"sha256:b5bb9d1c95d9b4ca59773b82d1e1a2bf4ccac5fbed33be19b9b3906574db3629"},"dependsOn":["coolify-redis"],"networkRefs":["basement-control"],"health":{"kind":"http","path":"/ready","port":6001}},
 {"id":"kopia-agent","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/kopia/kopia:0.18.2","digest":"sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043"},"dependsOn":[],"networkRefs":["basement-backup"],"volumes":[{"id":"kopia-repository","target":"/app/repository","class":"persistent","backup":false},{"id":"kopia-config","target":"/app/config","class":"persistent","backup":false},{"id":"kopia-cache","target":"/app/cache","class":"cache","backup":false},{"id":"kopia-restore-staging","target":"/restore-staging","class":"persistent","backup":false}],"health":{"kind":"command","command":["kopia","--version"]},"resources":{"memoryLimit":"1g"}},
 {"id":"hub","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/nginx:alpine","digest":"sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},"dependsOn":["tinyauth"],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/healthz","port":80},"resources":{"memoryLimit":"256m"}},
 {"id":"stackkit-server","role":"application","lifecycle":"daemon","image":{"ref":"docker.io/library/alpine:3.24","digest":"sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"},"dependsOn":[],"networkRefs":["basement-core"],"health":{"kind":"http","path":"/health","port":8082},"resources":{"memoryLimit":"256m"}}
@@ -102,7 +89,15 @@ services:
         max-file: "3"
     oom_score_adj: -800
     mem_limit: 256m
-    depends_on: [socket-proxy]
+    # Traefik starts ordering certificates as soon as it sees the routes.
+    # step-ca must be serving HTTPS and able to resolve HTTP-01 names first.
+    depends_on:
+      socket-proxy:
+        condition: service_started
+      lan-dns:
+        condition: service_healthy
+      step-ca:
+        condition: service_healthy
     command:
       - --api.insecure=true
       - --entrypoints.traefik.address=127.0.0.1:8080
@@ -255,6 +250,8 @@ services:
       # step-ca root alongside the system pool.
       SSL_CERT_FILE: /step-ca/root.crt
       TINYAUTH_AUTH_ACLS_POLICY: deny
+      # Use renews a session, so only this ends a removed person's open one.
+      TINYAUTH_AUTH_SESSIONMAXLIFETIME: "3600"
       # Login admission is separate from exact-host application group ACLs.
       TINYAUTH_OAUTH_PROVIDERS_POCKETID_WHITELIST: "/.*/"
       TINYAUTH_LABELPROVIDER: none
@@ -300,7 +297,7 @@ services:
     ports: ["127.0.0.1:9000:9000"]
     dns: ["0.0.0.0"]
     healthcheck:
-      test: ["CMD", "step-ca", "version"]
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://ca.{{STACKKIT_DOMAIN}}:9000", "--root", "/home/step/certs/root_ca.crt"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -328,112 +325,6 @@ services:
       retries: 3
       start_period: 10s
     networks: [basement-core]
-  coolify-postgres:
-    image: docker.io/library/postgres:15-alpine@sha256:3d0f7584ed7d04e27fa050d6683a74746608faf21f202be78460d679cc56461f
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    oom_score_adj: -700
-    mem_limit: 512m
-    env_file: ["${STACKKIT_CUSTODY_DIR:?}/basement-runtime/coolify.env"]
-    volumes: [coolify-postgres-data:/var/lib/postgresql/data]
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${DB_USERNAME} -d $${DB_DATABASE:-coolify}"]
-      interval: 5s
-      timeout: 2s
-      retries: 12
-      start_period: 10s
-    networks: [basement-control]
-  coolify-redis:
-    image: docker.io/library/redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    oom_score_adj: -400
-    mem_limit: 256m
-    env_file: ["${STACKKIT_CUSTODY_DIR:?}/basement-runtime/coolify.env"]
-    command: ["sh", "-c", "exec redis-server --save 20 1 --loglevel warning --requirepass \"$${REDIS_PASSWORD}\""]
-    volumes: [coolify-redis-data:/data]
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a $${REDIS_PASSWORD} ping | grep PONG"]
-      interval: 5s
-      timeout: 2s
-      retries: 12
-      start_period: 10s
-    networks: [basement-control]
-  coolify-realtime:
-    image: ghcr.io/coollabsio/coolify-realtime:1.0.16@sha256:b5bb9d1c95d9b4ca59773b82d1e1a2bf4ccac5fbed33be19b9b3906574db3629
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    oom_score_adj: -100
-    depends_on: [coolify-redis]
-    env_file: ["${STACKKIT_CUSTODY_DIR:?}/basement-runtime/coolify.env"]
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:6001/ready && wget -qO- http://127.0.0.1:6002/ready"]
-      interval: 5s
-      timeout: 2s
-      retries: 12
-      start_period: 10s
-    networks: [basement-control]
-  coolify:
-    image: ghcr.io/coollabsio/coolify:4.1.2@sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f
-    restart: unless-stopped
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-    oom_score_adj: -100
-    mem_limit: 1g
-    depends_on:
-      coolify-postgres: {condition: service_healthy}
-      coolify-redis: {condition: service_healthy}
-      coolify-realtime: {condition: service_healthy}
-    env_file: ["${STACKKIT_CUSTODY_DIR:?}/basement-runtime/coolify.env"]
-    extra_hosts:
-      - "raw.githubusercontent.com=127.0.0.1"
-      - "raw.githubusercontent.com=[::1]"
-      - "undead.coolify.io=127.0.0.1"
-      - "undead.coolify.io=[::1]"
-      - "ifconfig.io=127.0.0.1"
-      - "ifconfig.io=[::1]"
-      - "cdn.coollabs.io=127.0.0.1"
-      - "cdn.coollabs.io=[::1]"
-      - "host.docker.internal=host-gateway"
-    volumes:
-      - ${STACKKIT_CUSTODY_DIR:?}/basement-runtime/coolify.env:/var/www/html/.env:ro
-      - coolify-data:/var/www/html/storage
-      - coolify-ssh:/var/www/html/storage/app/ssh
-      - coolify-applications:/var/www/html/storage/app/applications
-      - coolify-databases:/var/www/html/storage/app/databases
-      - coolify-services:/var/www/html/storage/app/services
-      - coolify-backups:/var/www/html/storage/app/backups
-    ports: ["127.0.0.1:8000:8080"]
-    healthcheck:
-      test: ["CMD-SHELL", "curl --fail http://127.0.0.1:8080/api/health"]
-      interval: 5s
-      timeout: 2s
-      retries: 12
-      start_period: 10s
-    labels:
-      - traefik.enable=true
-      - traefik.http.routers.coolify.rule=Host(` + "`coolify.{{STACKKIT_DOMAIN}}`" + `)
-      - traefik.http.routers.coolify.entrypoints=websecure
-      - traefik.http.routers.coolify.tls=true
-      - traefik.http.routers.coolify.tls.certresolver=` + basementCoreRouteCertResolver + `
-      - traefik.http.routers.coolify.middlewares=stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-      - traefik.http.services.coolify.loadbalancer.server.port=8080
-    networks: [basement-core, basement-control]
   kopia-agent:
     image: docker.io/kopia/kopia:0.18.2@sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043
     hostname: ` + localbackuppolicy.Hostname + `
@@ -448,14 +339,6 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command: ["trap : TERM INT; sleep infinity & wait"]
     volumes:
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-applications/_data:/source/docker-volumes/stackkit-basement-core_coolify-applications/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-backups/_data:/source/docker-volumes/stackkit-basement-core_coolify-backups/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-data/_data:/source/docker-volumes/stackkit-basement-core_coolify-data/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-databases/_data:/source/docker-volumes/stackkit-basement-core_coolify-databases/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-postgres-data/_data:/source/docker-volumes/stackkit-basement-core_coolify-postgres-data/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-redis-data/_data:/source/docker-volumes/stackkit-basement-core_coolify-redis-data/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-services/_data:/source/docker-volumes/stackkit-basement-core_coolify-services/_data:ro
-      - /var/lib/docker/volumes/stackkit-basement-core_coolify-ssh/_data:/source/docker-volumes/stackkit-basement-core_coolify-ssh/_data:ro
       - /var/lib/docker/volumes/stackkit-basement-core_pocketid-data/_data:/source/docker-volumes/stackkit-basement-core_pocketid-data/_data:ro
       - /var/lib/docker/volumes/stackkit-basement-core_step-ca-db/_data:/source/docker-volumes/stackkit-basement-core_step-ca-db/_data:ro
       - /var/lib/docker/volumes/stackkit-basement-core_tinyauth-data/_data:/source/docker-volumes/stackkit-basement-core_tinyauth-data/_data:ro
@@ -485,7 +368,7 @@ services:
       - /bin/sh
       - -ec
       - |
-        printf '%s\n' '<!doctype html><title>StackKit Basement Hub</title><h1>StackKit Basement</h1><p>Adding a phone or laptop? Public-domain and kombify.me names use this HTTPS Hub directly without custom DNS or CA setup; enroll each device at <a href="/device/">/device/</a> to reach private apps. For explicit local-only home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions.</p><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}">PocketID</a></li><li><a href="https://auth.{{STACKKIT_DOMAIN}}">TinyAuth</a></li><li><a href="https://coolify.{{STACKKIT_DOMAIN}}">Coolify</a></li></ul>' > /usr/share/nginx/html/index.html
+        printf '%s\n' '<!doctype html><title>StackKit Basement Hub</title><h1>StackKit Basement</h1><p>Adding a phone or laptop? Public-domain and kombify.me names use this HTTPS Hub directly without custom DNS or CA setup; enroll each device at <a href="/device/">/device/</a> to reach private apps. For explicit local-only home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions.</p><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}">PocketID</a></li><li><a href="https://auth.{{STACKKIT_DOMAIN}}">TinyAuth</a></li></ul>' > /usr/share/nginx/html/index.html
         printf '%s\n' '{"status":"ok","service":"basement-hub"}' > /usr/share/nginx/html/healthz
         printf '%s\n' '{"apiVersion":"stackkit.service-verification/v1","status":"pending","authority":"stackkit verify"}' > /usr/share/nginx/html/verification
         exec nginx -g 'daemon off;'
@@ -525,14 +408,6 @@ volumes:
   pocketid-cache: {}
   tinyauth-data: {}
   step-ca-db: {}
-  coolify-data: {}
-  coolify-ssh: {}
-  coolify-applications: {}
-  coolify-databases: {}
-  coolify-services: {}
-  coolify-backups: {}
-  coolify-postgres-data: {}
-  coolify-redis-data: {}
   kopia-repository: {}
   kopia-config: {}
   kopia-cache: {}
@@ -566,37 +441,6 @@ type closedLocalCoreProfile struct {
 	renderCompose    func(string) []byte
 }
 
-func basementClosedLocalCoreProfile() closedLocalCoreProfile {
-	return closedLocalCoreProfile{
-		displayName: "Basement core", moduleID: basementCoreModuleID, runtimeEngine: "docker",
-		imageRef:       "ghcr.io/coollabsio/coolify:4.1.2",
-		imageDigest:    "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f",
-		entryComponent: "coolify", componentsJSON: basementCoreComponentsJSON,
-		serviceEndpoints: map[string]closedLocalCoreEndpoint{
-			"basement-hub": {port: 80, healthRef: "basement-hub-http", privilege: "admin", ingressAuth: "forward-auth"},
-			"id":           {port: 1411, healthRef: "pocketid-http", privilege: "sign-in", ingressAuth: "none"},
-			"auth":         {port: 3000, healthRef: "tinyauth-http", privilege: "sign-in", ingressAuth: "none"},
-			"coolify":      {port: 8080, healthRef: "coolify-http", privilege: "admin", ingressAuth: "forward-auth"},
-		},
-		renderCompose: func(domain string) []byte { return RenderBasementCoreComposeForDomain(domain) },
-	}
-}
-
-func BasementCoreComposeRendererContract() RendererContract {
-	return basementCoreContract("compose", basementCoreComposeTemplateRef, basementCoreComposeSchema)
-}
-
-func BasementCoreOpenTofuRendererContract() RendererContract {
-	return basementCoreContract("opentofu", basementCoreOpenTofuTemplateRef, basementCoreOpenTofuSchema)
-}
-
-// ExpectedBasementCoreComposeArtifact returns the immutable built-in Compose
-// definition used by both generation and the local runtime-owner admission
-// boundary. Callers receive a defensive copy.
-func ExpectedBasementCoreComposeArtifact() []byte {
-	return RenderBasementCoreComposeForDomain(basementDefaultDomain)
-}
-
 // basementDefaultDomain mirrors basement-kit/stackfile.cue. Enrolled devices
 // resolve this private domain through the scoped LAN-DNS profile.
 const basementDefaultDomain = "lab.home"
@@ -604,17 +448,6 @@ const basementDefaultDomain = "lab.home"
 // Two or more labels: the login session cookie is scoped to the domain, so a
 // single label (a public suffix under the default rule) cannot carry a login.
 var basementDomainPattern = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+)$`)
-
-func RenderBasementCoreComposeForDomain(domain string) []byte {
-	if !basementDomainPattern.MatchString(domain) {
-		return nil
-	}
-	return []byte(strings.ReplaceAll(basementCoreCompose, "{{STACKKIT_DOMAIN}}", domain))
-}
-
-func ValidateBasementCoreComposeArtifact(content []byte) bool {
-	return validateBasementCoreComposeArtifact(content, RenderBasementCoreComposeForDomain, basementCoreModuleID)
-}
 
 // ValidateBasementCoreLiteComposeArtifact validates the Lite artifact against
 // the same immutable renderer family while preserving Lite's reduced service
@@ -692,37 +525,6 @@ type BasementCoreServiceContract struct {
 	HealthRequired bool
 }
 
-var basementCoreServiceContractsOnce = sync.OnceValue(func() []BasementCoreServiceContract {
-	var components []struct {
-		ID    string `json:"id"`
-		Image struct {
-			Ref    string `json:"ref"`
-			Digest string `json:"digest"`
-		} `json:"image"`
-		Health struct {
-			Kind string `json:"kind"`
-		} `json:"health"`
-	}
-	if err := json.Unmarshal([]byte(basementCoreComponentsJSON), &components); err != nil {
-		panic("invalid built-in Basement core component contract: " + err.Error())
-	}
-	result := make([]BasementCoreServiceContract, len(components))
-	for index, component := range components {
-		result[index] = BasementCoreServiceContract{
-			Ref: component.ID, ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-			HealthRequired: component.Health.Kind != "image",
-		}
-	}
-	sort.Slice(result, func(i, j int) bool { return result[i].Ref < result[j].Ref })
-	return result
-})
-
-// BasementCoreServiceContracts returns the closed service set in stable ID
-// order. The CUE-owned renderer remains the source of this projection.
-func BasementCoreServiceContracts() []BasementCoreServiceContract {
-	return slices.Clone(basementCoreServiceContractsOnce())
-}
-
 func basementCoreContract(kind, templateRef, schema string) RendererContract {
 	sum := sha256.Sum256([]byte(schema + tinyAuthRouteACLContractSalt + coreDataProfileContractSalt))
 	return RendererContract{
@@ -731,33 +533,9 @@ func basementCoreContract(kind, templateRef, schema string) RendererContract {
 	}
 }
 
-func newBasementCoreComposeRenderer() basementCoreRenderer {
-	return basementCoreRenderer{
-		contract: BasementCoreComposeRendererContract(), unitID: basementCoreComposeUnitID,
-		outputRef: basementCoreComposeOutputRef,
-		render: func(unit RenderUnit) []byte {
-			domain, _ := unit.NetworkDomainBase()
-			return RenderBasementCoreComposeForDomain(domain)
-		},
-	}
-}
-
-func newBasementCoreOpenTofuRenderer() composePayloadOpenTofuRenderer {
-	inner := basementCoreRenderer{
-		contract: BasementCoreOpenTofuRendererContract(), unitID: basementCoreOpenTofuUnitID,
-		outputRef: basementCoreOpenTofuOutputRef, render: func(unit RenderUnit) []byte {
-			domain, _ := unit.NetworkDomainBase()
-			return RenderBasementCoreComposeForDomain(domain)
-		},
-	}
-	return basementCorePayloadOpenTofuRenderer(inner, func(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-		return inner.RenderUnit(ctx, unit)
-	})
-}
-
 // basementCorePayloadOpenTofuRenderer wraps the exact Compose bytes the
-// Basement Compose pipeline emits for the same unit. Basement core and Lite
-// share one runtime directory and Compose project natively.
+// Basement Compose pipeline emits for the same unit. The runtime directory
+// and Compose project are the native ones.
 func basementCorePayloadOpenTofuRenderer(inner basementCoreRenderer, compose func(context.Context, RenderUnit) ([]UnitOutput, error)) composePayloadOpenTofuRenderer {
 	return composePayloadOpenTofuRenderer{
 		contract: inner.contract, outputRef: inner.outputRef,
@@ -770,34 +548,6 @@ func basementCorePayloadOpenTofuRenderer(inner basementCoreRenderer, compose fun
 			return outputs[0].Bytes, nil
 		},
 	}
-}
-
-func (r basementCoreRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	siteBound, err := validateBasementCoreUnit(unit, r.contract, r.unitID, r.outputRef)
-	if err != nil {
-		return nil, err
-	}
-	compose := renderKopiaSourceVolumeBinds(unit, siteBound)
-	compose, err = renderTinyAuthRouteACLs(unit, compose)
-	if err != nil {
-		return nil, err
-	}
-	compose, err = renderStackKitServerDataProfile(unit, compose)
-	if err != nil {
-		return nil, err
-	}
-	return []UnitOutput{{Ref: r.outputRef, Bytes: compose}}, nil
-}
-
-func validateBasementCoreUnit(unit RenderUnit, contract RendererContract, unitID, outputRef string) ([]byte, error) {
-	return validateBasementCoreUnitOutputs(unit, contract, unitID, []string{outputRef})
-}
-
-func validateBasementCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string) ([]byte, error) {
-	return validateClosedLocalCoreUnitOutputs(unit, contract, unitID, outputRefs, basementClosedLocalCoreProfile())
 }
 
 func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContract, unitID string, outputRefs []string, profile closedLocalCoreProfile) ([]byte, error) {
@@ -961,10 +711,6 @@ func validateClosedLocalCoreComponents(data []byte, expectedJSON, path, displayN
 	return nil
 }
 
-func validateBasementCoreComponents(data []byte, path string) error {
-	return validateClosedLocalCoreComponents(data, basementCoreComponentsJSON, path, "Basement core")
-}
-
 func componentSortString(v any) string {
 	if s, ok := v.(string); ok {
 		return s
@@ -986,5 +732,3 @@ func normalizeBasementCoreComponentSets(components []map[string]any) {
 		})
 	}
 }
-
-var _ UnitRenderer = basementCoreRenderer{}

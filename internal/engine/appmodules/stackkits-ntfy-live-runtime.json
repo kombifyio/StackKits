@@ -1,0 +1,86 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-ntfy-live-runtime",
+  "workloadRef": "automation-notifications",
+  "alternativeRef": "ntfy-live",
+  "release": "2.30.0",
+  "entryComponent": "ntfy-live",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "automation-notifications",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "ntfy-live-http",
+    "requiredPrivilege": "admin",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "ntfy-live-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "ntfy-live",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/binwiederhier/ntfy:v2.30.0",
+        "digest": "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0"
+      },
+      "command": [
+        "serve",
+        "--cache-duration",
+        "0",
+        "--enable-login=false",
+        "--enable-signup=false",
+        "--enable-reservations=false"
+      ],
+      "dependsOn": [],
+      "environment": {
+        "NTFY_ATTACHMENT_CACHE_DIR": "",
+        "NTFY_AUTH_FILE": "",
+        "NTFY_DATABASE_URL": "",
+        "NTFY_LOG_LEVEL": "WARN",
+        "NTFY_UPSTREAM_BASE_URL": "",
+        "NTFY_WEB_PUSH_FILE": "",
+        "NTFY_WEB_PUSH_PRIVATE_KEY": "",
+        "NTFY_WEB_PUSH_PUBLIC_KEY": ""
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "ntfy-live-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/v1/health",
+        "port": 80
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

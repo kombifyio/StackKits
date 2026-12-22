@@ -92,14 +92,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-immich-kiosk-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-immich-kiosk-runtime"
-	workloadRef:    "photos"
+	workloadRef:    "photos-kiosk"
 	alternativeRef: "immich-kiosk"
 	release:        "0.45.0"
 	entryComponent: "immich-kiosk"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "kiosk"
+		serviceRef:        "photos-kiosk"
 		targetPort:        3000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -139,7 +139,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/health", port: 3000}
 			resources: {memoryLimit: "256m", memoryReservation: "64m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "photos", networkRef: "immich-internal"}]
+			}
 		},
 	]
 }

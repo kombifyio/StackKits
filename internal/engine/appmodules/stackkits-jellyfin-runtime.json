@@ -1,0 +1,126 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-jellyfin-runtime",
+  "workloadRef": "media",
+  "alternativeRef": "jellyfin",
+  "release": "12.4",
+  "entryComponent": "jellyfin",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [],
+    "optionalAppsetupRef": "setup/jellyfin-owner-bootstrap"
+  },
+  "route": {
+    "serviceRef": "media",
+    "targetPort": 8096,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "jellyfin-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "jellyfin",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "jellyfin-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "jellyfin",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/jellyfin/jellyfin:12.4",
+        "digest": "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "cache",
+          "target": "/cache",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "library",
+          "target": "/media",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": true,
+          "ownerSource": "media-library"
+        }
+      ],
+      "networks": [
+        "jellyfin-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/health",
+        "port": 8096
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "bundledPlugin": {
+          "kind": "jellyfin-sso",
+          "version": "5.1.1",
+          "sha256": "sha256:db126b4763bda3a3754fa2103232fc03ef1bf929cfeda35f2e9af39c875233b1"
+        },
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "SSL_CERT_FILE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "callbackURLs": [
+            "{{origin}}/sso/OID/redirect/pocketid",
+            "{{origin}}/sso/OID/r/pocketid"
+          ],
+          "environment": {
+            "JELLYFIN_PublishedServerUrl": "{{origin}}"
+          }
+        }
+      }
+    }
+  ]
+}

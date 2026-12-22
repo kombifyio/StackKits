@@ -1,0 +1,139 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-guacamole-runtime",
+  "workloadRef": "remote",
+  "alternativeRef": "guacamole",
+  "release": "1.6.0",
+  "entryComponent": "guacamole",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "remote",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "guacamole-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "owner-password": {
+      "purpose": "Password of the owner sign-in"
+    }
+  },
+  "configFiles": [],
+  "networks": {
+    "guacamole-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "guacd",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/guacamole/guacd:1.6.0",
+        "digest": "sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "guacamole-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "nc",
+          "-z",
+          "127.0.0.1",
+          "4822"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "384m",
+        "memoryReservation": "160m",
+        "cpus": 0.5
+      },
+      "resourcesFromComputeProfile": true,
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "guacamole",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/guacamole/guacamole:1.6.0",
+        "digest": "sha256:f344085e618bb05e22b964b0208dbd06d3468275bac70206f93805245e067b40"
+      },
+      "command": [
+        "/bin/sh",
+        "-ec",
+        "set +x; set -eu; umask 077; [ \"$GUACAMOLE_HOME\" = /dev/shm/stackkits-guacamole ]; [ \"$(stat -f -c %T /dev/shm)\" = tmpfs ]; [ \"$STACKKITS_OWNER_PASSWORD_FILE\" = /run/secrets/owner-password ]; [ -s \"$STACKKITS_OWNER_PASSWORD_FILE\" ]; [ -n \"$STACKKITS_REMOTE_CONNECTION_XML\" ]; [ ! -L \"$GUACAMOLE_HOME\" ]; mkdir -p \"$GUACAMOLE_HOME\"; chmod 700 \"$GUACAMOLE_HOME\"; sum=$(sha256sum < \"$STACKKITS_OWNER_PASSWORD_FILE\"); hash=${sum%% *}; [ \"${#hash}\" = 64 ]; case \"$hash\" in *[!0-9a-f]*) exit 1 ;; esac; mapping=$(mktemp \"$GUACAMOLE_HOME/.user-mapping.XXXXXX\"); trap 'rm -f \"$mapping\"' EXIT HUP INT TERM; printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><user-mapping><authorize username=\"owner\" password=\"%s\" encoding=\"sha256\">%s</authorize></user-mapping>\\n' \"$hash\" \"$STACKKITS_REMOTE_CONNECTION_XML\" > \"$mapping\"; chmod 600 \"$mapping\"; mv -f \"$mapping\" \"$GUACAMOLE_HOME/user-mapping.xml\"; trap - EXIT HUP INT TERM; unset hash sum mapping STACKKITS_REMOTE_CONNECTION_XML STACKKITS_OWNER_PASSWORD_FILE; exec /opt/guacamole/bin/entrypoint.sh"
+      ],
+      "dependsOn": [
+        "guacd"
+      ],
+      "environment": {
+        "GUACAMOLE_HOME": "/dev/shm/stackkits-guacamole",
+        "GUACD_HOSTNAME": "guacd",
+        "GUACD_PORT": "4822",
+        "WEBAPP_CONTEXT": "ROOT"
+      },
+      "secretEnvironment": {},
+      "settingEnvironment": [
+        "STACKKITS_REMOTE_CONNECTION_XML"
+      ],
+      "secretFiles": [
+        {
+          "slot": "owner-password",
+          "target": "/run/secrets/owner-password",
+          "pathEnvironment": "STACKKITS_OWNER_PASSWORD_FILE",
+          "uid": 1001,
+          "gid": 1001
+        }
+      ],
+      "volumes": [],
+      "networks": [
+        "guacamole-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "384m",
+        "memoryReservation": "160m",
+        "cpus": 0.5
+      },
+      "resourcesFromComputeProfile": true,
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

@@ -92,7 +92,7 @@ import "list"
 	upstreamProtocol:  "http" | "https"
 	ingressAuth:       "native" | "forward-auth"
 	healthRef:         #AppModuleV3Slug
-	requiredPrivilege: "user" | "admin" | "owner"
+	requiredPrivilege: "user" | "admin" | "owner" | "vault"
 	allowedExposures: [...("local" | "remote-private" | "public")]
 	companionSubdomains?: [...#AppModuleV3Slug]
 }
@@ -132,16 +132,51 @@ import "list"
 		componentRef: #AppModuleV3Slug
 		volumeRef:    #AppModuleV3Slug
 	}
+	// selfPath additionally mounts the volume at its own path on the host in
+	// every component that mounts it, because the Docker lifecycle owner hands
+	// that path to the containers it creates. The node adapter owns the path.
+	selfPath?: bool
+	// ownerSource binds an owner-custodied host directory read-only here when
+	// the plan names one; without it the named volume stays.
+	ownerSource?: "media-library"
+	if ownerSource != _|_ {
+		readOnly: true
+		backup:   false
+	}
 	if class != "persistent" {
 		backup: false
 	}
 }
 
+// #AppModuleV3RouteSource names a value derived from the plan's delivery
+// route. "https-base-url" carries the route path without a trailing slash,
+// "https-origin" excludes the path. The trusted sources cover every address of
+// the route. "https-base-url-list" is the base URL as a JSON list. A component
+// other than the entry binds only the base URL, its list, the route host or a
+// source with a subdomain, which names a declared companion subdomain.
+#AppModuleV3RouteSource: "https-root-url" | "https-base-url" | "https-base-url-list" | "https-origin" | "https-authority" |
+	"https-trusted-origins" | "https-trusted-authorities" | "route-host" |
+	=~"^(https-companion-origin|companion-host)/[a-z0-9][a-z0-9-]{0,62}$"
+
+// #AppModuleV3Companion is the wiring of the entry component to one add-on
+// workload, rendered only while that add-on is selected on the node.
+#AppModuleV3Companion: {
+	workloadRef:    #AppModuleV3Slug
+	alternativeRef: #AppModuleV3Slug
+	environment: [#AppModuleV3EnvName]: string
+	// secretEnvironment maps a variable to a secret slot of the add-on.
+	secretEnvironment: [#AppModuleV3EnvName]: #AppModuleV3Slug
+	// trustedAuthorities are the internal hosts the add-on calls this
+	// application by; they join "https-trusted-authorities".
+	trustedAuthorities: [...#AppModuleV3Slug] | *[]
+}
+
 // #AppModuleV3Health is the component health contract. "http" is probed by
 // the node adapter through the loopback health port; "command" renders a
-// Compose health check; "completion" is a one-shot's exit status.
+// Compose health check; "completion" is a one-shot's exit status; "image" is
+// the pinned image's own state, for a daemon without a probe of its own.
 #AppModuleV3Health: {
-	kind: "http" | "command" | "completion"
+	kind: "http" | "command" | "completion" | "image"
 	if kind == "http" {
 		path: =~"^/"
 		port: int & >0 & <65536
@@ -201,6 +236,14 @@ import "list"
 	pathEnvironment: #AppModuleV3EnvName
 	uid:             int & >=0
 	gid:             int & >=0
+	// encoding is the form the image reads: "bcrypt-base64" delivers only the
+	// verifier; "yaml" delivers the value under key, and pathEnvironment then
+	// carries the image's `!<file> <key>` reference. Without it the file is the
+	// value itself.
+	encoding?: "bcrypt-base64" | "yaml"
+	if encoding != _|_ if encoding == "yaml" {
+		key: string & !=""
+	}
 }
 
 // #AppModuleV3Traits are the eight governed trait families. Each is admitted
@@ -212,9 +255,10 @@ import "list"
 	// Matter Server); lanListeners are owner-enabled non-HTTP LAN ports.
 	hostNetwork?: bool
 	lanListeners?: [...{
-		port:       int & >0 & <65536
-		protocol:   "tcp" | "udp"
-		settingRef: #AppModuleV3Slug
+		port:     int & >0 & <65536
+		protocol: "tcp" | "udp"
+		// Without a setting the listener is on with the module.
+		settingRef?: #AppModuleV3Slug
 	}]
 	// publishedPorts are host ports published on every host address (the
 	// ADR-0046 mail node).
@@ -224,9 +268,8 @@ import "list"
 		protocol:      "tcp" | "udp"
 		hostIP?:       string
 	}]
-	// devicePassthrough are owner-chosen host devices.
+	// devicePassthrough are host devices whose path the owner chooses.
 	devicePassthrough?: [...{
-		hostPath:   #AppModuleV3AbsolutePath
 		target:     #AppModuleV3AbsolutePath
 		settingRef: #AppModuleV3Slug
 	}]
@@ -234,6 +277,12 @@ import "list"
 	accelerator?: {
 		access:     "cdi" | "rocm-device-nodes"
 		profileRef: #AppModuleV3Slug
+	}
+	// acceleratorProfiles are the GPU grants the owner may select; none runs
+	// the component on the CPU.
+	acceleratorProfiles?: [#AppModuleV3Slug]: {
+		access: "cdi" | "rocm-device-nodes"
+		image?: #AppModuleV3Image
 	}
 	// sandboxRuntime runs the component under a registered OCI runtime;
 	// companionEnv is the governed wiring to its companion workload.
@@ -245,7 +294,8 @@ import "list"
 	// governed ephemeral test-emulator components (/dev/kvm, Android binder).
 	hostKernelCapabilities?: [...("kvm" | "android-binder" | "tun")] & list.MinItems(1)
 	// peerNetworks join internal networks of other workloads on the node.
-	peerNetworks?: [...{workloadRef: #AppModuleV3Slug, networkRef: #AppModuleV3Slug}]
+	// A settingRef makes the peer an owner choice.
+	peerNetworks?: [...{workloadRef: #AppModuleV3Slug, networkRef: #AppModuleV3Slug, settingRef?: #AppModuleV3Slug}]
 	// bundledPlugin installs a pinned, governed plugin. Its files reach the
 	// container through the node adapter, which owns the host facts
 	// (identity issuer, owner binding) the plugin needs.
@@ -256,8 +306,15 @@ import "list"
 		// Extra pinned artifacts (patch, vendored dependencies) by name.
 		artifacts?: [string]: =~"^(sha256:[a-f0-9]{64}|[a-z0-9.-]+)$"
 	}
-	// dockerLifecycleOwner grants the Docker socket (ADR-0043 game node);
-	// ownHostSSH is the governed host SSH right of an own application.
+	// acmeTLSALPNPort passes ACME TLS-ALPN challenges for the route host through
+	// the edge to this port, so the component obtains its own certificate.
+	acmeTLSALPNPort?: int & >0 & <65536
+	// routeHostLoopback resolves the route host to loopback inside the
+	// component, which serves its own node origin there.
+	routeHostLoopback?: bool
+	// dockerLifecycleOwner grants the Docker socket (ADR-0043 game node), which
+	// the node adapter binds; ownHostSSH is the governed host SSH right of an
+	// own application.
 	dockerLifecycleOwner?: bool
 	ownHostSSH?:           bool
 
@@ -284,6 +341,25 @@ import "list"
 	}
 }
 
+// #AppModuleV3SettingVariant is what one value of an owner setting changes in a
+// component. Without a value it applies to any value the owner set; default
+// marks the variant of an unset setting. A setting no variant answers refuses
+// the render.
+#AppModuleV3SettingVariant: {
+	settingRef: #AppModuleV3Slug
+	value?:     string & !=""
+	default?:   bool
+	// arguments append to the command.
+	arguments?: [string, ...string]
+	// environment replaces declared variables of the same name;
+	// valueEnvironment receives the setting's value.
+	environment?: [#AppModuleV3EnvName]: string
+	valueEnvironment?: #AppModuleV3EnvName
+	secretEnvironment?: [#AppModuleV3EnvName]: #AppModuleV3Slug
+	// egress joins the outbound-only workload bridge.
+	egress?: bool
+}
+
 // #AppModuleV3Component is one container.
 #AppModuleV3Component: {
 	id:   #AppModuleV3Slug
@@ -294,12 +370,27 @@ import "list"
 	healthFailure:     *"blocking" | "degraded"
 	enabledBySetting?: #AppModuleV3Slug
 	image:             #AppModuleV3Image
-	pullPolicy?:   "always" | "missing" | "never"
+	pullPolicy?:       "always" | "missing" | "never"
 	// restart overrides the lifecycle-derived restart policy.
 	restart?: "no" | "always" | "on-failure" | "unless-stopped"
 	runtime?: string & !=""
 	command?: [...string]
 	entrypoint?: [...string]
+	// commandOptions append their arguments to the command, in order, unless
+	// the owner enabled the setting or selected a GPU profile.
+	commandOptions?: [...{
+		arguments: [string, ...string]
+		unlessSetting?:     #AppModuleV3Slug
+		unlessAccelerated?: bool
+	}]
+	// settingVariants change the component by the value of an owner setting.
+	settingVariants?: [...#AppModuleV3SettingVariant]
+	// offlineModel replaces the command of a Full Local run: it imports the
+	// model the offline bundle carries, mounted read-only at target.
+	offlineModel?: {
+		command: [string, ...string]
+		target: #AppModuleV3AbsolutePath
+	}
 	init?:       bool
 	stopSignal?: "SIGTERM" | "SIGINT" | "SIGQUIT" | "SIGHUP" | "SIGUSR1"
 	dependsOn: [...#AppModuleV3Slug] | *[]
@@ -309,7 +400,17 @@ import "list"
 	secretEnvironment: [#AppModuleV3EnvName]: #AppModuleV3Slug
 	// environmentFromRoute binds a variable to a value derived from the
 	// plan's delivery route of the entry component.
-	environmentFromRoute?: [#AppModuleV3EnvName]: "https-root-url" | "https-origin" | "https-authority" | "route-host"
+	environmentFromRoute?: [#AppModuleV3EnvName]: #AppModuleV3RouteSource
+	// ownerEnvironment binds a variable to the owner's identity, which the node
+	// adapter resolves from custody at Apply.
+	ownerEnvironment?: [#AppModuleV3EnvName]: "email"
+	// settingEnvironment variables carry values the plan computed from the
+	// owner's settings; one the plan leaves out is absent.
+	settingEnvironment?: [...#AppModuleV3EnvName]
+	// restoreActivationEnvironment variables are "true" only when restore
+	// activation created the container.
+	restoreActivationEnvironment?: [...#AppModuleV3EnvName]
+	companions?: [...#AppModuleV3Companion]
 	secretFiles: [...#AppModuleV3SecretFile] | *[]
 	volumes: [...#AppModuleV3Volume] | *[]
 	// networks are the project networks; only a host-network announcer
@@ -319,8 +420,11 @@ import "list"
 	egress:     bool | *false
 	health:     #AppModuleV3Health
 	resources?: #AppModuleV3Resources
-	security?:  #AppModuleV3Security
-	logging?:   #AppModuleV3Logging
+	// resourcesFromComputeProfile takes the ceiling from the compute profile the
+	// plan selected; resources then states the default profile's.
+	resourcesFromComputeProfile?: bool
+	security?:                    #AppModuleV3Security
+	logging?:                     #AppModuleV3Logging
 	dns?: [...string]
 	extraHosts?: [...string]
 	macAddress?: =~"^([0-9a-f]{2}:){5}[0-9a-f]{2}$"
@@ -348,6 +452,9 @@ import "list"
 	delivery:       #AppModuleV3Delivery
 	lifecycle:      #AppModuleV3Lifecycle
 	route?:         #AppModuleV3Route
+	// servicePort is the TCP port of an entry a health command observes. No HTTP
+	// route delivers it; the node binds it on loopback only.
+	servicePort?: int & >0 & <65536
 	secrets: [#AppModuleV3Slug]: #AppModuleV3SecretSlot
 	configFiles: [...#AppModuleV3ConfigFile] | *[]
 	backup?: #AppModuleV3Backup
@@ -359,7 +466,7 @@ import "list"
 	_componentIDs: [for c in components {c.id}]
 	_componentIDsUnique: list.UniqueItems(_componentIDs) & true
 	_entryDeclared:      list.Contains(_componentIDs, entryComponent) & true
-	_entryAlwaysOn:      [for c in components if c.id == entryComponent && c.enabledBySetting != _|_ {c.id}] & list.MaxItems(0)
+	_entryAlwaysOn: [for c in components if c.id == entryComponent && c.enabledBySetting != _|_ {c.id}] & list.MaxItems(0)
 	_safetyInitDeclared: [for ref in lifecycle.requiredSafetyInit {list.Contains(_componentIDs, ref) & true}]
 	_dependenciesDeclared: [for c in components for dep in c.dependsOn {list.Contains(_componentIDs, dep) & true}]
 	_networksDeclared: [for c in components for n in c.networks {networks[n] != _|_ & true}]
@@ -375,6 +482,47 @@ AppModuleV3CatalogImages: {
 		(module.metadata.id): {
 			for component in module.runtime.components if component.image.digest != _|_ {
 				(component.id): #AppModuleV3Image & {ref: component.image.ref, digest: component.image.digest}
+			}
+		}
+	}
+}
+
+// AppModuleV3CatalogCompanions projects the governed add-on wiring of
+// ArchitectureV2Catalog into #AppModuleV3Companion values by component, so a
+// module references it instead of owning a second copy.
+AppModuleV3CatalogCompanions: {
+	for module in ArchitectureV2Catalog.modules if module.runtime.components != _|_ {
+		(module.metadata.id): {
+			for component in module.runtime.components if component.companionEnvironment != _|_ {
+				(component.id): [for wiring in component.companionEnvironment {
+					workloadRef:    wiring.workloadRef
+					alternativeRef: wiring.alternativeRef
+					environment:    wiring.environment
+					secretEnvironment: {
+						if component.companionSecretEnvironment != _|_ {
+							for binding in component.companionSecretEnvironment if binding.workloadRef == wiring.workloadRef && binding.alternativeRef == wiring.alternativeRef {
+								binding.secretEnvironment
+							}
+						}
+					}
+				}]
+			}
+		}
+	}
+}
+
+// AppModuleV3CatalogAccelerators projects the selectable accelerator profiles
+// of ArchitectureV2Catalog into the grants of each component.
+AppModuleV3CatalogAccelerators: {
+	for module in ArchitectureV2Catalog.modules if module.acceleratorProfiles != _|_ {
+		(module.metadata.id): {
+			for profileRef, profile in module.acceleratorProfiles for componentRef in profile.components {
+				(componentRef): (profileRef): {
+					access: profile.accelerator.access
+					if profile.accelerator.images != _|_ if profile.accelerator.images[componentRef] != _|_ {
+						image: {ref: profile.accelerator.images[componentRef].ref, digest: profile.accelerator.images[componentRef].digest}
+					}
+				}
 			}
 		}
 	}

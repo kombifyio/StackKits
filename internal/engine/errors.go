@@ -2,7 +2,7 @@
 // architecture (ADR-0054, ADR-0055). It owns the typed workload Compose
 // model, the Stage 1 OpenTofu wrapper around a Compose payload, and the
 // generic #AppModuleV3 loader and Compose renderer. It imports no legacy
-// generation package (internal/cue, internal/composition, pkg/models), so
+// generation package (internal/cue, pkg/models), so
 // internal/architecturev2renderer can delegate to it without widening its
 // production dependency graph.
 package engine

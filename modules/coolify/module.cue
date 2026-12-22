@@ -121,7 +121,7 @@ Contract: foundation.#ModuleContract & {
 			name:  "coolify"
 			type:  "application"
 			image: "coollabsio/coolify"
-			tag:   "4.7.10@sha256:3fa2d560cb41a1761c1dc3ad2ef83f0171993041e3609a9369dda9bc381094f0"
+			tag:   "4.7.12@sha256:05694e662811a0dce6ffec5d8ddd2b3c48bcc53fe60af99ffa7d212edd83ed79"
 			upstream: {
 				github: {repo: "coollabsio/coolify"}
 			}

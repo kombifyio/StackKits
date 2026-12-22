@@ -29,11 +29,11 @@ func (s *Service) EnsureImmichUserClaims(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	photos, err := client.GetOIDCClient(ctx, ApplicationOIDCClientID("photos"))
+	photos, err := photosClients(ctx, client)
 	if err != nil {
 		return err
 	}
-	if photos == nil || photos.ID != ApplicationOIDCClientID("photos") || photos.IsPublic || !photos.IsGroupRestricted {
+	if len(photos) == 0 {
 		return errors.New("localowner: Immich claims require the confidential restricted Photos client")
 	}
 	updater, ok := client.(userClaimsUpdater)
@@ -60,13 +60,10 @@ func (s *Service) EnsureImmichUserClaims(ctx context.Context) error {
 
 // Existing installations gain claims on their next Apply/Realize. New or
 // resumed invitations reconcile after creation but before exposing enrollment.
-// An installation without Photos performs no custom-claim mutations.
+// An installation without Photos on this or a joined server performs no custom-claim mutations.
 func (s *Service) ensureConfiguredImmichUserClaims(ctx context.Context, client pocketIDOwnerClient) error {
-	_, err := client.GetOIDCClient(ctx, ApplicationOIDCClientID("photos"))
-	if errors.Is(err, pocketid.ErrNotFound) {
-		return nil
-	}
-	if err != nil {
+	photos, err := photosClients(ctx, client)
+	if err != nil || len(photos) == 0 {
 		return err
 	}
 	return s.EnsureImmichUserClaims(ctx)

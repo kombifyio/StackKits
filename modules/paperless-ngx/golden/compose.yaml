@@ -23,6 +23,7 @@ services:
         environment:
             PAPERLESS_ADMIN_PASSWORD: ${STACKKIT_SECRET_PAPERLESS_PAPERLESS_ADMIN_PASSWORD:?required}
             PAPERLESS_ADMIN_USER: owner
+            PAPERLESS_CSRF_TRUSTED_ORIGINS: https://documents.home.example
             PAPERLESS_DBENGINE: postgresql
             PAPERLESS_DBHOST: paperless-postgres
             PAPERLESS_DBNAME: paperless
@@ -30,6 +31,7 @@ services:
             PAPERLESS_DBUSER: paperless
             PAPERLESS_REDIS: redis://paperless-valkey:6379
             PAPERLESS_SECRET_KEY: ${STACKKIT_SECRET_PAPERLESS_PAPERLESS_SECRET_KEY:?required}
+            PAPERLESS_URL: https://documents.home.example
         volumes:
             - paperless-consume:/usr/src/paperless/consume
             - paperless-data:/usr/src/paperless/data
@@ -45,7 +47,7 @@ services:
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: documents-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-documents
             io.stackkit.route.id: documents-remote-private

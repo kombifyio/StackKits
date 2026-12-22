@@ -1,0 +1,88 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-dokuwiki-runtime",
+  "workloadRef": "wiki",
+  "alternativeRef": "dokuwiki",
+  "release": "2026-07-14d",
+  "entryComponent": "dokuwiki",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "wiki",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "dokuwiki-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "dokuwiki",
+        "volumeRef": "storage"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "dokuwiki-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "dokuwiki",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/dokuwiki/dokuwiki:2026-07-14d",
+        "digest": "sha256:d040067307f5f672c8f1ae0bc141775ee7538210d1c05bfe3b14ec6e696b9168"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "storage",
+          "target": "/storage",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "dokuwiki-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/health.php",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

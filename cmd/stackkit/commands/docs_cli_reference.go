@@ -102,9 +102,6 @@ type cliReferenceCommand struct {
 	// Deprecated carries cobra's replacement notice. Deprecated commands still
 	// run but are absent from --help.
 	Deprecated string `json:"deprecated,omitempty"`
-	// Legacy marks commands that root admission refuses on every build except
-	// an exact v0.6 release.
-	Legacy bool `json:"legacy,omitempty"`
 }
 
 type cliReferenceExample struct {
@@ -243,7 +240,6 @@ func cliReferenceCommands(command *cobra.Command, group string) ([]cliReferenceC
 		Flags:       flags,
 		Subcommands: []string{},
 		Deprecated:  strings.TrimSpace(command.Deprecated),
-		Legacy:      legacyV06OnlyOperation(command) != "",
 	}
 	children := cliReferenceChildren(command)
 	for _, child := range children {

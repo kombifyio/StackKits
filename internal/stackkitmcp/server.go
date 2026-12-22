@@ -13,7 +13,6 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/standaloneoperations"
 )
 
@@ -46,7 +45,7 @@ func New(opts Options) *App {
 		docsLower:  docsLower,
 		httpClient: &http.Client{Timeout: 30 * time.Second},
 	}
-	if opts.Modes["actions"] && (opts.writeEnabled() || stackspecadmission.RejectOperationalV1(opts.Version)) {
+	if opts.Modes["actions"] {
 		app.cliBinding, app.cliBindingError = bindCLIBinary(opts)
 	}
 	return app
@@ -81,7 +80,7 @@ func (a *App) Server() *mcp.Server {
 		a.addLocal(server)
 	}
 	if a.opts.Modes["server"] {
-		a.addServerTools(server, a.opts.Modes["actions"] && a.cliBinding != nil && stackspecadmission.RejectOperationalV1(a.opts.Version))
+		a.addServerTools(server, a.opts.Modes["actions"] && a.cliBinding != nil)
 	}
 	if a.opts.Modes["actions"] {
 		a.addReadOnlyActions(server)
@@ -243,7 +242,7 @@ func (a *App) addDocs(server *mcp.Server) {
 	mcp.AddTool(server, mcpTool("stackkit_api_overview", "Use to see which stackkit-server HTTP endpoints exist. Lists method and path only.", true, false, true), a.apiOverview)
 	mcp.AddTool(server, mcpTool("stackkit_api_endpoint", "Use after stackkit_api_overview to read one endpoint: parameters, request and response shape.", true, false, true), a.apiEndpoint)
 	mcp.AddTool(server, mcpTool("stackkit_get_openapi_spec", "Use only when you need the full OpenAPI document; it is large. Prefer stackkit_api_overview and stackkit_api_endpoint.", true, false, true), a.getOpenAPISpec)
-	mcp.AddTool(server, mcpTool("stackkit_application_delivery_compatibility", "Use before adopting or delivering an existing application. Returns which apps work with Coolify, Komodo and standalone Compose.", true, false, true), a.applicationDeliveryCompatibility)
+	mcp.AddTool(server, mcpTool("stackkit_application_delivery_compatibility", "Use before adopting or delivering an existing application. Returns which apps work with Coolify and standalone Compose.", true, false, true), a.applicationDeliveryCompatibility)
 	mcp.AddTool(server, mcpTool("stackkit_platform_catalog", "List Layer 1/2 services, defaults, alternatives and activation requirements from the embedded StackKits release.", true, false, true), a.platformCatalog)
 	mcp.AddTool(server, mcpTool("stackkit_use_case_compute_tiers", "Legacy v2alpha1 facts only. For new work use stackkit_module_profiles; there is no kit-wide compute tier.", true, false, true), a.useCaseComputeTiers)
 	mcp.AddTool(server, mcpTool("stackkit_module_profiles", "Use before choosing module resource profiles. Lists each module's compute, storage and accelerator profiles; unknown axes stay unknown and nothing is recommended.", true, false, true), a.moduleProfiles)
@@ -322,16 +321,11 @@ func (a *App) addServerTools(server *mcp.Server, nativeActions bool) {
 	mcp.AddTool(server, mcpTool("stackkit_status", "Use to read the node-local StackKit rollout status from stackkit-server. It is not proof the services are healthy; verify it separately. Read-only.", true, false, true), a.status)
 	mcp.AddTool(server, mcpTool("stackkit_logs_list", "Use to list recent rollout runs and their outcome. Read-only.", true, false, true), a.logsList)
 	mcp.AddTool(server, mcpTool("stackkit_log_get", "Use after stackkit_logs_list to read one run's log by run ID. Read-only.", true, false, true), a.logGet)
-	if !stackspecadmission.RejectOperationalV1(a.opts.Version) {
-		mcp.AddTool(server, mcpTool("stackkit_verify", "Use to verify an exact v0.6 stackkit-server installation. Reads state only.", true, false, false), a.verify)
-		mcp.AddTool(server, mcpTool("stackkit_doctor", "Use to diagnose an exact v0.6 stackkit-server installation. Reads state only.", true, false, false), a.doctor)
-	}
+
 }
 
 func (a *App) addActions(server *mcp.Server) {
-	if !stackspecadmission.RejectOperationalV1(a.opts.Version) {
-		return
-	}
+
 	mcp.AddTool(server, mcpTool("stackkit_config_set", "Use to create the StackSpec, or to change it when you pass the current expected_spec_hash. Writes the StackSpec only; a stale hash is refused.", false, true, true), a.configSet)
 	if a.cliBinding == nil {
 		return
@@ -352,7 +346,7 @@ func (a *App) addActions(server *mcp.Server) {
 }
 
 func (a *App) addReadOnlyActions(server *mcp.Server) {
-	if a.cliBinding == nil || !stackspecadmission.RejectOperationalV1(a.opts.Version) {
+	if a.cliBinding == nil {
 		return
 	}
 	mcp.AddTool(server, operationMCPTool(standaloneoperations.Validate), a.stackkitValidateV2)
@@ -407,11 +401,9 @@ func (a *App) listRegisteredTools() ([]map[string]any, error) {
 	}
 	defer func() { _ = clientSession.Close() }()
 
-	// Operation tools share names with the exact-v0.6 HTTP compatibility tools,
-	// so contract metadata applies only when the native operations are the ones
-	// registered.
+	// Contract metadata applies only when the native operations are registered.
 	operations := map[string]standaloneoperations.Contract{}
-	if a.opts.Modes["actions"] && a.cliBinding != nil && stackspecadmission.RejectOperationalV1(a.opts.Version) {
+	if a.opts.Modes["actions"] && a.cliBinding != nil {
 		for _, operation := range standaloneoperations.All() {
 			operations[operation.ToolName] = operation
 		}

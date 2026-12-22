@@ -1,0 +1,102 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-qdrant-runtime",
+  "workloadRef": "ai-vectors",
+  "alternativeRef": "qdrant",
+  "release": "v1.20.0",
+  "entryComponent": "qdrant",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-vectors",
+    "targetPort": 6333,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "qdrant-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "api-key": {
+      "purpose": "Custody secret slot api-key for qdrant"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "qdrant",
+        "volumeRef": "storage"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "qdrant-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "qdrant",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/qdrant/qdrant:v1.20.0",
+        "digest": "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"
+      },
+      "dependsOn": [],
+      "environment": {
+        "QDRANT__TELEMETRY_DISABLED": "true"
+      },
+      "secretEnvironment": {
+        "QDRANT__SERVICE__API_KEY": "api-key"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "storage",
+          "target": "/qdrant/storage",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "qdrant-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/healthz",
+        "port": 6333
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+name: stackkit-dev-test-devices-main
+services:
+    dockur-windows:
+        cap_add:
+            - NET_ADMIN
+        image: ghcr.io/dockur/windows:6.06@sha256:16fd7c39a3e48bb946d29c59dc6015942e5b900a1fa5d7e5552053bfc48ee2ea
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 6g
+                    cpus: "2"
+                reservations:
+                    memory: 4g
+        environment:
+            CPU_CORES: "2"
+            DISK_SIZE: 32G
+            RAM_SIZE: 4G
+            VERSION: "11"
+        volumes:
+            - dockur-windows-storage:/storage
+        networks:
+            - dockur-windows-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::8006
+        devices:
+            - /dev/kvm:/dev/kvm
+            - /dev/net/tun:/dev/net/tun
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: dev-test-devices-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-dev-test-devices
+            io.stackkit.route.id: dev-test-devices-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8006"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.rule: Host(`dev-test-devices.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.service: stackkit-dev-test-devices
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-test-devices-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-test-devices-remote.rule: Host(`dev-test-devices.home.example`)
+            traefik.http.routers.stackkit-dev-test-devices-remote.service: stackkit-dev-test-devices
+            traefik.http.routers.stackkit-dev-test-devices.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-test-devices.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-test-devices.rule: Host(`dev-test-devices.home.example`)
+            traefik.http.routers.stackkit-dev-test-devices.tls: "true"
+            traefik.http.routers.stackkit-dev-test-devices.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev-test-devices.loadbalancer.server.port: "8006"
+            traefik.http.services.stackkit-dev-test-devices.loadbalancer.server.scheme: http
+networks:
+    dockur-windows-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    dockur-windows-storage: {}

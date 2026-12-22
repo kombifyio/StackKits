@@ -3,7 +3,7 @@ package architecturev2renderer
 import "slices"
 
 // kitRouterUIRoute is the exact route of a node-installed platform UI
-// (Marketplace, Dokploy): HTTPS on 443 at the document's own host through its
+// (Marketplace): HTTPS on 443 at the document's own host through its
 // Kit router with forward authentication, private except on the Cloud Kit.
 type kitRouterUIRoute struct {
 	moduleRef, serviceRef, kitRef, host string

@@ -1,0 +1,129 @@
+name: stackkit-dev-ci-main
+services:
+    woodpecker-agent:
+        image: docker.io/woodpeckerci/woodpecker-agent:v3.21.0-alpine@sha256:9beb35360f55122b4a4042f9e2c00894165237d827447f4ad44f1b7c95434aec
+        restart: unless-stopped
+        runtime: runsc
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 4g
+                    cpus: "2"
+                reservations:
+                    memory: 512m
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null; exec /bin/woodpecker-agent
+        depends_on:
+            woodpecker-server:
+                condition: service_started
+        environment:
+            WOODPECKER_AGENT_SECRET: ${STACKKIT_SECRET_WOODPECKER_AGENT_WOODPECKER_AGENT_SECRET:?required}
+            WOODPECKER_BACKEND: local
+            WOODPECKER_HEALTHCHECK: "true"
+            WOODPECKER_MAX_WORKFLOWS: "2"
+            WOODPECKER_SERVER: woodpecker-server:9000
+        volumes:
+            - woodpecker-agent-workspace:/tmp/woodpecker
+        networks:
+            - stackkit-workload-egress
+            - woodpecker-internal
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+    woodpecker-server:
+        image: docker.io/woodpeckerci/woodpecker-server:v3.21.0@sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 512m
+                reservations:
+                    memory: 128m
+        environment:
+            WOODPECKER_ADMIN: owner
+            WOODPECKER_AGENT_SECRET: ${STACKKIT_SECRET_WOODPECKER_SERVER_WOODPECKER_AGENT_SECRET:?required}
+            WOODPECKER_DB_DATASOURCE: /var/lib/woodpecker/woodpecker.sqlite
+            WOODPECKER_DB_DRIVER: sqlite3
+            WOODPECKER_GITEA: "true"
+            WOODPECKER_GITEA_CLIENT: ${STACKKIT_SECRET_WOODPECKER_SERVER_WOODPECKER_GITEA_CLIENT:?required}
+            WOODPECKER_GITEA_SECRET: ${STACKKIT_SECRET_WOODPECKER_SERVER_WOODPECKER_GITEA_SECRET:?required}
+            WOODPECKER_HOST: https://dev-ci.home.example
+            WOODPECKER_OPEN: "false"
+        volumes:
+            - woodpecker-server-data:/var/lib/woodpecker
+        networks:
+            - stackkit-routing
+            - stackkit-workload-egress
+            - woodpecker-internal
+        ports:
+            - 127.0.0.1::8000
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: dev-ci-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-dev-ci
+            io.stackkit.route.id: dev-ci-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8000"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-ci-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-ci-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.rule: Host(`dev-ci.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-dev-ci-kombify-session.service: stackkit-dev-ci
+            traefik.http.routers.stackkit-dev-ci-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-dev-ci-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-ci-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-ci-remote.rule: Host(`dev-ci.home.example`)
+            traefik.http.routers.stackkit-dev-ci-remote.service: stackkit-dev-ci
+            traefik.http.routers.stackkit-dev-ci-webhook.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-ci-webhook.middlewares: stackkit-access-gate-lan@docker
+            traefik.http.routers.stackkit-dev-ci-webhook.priority: "1500"
+            traefik.http.routers.stackkit-dev-ci-webhook.rule: Host(`dev-ci.home.example`) && Method(`POST`) && Path(`/api/hook`)
+            traefik.http.routers.stackkit-dev-ci-webhook.service: stackkit-dev-ci
+            traefik.http.routers.stackkit-dev-ci-webhook.tls: "true"
+            traefik.http.routers.stackkit-dev-ci-webhook.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-ci.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-ci.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-ci.rule: Host(`dev-ci.home.example`)
+            traefik.http.routers.stackkit-dev-ci.tls: "true"
+            traefik.http.routers.stackkit-dev-ci.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev-ci.loadbalancer.server.port: "8000"
+            traefik.http.services.stackkit-dev-ci.loadbalancer.server.scheme: http
+networks:
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+    woodpecker-internal:
+        internal: true
+volumes:
+    woodpecker-agent-workspace: {}
+    woodpecker-server-data: {}

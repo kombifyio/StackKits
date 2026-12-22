@@ -86,9 +86,6 @@ linters:
       - path: "internal/cue/(extractor|generator)\\.go"
         linters:
           - gocyclo
-      - path: "internal/cue/bridge\\.go"
-        linters:
-          - gocyclo
       # `runKitImport` orchestrates many flag combinations; cyclomatic
       # complexity is plumbing, not logic. Same rationale as the
       # entry points above.
@@ -136,12 +133,6 @@ linters:
       - path: "internal/apply/owner_bootstrap\\.go"
         linters:
           - gocyclo
-      - path: "internal/composition/engine\\.go"
-        linters:
-          - goconst
-      - path: "internal/cue/bridge\\.go"
-        linters:
-          - goconst
       - path: "internal/logging/.*\\.go"
         linters:
           - goconst
@@ -163,7 +154,7 @@ linters:
       - path: "internal/kitio/roundtrip\\.go"
         linters:
           - goconst
-      - path: "internal/runtimeexecutor/fallback/platformdeploy/.*\\.go"
+      - path: "internal/extensions/coolify/platformdeploy/.*\\.go"
         linters:
           - goconst
       - path: "internal/registry/client\\.go"

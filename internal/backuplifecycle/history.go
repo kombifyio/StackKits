@@ -47,7 +47,7 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 	if err != nil {
 		return History{}, err
 	}
-	result.PhotoLibraries = photoLibraries(configuration)
+	result.PhotoLibraries = photoLibraries(s.workspaceRoot, configuration)
 	var latest *SnapshotAnchor
 	for _, directory := range []string{anchorDirectory, restoreResultDirectory} {
 		ids, err := s.historyIDs(ctx, directory)

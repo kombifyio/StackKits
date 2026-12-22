@@ -17,11 +17,13 @@ func newAdoptCommand() *cobra.Command {
 		}
 		workspace := getWorkDir()
 		return withLifecycleMutation(workspace, "adopt compose", func() error {
-			ev, err := (opentofu.Runtime{WorkspaceRoot: workspace}).AdoptCompose(cmd.Context(), directory)
-			if err != nil {
-				return err
-			}
-			return writeCommandResult(cmd, "adopt compose", ev)
+			return withCLINodeLease(workspace, func() error {
+				ev, err := (opentofu.Runtime{WorkspaceRoot: workspace}).AdoptCompose(cmd.Context(), directory)
+				if err != nil {
+					return err
+				}
+				return writeCommandResult(cmd, "adopt compose", ev)
+			})
 		})
 	}}
 	command.Flags().StringVar(&directory, "project-dir", "", "Directory of the running Compose project")

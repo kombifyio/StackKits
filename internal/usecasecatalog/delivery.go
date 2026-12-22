@@ -143,12 +143,6 @@ func adapterName(ref string) string {
 	switch ref {
 	case "coolify":
 		return "Coolify"
-	case "dokploy":
-		return "Dokploy"
-	case "komodo":
-		return "Komodo"
-	case "runtipi":
-		return "Runtipi"
 	case "standalone-compose":
 		return "Standalone Compose"
 	default:

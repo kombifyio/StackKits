@@ -627,46 +627,10 @@ func validateArchitectureV2InitFlags(cmd *cobra.Command) error {
 	if apiVersion == stackspecmigration.APIVersionV2Alpha1 && len(initWorkloadSites)+len(initCloudDataConsent) > 0 {
 		return fmt.Errorf("--workload-site and --cloud-data require --api-version stackkit/v2alpha2")
 	}
-	unsupported := architectureV2RefusedInitFlags(cmd)
-	if len(unsupported) == 0 {
-		source := strings.TrimSpace(initOwnerSource)
-		if source != "" && source != "local" {
-			return fmt.Errorf("native Architecture v2 standalone init accepts only --owner-source=local")
-		}
-		return nil
+	if source := strings.TrimSpace(initOwnerSource); source != "" && source != "local" {
+		return fmt.Errorf("native Architecture v2 standalone init accepts only --owner-source=local")
 	}
-	return fmt.Errorf(
-		"native Architecture v2 init does not accept legacy topology, host, identity, service, or output overrides: %s; the selected KitDefinition owns topology and generation output, observed host facts belong in Inventory, and identity is a separate handoff",
-		strings.Join(unsupported, ", "),
-	)
-}
-
-// architectureV2RefusedInitFlags lists the exact-v0.6 init flags that native
-// Architecture v2 init refuses; their help text marks them as v0.6 compatibility only.
-func architectureV2RefusedInitFlags(cmd *cobra.Command) []string {
-	unsupported := make([]string, 0, 12)
-	add := func(flag string, used bool) {
-		if used {
-			unsupported = append(unsupported, "--"+flag)
-		}
-	}
-	add("mode", strings.TrimSpace(initMode) != "")
-	add("admin-email", strings.TrimSpace(initAdminEmail) != "")
-	add("service-profile", strings.TrimSpace(initServiceProfile) != "")
-	add("local-dns", initLocalDNS)
-	add("local-name", strings.TrimSpace(initLocalName) != "")
-	add("cluster-mode", initClusterMode != "" && (initClusterMode != "first" || commandFlagChanged(cmd, "cluster-mode")))
-	add("owner-bootstrap-mode", strings.TrimSpace(initOwnerBootstrapMode) != "")
-	add("cloud-oidc-issuer", strings.TrimSpace(initCloudOIDCIssuer) != "")
-	add("cloud-oidc-client-id", strings.TrimSpace(initCloudOIDCClientID) != "")
-	add("cloud-oidc-client-secret-ref", strings.TrimSpace(initCloudOIDCSecretRef) != "")
-	add("cloud-oidc-foreign-subject", strings.TrimSpace(initCloudOIDCForeignSubject) != "")
-	add("recovery-passphrase-hash", strings.TrimSpace(initRecoveryPassphraseHash) != "")
-	add("recovery-material-ref", strings.TrimSpace(initRecoveryMaterialRef) != "")
-	add("output", initOutputDir != "" && (initOutputDir != "deploy" || commandFlagChanged(cmd, "output")))
-	add("force", initForce)
-	sort.Strings(unsupported)
-	return unsupported
+	return nil
 }
 
 func commandFlagChanged(cmd *cobra.Command, name string) bool {

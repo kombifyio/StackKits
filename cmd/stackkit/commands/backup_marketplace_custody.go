@@ -56,7 +56,7 @@ func nativeBackupMarketplaceDocument(ctx context.Context, authority nativeV2Back
 	}
 	roles := map[string]string{"coolify": "application", "postgres": "database", "redis": "cache"}
 	for _, component := range graph.Components {
-		index := slices.IndexFunc(d.Components, func(c architecturev2renderer.KomodoBootstrapImage) bool { return c.ID == component.ComponentRef })
+		index := slices.IndexFunc(d.Components, func(c architecturev2renderer.MarketplaceComponentImage) bool { return c.ID == component.ComponentRef })
 		dependencies := []string{}
 		if component.ComponentRef == "coolify" {
 			dependencies = []string{"postgres", "redis"}

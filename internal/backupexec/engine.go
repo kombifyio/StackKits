@@ -1036,10 +1036,6 @@ func (e Engine) Restore(ctx context.Context, snapshotID, target string) (string,
 	return e.Exec(ctx, []string{"kopia", "snapshot", "restore", snapshotID, target})
 }
 
-func (e Engine) ValidateProvider(ctx context.Context) (string, error) {
-	return e.Exec(ctx, []string{"kopia", "repository", "validate-provider"})
-}
-
 // DeleteSnapshots removes the given snapshot manifests. Kopia requires the
 // --delete flag to confirm destructive intent (kopia.io command-line
 // reference, snapshot-delete).

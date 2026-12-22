@@ -17,7 +17,7 @@ source_digest="$8"
 output_dir="$(realpath -m "$9")"
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 stable_day2_proof="${STACKKIT_E2E_STABLE_DAY2_PROOF:-0}"
-previous_tag="${STACKKIT_E2E_PREVIOUS_TAG:-v0.8.0-beta.5}"
+previous_tag="${STACKKIT_E2E_PREVIOUS_TAG:-}"
 candidate_archive="$archive"
 candidate_sbom="$sbom"
 candidate_attestation="$attestation"
@@ -217,7 +217,7 @@ kill -INT "$capture_pid"
 wait "$capture_pid" || true
 capture_pid=
 
-compose="$project_dir/deploy/instances/stackkits-basement-core-runtime/compose-node-main/platform/basement-core/compose.yaml"
+compose="$project_dir/deploy/instances/stackkits-basement-core-lite-runtime/compose-node-main/platform/basement-core-lite/compose.yaml"
 [ -s "$compose" ] || {
   printf 'standalone generate did not produce the Basement Compose artifact\n' >&2
   exit 1

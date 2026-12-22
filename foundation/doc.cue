@@ -1,19 +1,8 @@
 // Package foundation provides shared CUE schemas for all Product StackKits.
 //
 // This package defines the core building blocks that every StackKit extends:
-//   - #FoundationStackKit: The root composition schema
-//   - #ServiceDefinition: How services are defined
-//   - #NodeDefinition: How nodes are specified
-//   - Configuration schemas for system, network, security, observability
-//
-// StackKits MUST import and extend #FoundationStackKit.
-//
-// Example:
-//
-//   import "github.com/kombifyio/stackkits/foundation"
-//
-//   #MyStackKit: foundation.#FoundationStackKit & {
-//       metadata: { name: "my-stackkit", ... }
-//       ...
-//   }
+//   - #ProductKitDefinition and #KitSpecBinding: a kit and the StackSpec it accepts
+//   - #AppModuleV3: an application, declared once and rendered from that declaration
+//   - #ModuleContract and #ServiceDefinition: how a module describes its services
+//   - Configuration schemas for security, identity, backup and observability
 package foundation

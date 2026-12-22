@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
@@ -71,18 +72,26 @@ func RecordPhotoReadback(workspace string, proof PhotoReadback) error {
 // PhotoLibrary describes exactly one governed physical volume. References are
 // opaque, including the repository configuration and Kopia manifest (or set).
 type PhotoLibrary struct {
-	App             string         `json:"app"`
-	Component       string         `json:"component"`
-	Library         string         `json:"library"`
-	Storage         string         `json:"storage"`
-	ApplyHash       string         `json:"apply_hash"`
-	PlanHash        string         `json:"plan_hash"`
-	Destination     string         `json:"destination"`
-	ObservedAt      time.Time      `json:"observed_at"`
-	Excluded        bool           `json:"excluded,omitempty"`
-	ExcludedFolders []string       `json:"excluded_folders,omitempty"`
-	Snapshot        *PhotoSnapshot `json:"snapshot,omitempty"`
-	Drill           *PhotoDrill    `json:"drill,omitempty"`
+	App             string    `json:"app"`
+	Component       string    `json:"component"`
+	Library         string    `json:"library"`
+	Storage         string    `json:"storage"`
+	ApplyHash       string    `json:"apply_hash"`
+	PlanHash        string    `json:"plan_hash"`
+	Destination     string    `json:"destination"`
+	ObservedAt      time.Time `json:"observed_at"`
+	Excluded        bool      `json:"excluded,omitempty"`
+	ExcludedFolders []string  `json:"excluded_folders,omitempty"`
+	// Copy is the library's own copy when the node snapshot leaves it out.
+	Copy     *PhotoCopy     `json:"copy,omitempty"`
+	Snapshot *PhotoSnapshot `json:"snapshot,omitempty"`
+	Drill    *PhotoDrill    `json:"drill,omitempty"`
+}
+
+// PhotoCopy says where the newest separate copy of a library is.
+type PhotoCopy struct {
+	Place       string    `json:"place"`
+	CompletedAt time.Time `json:"completed_at"`
 }
 
 type PhotoSnapshot struct {
@@ -115,12 +124,13 @@ func photoSnapshot(anchor SnapshotAnchor) PhotoSnapshot {
 		CapturedAt: anchor.Snapshot.CreatedAt}
 }
 
-func photoLibraries(c Configuration) []PhotoLibrary {
+func photoLibraries(workspace string, c Configuration) []PhotoLibrary {
 	sources, err := c.Policy.SnapshotSources()
 	if err != nil {
 		return nil
 	}
 	source := c.Policy.SourceProjection()
+	copies := hostdrive.LoadLibraryCopies(workspace)
 	var rows []PhotoLibrary
 	for _, v := range source.ApplicationVolumes {
 		if v.BackupDataClass != "photos" || !slices.ContainsFunc(source.ApplicationRuntimes, func(rt localbackuppolicy.ApplicationRuntime) bool {
@@ -133,6 +143,9 @@ func photoLibraries(c Configuration) []PhotoLibrary {
 		row.Excluded = !v.Backup || !slices.Contains(source.ManagedVolumeNames, v.VolumeName) || (len(sources) > 0 && !slices.ContainsFunc(sources, func(s localbackuppolicy.SnapshotSource) bool {
 			return s.VolumeName == v.VolumeName && s.DataClass == "photos"
 		}))
+		if copied := copies[v.VolumeName]; row.Excluded && !copied.CompletedAt.IsZero() {
+			row.Copy = &PhotoCopy{Place: copied.Place, CompletedAt: copied.CompletedAt}
+		}
 		root := path.Join(source.ContainerPath, v.VolumeName, "_data")
 		for _, exclude := range source.ExcludePaths {
 			if root == exclude || strings.HasPrefix(root, exclude+"/") {

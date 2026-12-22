@@ -51,6 +51,7 @@ jobs:
         id: image
         shell: bash
         env:
+          GH_TOKEN: ${{ github.token }}
           IMAGE: ghcr.io/kombifyio/stackkits
         run: |
           set -euo pipefail
@@ -58,7 +59,8 @@ jobs:
           commit="$(git rev-parse HEAD)"
           build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           stable_args=()
-          if [[ "$TAG" != *-* ]]; then stable_args+=(--tag "${IMAGE}:latest"); fi
+          held="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
+          if [[ "$TAG" != *-* && "$held" = false ]]; then stable_args+=(--tag "${IMAGE}:latest"); fi
           docker buildx build \
             --push \
             --build-arg "VERSION=${version}" \

@@ -29,7 +29,7 @@ func projectCloudInitialCoreRoutes(spec map[string]any, core useCaseWorkloadSele
 			return fmt.Errorf("Cloud initial route is not an object")
 		}
 		module, _ := route["moduleRef"].(string)
-		if module != "stackkits-cloud-core-runtime" && module != "stackkits-cloud-core-standalone-runtime" {
+		if module != "stackkits-cloud-core-standalone-runtime" {
 			continue
 		}
 		service, _ := route["serviceRef"].(string)

@@ -110,7 +110,7 @@ Contract: foundation.#ModuleContract & {
 		name:  "traefik"
 		type:  "reverse-proxy"
 		image: "traefik"
-		tag:   "3.8.1@sha256:e7db1d52872c35deece0a5094549bd49ff8f63f940b88b92b9fc6a48a80c729a"
+		tag:   "3.8.2@sha256:941d9c397e4e3a22376d0c7d188c441375f42ff6314330a67ab9ea5a21c32968"
 		upstream: {
 			github: {repo: "traefik/traefik"}
 		}

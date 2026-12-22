@@ -230,56 +230,6 @@ func NeedsSyntheticAdminEmail(email string) bool {
 	return email == "" || strings.EqualFold(email, "admin")
 }
 
-// SyntheticAdminEmail returns the generated admin email for a deployment.
-func SyntheticAdminEmail(domain, subdomainPrefix string) string {
-	return "admin@" + adminEmailHost(domain, subdomainPrefix)
-}
-
-// NormalizeAdminEmail converts empty or bare admin identities into a usable
-// email-shaped login. Bare usernames are scoped to the deployment host.
-func NormalizeAdminEmail(email, domain, subdomainPrefix string) string {
-	email = strings.TrimSpace(email)
-	if NeedsSyntheticAdminEmail(email) {
-		return SyntheticAdminEmail(domain, subdomainPrefix)
-	}
-	if strings.Contains(email, "@") {
-		return email
-	}
-	return email + "@" + adminEmailHost(domain, subdomainPrefix)
-}
-
-// ResolveAdminEmail returns the email-shaped account used for bootstrap-only
-// admin credentials in tools that cannot yet rely on PocketID/OIDC. The human
-// Owner is canonical; adminEmail and email remain compatibility fallbacks.
-func ResolveAdminEmail(spec *StackSpec) string {
-	if spec == nil {
-		return SyntheticAdminEmail("", "")
-	}
-	return NormalizeAdminEmail(primaryAdminEmail(spec), spec.Domain, spec.SubdomainPrefix)
-}
-
-// ResolveAdminEmailForDomain is the same owner-first resolver but lets callers
-// pass a domain that was already normalized or context-adjusted.
-func ResolveAdminEmailForDomain(spec *StackSpec, domain string) string {
-	if spec == nil {
-		return SyntheticAdminEmail(domain, "")
-	}
-	return NormalizeAdminEmail(primaryAdminEmail(spec), domain, spec.SubdomainPrefix)
-}
-
-func primaryAdminEmail(spec *StackSpec) string {
-	if spec == nil {
-		return ""
-	}
-	if email := strings.TrimSpace(spec.Owner.Email); email != "" {
-		return email
-	}
-	if email := strings.TrimSpace(spec.AdminEmail); email != "" {
-		return email
-	}
-	return strings.TrimSpace(spec.Email)
-}
-
 // DefaultAppHost returns the route host for a StackSpec app when route.host is
 // omitted. kombify.me app routes use the flat registry service naming shape.
 func DefaultAppHost(domain, subdomainPrefix, appName string) string {
@@ -292,19 +242,6 @@ func DefaultAppHost(domain, subdomainPrefix, appName string) string {
 		return prefix + "-" + appName + "." + domain
 	}
 	return appName + "." + domain
-}
-
-func adminEmailHost(domain, subdomainPrefix string) string {
-	domain = strings.ToLower(strings.Trim(strings.TrimSpace(domain), "."))
-	subdomainPrefix = strings.ToLower(strings.Trim(strings.TrimSpace(subdomainPrefix), "."))
-
-	if IsKombifyMeDomain(domain) && subdomainPrefix != "" {
-		return subdomainPrefix + "." + DomainKombifyMe
-	}
-	if IsLocalDomain(domain) {
-		return LocalTechnicalEmailDomain
-	}
-	return domain
 }
 
 // IsLocalDomain returns true for local-only or non-routable domains.
@@ -331,33 +268,6 @@ func IsLocalDomain(domain string) bool {
 	}
 
 	return false
-}
-
-// IsLocalhostDomain returns true for the browser-reserved localhost namespace.
-func IsLocalhostDomain(domain string) bool {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	return domain == "localhost" || strings.HasSuffix(domain, ".localhost")
-}
-
-// RequiresKombifyPoint returns true when local service names need our LAN DNS resolver.
-func RequiresKombifyPoint(domain string) bool {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	if domain == "" || IsKombifyMeDomain(domain) || IsLocalhostDomain(domain) {
-		return false
-	}
-	return IsLocalDomain(domain)
-}
-
-// LocalDNSDomain returns the domain suffix for Kombify Point local DNS mode.
-func LocalDNSDomain(localName string) string {
-	localName = strings.Trim(strings.ToLower(strings.TrimSpace(localName)), ".")
-	if localName == "" {
-		return DomainStackHome
-	}
-	if strings.HasSuffix(localName, "."+DomainHomeDNS) {
-		return localName
-	}
-	return localName + "." + DomainHomeDNS
 }
 
 // HasCustomPublicDomain returns true when the stack uses a routable, non-kombify domain.
@@ -1047,76 +957,6 @@ const (
 	NetEnvUnknown NetworkEnvironment = "unknown"
 )
 
-// DockerCapabilities represents detected Docker runtime capabilities.
-// Written by `stackkit prepare` and read by `stackkit generate`.
-type DockerCapabilities struct {
-	BridgeNetworking bool   `json:"bridgeNetworking"`
-	Iptables         bool   `json:"iptables"`
-	StorageDriver    string `json:"storageDriver"`
-
-	// Docker runtime functionality — false when the kernel blocks unshare/namespaces
-	// (e.g. OpenVZ containers), making Docker unable to run any containers.
-	DockerFunctional bool   `json:"dockerFunctional"`
-	RuntimeError     string `json:"runtimeError,omitempty"`
-
-	// VPS environment detection
-	VirtualizationType string            `json:"virtualizationType,omitempty"` // "kvm", "openvz", "lxc", "none"
-	CompatibilityTier  CompatibilityTier `json:"compatibilityTier,omitempty"`  // "full", "degraded", "incompatible"
-	UnshareAvailable   bool              `json:"unshareAvailable"`
-	CgroupVersion      string            `json:"cgroupVersion,omitempty"` // "v1", "v2"
-	MemoryLimits       bool              `json:"memoryLimits"`            // false when nested Docker cannot apply cgroup memory limits
-
-	// DNS and image pre-pull status (troubleshooting engine)
-	DNSWorking      bool     `json:"dnsWorking"`
-	DNSFix          string   `json:"dnsFix,omitempty"` // "none", "daemon-json", "host-prepull"
-	PrePulledImages []string `json:"prePulledImages,omitempty"`
-	PrePullFailed   []string `json:"prePullFailed,omitempty"`
-
-	// Disk space (detected during prepare)
-	DiskTotalGB float64 `json:"diskTotalGB,omitempty"`
-	DiskAvailGB float64 `json:"diskAvailGB,omitempty"`
-	DiskMount   string  `json:"diskMount,omitempty"`   // mount point checked (e.g. "/" or "/var/lib/docker")
-	LVMDetected bool    `json:"lvmDetected,omitempty"` // root is on LVM
-	LVMExtended bool    `json:"lvmExtended,omitempty"` // auto-extended during prepare
-
-	// Hardware profile (detected during prepare)
-	CPUCores int     `json:"cpuCores,omitempty"`
-	MemoryGB float64 `json:"memoryGB,omitempty"`
-
-	// Resolved NodeContext from legacy host observation (never native v2 authoring).
-	ResolvedContext NodeContext `json:"resolvedContext,omitempty"` // "local", "cloud", "pi"
-
-	// Network environment detection (lower-level detail feeding into context resolution)
-	NetworkEnv         NetworkEnvironment `json:"networkEnv,omitempty"`         // "home", "vps", "cloud", "unknown"
-	PublicIP           string             `json:"publicIP,omitempty"`           // External IP (empty if detection failed)
-	PrivateIP          string             `json:"privateIP,omitempty"`          // LAN/internal IP
-	IsNAT              bool               `json:"isNAT,omitempty"`              // true if behind NAT (private/local target)
-	HasPublicInterface bool               `json:"hasPublicInterface,omitempty"` // true if a network interface has a public IP directly
-
-	// Block devices and storage resolution
-	BlockDevices      []BlockDevice      `json:"blockDevices,omitempty"`
-	StorageResolution *StorageResolution `json:"storageResolution,omitempty"`
-}
-
-// BlockDevice represents a detected block device on the host.
-type BlockDevice struct {
-	Name       string  `json:"name"`
-	Path       string  `json:"path"`
-	SizeGB     float64 `json:"sizeGB"`
-	Type       string  `json:"type"` // "disk", "part"
-	Mountpoint string  `json:"mountpoint"`
-	FSType     string  `json:"fstype"`
-	Model      string  `json:"model"`
-	Removable  bool    `json:"removable"`
-}
-
-// StorageResolution records the strategy chosen to resolve insufficient storage.
-type StorageResolution struct {
-	Strategy string `json:"strategy"` // "none", "external-device", "tier-downgrade", "force"
-	Device   string `json:"device,omitempty"`
-	Mount    string `json:"mount,omitempty"`
-}
-
 // InstanceRegistration is the payload sent to kombify when a stackkit-server
 // registers itself for Direct Connect (Cloudflare Edge proxies directly to it).
 type InstanceRegistration struct {
@@ -1202,25 +1042,6 @@ func IsDraftPAAS(paas string) bool {
 // the value. This includes draft adapters used by focused contract tests.
 func IsSupportedPAAS(paas string) bool {
 	return IsStandardPAAS(paas) || IsDraftPAAS(paas)
-}
-
-// IsExperimentalPAAS reports whether the platform exists only as a constrained
-// nonstandard mode rather than a normal StackKit default.
-func IsExperimentalPAAS(paas string) bool {
-	return paas == PAASDockge
-}
-
-// SystemInfo represents system information from a node
-type SystemInfo struct {
-	Hostname      string `json:"hostname"`
-	OS            string `json:"os"`
-	OSVersion     string `json:"osVersion"`
-	Arch          string `json:"arch"`
-	CPUCores      int    `json:"cpuCores"`
-	MemoryMB      int    `json:"memoryMB"`
-	DiskGB        int    `json:"diskGB"`
-	DockerVersion string `json:"dockerVersion,omitempty"`
-	TofuVersion   string `json:"tofuVersion,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -1313,10 +1134,9 @@ type RateLimitSpec struct {
 type BackupSpec struct {
 	// Enabled activates backups (default true via CUE).
 	Enabled *bool `yaml:"enabled,omitempty" json:"enabled,omitempty"`
-	// Engine: "kopia" or transitional "restic-import".
+	// Engine: "kopia".
 	Engine string `yaml:"engine,omitempty" json:"engine,omitempty"`
-	// Backend is a legacy alias for Engine. Only "kopia" and "restic-import"
-	// are valid; Restic/Borg/Rclone are no longer active StackKits engines.
+	// Backend is a legacy alias for Engine. Only "kopia" is valid.
 	Backend string `yaml:"backend,omitempty" json:"backend,omitempty"`
 	// Schedule in cron format (default derived from compute tier).
 	Schedule string `yaml:"schedule,omitempty" json:"schedule,omitempty"`

@@ -298,6 +298,30 @@
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
     {
+      "name": "nodeRef",
+      "description": "Exact node id in this StackSpec.",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+    },
+    {
+      "name": "specHash",
+      "description": "Canonical StackSpec hash the relocation candidate was authored from.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    {
+      "name": "portableConfigurationDigest",
+      "description": "Canonical digest of the portable application configuration.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    {
+      "name": "targetFingerprint",
+      "description": "Full SHA-256 of the destination node's transfer signing key.",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    {
+      "name": "targetOutcomeFile",
+      "description": "Path to the destination Owner-signed transfer outcome."
+    },
+    {
       "name": "progressFile",
       "description": "Path the rollout event JSONL is written to; never `-` together with --json."
     },
@@ -691,6 +715,277 @@
       "events": [],
       "modes": {
         "standard": "denied",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "application-relocation.abort",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the destination node, restore the placement recorded when the relocation was admitted and sign the stopped outcome. The destination runtime stays stopped and held, with its data, so the source can resume with transfer-resume. The application stays in the shared StackSpec. transfer-abort is refused for this admission because that command deletes receiving intent.",
+      "command": "stackkit backup relocate-abort",
+      "argv": [
+        "backup",
+        "relocate-abort",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--source-fingerprint",
+        "{sourceFingerprint}",
+        "--transfer-id",
+        "{transferId}",
+        "--archive-sha256",
+        "{archiveSha256}",
+        "--expected-plan-hash",
+        "{planHash}",
+        "--capability",
+        "{capabilityFile}",
+        "--owner-approve"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-transfer.retire",
+        "trustImported": true,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        },
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-outcome/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Signed stopped outcome. The prior placement is restored."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "application-relocation.admit",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the destination node, persist and generate a relocation candidate that rewrites placement inside this StackSpec, then issue the destination admission. The encrypted archive, Owner-signed receipts and destination readback are the existing transfer-export, transport, transfer-prepare and transfer-import steps. This command does not add or delete an application.",
+      "command": "stackkit backup relocate-target",
+      "argv": [
+        "backup",
+        "relocate-target",
+        "--candidate-spec",
+        "{candidateSpecFile}",
+        "--expected-spec-hash",
+        "{specHash}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--portable-configuration-digest",
+        "{portableConfigurationDigest}",
+        "--capability",
+        "{capabilityFile}"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--expected-plan-hash",
+            "{planHash}"
+          ],
+          "description": "Exact plan hash the destination must generate; omit to accept the plan this admission generates."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-transfer.receive",
+        "trustImported": true,
+        "ownerApproval": false,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        },
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-destination/v1",
+          "schema": "internal/backuplifecycle/application_transfer.go",
+          "description": "Signed destination admission. There is no command-result envelope."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "application-relocation.candidate",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Author a candidate that moves one selected application, or one use case, onto another node of the same StackSpec and takes its data placement with it. The application stays in the shared intent. This does not apply the candidate or touch another node.",
+      "command": "stackkit backup relocate-candidate",
+      "argv": [
+        "backup",
+        "relocate-candidate",
+        "--node",
+        "{nodeRef}",
+        "--output",
+        "{candidateSpecFile}"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--use-case",
+            "{useCase}"
+          ],
+          "description": "Every currently selected member of this catalog use case, moved as one unit."
+        },
+        {
+          "argv": [
+            "--workload",
+            "{workloadRef}"
+          ],
+          "description": "One selected application; repeat for a partial selection that does not split a shared node network."
+        }
+      ],
+      "mutates": false,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-relocation-candidate/v1",
+          "schema": "cmd/stackkit/commands/backup_relocate.go",
+          "description": "Command-result data naming the candidate path, its spec hash, the destination node and the workloads whose placement changed. The active StackSpec is untouched."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.retire-runtime",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the source node, after the destination's activated outcome is verified, remove only this node's runtime for the relocated applications and adopt the authored placement. Data stays. The application is not deleted from the shared StackSpec. The source stays stopped until this verified adoption.",
+      "command": "stackkit backup relocate-finish",
+      "argv": [
+        "backup",
+        "relocate-finish",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--target-outcome",
+        "{targetOutcomeFile}",
+        "--target-fingerprint",
+        "{targetFingerprint}",
+        "--candidate-spec",
+        "{candidateSpecFile}",
+        "--capability",
+        "{capabilityFile}",
+        "--owner-approve"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-transfer.retire",
+        "trustImported": true,
+        "ownerApproval": true,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        },
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        },
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt."
+        },
+        {
+          "placeholder": "targetOutcomeFile",
+          "schemaVersion": "stackkit.application-transfer-outcome/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Destination Owner-signed activated outcome."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-relocation-source-finish/v1",
+          "schema": "cmd/stackkit/commands/backup_relocate.go",
+          "description": "Raw result with sourceState relocated-runtime-retired and intentRetained true. There is no command-result envelope."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
         "advanced": "capability"
       }
     },

@@ -378,7 +378,7 @@ func (o *osMarketplaceOperations) ApplyMarketplace(ctx context.Context, d archit
 // verifyMarketplaceImagePin reads one component's running container back and
 // compares its image with the selected pin. It only reads, so the post-start
 // readiness retry may repeat it while a recreated container settles.
-func (o *osMarketplaceOperations) verifyMarketplaceImagePin(ctx context.Context, directory string, image architecturev2renderer.KomodoBootstrapImage) error {
+func (o *osMarketplaceOperations) verifyMarketplaceImagePin(ctx context.Context, directory string, image architecturev2renderer.MarketplaceComponentImage) error {
 	raw, err := o.compose(ctx, directory, nil, "ps", "--quiet", image.ID)
 	if err != nil {
 		return err

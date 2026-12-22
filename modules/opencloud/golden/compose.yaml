@@ -16,12 +16,33 @@ services:
                     cpus: "1"
                 reservations:
                     memory: 1g
+        entrypoint:
+            - /bin/sh
+            - -ec
+            - |
+              #!/bin/sh
+              set -eu
+              config_dir=$${OC_CONFIG_DIR:-/etc/opencloud}
+              if [ ! -f "$$config_dir/opencloud.yaml" ]; then
+                if [ -z "$${IDM_ADMIN_PASSWORD:-}" ]; then
+                  printf '%s\n' 'OpenCloud bootstrap material is absent from node custody.' >&2
+                  exit 1
+                fi
+                if ! opencloud init >/dev/null 2>&1; then
+                  unset IDM_ADMIN_PASSWORD
+                  printf '%s\n' 'OpenCloud initial configuration failed; the server was not started.' >&2
+                  exit 1
+                fi
+              fi
+              unset IDM_ADMIN_PASSWORD
+              exec opencloud server
         environment:
             IDM_ADMIN_PASSWORD: ${STACKKIT_SECRET_OPENCLOUD_IDM_ADMIN_PASSWORD:?required}
             IDM_CREATE_DEMO_USERS: "false"
             OC_BASE_DATA_PATH: /var/lib/opencloud
             OC_CONFIG_DIR: /etc/opencloud
             OC_INSECURE: "false"
+            OC_URL: https://files.home.example/
             PROXY_ENABLE_BASIC_AUTH: "false"
             PROXY_TLS: "false"
         volumes:
@@ -37,7 +58,7 @@ services:
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: files-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-files
             io.stackkit.route.id: files-remote-private

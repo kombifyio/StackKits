@@ -31,6 +31,7 @@ type inspectedRuntimeContainer struct {
 	Name   string `json:"Name"`
 	Config struct {
 		Labels map[string]string `json:"Labels"`
+		User   string            `json:"User"`
 	} `json:"Config"`
 	HostConfig struct {
 		PortBindings map[string][]hostPortBinding `json:"PortBindings"`
@@ -239,17 +240,35 @@ func currentWorkspaceOwnsContainerListener(
 	// this workspace's Compose file for the claimed service is what turns that
 	// claim into proof: a container that did not come from this definition
 	// cannot reproduce its config hash.
-	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, filepath.Join(runtimeDir, "compose.yaml"), project, service, false, cache)
-	if !ok || labels["com.docker.compose.config-hash"] != expectedHash {
+	compose := filepath.Join(runtimeDir, "compose.yaml")
+	claimed := labels["com.docker.compose.config-hash"]
+	// Only the core's own project, running as root, can be that server.
+	rootServer := service == "stackkit-server" && container.Config.User == rootServerUser &&
+		isKitCoreRuntimeDirectory(root, runtimeDir) && project == "stackkit-"+filepath.Base(runtimeDir)
+	expectedHash, ok := runtimeConfigHashCached(ctx, root, runtimeDir, compose, project, service, false, cache)
+	if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, compose, project, claimed, false)) {
 		if priorCompose == "" || !isKitCoreRuntimeDirectory(root, runtimeDir) || !filepath.IsAbs(priorCompose) {
 			return false
 		}
 		expectedHash, ok = runtimeConfigHashCached(ctx, root, runtimeDir, priorCompose, project, service, true, cache)
-		if !ok || labels["com.docker.compose.config-hash"] != expectedHash {
+		if (!ok || claimed != expectedHash) && (!rootServer || !startedAsRootBeforeHandBack(ctx, root, runtimeDir, priorCompose, project, claimed, true)) {
 			return false
 		}
 	}
 	return publishesHostListener(container, listener)
+}
+
+const rootServerUser = "0:0"
+
+// startedAsRootBeforeHandBack recognises the core's own stackkit-server that a
+// first root Apply started as root before the installer gave the workspace to
+// its account (platform-nx6wbo). The server account is part of the config hash
+// and is read from the custody owner, so that hand-back alone made the running
+// server look foreign and refused the very Apply that repairs it. Everything
+// else in the definition must still reproduce the container's hash.
+func startedAsRootBeforeHandBack(ctx context.Context, root, runtimeDir, composePath, project, claimed string, projectDirectory bool) bool {
+	hash, ok := runtimeConfigHashWithFile(ctx, root, runtimeDir, composePath, project, "stackkit-server", projectDirectory, localevidence.StackKitServerUserEnv+"="+rootServerUser)
+	return ok && hash == claimed
 }
 
 // isKitCoreRuntimeDirectory reports whether runtimeDir is the runtime of a
@@ -438,12 +457,12 @@ func parseComposeServiceHashes(raw []byte) map[string]string {
 	return hashes
 }
 
-func runtimeConfigHashWithFile(ctx context.Context, root, runtimeDir, composePath, project, service string, projectDirectory bool) (string, bool) {
+func runtimeConfigHashWithFile(ctx context.Context, root, runtimeDir, composePath, project, service string, projectDirectory bool, overrides ...string) (string, bool) {
 	interpolation, err := localevidence.ComposeInterpolationEnvironment(root)
 	if err != nil {
 		return "", false
 	}
-	environment := append(os.Environ(), interpolation...)
+	environment := append(append(os.Environ(), interpolation...), overrides...)
 	args := []string{"compose", "--project-name", project}
 	if projectDirectory {
 		args = append(args, "--project-directory", runtimeDir)

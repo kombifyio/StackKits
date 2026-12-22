@@ -42,7 +42,7 @@ func (s *Service) MaterializeApplicationTransferAddition(raw []byte, application
 	}
 	for _, id := range ids {
 		if _, exists := selected.Workloads[id]; exists {
-			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("application %s is already selected on the receiving node; a transfer adds only new applications", id), nil)
+			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("application %s is already selected; a transfer adds it only on another StackSpec. Relocate it between nodes of this StackSpec with stackkit backup relocate-candidate", id), nil)
 		}
 	}
 	for _, id := range ids {

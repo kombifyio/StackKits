@@ -15,6 +15,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
@@ -30,13 +31,7 @@ type osCloudCoreOperations struct {
 }
 
 func NewOSCloudCoreOperations(workspaceRoot string) (CloudCoreOperations, error) {
-	return newOSCloudCoreOperations(workspaceRoot, "cloud-core")
-}
-
-// NewOSCloudStandaloneCoreOperations uses the same lifecycle with separate
-// project and artifact custody; it never adopts an existing PaaS core.
-func NewOSCloudStandaloneCoreOperations(workspaceRoot string) (CloudCoreOperations, error) {
-	return newOSCloudCoreOperations(workspaceRoot, "cloud-core-standalone")
+	return newOSCloudCoreOperations(workspaceRoot, cloudStandaloneCoreRuntimeName)
 }
 
 // NewOSCloudJoinedCoreOperations runs the joined core of a Modern Homelab's
@@ -47,7 +42,13 @@ func NewOSCloudJoinedCoreOperations(workspaceRoot string) (CloudCoreOperations, 
 	return newOSCloudCoreOperations(workspaceRoot, cloudJoinedCoreRuntimeName)
 }
 
-const cloudJoinedCoreRuntimeName = "cloud-core-joined"
+const (
+	cloudStandaloneCoreRuntimeName = "cloud-core-standalone"
+	cloudJoinedCoreRuntimeName     = "cloud-core-joined"
+	// retiredCloudCoreRuntimeName held the Full-Core Cloud Kit (Coolify
+	// 4.1.2). No profile owns it; a workspace that still has it is refused.
+	retiredCloudCoreRuntimeName = "cloud-core"
+)
 
 func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOperations, error) {
 	absolute, err := filepath.Abs(workspaceRoot)
@@ -60,7 +61,7 @@ func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOpera
 	}
 	operations := &osCloudCoreOperations{
 		workspaceRoot: filepath.Clean(absolute), runtimeName: runtimeName,
-		runner: osCloudCoreProcessRunner{}, prober: osBasementCoreProber{},
+		runner: osCloudCoreProcessRunner{}, prober: osCloudCoreProber{},
 		serverBinary: releaseStackKitServerBinary,
 	}
 	if runtimeName != cloudJoinedCoreRuntimeName {
@@ -268,6 +269,12 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 	}
 	if err := o.waitUntilReady(ctx, composePath, project); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
+	}
+	if err := identity.RecordHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the plan: %w", err)
+	}
+	if err := identity.ReconcileHomeJoinedClients(ctx, o.workspaceRoot, nil); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("end the sign-in clients of servers that are no longer joined: %w", err)
 	}
 	return pocketidruntime.Complete(ctx, o.workspaceRoot, "stackkit-"+o.name(), project.Definition, binding)
 }
@@ -493,12 +500,12 @@ func (o *osCloudCoreOperations) ready(ctx context.Context) error {
 // cloudCoreRuntimeNames are the runtime directories of the closed Cloud core
 // set; their Compose projects are "stackkit-" + name.
 var (
-	cloudCoreRuntimeNames    = []string{"cloud-core", "cloud-core-standalone", cloudJoinedCoreRuntimeName}
-	cloudCoreComposeProjects = []string{"stackkit-cloud-core", "stackkit-cloud-core-standalone", "stackkit-" + cloudJoinedCoreRuntimeName}
+	cloudCoreRuntimeNames    = []string{cloudStandaloneCoreRuntimeName, cloudJoinedCoreRuntimeName}
+	cloudCoreComposeProjects = []string{"stackkit-" + cloudStandaloneCoreRuntimeName, "stackkit-" + cloudJoinedCoreRuntimeName}
 )
 
 func (o *osCloudCoreOperations) persistCompose(project CloudCoreProject) (string, error) {
-	for _, other := range cloudCoreRuntimeNames {
+	for _, other := range append([]string{retiredCloudCoreRuntimeName}, cloudCoreRuntimeNames...) {
 		if other == o.name() {
 			continue
 		}
@@ -546,17 +553,14 @@ func cloudCoreComposeArgs(composePath, operation string) []string {
 
 func (o *osCloudCoreOperations) name() string {
 	if o.runtimeName == "" {
-		return "cloud-core"
+		return cloudStandaloneCoreRuntimeName
 	}
 	return o.runtimeName
 }
 
 func (o *osCloudCoreOperations) validateModule(project CloudCoreProject) error {
-	expected := cloudCoreModuleRef
-	switch o.name() {
-	case "cloud-core-standalone":
-		expected = cloudStandaloneCoreModuleRef
-	case cloudJoinedCoreRuntimeName:
+	expected := cloudStandaloneCoreModuleRef
+	if o.joined() {
 		expected = cloudJoinedCoreModuleRef
 	}
 	if project.ModuleRef != expected {
@@ -634,7 +638,18 @@ func validCloudSessionComposeArgs(args []string, directory string) bool {
 		slices.Equal(args[7:], []string{"ps", "--all", "--format", "json"})
 }
 
+// osCloudCoreProber probes the Cloud core's loopback listeners directly.
+// Unlike the Home router (whose port 8080 is confined to container loopback and
+// read via routerdiagnostics.ReadHome on stackkit-basement-core), every Cloud
+// core variant publishes 127.0.0.1:8080:8080 on host loopback.
+type osCloudCoreProber struct{}
+
+func (osCloudCoreProber) Probe(ctx context.Context, expectation BasementCoreHealthExpectation) error {
+	return probeLocalCoreEndpoint(ctx, expectation)
+}
+
 var (
 	_ CloudCoreOperations       = (*osCloudCoreOperations)(nil)
 	_ basementCoreProcessRunner = osCloudCoreProcessRunner{}
+	_ basementCoreProber        = osCloudCoreProber{}
 )

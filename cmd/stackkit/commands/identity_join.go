@@ -53,7 +53,7 @@ func init() {
 	zone.AddCommand(newIdentityJoinZoneSiteCommand(), newIdentityJoinZoneInstallCommand())
 	join.AddCommand(newIdentityJoinRequestCommand(), newIdentityJoinApproveCommand(), newIdentityJoinInstallCommand(),
 		newIdentityJoinRenewCommand(), newIdentityJoinInstallRenewalCommand(),
-		newIdentityJoinStatusCommand(), newIdentityJoinRemoveCommand(), newIdentityJoinLeaveCommand(), client, zone)
+		newIdentityJoinStatusCommand(), newIdentityJoinRemoveCommand(), newIdentityJoinLeaveCommand(), client, newIdentityJoinAppCommand(), zone)
 	identityCmd.AddCommand(join)
 }
 
@@ -179,7 +179,9 @@ func newIdentityJoinRenewCommand() *cobra.Command {
 		Long: "Re-sign the member's trust bundle for the client key the Owner approved at join, for the hostnames this Home's " +
 			"plan now routes from the member, valid for 90 days. Refused unless the member's joined-server entry is current, " +
 			"its key pin is Owner-confirmed for the key the join was approved under, and this Home's certificate for that key " +
-			"is valid. The member installs it with identity join install-renewal.",
+			"is valid. The member installs it with identity join install-renewal. A member Home has not joined yet gets, " +
+			"instead of a bundle, the document {schema: " + identity.MemberRenewalOutcomeSchema + ", outcome: " +
+			identity.MemberRenewalNotIdentityJoined + ", server}.",
 		SilenceUsage: true, SilenceErrors: true, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ref := strings.TrimSpace(server)
@@ -204,7 +206,12 @@ func newIdentityJoinRenewCommand() *cobra.Command {
 				}
 				bundle, err = identity.RenewHomeMemberJoin(root, ref, issuer, hostnames, time.Now())
 				return err
-			}); err != nil {
+			}); errors.Is(err, identity.ErrMemberNotIdentityJoined) {
+				// Nothing to renew yet: say so in a document, not an error.
+				return writeIdentityJoinDocument(cmd, out, map[string]string{
+					"schema": identity.MemberRenewalOutcomeSchema, "outcome": identity.MemberRenewalNotIdentityJoined, "server": ref,
+				})
+			} else if err != nil {
 				return err
 			}
 			return writeIdentityJoinDocument(cmd, out, bundle)
@@ -336,15 +343,18 @@ func newIdentityJoinStatusCommand() *cobra.Command {
 func newIdentityJoinRemoveCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "remove <server-ref>",
-		Short: "At the Authority: end a joined server's trust",
+		Short: "At the Authority: end a joined server's trust and its sign-in clients",
 		Long: "Refuse the server's verification-state reads at once: it opens no new browser session, and every " +
-			"credential it still accepts expires within the one hour credential lifetime.",
+			"credential it still accepts expires within the one hour credential lifetime. The sign-in clients of the " +
+			"server and of its applications are deleted in the Authority's Pocket ID, so nobody signs in there again. " +
+			"If Pocket ID does not confirm that, the command fails and the server stays removed; run it again to finish.",
 		SilenceUsage: true, SilenceErrors: true, Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := identity.RemoveHomeJoinedServer(getWorkDir(), strings.TrimSpace(args[0]), time.Now()); err != nil {
+			clients, err := identity.EndHomeJoinedServer(commandContext(cmd), getWorkDir(), strings.TrimSpace(args[0]), time.Now())
+			if err != nil {
 				return err
 			}
-			return writeDeviceJSON(cmd.OutOrStdout(), map[string]any{"removed": strings.TrimSpace(args[0])})
+			return writeDeviceJSON(cmd.OutOrStdout(), map[string]any{"removed": strings.TrimSpace(args[0]), "signInClients": clients})
 		},
 	}
 }

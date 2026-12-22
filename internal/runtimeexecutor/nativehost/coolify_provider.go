@@ -10,7 +10,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"gopkg.in/yaml.v3"

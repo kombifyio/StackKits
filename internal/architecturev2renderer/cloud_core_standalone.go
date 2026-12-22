@@ -31,11 +31,8 @@ type cloudCoreEndpointProfile struct {
 	ingressAuth string
 }
 
-// cloudCoreRenderProfile contains the invariant portions shared by the
-// existing PaaS-bearing Cloud renderer and the standalone Cloud renderer.
-// The renderer contract, module identity, graph, route set, and Compose
-// function remain profile-owned so an explicit existing plan cannot silently
-// switch graphs.
+// cloudCoreRenderProfile holds the module identity, component graph, route set
+// and Compose function one Cloud core renderer admits.
 type cloudCoreRenderProfile struct {
 	displayName       string
 	moduleID          string
@@ -50,31 +47,6 @@ type cloudCoreRenderProfile struct {
 	allowedExposures  []string
 	componentValidate func([]byte, string) error
 	renderCompose     func(string, string) []byte
-}
-
-func cloudCoreRenderProfileForCloudCore() cloudCoreRenderProfile {
-	return cloudCoreRenderProfile{
-		displayName:      "Cloud core",
-		moduleID:         cloudCoreModuleID,
-		unitID:           cloudCoreComposeUnitID,
-		outputRef:        cloudCoreComposeOutputRef,
-		runtimeEngine:    "docker",
-		imageRef:         "ghcr.io/coollabsio/coolify:4.1.2",
-		imageDigest:      "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f",
-		entryComponent:   "coolify",
-		componentsJSON:   func() string { return cloudCoreComponentsJSON },
-		allowedExposures: []string{"public", "remote-private"},
-		serviceEndpoints: map[string]cloudCoreEndpointProfile{
-			"base":    {port: 80, healthRef: "cloud-hub-http", privilege: "admin", ingressAuth: "forward-auth"},
-			"id":      {port: 1411, healthRef: "cloud-pocketid-http", privilege: "sign-in", ingressAuth: "none"},
-			"auth":    {port: 3000, healthRef: "cloud-tinyauth-http", privilege: "sign-in", ingressAuth: "none"},
-			"coolify": {port: 8080, healthRef: "cloud-coolify-http", privilege: "admin", ingressAuth: "forward-auth"},
-		},
-		componentValidate: validateCloudCoreComponents,
-		renderCompose: func(domain, prefix string) []byte {
-			return RenderCloudCoreComposeForAddress(domain, prefix)
-		},
-	}
 }
 
 func cloudStandaloneCoreRenderProfile() cloudCoreRenderProfile {
@@ -187,8 +159,7 @@ func renderCloudCoreUnit(ctx context.Context, unit RenderUnit, contract Renderer
 }
 
 // CloudStandaloneCoreComposeRendererContract returns the distinct renderer
-// identity for the no-PaaS Cloud core. The existing Cloud contract remains
-// unchanged for explicit PaaS-bearing selections.
+// identity of the Cloud core.
 func CloudStandaloneCoreComposeRendererContract() RendererContract {
 	sum := sha256Bytes([]byte(cloudStandaloneCoreComposeSchema + tinyAuthRouteACLContractSalt))
 	return RendererContract{
@@ -202,20 +173,20 @@ var cloudStandaloneCoreServiceContracts = sync.OnceValue(func() []BasementCoreSe
 })
 
 // CloudStandaloneCoreServiceContracts returns the pinned services in
-// stable ID order. The hub keeps the existing nginx image and digest as the
-// standalone runtime entry component.
+// stable ID order. The hub is the
+// runtime entry component.
 func CloudStandaloneCoreServiceContracts() []BasementCoreServiceContract {
 	return slices.Clone(cloudStandaloneCoreServiceContracts())
 }
 
 // RenderCloudStandaloneCoreComposeForDomain renders the standalone Cloud
-// graph for a resolved domain without selecting or embedding a PaaS adapter.
+// graph for a resolved domain.
 func RenderCloudStandaloneCoreComposeForDomain(domain string) []byte {
 	return RenderCloudStandaloneCoreComposeForAddress(domain, "")
 }
 
-// RenderCloudStandaloneCoreComposeForAddress renders the standalone graph with
-// the same prefix substitution rules as the existing Cloud renderer.
+// RenderCloudStandaloneCoreComposeForAddress renders the standalone graph and
+// substitutes the optional subdomain prefix.
 func RenderCloudStandaloneCoreComposeForAddress(domain, prefix string) []byte {
 	if !basementDomainPattern.MatchString(domain) {
 		return nil
@@ -311,12 +282,7 @@ func renderCloudComposeForAddress(compose, domain, prefix string, serviceRefs []
 var cloudStandaloneCoreCompose = sync.OnceValue(buildCloudStandaloneCoreCompose)
 
 var cloudStandaloneCoreComponentsJSON = sync.OnceValue(func() string {
-	return withCloudKopiaComponent(filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
-		"coolify":          {},
-		"coolify-postgres": {},
-		"coolify-redis":    {},
-		"coolify-realtime": {},
-	}))
+	return withCloudKopiaComponent(cloudCoreComponentsJSON)
 })
 
 func withCloudKopiaComponent(source string) string {
@@ -393,24 +359,7 @@ func filterCloudCoreComponentsJSON(source string, removed map[string]struct{}) s
 }
 
 func buildCloudStandaloneCoreCompose() string {
-	compose := filterCloudComposeMapping(cloudCoreCompose, "services", map[string]struct{}{
-		"coolify":          {},
-		"coolify-postgres": {},
-		"coolify-redis":    {},
-		"coolify-realtime": {},
-	})
-	compose = filterCloudComposeMapping(compose, "volumes", map[string]struct{}{
-		"coolify-data":          {},
-		"coolify-ssh":           {},
-		"coolify-applications":  {},
-		"coolify-databases":     {},
-		"coolify-services":      {},
-		"coolify-backups":       {},
-		"coolify-postgres-data": {},
-		"coolify-redis-data":    {},
-	})
-	compose = strings.ReplaceAll(compose, `<li><a href="https://coolify.{{STACKKIT_DOMAIN}}">Coolify</a></li>`, "")
-	compose = strings.ReplaceAll(compose, "name: stackkit-cloud-core", "name: stackkit-cloud-core-standalone")
+	compose := strings.ReplaceAll(cloudCoreCompose, "name: stackkit-cloud-core", "name: stackkit-cloud-core-standalone")
 	compose = strings.ReplaceAll(compose, "name: stackkit-cloud-control", "name: stackkit-cloud-control-standalone")
 	return withCloudKopiaCompose(compose)
 }

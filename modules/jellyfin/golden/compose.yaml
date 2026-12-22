@@ -1,7 +1,7 @@
 name: stackkit-media-main
 services:
     jellyfin:
-        image: docker.io/jellyfin/jellyfin:12.1@sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e
+        image: docker.io/jellyfin/jellyfin:12.4@sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771
         restart: unless-stopped
         logging:
             driver: json-file
@@ -29,7 +29,7 @@ services:
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: media-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-media
             io.stackkit.route.id: media-remote-private

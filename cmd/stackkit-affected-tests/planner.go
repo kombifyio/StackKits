@@ -438,16 +438,6 @@ func buildPlan(input plannerInput) testPlan {
 			))
 		}
 	}
-	// Per-kit templates are generated copies of foundation/templates. Editing either
-	// side is the only way they can diverge, and nothing else in the plan would
-	// notice: template files are not Go and not CUE, so they would otherwise
-	// classify as unknown and receive hygiene checks only.
-	if anyPathUnder(files, "foundation/templates/", "basement-kit/templates/", "cloud-kit/templates/") {
-		const templatesPattern = "./internal/kittemplates"
-		goSelection.Changed = sortedUnique(append(goSelection.Changed, templatesPattern))
-		goSelection.CompileOnly = withoutString(goSelection.CompileOnly, templatesPattern)
-		goSelection.Reverse = withoutString(goSelection.Reverse, templatesPattern)
-	}
 	goPatterns := sortedUnique(append(append(append([]string(nil), goSelection.Changed...), goSelection.CompileOnly...), goSelection.Reverse...))
 	classes.GoPackages = append([]string(nil), goPatterns...)
 	commands = append(commands, affectedGoCommands(goSelection, focusedTests, testTags)...)
@@ -881,7 +871,7 @@ func classifyFiles(files []string) classification {
 
 		if strings.HasSuffix(file, ".cue") {
 			switch top {
-			case "foundation", "base", "cue.mod", "schemas", "architecture", "addons", "platforms":
+			case "foundation", "base", "cue.mod", "schemas", "architecture", "addons":
 				result.CUEShared = true
 				known = true
 			case "modules":

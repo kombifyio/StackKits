@@ -24,12 +24,12 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -146,20 +146,17 @@ type Error struct {
 func (e *Error) Error() string { return e.Message }
 
 // runtimeCommandRequest is the fully bounded adapter invocation derived from
-// one canonical ResolvedPlan service-control declaration. RuntimeProject is the
-// physical Compose project of a Dokploy-managed workload and is empty for every
-// other adapter.
+// one canonical ResolvedPlan service-control declaration.
 type runtimeCommandRequest struct {
-	Workspace      string
-	CustodyDigest  string
-	Adapter        string
-	RuntimeRef     string
-	ComposePath    string
-	ExternalID     string
-	RuntimeProject string
-	HTTPConfig     platformdeploy.HTTPConfig
-	Args           []string
-	ComponentRefs  []string
+	Workspace     string
+	CustodyDigest string
+	Adapter       string
+	RuntimeRef    string
+	ComposePath   string
+	ExternalID    string
+	HTTPConfig    platformdeploy.HTTPConfig
+	Args          []string
+	ComponentRefs []string
 }
 
 type runtimeCommandOutput struct {
@@ -273,7 +270,7 @@ func (c *Controller) mutateLocked(ctx context.Context, result Result) (Result, e
 		return result, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "service action failed: " + logging.RedactText(err.Error())}
 	}
 	observed := strings.TrimSpace(actionOutput.ObservedState)
-	if target.Adapter == "compose" || target.Adapter == applicationComposeAdapter || target.Adapter == dokployServiceAdapter {
+	if target.Adapter == "compose" || target.Adapter == applicationComposeAdapter {
 		observed, err = c.observe(ctx, target, definition.ComponentRefs)
 		if err != nil {
 			return result, err
@@ -430,6 +427,41 @@ func requireProjectStartAllowed(workspace string, plan *generationartifact.Verif
 	return &Error{ReasonCode: ReasonServiceStopped, Message: "this operation could start a service the owner stopped"}
 }
 
+// StoppedComponents returns the Compose components of every service the owner
+// stopped, by physical Compose project. It only names containers and authorizes
+// nothing, so it reads the generated plan by its own hash without the CUE
+// verification a mutation needs. A stop whose plan binding went stale counts.
+func StoppedComponents(workspace string) (map[string][]string, error) {
+	state, exists, err := readSignedStateIfExists(workspace, ownerSigner{})
+	if err != nil || !exists {
+		return nil, err
+	}
+	stopped := map[string][]string{}
+	var authority runtimeAuthority
+	for key, desired := range state.Services {
+		if desired.State != DesiredStopped {
+			continue
+		}
+		if authority.Services == nil {
+			raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(defaultPlanPath)))
+			if err != nil {
+				return nil, err
+			}
+			if _, err := resolvedplan.DecodeCanonicalPlan(raw); err != nil {
+				return nil, err
+			}
+			if authority, err = projectServiceAuthority(raw); err != nil {
+				return nil, err
+			}
+		}
+		if definition, selected := authority.Services[key]; selected {
+			project := "stackkit-" + definition.RuntimeRef
+			stopped[project] = append(stopped[project], definition.ComponentRefs...)
+		}
+	}
+	return stopped, nil
+}
+
 // ReconcileAfterApply reapplies durable stopped intent through the declared adapter.
 // Changes to selected services invalidate their stopped intent fail-closed.
 // A narrower Apply leaves signed intent for unselected services untouched.
@@ -481,18 +513,15 @@ type runtimeAuthority struct {
 	Services            map[string]serviceDefinition
 }
 
-// runtimeTarget is the resolved runtime of one declared service. RuntimeProject
-// is the signed physical Compose project of a Dokploy workload and is empty for
-// every other adapter.
+// runtimeTarget is the resolved runtime of one declared service.
 type runtimeTarget struct {
-	Workspace      string
-	CustodyDigest  string
-	Adapter        string
-	RuntimeRef     string
-	ComposePath    string
-	ExternalID     string
-	RuntimeProject string
-	HTTPConfig     platformdeploy.HTTPConfig
+	Workspace     string
+	CustodyDigest string
+	Adapter       string
+	RuntimeRef    string
+	ComposePath   string
+	ExternalID    string
+	HTTPConfig    platformdeploy.HTTPConfig
 }
 
 func (c *Controller) authority() (runtimeAuthority, error) {
@@ -591,7 +620,7 @@ func normalizeServiceDefinition(candidate serviceDefinition) (serviceDefinition,
 	if !contractIDPattern.MatchString(candidate.Key) || !contractIDPattern.MatchString(candidate.ServiceRef) || !contractIDPattern.MatchString(candidate.RuntimeRef) {
 		return serviceDefinition{}, errors.New("canonical ResolvedPlan has an invalid service-control identity")
 	}
-	if candidate.Adapter != "compose" && candidate.Adapter != "komodo" && candidate.Adapter != "coolify" && candidate.Adapter != dokployServiceAdapter && candidate.Adapter != applicationComposeAdapter {
+	if candidate.Adapter != "compose" && candidate.Adapter != "coolify" && candidate.Adapter != applicationComposeAdapter {
 		return serviceDefinition{}, errors.New("canonical ResolvedPlan has an unsupported service-control adapter")
 	}
 	componentRefs, err := normalizedContractIDs(candidate.ComponentRefs)
@@ -672,8 +701,7 @@ func serviceContractHash(definitions []serviceDefinition) (string, error) {
 
 func (c *Controller) runtimeTarget(definition serviceDefinition, authority runtimeAuthority) (runtimeTarget, error) {
 	custodyDigest := ""
-	var custody *deploymentcontract.HostDeployment
-	if definition.Adapter == applicationComposeAdapter || definition.Adapter == "komodo" || definition.Adapter == "coolify" || definition.Adapter == dokployServiceAdapter {
+	if definition.Adapter == applicationComposeAdapter || definition.Adapter == "coolify" {
 		project := "stackkit-" + definition.RuntimeRef
 		present, err := deploymentcontract.HasOwnerHostDeployment(c.workspace, project)
 		if err != nil {
@@ -684,22 +712,12 @@ func (c *Controller) runtimeTarget(definition serviceDefinition, authority runti
 			if err != nil {
 				return runtimeTarget{}, err
 			}
-			custody = &state
 			custodyDigest = hostDeploymentDigest(state)
 			wanted := definition.Adapter
 			if b := state.PlanBinding; b != nil {
 				if b.PlanHash != authority.PlanHash || b.ServiceContractHash != authority.ServiceContractHash ||
 					b.ServiceKey != definition.Key || b.RuntimeRef != definition.RuntimeRef || b.SourceAdapter != definition.Adapter || b.ArtifactDigest != state.ArtifactDigest {
 					return runtimeTarget{}, &Error{ReasonCode: ReasonPlanChanged, Message: "service control differs from the signed manager/applied-plan binding"}
-				}
-				// Dokploy has no manager transfer: its custody stays bound to
-				// Dokploy, which RequireHostDeploymentManager below enforces.
-				if definition.Adapter != dokployServiceAdapter {
-					wanted = deploymentcontract.HostDeploymentManager(state)
-					definition.Adapter = wanted
-					if wanted == standaloneComposeRuntimeAdapter {
-						definition.Adapter = applicationComposeAdapter
-					}
 				}
 			}
 			if wanted == applicationComposeAdapter {
@@ -709,9 +727,6 @@ func (c *Controller) runtimeTarget(definition serviceDefinition, authority runti
 				return runtimeTarget{}, &Error{ReasonCode: "workload_manager_conflict", Message: err.Error()}
 			}
 		}
-	}
-	if definition.Adapter == dokployServiceAdapter {
-		return c.dokployRuntimeTarget(definition)
 	}
 	if definition.Adapter == "compose" || definition.Adapter == applicationComposeAdapter {
 		path := filepath.Join(c.workspace, ".stackkit", "runtime", definition.RuntimeRef, "compose.yaml")
@@ -731,20 +746,7 @@ func (c *Controller) runtimeTarget(definition serviceDefinition, authority runti
 		}
 		return runtimeTarget{Workspace: c.workspace, CustodyDigest: custodyDigest, Adapter: definition.Adapter, RuntimeRef: definition.RuntimeRef, ExternalID: ref.ExternalID, HTTPConfig: cfg}, nil
 	}
-	if custody == nil {
-		return runtimeTarget{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "declared Komodo runtime has no signed deployment custody"}
-	}
-	if custody.Manager != "komodo" || custody.Signature == nil {
-		return runtimeTarget{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Message: "Komodo service requires signed custody with manager komodo"}
-	}
-	if err := deploymentcontract.RequireHostDeploymentManager(*custody, "komodo"); err != nil {
-		return runtimeTarget{}, err
-	}
-	cfg, err := platformdeploy.LoadOwnerKomodoConfigForServer(context.Background(), c.workspace, custody.ServerID)
-	if err != nil {
-		return runtimeTarget{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "owner-custodied Komodo configuration is unavailable: " + err.Error()}
-	}
-	return runtimeTarget{Adapter: definition.Adapter, RuntimeRef: definition.RuntimeRef, ExternalID: custody.Deployment.ExternalID, HTTPConfig: cfg}, nil
+	return runtimeTarget{}, &Error{ReasonCode: ReasonRuntimeUnavailable, Message: "service control has no runtime owner for adapter " + strconv.Quote(definition.Adapter)}
 }
 
 // ManagerPlanBinding narrows an independently verified current Apply to the
@@ -756,7 +758,7 @@ func (c *Controller) ManagerPlanBinding(state deploymentcontract.HostDeployment,
 	}
 	definition, ok := authority.Services[state.WorkloadRef]
 	if !ok || definition.RuntimeRef != state.WorkloadRef+"-"+state.NodeRef ||
-		(definition.Adapter != applicationComposeAdapter && definition.Adapter != "komodo" && definition.Adapter != "coolify" && definition.Adapter != dokployServiceAdapter) ||
+		(definition.Adapter != applicationComposeAdapter && definition.Adapter != "coolify") ||
 		!cursorPattern.MatchString(applyResultHash) {
 		return deploymentcontract.HostManagerPlanBinding{}, errors.New("current applied plan has no exact node workload service control")
 	}
@@ -766,7 +768,7 @@ func (c *Controller) ManagerPlanBinding(state deploymentcontract.HostDeployment,
 }
 
 func runtimeCommand(target runtimeTarget, args, componentRefs []string) runtimeCommandRequest {
-	return runtimeCommandRequest{Workspace: target.Workspace, CustodyDigest: target.CustodyDigest, Adapter: target.Adapter, RuntimeRef: target.RuntimeRef, ComposePath: target.ComposePath, ExternalID: target.ExternalID, RuntimeProject: target.RuntimeProject, HTTPConfig: target.HTTPConfig, Args: args, ComponentRefs: append([]string(nil), componentRefs...)}
+	return runtimeCommandRequest{Workspace: target.Workspace, CustodyDigest: target.CustodyDigest, Adapter: target.Adapter, RuntimeRef: target.RuntimeRef, ComposePath: target.ComposePath, ExternalID: target.ExternalID, HTTPConfig: target.HTTPConfig, Args: args, ComponentRefs: append([]string(nil), componentRefs...)}
 }
 
 // Read the signed intent under the same lifecycle lock as the adapter call.
@@ -1032,28 +1034,11 @@ func (osRunner) Run(ctx context.Context, request runtimeCommandRequest) (runtime
 	if ctx == nil || !contractIDPattern.MatchString(request.RuntimeRef) || len(request.Args) == 0 || !allowedArgs(request.Args, request.ComponentRefs) {
 		return runtimeCommandOutput{}, errors.New("service control rejected an unbounded command")
 	}
-	if request.Adapter == "komodo" {
-		adapter := platformdeploy.NewKomodoAdapter(request.HTTPConfig)
-		ref := deploymentcontract.DeploymentRef{Platform: "komodo", AppName: request.RuntimeRef, ExternalID: request.ExternalID}
-		if request.Args[0] == ActionLogs {
-			tail, _ := strconv.Atoi(request.Args[4])
-			output, err := adapter.ReadStackLogs(ctx, ref, request.ComponentRefs, tail)
-			return runtimeCommandOutput{Bytes: output}, err
-		}
-		result, err := adapter.ControlStack(ctx, ref, request.Args[0], request.ComponentRefs)
-		if err != nil {
-			return runtimeCommandOutput{}, err
-		}
-		return runtimeCommandOutput{ObservedState: result.ObservedState, OperationRef: result.UpdateID}, nil
-	}
 	if request.Adapter == applicationComposeAdapter {
 		return runApplicationCompose(ctx, request)
 	}
 	if request.Adapter == "coolify" {
 		return runCoolifyService(ctx, request)
-	}
-	if request.Adapter == dokployServiceAdapter {
-		return runDokployService(ctx, request)
 	}
 	if request.Adapter != "compose" || filepath.Base(request.ComposePath) != "compose.yaml" || filepath.Base(filepath.Dir(request.ComposePath)) != request.RuntimeRef {
 		return runtimeCommandOutput{}, errors.New("service control rejected an unbounded runtime adapter")

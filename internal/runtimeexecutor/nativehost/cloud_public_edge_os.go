@@ -96,6 +96,9 @@ func (o *osCloudPublicEdgeOperations) ApplyPublicEdge(ctx context.Context, polic
 	if err := o.requireLiveChain(ctx, rules); err != nil {
 		return CloudPublicEdgeObservation{}, err
 	}
+	if err := writeCloudHostFirewallBootFile(cloudHostFirewallBootEdge, []byte(renderCloudPublicEdgeChain(rules)), 0o600); err != nil {
+		return CloudPublicEdgeObservation{}, fmt.Errorf("keep the public edge open after a restart: %w", err)
+	}
 	defaultClosed, err := o.observeParentDefaultClosed(ctx)
 	if err != nil {
 		return CloudPublicEdgeObservation{}, err
@@ -151,6 +154,11 @@ func (o *osCloudPublicEdgeOperations) reconcile(ctx context.Context, expectation
 	}
 	if err := o.requireLiveChain(ctx, state.ChainRules); err != nil {
 		return CloudPublicEdgeObservation{}, err
+	}
+	if operation == cloudPublicEdgeReconcileOperation {
+		if err := writeCloudHostFirewallBootFile(cloudHostFirewallBootEdge, []byte(renderCloudPublicEdgeChain(state.ChainRules)), 0o600); err != nil {
+			return CloudPublicEdgeObservation{}, fmt.Errorf("keep the public edge open after a restart: %w", err)
+		}
 	}
 	defaultClosed, err := o.observeParentDefaultClosed(ctx)
 	if err != nil {
@@ -258,15 +266,21 @@ func renderCloudPublicEdgeRules(routes []architecturev2renderer.CloudPublicEdgeR
 	return rules, nil
 }
 
+// renderCloudPublicEdgeChain is the nft file that sets the delegated chain to
+// exactly the given rules.
+func renderCloudPublicEdgeChain(rules []string) string {
+	lines := []string{"flush chain inet " + cloudHostSecurityTable + " " + cloudHostSecurityEdgeChain}
+	for _, rule := range rules {
+		lines = append(lines, "add rule inet "+cloudHostSecurityTable+" "+cloudHostSecurityEdgeChain+" "+rule)
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
 // installChain flushes the delegated chain and reinstalls exactly the given
 // rules as one nft transaction. The flush fails if the host-security owner
 // has not created the parent table and chain, which is the correct order
 // dependency rather than something to paper over.
 func (o *osCloudPublicEdgeOperations) installChain(ctx context.Context, rules []string) error {
-	lines := []string{"flush chain inet " + cloudHostSecurityTable + " " + cloudHostSecurityEdgeChain}
-	for _, rule := range rules {
-		lines = append(lines, "add rule inet "+cloudHostSecurityTable+" "+cloudHostSecurityEdgeChain+" "+rule)
-	}
 	path := filepath.Join(o.workspaceRoot, ".stackkit", cloudPublicEdgeCustodyRoot, "chain", "edge-rules.nft")
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("create Cloud public-edge custody directory: %w", err)
@@ -274,7 +288,7 @@ func (o *osCloudPublicEdgeOperations) installChain(ctx context.Context, rules []
 	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("Cloud public-edge chain path is a symlink")
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(renderCloudPublicEdgeChain(rules)), 0o600); err != nil {
 		return fmt.Errorf("write Cloud public-edge chain rules: %w", err)
 	}
 	if _, err := o.runner.Run(ctx, cloudPublicEdgeNFTApplyArgs(path)); err != nil {

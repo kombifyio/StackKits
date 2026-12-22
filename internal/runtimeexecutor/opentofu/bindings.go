@@ -52,9 +52,7 @@ func nativeModuleBinding(providerRef, moduleRef, workloadRef string) ModuleBindi
 // sites); a module without a native Verify owner needs one first.
 func DefaultModuleBindings() []ModuleBinding {
 	return []ModuleBinding{
-		nativeModuleBinding("stackkits-basement-core", "stackkits-basement-core-runtime", "basement-core"),
 		nativeModuleBinding("stackkits-basement-core", "stackkits-basement-core-lite-runtime", "basement-core"),
-		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-runtime", "cloud-core"),
 		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-standalone-runtime", "cloud-core"),
 		nativeModuleBinding("stackkits-cloud-core", "stackkits-cloud-core-joined-runtime", "cloud-core"),
 	}

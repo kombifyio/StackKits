@@ -2,10 +2,16 @@
 
 > Last verified: 2026-12-02
 
-The Homepage dashboard (`home.<domain>`) is the IaC-managed start page of a
+> **Status: contract, not rendered.** No current kit deploys Homepage. The
+> v0.6 template that built and merged these files is removed. The contract
+> below is what the Homepage application module
+> ([ADR-0055](ADR/ADR-0055-declarative-app-module-v3-and-three-zone-lifecycle.md))
+> has to implement.
+
+The Homepage dashboard (`home.<domain>`) is the generated start page of a
 StackKit. Its `settings.yaml`, `services.yaml`, `widgets.yaml`,
-`bookmarks.yaml` and `docker.yaml` are generated from the StackKits service
-catalog, so a `stackkit apply` rewrites them.
+`bookmarks.yaml` and `docker.yaml` come from the StackKits service catalog, so
+an apply rewrites them.
 
 Catalog services are curated into household **Use-Case groups** (`Smart Home`,
 `Media`, `Photos`, `Files`, `Monitoring`, `Security`, `Platform`) across two
@@ -201,17 +207,3 @@ Uptime Kuma) render their curated icon and Docker Socket Proxy health badge by
 default. Future authenticated per-app widgets will use node-local secret files
 referenced through Homepage's `{{HOMEPAGE_FILE_<NAME>}}` placeholder
 provisioned outside OpenTofu state.
-
-## Verifying the merge
-
-The merge is a deterministic check that needs no cluster:
-
-```bash
-mise run check:homepage-overlay
-```
-
-It evaluates the merge block of the canonical OpenTofu template against
-fixtures and asserts that a simulated re-apply keeps the curated Use-Case
-grouping, icons, kombify theme/tabs, bookmarks, custom tiles and Traefik live
-widget intact, and that no plaintext `HOMEPAGE_VAR_*` credentials exist in the
-templates or emitted YAML.

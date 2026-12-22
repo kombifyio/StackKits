@@ -47,11 +47,6 @@ const (
 	cloudPrivateAdminMeshTemplateRef   = "builtin://cloud/admin-mesh/executor-contract/v1.json"
 	cloudPrivateAdminMeshOutputRef     = "cloud/admin-mesh/executor-contract.json"
 
-	basementComposeRuntimeModuleID      = "stackkits-basement-compose-runtime"
-	basementComposeRuntimeModuleVersion = "1.0.0"
-	basementComposeRuntimeTemplateRef   = "builtin://basement/runtime/executor-contract/v1.json"
-	basementComposeRuntimeOutputRef     = "basement/runtime/executor-contract.json"
-
 	modernHomeRuntimeModuleID      = "stackkits-modern-home-runtime"
 	modernHomeRuntimeModuleVersion = "1.0.0"
 	modernHomeRuntimeTemplateRef   = "builtin://modern/home-runtime/executor-contract/v1.json"
@@ -140,15 +135,6 @@ var executorContractBundleSpecs = []executorContractBundleSpec{
 		allowedCapabilities:  []string{"private-admin-mesh"},
 		requiredCapabilities: []string{"private-admin-mesh"},
 		decodePlan:           decodeCloudRuntimeExecutorPlan,
-	},
-	{
-		moduleID: basementComposeRuntimeModuleID, moduleVersion: basementComposeRuntimeModuleVersion,
-		templateRef: basementComposeRuntimeTemplateRef, outputRef: basementComposeRuntimeOutputRef,
-		planInputRefs: []string{"controlPlane", "kit", "moduleCapabilities", "moduleTargets", "sites", "stackId"},
-		allowedKits:   []string{productkits.Basement}, siteKind: "home",
-		allowedCapabilities:  []string{"basement-compose-runtime"},
-		requiredCapabilities: []string{"basement-compose-runtime"},
-		decodePlan:           decodeBasementComposeExecutorPlan,
 	},
 	{
 		moduleID: modernHomeRuntimeModuleID, moduleVersion: modernHomeRuntimeModuleVersion,
@@ -270,6 +256,17 @@ var executorContractBundleSpecs = []executorContractBundleSpec{
 	},
 }
 
+// executorContractBundleSpecFor returns the bundle spec of one module. The
+// module must be in executorContractBundleSpecs.
+func executorContractBundleSpecFor(moduleID string) executorContractBundleSpec {
+	for _, spec := range executorContractBundleSpecs {
+		if spec.moduleID == moduleID {
+			return spec
+		}
+	}
+	panic("architecturev2renderer: no executor contract bundle for " + moduleID)
+}
+
 type executorContractBundleSpec struct {
 	moduleID             string
 	moduleVersion        string
@@ -298,32 +295,26 @@ type executorContractBundleRenderer struct {
 // CoreRuntimeExecutorBundleRendererContract returns the exact immutable
 // renderer identity for the shared generation-only executor handoff.
 func CoreRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[0]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(coreRuntimeModuleID)).contract
 }
 
 // LocalRuntimeExecutorBundleRendererContract returns the exact immutable
 // renderer identity for the Home-local generation-only executor handoff.
 func LocalRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[1]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(localRuntimeModuleID)).contract
 }
 
 // CloudPrivateAdminMeshExecutorBundleRendererContract returns the exact
 // generation-only private admin-mesh handoff identity.
 func CloudPrivateAdminMeshExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[2]).contract
-}
-
-// BasementComposeRuntimeExecutorBundleRendererContract returns the exact
-// generation-only Basement Compose handoff identity.
-func BasementComposeRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[3]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(cloudPrivateAdminMeshModuleID)).contract
 }
 
 // ModernHomeRuntimeExecutorBundleRendererContract returns the retired Modern
 // Home umbrella identity for isolated migration diagnostics only. Product v2
 // plans cannot select or render it; concrete workload modules own execution.
 func ModernHomeRuntimeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[4]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(modernHomeRuntimeModuleID)).contract
 }
 
 // CloudHostSecurityExecutorBundleRendererContract returns the exact typed,
@@ -335,49 +326,49 @@ func CloudHostSecurityExecutorBundleRendererContract() RendererContract {
 // CloudPublicEdgeExecutorBundleRendererContract returns the exact
 // executable Cloud public-edge handoff identity.
 func CloudPublicEdgeExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[6]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(cloudPublicEdgeModuleID)).contract
 }
 
 // CloudOffsiteBackupExecutorBundleRendererContract returns the exact
 // executable Cloud offsite-backup target binding identity.
 func CloudOffsiteBackupExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[7]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(cloudOffsiteBackupModuleID)).contract
 }
 
 func FederationLinkExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[8]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(federationLinkModuleID)).contract
 }
 
 func FederationControlAgentExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[9]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(federationControlAgentModuleID)).contract
 }
 
 func FederationBackupExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[10]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(federationBackupModuleID)).contract
 }
 
 func FederationObservabilityExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[11]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(federationObservabilityModuleID)).contract
 }
 
 func HomePrivateRemoteAccessExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[12]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homePrivateRemoteAccessModuleID)).contract
 }
 
 func HomePublicPublishEgressExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[13]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homePublicPublishEgressModuleID)).contract
 }
 
 func HomeEncryptedOffsiteBackupExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[14]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(homeEncryptedOffsiteBackupModuleID)).contract
 }
 
 func BridgePublicationExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[15]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(bridgePublicationModuleID)).contract
 }
 
 func BridgeOriginMTLSExecutorBundleRendererContract() RendererContract {
-	return newExecutorContractBundleRenderer(executorContractBundleSpecs[16]).contract
+	return newExecutorContractBundleRenderer(executorContractBundleSpecFor(bridgeOriginMTLSModuleID)).contract
 }
 
 func registerExecutorContractBundleRenderers(registry *Registry) error {

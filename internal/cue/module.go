@@ -53,29 +53,6 @@ type PlacementSupport struct {
 	RejectionReason       string
 }
 
-func (ps *PlacementSupport) IsManagedAppEligible() bool {
-	return ps != nil && ps.ManagedAppFit && strings.TrimSpace(ps.AdmissionPrerequisite) == ""
-}
-
-// EligibleForPlacement reports whether the module may be composed under the
-// given placement mode. Modules without a declaration follow the CUE
-// safe-open defaults: local-only/standard yes, managed-serverless no.
-func (mc *ModuleContract) EligibleForPlacement(mode string) bool {
-	if mc.Placement == nil {
-		return mode == "local-only" || mode == "standard"
-	}
-	switch mode {
-	case "local-only":
-		return mc.Placement.LocalOnly
-	case "standard":
-		return mc.Placement.Standard
-	case "managed-serverless":
-		return mc.Placement.ManagedServerless
-	default:
-		return false
-	}
-}
-
 // ModuleMetadata identifies a module.
 type ModuleMetadata struct {
 	Name        string
@@ -853,13 +830,4 @@ func cueValueToGo(v cue.Value) any {
 		return f
 	}
 	return nil
-}
-
-// ModulesByName returns a map of module name → ModuleContract for quick lookup.
-func ModulesByName(modules []ModuleContract) map[string]ModuleContract {
-	m := make(map[string]ModuleContract, len(modules))
-	for _, mod := range modules {
-		m[mod.Metadata.Name] = mod
-	}
-	return m
 }

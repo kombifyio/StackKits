@@ -1,0 +1,83 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-redroid-runtime",
+  "workloadRef": "dev-test-devices",
+  "alternativeRef": "redroid",
+  "release": "16.0.0-250627",
+  "entryComponent": "redroid",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "servicePort": 5555,
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "redroid-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "redroid",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/redroid/redroid:16.0.0-250627",
+        "digest": "sha256:d89f520484bd16aac244e9832a150f72a8b9296f0b4439f3667c8181d1f3b77f"
+      },
+      "command": [
+        "androidboot.redroid_gpu_mode=guest",
+        "androidboot.use_memfd=true"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/data",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "redroid-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "/system/bin/sh",
+          "-ec",
+          "[ \"$(/system/bin/getprop sys.boot_completed)\" = \"1\" ]"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "4g",
+        "memoryReservation": "2g",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "hostKernelCapabilities": [
+          "kvm",
+          "android-binder"
+        ]
+      }
+    }
+  ]
+}

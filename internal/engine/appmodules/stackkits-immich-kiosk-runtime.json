@@ -1,0 +1,103 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-immich-kiosk-runtime",
+  "workloadRef": "photos-kiosk",
+  "alternativeRef": "immich-kiosk",
+  "release": "0.45.0",
+  "entryComponent": "immich-kiosk",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "photos-kiosk",
+    "targetPort": 3000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "immich-kiosk-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "immich-api-key": {
+      "purpose": "Custody secret slot immich-api-key for immich-kiosk"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "immich-kiosk",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "immich-kiosk-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "immich-kiosk",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/damongolding/immich-kiosk:0.45.0",
+        "digest": "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"
+      },
+      "dependsOn": [],
+      "environment": {
+        "KIOSK_IMMICH_URL": "http://immich-server:2283"
+      },
+      "secretEnvironment": {
+        "KIOSK_IMMICH_API_KEY": "immich-api-key"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "immich-kiosk-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/health",
+        "port": 3000
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "photos",
+            "networkRef": "immich-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

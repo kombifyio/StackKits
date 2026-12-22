@@ -116,9 +116,9 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 			// link on a re-sent invite, exactly like the first one: an earlier
 			// link may never have reached them (the caller gave up before the
 			// answer), and without one the member could never sign in.
-			token, err := client.CreateOneTimeAccessToken(ctx, existing[0].ID, ownerEnrollmentTTL)
-			if err != nil || strings.TrimSpace(token) == "" {
-				return HouseholdUser{}, errors.New("localowner: household enrollment creation failed")
+			token, err := s.issueHouseholdActivation(ctx, client, existing[0].ID)
+			if err != nil {
+				return HouseholdUser{}, err
 			}
 			address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
 			if err != nil {
@@ -165,9 +165,9 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 	if err := s.beginDomainReenrollment(ctx, client, created.ID); err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, created.ID, ownerEnrollmentTTL)
-	if err != nil || strings.TrimSpace(token) == "" {
-		return HouseholdUser{}, errors.New("localowner: household enrollment creation failed")
+	token, err := s.issueHouseholdActivation(ctx, client, created.ID)
+	if err != nil {
+		return HouseholdUser{}, err
 	}
 	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
 	if err != nil {
@@ -217,6 +217,9 @@ func (s *Service) ListHouseholdUsers(ctx context.Context) ([]HouseholdUser, erro
 			status = "active"
 		} else if migrated {
 			status = "reenrollment-required"
+		}
+		if user.Disabled {
+			status = "suspended"
 		}
 		access := HouseholdAppAccess{}
 		if openID != "" {
@@ -281,6 +284,7 @@ func (s *Service) RemoveHouseholdUser(ctx context.Context, username string, chai
 	if err := client.DeleteUser(ctx, user.ID); err != nil {
 		return "", errors.New("localowner: household user deletion failed; the member's devices are already revoked, retry the removal")
 	}
+	s.forgetHouseholdActivation(user.ID)
 	return user.ID, nil
 }
 
@@ -304,7 +308,8 @@ func slicesContainsName(groups []pocketid.UserGroup, name string) bool {
 	return false
 }
 
-// ActivateHouseholdUser reissues enrollment for the same non-owner subject.
+// ActivateHouseholdUser reissues enrollment for the same non-owner subject and
+// re-admits one a restored Authority suspended (SuspendRestoredAccounts).
 // It preserves memberships and data and refuses owner/admin identity changes.
 func (s *Service) ActivateHouseholdUser(ctx context.Context, username string) (HouseholdUser, error) {
 	return s.activateHouseholdUser(ctx, username, false)
@@ -336,8 +341,18 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 		return HouseholdUser{}, errors.New("localowner: household subject is absent or ambiguous")
 	}
 	user := matches[0]
-	if user.Username == owner.PocketID.Username || user.Disabled || !manageableHouseholdMember(user) {
-		return HouseholdUser{}, errors.New("localowner: household activation requires an enabled non-owner household subject")
+	if user.Username == owner.PocketID.Username || !manageableHouseholdMember(user) {
+		return HouseholdUser{}, errors.New("localowner: household activation requires a non-owner household subject")
+	}
+	if binding, bindErr := localevidence.LoadOwnerRuntimeBinding(s.workspaceRoot); bindErr == nil && binding.PocketIDSubject == user.ID {
+		return HouseholdUser{}, errors.New("localowner: household activation requires a non-owner household subject")
+	}
+	if user.Disabled {
+		enabled, err := client.EnableUser(ctx, user.ID)
+		if err != nil || enabled == nil || enabled.Disabled || !manageableHouseholdMember(*enabled) {
+			return HouseholdUser{}, errors.New("localowner: the suspended household account could not be re-admitted")
+		}
+		user = *enabled
 	}
 	credentials, err := client.ListUserWebAuthnCredentials(ctx, user.ID)
 	if err != nil {
@@ -354,9 +369,9 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if err := s.beginDomainReenrollment(ctx, client, user.ID); err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, user.ID, ownerEnrollmentTTL)
-	if err != nil || strings.TrimSpace(token) == "" {
-		return HouseholdUser{}, errors.New("localowner: household activation reissue failed")
+	token, err := s.issueHouseholdActivation(ctx, client, user.ID)
+	if err != nil {
+		return HouseholdUser{}, err
 	}
 	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
 	if err != nil {

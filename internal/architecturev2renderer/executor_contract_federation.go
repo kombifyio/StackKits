@@ -529,7 +529,7 @@ func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string,
 	if err := decodeStrict(raw, &document); err != nil {
 		return FederationLinkPolicy{}, wrap(ErrInvalidPlan, "federationLinkArtifact", "decode exact federation-link artifact", err)
 	}
-	spec := executorContractBundleSpecs[8]
+	spec := executorContractBundleSpecFor(federationLinkModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.Credentials != "external-owner" ||
@@ -663,7 +663,7 @@ func ValidateFederationControlAgentExecutorArtifact(raw []byte, siteRef, nodeRef
 	if err := decodeStrict(raw, &document); err != nil {
 		return FederationControlAgentPolicy{}, wrap(ErrInvalidPlan, "federationControlAgentArtifact", "decode exact control-agent artifact", err)
 	}
-	spec := executorContractBundleSpecs[9]
+	spec := executorContractBundleSpecFor(federationControlAgentModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.Credentials != "external-owner" ||
@@ -795,7 +795,7 @@ func ValidateBridgePublicationExecutorArtifact(raw []byte, siteRef, nodeRef stri
 	if err := decodeStrict(raw, &document); err != nil {
 		return BridgePublicationPolicy{}, wrap(ErrInvalidPlan, "bridgePublicationArtifact", "decode exact publication artifact", err)
 	}
-	spec := executorContractBundleSpecs[15]
+	spec := executorContractBundleSpecFor(bridgePublicationModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.CertificateIssuance != "not-owned" ||
@@ -917,7 +917,7 @@ func ValidateBridgeOriginMTLSExecutorArtifact(raw []byte, siteRef, nodeRef strin
 	if err := decodeStrict(raw, &document); err != nil {
 		return BridgeOriginMTLSPolicy{}, wrap(ErrInvalidPlan, "bridgeOriginMTLSArtifact", "decode exact origin mTLS artifact", err)
 	}
-	spec := executorContractBundleSpecs[16]
+	spec := executorContractBundleSpecFor(bridgeOriginMTLSModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.Credentials != "external-owner" ||

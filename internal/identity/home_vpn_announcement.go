@@ -65,6 +65,28 @@ func homeVPNAnnouncement(root string) *HomeVPNAnnouncement {
 	}
 }
 
+// homeVPNState is whether the Owner switched the add-on on: "on", "off", or
+// "unknown" when this process cannot read it. It says nothing about whether
+// the VPN carries traffic.
+func homeVPNState(root string) string {
+	_, err := LoadHomeVPNSelection(root)
+	switch {
+	case err == nil:
+		return "on"
+	case !errors.Is(err, ErrHomeVPNOff):
+		return "unknown"
+	}
+	raw, err := readHomePrivate(root, homeVPNAnnouncementPath, 4<<10)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "off"
+	}
+	var record homeVPNAnnouncementRecord
+	if err != nil || !strictHomeJSON(raw, &record) || record.Schema != homeVPNAnnouncementSchema || !slices.Contains(HomeVPNTools, record.Tool) {
+		return "unknown"
+	}
+	return "on"
+}
+
 // SyncHomeVPNAnnouncement projects the selected tool into the verification
 // custody, or removes the projection while the add-on is off (host only).
 func SyncHomeVPNAnnouncement(root string) error {

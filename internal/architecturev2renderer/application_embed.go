@@ -4,13 +4,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/registry"
 )
 
 // ApplicationEmbedFrameAncestors is the Content-Security-Policy a route of an
 // embeddable application answers with: only the application itself and
 // kombify.io dashboards may frame it.
-const ApplicationEmbedFrameAncestors = "frame-ancestors 'self' https://kombify.io https://*.kombify.io"
+const ApplicationEmbedFrameAncestors = engine.ApplicationEmbedFrameAncestors
 
 // embedAllowedModules holds the catalog application ids whose CUE
 // presentation declares `embed: "allowed"` (#ApplicationPresentation), read

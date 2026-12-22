@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/kombifyio/stackkits/contracts/ownapplication"
@@ -32,6 +33,116 @@ func (o *osStandaloneComposeWorkloadOperations) workloadSecretMaterial(ref strin
 		return []byte("<custody-reference>"), nil
 	}
 	return localevidence.ResolveLocalSecretMaterial(o.workspaceRoot, ref)
+}
+
+// renderOwnApplication renders the Compose project of an own application: one
+// unprivileged service per declared service with its reviewed limits, all on the
+// project's private network, and one routed service behind the Core router.
+func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+) ([]byte, []byte, map[string][]byte, error) {
+	if _, err := standaloneComposeCoreNetwork(bundle.Route.CoreModuleRef); err != nil {
+		return nil, nil, nil, err
+	}
+	// An adopted application keeps the host ports its original published.
+	// Docker publishes only on the firewalled bridge (with or without outbound
+	// Internet), never on the internal one.
+	if len(bundle.OwnApplicationPorts) != 0 && !bundle.OwnApplicationFirewalled {
+		return nil, nil, nil, errors.New("own application published ports require the reviewed firewalled bridge")
+	}
+	network := ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
+	private := standaloneComposeNetwork{Name: network, Internal: true, Labels: map[string]string{ownNetworkLabel: "v1"}}
+	if bundle.OwnApplicationFirewalled {
+		ipv6 := false
+		private = standaloneComposeNetwork{Name: network, EnableIPv6: &ipv6, DriverOpts: map[string]string{"com.docker.network.bridge.name": ownappfirewall.Bridge(network)}, Labels: map[string]string{ownNetworkLabel: "v1", ownEgressLabel: "v1"}}
+	}
+	document := standaloneComposeDocument{
+		Name:     "stackkit-" + bundle.WorkloadRef + "-" + bundle.NodeRef,
+		Services: map[string]standaloneComposeService{},
+		Networks: map[string]standaloneComposeNetwork{"own-private": private},
+		Volumes:  map[string]map[string]any{},
+	}
+	for _, component := range bundle.Components {
+		service := standaloneComposeService{
+			Image:       composeComponentImage(component),
+			Command:     standaloneComposeLiteralArguments(component.Command),
+			Entrypoint:  standaloneComposeLiteralArguments(component.Entrypoint),
+			PullPolicy:  "never",
+			Restart:     "unless-stopped",
+			Logging:     workloadLogging(),
+			OOMScoreAdj: oomScoreAdjForRole(component.Role),
+			DependsOn:   map[string]standaloneComposeDependency{},
+			Environment: map[string]string{},
+			// Every service stays on the project's private network: the private
+			// services reach the routed one, and nothing reaches the host or
+			// the Internet.
+			Networks: []string{"own-private"},
+			Labels: map[string]string{
+				"io.stackkit.health-failure": component.HealthFailure,
+				"io.stackkit.lifecycle":      component.Lifecycle,
+			},
+			Deploy:       componentDeploy(component.Resources),
+			CapDrop:      []string{"ALL"},
+			CapAdd:       []string{"CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE"},
+			SecurityOpt:  []string{"no-new-privileges:true"},
+			PidsLimit:    256,
+			MemLimit:     component.Resources.MemoryLimit,
+			MemSwapLimit: component.Resources.MemoryLimit,
+			CPUs:         strconv.FormatFloat(component.Resources.CPUs, 'f', -1, 64),
+		}
+		if bundle.OwnApplicationFirewalled {
+			service.Restart = "no"
+			service.MACAddress = ownappfirewall.MAC(network)
+			service.Sysctls = map[string]string{"net.ipv6.conf.all.disable_ipv6": "1", "net.ipv6.conf.default.disable_ipv6": "1"}
+			// Public resolvers keep Docker's embedded DNS forwarding inside
+			// the container namespace, through the bridge firewall: with a
+			// host-loopback resolver Docker would forward from the host
+			// namespace, around it. Ingress-only drops those queries too.
+			service.DNS = []string{"1.1.1.1", "9.9.9.9"}
+			service.Labels[ownEgressLabel] = "v1"
+		}
+		for _, dependency := range component.DependsOn {
+			service.DependsOn[dependency] = standaloneComposeDependency{Condition: "service_started"}
+		}
+		for key, value := range component.Environment {
+			service.Environment[key] = strings.ReplaceAll(value, "$", "$$")
+		}
+		for environmentName, slot := range component.SecretEnvironment {
+			secretRef, exists := bundle.SecretRefs[slot]
+			if !exists {
+				return nil, nil, nil, errors.New("standalone component references an absent secret slot")
+			}
+			material, err := o.workloadSecretMaterial(secretRef)
+			if err != nil {
+				return nil, nil, nil, fmt.Errorf("resolve owner-only material for secret slot %q: %w", slot, err)
+			}
+			if strings.ContainsAny(string(material), "\x00\r\n") {
+				return nil, nil, nil, errors.New("own application secrets must be single-line environment values")
+			}
+			service.Environment[environmentName] = strings.ReplaceAll(string(material), "$", "$$")
+			clear(material)
+		}
+		for _, volume := range component.Volumes {
+			ref := component.ID + "-" + volume.ID
+			document.Volumes[ref] = map[string]any{}
+			service.Volumes = append(service.Volumes, ref+":"+volume.Target)
+		}
+		if component.ID == bundle.EntryComponent {
+			for _, port := range bundle.OwnApplicationPorts {
+				binding := fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol)
+				if port.HostIP != "" {
+					binding = port.HostIP + ":" + binding
+				}
+				service.Ports = append(service.Ports, binding)
+			}
+			for key, value := range standaloneComposeRouteLabels(bundle.Route, o.originServes(bundle.Route)) {
+				service.Labels[key] = value
+			}
+			service.Labels["traefik.docker.network"] = network
+		}
+		document.Services[component.ID] = service
+	}
+	return finishStandaloneComposeProject(bundle, document, map[string]string{}, map[string][]byte{})
 }
 
 // RenderOwnApplication uses the catalog Compose renderer without reading

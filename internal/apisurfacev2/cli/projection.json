@@ -1,9 +1,9 @@
 {
   "schemaVersion": "stackkits.apisurface-cli-projection/v1",
   "source": "kombify-go-common/apisurface-cli",
-  "sourceVersion": "v0.13.3",
-  "sourceCommit": "16e7b2af4b61af5d2f721cf2d571452f2196a958",
-  "sourceSum": "h1:ZZCXQHfYQrjtCsObUdnXqAsAjNPZFggNFNJlUXtdsDI=",
+  "sourceVersion": "v0.13.7",
+  "sourceCommit": "ec617a7c33ff3c3d2c78f058eb2ad087e579c7c8",
+  "sourceSum": "h1:ZXTVTYNTcRtSxVQU5mN7wHpdEMzaWGfsSdYl3iLYnKY=",
   "sourceFiles": [
     "agentcontext.go",
     "cli.go",

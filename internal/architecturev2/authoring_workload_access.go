@@ -338,10 +338,7 @@ func projectInitialWorkloadAccess(spec, authoring map[string]any, selections map
 			cloudRouted[id] = true
 		}
 	}
-	if err := refuseUnplacedCloudChoices(spec, placement, cloudRouted, consumed); err != nil {
-		return err
-	}
-	return authorDokployPlatformRoute(spec, contract)
+	return refuseUnplacedCloudChoices(spec, placement, cloudRouted, consumed)
 }
 
 // retainInitialAccessPolicy adds the Kit's initial access policy, or keeps a

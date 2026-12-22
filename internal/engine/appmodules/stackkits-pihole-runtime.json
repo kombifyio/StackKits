@@ -1,0 +1,127 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-pihole-runtime",
+  "workloadRef": "network",
+  "alternativeRef": "pihole",
+  "release": "2026.11.0",
+  "entryComponent": "pihole",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "network",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "pihole-http",
+    "requiredPrivilege": "admin",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "owner-password": {
+      "purpose": "Application administrator access"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "pihole",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "pihole-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "pihole",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/pihole/pihole:2026.11.0",
+        "digest": "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "test -s /run/secrets/owner-password && export WEBPASSWORD_FILE=owner-password && exec /usr/bin/start.sh"
+      ],
+      "dependsOn": [],
+      "environment": {
+        "FTLCONF_dns_port": "53535",
+        "FTLCONF_dns_listeningMode": "LOCAL",
+        "FTLCONF_dns_queryLogging": "false",
+        "FTLCONF_database_maxDBdays": "0",
+        "FTLCONF_dhcp_active": "false",
+        "FTLCONF_ntp_ipv4_active": "false",
+        "FTLCONF_ntp_ipv6_active": "false",
+        "FTLCONF_ntp_sync_active": "false",
+        "FTLCONF_webserver_port": "8080"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [
+        {
+          "slot": "owner-password",
+          "target": "/run/secrets/owner-password",
+          "pathEnvironment": "STACKKITS_DNS_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/etc/pihole",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "pihole-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/admin/login",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "lanListeners": [
+          {
+            "port": 53535,
+            "protocol": "udp",
+            "settingRef": "lan-listener"
+          },
+          {
+            "port": 53535,
+            "protocol": "tcp",
+            "settingRef": "lan-listener"
+          }
+        ]
+      }
+    }
+  ]
+}

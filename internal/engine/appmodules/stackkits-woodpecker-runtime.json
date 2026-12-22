@@ -1,0 +1,194 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-woodpecker-runtime",
+  "workloadRef": "dev-ci",
+  "alternativeRef": "woodpecker",
+  "release": "v3.21.0",
+  "entryComponent": "woodpecker-server",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "dev-ci",
+    "targetPort": 8000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "woodpecker-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "agent-secret": {
+      "purpose": "Secret the server and its agent share"
+    },
+    "forge-client": {
+      "purpose": "OAuth client id at the forge"
+    },
+    "forge-secret": {
+      "purpose": "OAuth client secret at the forge"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "woodpecker-server",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "woodpecker-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "woodpecker-agent",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/woodpeckerci/woodpecker-agent:v3.21.0-alpine",
+        "digest": "sha256:9beb35360f55122b4a4042f9e2c00894165237d827447f4ad44f1b7c95434aec"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null; exec /bin/woodpecker-agent"
+      ],
+      "dependsOn": [
+        "woodpecker-server"
+      ],
+      "environment": {
+        "WOODPECKER_BACKEND": "local",
+        "WOODPECKER_HEALTHCHECK": "true",
+        "WOODPECKER_MAX_WORKFLOWS": "2",
+        "WOODPECKER_SERVER": "woodpecker-server:9000"
+      },
+      "secretEnvironment": {
+        "WOODPECKER_AGENT_SECRET": "agent-secret"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "workspace",
+          "target": "/tmp/woodpecker",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "woodpecker-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/healthz",
+        "port": 3000
+      },
+      "resources": {
+        "memoryLimit": "4g",
+        "memoryReservation": "512m",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "sandboxRuntime": {
+          "runtime": "runsc"
+        }
+      }
+    },
+    {
+      "id": "woodpecker-server",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/woodpeckerci/woodpecker-server:v3.21.0",
+        "digest": "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
+      },
+      "settingVariants": [
+        {
+          "settingRef": "forge-type",
+          "value": "gitea",
+          "default": true,
+          "environment": {
+            "WOODPECKER_GITEA": "true"
+          },
+          "secretEnvironment": {
+            "WOODPECKER_GITEA_CLIENT": "forge-client",
+            "WOODPECKER_GITEA_SECRET": "forge-secret"
+          }
+        },
+        {
+          "settingRef": "forge-type",
+          "value": "forgejo",
+          "default": false,
+          "environment": {
+            "WOODPECKER_FORGEJO": "true"
+          },
+          "secretEnvironment": {
+            "WOODPECKER_FORGEJO_CLIENT": "forge-client",
+            "WOODPECKER_FORGEJO_SECRET": "forge-secret"
+          }
+        }
+      ],
+      "dependsOn": [],
+      "environment": {
+        "WOODPECKER_ADMIN": "owner",
+        "WOODPECKER_DB_DATASOURCE": "/var/lib/woodpecker/woodpecker.sqlite",
+        "WOODPECKER_DB_DRIVER": "sqlite3",
+        "WOODPECKER_OPEN": "false"
+      },
+      "secretEnvironment": {
+        "WOODPECKER_AGENT_SECRET": "agent-secret"
+      },
+      "environmentFromRoute": {
+        "WOODPECKER_HOST": "https-base-url"
+      },
+      "settingEnvironment": [
+        "WOODPECKER_FORGEJO_URL",
+        "WOODPECKER_GITEA_URL"
+      ],
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/var/lib/woodpecker",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "woodpecker-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/healthz",
+        "port": 8000
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

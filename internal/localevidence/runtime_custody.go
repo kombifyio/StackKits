@@ -560,6 +560,16 @@ func (a IdentityRuntimeAddress) SignInHost() string {
 	return host
 }
 
+// OwnSignInHost is the sign-in host when it differs from the identity host
+// the domain and prefix alone name, and "" otherwise.
+func (a IdentityRuntimeAddress) OwnSignInHost() string {
+	host := a.SignInHost()
+	if host == (IdentityRuntimeAddress{Domain: a.Domain, SubdomainPrefix: a.SubdomainPrefix}).SignInHost() {
+		return ""
+	}
+	return host
+}
+
 // PocketIDOrigin is PocketID's public URL and therefore its OIDC issuer and
 // passkey relying-party origin.
 func (a IdentityRuntimeAddress) PocketIDOrigin() string {

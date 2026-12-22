@@ -17,7 +17,7 @@ func requireAppliedWorkloadManagers(workspace string, plan generationartifact.Ve
 			continue
 		}
 		manager := target.RuntimeAdapter.ID
-		if target.WorkloadRef == "" || (manager != "standalone-compose" && manager != "komodo" && manager != "coolify" && manager != "dokploy") ||
+		if target.WorkloadRef == "" || (manager != "standalone-compose" && manager != "coolify") ||
 			!slices.Contains(target.SiteRefs, binding.SiteRef) || !slices.Contains(target.NodeRefs, binding.NodeRef) {
 			continue
 		}

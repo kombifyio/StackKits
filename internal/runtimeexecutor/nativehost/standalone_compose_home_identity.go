@@ -81,7 +81,8 @@ func refuseJoinedCoreHomeIdentity(bundle architecturev2renderer.ApplicationDeliv
 
 // applyHomeIdentityAccess mounts the CA bundle and preserves the canonical
 // Pocket ID issuer. Cloud resolves that host to the router's network alias;
-// Basement retains the host gateway path to its published router.
+// Basement retains the host gateway path to its published router, and a joined
+// Basement server reaches the Authority's issuer at its Owner-signed LAN address.
 func applyHomeIdentityAccess(
 	workspace string,
 	coreModuleRef string,
@@ -96,7 +97,7 @@ func applyHomeIdentityAccess(
 	if coreModuleRef == cloudJoinedCoreModuleRef {
 		return errJoinedCoreHomeIdentity
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+	signIn, err := localowner.ApplicationSignInIssuer(workspace)
 	if err != nil {
 		return fmt.Errorf("resolve the home identity provider host: %w", err)
 	}
@@ -105,7 +106,7 @@ func applyHomeIdentityAccess(
 		return err
 	}
 	switch coreModuleRef {
-	case "stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime":
+	case cloudStandaloneCoreModuleRef:
 		// The caller selects this external network from the plan-bound core
 		// owner. Never shadow its canonical issuer alias with host-gateway:
 		// that would send same-node identity traffic through host ingress.
@@ -114,7 +115,7 @@ func applyHomeIdentityAccess(
 			return errors.New("Cloud identity access requires the plan-bound core routing network")
 		}
 	default:
-		service.ExtraHosts = append(service.ExtraHosts, address.ServiceHost("id")+":host-gateway")
+		service.ExtraHosts = append(service.ExtraHosts, signIn.Hosts...)
 	}
 	// The bundle persists beside the other owner-only config files.
 	rel := architecturev2renderer.StandaloneComposeConfigRelPath(access.CABundleTarget)
@@ -255,7 +256,7 @@ func applyPocketIDClientEnvironment(
 	if bundle.Route.CoreModuleRef == cloudJoinedCoreModuleRef {
 		return errJoinedCoreHomeIdentity
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+	signIn, err := localowner.ResolveApplicationSignIn(workspace, bundle.WorkloadRef)
 	if err != nil {
 		return fmt.Errorf("resolve the home identity provider issuer: %w", err)
 	}
@@ -268,8 +269,8 @@ func applyPocketIDClientEnvironment(
 		defer clear(secret)
 	}
 	replacer := strings.NewReplacer(
-		"{{issuer}}", address.PocketIDOrigin(),
-		"{{clientId}}", localowner.ApplicationOIDCClientID(bundle.WorkloadRef),
+		"{{issuer}}", signIn.Issuer,
+		"{{clientId}}", signIn.ClientID,
 		"{{clientSecret}}", string(secret),
 		"{{origin}}", pocketIDRouteOrigin(bundle.Route),
 	)
@@ -316,28 +317,17 @@ func (o *osStandaloneComposeWorkloadOperations) ensurePocketIDClients(ctx contex
 	if err := refuseJoinedCoreHomeIdentity(bundle); err != nil {
 		return err
 	}
-	for _, component := range bundle.Components {
-		if component.PocketIDClient == nil {
-			continue
-		}
-		ensure := o.ensureOIDCClient
-		if ensure == nil {
-			ensure = ensureApplicationOIDCClientWithLocalOwner
-		}
-		secretRef := localowner.ApplicationOIDCClientSecretRef(bundle.WorkloadRef)
-		if component.PocketIDClient.Public {
-			secretRef = ""
-		}
-		if err := ensure(ctx, o.workspaceRoot, localowner.ApplicationOIDCClientRequest{
-			Public:            component.PocketIDClient.Public,
-			ClientID:          localowner.ApplicationOIDCClientID(bundle.WorkloadRef),
-			RequiredPrivilege: bundle.RequiredPrivilege,
-			Audience:          bundle.Route.Audience,
-			Name:              "StackKit " + bundle.WorkloadRef,
-			CallbackURLs: architecturev2renderer.PocketIDCallbackURLsForOrigins(component.PocketIDClient.CallbackURLs,
-				architecturev2renderer.ApplicationRouteOrigins(bundle.Route)),
-			SecretRef: secretRef,
-		}); err != nil {
+	// A joined Basement server runs no Pocket ID either: the Authority registered
+	// the client, and it is bound here for exactly these addresses or not at all.
+	if joined, err := localowner.RequireJoinedApplicationSignIn(o.workspaceRoot, bundle); joined || err != nil {
+		return err
+	}
+	ensure := o.ensureOIDCClient
+	if ensure == nil {
+		ensure = ensureApplicationOIDCClientWithLocalOwner
+	}
+	for _, request := range localowner.ApplicationSignInRequests(bundle) {
+		if err := ensure(ctx, o.workspaceRoot, request); err != nil {
 			return fmt.Errorf("register the %s Pocket ID client: %w", bundle.WorkloadRef, err)
 		}
 	}

@@ -507,6 +507,12 @@ func confinedCustodyPath(workspaceRoot, relative string) (string, error) {
 }
 
 func writePrivateJSON(path string, value any) error {
+	return writePrivateJSONOwned(path, value, nil)
+}
+
+// writePrivateJSONOwned gives the complete file to its owner before it
+// replaces path, so no reader and no interruption finds it with another owner.
+func writePrivateJSONOwned(path string, value any, own func(temporaryPath string) error) error {
 	encoded, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
 		return err
@@ -538,6 +544,11 @@ func writePrivateJSON(path string, value any) error {
 	if err := temporary.Close(); err != nil {
 		return err
 	}
+	if own != nil {
+		if err := own(temporaryPath); err != nil {
+			return err
+		}
+	}
 	if err := os.Rename(temporaryPath, path); err != nil {
 		return err
 	}
@@ -546,4 +557,10 @@ func writePrivateJSON(path string, value any) error {
 		return err
 	}
 	return restrictFileToCurrentUser(path)
+}
+
+// HandCustodyFileToOwner gives a file that root wrote into a custody directory
+// to the account that owns the directory. Only root can and needs to.
+func HandCustodyFileToOwner(file string) error {
+	return chownToCustodyOwner(filepath.Dir(file), file)
 }

@@ -14,6 +14,11 @@ import (
 
 const localProbeCommandTimeout = 5 * time.Second
 
+// dockerProbeCommandTimeout is longer because a Docker daemon under load, for
+// example during a restore, answers late. A missed answer drops the daemon's
+// facts from the Inventory, and the unchanged plan no longer matches the host.
+const dockerProbeCommandTimeout = 30 * time.Second
+
 var runtimeVersionPattern = regexp.MustCompile(`[0-9]+(?:\.[0-9A-Za-z-]+)+`)
 
 type LocalSource interface {
@@ -45,7 +50,11 @@ func (osLocalSource) LookPath(name string) (string, error) {
 }
 
 func (osLocalSource) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	bounded, cancel := context.WithTimeout(ctx, localProbeCommandTimeout)
+	timeout := localProbeCommandTimeout
+	if name == "docker" {
+		timeout = dockerProbeCommandTimeout
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	return exec.CommandContext(bounded, name, args...).CombinedOutput()
 }

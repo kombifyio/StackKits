@@ -178,6 +178,14 @@ func writeMachineCommandFailure(cmd *cobra.Command, err error, guidance ...strin
 		}
 		return err
 	}
+	var offsiteFailure *offsiteCopyError
+	if errors.As(err, &offsiteFailure) {
+		// The local snapshot exists, so the failed result still carries it.
+		if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), "failed", offsiteFailure.result()); writeErr != nil {
+			return errors.Join(err, fmt.Errorf("write machine-readable command failure: %w", writeErr))
+		}
+		return err
+	}
 	status, detail := commandFailureDetail(cmd, err, guidance...)
 	if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), status, detail); writeErr != nil {
 		return errors.Join(err, fmt.Errorf("write machine-readable command failure: %w", writeErr))
@@ -204,11 +212,10 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 		)
 		return "denied", detail
 	}
-	// A backup configuration or schedule approval made for an earlier Apply
-	// (every re-apply, a CLI upgrade included, re-signs Plan and Apply) is a
-	// local condition with one exact remedy; report that remedy instead of
-	// the generic retry guidance so a scheduled run or dashboard never
-	// stops silently.
+	// A backup configuration or schedule that did not follow the last Apply
+	// or upgrade is a local condition with one exact remedy; report that
+	// remedy instead of the generic retry guidance so a scheduled run or
+	// dashboard never stops silently.
 	var staleConfiguration *backuplifecycle.ConfigurationBindingError
 	if errors.As(err, &staleConfiguration) {
 		detail := actionableerror.New(
@@ -229,6 +236,13 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 		return "failed", actionableerror.New(
 			"stackkit_command_failed", "backup_source_unavailable",
 			logging.RedactText(err.Error()), sourceUnavailable.Guidance(), false,
+		)
+	}
+	var notApplied *backupStackNotAppliedError
+	if errors.As(err, &notApplied) {
+		return "failed", actionableerror.New(
+			"stackkit_command_failed", "stack_not_applied",
+			logging.RedactText(err.Error()), notApplied.Guidance(), false,
 		)
 	}
 	var staleSchedule *localbackupschedule.StaleAuthorizationError

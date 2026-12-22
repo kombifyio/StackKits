@@ -127,7 +127,6 @@ _architectureV2ContractFixtureRequiredCapabilities: list.Concat([foundation.#Com
 	"offline-autonomy",
 	"local-backup-target",
 	"local-backup-runtime",
-	"basement-compose-runtime",
 ]])
 
 _architectureV2ContractFixtureRendererRef: "stackkit-contract-fixture"

@@ -1,0 +1,258 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-activepieces-runtime",
+  "workloadRef": "automation-workflows",
+  "alternativeRef": "activepieces",
+  "release": "0.95.0",
+  "entryComponent": "activepieces",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "automation-workflows",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "activepieces-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Custody secret slot database-password for Activepieces"
+    },
+    "encryption-key": {
+      "purpose": "Custody secret slot encryption-key (derives 32-hex AP_ENCRYPTION_KEY) for Activepieces"
+    },
+    "jwt-secret": {
+      "purpose": "Custody secret slot jwt-secret (AP_JWT_SECRET) for Activepieces"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "activepieces",
+        "volumeRef": "data"
+      },
+      {
+        "componentRef": "activepieces-postgres",
+        "volumeRef": "database"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "activepieces-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "activepieces",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/activepieces/activepieces:0.95.0",
+        "digest": "sha256:bd0e6e935689f8a644a912db9511c2d71b944d90a15e128b1eff7535eb1adf39"
+      },
+      "command": [
+        "pw=\"$(cat \"$STACKKIT_DB_PASSWORD_FILE\")\"; jwt=\"$(cat \"$STACKKIT_JWT_SECRET_FILE\")\"; hash=\"$(sha256sum \"$STACKKIT_ENCRYPTION_KEY_FILE\")\"; key=\"$(printf '%s' \"$hash\" | cut -c1-32)\"; [ -n \"$pw\" ] && [ -n \"$jwt\" ] && [ \"${#key}\" -eq 32 ]; export AP_POSTGRES_PASSWORD=\"$pw\" AP_JWT_SECRET=\"$jwt\" AP_ENCRYPTION_KEY=\"$key\"; exec tini -- ./docker-entrypoint.sh"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-ec"
+      ],
+      "dependsOn": [
+        "activepieces-postgres",
+        "activepieces-valkey"
+      ],
+      "environment": {
+        "AP_CLOUD_AUTH_ENABLED": "false",
+        "AP_CONFIG_PATH": "/root/.activepieces",
+        "AP_CONTAINER_TYPE": "WORKER_AND_APP",
+        "AP_DB_TYPE": "POSTGRES",
+        "AP_EDITION": "ce",
+        "AP_EXECUTION_MODE": "SANDBOX_CODE_ONLY",
+        "AP_FILE_STORAGE_LOCATION": "DB",
+        "AP_PORT": "80",
+        "AP_POSTGRES_DATABASE": "activepieces",
+        "AP_POSTGRES_HOST": "activepieces-postgres",
+        "AP_POSTGRES_PORT": "5432",
+        "AP_POSTGRES_USERNAME": "activepieces",
+        "AP_REDIS_HOST": "activepieces-valkey",
+        "AP_REDIS_PORT": "6379",
+        "AP_REDIS_TYPE": "STANDALONE",
+        "AP_TELEMETRY_ENABLED": "false"
+      },
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "AP_FRONTEND_URL": "https-root-url"
+      },
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "STACKKIT_DB_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "encryption-key",
+          "target": "/run/secrets/encryption-key",
+          "pathEnvironment": "STACKKIT_ENCRYPTION_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "jwt-secret",
+          "target": "/run/secrets/jwt-secret",
+          "pathEnvironment": "STACKKIT_JWT_SECRET_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/root/.activepieces",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "activepieces-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/api/v1/health",
+        "port": 80
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "activepieces-postgres",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:18",
+        "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "activepieces",
+        "POSTGRES_USER": "activepieces"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "POSTGRES_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "activepieces-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-U",
+          "activepieces",
+          "-d",
+          "activepieces"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "activepieces-valkey",
+      "role": "cache",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/valkey/valkey:9-alpine",
+        "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+      },
+      "command": [
+        "valkey-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "cache",
+          "target": "/data",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "activepieces-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "valkey-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

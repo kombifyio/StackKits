@@ -146,7 +146,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		serviceRef:        "mail"
 		targetPort:        80
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
+		ingressAuth:       "native"
 		healthRef:         "roundcube-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
@@ -154,6 +154,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	secrets: {
 		"session-key": purpose: "Custody secret slot session-key for roundcube"
 	}
+	configFiles: [
+		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/config.php", configRendererRef: "config/roundcube-config"},
+		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/init.sh", configRendererRef: "config/roundcube-init-script"},
+		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/mailbox.sh", configRendererRef: "config/roundcube-mailbox-script"},
+		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/devices.php", configRendererRef: "config/roundcube-devices"},
+		{componentRef: "roundcube", target: "/var/roundcube/config/stackkit/devices.conf", configRendererRef: "config/roundcube-devices-conf"},
+	]
 	backup: {
 		volumes: [
 			{componentRef: "roundcube", volumeRef: "database"},
@@ -173,6 +180,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["roundcube"]
 			entrypoint: ["/bin/sh", "/var/roundcube/config/stackkit/init.sh"]
 			command: ["apache2-foreground"]
+			// The Apache image declares SIGWINCH (graceful drain), which the backup
+			// quiesce owner does not admit; no in-flight state is worth draining.
 			stopSignal: "SIGTERM"
 			environment: {
 				ROUNDCUBEMAIL_DB_DIR: "/var/roundcube/db"

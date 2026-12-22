@@ -39,7 +39,7 @@ SingleServiceApplications: {
 		persist:           [{id: "data", target: "/app/app-data"}]
 		slots:             ["session-key"]
 		secretEnvironment: {AUTH_SECRET: "session-key"}
-		routeEnvironment:  {APP_BASE_URL: "https-origin"}
+		routeEnvironment:  {APP_BASE_URL: "https-base-url"}
 		setupSpec:         {mode: "on-demand", owner: "module", actionRefs: ["papra-owner-bootstrap"]}
 		limits:            {memoryLimit: "1g", memoryReservation: "256m"}
 		ramGB:             0.25
@@ -69,7 +69,7 @@ SingleServiceApplications: {
 		persist:     [{id: #ContractID, target: string}, ...{id: #ContractID, target: string}]
 		environment: [string]: string
 		secretEnvironment: *{} | {[string]: string}
-		routeEnvironment:  *{} | {[string]: "https-root-url" | "https-origin" | "route-host"}
+		routeEnvironment:  *{} | {[string]: "https-root-url" | "https-base-url" | "https-origin" | "route-host"}
 		setupSpec: {
 			mode:       *"manual" | "automatic" | "on-demand"
 			owner:      *"operator" | "module"

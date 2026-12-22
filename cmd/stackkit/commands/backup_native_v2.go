@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -15,9 +17,11 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
@@ -26,6 +30,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
+	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/spf13/cobra"
 )
 
@@ -163,18 +168,45 @@ func runNativeV2BackupRequest(
 		if operation == nativeV2BackupStatus && errors.Is(err, errBackupSourceAbsent) {
 			// On the read only: this server has no backup to check.
 			err = &backupSourceUnavailableError{cause: err}
+		} else if operation == nativeV2BackupStatus && backupStatusBeforeFirstApply(workspace, specFile, err) {
+			err = &backupStackNotAppliedError{cause: err}
 		}
 		return fmt.Errorf("backup %s authority: %w", operation, err)
 	}
-	var result any
+	var (
+		result  any
+		offsite *offsiteCopyOutcome
+		// entered marks that every writer lock was held: from then on a busy
+		// error is no longer safe to retry.
+		entered bool
+	)
 	execute := func(ctx context.Context) error {
-		observe := func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
+		var locked nativeV2BackupAuthority
+		observe := func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) (observeErr error) {
 			current, warning, inspectErr := inspect(ctx)
 			if inspectErr != nil {
 				return fmt.Errorf("backup %s locked authority: %w", operation, inspectErr)
 			}
 			if !sameNativeV2BackupAuthority(initial, current) || !reflect.DeepEqual(initialWarning, warning) {
 				return errors.New("native v2 backup authority changed while acquiring the output lock")
+			}
+			entered, locked = true, current
+			var interruptedCopy error
+			if operation == nativeV2BackupRun {
+				// Before the local snapshot: it only quiesces writers that are
+				// running, so ones a killed off-site copy left stopped must
+				// start first.
+				if interruptedCopy = resumeOffsiteWindow(current); interruptedCopy != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "applications stopped by an earlier off-site copy could not be resumed: %v\n", interruptedCopy)
+				}
+				defer func() {
+					// Only the on-demand run copies off site: a plan pays for the
+					// copy and Homelab gates its dispatch, while the node's own
+					// timer (--scheduled) stays a local-only baseline.
+					if _, anchored := result.(backuplifecycle.SnapshotAnchor); anchored && !request.Scheduled && observeErr == nil {
+						offsite = copyBackupOffsite(ctx, locked, request.OperationID, interruptedCopy)
+					}
+				}()
 			}
 			var scheduleAuthorization localbackupschedule.Authorization
 			if request.Scheduled {
@@ -262,23 +294,61 @@ func runNativeV2BackupRequest(
 		}
 		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, observe)
 	}
-	if operation == nativeV2BackupStatus {
+	switch operation {
+	case nativeV2BackupStatus:
 		err = execute(ctx)
-	} else {
-		if operation == nativeV2BackupRun {
-			join, joinErr := currentLifecycleMutationJoin("backup " + string(operation))
-			if joinErr != nil {
-				return joinErr
-			}
-			err = lifecyclemutation.WithSnapshotMutationContext(ctx, workspace, join, request.OperationID, execute)
-		} else {
-			err = withLifecycleMutation(workspace, "backup "+string(operation), func() error { return execute(ctx) })
+	case nativeV2BackupRun:
+		join, joinErr := currentLifecycleMutationJoin("backup " + string(operation))
+		if joinErr != nil {
+			return joinErr
 		}
+		// The node's timer and a managed dispatch share the nightly slot, so a
+		// run waits its turn instead of failing until the next slot.
+		wait := backupRunLockWait
+		if request.Scheduled {
+			wait = backupScheduledLockWait
+		}
+		err = retryWhileNodeBusy(ctx, wait, backupRunLockPoll, func() (bool, error) {
+			runErr := lifecyclemutation.WithSnapshotMutationContext(ctx, workspace, join, request.OperationID, execute)
+			return entered, runErr
+		})
+	default:
+		err = withLifecycleMutation(workspace, "backup "+string(operation), func() error { return execute(ctx) })
 	}
 	if err != nil {
 		return err
 	}
+	if anchor, ok := result.(backuplifecycle.SnapshotAnchor); ok && offsite != nil {
+		if offsite.State != offsiteCopySucceeded {
+			return &offsiteCopyError{anchor: anchor, outcome: *offsite}
+		}
+		result = backupRunWithOffsite{SnapshotAnchor: anchor, Offsite: offsite}
+	}
 	return emitNativeV2BackupResult(cmd, operation, result)
+}
+
+const (
+	backupRunLockWait = 10 * time.Minute
+	// The timer's service has 14 minutes in all and starts again on failure.
+	backupScheduledLockWait = 3 * time.Minute
+	backupRunLockPoll       = 5 * time.Second
+)
+
+// retryWhileNodeBusy repeats run while another writer holds a node lock and run
+// had not started its work.
+func retryWhileNodeBusy(ctx context.Context, wait, poll time.Duration, run func() (started bool, err error)) error {
+	deadline := time.Now().Add(wait)
+	for {
+		started, err := run()
+		if started || !errors.Is(err, confinedfs.ErrOutputLockBusy) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(poll):
+		}
+	}
 }
 
 func nativeV2BackupApplicationLifecycleEvidence(
@@ -363,11 +433,8 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	if policy.Target.SiteRef != applied.Owner.Binding.SiteRef || policy.Target.NodeRef != applied.Owner.Binding.NodeRef {
 		return nativeV2BackupAuthority{}, errors.New("local Kopia policy target differs from owner custody")
 	}
-	if policy.Source.CoreModuleRef != "" && policy.Source.CoreModuleRef != coreModuleRef {
+	if policy.Source.CoreModuleRef != coreModuleRef {
 		return nativeV2BackupAuthority{}, errors.New("local Kopia policy source differs from the applied Core profile")
-	}
-	if coreModuleRef != localbackuppolicy.CoreModuleRef && policy.Source.CoreModuleRef != coreModuleRef {
-		return nativeV2BackupAuthority{}, errors.New("CoreLite and Cloud local Kopia policies must carry their explicit Core profile")
 	}
 	policy, err = ownapplication.ExtendBackupPolicy(workspace, policy)
 	if err != nil {
@@ -520,7 +587,7 @@ func nativeV2RestoreAppliedRequests(
 // a plan integrity defect and stays an untyped error. Callers outside the
 // status read keep this error's text unchanged.
 var errBackupSourceAbsent = errors.New(
-	"native v2 backup requires exactly one applied Basement Full-Core, CoreLite or Cloud standalone core source-policy artifact",
+	"native v2 backup requires exactly one applied Basement core or Cloud standalone core source-policy artifact",
 )
 
 // backupSourceUnavailableError reports, on the status read, a server whose
@@ -539,8 +606,126 @@ func (e *backupSourceUnavailableError) Guidance() []string {
 	return []string{
 		"This server has no local backup source: its applied kit core owns no backup repository, so there is nothing here to check.",
 		"Modern Homelab: the backup is made by the home server; run the check there.",
-		"Cloud Kit on the Coolify core: its recovery is the managed off-site backup that was provisioned before Apply; read it with the stack's backup status in Homelab.",
 	}
+}
+
+// backupStackNotAppliedError reports, on the status read, a workspace that
+// records no completed Apply and holds no backup custody. A backup follows the
+// first Apply, so there is nothing to repair; without this reason the owner
+// and the Guard saw the same generic failure as for an unreadable repository.
+type backupStackNotAppliedError struct{ cause error }
+
+func (e *backupStackNotAppliedError) Error() string {
+	return "no completed Apply is recorded in this workspace, so there is no backup to check: " + e.cause.Error()
+}
+
+func (e *backupStackNotAppliedError) Unwrap() error { return e.cause }
+
+func (e *backupStackNotAppliedError) Guidance() []string {
+	return []string{
+		"No completed Apply is recorded in this server's StackKits workspace, so no backup exists here to check.",
+		"Finish the installation with `stackkit apply` (on a server managed by kombify: deploy the stack in Homelab), then set the backup up.",
+	}
+}
+
+// backupStatusBeforeFirstApply reports true only when there is positive
+// evidence that the workspace has never completed an Apply (either no
+// StackSpec exists yet, or a valid StackSpec exists whose plan/apply artifacts
+// are purely absent) and neither Apply results nor backup custody exist.
+// Malformed or unreadable StackSpecs, unsafe directories, joined errors with
+// non-absence causes, and typed product failures stay untouched.
+func backupStatusBeforeFirstApply(workspace, requestedSpec string, cause error) bool {
+	if cause == nil {
+		return false
+	}
+	var actionable interface {
+		ActionableError() actionableerror.Contract
+	}
+	if errors.As(cause, &actionable) {
+		return false
+	}
+	if reason, _ := typedProductFailureReason(cause); reason != "" {
+		return false
+	}
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return false
+	}
+	defer func() { _ = transaction.Close() }()
+	for _, directory := range []string{
+		path.Join(architectureV2ApplyEvidenceRoot, "results"),
+		path.Join(architectureV2ApplyEvidenceRoot, "receipts"),
+		backuplifecycle.CustodyDirectory,
+	} {
+		if exists, _, err := transaction.Exists(directory); err != nil || exists {
+			return false
+		}
+	}
+
+	loader := config.NewLoader(workspace)
+	specPath, _, _, resolveErr := loader.ResolveStackSpecPathForRead(requestedSpec)
+	if resolveErr != nil {
+		return false
+	}
+	rawSpec, readErr := os.ReadFile(specPath) // #nosec G304 -- Path resolved by the local CLI workspace loader.
+	if readErr != nil {
+		if !errors.Is(readErr, os.ErrNotExist) {
+			return false
+		}
+		// No StackSpec exists yet: accept only the expected missing-closure
+		// or pure-absence error (plus the secondary beta.4 bridge fallback),
+		// never an unrelated inspection failure.
+		return isPureExpectedAbsence(cause, errNativeV2ClosureUnavailable, errBeta4CheckpointBridgeIneligible)
+	}
+	doc, parseErr := stackspecmigration.Read(rawSpec)
+	if parseErr != nil || !doc.Version.IsV2() || doc.V2 == nil {
+		return false
+	}
+	// A valid v2 StackSpec exists, so only a pure missing-artifact error
+	// (e.g. resolved-plan.json / manifest / receipt not yet generated) proves
+	// the stack has not been applied yet.
+	return isPureExpectedAbsence(cause, errBeta4CheckpointBridgeIneligible)
+}
+
+// isPureExpectedAbsence returns true only when every branch of a possibly
+// wrapped/joined error tree resolves to os.ErrNotExist or one of the expected
+// absence sentinels. Single-error wrappers are unwrapped recursively before
+// checking leaf sentinels so a wrapped joined error containing a non-absence
+// failure (e.g. fmt.Errorf("...: %w", errors.Join(os.ErrNotExist, os.ErrPermission)))
+// is never misclassified as absence.
+func isPureExpectedAbsence(err error, sentinels ...error) bool {
+	if err == nil {
+		return false
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		errs := joined.Unwrap()
+		if len(errs) == 0 {
+			return false
+		}
+		for _, sub := range errs {
+			if !isPureExpectedAbsence(sub, sentinels...) {
+				return false
+			}
+		}
+		return true
+	}
+	if inner := errors.Unwrap(err); inner != nil {
+		return isPureExpectedAbsence(inner, sentinels...)
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return true
+	}
+	for _, sentinel := range sentinels {
+		if sentinel != nil && errors.Is(err, sentinel) {
+			return true
+		}
+	}
+	return false
 }
 
 // nativeV2BackupPolicyRequirement selects the one source-policy artifact and
@@ -565,8 +750,7 @@ func nativeV2BackupPolicyRequirement(
 			candidate.ExecutionClass != generationartifact.ApplyExecutionClassArtifactOnly {
 			continue
 		}
-		if candidate.ModuleRef != localbackuppolicy.CoreModuleRef &&
-			candidate.ModuleRef != localbackuppolicy.CoreLiteModuleRef && candidate.ModuleRef != localbackuppolicy.CloudCoreModuleRef {
+		if candidate.ModuleRef != localbackuppolicy.CoreModuleRef && candidate.ModuleRef != localbackuppolicy.CloudCoreModuleRef {
 			continue
 		}
 		if len(candidate.SiteRefs) != 1 || candidate.SiteRefs[0] != siteRef ||
@@ -581,7 +765,7 @@ func nativeV2BackupPolicyRequirement(
 	}
 	if matches != 1 || selected.ID == "" || selected.InstanceRef == "" || selected.OutputRef == "" {
 		return "", generationartifact.ApplyArtifactRequirement{}, errors.New(
-			"native v2 backup requires exactly one applied Basement Full-Core, CoreLite or Cloud standalone core source-policy artifact",
+			"native v2 backup requires exactly one applied Basement core or Cloud standalone core source-policy artifact",
 		)
 	}
 	// The Core runtime is the compose unit, or the unit named after the
@@ -605,16 +789,6 @@ func nativeV2BackupPolicyRequirement(
 		)
 	}
 	return selected.ModuleRef, selected, nil
-}
-
-// readNativeV2BackupPolicy retains the historical Full-Core artifact lookup
-// used by pre-profile upgrade bridges. New native-v2 callers use the
-// Plan-owned requirement above so CoreLite cannot inherit Full-Core output.
-func readNativeV2BackupPolicy(
-	transaction *confinedfs.Transaction,
-	manifest generationartifact.ArtifactManifest,
-) ([]byte, string, localbackuppolicy.Policy, error) {
-	return readNativeV2BackupPolicyForArtifact(transaction, manifest, nativeV2BackupPolicyArtifactID)
 }
 
 func readNativeV2BackupPolicyForArtifact(
@@ -854,6 +1028,10 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 			}
 		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "A recorded receipt or present manifest does not prove complete backup content or successful application recovery.")
+		return err
+	}
+	if copied, ok := result.(backupRunWithOffsite); ok {
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\nOff-site copy: %s (%s)\n", operation, copied.Offsite.State, copied.Offsite.Consistency)
 		return err
 	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\n", operation)

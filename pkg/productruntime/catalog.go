@@ -21,7 +21,6 @@ const (
 	OwnerSecurityBaseline       = architecturev2.ProductRuntimeOwnerSecurityBaseline
 	OwnerCoreHostBootstrap      = architecturev2.ProductRuntimeOwnerCoreHostBootstrap
 	OwnerHomeBackupTarget       = architecturev2.ProductRuntimeOwnerHomeBackupTarget
-	OwnerBasementCompose        = architecturev2.ProductRuntimeOwnerBasementCompose
 	OwnerBasementIdentityTrust  = architecturev2.ProductRuntimeOwnerBasementIdentityTrust
 	OwnerCloudIdentityTrust     = architecturev2.ProductRuntimeOwnerCloudIdentityTrust
 	OwnerCloudHostSecurity      = architecturev2.ProductRuntimeOwnerCloudHostSecurity

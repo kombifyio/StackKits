@@ -536,7 +536,7 @@ func (source moduleRenderInputSource) resolve(binding moduleRenderInputBinding, 
 		if _, exists := source.network["routes"]; !exists {
 			return nil, false, nil
 		}
-		// A platform module that no workload selects (the Dokploy bootstrap UI)
+		// A platform module that no workload selects
 		// binds only the routes its spec names by exact moduleRef.
 		serviceRef, selected, err := selectedWorkloadServiceForModule(source.workloads, moduleID)
 		if err != nil {

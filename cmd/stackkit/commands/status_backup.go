@@ -7,16 +7,16 @@ import (
 	"reflect"
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 )
 
 // architectureV2BackupStatus is the additive `backup` projection of
-// `stackkit status`. It answers whether the local backup configuration and
-// the Owner-approved schedule still bind the current Apply, without touching
-// Kopia. Every re-apply (a CLI upgrade included) re-signs Plan and Apply; a
-// configuration or schedule approval made for the earlier Apply refuses every
-// later backup command and pauses the timer, so status names the exact
-// remedy instead of letting scheduled snapshots stop silently.
+// `stackkit status`. Backup is a baseline of every server, so any state in
+// which this server does not back itself up is an attention with its remedy.
+// It reads the configuration, the schedule and the copy on a connected drive
+// without touching Kopia. Every Apply carries configuration and schedule
+// forward; `stale` therefore means that this step failed.
 type architectureV2BackupStatus struct {
 	APIVersion string `json:"apiVersion"`
 	// Configuration: not-configured, bound, stale or unavailable.
@@ -24,7 +24,13 @@ type architectureV2BackupStatus struct {
 	// Schedule: not-configured, prepared, enabled, disabled, stale or
 	// unavailable.
 	Schedule string `json:"schedule"`
-	// Attention carries the exact commands that resolve a stale state.
+	// DriveCopy is the second copy on a drive the owner connected.
+	DriveCopy *driveCopyStatus `json:"driveCopy,omitempty"`
+	// Photos are copied on their own, because a library can be larger than
+	// everything else on the server.
+	Photos *photoCopiesResult `json:"photos,omitempty"`
+	// Attention carries the exact commands that resolve a state in which this
+	// server is not backed up.
 	Attention []string `json:"attention,omitempty"`
 	// Reason explains an unavailable axis; never an owner secret.
 	Reason string `json:"reason,omitempty"`
@@ -48,7 +54,18 @@ func readArchitectureV2BackupStatus(ctx context.Context, workspace string) *arch
 	}
 	authority, authorityErr := inspectNativeV2BackupAuthority(ctx, workspace, specFile)
 	schedule, scheduleErr := localbackupschedule.LoadAuthorization(workspace)
-	return buildArchitectureV2BackupStatus(ctx, workspace, authority, authorityErr, schedule, scheduleErr)
+	result := buildArchitectureV2BackupStatus(ctx, workspace, authority, authorityErr, schedule, scheduleErr)
+	if result != nil && authorityErr == nil {
+		copied := readDriveCopyStatus(workspace, scheduleMaximumCopyAge(authority.Policy.Schedule))
+		if copied.State != driveCopyNotSelected || authority.Policy.SourceProjection().CoreModuleRef != localbackuppolicy.CloudCoreModuleRef {
+			// A rented server has no drive the owner could connect.
+			result.DriveCopy = &copied
+		}
+		if photos := readPhotoCopies(workspace, authority.Policy); len(photos.Photos) != 0 {
+			result.Photos = &photos
+		}
+	}
+	return result
 }
 
 func buildArchitectureV2BackupStatus(
@@ -81,6 +98,7 @@ func buildArchitectureV2BackupStatus(
 			result.Configuration = backupBindingBound
 		case errors.Is(err, os.ErrNotExist):
 			result.Configuration = backupBindingNotConfigured
+			result.Attention = append(result.Attention, (&backuplifecycle.NotConfiguredError{}).Guidance()...)
 		case errors.As(err, &stale):
 			result.Configuration = backupBindingStale
 			result.Attention = append(result.Attention, stale.Guidance()[0])
@@ -91,15 +109,27 @@ func buildArchitectureV2BackupStatus(
 	switch {
 	case hasSchedule:
 		result.Schedule = schedule.State
-		if schedule.State != "enabled" || authorityErr != nil {
+		if authorityErr != nil {
+			break
+		}
+		if schedule.State == "disabled" {
+			result.Attention = append(result.Attention, backupScheduleStoppedAttention)
 			break
 		}
 		if !scheduleBindingFollowsAuthority(ctx, authority, schedule.Binding) {
 			result.Schedule = backupBindingStale
 			result.Attention = append(result.Attention, (&localbackupschedule.StaleAuthorizationError{}).Guidance()...)
+			break
+		}
+		if schedule.State != "enabled" {
+			// Prepared, but its timer never started.
+			result.Attention = append(result.Attention, backupScheduleMissingAttention)
 		}
 	case errors.Is(scheduleErr, os.ErrNotExist):
 		result.Schedule = backupBindingNotConfigured
+		if result.Configuration == backupBindingBound {
+			result.Attention = append(result.Attention, backupScheduleMissingAttention)
+		}
 	default:
 		if result.Reason == "" {
 			result.Reason = "backup schedule authorization unavailable: " + scheduleErr.Error()

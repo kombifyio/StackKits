@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"

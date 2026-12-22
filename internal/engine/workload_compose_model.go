@@ -149,9 +149,10 @@ type WorkloadComposeHealthcheck struct {
 	Timeout     string   `yaml:"timeout"`
 	Retries     int      `yaml:"retries"`
 	StartPeriod string   `yaml:"start_period"`
-	// StartInterval pins the image's own HEALTHCHECK start interval, which
-	// Docker otherwise merges into a Compose health check that sets none
-	// (see WorkloadImageHealthcheckStartInterval).
+	// StartInterval pins the image's own HEALTHCHECK start interval. Docker
+	// fills every duration a container health check leaves unset from the
+	// image; the native provider reads that value back and would plan it away
+	// on every apply. An image upgrade re-reads it.
 	StartInterval string `yaml:"start_interval,omitempty"`
 }
 

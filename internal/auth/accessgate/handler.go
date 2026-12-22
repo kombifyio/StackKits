@@ -49,6 +49,7 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	if decision.Allow {
+		g.recordArrival(listener, decision, r.Header)
 		for name, values := range decision.Headers {
 			w.Header()[name] = values
 		}
@@ -79,6 +80,23 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"retryable":     decision.Status == http.StatusTooManyRequests,
 		"user_guidance": guidance(reason),
 	})
+}
+
+// recordArrival notes an admitted request to a route a person can open. The
+// gate's own session endpoints, the sign-in surfaces and the machine endpoints
+// that share a host with a service are no visit to it.
+func (g *Gate) recordArrival(listener string, decision Decision, header http.Header) {
+	if g.arrivals == nil || decision.Reason == ReasonDBSCEndpoint {
+		return
+	}
+	host, hostOK := canonicalHost(singleHeader(header, "X-Forwarded-Host"))
+	path, pathOK := canonicalPath(singleHeader(header, "X-Forwarded-Uri"))
+	if !hostOK || !pathOK {
+		return
+	}
+	if route, ok := g.table.Lookup(host, path); ok && route.OpensInBrowser() {
+		g.arrivals.Record(route, listener, g.now())
+	}
 }
 
 // logDenial records one 401 or 403 answer as stable codes only: the listener

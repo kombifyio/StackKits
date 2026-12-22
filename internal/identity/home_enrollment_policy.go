@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 )
 
@@ -16,6 +13,11 @@ const (
 	// homeResolvedPlanPath is the applied canonical plan of this workspace.
 	homeResolvedPlanPath     = "deploy/.stackkit/resolved-plan.json"
 	homeResolvedPlanMaxBytes = 32 << 20
+	// homeEnrollmentPolicyPath is its identity.deviceEnrollment as Apply
+	// recorded it. Every generate replaces the plan's directory, which a
+	// running core that mounts it never sees again.
+	homeEnrollmentPolicyPath     = ".stackkit/custody/home-verifier/enrollment-policy.json"
+	homeEnrollmentPolicyMaxBytes = 64 << 10
 )
 
 // ErrHomeEnrollmentUnavailable means the applied plan carries no admissible
@@ -78,60 +80,39 @@ type homeDeviceEnrollmentContract struct {
 	} `json:"lifetimes"`
 }
 
-// LoadHomeEnrollmentPolicy reads identity.deviceEnrollment from the applied
-// plan and admits it only when it is exactly the person enrollment of the
-// homelab identity target within the contract's bounds; anything else fails
-// closed with ErrHomeEnrollmentUnavailable.
-func LoadHomeEnrollmentPolicy(root string) (HomeEnrollmentPolicy, error) {
-	// The applied plan is large and changes only with an Apply: its parsed
-	// policy is kept per file identity (size and modification time).
-	planFile := filepath.Join(root, filepath.FromSlash(homeResolvedPlanPath))
-	info, statErr := os.Stat(planFile)
-	if statErr != nil {
-		return HomeEnrollmentPolicy{}, ErrHomeEnrollmentUnavailable
-	}
-	if cached, ok := homePolicyCache.Load(planFile); ok {
-		entry := cached.(homePolicyCacheEntry)
-		if entry.size == info.Size() && entry.modTime.Equal(info.ModTime()) {
-			return entry.policy.clone(), nil
-		}
-	}
-	policy, err := parseHomeEnrollmentPolicy(root)
-	if err != nil {
-		return HomeEnrollmentPolicy{}, err
-	}
-	homePolicyCache.Store(planFile, homePolicyCacheEntry{size: info.Size(), modTime: info.ModTime(), policy: policy.clone()})
-	return policy, nil
-}
-
-var homePolicyCache sync.Map
-
-type homePolicyCacheEntry struct {
-	size    int64
-	modTime time.Time
-	policy  HomeEnrollmentPolicy
-}
-
-func (p HomeEnrollmentPolicy) clone() HomeEnrollmentPolicy {
-	p.CustodyClasses = append([]string(nil), p.CustodyClasses...)
-	return p
-}
-
-func parseHomeEnrollmentPolicy(root string) (HomeEnrollmentPolicy, error) {
+// RecordHomeEnrollmentPolicy records identity.deviceEnrollment of the plan
+// Apply runs with for the core's enrollment routes. It runs on the host.
+func RecordHomeEnrollmentPolicy(root string) error {
 	raw, err := readHomePrivate(root, homeResolvedPlanPath, homeResolvedPlanMaxBytes)
 	if err != nil {
-		return HomeEnrollmentPolicy{}, ErrHomeEnrollmentUnavailable
+		return err
 	}
 	var plan struct {
 		Identity struct {
 			DeviceEnrollment json.RawMessage `json:"deviceEnrollment"`
 		} `json:"identity"`
 	}
-	if json.Unmarshal(raw, &plan) != nil || len(plan.Identity.DeviceEnrollment) == 0 {
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return err
+	}
+	policy := plan.Identity.DeviceEnrollment
+	if len(policy) == 0 {
+		policy = json.RawMessage("null")
+	}
+	return writeHomePrivate(root, homeEnrollmentPolicyPath, policy, false)
+}
+
+// LoadHomeEnrollmentPolicy reads the recorded identity.deviceEnrollment of the
+// applied plan and admits it only when it is exactly the person enrollment of
+// the homelab identity target within the contract's bounds; anything else
+// fails closed with ErrHomeEnrollmentUnavailable.
+func LoadHomeEnrollmentPolicy(root string) (HomeEnrollmentPolicy, error) {
+	raw, err := readHomePrivate(root, homeEnrollmentPolicyPath, homeEnrollmentPolicyMaxBytes)
+	if err != nil {
 		return HomeEnrollmentPolicy{}, ErrHomeEnrollmentUnavailable
 	}
 	var contract homeDeviceEnrollmentContract
-	decoder := json.NewDecoder(bytes.NewReader(plan.Identity.DeviceEnrollment))
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&contract) != nil || decoder.Decode(new(any)) != io.EOF {
 		return HomeEnrollmentPolicy{}, ErrHomeEnrollmentUnavailable

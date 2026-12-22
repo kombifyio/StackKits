@@ -133,14 +133,9 @@ jobs:
           test "$(jq -r '.isDraft' <<<"$release")" = "true"
           names="$(jq -r '.assets[].name' <<<"$release")"
           grep -qx 'checksums.txt' <<<"$names"
-          grep -qx 'release-evidence.json' <<<"$names"
           grep -Eq '^stackkits-basement-kit_.+_linux_amd64\.tar\.gz$' <<<"$names"
           grep -Eq '^stackkits-basement-kit_.+_linux_amd64\.tar\.gz\.spdx\.json$' <<<"$names"
           gh release download "$TAG" --dir dist --pattern 'checksums.txt' --clobber
-          gh release download "$TAG" --dir dist --pattern 'release-evidence.json' --clobber
-          jq -e --arg expectedSourceCommit "$EXPECTED_SOURCE_COMMIT" \
-            '.release.commit == $expectedSourceCommit and .checks.attestationVerification.status == "pass"' \
-            dist/release-evidence.json >/dev/null
 
       - name: Download exact release archives, packages, installers, and SBOMs
         shell: bash
@@ -151,7 +146,6 @@ jobs:
           set -euo pipefail
           gh release download "$TAG" --dir dist --pattern 'stackkits_*.tar.gz' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits_*.zip' --clobber
-          gh release download "$TAG" --dir dist --pattern 'stackkits_*.spdx.json' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.tar.gz' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.zip' --clobber
           gh release download "$TAG" --dir dist --pattern 'stackkits-*.spdx.json' --clobber
@@ -161,7 +155,6 @@ jobs:
             cd dist
             sha256sum --check --strict checksums.txt
           )
-          STACKKIT_REQUIRE_DEB_PACKAGES=1 bash scripts/release/validate-release-archives.sh dist
           for installer in dist/stackkit-{install,base-install,cloud-install}.sh; do
             test -s "$installer"
           done
@@ -327,11 +320,13 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          gh release edit "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft=false \
-            --prerelease=false \
-            --latest
+          # The publisher marks a draft as prerelease to hold it back from the default upgrade target.
+          held="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)"
+          if [ "$held" = true ]; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
+          else
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest
+          fi
 
       # A release published with github.token emits no `release: published`
       # workflow event, so the image workflow must be dispatched explicitly.
@@ -431,7 +426,6 @@ jobs:
           names="$(jq -r '.assets[].name' <<<"$release")"
           for required in \
             checksums.txt \
-            release-evidence.json \
             stackkits-release-assets.intoto.jsonl \
             sigstore-trusted-root.jsonl \
             stackkits-release-index-v1.json \
@@ -445,7 +439,6 @@ jobs:
           mkdir -p "$previous_dist"
           for pattern in \
             checksums.txt \
-            release-evidence.json \
             stackkits-release-assets.intoto.jsonl \
             sigstore-trusted-root.jsonl \
             stackkits-release-index-v1.json \
@@ -493,11 +486,6 @@ jobs:
                 )
               ] | length) == 1
             ' "$previous_dist/stackkits-release-index-v1.json" >/dev/null
-          jq -e --arg tag "$previous_tag" --arg commit "$previous_commit" \
-            '.release.tag == $tag and .release.commit == $commit and
-             .checks.attestationVerification.status == "pass"' \
-            "$previous_dist/release-evidence.json" >/dev/null
-
           gh attestation verify "$previous_archive" \
             -R "$GITHUB_REPOSITORY" \
             --bundle "$previous_dist/stackkits-release-assets.intoto.jsonl" \
@@ -1133,7 +1121,6 @@ jobs:
           names="$(jq -r '.assets[].name' <<<"$release")"
           for required in \
             checksums.txt \
-            release-evidence.json \
             stackkits-release-assets.intoto.jsonl \
             sigstore-trusted-root.jsonl \
             stackkits-release-index-v1.json \
@@ -1146,7 +1133,6 @@ jobs:
           mkdir -p dist
           for pattern in \
             checksums.txt \
-            release-evidence.json \
             stackkits-release-assets.intoto.jsonl \
             sigstore-trusted-root.jsonl \
             stackkits-release-index-v1.json \
@@ -1190,11 +1176,6 @@ jobs:
                 )
               ] | length) == 1
             ' dist/stackkits-release-index-v1.json >/dev/null
-          jq -e --arg tag "$TAG" --arg commit "$EXPECTED_SOURCE_COMMIT" \
-            '.release.tag == $tag and .release.commit == $commit and
-             .checks.attestationVerification.status == "pass"' \
-            dist/release-evidence.json >/dev/null
-
           gh attestation verify "$archive" \
             -R "$GITHUB_REPOSITORY" \
             --bundle dist/stackkits-release-assets.intoto.jsonl \

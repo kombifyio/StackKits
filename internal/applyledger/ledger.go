@@ -397,12 +397,20 @@ func subjectFor(requirement generationartifact.ApplyRuntimeRequirement) Subject 
 	return subject
 }
 
-// criticalityFor reports the declared tier of one requirement. A requirement
-// bound to a workload is a workload; everything else is core until the module
-// catalog declares otherwise, because refusing to guess is safer than treating
-// an undeclared runtime as optional.
+// criticalityFor reports the declared tier of one requirement. Core runtime
+// modules (Cloud core and Basement core) are always CriticalityCore even when
+// bound to their core workload ref; any other requirement bound to a workload
+// is a workload, and everything else is core until the module catalog declares
+// otherwise, because refusing to guess is safer than treating an undeclared
+// runtime as optional.
 func criticalityFor(requirement generationartifact.ApplyRuntimeRequirement) Criticality {
-	if requirement.WorkloadRef != "" {
+	switch requirement.ModuleRef {
+	case "stackkits-cloud-core-standalone-runtime",
+		"stackkits-cloud-core-joined-runtime",
+		"stackkits-basement-core-lite-runtime":
+		return CriticalityCore
+	}
+	if requirement.WorkloadRef != "" && requirement.WorkloadRef != "cloud-core" && requirement.WorkloadRef != "basement-core" {
 		return CriticalityWorkload
 	}
 	return CriticalityCore

@@ -209,7 +209,7 @@ func newOwnApplicationCommand() *cobra.Command {
 		// review digest and signed custody operation; --json is accepted explicitly.
 		_ = outputJSON
 		if ownapplication.Mutating(action) && !dry {
-			runAutomaticBackupRebind(commandContext(cmd), getWorkDir())
+			runAutomaticBackupBaseline(commandContext(cmd), getWorkDir())
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
 	}}
@@ -371,7 +371,7 @@ func runOwnApplicationAdoption(cmd *cobra.Command, f ownApplicationAdoptionFlags
 			}
 			return nil
 		}
-		hooks.AfterMutation = func() { runAutomaticBackupRebind(commandContext(cmd), getWorkDir()) }
+		hooks.AfterMutation = func() { runAutomaticBackupBaseline(commandContext(cmd), getWorkDir()) }
 	}
 	result, err := ownapplication.Adopt(commandContext(cmd), getWorkDir(), req, hooks)
 	if err != nil {
@@ -493,7 +493,7 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		if route.CoreModuleRef == "" {
 			route.CoreModuleRef = route.ModuleRef
 		}
-		if route.CoreModuleRef != "stackkits-basement-core-runtime" && route.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
+		if route.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
 			continue
 		}
 		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: route.Exposure}, nil

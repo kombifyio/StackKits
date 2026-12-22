@@ -1,4 +1,4 @@
-name: stackkit-smart-home-main
+name: stackkit-smart-home-mqtt-main
 services:
     mosquitto:
         image: docker.io/library/eclipse-mosquitto:2.1.2-alpine@sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408
@@ -13,25 +13,75 @@ services:
             resources:
                 limits:
                     memory: 128m
+                    cpus: "0.25"
                 reservations:
                     memory: 32m
         command:
             - /bin/sh
             - -ec
             - printf 'per_listener_settings true\npersistence true\npersistence_location /mosquitto/data/\nlistener 1883\nallow_anonymous false\npassword_file /mosquitto/data/passwd\nlistener 8080\nprotocol http_api\nallow_anonymous true\n' > /mosquitto/data/mosquitto.conf && password=$$(cat "$$MQTT_PASSWORD_FILE") && rm -f /mosquitto/data/passwd && mosquitto_passwd -b -c /mosquitto/data/passwd stackkit "$$password" && chown mosquitto:mosquitto /mosquitto/data/mosquitto.conf /mosquitto/data/passwd && exec mosquitto -c /mosquitto/data/mosquitto.conf
+        environment:
+            MQTT_PASSWORD_FILE: /run/secrets/mqtt-password
         volumes:
             - mosquitto-data:/mosquitto/data
         networks:
             - mosquitto-internal
-            - stackkit-workload-health
+            - stackkit-routing
         ports:
             - 127.0.0.1::8080
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: smart-home-mqtt-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-smart-home-mqtt
+            io.stackkit.route.id: smart-home-mqtt-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "8080"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.rule: Host(`smart-home-mqtt.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.service: stackkit-smart-home-mqtt
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-smart-home-mqtt-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-smart-home-mqtt-remote.entrypoints: remote
+            traefik.http.routers.stackkit-smart-home-mqtt-remote.rule: Host(`smart-home-mqtt.home.example`)
+            traefik.http.routers.stackkit-smart-home-mqtt-remote.service: stackkit-smart-home-mqtt
+            traefik.http.routers.stackkit-smart-home-mqtt.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-mqtt.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-smart-home-mqtt.rule: Host(`smart-home-mqtt.home.example`)
+            traefik.http.routers.stackkit-smart-home-mqtt.tls: "true"
+            traefik.http.routers.stackkit-smart-home-mqtt.tls.certresolver: stackkits
+            traefik.http.services.stackkit-smart-home-mqtt.loadbalancer.server.port: "8080"
+            traefik.http.services.stackkit-smart-home-mqtt.loadbalancer.server.scheme: http
+        secrets:
+            - source: mosquitto-mqtt-password
+              target: /run/secrets/mqtt-password
+              uid: "0"
+              gid: "0"
+              mode: 256
 networks:
     mosquitto-internal:
         internal: true
-    stackkit-workload-health: {}
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
 volumes:
     mosquitto-data: {}
+secrets:
+    mosquitto-mqtt-password:
+        environment: STACKKIT_SECRET_MOSQUITTO_FILE_MQTT_PASSWORD

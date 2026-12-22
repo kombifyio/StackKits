@@ -318,7 +318,7 @@ func (e *ConfigurationBindingError) Error() string {
 	message := "backuplifecycle: backup configuration was made for an earlier " + strings.Join(changed, ", ") +
 		" than the current Apply"
 	if e.CarryForwardable() {
-		return message + "; run `stackkit backup configure` to carry it forward (the repository, its snapshots and Owner custody stay the same)"
+		return message + "; run `stackkit backup ensure` to carry it forward (the repository, its snapshots and Owner custody stay the same)"
 	}
 	return message + "; the configuration cannot be carried forward automatically because it belongs to a different Owner or authority"
 }
@@ -327,8 +327,7 @@ func (e *ConfigurationBindingError) Error() string {
 func (e *ConfigurationBindingError) Guidance() []string {
 	if e.CarryForwardable() {
 		return []string{
-			"Run `stackkit backup configure` to carry the existing backup configuration forward to the current Apply; the repository, its snapshots and Owner custody stay the same and no new secret is created.",
-			"If a scheduled backup timer is enabled, run `stackkit backup schedule enable --owner-approve` afterwards so the timer follows the current Apply and CLI; `stackkit status` shows both conditions.",
+			"Run `stackkit backup ensure` to carry the backup configuration and its schedule forward to the current Apply; the repository, its snapshots and Owner custody stay the same and no new secret is created. The next scheduled run also tries this by itself.",
 		}
 	}
 	return []string{
@@ -353,8 +352,7 @@ func (e *NotConfiguredError) Unwrap() error { return os.ErrNotExist }
 func (e *NotConfiguredError) Guidance() []string {
 	return []string{
 		"No backup is configured on this server yet: it has no backup repository, so no snapshot or restore receipt exists to check.",
-		"Basement Kit and the home server of a Modern Homelab: the owner sets it up once on the server with `stackkit backup configure`, takes a first snapshot with `stackkit backup run`, and keeps it current with `stackkit backup schedule enable --owner-approve`.",
-		"Cloud Kit managed by kombify: the stack's managed backup schedule configures the repository and takes the first snapshot; enable the backup for the stack in Techstack, then check again after its first run.",
+		"Every Apply sets the local backup up by itself, so its setup did not succeed here: run `stackkit backup ensure` on the server to repeat it and see the reason.",
 	}
 }
 

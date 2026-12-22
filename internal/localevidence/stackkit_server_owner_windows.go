@@ -13,3 +13,11 @@ func stackKitServerCredentialOwner(directory string) (string, bool) {
 	}
 	return "0:0", true
 }
+
+// chownToCustodyOwner has nothing to do on Windows, where the server runs as
+// root (stackKitServerCredentialOwner).
+func chownToCustodyOwner(_, _ string) error { return nil }
+
+// HandCoreCustodyToWorkspaceOwner has nothing to do on Windows, where the
+// server runs as root (stackKitServerCredentialOwner).
+func HandCoreCustodyToWorkspaceOwner(_ string, _ ...string) error { return nil }

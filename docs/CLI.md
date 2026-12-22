@@ -100,8 +100,8 @@ cat .stackkit/access.json
 
 `init` defaults to `basement-kit`. `prepare` remains an optional host-conformance
 step. `plan` is used only when the selected Product Apply executor is OpenTofu:
-Basement Kit defaults to the `opentofu` target (ADR-0045), while Cloud Kit and
-Modern Homelab still default to `compose`, which executes Compose directly. The
+Basement Kit and Cloud Kit default to the `opentofu` target (ADR-0045), while Modern
+Homelab still defaults to `compose`, which executes Compose directly. The
 local Owner/admin is bootstrapped by the Basement one-liner without a kombify
 Cloud account. On the current public native-v2 line, the access summary and
 bounded logs are the first post-install evidence; `status` and HTTP `verify` remain follow-up runtime gaps.
@@ -872,7 +872,17 @@ command fails with `runtime-status-unavailable`. Check Docker and Compose,
 then retry `stackkit drift detect --json`. A blank response leaves the state
 unknown. An explicit empty list (`[]`) shows that the expected services are
 missing. Standard reconcile checks again and stops before preparing a repair
-if it cannot read the status, even with Owner approval. Invalid Plan, artifact,
+if it cannot read the status, even with Owner approval.
+
+Standalone Compose application workloads follow the same rule. A complete
+status that shows a missing or extra container, a different image pin, a
+stopped, failed or unhealthy blocking component or a changed route returns
+`hasDrift: true` with a `standalone-compose-*` code. A failed, blank or
+unreadable status, a row without image or state, or a routed entry without
+labels or networks fails with `runtime-status-unavailable` and keeps the
+current deployment. If any workload status is unavailable, the command fails
+instead of reporting drift for the other workloads. Components the
+application admits as degraded are not drift. Invalid Plan, artifact,
 Apply, Owner or signature evidence also stops detection.
 
 Under the `terramate` generation
@@ -1019,11 +1029,11 @@ read-only: historical signed Apply evidence is marked `live: false`. If Apply
 evidence is absent or invalid, the command still returns the Plan and a
 `stackkit.actionable-error/v1` recovery contract instead of leaving the
 operator at a dead end. The additive `backup` projection
-(`stackkit.backup-binding-status/v1`) reports whether the local backup
-configuration and the Owner-approved schedule still bind the current Apply;
-after a re-apply or CLI upgrade a `stale` axis carries the exact remedy
-(`stackkit backup configure`, `stackkit backup schedule enable
---owner-approve`) so a paused timer is never silent.
+(`stackkit.backup-binding-status/v1`) reports whether this server backs itself
+up: the local backup configuration, its schedule, in `driveCopy` the second
+copy on a connected drive and in `photos` the copy of every photo library. `attention` names the remedy for every state
+in which it does not, including a schedule the Owner stopped and a server at
+home without a second copy.
 
 The additive `applications` projection contains one
 `stackkit.application-experience/v1` view per selected workload, even when
@@ -1168,6 +1178,16 @@ stackkit user remove alex --owner-approve
 they can enroll a passkey. Runtime evidence that a second household user can
 reach Photos or Files with their own passkey remains a separate check.
 
+### `stackkit drive`
+
+Uses a drive connected to this server, as root on the server itself.
+
+- `stackkit drive list [--json]` shows every drive that is not the disk of this server and whether it can be used.
+- `stackkit drive use <drive> --owner-approve` keeps a second, encrypted copy of the backup and the photos on it, updated after every backup run. `--erase` formats an empty drive first; a drive with files is never formatted. `--for media` mounts it for media applications instead, now and after every restart; Docker waits for it. A media drive plugged in only after the start is opened by the next backup run, or at once by the same command, and the applications that read it restart.
+- `stackkit drive sync` updates the copy now and `stackkit drive status [--json]` shows its state.
+- `stackkit drive stop [drive] --owner-approve` ends the use; everything on the drive stays. A media drive is released only after no application reads it any more.
+- `stackkit drive restore <drive> --to <empty folder>` reads the newest backup back with the recovery key, on any Linux computer with Docker.
+
 ### `stackkit backup`
 
 The native path operates the pinned `kopia-agent` rendered and applied by
@@ -1184,13 +1204,14 @@ not CLI inputs. The passphrase remains in owner-only local custody and is sent
 to Kopia only over a redacted stdin boundary. Successful JSON uses
 `stackkit.command-result/v1`.
 
-The [local schedule](../addons/backup/README.md#local-schedule) requires a separate
-`backup schedule enable --owner-approve` command after the backup repository is
-configured. It binds the local systemd timer to the current Plan, Apply, CLI and
-CUE cadence. `backup schedule status --json` separates authorization, timer
-state and the last signed snapshot. `backup schedule disable --owner-approve`
-revokes dispatch before stopping the timer. A CUE schedule alone grants no
-unattended execution authority.
+Every converged Apply and upgrade configures the backup and starts its
+[local schedule](../addons/backup/README.md#local-schedule), or carries both
+forward to the current Plan, Apply, CLI and CUE cadence. `backup ensure` repeats
+that step after a failure and changes nothing that already works.
+`backup schedule status --json` separates authorization, timer state and the
+last signed snapshot. `backup schedule disable --owner-approve` revokes dispatch
+before stopping the timer; no Apply starts a schedule the Owner stopped, only
+`backup schedule enable --owner-approve` does.
 
 `restore` accepts only the content-addressed ID of an owner-signed native-v2
 snapshot anchor. It requires explicit local Owner approval, writes an
@@ -1292,6 +1313,8 @@ configuration and restores them on recovery.
 Common commands:
 
 - `stackkit backup init` prints the first-run checklist.
+- `stackkit backup ensure [--json]` repeats the automatic setup of the local backup and its schedule.
+- `stackkit backup photos status [--json]` shows for every photo library where its copy is and how old it is. Photos are copied after every backup run while the applications keep running; `backup photos copy` does it now and `backup photos restore --to <empty folder> --owner-approve` writes the newest copy back.
 - `stackkit backup configure [--json]` creates or reconnects the exact CUE-governed local filesystem repository.
 - `stackkit backup status [--json]` checks the exact local repository and reports the age of owner-signed snapshot and staged-restore receipts for its current source policy. It also lists authenticated recorded recovery points, newest first, with their snapshot-anchor IDs, dates and current/historical plan observation. JSON and `stackkit_backup_status` expose them as `data.history.recoveryPoints`. Choose an earlier ID with `stackkit backup restore <snapshot-anchor-id> --owner-approve`; the existing restore verifies its content before staging. Missing or unauthenticated history remains unverified; a future receipt timestamp reports clock skew. A listed point or receipt age does not prove retained content, application recovery, or an RPO/RTO objective.
   If the current intent is refused solely for a legacy privileged route, status can report the retained generation instead. This requires an attested source release or retained preview source, and a verified Apply bound to the local backup repository. JSON then adds `data.appliedPlanHash` and `data.warning`; this read neither approves a route nor admits an operation against the retained generation.
@@ -1469,7 +1492,7 @@ Native builds reject raw v1 operational commands and have no v1 generator; after
 
 ### `stackkit reach`
 
-Remote reach of a home server's Basement core (root; `IDENTITY-STACKKITS.md` "Remote reach and LAN names"). A local-only homelab (`lab.home`) has none.
+Remote reach of a home server's Basement core (root; `IDENTITY-STACKKITS.md` "Remote reach and LAN names"). Remote reach is the default; only a homelab in the explicitly chosen local-only mode (`lab.home`) has none until the Owner switches it with the Owner-approved `stackkit user owner migrate-domain`.
 
 - `reach registration enroll [--email <email>] [--name <name>] [--wait] [--non-interactive] [--json]` starts or resumes self-hosted kombify Me enrollment with Ed25519 proof of possession (`POST /auth/challenge` -> signed `POST /auth/register`, no kombify account required), stores the Ed25519 enrollment key `0600` in Owner custody, polls `GET /auth/me` until `enrollment.status` is `active` (refreshing the verification mail on interactive resume, or automatically starting a fresh enrollment on 401/410/expired/revoked), allocates `<base>.kombify.me`, and prints the verified install domain. `reach registration remove` revokes the key-bound enrollment at kombify Me (`DELETE /auth/enrollments/{id}`) before deleting both the registration and its Ed25519 enrollment key from Owner custody (`--local-only` skips remote revocation).
 - `reach registration defaults [--field address-parent|sign-in-parent|me-api] [--json]` prints the compiled managed address parent, managed sign-in parent, and kombify Me API base from the foundation authority.
@@ -1514,11 +1537,14 @@ The Owner's console of the optional VPN add-on at the Authority (root; `addons/v
 
 ### `stackkit break-glass`
 
-Owner recovery at the Authority (`IDENTITY-STACKKITS.md` "Recovery Boundary"):
+Owner recovery at the Authority (guide: `OWNER-RECOVERY.md`, contract: `IDENTITY-STACKKITS.md` "Recovery Boundary"):
 
-- `break-glass setup --owner-approve [--rotate] [--target <dir>] [--backup-target] [--json]` creates the recovery key and recovery code, prints both once, and writes the first recovery set.
-- `break-glass write [--target <dir>] [--backup-target] [--json]` writes a new recovery set.
-- `break-glass restore --from <set> --owner-approve [--key-file <file>]` restores a set onto a replacement Authority before `generate` and `apply`.
+- `break-glass setup --owner-approve [--rotate] [--target <dir>] [--backup-target|--backup-target-if-bound] [--json]` creates the recovery key and recovery code, prints both once, writes the first recovery set and opens it with the key. At a terminal it asks you to type back one group of the code.
+- `break-glass setup --seal-to <public-key> --attempt-id <id> --owner-approve [--json]` returns key and code only encrypted to the P-256 public key of the Owner's browser. Each attempt ID works once. It replaces a recovery that was never confirmed, not a confirmed one.
+- `break-glass acknowledge --owner-approve [--setup-id <id>] [--confirmation-file <file>] [--json]` records that the Owner stored both offline. A sealed setup needs its setup ID and the confirmation from the opened envelope, read from the file or with `-` from standard input. Recovery is ready only after that.
+- `break-glass resume [--json]` unpauses the identity runtime when a recovery command was killed while it was paused. Without such a leftover it does nothing.
+- `break-glass write [--target <dir>] [--backup-target|--backup-target-if-bound] [--json]` writes a new recovery set and reads it back.
+- `break-glass restore --from <set> --owner-approve [--key-file <file>] [--nothing-removed-since]` restores a set onto a replacement Authority before `generate` and `apply`. Without `--nothing-removed-since` every device enrolls again and every person but the Owner stays suspended until `user activate <username> --owner-approve`.
 - `break-glass redeem --owner-approve [--code-file <file>]` redeems the recovery code at the console for a 20-minute Owner passkey link.
 - `break-glass code --owner-approve` replaces the recovery code; `break-glass cancel --owner-approve` cancels a pending Owner device recovery. `code` and `setup --rotate` are custody changes: they wait up to five minutes for the Owner's passkey step-up on an enrolled Owner device in the Hub (Owner approvals) and verify it before they act.
 - `break-glass status`, `break-glass notices`, `break-glass list` and `break-glass show-bundle <node>` read state, notices and local sets.
@@ -1528,14 +1554,6 @@ Keys and codes are read from a file or standard input, never from an argument. S
 ### `stackkit setup identity`
 
 `setup identity --owner-approve [--target <dir>] [--backup-target] [--wait 15m] [--json]` finishes the identity bootstrap of an applied Authority in order: the Owner passkey on the sign-in origin `stackkit init` recorded (it prints the activation link and waits; passkeys bind to the sign-in host), the Home trust, the recovery key and code shown once with the first recovery set, and the Owner's first device enrolled at home in the Hub (`https://base.<domain>/device/`). Steps that are done are skipped, so it can be rerun after an interruption. `stackkit init` refuses a reserved domain (for example `home.lan`) as sign-in origin; without `--domain`, Basement Kit defaults to remote access via kombify Me unless `--local-only` (`STACKKIT_LOCAL_ONLY=1`) is explicitly chosen for `lab.home`.
-
-### `stackkit cluster`
-
-Subcommands:
-
-- `cluster join-token`
-
-Cluster command coverage expands with the multi-node workstream.
 
 ### `stackkit host preflight`
 
@@ -1999,27 +2017,6 @@ Do not delete the journal or clear signed intent to force a rollback.
 Recovery can still report completed operations and release a checkpoint
 that never reached the target.
 Do not delete the state file to force a restart.
-
-### `stackkit service manager <workload-ref>`
-
-Transfers an existing node-owned, Komodo-registered application between
-`standalone-compose` and `komodo`. It retains the API deployment identity,
-running containers, private recipe, data mounts and addresses. It does not
-adopt an unknown Compose project or change the active plan's selection.
-
-```bash
-stackkit service manager media --status --json
-stackkit service manager media --to standalone-compose --owner-approve --json
-stackkit service manager media --to komodo --owner-approve --json
-```
-
-The shared mutation lock excludes concurrent Apply and upgrade. A pending,
-owner-signed handover denies both managers. After an uncertain response, read
-`--status`, then resume only its exact operation with `--resume <operation-id>`
-and the same target. Changed recipes or runtime bindings fail closed.
-Explicit manager custody uses v2 and requires a matching CLI; previous custody
-readers reject the new version. Normal Apply and service control must select
-the claimed manager, so a retained plan cannot regain competing control.
 
 ### `stackkit completion [bash|zsh|fish|powershell]`
 

@@ -449,6 +449,10 @@ func LoadHomeJoinedStatus(root string, now time.Time) (HomeJoinedStatus, error) 
 	if err != nil {
 		return HomeJoinedStatus{}, err
 	}
+	return homeJoinedStatus(root, bundle, now), nil
+}
+
+func homeJoinedStatus(root string, bundle HomeTrustBundle, now time.Time) HomeJoinedStatus {
 	fingerprint, _ := HomeTrustBundleRootFingerprint(bundle)
 	status := HomeJoinedStatus{AuthoritySiteRef: bundle.AuthoritySiteRef, RootFingerprint: fingerprint, Hostnames: bundle.Server.Hostnames,
 		ExpiresAt: bundle.ExpiresAt, VerificationState: bundle.VerificationState}
@@ -456,5 +460,5 @@ func LoadHomeJoinedStatus(root string, now time.Time) (HomeJoinedStatus, error) 
 		at := claims.IssuedAt.Time().UTC()
 		status.StateAt, status.Current = &at, now.Sub(at) <= homeJoinedStateFresh
 	}
-	return status, nil
+	return status
 }

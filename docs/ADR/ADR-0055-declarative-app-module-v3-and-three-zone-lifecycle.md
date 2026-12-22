@@ -58,5 +58,5 @@ User-facing onboarding exposes three equal axes (compiled over internal policy a
 ## Consequences
 
 - `internal/engine/**` and `modules/*/golden/**` are admitted under the `compiler` boundary in `.kombify/test-boundaries.json` (`CONSTITUTION.md` rule 13).
-- `scripts/release/check-l3-paas-contract.mjs` is replaced in Phase 1D with the `#AppModuleV3` contract validator.
+- `scripts/release/check-l3-paas-contract.mjs` is removed; the `#AppModuleV3` contract validator replaces it.
 - Every retained workload bundle across all 16 slugs must pass golden Compose parity and `rack-kvm` verification before old Go workload renderers and factories are deleted.

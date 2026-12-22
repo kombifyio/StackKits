@@ -16,7 +16,6 @@ const (
 	localKopiaRuntimeRendererRef   = "stackkit"
 	localKopiaRuntimeTemplateRef   = "builtin://home/backup/kopia-source/v1.json"
 	localKopiaRuntimeVersion       = "1.0.0"
-	localKopiaRuntimeOutputRef     = "home/backup/kopia-source-policy.json"
 	localKopiaRuntimeLiteOutputRef = "home/backup/kopia-source-policy-lite.json"
 	localKopiaRuntimeToken         = "@@POLICY@@"
 )
@@ -87,8 +86,6 @@ type localKopiaRuntimeValues struct {
 
 func localKopiaCoreProfile(moduleID string) (closedLocalCoreProfile, bool) {
 	switch moduleID {
-	case basementCoreModuleID:
-		return basementClosedLocalCoreProfile(), true
 	case basementCoreLiteModuleID:
 		return basementClosedLocalCoreLiteProfile(), true
 	case cloudStandaloneCoreModuleID:
@@ -101,8 +98,6 @@ func localKopiaCoreProfile(moduleID string) (closedLocalCoreProfile, bool) {
 
 func localKopiaRuntimeOutputRefForModule(moduleID string) (string, bool) {
 	switch moduleID {
-	case basementCoreModuleID:
-		return localKopiaRuntimeOutputRef, true
 	case basementCoreLiteModuleID:
 		return localKopiaRuntimeLiteOutputRef, true
 	case cloudStandaloneCoreModuleID:
@@ -118,7 +113,7 @@ func validateLocalKopiaRuntimeUnit(unit RenderUnit, contract RendererContract) (
 	outputRef, hasOutputRef := localKopiaRuntimeOutputRefForModule(unit.ModuleID())
 	path := "resolvedPlan.modules." + unit.ModuleID() + ".renderUnits." + localKopiaRuntimeUnitID
 	if !supported || !hasOutputRef || unit.ID() != localKopiaRuntimeUnitID {
-		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path, "renderer accepts only the governed Full-Core or CoreLite %s unit", localKopiaRuntimeUnitID)
+		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path, "renderer accepts only the governed Core %s unit", localKopiaRuntimeUnitID)
 	}
 	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
 		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
@@ -203,11 +198,8 @@ func validateLocalKopiaRuntimeUnit(unit RenderUnit, contract RendererContract) (
 		return localbackuppolicy.Policy{}, wrap(ErrInvalidPlan, path+".values", "decode typed local Kopia backup source", err)
 	}
 	source := values.BackupSource.Source
-	if source.CoreModuleRef != "" && source.CoreModuleRef != profile.moduleID {
+	if source.CoreModuleRef != profile.moduleID {
 		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path+".values.backup-source.coreModuleRef", "must bind the selected %s runtime", profile.displayName)
-	}
-	if profile.moduleID != basementCoreModuleID && source.CoreModuleRef != profile.moduleID {
-		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path+".values.backup-source.coreModuleRef", "CoreLite source policy must carry its explicit module binding")
 	}
 	if err := localbackuppolicy.ValidateSourceProjection(source); err != nil {
 		return localbackuppolicy.Policy{}, wrap(ErrInvalidPlan, path+".values.backup-source", "validate the compiler-owned read-only Docker volume source", err)

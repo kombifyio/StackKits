@@ -8,8 +8,7 @@ import (
 )
 
 // selectedPaaSAdapterSpec names one provider-free Layer-2 workload-adapter
-// handoff. Coolify and Dokploy run the same authority checks over a node-local
-// unit; only their identities, operations and custody wording differ.
+// handoff, checked over a node-local unit.
 type selectedPaaSAdapterSpec struct {
 	moduleID, unitID, templateRef, outputRef string
 	adapterID, providerRef, displayName      string

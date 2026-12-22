@@ -54,7 +54,7 @@ Contract: foundation.#ModuleContract & {
 			network: networks: ["guacamole-internal"]
 
 			upstream: {
-				github: repo: "apache/guacamole-server"
+				github: repo:    "apache/guacamole-server"
 				registry: image: "guacamole/guacd"
 				track: "minor"
 			}
@@ -98,7 +98,7 @@ Contract: foundation.#ModuleContract & {
 			}
 
 			upstream: {
-				github: repo: "apache/guacamole-client"
+				github: repo:    "apache/guacamole-client"
 				registry: image: "guacamole/guacamole"
 				track: "minor"
 			}
@@ -132,9 +132,7 @@ Contract: foundation.#ModuleContract & {
 	}
 }
 
-// AppModuleV3 is the #AppModuleV3 declaration of guacamole (ADR-0055 Phase 2A).
-// Standalone `remote` is retired from ArchitectureV2Catalog under D-2026-12-16-02,
-// so the legacy golden fixture carries the pinned image references directly.
+// AppModuleV3 is the #AppModuleV3 declaration of Apache Guacamole (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-guacamole-runtime"
@@ -153,10 +151,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
-	secrets: {}
-	networks: {
-		"guacamole-internal": {}
+	secrets: {
+		"owner-password": purpose: "Password of the owner sign-in"
 	}
+	networks: "guacamole-internal": {}
 	components: [
 		{
 			id:        "guacd"
@@ -168,6 +166,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			networks: ["guacamole-internal"]
 			egress: true
 			health: {kind: "command", command: ["nc", "-z", "127.0.0.1", "4822"]}
+			resources: {memoryLimit: "384m", memoryReservation: "160m", cpus: 0.5}
+			resourcesFromComputeProfile: true
 			labels: {}
 			traits: {}
 		},
@@ -181,12 +181,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			environment: {
 				GUACAMOLE_HOME: "/dev/shm/stackkits-guacamole"
 				GUACD_HOSTNAME: "guacd"
-				GUACD_PORT: "4822"
+				GUACD_PORT:     "4822"
 				WEBAPP_CONTEXT: "ROOT"
 			}
+			settingEnvironment: ["STACKKITS_REMOTE_CONNECTION_XML"]
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKITS_OWNER_PASSWORD_FILE", uid: 1001, gid: 1001},
+			]
 			networks: ["guacamole-internal"]
 			health: {kind: "http", path: "/", port: 8080}
+			resources: {memoryLimit: "384m", memoryReservation: "160m", cpus: 0.5}
+			resourcesFromComputeProfile: true
 			labels: {}
 			traits: {}
 		},

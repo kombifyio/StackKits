@@ -1,0 +1,160 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-roundcube-runtime",
+  "workloadRef": "mail",
+  "alternativeRef": "roundcube",
+  "release": "1.6.19-apache",
+  "entryComponent": "roundcube",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "mail",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "roundcube-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "session-key": {
+      "purpose": "Custody secret slot session-key for roundcube"
+    }
+  },
+  "configFiles": [
+    {
+      "componentRef": "roundcube",
+      "target": "/var/roundcube/config/stackkit/config.php",
+      "configRendererRef": "config/roundcube-config"
+    },
+    {
+      "componentRef": "roundcube",
+      "target": "/var/roundcube/config/stackkit/init.sh",
+      "configRendererRef": "config/roundcube-init-script"
+    },
+    {
+      "componentRef": "roundcube",
+      "target": "/var/roundcube/config/stackkit/mailbox.sh",
+      "configRendererRef": "config/roundcube-mailbox-script"
+    },
+    {
+      "componentRef": "roundcube",
+      "target": "/var/roundcube/config/stackkit/devices.php",
+      "configRendererRef": "config/roundcube-devices"
+    },
+    {
+      "componentRef": "roundcube",
+      "target": "/var/roundcube/config/stackkit/devices.conf",
+      "configRendererRef": "config/roundcube-devices-conf"
+    }
+  ],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "roundcube",
+        "volumeRef": "database"
+      },
+      {
+        "componentRef": "roundcube",
+        "volumeRef": "mailbox"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "mail-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "roundcube",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/roundcube/roundcubemail:1.6.19-apache",
+        "digest": "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"
+      },
+      "command": [
+        "apache2-foreground"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "/var/roundcube/config/stackkit/init.sh"
+      ],
+      "stopSignal": "SIGTERM",
+      "dependsOn": [],
+      "environment": {
+        "ROUNDCUBEMAIL_DB_DIR": "/var/roundcube/db",
+        "ROUNDCUBEMAIL_DB_TYPE": "sqlite",
+        "ROUNDCUBEMAIL_PLUGINS": "archive,zipdownload",
+        "ROUNDCUBEMAIL_REQUEST_PATH": "/",
+        "ROUNDCUBEMAIL_SKIN": "elastic",
+        "ROUNDCUBEMAIL_TEMP_DIR": "/tmp/roundcube-temp"
+      },
+      "secretEnvironment": {
+        "ROUNDCUBEMAIL_DES_KEY": "session-key"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/roundcube/db",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "mailbox",
+          "target": "/var/roundcube/mailbox",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "config",
+          "target": "/var/roundcube/config",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "temp",
+          "target": "/tmp/roundcube-temp",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "mail-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 80
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

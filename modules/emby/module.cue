@@ -154,7 +154,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			secretEnvironment: {}
 			volumes: [
 				{id: "config", target: "/config", class: "persistent", backup: true},
-				{id: "library", target: "/media", class: "persistent", readOnly: true},
+				{id: "library", target: "/media", class: "persistent", readOnly: true, ownerSource: "media-library"},
 			]
 			networks: ["emby-internal"]
 			health: {kind: "http", path: "/emby/System/Ping", port: 8096}

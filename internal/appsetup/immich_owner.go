@@ -249,10 +249,6 @@ func BootstrapImmichOwner(
 	return result, nil
 }
 
-// AccessTokenForHandoff exposes the in-memory session only to a follow-up
-// identity handoff. JSON serialization never includes it.
-func (r ImmichOwnerResult) AccessTokenForHandoff() string { return r.accessToken }
-
 // Cleanup invalidates the temporary session created by BootstrapImmichOwner.
 // The operation is idempotent and clears the in-memory token before making the
 // bounded logout request.

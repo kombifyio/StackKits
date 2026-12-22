@@ -1,0 +1,385 @@
+package commands
+
+// The off-site copy of a backup run. The Apply executor binds the S3 target and
+// proves it once (nativehost cloud offsite backup); this keeps that repository
+// current on every on-demand `backup run`, which is what Homelab dispatches
+// daily for a paying customer. The local snapshot is already anchored when any
+// of this starts, so nothing here can fail or lose it.
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/backupcustody"
+	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+)
+
+const (
+	offsiteCopySucceeded = "succeeded"
+	offsiteCopyFailed    = "failed"
+
+	offsiteWritersStopped = "writers-stopped"
+	offsiteLive           = "live"
+
+	// With the lock wait and the local snapshot these stay below the hour
+	// Homelab gives a dispatched run.
+	offsiteSetupTimeout = 2 * time.Minute
+	// The live upload moves the bulk while applications run. Kopia reuses what
+	// an interrupted upload already stored, so a large first copy converges
+	// over several runs.
+	offsiteUploadTimeout = 15 * time.Minute
+	// Inside the stop window only the delta since the live upload moves; this
+	// bounds the extra downtime.
+	offsiteWindowUploadTimeout = 2 * time.Minute
+	offsiteWindowTimeout       = 10 * time.Minute
+	offsiteMaintenanceTimeout  = 5 * time.Minute
+
+	offsiteStatePath  = ".stackkit/runtime/offsite-copy.json"
+	offsiteWindowPath = ".stackkit/runtime/offsite-copy-window.json"
+)
+
+// offsiteCopyOutcome states the off-site half of one backup run separately from
+// the local snapshot.
+type offsiteCopyOutcome struct {
+	State string    `json:"state"`
+	Time  time.Time `json:"time"`
+	// Consistency of the newest off-site snapshot this run produced: "live"
+	// was read while applications were writing and does not count as success.
+	Consistency string `json:"consistency,omitempty"`
+	SnapshotID  string `json:"snapshotId,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+	// Warning names a retention maintenance failure after a good copy.
+	Warning string `json:"warning,omitempty"`
+}
+
+type backupRunWithOffsite struct {
+	backuplifecycle.SnapshotAnchor
+	Offsite *offsiteCopyOutcome `json:"offsite"`
+}
+
+type offsiteCopyError struct {
+	anchor  backuplifecycle.SnapshotAnchor
+	outcome offsiteCopyOutcome
+}
+
+func (e *offsiteCopyError) Error() string {
+	return fmt.Sprintf("local backup succeeded (snapshot anchor %s), but the off-site copy failed: %s", e.anchor.ID, e.outcome.Reason)
+}
+
+func (e *offsiteCopyError) ActionableError() actionableerror.Contract {
+	return actionableerror.New("stackkit_command_failed", "backup_offsite_copy_failed", e.Error(), []string{
+		"Check the off-site target with `stackkit backup target status`, then run `stackkit backup run` again with the same operation ID; it keeps the local snapshot and copies off site again.",
+	}, true)
+}
+
+func (e *offsiteCopyError) ActionableStatus() string { return "failed" }
+
+func (e *offsiteCopyError) result() any {
+	return struct {
+		actionableerror.Contract
+		backuplifecycle.SnapshotAnchor
+		Offsite offsiteCopyOutcome `json:"offsite"`
+	}{e.ActionableError(), e.anchor, e.outcome}
+}
+
+type offsiteCopyRecord struct {
+	OperationID string             `json:"operationId"`
+	BindingHash string             `json:"bindingHash"`
+	Outcome     offsiteCopyOutcome `json:"outcome"`
+}
+
+// offsiteWindowRecord exists only while the off-site copy holds writers stopped.
+type offsiteWindowRecord struct {
+	OperationID string                             `json:"operationId"`
+	ApplyResult string                             `json:"applyResultHash"`
+	Journal     backuplifecycle.SnapshotQuiescence `json:"journal"`
+}
+
+// boundOffsiteTarget reports the binding hash of the off-site target the
+// applied Plan binds to this node, or "" when there is none.
+func boundOffsiteTarget(current nativeV2BackupAuthority) (string, error) {
+	if current.AppliedAuthority == nil || current.Policy.Source.CoreModuleRef != localbackuppolicy.CloudCoreModuleRef {
+		return "", nil
+	}
+	owner := current.AppliedAuthority.Owner.Binding
+	hash := ""
+	for _, binding := range current.Plan.ApplyRequirements().BackupTargetBindings {
+		if binding.SiteRef != owner.SiteRef || len(binding.TargetNodeRefs) != 1 || binding.TargetNodeRefs[0] != owner.NodeRef {
+			continue
+		}
+		if hash != "" {
+			return "", errors.New("backup target authority is ambiguous")
+		}
+		hash = binding.BindingHash
+	}
+	return hash, nil
+}
+
+// copyBackupOffsite returns nil on a server without a bound off-site target.
+func copyBackupOffsite(ctx context.Context, current nativeV2BackupAuthority, operationID string, interrupted error) *offsiteCopyOutcome {
+	bindingHash, err := boundOffsiteTarget(current)
+	if err == nil && bindingHash == "" {
+		return nil
+	}
+	failed := func(reason string) *offsiteCopyOutcome {
+		return &offsiteCopyOutcome{State: offsiteCopyFailed, Time: time.Now().UTC(), Reason: reason}
+	}
+	if err != nil {
+		return failed(err.Error())
+	}
+	if interrupted != nil {
+		return failed("applications stopped by an earlier off-site copy have not resumed")
+	}
+	// A redelivered run whose copy already succeeded must not stop writers again.
+	var previous offsiteCopyRecord
+	if readOffsiteFile(current.WorkspaceRoot, offsiteStatePath, &previous) == nil && previous.OperationID == operationID &&
+		previous.BindingHash == bindingHash && previous.Outcome.State == offsiteCopySucceeded {
+		return &previous.Outcome
+	}
+	outcome := runOffsiteCopy(ctx, current)
+	outcome.Time = time.Now().UTC()
+	if err := writeOffsiteFile(current.WorkspaceRoot, offsiteStatePath, offsiteCopyRecord{OperationID: operationID, BindingHash: bindingHash, Outcome: outcome}); err != nil && outcome.Warning == "" {
+		outcome.Warning = "the off-site result was not recorded; a retry copies again"
+	}
+	return &outcome
+}
+
+func runOffsiteCopy(ctx context.Context, current nativeV2BackupAuthority) (outcome offsiteCopyOutcome) {
+	outcome.State = offsiteCopyFailed
+	fail := func(step string, err error) offsiteCopyOutcome {
+		outcome.Reason = offsiteFailureReason(step, err)
+		return outcome
+	}
+	authority, root, _, err := inspectBackupTargetAuthority(ctx)
+	if err != nil {
+		return fail("off-site target authority does not verify", nil)
+	}
+	material, err := backupcustody.LoadS3Target(root, authority)
+	if err != nil {
+		return fail("off-site target custody does not verify", nil)
+	}
+	defer backupcustody.Clear(material.Passphrase)
+	bindings, err := nativeBackupApplicationBindings(ctx, current)
+	if err != nil {
+		return fail("application backup sources do not verify", nil)
+	}
+	engine, err := backupexec.NewDockerV2OffsiteEngineForPolicyWithApplicationBindings(current.Policy, bindings)
+	if err != nil {
+		return fail("off-site backup engine is unavailable", nil)
+	}
+	settler, err := backupexec.NewDockerV2SnapshotSettlerWithApplicationBindings(current.Policy.SourceProjection(), bindings)
+	if err != nil {
+		return fail("off-site backup engine is unavailable", nil)
+	}
+	sources, err := current.Policy.SnapshotSources()
+	if err != nil {
+		return fail("backup source policy does not verify", nil)
+	}
+	source := current.Policy.Source.ContainerPath
+	excludes := current.Policy.SourceProjection().ExcludePaths
+
+	setup, cancelSetup := context.WithTimeout(ctx, offsiteSetupTimeout)
+	defer cancelSetup()
+	if _, err := engine.ConnectS3Repository(setup, backupexec.S3Repository{
+		Endpoint: material.Endpoint, Bucket: material.Bucket, Prefix: material.Prefix, Region: material.Region,
+		AccessKeyID: material.AccessKeyID, SecretAccessKey: material.SecretAccessKey,
+	}, material.Passphrase); err != nil {
+		return fail("off-site repository connection failed", err)
+	}
+	// Own applications extend the source after the Apply that set the policy.
+	if status, err := engine.SourcePolicy(setup, source, excludes, material.Passphrase); err != nil || !status.Exact {
+		if err := engine.ConfigureSourcePolicy(setup, source, excludes, material.Passphrase); err != nil {
+			return fail("off-site source policy did not configure", err)
+		}
+	}
+
+	operation, err := newOffsiteOperationID()
+	if err != nil {
+		return fail("off-site operation ID could not be generated", nil)
+	}
+	// Every attempt has its own operation ID: an unfinished earlier set must
+	// never be mistaken for this one.
+	snapshot := func(parent context.Context, phase string, limit time.Duration) (backupexec.Snapshot, error) {
+		bounded, cancel := context.WithTimeout(parent, limit)
+		defer cancel()
+		taken, err := engine.CreateSnapshot(bounded, backupexec.SnapshotRequest{
+			Source: source, Description: "StackKits off-site copy (" + phase + ")",
+			OperationID: operation + "-" + phase, Sources: sources,
+		}, material.Passphrase)
+		if err == nil {
+			return taken, nil
+		}
+		if errors.Is(bounded.Err(), context.DeadlineExceeded) {
+			err = offsiteBoundError(limit)
+		}
+		// Killing the docker CLI does not stop Kopia inside the container.
+		settleCtx, cancelSettle := context.WithTimeout(context.WithoutCancel(parent), backupexec.QuickOperationTimeout)
+		defer cancelSettle()
+		if settleErr := settler(settleCtx); settleErr != nil {
+			outcome.Warning = "the Kopia service did not settle after the unfinished upload"
+		}
+		return backupexec.Snapshot{}, err
+	}
+
+	live, err := snapshot(ctx, offsiteLive, offsiteUploadTimeout)
+	if err != nil {
+		return fail("off-site upload failed", err)
+	}
+	outcome.Consistency, outcome.SnapshotID = offsiteLive, live.ID
+
+	runtime, err := newNativeV2BackupRuntime(current)
+	if err != nil {
+		return fail("applications could not be stopped for a consistent copy", nil)
+	}
+	window, cancelWindow := context.WithTimeout(ctx, offsiteWindowTimeout)
+	defer cancelWindow()
+	var uploadErr error
+	windowErr := withGameServersHeld(window, current.WorkspaceRoot, false, func() error {
+		return runtime.WhileWritersStopped(window, operation, offsiteWindowJournal(current, operation), func(stopped context.Context) error {
+			taken, err := snapshot(stopped, offsiteWritersStopped, offsiteWindowUploadTimeout)
+			if err != nil {
+				uploadErr = err
+				return err
+			}
+			outcome.Consistency, outcome.SnapshotID = offsiteWritersStopped, taken.ID
+			return nil
+		})
+	})
+	if windowErr != nil {
+		var pending offsiteWindowRecord
+		switch {
+		case readOffsiteFile(current.WorkspaceRoot, offsiteWindowPath, &pending) == nil:
+			return fail("applications did not resume after the off-site copy; the next backup run retries", nil)
+		case uploadErr != nil:
+			return fail("only a live copy is off site, the consistent one failed", uploadErr)
+		default:
+			return fail("only a live copy is off site, applications could not be stopped for a consistent one", nil)
+		}
+	}
+	outcome.State = offsiteCopySucceeded
+
+	// Kopia expires snapshots by the source policy as it creates them; only
+	// maintenance frees their storage. A failure here does not undo the copy.
+	maintenance, cancelMaintenance := context.WithTimeout(ctx, offsiteMaintenanceTimeout)
+	defer cancelMaintenance()
+	if _, err := engine.MaintenanceRunFull(maintenance, material.Passphrase); err != nil {
+		outcome.Warning = offsiteFailureReason("off-site retention maintenance did not run", err)
+		if errors.Is(maintenance.Err(), context.DeadlineExceeded) {
+			settleCtx, cancelSettle := context.WithTimeout(context.WithoutCancel(ctx), backupexec.QuickOperationTimeout)
+			defer cancelSettle()
+			_ = settler(settleCtx)
+		}
+	}
+	return outcome
+}
+
+// offsiteBoundError is an upload this file stopped at its own time bound.
+type offsiteBoundError time.Duration
+
+func (e offsiteBoundError) Error() string {
+	return fmt.Sprintf("upload did not finish within %s; a later run continues it", time.Duration(e))
+}
+
+// offsiteFailureReason keeps a fixed step message and appends only Kopia's
+// redacted diagnostic or this file's own bounded-upload message.
+func offsiteFailureReason(step string, err error) string {
+	if err == nil {
+		return step
+	}
+	var bound offsiteBoundError
+	if errors.As(err, &bound) {
+		return step + ": " + bound.Error()
+	}
+	detail, ok := backupexec.SafeDiagnostic(err)
+	if !ok {
+		return step
+	}
+	const limit = 400
+	if runes := []rune(detail); len(runes) > limit {
+		detail = string(runes[:limit]) + "..."
+	}
+	return step + ": " + detail
+}
+
+func newOffsiteOperationID() (string, error) {
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return "offsite-" + hex.EncodeToString(random), nil
+}
+
+func offsiteWindowJournal(current nativeV2BackupAuthority, operation string) func(backuplifecycle.SnapshotQuiescence) error {
+	return func(journal backuplifecycle.SnapshotQuiescence) error {
+		if journal.Phase == "restored" {
+			err := os.Remove(filepath.Join(current.WorkspaceRoot, filepath.FromSlash(offsiteWindowPath)))
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		return writeOffsiteFile(current.WorkspaceRoot, offsiteWindowPath, offsiteWindowRecord{
+			OperationID: operation, ApplyResult: current.Lineage.ApplyResultHash, Journal: journal,
+		})
+	}
+}
+
+// resumeOffsiteWindow starts the writers a killed off-site copy left stopped.
+func resumeOffsiteWindow(current nativeV2BackupAuthority) error {
+	var pending offsiteWindowRecord
+	if err := readOffsiteFile(current.WorkspaceRoot, offsiteWindowPath, &pending); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	persist := offsiteWindowJournal(current, pending.OperationID)
+	// A later Apply recreated and started the containers this journal names.
+	if pending.ApplyResult != current.Lineage.ApplyResultHash {
+		return persist(backuplifecycle.SnapshotQuiescence{Phase: "restored"})
+	}
+	runtime, err := newNativeV2BackupRuntime(current)
+	if err != nil {
+		return err
+	}
+	return runtime.ResumeWriters(pending.OperationID, pending.Journal, persist)
+}
+
+func readOffsiteFile(workspace, path string, value any) error {
+	raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(path))) // #nosec G304 -- Fixed path inside the workspace.
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(raw, value)
+}
+
+func writeOffsiteFile(workspace, path string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	target := filepath.Join(workspace, filepath.FromSlash(path))
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return err
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(target), ".offsite-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(temporary.Name()) }()
+	_, writeErr := temporary.Write(raw)
+	if err := errors.Join(writeErr, temporary.Sync(), temporary.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temporary.Name(), target)
+}

@@ -119,7 +119,7 @@ func (s *Service) configureRetainedUseCase(spec map[string]any, slug string, ent
 		placement, _ := entry["placement"].(map[string]any)
 		refs, _ := placement["nodeRefs"].([]any)
 		if len(refs) != 1 || refs[0] != change.NodeRef {
-			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "changing an existing application's node requires an explicit relocation; configure retains its placement", nil)
+			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "changing an existing application's node requires an explicit relocation (`stackkit backup relocate-candidate`); configure retains its placement", nil)
 		}
 	}
 	moduleID := workloadAlternativeModule(s.authority.catalog, slug, alternative)
@@ -294,7 +294,6 @@ func (s *Service) MaterializeUseCaseRemoval(raw []byte, slug string) (StackSpecV
 			delete(routes, id)
 		}
 	}
-	retireDokployPlatformRoute(spec)
 	return s.validateChangedIntent(spec)
 }
 

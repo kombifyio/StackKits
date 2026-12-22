@@ -50,17 +50,6 @@ type homeAccessExecutorPlan struct {
 
 func (homeAccessExecutorPlan) executorContractPlanMarker() {}
 
-type basementComposeExecutorPlan struct {
-	StackID            string                     `json:"stackId"`
-	Kit                executorBundleKit          `json:"kit"`
-	Sites              []executorBundleSite       `json:"sites"`
-	ModuleTargets      []executorBundleTarget     `json:"moduleTargets"`
-	ModuleCapabilities []executorBundleCapability `json:"moduleCapabilities"`
-	ControlPlane       executorBundleControlPlane `json:"controlPlane"`
-}
-
-func (basementComposeExecutorPlan) executorContractPlanMarker() {}
-
 type homeOffsiteBackupExecutorPlan struct {
 	StackID            string                      `json:"stackId"`
 	Kit                executorBundleKit           `json:"kit"`
@@ -157,26 +146,6 @@ func decodeHomeAccessExecutorPlan(raw []byte, path string, spec executorContract
 		ExternalHomeAccessBindings: exact.HomeAccessHandoff.Bindings,
 	}
 	if err := validateHomeAccessExecutorProjection(validationPlan, spec, path+".homeAccessHandoff"); err != nil {
-		return nil, err
-	}
-	return exact, nil
-}
-
-func decodeBasementComposeExecutorPlan(raw []byte, path string, spec executorContractBundleSpec) (executorContractPlan, error) {
-	var exact basementComposeExecutorPlan
-	if err := decodeStrict(raw, &exact); err != nil {
-		return nil, wrap(ErrInvalidPlan, path, "decode exact Basement Compose selection handoff", err)
-	}
-	if err := validateExecutorContractPlanCommon(
-		exact.StackID,
-		exact.Kit,
-		exact.Sites,
-		exact.ModuleTargets,
-		exact.ModuleCapabilities,
-		exact.ControlPlane,
-		spec,
-		path,
-	); err != nil {
 		return nil, err
 	}
 	return exact, nil

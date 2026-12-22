@@ -60,10 +60,10 @@ func (h *StandaloneComposeNextcloud) publicOIDCSetting(ctx context.Context, key 
 	return value, nil
 }
 
-func (h *StandaloneComposeNextcloud) CheckOIDCProvider(ctx context.Context, issuer string) error {
+func (h *StandaloneComposeNextcloud) CheckOIDCProvider(ctx context.Context, issuer, clientID string) error {
 	required := map[string]string{
 		"oidc_login_provider_url": issuer,
-		"oidc_login_client_id":    appsetup.NextcloudOIDCClientID,
+		"oidc_login_client_id":    clientID,
 	}
 	for _, key := range slices.Sorted(maps.Keys(required)) {
 		value, err := h.publicOIDCSetting(ctx, key)
@@ -79,8 +79,8 @@ func (h *StandaloneComposeNextcloud) CheckOIDCProvider(ctx context.Context, issu
 
 // ConfigureOIDC sends one bounded import over stdin. Protect the client secret
 // in Nextcloud's own filtered configuration before it can enter a support export.
-func (h *StandaloneComposeNextcloud) ConfigureOIDC(ctx context.Context, issuer string, clientSecret []byte) error {
-	if err := h.CheckOIDCProvider(ctx, issuer); err != nil {
+func (h *StandaloneComposeNextcloud) ConfigureOIDC(ctx context.Context, issuer, clientID string, clientSecret []byte) error {
+	if err := h.CheckOIDCProvider(ctx, issuer, clientID); err != nil {
 		return err
 	}
 	if _, err := h.execWWWData(ctx, nil, "php", "/var/www/html/occ", "config:system:set", "config_extra_sensitive_values", "oidc_login_client_secret", "--type=boolean", "--value=true"); err != nil {
@@ -94,7 +94,7 @@ func (h *StandaloneComposeNextcloud) ConfigureOIDC(ctx context.Context, issuer s
 	// role, external storage or home path is imported from identity claims.
 	public := map[string]any{
 		"oidc_login_provider_url":            issuer,
-		"oidc_login_client_id":               appsetup.NextcloudOIDCClientID,
+		"oidc_login_client_id":               clientID,
 		"oidc_login_button_text":             appsetup.NextcloudOIDCLoginLabel,
 		"oidc_login_scope":                   appsetup.NextcloudOIDCScope,
 		"oidc_login_code_challenge_method":   "S256",

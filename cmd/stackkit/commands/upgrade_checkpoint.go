@@ -276,13 +276,13 @@ func createPublicUpgradeSnapshot(
 	cancelStatus()
 	if err != nil {
 		return backuplifecycle.SnapshotAnchor{}, fmt.Errorf(
-			"verify configured pre-upgrade Kopia repository (run stackkit backup configure first): %w",
+			"verify configured pre-upgrade Kopia repository (run stackkit backup ensure first): %w",
 			err,
 		)
 	}
 	if !status.Ready || status.Consistency != backuplifecycle.ConsistencyCrashConsistent {
 		return backuplifecycle.SnapshotAnchor{}, errors.New(
-			"pre-upgrade Kopia repository is not ready for crash-consistent snapshots; run stackkit backup configure first",
+			"pre-upgrade Kopia repository is not ready for crash-consistent snapshots; run stackkit backup ensure first",
 		)
 	}
 	snapshotContext, cancelSnapshot := nativeV2BackupOperationContext(

@@ -778,7 +778,7 @@ func (b Bundle) Validate() error {
 	if b.Application.Hostname != b.Application.WorkloadRef()+"."+i.Domain || !label.MatchString(i.SiteRef) || !label.MatchString(i.NodeRef) {
 		return errors.New("own application must bind the installation domain and exact local node")
 	}
-	if i.CoreModuleRef != "stackkits-basement-core-runtime" && i.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
+	if i.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
 		return errors.New("own applications require an installed Direct Compose Home core")
 	}
 	if i.TLSIssuerRef == "" || i.TLSProfileRef == "" || (i.Exposure != "local-only" && i.Exposure != "remote-private" && i.Exposure != "public") {

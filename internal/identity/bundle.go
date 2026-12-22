@@ -61,6 +61,7 @@ const (
 	recoverySetVolumePrefix  = "volumes/"
 	recoverySetMACDomain     = "stackkit.identity-recovery-set/v1 manifest authenticity"
 	recoverySetStageDir      = ".stackkit"
+	recoveryStackSpec        = "stack-spec.yaml"
 	// Bounds for a set read back: decompressed bytes, entries and manifest.
 	recoverySetMaxBytes         int64 = 32 << 30
 	recoverySetMaxEntries             = 1 << 17
@@ -72,6 +73,9 @@ var (
 	// ErrRecoverySetRefused is the one answer to a set that does not open
 	// with the given key, fails its MAC or digests, or is malformed.
 	ErrRecoverySetRefused = errors.New("identity: the recovery set does not open with this recovery key or was altered")
+	// ErrRecoverySetOrigin is the answer when this workspace's StackSpec does
+	// not name the sign-in address the set's passkeys belong to.
+	ErrRecoverySetOrigin = errors.New("identity: the recovery set belongs to another sign-in address; put this homelab's stack-spec.yaml into the workspace before the restore")
 	// ErrRecoveryRestoreConflict refuses a restore onto a workspace that
 	// already holds another Owner or another identity origin.
 	ErrRecoveryRestoreConflict = errors.New("identity: this workspace already holds another Owner or identity origin; restore onto a fresh Authority")
@@ -146,35 +150,62 @@ func RecoveryBundleName(nodeRef string) string {
 	return "break-glass-" + nodeRef + ".age"
 }
 
-// WriteRecoverySet streams the Authority's identity custody and the given
-// runtime volumes as one encrypted set to out and immediately records the
-// written recovery-set marker. File-writing callers that install the bundle
-// via temp-file rename should use StreamRecoverySet followed by
-// RecordRecoverySetWritten after the rename and readback succeed.
-func WriteRecoverySet(root string, volumes []RecoveryVolumeSource, out io.Writer, now time.Time) (RecoverySetManifest, error) {
-	manifest, err := StreamRecoverySet(root, volumes, out, now)
-	if err != nil {
-		return RecoverySetManifest{}, err
-	}
-	if err := RecordRecoverySetWritten(root, manifest); err != nil {
-		return RecoverySetManifest{}, err
-	}
-	return manifest, nil
-}
+const (
+	// RecoverySetReadBack: the file on disk was read again and holds exactly
+	// the bytes that were encrypted to the Owner's recovery key.
+	RecoverySetReadBack = "read-back"
+	// RecoverySetOpened: read back, and the recovery key just issued to the
+	// Owner opened the file (decryption, manifest MAC, every digest, Owner
+	// custody and identity origin). Only a setup can prove this, because
+	// StackKits holds the key at no other time.
+	RecoverySetOpened = "opened-with-recovery-key"
+)
 
-// RecordRecoverySetWritten commits LastSet telemetry after the encrypted
-// recovery set has been durably installed and verified by the caller.
-func RecordRecoverySetWritten(root string, manifest RecoverySetManifest) error {
+// RecordRecoverySetWritten records the last recovery set after the caller
+// verified it and installed it at its final path. verification names what was
+// proven (RecoverySetReadBack or RecoverySetOpened).
+func RecordRecoverySetWritten(root string, manifest RecoverySetManifest, verification string) error {
 	if manifest.CreatedAt.IsZero() || strings.TrimSpace(manifest.IdentityOrigin) == "" {
 		return errors.New("identity: recovery set manifest is incomplete")
+	}
+	if verification != RecoverySetReadBack && verification != RecoverySetOpened {
+		return errors.New("identity: a recovery set is recorded only after it was verified")
 	}
 	// The Owner setup re-evaluates the recovery step against the current
 	// identity origin: after a domain move only a set of the new origin counts.
 	if err := updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
-		state.LastSet = &recoverySetRecord{WrittenAt: manifest.CreatedAt, IdentityOrigin: manifest.IdentityOrigin}
+		if state.Recipient != manifest.Recipient {
+			return ErrRecoverySetupReplaced
+		}
+		state.LastSet = &recoverySetRecord{WrittenAt: manifest.CreatedAt, IdentityOrigin: manifest.IdentityOrigin, Verification: verification}
 		return nil
 	}); err != nil {
 		return fmt.Errorf("identity: record the written recovery set: %w", err)
+	}
+	return nil
+}
+
+// RecordRecoverySetOffServer records that the bound backup target accepted a
+// copy of the set manifest describes, if it is still the last one.
+func RecordRecoverySetOffServer(root string, manifest RecoverySetManifest) error {
+	return updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
+		if state.Recipient == manifest.Recipient && state.LastSet != nil && state.LastSet.WrittenAt.Equal(manifest.CreatedAt) {
+			state.LastSet.OffServerCopy = true
+		}
+		return nil
+	})
+}
+
+// VerifyRecoverySetOpens opens the set with the recovery key exactly as a
+// restore would and discards the result. It changes nothing.
+func VerifyRecoverySetOpens(root string, set io.Reader, recoveryKey string, manifest RecoverySetManifest) error {
+	restore, err := OpenRecoverySet(root, set, recoveryKey)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = restore.Close() }()
+	if !restore.Manifest.CreatedAt.Equal(manifest.CreatedAt) || restore.Manifest.IdentityOrigin != manifest.IdentityOrigin || restore.Manifest.Recipient != manifest.Recipient {
+		return ErrRecoverySetRefused
 	}
 	return nil
 }
@@ -344,6 +375,15 @@ func OpenRecoverySet(root string, encrypted io.Reader, recoveryKey string) (*Rec
 			return nil, err
 		}
 	}
+	// The sign-in host can be bound to the Owner key or chosen by the owner:
+	// the StackSpec names it, and the set does not carry the StackSpec.
+	if raw, err := os.ReadFile(filepath.Join(absolute, recoveryStackSpec)); err == nil {
+		if err := os.WriteFile(filepath.Join(staged, recoveryStackSpec), raw, 0o600); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
 	if err := requireRecoverySetCustody(staged, manifest); err != nil {
 		return nil, err
 	}
@@ -371,6 +411,15 @@ func (r *RecoverySetRestore) InstallCustody() error {
 	}
 	invalidateHomeVerifier(r.root)
 	return ResetRecoveryAfterRestore(r.root, time.Now())
+}
+
+// EndDevices revokes every device of the installed set. The set cannot know a
+// device or a person withdrawn after it was written, and reviving one would
+// give a lost laptop or a former member its access back. A person enrolls a
+// device again at home with the passkey they keep.
+func (r *RecoverySetRestore) EndDevices(now time.Time) error {
+	_, err := revokeHomeDevices(r.root, func(entry HomeDevice) bool { return !entry.Revoked }, HomeRevokedByRestore, HomeActor{Owner: true}, now)
+	return err
 }
 
 // PlaceVolume copies one staged volume into an empty target directory (the
@@ -723,8 +772,11 @@ func requireRecoverySetCustody(root string, manifest RecoverySetManifest) error 
 		return ErrRecoverySetRefused
 	}
 	address, err := localevidence.LocalIdentityRuntimeAddress(root)
-	if err != nil || address.PocketIDOrigin() != manifest.IdentityOrigin {
+	if err != nil {
 		return ErrRecoverySetRefused
+	}
+	if address.PocketIDOrigin() != manifest.IdentityOrigin {
+		return fmt.Errorf("%w (set %s, workspace %s)", ErrRecoverySetOrigin, manifest.IdentityOrigin, address.PocketIDOrigin())
 	}
 	return nil
 }

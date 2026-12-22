@@ -13,8 +13,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
 	"gopkg.in/yaml.v3"
 )
 
@@ -291,7 +291,7 @@ func (o *osCoolifyWorkloadOperations) marketplaceConfiguration(ctx context.Conte
 		if !ok {
 			return platformdeploy.HTTPConfig{}, marketplaceCustody{}, nil, errors.New("Marketplace image is not pinned")
 		}
-		document.Components = append(document.Components, architecturev2renderer.KomodoBootstrapImage{ID: id, ImageRef: image, ImageDigest: digest, MemoryLimit: entry.MemoryLimit})
+		document.Components = append(document.Components, architecturev2renderer.MarketplaceComponentImage{ID: id, ImageRef: image, ImageDigest: digest, MemoryLimit: entry.MemoryLimit})
 	}
 	ops, custody, err := existingMarketplace(ctx, o.workspace, document)
 	if err != nil {
@@ -391,4 +391,18 @@ func platformNodeCompose(p NativeWorkloadCompose) ([]byte, error) {
 		}
 	}
 	return yaml.Marshal(doc)
+}
+
+func validWorkloadManagerQuery(args []string) bool {
+	if len(args) != 6 || args[0] != "ps" || args[1] != "--all" || args[2] != "--filter" ||
+		!strings.HasPrefix(args[3], "label=com.docker.compose.project=stackkit-") || args[4] != "--format" || args[5] != "{{.ID}}" {
+		return false
+	}
+	project := strings.TrimPrefix(args[3], "label=com.docker.compose.project=")
+	for _, char := range project {
+		if !(char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || char == '-') {
+			return false
+		}
+	}
+	return len(project) <= 128
 }

@@ -26,6 +26,17 @@ const MarketplaceCoolifyOutputRef = "workloads/marketplace/installation.json"
 const marketplaceCoolifySchema = "stackkit.marketplace-coolify/v1|artifact-revision:2|node-local,basement-and-cloud-standard|core:basement-lite-or-cloud-standalone|network:kit-core-bound|identity-subdomain-prefix:plan-bound|application:coolify4.4|components:coolify,postgres15,redis7|images:catalog-bound|api:loopback-only|identity:pocketid-pkce,root-email,household-members|ui:kit-router,forward-auth,cloud-public-tls-or-home-private|autoupdate:false|secrets:node-custody|provider-lifecycle:not-owned|backup:node-installation-volumes,quiesced"
 
 var marketplaceIdentityPrefixPattern = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+var marketplaceDomainPattern = regexp.MustCompile("^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$")
+var marketplaceMemoryPattern = regexp.MustCompile("^[1-9][0-9]*[mMgG]$")
+var marketplaceImageDigestPattern = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
+
+// MarketplaceComponentImage is one digest-pinned container of the installation.
+type MarketplaceComponentImage struct {
+	ID          string `json:"id"`
+	ImageRef    string `json:"imageRef"`
+	ImageDigest string `json:"imageDigest"`
+	MemoryLimit string `json:"memoryLimit"`
+}
 
 // MarketplaceTrustBoundaryDocument captures the optional ADR-0054 §3 host
 // trust boundary declaration on a MarketplaceCoolifyDocument. When omitted on
@@ -50,7 +61,7 @@ type MarketplaceCoolifyDocument struct {
 	NodeRef         string                             `json:"nodeRef"`
 	DomainBase      string                             `json:"domainBase"`
 	SubdomainPrefix string                             `json:"subdomainPrefix,omitempty"`
-	Components      []KomodoBootstrapImage             `json:"components"`
+	Components      []MarketplaceComponentImage        `json:"components"`
 	Route           ApplicationDeliveryRouteDescriptor `json:"route"`
 	TrustBoundary   *MarketplaceTrustBoundaryDocument  `json:"trustBoundary,omitempty"`
 }
@@ -151,7 +162,7 @@ func (marketplaceCoolifyRenderer) RenderUnit(ctx context.Context, unit RenderUni
 		if len(seenVolumes) != wantedVolumes {
 			return nil, errors.New("Marketplace installation has an incomplete persistent volume contract")
 		}
-		d.Components = append(d.Components, KomodoBootstrapImage{ID: c.ID, ImageRef: c.Image.Ref, ImageDigest: c.Image.Digest, MemoryLimit: c.Resources.MemoryLimit})
+		d.Components = append(d.Components, MarketplaceComponentImage{ID: c.ID, ImageRef: c.Image.Ref, ImageDigest: c.Image.Digest, MemoryLimit: c.Resources.MemoryLimit})
 	}
 	raw, err := json.Marshal(d)
 	if err != nil {
@@ -173,7 +184,7 @@ func ParseMarketplaceCoolifyDocument(raw []byte) (MarketplaceCoolifyDocument, er
 	}
 	_, kitSupported := MarketplaceCoreModuleRef(d.KitRef)
 	if d.APIVersion != "stackkit.marketplace-coolify/v1" || d.Kind != "MarketplaceCoolify" || !kitSupported ||
-		d.SiteRef == "" || d.NodeRef == "" || !komodoBootstrapDomainPattern.MatchString(d.DomainBase) || !strings.Contains(d.DomainBase, ".") || strings.Contains(d.DomainBase, "..") {
+		d.SiteRef == "" || d.NodeRef == "" || !marketplaceDomainPattern.MatchString(d.DomainBase) || !strings.Contains(d.DomainBase, ".") || strings.Contains(d.DomainBase, "..") {
 		return d, errors.New("Marketplace requires the exact Basement or Cloud node and Kit domain")
 	}
 	if d.SubdomainPrefix != "" && (d.KitRef != "cloud-kit" || len(d.SubdomainPrefix) > 63 || !marketplaceIdentityPrefixPattern.MatchString(d.SubdomainPrefix)) {
@@ -189,7 +200,7 @@ func ParseMarketplaceCoolifyDocument(raw []byte) (MarketplaceCoolifyDocument, er
 	seen := map[string]bool{}
 	for _, c := range d.Components {
 		if len(prefixes[c.ID]) == 0 || seen[c.ID] || !slices.ContainsFunc(prefixes[c.ID], func(prefix string) bool { return strings.HasPrefix(c.ImageRef, prefix) }) ||
-			!komodoBootstrapDigestPattern.MatchString(c.ImageDigest) || !komodoBootstrapMemoryPattern.MatchString(c.MemoryLimit) {
+			!marketplaceImageDigestPattern.MatchString(c.ImageDigest) || !marketplaceMemoryPattern.MatchString(c.MemoryLimit) {
 			return d, errors.New("Marketplace requires its digest-pinned Coolify 4, PostgreSQL 15 and Redis 7 installation components")
 		}
 		seen[c.ID] = true

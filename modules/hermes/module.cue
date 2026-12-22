@@ -92,13 +92,30 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-hermes-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-hermes-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-assistant"
 	alternativeRef: "hermes"
 	release:        "v2026.9.24"
 	entryComponent: "hermes"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
-	secrets: {}
+	route: {
+		serviceRef:        "ai-assistant"
+		targetPort:        9119
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "hermes-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {
+		"dashboard-password": purpose: "Custody secret slot dashboard-password for hermes"
+		"dashboard-session-secret": purpose: "Custody secret slot dashboard-session-secret for hermes"
+	}
+	configFiles: [
+		{componentRef: "hermes", target: "/opt/stackkit/start.sh", configRendererRef: "config/hermes-start-script"},
+		{componentRef: "hermes", target: "/opt/stackkit/managed/config.yaml", configRendererRef: "config/hermes-managed-config"},
+		{componentRef: "hermes", target: "/opt/stackkit/seed/config.yaml", configRendererRef: "config/hermes-seed-config"},
+	]
 	backup: {
 		volumes: [
 			{componentRef: "hermes", volumeRef: "data"},
@@ -129,12 +146,19 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "data", target: "/opt/data", class: "persistent", backup: true},
 				{id: "policy", target: "/opt/stackkit", class: "cache"},
 			]
+			secretFiles: [
+				{slot: "dashboard-password", target: "/run/secrets/dashboard-password", pathEnvironment: "STACKKIT_DASHBOARD_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "dashboard-session-secret", target: "/run/secrets/dashboard-session-secret", pathEnvironment: "STACKKIT_DASHBOARD_SESSION_SECRET_FILE", uid: 0, gid: 0},
+			]
+			restoreActivationEnvironment: ["STACKKIT_HERMES_RESTORE_ACTIVATION"]
 			networks: ["hermes-internal"]
 			egress: true
 			health: {kind: "http", path: "/api/status", port: 9119}
 			resources: {memoryLimit: "3g", memoryReservation: "512m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

@@ -33,6 +33,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"read-bearer": purpose: "Custody secret slot read-bearer for wiki"
 		"write-bearer": purpose: "Custody secret slot write-bearer for wiki"
 		"connection": purpose: "Custody secret file slot connection for wiki"
+		"registry-auth": purpose: "Custody secret slot registry-auth for wiki"
 	}
 	backup: {
 		volumes: [

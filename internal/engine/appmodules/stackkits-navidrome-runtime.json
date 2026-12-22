@@ -1,0 +1,99 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-navidrome-runtime",
+  "workloadRef": "media-music",
+  "alternativeRef": "navidrome",
+  "release": "0.64.2",
+  "entryComponent": "navidrome",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "media-music",
+    "targetPort": 4533,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "navidrome-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "navidrome",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "navidrome-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "navidrome",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/deluan/navidrome:0.64.2",
+        "digest": "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52"
+      },
+      "dependsOn": [],
+      "environment": {
+        "ND_DATAFOLDER": "/data",
+        "ND_MUSICFOLDER": "/music"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "library",
+          "target": "/music",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": true,
+          "ownerSource": "media-library"
+        }
+      ],
+      "networks": [
+        "navidrome-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/ping",
+        "port": 4533
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

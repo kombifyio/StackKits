@@ -37,31 +37,10 @@ var applicationSetupAdapterRegistrations = []applicationSetupAdapterRegistration
 	},
 	{
 		matches: func(binding runtimeexecutor.RuntimeAdapterBinding) bool {
-			return binding.ID == "komodo" && binding.ProviderRef == "stackkits-komodo" &&
-				binding.ModuleRef == "stackkits-komodo-core-runtime"
-		},
-		adapter: platformApplicationSetupAdapter{adapterRef: "komodo"},
-	},
-	{
-		matches: func(binding runtimeexecutor.RuntimeAdapterBinding) bool {
 			return binding.ID == "coolify" && binding.ProviderRef == "stackkits-coolify" &&
 				binding.ModuleRef == "stackkits-coolify-runtime"
 		},
-		adapter: platformApplicationSetupAdapter{adapterRef: "coolify"},
-	},
-	{
-		matches: func(binding runtimeexecutor.RuntimeAdapterBinding) bool {
-			return binding.ID == "dokploy" && binding.ProviderRef == "stackkits-dokploy" &&
-				binding.ModuleRef == "stackkits-dokploy-runtime"
-		},
-		adapter: platformApplicationSetupAdapter{adapterRef: "dokploy"},
-	},
-	{
-		matches: func(binding runtimeexecutor.RuntimeAdapterBinding) bool {
-			return binding.ID == "runtipi" && binding.ProviderRef == "stackkits-runtipi" &&
-				binding.ModuleRef == "stackkits-runtipi-runtime"
-		},
-		adapter: runtipiApplicationSetupAdapter{},
+		adapter: coolifyApplicationSetupAdapter{},
 	},
 }
 

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 	"github.com/kombifyio/stackkits/internal/stackaction"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
@@ -380,24 +380,6 @@ func runtimePlatformAdapterForBundleStackAction(ctx context.Context, bundle depl
 			return runtimePlatformAdapterResultStackAction{Checks: checks}, nil
 		}
 		return runtimePlatformAdapterResultStackAction{Adapter: platformdeploy.NewCoolifyAdapter(cfg), Configured: true, Checks: checks, Cleanup: cleanup}, nil
-	case "dokploy":
-		cfg, configured, checks, cleanup, err := runtimePlatformHTTPConfigForBundleStackAction(ctx, bundle, deployDir, options)
-		if err != nil {
-			return runtimePlatformAdapterResultStackAction{}, err
-		}
-		if !configured {
-			return runtimePlatformAdapterResultStackAction{Checks: checks}, nil
-		}
-		return runtimePlatformAdapterResultStackAction{Adapter: platformdeploy.NewDokployAdapter(cfg), Configured: true, Checks: checks, Cleanup: cleanup}, nil
-	case "komodo":
-		cfg, configured, checks, cleanup, err := runtimePlatformHTTPConfigForBundleStackAction(ctx, bundle, deployDir, options)
-		if err != nil {
-			return runtimePlatformAdapterResultStackAction{}, err
-		}
-		if !configured {
-			return runtimePlatformAdapterResultStackAction{Checks: checks}, nil
-		}
-		return runtimePlatformAdapterResultStackAction{Adapter: platformdeploy.NewKomodoAdapter(cfg), Configured: true, Checks: checks, Cleanup: cleanup}, nil
 	default:
 		return runtimePlatformAdapterResultStackAction{}, fmt.Errorf("unsupported platform app adapter %q", bundle.Platform)
 	}
@@ -446,9 +428,6 @@ func runtimePlatformHTTPConfigForBundleStackAction(ctx context.Context, bundle d
 			Status: "ok",
 			Detail: fmt.Sprintf("%s API endpoint forwarded to remote runtime target", strings.ToLower(strings.TrimSpace(bundle.Platform))),
 		})
-	}
-	if bundle.Platform == "komodo" {
-		return cfg, cfg.BaseURL != "" && cfg.APIKey != "" && cfg.Secret != "", checks, cleanup, nil
 	}
 	return cfg, cfg.BaseURL != "" && cfg.Token != "", checks, cleanup, nil
 }

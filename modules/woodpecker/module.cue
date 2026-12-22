@@ -102,3 +102,106 @@ Contract: foundation.#ModuleContract & {
 		output: description: "Woodpecker CI dashboard"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of Woodpecker (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-woodpecker-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-woodpecker-runtime"
+	workloadRef:    "dev-ci"
+	alternativeRef: "woodpecker"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "woodpecker-server"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	route: {
+		serviceRef:        "dev-ci"
+		targetPort:        8000
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "woodpecker-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {
+		"agent-secret": purpose: "Secret the server and its agent share"
+		"forge-client": purpose: "OAuth client id at the forge"
+		"forge-secret": purpose: "OAuth client secret at the forge"
+	}
+	backup: {
+		volumes: [
+			{componentRef: "woodpecker-server", volumeRef: "data"},
+		]
+		hookRef:  "hook/quiesce-stop"
+		probeRef: "probe/http-status"
+	}
+	networks: "woodpecker-internal": {}
+	components: [
+		{
+			id:        "woodpecker-agent"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["woodpecker-agent"]
+			entrypoint: ["/bin/sh", "-ec", "command -v git >/dev/null 2>&1 || apk add --no-cache git >/dev/null; exec /bin/woodpecker-agent"]
+			dependsOn: ["woodpecker-server"]
+			environment: {
+				WOODPECKER_BACKEND:       "local"
+				WOODPECKER_HEALTHCHECK:   "true"
+				WOODPECKER_MAX_WORKFLOWS: "2"
+				WOODPECKER_SERVER:        "woodpecker-server:9000"
+			}
+			secretEnvironment: {
+				WOODPECKER_AGENT_SECRET: "agent-secret"
+			}
+			volumes: [
+				{id: "workspace", target: "/tmp/woodpecker", class: "cache"},
+			]
+			networks: ["woodpecker-internal"]
+			egress: true
+			health: {kind: "http", path: "/healthz", port: 3000}
+			resources: {memoryLimit: "4g", memoryReservation: "512m", cpus: 2}
+			labels: {}
+			traits: {
+				sandboxRuntime: runtime: "runsc"
+			}
+		},
+		{
+			id:        "woodpecker-server"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["woodpecker-server"]
+			settingVariants: [for forge, prefix in {gitea: "WOODPECKER_GITEA", forgejo: "WOODPECKER_FORGEJO"} {
+				settingRef: "forge-type"
+				value:      forge
+				default:    forge == "gitea"
+				environment: (prefix): "true"
+				secretEnvironment: {
+					"\(prefix)_CLIENT": "forge-client"
+					"\(prefix)_SECRET": "forge-secret"
+				}
+			}]
+			environment: {
+				WOODPECKER_ADMIN:         "owner"
+				WOODPECKER_DB_DATASOURCE: "/var/lib/woodpecker/woodpecker.sqlite"
+				WOODPECKER_DB_DRIVER:     "sqlite3"
+				WOODPECKER_OPEN:          "false"
+			}
+			environmentFromRoute: {
+				WOODPECKER_HOST: "https-base-url"
+			}
+			settingEnvironment: ["WOODPECKER_FORGEJO_URL", "WOODPECKER_GITEA_URL"]
+			secretEnvironment: {
+				WOODPECKER_AGENT_SECRET: "agent-secret"
+			}
+			volumes: [
+				{id: "data", target: "/var/lib/woodpecker", class: "persistent", backup: true},
+			]
+			networks: ["woodpecker-internal"]
+			egress: true
+			health: {kind: "http", path: "/healthz", port: 8000}
+			resources: {memoryLimit: "512m", memoryReservation: "128m"}
+			labels: {}
+			traits: {}
+		},
+	]
+}

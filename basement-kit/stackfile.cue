@@ -2,9 +2,7 @@
 // STACKKIT: basement-kit - Local single-environment homelab (home base)
 // =============================================================================
 //
-// The legacy v1 rollout shape below still derives from foundation.#StackBase and
-// accepts local/pi context for one-minor compatibility. The additive v2
-// Definition is the architecture authority for new work: home Sites, explicit
+// Definition is the architecture authority of this kit: home Sites, explicit
 // local capabilities, and hardware separated from locality (ADR-0029).
 // "base-kit" is retired as a kit; the shared contracts live in foundation/.
 //
@@ -18,14 +16,7 @@ import (
 	"list"
 )
 
-// #BasementKitStack is the legacy v1 compatibility projection. Do not add new
-// product semantics here; add them to Definition/capability contracts.
-#BasementKitStack: foundation.#StackBase & {
-	context: *"local" | "pi"
-}
-
-// Definition is the additive v2 architecture profile. The existing
-// #BasementKitStack remains untouched until the resolved-plan compiler cutover.
+// Definition is the v2 architecture profile.
 Definition: foundation.#ProductKitDefinition & {
 	apiVersion: "stackkit/v2alpha1"
 	kind:       "KitDefinition"
@@ -120,7 +111,6 @@ Definition: foundation.#ProductKitDefinition & {
 			"public-publish-egress",
 			"encrypted-offsite-backup",
 			"telemetry-collection",
-			"basement-compose-runtime",
 			"availability-ha",
 		]
 		forbidden: ["site-cloud", "cloud-control-authority", "inter-site-link"]
@@ -231,7 +221,6 @@ Definition: foundation.#ProductKitDefinition & {
 				recommendedStorageGB: 10
 			}
 			moduleSubstitutions: {
-				"stackkits-basement-core-runtime": "stackkits-basement-core-lite-runtime"
 				"stackkits-immich-runtime":        "stackkits-immich-lite-runtime"
 			}
 		}

@@ -1,8 +1,6 @@
-// Package foundation - additive v2 architecture contracts for typed StackKit planning.
+// Package foundation - v2 architecture contracts for typed StackKit planning.
 //
-// These contracts deliberately do not replace #StackBase yet. They define the
-// next canonical input and resolved-plan boundary while the existing rollout
-// renderer continues to consume the v1 compatibility projection.
+// They define the canonical StackSpec input and the resolved-plan boundary.
 package foundation
 
 import (
@@ -1067,11 +1065,13 @@ import (
 
 #BackupDataClassV1: "config" | "secret-material" | "platform-state" | "database" | "user-content" | "documents" | "photos" | "large-media" | "telemetry-timeseries" | "serverless-config"
 
-// #BackupCoverageGroupV1 names the three nested coverage groups the
-// subscription lineup sells: config, content (config plus the data a stack
-// produces), media (content plus the libraries that dominate a repository).
-// The group is the whole config-versus-content-versus-media product
-// distinction and it adds no vocabulary beyond #BackupDataClassV1.
+// #BackupCoverageGroupV1 names three nested coverage groups: config, content
+// (config plus the data a stack produces), media (content plus the libraries
+// that dominate a repository). It decides what one node snapshot holds and,
+// for the copy in another location, what a subscription covers. No plan
+// lowers the local backup: content is its default on every server, and photos
+// outside the snapshot are copied on their own (stackkit backup photos).
+// It adds no vocabulary beyond #BackupDataClassV1.
 #BackupCoverageGroupV1: "config" | "content" | "media"
 
 // #BackupCoverageClassesV1 is the one mapping from a coverage group to the
@@ -1080,8 +1080,8 @@ import (
 // documents is content rather than media: a stack whose search index is
 // backed up without the PDFs it indexes has an index of nothing.
 // telemetry-timeseries is content because it restores through the same
-// database hook as database, and because a class that grows unattended has to
-// sit inside a paid group instead of riding along with config.
+// database hook as database, and because a class that grows unattended must
+// not ride along with config.
 #BackupCoverageClassesV1: {
 	config: ["config", "secret-material", "platform-state", "serverless-config"]
 	content: list.Concat([config, ["database", "user-content", "documents", "telemetry-timeseries"]])
@@ -2595,7 +2595,19 @@ _stackBrandAccentHexV1: {
 		authentication: "human" | "human+device"
 	}
 
-	exposure:       *"local-only" | "remote-private" | "public"
+	// Remote access is the standard (D-2026-12-16-06): a route with login
+	// defaults to remote-private, and local-only is a mode the Owner chooses.
+	// Private remote access is for Homelab accounts only; reach without login
+	// is public by definition, which is never a default, so a route without
+	// login defaults to local-only. LAN-bound privileged routes stay
+	// local-only until the Owner sets ownerRemoteOptIn (below).
+	exposure: "local-only" | "remote-private" | "public"
+	if authentication != "none" {
+		exposure: *"remote-private" | "local-only" | "public"
+	}
+	if authentication == "none" {
+		exposure: *"local-only" | "public"
+	}
 	privilege:      *"user" | "sign-in" | "admin" | "identity" | "secrets" | "vault" | "recovery"
 	authentication: *"human" | "human+device" | "agent" | "none"
 
@@ -2642,12 +2654,6 @@ _stackBrandAccentHexV1: {
 	if privilege == "sign-in" {
 		authentication:      "human"
 		ownerStepUpRequired: false
-	}
-
-	// Private remote access is for Homelab accounts only; reach without
-	// login is public by definition.
-	if exposure == "remote-private" {
-		authentication: "human" | "human+device" | "agent"
 	}
 
 	// Without login a route serves anonymous content only, and a public
@@ -4299,7 +4305,7 @@ _servicePublicationShape: {
 #ModuleServiceControlV1: {
 	key:        #ContractID
 	serviceRef: #ContractID
-	adapter:    "compose" | "komodo"
+	adapter:    "compose"
 	runtimeRef: #ContractID
 	componentRefs: [...#ContractID] & list.MinItems(1)
 	allowedActions: [...#ServiceControlActionV1] & list.MinItems(1)
@@ -5216,35 +5222,17 @@ _servicePublicationShape: {
 }
 
 #ModulePublicLocalKopiaBackupSourceV1: {
-	coreModuleRef: *"stackkits-basement-core-runtime" | "stackkits-basement-core-lite-runtime"
+	coreModuleRef: "stackkits-basement-core-lite-runtime"
 	kind:          "docker-volume-root"
 	hostPath:      "/var/lib/docker/volumes"
 	containerPath: "/source/docker-volumes"
 	readOnly:      true
-	if coreModuleRef == "stackkits-basement-core-runtime" {
-		managedVolumeNames: [
-			"stackkit-basement-core_coolify-applications",
-			"stackkit-basement-core_coolify-backups",
-			"stackkit-basement-core_coolify-data",
-			"stackkit-basement-core_coolify-databases",
-			"stackkit-basement-core_coolify-postgres-data",
-			"stackkit-basement-core_coolify-redis-data",
-			"stackkit-basement-core_coolify-services",
-			"stackkit-basement-core_coolify-ssh",
-			"stackkit-basement-core_pocketid-data",
-			"stackkit-basement-core_step-ca-db",
-			"stackkit-basement-core_tinyauth-data",
-			...string & =~"^[a-z][a-z0-9_.-]*$",
-		]
-	}
-	if coreModuleRef == "stackkits-basement-core-lite-runtime" {
-		managedVolumeNames: [
-			"stackkit-basement-core_pocketid-data",
-			"stackkit-basement-core_step-ca-db",
-			"stackkit-basement-core_tinyauth-data",
-			...string & =~"^[a-z][a-z0-9_.-]*$",
-		]
-	}
+	managedVolumeNames: [
+		"stackkit-basement-core_pocketid-data",
+		"stackkit-basement-core_step-ca-db",
+		"stackkit-basement-core_tinyauth-data",
+		...string & =~"^[a-z][a-z0-9_.-]*$",
+	]
 	applicationVolumes?: [...close({
 		workloadRef:    #ContractID
 		siteRef:        #SiteID
@@ -5266,7 +5254,7 @@ _servicePublicationShape: {
 	// copied from the selected module runtime; dependency order must never be
 	// inferred from Docker names or mutable labels.
 	applicationRuntimes?: [...close({
-		runtimeAdapterRef?: "standalone-compose" | "coolify" | "komodo" | "runtipi" | "dokploy"
+		runtimeAdapterRef?: "standalone-compose" | "coolify"
 		workloadRef:        #ContractID
 		siteRef:            #SiteID
 		nodeRef:            #NodeID
@@ -5441,7 +5429,7 @@ _servicePublicationShape: {
 	id:             #ContractID
 	serviceRef:     #ContractID
 	moduleRef:      #ContractID
-	coreModuleRef?: "stackkits-basement-core-runtime" | "stackkits-basement-core-lite-runtime" | "stackkits-cloud-core-runtime" | "stackkits-cloud-core-standalone-runtime" | "stackkits-cloud-core-joined-runtime"
+	coreModuleRef?: "stackkits-basement-core-lite-runtime" | "stackkits-cloud-core-standalone-runtime" | "stackkits-cloud-core-joined-runtime"
 	originSiteRef?: #SiteID
 	originSiteRefs: [...#SiteID] & list.MinItems(1)
 	originNodeRefs: [...#NodeID] & list.MinItems(1)
@@ -9712,7 +9700,7 @@ _otlpTransportPostureV1: {
 			if module.runtime.kind == "external" {
 				externalInstance: module.runtime.settings & #ExternalApplicationInstanceV1
 				serviceMatches:   list.MaxItems(0)
-				externalHealth: [for health in gates.health if health.targetKind == "module" && health.targetRef == module.id && health.sourceRef == workload.alternative.route.healthRef && health.kind == "contract" {health.id}] & list.MinItems(1)
+				externalHealth: [for health in gates.health if health.targetKind == "module" && health.targetRef == module.id if health.sourceRef != _|_ if health.sourceRef == workload.alternative.route.healthRef && health.kind == "contract" {health.id}] & list.MinItems(1)
 			}
 		}] & list.MinItems(1) & list.MaxItems(1)
 		placementMatches: [for item in placement if item.workloadRef == workload.id && item.siteRefs == workload.siteRefs && item.nodeRefs == workload.nodeRefs {item.workloadRef}] & list.MinItems(1) & list.MaxItems(1)

@@ -19,6 +19,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
@@ -171,7 +172,7 @@ func (o *osBasementCoreOperations) ApplyProject(ctx context.Context, project Bas
 	if err != nil {
 		return BasementCoreApplyObservation{}, err
 	}
-	if preparation.reloadLANDNS, err = o.prepareSignInZones(project.Definition); err != nil {
+	if err := o.prepareSignInZones(ctx, project.Definition, composePath, environment); err != nil {
 		return BasementCoreApplyObservation{}, err
 	}
 	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "up"), filepath.Dir(composePath), environment); err != nil {
@@ -194,34 +195,55 @@ type basementApplyPreparation struct {
 	originReload    bool
 	browserCAReload bool
 	recreateServer  bool
-	// reloadLANDNS records that the owner-signed LAN zone file gained or lost
-	// sign-in names; the resolver reads it only at start.
-	reloadLANDNS bool
 }
 
 // prepareSignInZones runs before any Compose `up` of a Basement core (native
 // Apply and the OpenTofu executor alike, platform-ko3uj5 slice 4). The LAN
-// resolver answers the sign-in host and every owned zone with this node, so
+// resolver answers the sign-in host, every owned zone and every other home-only
+// host with this node, so
 // step-ca issues their Owner CA certificates and LAN sign-in works offline;
 // every owned-zone TinyAuth gets its required, self-contained custody
 // environment (pending until realization binds the issued secret). A joined
 // core has no local Pocket ID and fails closed on owned zones.
-func (o *osBasementCoreOperations) prepareSignInZones(definition []byte) (bool, error) {
+//
+// The resolver reads its zone file only at start, so changed names restart it
+// here. The router asks step-ca for a certificate as soon as a container
+// carries a new host rule; a resolver that does not answer that name yet fails
+// the challenge, and the router does not ask again for this configuration.
+func (o *osBasementCoreOperations) prepareSignInZones(ctx context.Context, definition []byte, composePath string, environment []string) error {
 	clients := architecturev2renderer.BasementCoreTinyAuthZoneClients(definition)
 	if basementCoreJoined(o.workspaceRoot) {
 		if len(clients) != 0 {
-			return false, errors.New("a joined Basement core cannot serve owned-zone TinyAuth: it has no local Pocket ID")
+			return errors.New("a joined Basement core cannot serve owned-zone TinyAuth: it has no local Pocket ID")
 		}
-		return false, nil
+		return nil
 	}
 	if err := localevidence.PrepareTinyAuthZoneClientCustody(o.workspaceRoot, tinyAuthZoneCustodyClients(clients)); err != nil {
-		return false, fmt.Errorf("prepare the owned-zone TinyAuth custody: %w", err)
+		return fmt.Errorf("prepare the owned-zone TinyAuth custody: %w", err)
 	}
-	changed, err := localevidence.InstallBasementLANDNSSignInNames(o.workspaceRoot, architecturev2renderer.BasementCoreLANSignInNames(definition))
+	domain, _, err := localevidence.BasementLANDNSSite(o.workspaceRoot)
 	if err != nil {
-		return false, fmt.Errorf("install the LAN sign-in names: %w", err)
+		return fmt.Errorf("read the LAN resolver's own domain: %w", err)
 	}
-	return changed, nil
+	names := architecturev2renderer.BasementCoreLANSignInNames(definition, domain)
+	changed, err := localevidence.InstallBasementLANDNSSignInNames(o.workspaceRoot, names)
+	if err != nil {
+		return fmt.Errorf("install the LAN sign-in names: %w", err)
+	}
+	// The signer already runs: root just rewrote runtime custody it reads.
+	if err := handCoreCustodyToWorkspaceOwner(o.workspaceRoot); err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	if _, err := os.Lstat(composePath); errors.Is(err, os.ErrNotExist) {
+		return nil // A new core: its first start reads the new file.
+	}
+	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "reload-lan-dns"), filepath.Dir(composePath), environment); err != nil {
+		return fmt.Errorf("reload the LAN resolver with the sign-in names: %w", err)
+	}
+	return nil
 }
 
 func tinyAuthZoneCustodyClients(clients []architecturev2renderer.TinyAuthZoneClient) []localevidence.TinyAuthZoneClient {
@@ -262,6 +284,14 @@ func (o *osBasementCoreOperations) prepareApply() (basementApplyPreparation, err
 	if err := prepareCoreIdentityCustody(o.workspaceRoot); err != nil {
 		return basementApplyPreparation{}, err
 	}
+	// The Hub's LAN-only routes accept only what the router's LAN-gated Hub
+	// router forwards; a server that started before the credential existed
+	// is recreated so it reads it.
+	hubCredentialMinted, err := prepareCoreHubLANListener(o.workspaceRoot, filepath.Join(o.workspaceRoot, ".stackkit", "runtime", "basement-core"))
+	if err != nil {
+		return basementApplyPreparation{}, fmt.Errorf("prepare the Hub LAN listener credential: %w", err)
+	}
+	recreateServer = recreateServer || hubCredentialMinted
 	return basementApplyPreparation{originReload: originReload, browserCAReload: browserCAReload, recreateServer: recreateServer}, nil
 }
 
@@ -288,15 +318,46 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 	identityAction string,
 	completeIdentity func(context.Context) (localevidence.OwnerRuntimeBinding, error),
 ) (localevidence.OwnerRuntimeBinding, error) {
-	definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
+	binding, err := o.completeApplyRuntime(ctx, composePath, environment, preparation, identityAction, completeIdentity)
 	if err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
-	if preparation.reloadLANDNS {
-		// The resolver reads its bind-mounted zone file only at start.
-		if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "reload-lan-dns"), filepath.Dir(composePath), environment); err != nil {
-			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("reload the LAN resolver with the sign-in names: %w", err)
+	// Only a core that runs this plan enrolls devices under its policy.
+	if err := identity.RecordHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the plan: %w", err)
+	}
+	if !basementCoreJoined(o.workspaceRoot) {
+		definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
+		if err != nil {
+			return localevidence.OwnerRuntimeBinding{}, err
 		}
+		zones := []string{}
+		for _, client := range architecturev2renderer.BasementCoreTinyAuthZoneClients(definition) {
+			zones = append(zones, client.ClientID)
+		}
+		if err := identity.ReconcileHomeJoinedClients(ctx, o.workspaceRoot, zones); err != nil {
+			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("end the sign-in clients of servers that are no longer joined: %w", err)
+		}
+	}
+	// Owner completion writes custody after prepareApply handed it over. An
+	// Apply run with sudo but without the installer has no hand-back after it.
+	if err := handCoreCustodyToWorkspaceOwner(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
+	}
+	return binding, nil
+}
+
+func (o *osBasementCoreOperations) completeApplyRuntime(
+	ctx context.Context,
+	composePath string,
+	environment []string,
+	preparation basementApplyPreparation,
+	identityAction string,
+	completeIdentity func(context.Context) (localevidence.OwnerRuntimeBinding, error),
+) (localevidence.OwnerRuntimeBinding, error) {
+	definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
+	if err != nil {
+		return localevidence.OwnerRuntimeBinding{}, err
 	}
 	if preparation.browserCAReload {
 		if _, err := o.runner.Run(ctx, []string{"compose", "--project-name", "stackkit-basement-core", "-f", composePath, "stop", "--timeout", "60", "router"}, filepath.Dir(composePath), environment); err != nil {
@@ -489,7 +550,7 @@ func (o *osBasementCoreOperations) observeProject(ctx context.Context, project B
 func basementCoreProjectProfile(project BasementCoreProject) (closedLocalCoreExecutionProfile, bool) {
 	moduleRef := project.ModuleRef
 	if moduleRef == "" {
-		moduleRef = basementCoreModuleRef
+		moduleRef = basementCoreLiteModuleRef
 	}
 	return basementClosedLocalCoreExecutionProfileForModule(moduleRef)
 }
@@ -932,6 +993,10 @@ func (osBasementCoreProber) Probe(ctx context.Context, expectation BasementCoreH
 		_, err := routerdiagnostics.ReadHome(ctx, expectation.Path)
 		return err
 	}
+	return probeLocalCoreEndpoint(ctx, expectation)
+}
+
+func probeLocalCoreEndpoint(ctx context.Context, expectation BasementCoreHealthExpectation) error {
 	timeout := 30 * time.Second
 	if expectation.Kind == "tcp" {
 		dialer := net.Dialer{Timeout: timeout}
@@ -942,7 +1007,7 @@ func (osBasementCoreProber) Probe(ctx context.Context, expectation BasementCoreH
 		return connection.Close()
 	}
 	if expectation.Kind != "http" {
-		return errors.New("unsupported Basement core health kind")
+		return errors.New("unsupported core health kind")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d%s", expectation.Port, expectation.Path), nil)
 	if err != nil {

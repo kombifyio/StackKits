@@ -172,7 +172,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-n8n-runtime"
 	workloadRef:    "automation-workflows"
 	alternativeRef: "n8n"
-	release:        "3.6.4"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "n8n"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}

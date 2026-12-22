@@ -15,14 +15,12 @@ const (
 	cloudCoreTerramateUnitRef = "terramate"
 )
 
-// cloudCoreVariant is the closed set of Cloud core modules: the full Cloud
-// Kit core (Coolify), the standalone Cloud Kit core and the joined core of a
-// Modern Homelab's Cloud member (brief M2b).
+// cloudCoreVariant is the closed set of Cloud core modules: the Cloud Kit core
+// and the joined core of a Modern Homelab's Cloud member (brief M2b).
 type cloudCoreVariant int
 
 const (
-	cloudCoreFull cloudCoreVariant = iota
-	cloudCoreStandalone
+	cloudCoreStandalone cloudCoreVariant = iota
 	cloudCoreJoined
 )
 
@@ -36,8 +34,6 @@ type cloudCoreExecutionProfile struct {
 
 func cloudCoreProfileForModule(module string) (cloudCoreExecutionProfile, bool) {
 	switch module {
-	case cloudCoreModuleRef:
-		return cloudCoreExecutionProfile{variant: cloudCoreFull}, true
 	case cloudStandaloneCoreModuleRef:
 		return cloudCoreExecutionProfile{variant: cloudCoreStandalone}, true
 	case cloudJoinedCoreModuleRef:
@@ -47,43 +43,31 @@ func cloudCoreProfileForModule(module string) (cloudCoreExecutionProfile, bool) 
 }
 
 func (p cloudCoreExecutionProfile) moduleRef() string {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return cloudStandaloneCoreModuleRef
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return cloudJoinedCoreModuleRef
 	}
-	return cloudCoreModuleRef
+	return cloudStandaloneCoreModuleRef
 }
 
 func (p cloudCoreExecutionProfile) artifactPrefix() string {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return "cloud-core-standalone-compose-instance-"
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return "cloud-core-joined-compose-instance-"
 	}
-	return cloudCoreArtifactPrefix
+	return "cloud-core-standalone-compose-instance-"
 }
 
 func (p cloudCoreExecutionProfile) outputRef() string {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return "platform/cloud-core-standalone/compose.yaml"
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return "platform/cloud-core-joined/compose.yaml"
 	}
-	return cloudCoreOutputRef
+	return "platform/cloud-core-standalone/compose.yaml"
 }
 
 func (p cloudCoreExecutionProfile) image() (string, string) {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return "docker.io/library/nginx:alpine", "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return architecturev2renderer.CloudJoinedCoreRuntimeImage()
 	}
-	return cloudCoreImageRef, cloudCoreImageDigest
+	return "docker.io/library/nginx:alpine", "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
 }
 
 func (p cloudCoreExecutionProfile) unitRef() string {
@@ -107,16 +91,7 @@ func (p cloudCoreExecutionProfile) coreOutputRef() string {
 }
 
 func (p cloudCoreExecutionProfile) contract() architecturev2renderer.RendererContract {
-	switch p.variant {
-	case cloudCoreStandalone:
-		switch p.unit {
-		case cloudCoreOpenTofuUnitRef:
-			return architecturev2renderer.CloudStandaloneCoreOpenTofuRendererContract()
-		case cloudCoreTerramateUnitRef:
-			return architecturev2renderer.CloudStandaloneCoreTerramateRendererContract()
-		}
-		return architecturev2renderer.CloudStandaloneCoreComposeRendererContract()
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		switch p.unit {
 		case cloudCoreOpenTofuUnitRef:
 			return architecturev2renderer.CloudJoinedCoreOpenTofuRendererContract()
@@ -127,46 +102,37 @@ func (p cloudCoreExecutionProfile) contract() architecturev2renderer.RendererCon
 	}
 	switch p.unit {
 	case cloudCoreOpenTofuUnitRef:
-		return architecturev2renderer.CloudCoreOpenTofuRendererContract()
+		return architecturev2renderer.CloudStandaloneCoreOpenTofuRendererContract()
 	case cloudCoreTerramateUnitRef:
-		return architecturev2renderer.CloudCoreTerramateRendererContract()
+		return architecturev2renderer.CloudStandaloneCoreTerramateRendererContract()
 	}
-	return architecturev2renderer.CloudCoreComposeRendererContract()
+	return architecturev2renderer.CloudStandaloneCoreComposeRendererContract()
 }
 
 func (p cloudCoreExecutionProfile) validArtifact(content []byte) bool {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return architecturev2renderer.ValidateCloudStandaloneCoreComposeArtifact(content)
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return architecturev2renderer.ValidateCloudJoinedCoreComposeArtifact(content)
 	}
-	return architecturev2renderer.ValidateCloudCoreComposeArtifact(content)
+	return architecturev2renderer.ValidateCloudStandaloneCoreComposeArtifact(content)
 }
 
 func (p cloudCoreExecutionProfile) services() []architecturev2renderer.BasementCoreServiceContract {
-	switch p.variant {
-	case cloudCoreStandalone:
-		return architecturev2renderer.CloudStandaloneCoreServiceContracts()
-	case cloudCoreJoined:
+	if p.variant == cloudCoreJoined {
 		return architecturev2renderer.CloudJoinedCoreServiceContracts()
 	}
-	return architecturev2renderer.CloudCoreServiceContracts()
+	return architecturev2renderer.CloudStandaloneCoreServiceContracts()
 }
 
 // healthSpecs are the module probes the variant's CUE health contracts
-// declare: the standalone core drops Coolify; the joined core keeps only the
-// router and stackkit-server (_architectureV2CloudJoinedHealthContracts).
+// declare: the joined core keeps only the router and stackkit-server
+// (_architectureV2CloudJoinedHealthContracts).
 func (p cloudCoreExecutionProfile) healthSpecs() []basementCoreHealthSpec {
-	if p.variant == cloudCoreFull {
+	if p.variant == cloudCoreStandalone {
 		return cloudCoreHealthSpecs
 	}
 	var specs []basementCoreHealthSpec
 	for _, spec := range cloudCoreHealthSpecs {
-		switch {
-		case p.variant == cloudCoreStandalone && spec.source == "cloud-coolify-http":
-			continue
-		case p.variant == cloudCoreJoined && spec.source != "cloud-router-http" && spec.source != "cloud-stackkit-server-http":
+		if spec.source != "cloud-router-http" && spec.source != "cloud-stackkit-server-http" {
 			continue
 		}
 		spec.targetRef = p.moduleRef()
@@ -186,8 +152,7 @@ func (p cloudCoreExecutionProfile) healthSpec(source string) (basementCoreHealth
 
 // LocalCoreRecoveryProfile is the finite identity of a local Core runtime that
 // owns a local Kopia source and can therefore carry an executor-state
-// recovery checkpoint: Basement Full-Core, CoreLite, or the Cloud standalone
-// core. It carries no endpoints, credentials, or caller-controlled paths.
+// recovery checkpoint: the Basement core or the Cloud standalone core. It carries no endpoints, credentials, or caller-controlled paths.
 type LocalCoreRecoveryProfile struct {
 	ProviderRef string
 	ModuleRef   string
@@ -201,7 +166,7 @@ type LocalCoreRecoveryProfile struct {
 }
 
 // LocalCoreRecoveryProfileForModule returns the recovery profile of one known
-// local Core module. The Coolify Cloud core has no local Kopia source and is
+// local Core module. The joined Cloud core has no local Kopia source and is
 // rejected, as is every unknown module.
 func LocalCoreRecoveryProfileForModule(moduleRef string) (LocalCoreRecoveryProfile, bool) {
 	runtimeDir, _, ok := NativeComposeProject(moduleRef)

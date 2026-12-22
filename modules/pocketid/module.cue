@@ -103,7 +103,7 @@ Contract: foundation.#ModuleContract & {
 		//     encrypts the stored SMTP and LDAP passwords, and rotating it
 		//     makes that data unreadable. There is no way back to v2 except a
 		//     restore from backup.
-		tag: "v3.0.0@sha256:1245337d448f53626d7dad60babd8971360ffc1feef7950a49664b6ba69d7002"
+		tag: "3.1.0@sha256:89d9e93bd17d938421e803efa8b36053586718e261dcb4417be010abb823d958"
 		upstream: {
 			github: {repo: "pocket-id/pocket-id"}
 		}
@@ -218,11 +218,11 @@ Contract: foundation.#ModuleContract & {
 		// with no shell and no privileged entrypoint, so the runtime user is
 		// declared here rather than left to the image's default.
 		securityContext: {
-			runAsNonRoot:     true
-			runAsUser:        65532
-			runAsGroup:       65532
+			runAsNonRoot: true
+			runAsUser:    65532
+			runAsGroup:   65532
 			capabilitiesDrop: ["ALL"]
-			noNewPrivileges:  true
+			noNewPrivileges: true
 		}
 
 		labels: {

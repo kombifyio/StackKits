@@ -142,7 +142,7 @@ func WithIdleMutationContext(ctx context.Context, workspace string, join JoinReq
 	if err = backuplifecycle.RequireSettledRuntimeControls(workspace, ""); err != nil {
 		return err
 	}
-	return execute(context.WithValue(ctx, appGroupLeaseKey{}, &appGroupLease{session: s, operation: "runtipi-qualification"}))
+	return execute(context.WithValue(ctx, appGroupLeaseKey{}, &appGroupLease{session: s, operation: "app-group-qualification"}))
 }
 
 func BindAppGroupScheduledSnapshotContext(ctx context.Context, workspace, operation string) (context.Context, error) {

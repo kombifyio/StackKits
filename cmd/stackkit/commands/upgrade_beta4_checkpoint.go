@@ -40,6 +40,8 @@ type exactBeta4CheckpointState struct {
 	applyReceipt      []byte
 }
 
+var errBeta4CheckpointBridgeIneligible = errors.New("current state is not eligible for the exact beta.4 checkpoint bridge")
+
 func inspectExactBeta4BackupAuthority(
 	ctx context.Context,
 	workspace string,
@@ -54,9 +56,7 @@ func inspectExactBeta4BackupAuthority(
 		return nativeV2BackupAuthority{}, err
 	}
 	if !bridge.Enabled {
-		return nativeV2BackupAuthority{}, errors.New(
-			"current state is not eligible for the exact beta.4 checkpoint bridge",
-		)
+		return nativeV2BackupAuthority{}, errBeta4CheckpointBridgeIneligible
 	}
 	state, err := readExactBeta4CheckpointState(workspace, bridge)
 	if err != nil {
@@ -596,9 +596,6 @@ func withPreparedHistoricalUpgradeCapture(
 			return err
 		}
 		coreModuleRef := authority.Policy.Source.CoreModuleRef
-		if coreModuleRef == "" {
-			coreModuleRef = "stackkits-basement-core-runtime"
-		}
 		runtimeProfile, ok := nativehost.BasementCoreRuntimeProfileForModule(coreModuleRef)
 		if !ok {
 			return errors.New("historical generation has no supported Basement Core profile")

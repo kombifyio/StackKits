@@ -3,10 +3,11 @@ package architecturev2renderer
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"reflect"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
 
 const (
@@ -31,16 +32,11 @@ const (
 // file the setup action writes. Until that file exists imap_host points to an
 // unresolvable placeholder, so the login form never offers a free-form server.
 var (
-	//go:embed assets/roundcube/config.php
-	roundcubeConfig string
-	//go:embed assets/roundcube/init.sh
-	roundcubeInitScript string
-	//go:embed assets/roundcube/mailbox.sh
-	roundcubeMailboxScript string
-	//go:embed assets/roundcube/devices.php
-	roundcubeDevicesPHP string
-	//go:embed assets/roundcube/devices.conf
-	roundcubeDevicesConf string
+	roundcubeConfig        = assets.Read("roundcube/config.php")
+	roundcubeInitScript    = assets.Read("roundcube/init.sh")
+	roundcubeMailboxScript = assets.Read("roundcube/mailbox.sh")
+	roundcubeDevicesPHP    = assets.Read("roundcube/devices.php")
+	roundcubeDevicesConf   = assets.Read("roundcube/devices.conf")
 )
 
 func roundcubeConfigFiles() []selectedPaaSConfigFile {

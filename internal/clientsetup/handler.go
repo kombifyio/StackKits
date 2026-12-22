@@ -23,8 +23,11 @@ func Render(profile Profile) ([]byte, error) {
 
 // Handler exposes only public setup material. The router admits LAN sources on
 // its web listener; the Host check here confines this exception to the exact
-// site address. It never dispatches to a Hub identity or management route.
-func Handler(root string) http.Handler {
+// site address. The Hub host is served only for a request lanGated proves came
+// through the router's LAN-gated Hub router (a listener header alone is not
+// proof: any peer of the Hub listener can set it). It never dispatches to a Hub
+// identity or management route.
+func Handler(root string, lanGated func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -39,7 +42,7 @@ func Handler(root string) http.Handler {
 		if name, _, err := net.SplitHostPort(r.Host); err == nil {
 			host = name
 		}
-		if host != profile.Address && !(host == "base."+profile.Domain && r.Header.Get("Stackkit-Access-Listener") == "lan") {
+		if host != profile.Address && !(host == "base."+profile.Domain && lanGated != nil && lanGated(r)) {
 			http.NotFound(w, r)
 			return
 		}

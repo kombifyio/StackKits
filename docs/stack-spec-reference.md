@@ -127,7 +127,7 @@ services:
 application:
   files:
     enabled: bool          # Basement Kit default: true
-    tool: string           # "cloudreve" for native v2; exact-v0.6 compatibility also accepts "nextcloud"
+    tool: string           # "cloudreve"
     runtimeProfile: string # self-hosted-lightweight, kombify-managed-files, kombify-managed-dms, bring-your-own-storage
     connectors:
       files:
@@ -448,7 +448,7 @@ nodes:
     ip: 10.0.0.5
 ```
 
-Target behavior: platform services (TinyAuth, PocketID, Dashboard, Kuma, Whoami) and StackKit-owned L3 app bundles are registered through Coolify and route through Coolify's Traefik, with no separate StackKit Traefik in the default path. Files is enabled by default at `http(s)://files.<domain>` with Cloudreve as its sole admitted native provider. Exact-v0.6 compatibility may still select Nextcloud, but it is not a native v2 alternative. Uptime Kuma is automatically bootstrapped with monitors for enabled default services, including Node Hub, StackKit API, Homepage, PocketID, TinyAuth, Coolify, Whoami, Vaultwarden, Immich, and Files. In the Coolify path, those monitors target `coolify-proxy` with the service `Host` header so they validate the real router path without depending on client-side `*.home` DNS inside the Kuma container. The fallback path must be explicitly enabled and records fallback state rather than managed Coolify evidence.
+Target behavior: platform services (TinyAuth, PocketID, Dashboard, Kuma, Whoami) and StackKit-owned L3 app bundles are registered through Coolify and route through Coolify's Traefik, with no separate StackKit Traefik in the default path. Files is enabled by default at `http(s)://files.<domain>` with Cloudreve as its sole admitted native provider. Uptime Kuma is automatically bootstrapped with monitors for enabled default services, including Node Hub, StackKit API, Homepage, PocketID, TinyAuth, Coolify, Whoami, Vaultwarden, Immich, and Files. In the Coolify path, those monitors target `coolify-proxy` with the service `Host` header so they validate the real router path without depending on client-side `*.home` DNS inside the Kuma container. The fallback path must be explicitly enabled and records fallback state rather than managed Coolify evidence.
 
 ## Validation Rules
 

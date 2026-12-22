@@ -56,7 +56,7 @@ func ValidateCloudPublicEdgeExecutorArtifact(raw []byte, siteRef, nodeRef string
 	if err := decodeStrict(raw, &document); err != nil {
 		return CloudPublicEdgePolicy{}, wrap(ErrInvalidPlan, "cloudPublicEdgeArtifact", "decode exact Cloud public-edge artifact", err)
 	}
-	spec := executorContractBundleSpecs[6]
+	spec := executorContractBundleSpecFor(cloudPublicEdgeModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.CertificateIssuance != "not-owned" ||
@@ -145,7 +145,7 @@ func ValidateCloudOffsiteBackupExecutorArtifact(raw []byte, siteRef, nodeRef str
 	if err := decodeStrict(raw, &document); err != nil {
 		return CloudOffsiteBackupPolicy{}, wrap(ErrInvalidPlan, "cloudOffsiteBackupArtifact", "decode exact Cloud offsite-backup artifact", err)
 	}
-	spec := executorContractBundleSpecs[7]
+	spec := executorContractBundleSpecFor(cloudOffsiteBackupModuleID)
 	if document.APIVersion != "stackkit.executor-contract-bundle/v1" || document.Kind != "ExecutorContractBundle" ||
 		document.Module.ID != spec.moduleID || document.Module.Version != spec.moduleVersion ||
 		document.Contract.Apply != "typed-local-operations" || document.Contract.BackupTargetAuthority != "external-binding-exact" ||

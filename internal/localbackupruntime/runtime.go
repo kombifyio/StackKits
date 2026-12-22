@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -818,7 +819,7 @@ func exactQuiescedContainer(expected backuplifecycle.SnapshotQuiescedContainer, 
 	}
 	if current.ID != expected.ID || current.Name != expected.Name ||
 		current.MarketplaceService != expected.MarketplaceService || current.MarketplaceComponent != expected.MarketplaceComponent ||
-		!reflect.DeepEqual(snapshotQuiesceMounts(current.Mounts), expected.Mounts) {
+		!slices.Equal(snapshotQuiesceMounts(current.Mounts), expected.Mounts) {
 		return fmt.Errorf("localbackupruntime: Docker container %q identity or mounts differ from the persisted quiescence set", expected.ID)
 	}
 	if expected.ComposeProject != "" || current.ComposeProject != "" {
@@ -1122,7 +1123,7 @@ func (r *Runtime) validateAuthority(
 	if ownerRef != owner.OwnerRef || authorityRef != owner.Trust.HumanAuthorityRef {
 		return errors.New("localbackupruntime: request differs from established owner authority")
 	}
-	binding, err := localevidence.LoadOwnerRuntimeBinding(r.workspaceRoot)
+	binding, err := localevidence.CurrentOwnerRuntimeBinding(r.workspaceRoot)
 	if err != nil {
 		return errors.New("localbackupruntime: owner runtime binding is unavailable or invalid")
 	}

@@ -9,6 +9,13 @@ services:
                 max-file: "3"
                 max-size: 10m
         oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 384m
+                    cpus: "0.5"
+                reservations:
+                    memory: 160m
         command:
             - /bin/sh
             - -ec
@@ -20,6 +27,7 @@ services:
             GUACAMOLE_HOME: /dev/shm/stackkits-guacamole
             GUACD_HOSTNAME: guacd
             GUACD_PORT: "4822"
+            STACKKITS_OWNER_PASSWORD_FILE: /run/secrets/owner-password
             WEBAPP_CONTEXT: ROOT
         networks:
             - guacamole-internal
@@ -31,7 +39,7 @@ services:
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: remote-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-remote
             io.stackkit.route.id: remote-remote-private
@@ -65,6 +73,12 @@ services:
             traefik.http.routers.stackkit-remote.tls.certresolver: stackkits
             traefik.http.services.stackkit-remote.loadbalancer.server.port: "8080"
             traefik.http.services.stackkit-remote.loadbalancer.server.scheme: http
+        secrets:
+            - source: guacamole-owner-password
+              target: /run/secrets/owner-password
+              uid: "1001"
+              gid: "1001"
+              mode: 256
     guacd:
         image: docker.io/guacamole/guacd:1.6.0@sha256:8974eaa9ba32f713daf311e7cc8cd7e4cdfba1edea39eed75524e78ef4b08f4f
         restart: unless-stopped
@@ -74,6 +88,13 @@ services:
                 max-file: "3"
                 max-size: 10m
         oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 384m
+                    cpus: "0.5"
+                reservations:
+                    memory: 160m
         networks:
             - guacamole-internal
             - stackkit-workload-egress
@@ -98,3 +119,6 @@ networks:
         name: stackkit-basement-core
         external: true
     stackkit-workload-egress: {}
+secrets:
+    guacamole-owner-password:
+        environment: STACKKIT_SECRET_GUACAMOLE_FILE_OWNER_PASSWORD

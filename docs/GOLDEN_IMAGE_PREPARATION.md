@@ -89,8 +89,7 @@ observes the actual Ubuntu version, CPU architecture and local Docker daemon.
 These diagnostics are not OS compatibility PASS receipts. Each clone is observed
 again; no previous machine's host-conformance receipt is reused.
 
-The initial profiles are `cloud-core-compose` (default), `basement-core-compose`
-and `basement-core-lite-compose`. Their names describe the container payload,
+The profiles are `cloud-core-compose` (default) and `basement-core-lite-compose`. Their names describe the container payload,
 not the IaC generation target. Cloud retains its standalone Compose default;
 Basement retains its CUE-owned OpenTofu default. Every Homelab-managed clone
 uses Advanced Terramate from its first rollout. Modern Homelab, optional
@@ -162,10 +161,8 @@ sudo stackkit apply
 sudo stackkit verify
 ```
 
-Basement's current catalog default uses the lite core and
-`basement-core-lite-compose`. To use `basement-core-compose`, add
-`--use-case-alternative basement-core=standalone` to native init. CUE validates
-the final selection, and image admission refuses a different core module.
+The Basement Kit uses `basement-core-lite-compose`. CUE validates the final
+selection, and image admission refuses a different core module.
 
 For Homelab-managed first boot, use its existing admitted native candidate with
 `generation.target: terramate` and its existing Advanced capabilities. Keep the

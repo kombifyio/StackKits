@@ -16,20 +16,10 @@ type productBasementCoreFactory struct {
 	selector       ProductRuntimeOwnerSelector
 }
 
-// NewProductBasementCoreRegistration binds only the CUE-owned standard
+// NewProductBasementCoreLiteRegistration binds only the CUE-owned
 // Basement Compose unit to the local runtime owner.
-func NewProductBasementCoreRegistration(runtimeVersion string, operations nativehost.BasementCoreOperations) (ProductRuntimeOwnerRegistration, error) {
-	return newProductBasementCoreRegistration(runtimeVersion, operations, productBasementCoreSelector())
-}
-
-// NewProductBasementCoreLiteRegistration binds the same local Core owner to
-// the CUE-selected reduced service graph. Apply and Verify still share the
-// executor and OS operations; only the immutable selector/profile differs.
 func NewProductBasementCoreLiteRegistration(runtimeVersion string, operations nativehost.BasementCoreOperations) (ProductRuntimeOwnerRegistration, error) {
-	return newProductBasementCoreRegistration(runtimeVersion, operations, productBasementCoreLiteSelector())
-}
-
-func newProductBasementCoreRegistration(runtimeVersion string, operations nativehost.BasementCoreOperations, selector ProductRuntimeOwnerSelector) (ProductRuntimeOwnerRegistration, error) {
+	selector := productBasementCoreLiteSelector()
 	if runtimeVersion == "" || runtimeVersion != strings.TrimSpace(runtimeVersion) || nilProductRuntimeOwnerValue(operations) {
 		return ProductRuntimeOwnerRegistration{}, errors.New("Basement core registration requires a runtime version and local operations owner")
 	}
@@ -73,15 +63,6 @@ func (f *productBasementCoreFactory) PrepareRuntimeOwner(request ProductRuntimeO
 		ModuleContractHash:   target.ModuleContractHash,
 		HealthContractHashes: healthHashes,
 	}, f.operations), nil
-}
-
-func productBasementCoreSelector() ProductRuntimeOwnerSelector {
-	return ProductRuntimeOwnerSelector{
-		OwnerKind: "module", OwnerRef: "stackkits-basement-core-runtime",
-		ProviderRef: "stackkits-basement-core", ModuleRef: "stackkits-basement-core-runtime",
-		UnitRef: "compose", RuntimeKind: "container", RuntimeDelivery: "stackkit",
-		RuntimeEngine: "docker", WorkloadRef: "basement-core",
-	}
 }
 
 func productBasementCoreLiteSelector() ProductRuntimeOwnerSelector {

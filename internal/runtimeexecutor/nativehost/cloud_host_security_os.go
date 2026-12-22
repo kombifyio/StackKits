@@ -156,6 +156,9 @@ func (o *osCloudHostSecurityOperations) enforceFirewall(ctx context.Context, pol
 	if observed != renderCloudHostFirewallTable(policy) {
 		return CloudHostSecurityApplyObservation{}, errors.New("the live Cloud host ruleset does not match the policy that was just installed")
 	}
+	if err := o.persistCloudHostFirewall(ctx, ruleset); err != nil {
+		return CloudHostSecurityApplyObservation{}, err
+	}
 	return CloudHostSecurityApplyObservation{
 		Operation: operation, PolicyDigest: policy.PolicyDigest, RequestDigest: policy.RequestDigest,
 		StackID: policy.StackID, SiteRef: policy.SiteRef, NodeRef: policy.NodeRef,
@@ -222,9 +225,12 @@ func (o *osCloudHostSecurityOperations) VerifyHostSecurity(ctx context.Context, 
 	if err != nil {
 		return CloudHostSecurityVerifyObservation{}, err
 	}
-	expected := renderCloudHostFirewallTable(cloudFirewallPolicyFromExpectation(expectation))
-	if observed != expected {
+	policy := cloudFirewallPolicyFromExpectation(expectation)
+	if observed != renderCloudHostFirewallTable(policy) {
 		return CloudHostSecurityVerifyObservation{}, errors.New("the live Cloud host ruleset is not the enforced policy")
+	}
+	if err := o.verifyCloudHostFirewallBoot(ctx, renderCloudHostFirewallRuleset(policy)); err != nil {
+		return CloudHostSecurityVerifyObservation{}, err
 	}
 	effective, err := o.observeSSHD(ctx)
 	if err != nil {

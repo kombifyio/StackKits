@@ -32,6 +32,7 @@ const (
 	HomeRevokedByOwner   = "owner"
 	HomeRevokedByUndo    = "undo"
 	HomeRevokedByRemoval = "account-removed"
+	HomeRevokedByRestore = "restore"
 )
 
 // HomeRevocation is the outcome of one revocation: the revoked entries and

@@ -1,0 +1,107 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-papra-runtime",
+  "workloadRef": "documents",
+  "alternativeRef": "papra",
+  "release": "26.7.1-rootless",
+  "entryComponent": "papra",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "documents",
+    "targetPort": 1221,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "papra-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "session-key": {
+      "purpose": "Application session signing secret"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "papra",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "papra-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "papra",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/papra-hq/papra:26.7.1-rootless",
+        "digest": "sha256:d1f596a35332ad04d8a69d88a5e19bc82acd47f2bc2fe687dd2145b1ef5a8b19"
+      },
+      "dependsOn": [],
+      "environment": {
+        "AUTH_FIRST_USER_AS_ADMIN": "true",
+        "AUTH_IS_EMAIL_VERIFICATION_REQUIRED": "false",
+        "AUTH_SHOW_LEGAL_LINKS": "false",
+        "BETTER_AUTH_TELEMETRY": "0",
+        "DATABASE_URL": "file:./app-data/db/db.sqlite",
+        "DOCUMENT_SEARCH_DRIVER": "database-fts5",
+        "DOCUMENT_STORAGE_FILESYSTEM_ROOT": "./app-data/documents",
+        "EMAILS_DRY_RUN": "true",
+        "INGESTION_FOLDER_IS_ENABLED": "false",
+        "PAPRA_CONFIG_DIR": "./app-data"
+      },
+      "secretEnvironment": {
+        "AUTH_SECRET": "session-key"
+      },
+      "environmentFromRoute": {
+        "APP_BASE_URL": "https-base-url"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/app/app-data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "papra-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/api/health",
+        "port": 1221
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

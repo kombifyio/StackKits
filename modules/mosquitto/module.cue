@@ -90,13 +90,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-mosquitto-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-mosquitto-runtime"
-	workloadRef:    "smart-home"
+	workloadRef:    "smart-home-mqtt"
 	alternativeRef: "mosquitto"
 	release:        "2.1.2-alpine"
 	entryComponent: "mosquitto"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
-	secrets: {}
+	route: {
+		serviceRef:        "smart-home-mqtt"
+		targetPort:        8080
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "mosquitto-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private", "public"]
+	}
+	secrets: {
+		"mqtt-password": purpose: "Custody secret slot mqtt-password for mosquitto"
+	}
 	backup: {
 		volumes: [
 			{componentRef: "mosquitto", volumeRef: "data"},
@@ -119,11 +130,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "data", target: "/mosquitto/data", class: "persistent", backup: true},
 			]
+			secretFiles: [
+				{slot: "mqtt-password", target: "/run/secrets/mqtt-password", pathEnvironment: "MQTT_PASSWORD_FILE", uid: 0, gid: 0},
+			]
 			networks: ["mosquitto-internal"]
 			health: {kind: "http", path: "/api/v1/systree", port: 8080}
-			resources: {memoryLimit: "128m", memoryReservation: "32m"}
+			resources: {memoryLimit: "128m", memoryReservation: "32m", cpus: 0.25}
+			resourcesFromComputeProfile: true
 			labels: {}
-			traits: {}
+			traits: {
+				lanListeners: [{port: 1883, protocol: "tcp", settingRef: "lan-listener"}]
+				peerNetworks: [{workloadRef: "smart-home", networkRef: "home-assistant-internal", settingRef: "home-assistant-link"}]
+			}
 		},
 	]
 }

@@ -1,0 +1,123 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-opencode-runtime",
+  "workloadRef": "dev-workbench",
+  "alternativeRef": "opencode",
+  "release": "2.5.1",
+  "entryComponent": "opencode",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "dev-workbench",
+    "targetPort": 4096,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "opencode-http",
+    "requiredPrivilege": "admin",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "opencode",
+        "volumeRef": "state"
+      },
+      {
+        "componentRef": "opencode",
+        "volumeRef": "workspace"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "opencode-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "opencode",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/anomalyco/opencode:2.5.1",
+        "digest": "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e"
+      },
+      "command": [
+        "serve",
+        "--hostname",
+        "0.0.0.0",
+        "--port",
+        "4096"
+      ],
+      "init": true,
+      "dependsOn": [],
+      "environment": {
+        "XDG_CACHE_HOME": "/var/cache/opencode",
+        "XDG_CONFIG_HOME": "/var/lib/opencode/config",
+        "XDG_DATA_HOME": "/var/lib/opencode/data",
+        "XDG_STATE_HOME": "/var/lib/opencode/state"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "cache",
+          "target": "/var/cache/opencode",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "state",
+          "target": "/var/lib/opencode",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "workspace",
+          "target": "/workspace",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "opencode-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/global/health",
+        "port": 4096
+      },
+      "resources": {
+        "memoryLimit": "4g",
+        "memoryReservation": "512m",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "sandboxRuntime": {
+          "runtime": "runsc"
+        }
+      }
+    }
+  ]
+}

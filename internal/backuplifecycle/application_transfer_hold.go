@@ -127,7 +127,7 @@ func (s *Service) PrepareApplicationTransferRetirement(operation, transferID, ca
 	if err != nil {
 		return err
 	}
-	if op.State != "pending" || op.Quiescence == nil || op.Quiescence.TransferHoldID != transferID || (op.Quiescence.TransferOutcomeState != "activated" && !(strings.HasPrefix(operation, "transfer-abort.") && op.Quiescence.TransferOutcomeState == "stopped")) {
+	if op.State != "pending" || op.Quiescence == nil || op.Quiescence.TransferHoldID != transferID || (op.Quiescence.TransferOutcomeState != "activated" && !(isApplicationTransferAbortOperation(operation) && op.Quiescence.TransferOutcomeState == "stopped")) {
 		return errors.New("retirement preparation requires activated destination or exact pre-import target abort")
 	}
 	if op.Quiescence.TransferRetirementCandidateHash != "" && op.Quiescence.TransferRetirementCandidateHash != candidateHash {
@@ -155,7 +155,7 @@ func ReadApplicationTransferRetirementCandidate(workspace, operation, transferID
 // CompleteApplicationTransferAbortRetirement settles the existing target hold
 // only after canonical selected intent retirement. No target runtime is resumed.
 func (s *Service) CompleteApplicationTransferAbortRetirement(operation, transferID, retiredSpecHash string) error {
-	if !strings.HasPrefix(operation, "transfer-abort.") || !validDigest(retiredSpecHash) {
+	if !isApplicationTransferAbortOperation(operation) || !validDigest(retiredSpecHash) {
 		return errors.New("invalid target abort retirement")
 	}
 	path := operationDirectory + "/" + operationKey(operation) + ".json"
@@ -202,6 +202,12 @@ func (s *Service) RecordApplicationTransferRetirementAuthorization(operation, tr
 	return s.writeSnapshotOperation(record, op)
 }
 
+// isApplicationTransferAbortOperation reports a destination unwind. relocate-abort
+// records the same stopped hold as transfer-abort; only the operation prefix differs.
+func isApplicationTransferAbortOperation(operation string) bool {
+	return strings.HasPrefix(operation, "transfer-abort.") || strings.HasPrefix(operation, "relocate-abort.")
+}
+
 func validateApplicationTransferRetirementAuthorization(op snapshotOperation) error {
 	if op.Quiescence == nil {
 		return errors.New("transfer retirement hold is unavailable")
@@ -220,7 +226,7 @@ func validateApplicationTransferRetirementAuthorization(op snapshotOperation) er
 	scope := capability.TransferRetirement
 	role := "source"
 	state := "activated"
-	if strings.HasPrefix(op.Input.OperationID, "transfer-abort.") {
+	if isApplicationTransferAbortOperation(op.Input.OperationID) {
 		role = "destination"
 		state = "stopped"
 	}

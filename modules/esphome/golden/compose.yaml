@@ -1,4 +1,4 @@
-name: stackkit-smart-home-main
+name: stackkit-smart-home-esphome-main
 services:
     esphome:
         image: ghcr.io/esphome/esphome:2026.9.0@sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad
@@ -26,11 +26,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: esphome-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: smart-home-esphome-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-esphome
-            io.stackkit.route.id: esphome-remote-private
+            io.stackkit.route.health-gate-ref: route-smart-home-esphome
+            io.stackkit.route.id: smart-home-esphome-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -44,23 +44,23 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-esphome-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-esphome-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-esphome-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-esphome-kombify-session.rule: Host(`esphome.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-esphome-kombify-session.service: stackkit-esphome
-            traefik.http.routers.stackkit-esphome-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-esphome-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-esphome-remote.entrypoints: remote
-            traefik.http.routers.stackkit-esphome-remote.rule: Host(`esphome.home.example`)
-            traefik.http.routers.stackkit-esphome-remote.service: stackkit-esphome
-            traefik.http.routers.stackkit-esphome.entrypoints: websecure
-            traefik.http.routers.stackkit-esphome.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-esphome.rule: Host(`esphome.home.example`)
-            traefik.http.routers.stackkit-esphome.tls: "true"
-            traefik.http.routers.stackkit-esphome.tls.certresolver: stackkits
-            traefik.http.services.stackkit-esphome.loadbalancer.server.port: "6052"
-            traefik.http.services.stackkit-esphome.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.rule: Host(`smart-home-esphome.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.service: stackkit-smart-home-esphome
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-smart-home-esphome-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-smart-home-esphome-remote.entrypoints: remote
+            traefik.http.routers.stackkit-smart-home-esphome-remote.rule: Host(`smart-home-esphome.home.example`)
+            traefik.http.routers.stackkit-smart-home-esphome-remote.service: stackkit-smart-home-esphome
+            traefik.http.routers.stackkit-smart-home-esphome.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-esphome.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-smart-home-esphome.rule: Host(`smart-home-esphome.home.example`)
+            traefik.http.routers.stackkit-smart-home-esphome.tls: "true"
+            traefik.http.routers.stackkit-smart-home-esphome.tls.certresolver: stackkits
+            traefik.http.services.stackkit-smart-home-esphome.loadbalancer.server.port: "6052"
+            traefik.http.services.stackkit-smart-home-esphome.loadbalancer.server.scheme: http
 networks:
     esphome-internal:
         internal: true

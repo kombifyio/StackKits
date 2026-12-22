@@ -243,9 +243,8 @@ const (
 
 // ownerExecutionRank keeps owner execution deterministic while ordering
 // dependent owners after the owners they need:
-//   - workloads executed through a Layer-2 platform adapter (Coolify or
-//     Runtipi through the Marketplace, Dokploy through its bootstrap) run
-//     after the installation that holds the platform recipe;
+//   - workloads executed through a Layer-2 platform adapter (Coolify
+//     through the Marketplace) run after the installation that holds it;
 //     "stackkits-immich-runtime" sorts before the Marketplace module, so
 //     lexical order alone deployed Photos before Coolify existed;
 //   - certificate verification runs after the workload owners it observes.
@@ -255,7 +254,7 @@ func ownerExecutionRank(target runtimeexecutor.RuntimeTarget) int {
 	if target.ModuleRef == internalPKIContractModuleRef || target.ModuleRef == publicTLSContractModuleRef {
 		return 2
 	}
-	if target.RuntimeAdapter != nil && (target.RuntimeAdapter.ID == "coolify" || target.RuntimeAdapter.ID == "runtipi" || target.RuntimeAdapter.ID == "dokploy") {
+	if target.RuntimeAdapter != nil && target.RuntimeAdapter.ID == "coolify" {
 		return 1
 	}
 	return 0
@@ -290,11 +289,10 @@ func cloneRuntimeTarget(target runtimeexecutor.RuntimeTarget) runtimeexecutor.Ru
 }
 
 // marketplaceInstallation reports whether a child installs the Layer-2
-// platform (the Marketplace or Dokploy) that adapter-bound workloads deploy
-// through.
+// platform (the Marketplace) that adapter-bound workloads deploy through.
 func marketplaceInstallation(targets []runtimeexecutor.RuntimeTarget) bool {
 	for _, target := range targets {
-		if target.WorkloadRef == "marketplace" || target.ModuleRef == "stackkits-dokploy-bootstrap-runtime" {
+		if target.WorkloadRef == "marketplace" {
 			return true
 		}
 	}

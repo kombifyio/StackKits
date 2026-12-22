@@ -3,12 +3,19 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/diagnose"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/nodelease"
+	"github.com/kombifyio/stackkits/internal/ownapplication"
+	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
 )
 
@@ -181,6 +188,15 @@ func newHostExecCommand() *cobra.Command {
 				return machineAwareCommandError(cmd, err)
 			}
 			receipts, err := diagnose.ProcessSpoolOnce(wd, snap, now, nil)
+			var held *nodelease.HeldError
+			if errors.As(err, &held) {
+				// Another writer is changing the node; every job stays queued.
+				if outputJSON {
+					return json.NewEncoder(cmd.OutOrStdout()).Encode([]diagnose.SpoolReceipt{})
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Host jobs stay queued: %s.\n", held.Error())
+				return nil
+			}
 			if err != nil && len(receipts) == 0 {
 				return machineAwareCommandError(cmd, err)
 			}
@@ -212,6 +228,47 @@ func newHostExecCommand() *cobra.Command {
 	return cmd
 }
 
+// admitWatchdogRestarts holds the lifecycle mutation lock while the watchdog
+// restarts containers, so no backup, move or owner stop is under way, and reads
+// what they left stopped on purpose. An active upgrade or restore refuses it.
+func admitWatchdogRestarts(ctx context.Context, workspace string, restart func(diagnose.DeliberateStops)) error {
+	return lifecyclemutation.WithSnapshotMutationContext(ctx, workspace, lifecyclemutation.JoinRequest{}, "", func(context.Context) error {
+		deliberate, err := deliberateStops(workspace)
+		if err != nil {
+			return fmt.Errorf("read what is stopped on purpose: %w", err)
+		}
+		restart(deliberate)
+		return nil
+	})
+}
+
+func deliberateStops(workspace string) (diagnose.DeliberateStops, error) {
+	stops := diagnose.DeliberateStops{Projects: map[string]struct{}{}, Services: map[string]struct{}{}}
+	var err error
+	if stops.ContainerIDs, err = backuplifecycle.RetainedStoppedContainers(workspace); err != nil {
+		return stops, err
+	}
+	own, err := ownapplication.Load(workspace)
+	if err != nil {
+		return stops, err
+	}
+	for _, app := range own.Applications {
+		if app.State != "running" || app.Operation.Status != "succeeded" {
+			stops.Projects[localbackuppolicy.StandaloneComposeProjectName(app.Bundle.Application.WorkloadRef(), app.Bundle.Installation.NodeRef)] = struct{}{}
+		}
+	}
+	projects, err := servicecontrol.StoppedComponents(workspace)
+	if err != nil {
+		return stops, err
+	}
+	for project, components := range projects {
+		for _, component := range components {
+			stops.Services[diagnose.ComposeServiceKey(project, component)] = struct{}{}
+		}
+	}
+	return stops, nil
+}
+
 func newWatchdogCommand() *cobra.Command {
 	var (
 		once             bool
@@ -236,6 +293,7 @@ func newWatchdogCommand() *cobra.Command {
 				Offline:          offline,
 				LocalLANFallback: localLANFallback,
 				Now:              time.Now().UTC(),
+				AdmitRestarts:    admitWatchdogRestarts,
 			})
 			if err != nil {
 				return machineAwareCommandError(cmd, err)

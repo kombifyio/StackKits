@@ -112,7 +112,7 @@ func runOwnApplicationImageUpdate(cmd *cobra.Command, installation contract.Inst
 	ctx := commandContext(cmd)
 	result, err := ownapplication.UpdateImage(ctx, getWorkDir(), installation, req)
 	if !req.DryRun && (result.Update != nil || result.Rollback != nil) {
-		runAutomaticBackupRebind(ctx, getWorkDir())
+		runAutomaticBackupBaseline(ctx, getWorkDir())
 	}
 	if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
 		return errors.Join(err, encodeErr)
@@ -136,7 +136,7 @@ func runOwnApplicationCheckpointRollback(cmd *cobra.Command, installation contra
 	ctx := commandContext(cmd)
 	result, err := ownapplication.RollbackWithCheckpoint(ctx, getWorkDir(), installation, req)
 	if !req.DryRun && result.Rollback != nil {
-		runAutomaticBackupRebind(ctx, getWorkDir())
+		runAutomaticBackupBaseline(ctx, getWorkDir())
 	}
 	if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
 		return errors.Join(err, encodeErr)

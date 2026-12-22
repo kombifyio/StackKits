@@ -43,7 +43,6 @@ type NativeComposePreparation struct {
 	originReload    bool
 	browserCAReload bool
 	recreateServer  bool
-	reloadLANDNS    bool
 }
 
 // NativeComposeObservation is the secret-free result of a native observation.
@@ -75,10 +74,8 @@ type NativeComposeRuntime interface {
 // manages the same containers.
 func NativeComposeProject(moduleRef string) (runtimeDir, projectName string, ok bool) {
 	switch moduleRef {
-	case basementCoreModuleRef, basementCoreLiteModuleRef:
+	case basementCoreLiteModuleRef:
 		return "basement-core", "stackkit-basement-core", true
-	case cloudCoreModuleRef:
-		return "cloud-core", "stackkit-cloud-core", true
 	case cloudStandaloneCoreModuleRef:
 		return "cloud-core-standalone", "stackkit-cloud-core-standalone", true
 	case cloudJoinedCoreModuleRef:
@@ -154,11 +151,14 @@ func (r *osNativeComposeRuntime) PrepareCompose(ctx context.Context, request Nat
 		}
 		// The OpenTofu executor's `up` follows: LAN sign-in names and the
 		// owned-zone TinyAuth custody precede it exactly as in native Apply.
-		reloadLANDNS, err := r.basement.prepareSignInZones(request.Definition)
+		environment, err := r.basement.environment()
 		if err != nil {
 			return NativeComposePreparation{}, err
 		}
-		return NativeComposePreparation{moduleRef: moduleRef, originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer, reloadLANDNS: reloadLANDNS}, nil
+		if err := r.basement.prepareSignInZones(ctx, request.Definition, request.ComposePath, environment); err != nil {
+			return NativeComposePreparation{}, err
+		}
+		return NativeComposePreparation{moduleRef: moduleRef, originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer}, nil
 	case isCloudCoreModule(moduleRef):
 		operations, cloudProject, err := r.cloudProject(request)
 		if err != nil {
@@ -206,7 +206,6 @@ func (r *osNativeComposeRuntime) CompleteCompose(ctx context.Context, request Na
 		}
 		_, err = r.basement.completeApply(ctx, request.ComposePath, environment, basementApplyPreparation{
 			originReload: preparation.originReload, browserCAReload: preparation.browserCAReload, recreateServer: preparation.recreateServer,
-			reloadLANDNS: preparation.reloadLANDNS,
 		})
 		return err
 	case isCloudCoreModule(request.Target.ModuleRef):
@@ -431,7 +430,7 @@ func (r *osNativeComposeRuntime) readComposeDefinition(composePath string) ([]by
 }
 
 func isBasementCoreModule(moduleRef string) bool {
-	return moduleRef == basementCoreModuleRef || moduleRef == basementCoreLiteModuleRef
+	return moduleRef == basementCoreLiteModuleRef
 }
 
 func isCloudCoreModule(moduleRef string) bool {

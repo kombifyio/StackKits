@@ -11,9 +11,7 @@ code. Their upstream licenses do not change the StackKits license choice in
 | OpenTofu CLI | 1.12.6 | MPL-2.0 | [Source](https://github.com/opentofu/opentofu/tree/v1.12.6), [LICENSE](https://github.com/opentofu/opentofu/blob/v1.12.6/LICENSE) |
 | OpenTofu `hashicorp/local` provider | 2.5.3 | MPL-2.0 | [Source](https://github.com/opentofu/terraform-provider-local/tree/v2.5.3), [LICENSE](https://github.com/opentofu/terraform-provider-local/blob/v2.5.3/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | OpenTofu `kreuzwerker/docker` provider | 4.6.0 | MPL-2.0 | [Source](https://github.com/kreuzwerker/terraform-provider-docker/tree/v4.6.0), [LICENSE](https://github.com/kreuzwerker/terraform-provider-docker/blob/v4.6.0/LICENSE); upstream LICENSE is also present beside each bundled provider binary. Used only by roots of modules explicitly opted in to the ADR-0045 Stage 2 pilot |
-| OpenTofu `sebastianfs82/komodo` provider | 0.12.0 | MPL-2.0 | [Source](https://github.com/sebastianfs82/terraform-provider-komodo/tree/v0.12.0), [LICENSE](https://github.com/sebastianfs82/terraform-provider-komodo/blob/v0.12.0/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
 | OpenTofu `coolify-terraform/coolify` provider | 0.1.27 | MPL-2.0 | [Source](https://github.com/coolify-terraform/terraform-provider-coolify/tree/v0.1.27), [LICENSE](https://github.com/coolify-terraform/terraform-provider-coolify/blob/v0.1.27/LICENSE); upstream LICENSE is also present beside each bundled provider binary |
-| OpenTofu `vanillauys/dokploy` provider | 1.10.0 | MIT | [Source](https://github.com/vanillauys/terraform-provider-dokploy/tree/v1.10.0), [LICENSE](https://github.com/vanillauys/terraform-provider-dokploy/blob/v1.10.0/LICENSE); upstream LICENSE and its copyright notice are present beside each bundled provider binary |
 | immich-go (Photos import, Google Photos Takeout importer) | 0.32.0 | AGPL-3.0 | [Source](https://github.com/simulot/immich-go/tree/v0.32.0), [LICENSE](https://github.com/simulot/immich-go/blob/v0.32.0/LICENSE); the upstream LICENSE travels as `licenses/immich-go/LICENSE` in every archive and package. Unmodified upstream release executable, run as its own process, never linked (see the section below) |
 
 The pinned upstream LICENSE files carry these copyright notices:
@@ -25,9 +23,6 @@ Copyright (c) 2014 HashiCorp, Inc.
 
 OpenTofu hashicorp/local provider:
 Copyright (c) 2017 HashiCorp, Inc.
-
-OpenTofu sebastianfs82/komodo provider:
-Copyright (c) 2021 HashiCorp, Inc.
 ```
 
 The component versions match `scripts/release/fetch-terramate.sh`,
@@ -48,9 +43,6 @@ installations retain their selected pin until an admitted transition.
 | Application | Current declared pin | License | Source and upstream license |
 | --- | --- | --- | --- |
 | Komodo Core and Periphery | 2.3.0 together (legacy bootstrap templates and ADR-0003) | GPL-3.0 | [Source](https://github.com/moghtech/komodo/tree/v2.3.0), [LICENSE](https://github.com/moghtech/komodo/blob/v2.3.0/LICENSE) |
-| Komodo Core and Periphery | 2.3.3 together (native Basement bootstrap; exact container digests in the CUE catalog) | GPL-3.0 | [Source](https://github.com/moghtech/komodo/tree/v2.3.3), [LICENSE](https://github.com/moghtech/komodo/blob/v2.3.3/LICENSE) |
-| MongoDB Community Server | 7 (node-local Komodo control dependency; exact container digest in the CUE catalog) | SSPL-1.0 | [Source](https://github.com/mongodb/mongo/tree/r7.0.0), [LICENSE](https://github.com/mongodb/mongo/blob/r7.0.0/LICENSE-Community.txt); the upstream container retains its own notices |
-| Coolify in the legacy Full core | 4.1.2 (Architecture v2 core catalog) | Apache-2.0 | [Source](https://github.com/coollabsio/coolify/tree/v4.1.2), [LICENSE](https://github.com/coollabsio/coolify/blob/v4.1.2/LICENSE) |
 | Headscale (VPN add-on, Headscale tool) | 0.29.7 (exact container digest in `addons/vpn/tools.cue`) | BSD-3-Clause | [Source](https://github.com/juanfont/headscale/tree/v0.29.7), [LICENSE](https://github.com/juanfont/headscale/blob/v0.29.7/LICENSE) |
 | Tailscale node (VPN add-on, Headscale and Tailscale tools) | 1.104.4 (exact container digest in `addons/vpn/tools.cue`) | BSD-3-Clause | [Source](https://github.com/tailscale/tailscale/tree/v1.104.4), [LICENSE](https://github.com/tailscale/tailscale/blob/v1.104.4/LICENSE) |
 | cloudflared (remote reach connector of `stackkit reach`; the same pin as the kombify AI connector) | 2026.9.3 (exact container digest in the CUE catalog) | Apache-2.0 | [Source](https://github.com/cloudflare/cloudflared/tree/2026.9.3), [LICENSE](https://github.com/cloudflare/cloudflared/blob/2026.9.3/LICENSE) |
@@ -69,8 +61,7 @@ Marketplace runs Coolify 4.7.5 (`coollabsio/coolify:4.7.5`, image index
 Apache-2.0, [Source](https://github.com/coollabsio/coolify/tree/v4.7.5),
 [LICENSE](https://github.com/coollabsio/coolify/blob/v4.7.5/LICENSE)) unmodified,
 digest-pinned with `AUTOUPDATE=false` (ADR-0049), with PostgreSQL 15 and
-Redis 7 from the same catalog entry. It replaces the earlier 4.4.6 pin and is
-not the legacy 4.1.2 pin of the Full core alternatives.
+Redis 7 from the same catalog entry. It replaces the earlier 4.4.6 pin.
 
 ## coolify-mirror relocation engine
 

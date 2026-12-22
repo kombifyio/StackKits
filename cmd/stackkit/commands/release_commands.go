@@ -510,6 +510,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			}
 			return transactionErr
 		}
+		ensureBackupAfterUpgrade(ctx, workspace, receipt)
 	}
 	if publicUpgradeJSON {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)

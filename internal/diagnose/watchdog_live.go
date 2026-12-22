@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/nodelease"
 )
 
 const (
@@ -51,6 +54,29 @@ type WatchdogRunOptions struct {
 	Offline          bool
 	LocalLANFallback string
 	Now              time.Time
+	// AdmitRestarts runs restart while no lifecycle operation can start or stop
+	// containers, and passes what must stay stopped. It is called only when a
+	// stopped workload container was found. Its error refuses the restarts.
+	AdmitRestarts func(ctx context.Context, workspace string, restart func(DeliberateStops)) error
+}
+
+// DeliberateStops names containers the owner or a lifecycle operation stopped
+// on purpose. The watchdog never starts them.
+type DeliberateStops struct {
+	ContainerIDs map[string]struct{}
+	Projects     map[string]struct{}
+	// Services holds Compose services by ComposeServiceKey.
+	Services map[string]struct{}
+}
+
+// ComposeServiceKey identifies one Compose service on this node.
+func ComposeServiceKey(project, service string) string { return project + "/" + service }
+
+func (d DeliberateStops) covers(row dockerContainerRow) bool {
+	_, container := d.ContainerIDs[row.ID]
+	_, project := d.Projects[row.Project]
+	_, service := d.Services[ComposeServiceKey(row.Project, row.Service)]
+	return container || project || service
 }
 
 // WatchdogRunReport is the structured payload emitted by `stackkit watchdog --once --json`.
@@ -209,6 +235,20 @@ func RunWatchdogCycle(ctx context.Context, opts WatchdogRunOptions) (WatchdogRun
 		return WatchdogRunReport{}, err
 	}
 
+	// Repairs change the node, so they run only under the unified node
+	// action_lease. While the CLI, Homelab Advanced dispatch or host-exec holds
+	// it, this cycle observes only; the next cycle repairs (ADR-0054 §1).
+	lease, err := nodelease.Acquire(wd, nodelease.ActorWatchdog, "watchdog-repair")
+	if err != nil {
+		if errors.Is(err, confinedfs.ErrOutputLockBusy) {
+			report.Stopped = true
+			report.StopReason = "action_lease_held"
+			return report, nil
+		}
+		return WatchdogRunReport{}, err
+	}
+	defer func() { _ = lease.Release() }()
+
 	// Hard-stop invariants take strict precedence over every repair action.
 	switch {
 	case snap.DiskRAMClock.DiskBelowFloor:
@@ -255,8 +295,26 @@ func RunWatchdogCycle(ctx context.Context, opts WatchdogRunOptions) (WatchdogRun
 
 	// 2. Restart stopped non-core StackKit app containers under the rolling
 	//    2/signature/hour circuit breaker.
-	appOutcomes, breakerTripped := repairStoppedWorkloadsLive(ctx, wd, policy, now)
-	report.Repairs = append(report.Repairs, appOutcomes...)
+	var breakerTripped bool
+	if len(stoppedWorkloadsLive(ctx)) > 0 {
+		restart := func(deliberate DeliberateStops) {
+			var outcomes []WatchdogRepairOutcome
+			// Listed again: an operation may have finished before the admission.
+			outcomes, breakerTripped = restartStoppedWorkloadsLive(ctx, wd, policy, stoppedWorkloadsLive(ctx), deliberate, now)
+			report.Repairs = append(report.Repairs, outcomes...)
+		}
+		if opts.AdmitRestarts == nil {
+			restart(DeliberateStops{})
+		} else if err := opts.AdmitRestarts(ctx, wd, restart); err != nil {
+			report.Stopped = true
+			report.StopReason = "lifecycle_not_settled"
+			report.Repairs = append(report.Repairs, WatchdogRepairOutcome{
+				Effect: string(RepairRestartService),
+				Status: "refused",
+				Reason: RedactSecrets(err.Error()),
+			})
+		}
+	}
 	if breakerTripped {
 		snap.HardStopReasons = append(snap.HardStopReasons, "circuit-breaker-tripped")
 		snap.Signatures = append(snap.Signatures, SignatureMatch{
@@ -450,11 +508,39 @@ func reclaimDanglingImagesLive(ctx context.Context, workspace string, policy Rep
 	}, false
 }
 
-func repairStoppedWorkloadsLive(ctx context.Context, workspace string, policy RepairPolicy, now time.Time) ([]WatchdogRepairOutcome, bool) {
+// stoppedWorkloadsLive lists the exited non-core StackKit containers that Docker
+// is asked to keep running. An init or bootstrap container has restart policy
+// "no" and is done once it exits; starting it again would repeat its work.
+func stoppedWorkloadsLive(ctx context.Context) []dockerContainerRow {
 	rows, err := listDockerContainers(ctx, true)
 	if err != nil {
-		return nil, false
+		return nil
 	}
+	var stopped []dockerContainerRow
+	for _, row := range rows {
+		if !strings.HasPrefix(row.Project, "stackkit") || strings.ToLower(row.State) != "exited" ||
+			isProtectedFromGenericAppRestart(row.Name) {
+			continue
+		}
+		if policy, err := containerRestartPolicy(ctx, row.ID); err == nil && (policy == "unless-stopped" || policy == "always") {
+			stopped = append(stopped, row)
+		}
+	}
+	return stopped
+}
+
+func containerRestartPolicy(ctx context.Context, id string) (string, error) {
+	dockerPath, err := exec.LookPath("docker")
+	if err != nil {
+		return "", err
+	}
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, dockerPath, "container", "inspect", "--format", "{{.HostConfig.RestartPolicy.Name}}", id).Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+func restartStoppedWorkloadsLive(ctx context.Context, workspace string, policy RepairPolicy, stopped []dockerContainerRow, deliberate DeliberateStops, now time.Time) ([]WatchdogRepairOutcome, bool) {
 	breaker := OpenCircuitBreaker(workspace)
 	breaker.Now = func() time.Time { return now }
 
@@ -462,14 +548,8 @@ func repairStoppedWorkloadsLive(ctx context.Context, workspace string, policy Re
 		outcomes       []WatchdogRepairOutcome
 		breakerTripped bool
 	)
-	for _, row := range rows {
-		if !strings.HasPrefix(row.Project, "stackkit") {
-			continue
-		}
-		if strings.ToLower(row.State) != "exited" {
-			continue
-		}
-		if isProtectedFromGenericAppRestart(row.Name) {
+	for _, row := range stopped {
+		if deliberate.covers(row) {
 			continue
 		}
 		if _, authErr := EvaluateRepairAuthorization(RepairRestartService, policy, false); authErr != nil {
@@ -541,6 +621,7 @@ type dockerContainerRow struct {
 	Name    string
 	State   string
 	Project string
+	Service string
 }
 
 func listDockerContainers(ctx context.Context, includeStopped bool) ([]dockerContainerRow, error) {
@@ -548,7 +629,7 @@ func listDockerContainers(ctx context.Context, includeStopped bool) ([]dockerCon
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"ps", "--no-trunc", "--format", `{{.ID}}	{{.Names}}	{{.State}}	{{.Label "com.docker.compose.project"}}`}
+	args := []string{"ps", "--no-trunc", "--format", `{{.ID}}	{{.Names}}	{{.State}}	{{.Label "com.docker.compose.project"}}	{{.Label "com.docker.compose.service"}}`}
 	if includeStopped {
 		args = append([]string{"ps", "--all"}, args[1:]...)
 	}
@@ -574,6 +655,9 @@ func listDockerContainers(ctx context.Context, includeStopped bool) ([]dockerCon
 		}
 		if len(parts) >= 4 {
 			row.Project = strings.TrimSpace(parts[3])
+		}
+		if len(parts) >= 5 {
+			row.Service = strings.TrimSpace(parts[4])
 		}
 		rows = append(rows, row)
 	}

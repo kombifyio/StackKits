@@ -171,7 +171,8 @@ func ApplicationTransferRuntimeCustody(workspace string, plan generationartifact
 		logical := []string{}
 		for _, c := range bundles[b.WorkloadRef].Components {
 			for _, v := range c.Volumes {
-				if v.HostPath != "" || v.Class != "persistent" || v.SharedFromComponent != "" {
+				// The binder compares the whole Compose volume set, caches included.
+				if v.HostPath != "" || v.SharedFromComponent != "" {
 					continue
 				}
 				logical = append(logical, localbackuppolicy.StandaloneComposeLogicalVolumeName(c.ID, v.ID))

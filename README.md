@@ -8,6 +8,8 @@ One command installs the CLI and the kit. You get running services, an owner
 passkey you create yourself, and your access details in one file. The whole
 homelab stays one readable blueprint you can keep, version and take anywhere.
 
+![Phone photo backup, the photo library and the password vault in a homelab](docs/assets/homelab-tour.gif)
+
 ## Install
 
 On a spare Linux machine, mini PC or appliance (as a user who can use `sudo`):
@@ -22,7 +24,21 @@ On Proxmox VE, create an Ubuntu 24.04 or 26.04 guest VM first and run the same
 command inside it. StackKits never installs on the Proxmox host itself.
 [Compatibility](https://stackkit.cc/compatibility) grades the Proxmox guest
 rollout on its own row, separately from the operating systems, so read that row
-before you plan the host. The installer asks for your email address, shows the
+before you plan the host.
+
+To start from a ready VM template instead, run this one line on the Proxmox host
+as root. It checks the published import script against the release checksums,
+adds the template and touches no existing VM:
+
+```sh
+T=v0.67.8 B=https://github.com/kombifyio/stackKits/releases/download; curl -fLO "$B/$T/kombify-golden-image-$T-SHA256SUMS" -O "$B/$T/kombify-golden-image-$T-proxmox-import.sh" && sha256sum -c --ignore-missing "kombify-golden-image-$T-SHA256SUMS" && bash "kombify-golden-image-$T-proxmox-import.sh" --release "$T"
+```
+
+Not every release carries the ready image; v0.67.8 does. Options and what a
+clone needs on first boot:
+[Import into Proxmox VE](docs/GOLDEN_IMAGE_PREPARATION.md#import-into-proxmox-ve).
+
+The installer asks for your email address, shows the
 use-case selection and starts the services.
 
 **The result:** services running on your hardware, automatic remote access on
@@ -31,8 +47,6 @@ you can sign in from home or on the go without typing another command. If you
 explicitly choose local-only mode (`--local-only` / `STACKKIT_LOCAL_ONLY=1`),
 the installer prints a **Second device** address for a phone or laptop on the
 same home network instead.
-
-![Photos running in the homelab after setup](https://docs.kombify.io/images/guides/photos/immich/web-01-photo.webp)
 
 ## Address zones and Public Beta scope
 
@@ -233,8 +247,7 @@ Select the kit with `stackkit init`:
 <!-- kit-support:end -->
 
 A published release is source and distribution evidence, not runtime
-acceptance. Each release ships `release-evidence.json`; kit and use-case
-runtime evidence is summarized on <https://stackkit.cc> and a status only
+acceptance. Kit and use-case runtime evidence is summarized on <https://stackkit.cc> and a status only
 widens when a cited run exists. Modern Homelab ships in every release as a
 definition archive for authoring and validation; it is not an install target.
 

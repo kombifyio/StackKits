@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -42,17 +43,22 @@ var ErrHomeAuthorityPublicMissing = errors.New("localevidence: no public Authori
 // and the LAN site address. It verifies the Owner-signed Home trust and names
 // the Authority's own origins and listener names; it can sign nothing.
 type HomeAuthorityPublic struct {
-	APIVersion               string    `json:"apiVersion"`
-	OwnerRef                 string    `json:"ownerRef"`
-	KeyID                    string    `json:"keyId"`
-	OwnerPublicKey           string    `json:"ownerPublicKey"`
-	SiteRef                  string    `json:"siteRef"`
-	OwnerPocketIDSubject     string    `json:"ownerPocketIdSubject"`
-	StepCARootCertificatePEM string    `json:"stepCaRootCertificatePem"`
-	IdentityDomain           string    `json:"identityDomain,omitempty"`
-	IdentitySubdomainPrefix  string    `json:"identitySubdomainPrefix,omitempty"`
-	LANSiteAddress           string    `json:"lanSiteAddress,omitempty"`
-	WrittenAt                time.Time `json:"writtenAt"`
+	APIVersion               string `json:"apiVersion"`
+	OwnerRef                 string `json:"ownerRef"`
+	KeyID                    string `json:"keyId"`
+	OwnerPublicKey           string `json:"ownerPublicKey"`
+	SiteRef                  string `json:"siteRef"`
+	OwnerPocketIDSubject     string `json:"ownerPocketIdSubject"`
+	StepCARootCertificatePEM string `json:"stepCaRootCertificatePem"`
+	IdentityDomain           string `json:"identityDomain,omitempty"`
+	IdentitySubdomainPrefix  string `json:"identitySubdomainPrefix,omitempty"`
+	// IdentitySignInHost is the host Pocket ID serves sign-in on when the
+	// plan names one of its own (the key-bound site or an owner override). It
+	// decides the OIDC issuer and the passkey's site; the core's identity
+	// workspace holds no StackSpec to derive it from.
+	IdentitySignInHost string    `json:"identitySignInHost,omitempty"`
+	LANSiteAddress     string    `json:"lanSiteAddress,omitempty"`
+	WrittenAt          time.Time `json:"writtenAt"`
 }
 
 // WriteHomeAuthorityPublic derives the public Authority record from the
@@ -85,8 +91,15 @@ func WriteHomeAuthorityPublic(workspaceRoot string, now time.Time) (HomeAuthorit
 		OwnerPocketIDSubject: subject, StepCARootCertificatePEM: owner.StepCARootCertificatePEM,
 		WrittenAt: now.UTC().Truncate(time.Second),
 	}
-	if address, addressErr := LocalIdentityRuntimeAddress(workspaceRoot); addressErr == nil {
+	address, err := LocalIdentityRuntimeAddress(workspaceRoot)
+	switch {
+	case err == nil:
 		record.IdentityDomain, record.IdentitySubdomainPrefix = address.Domain, address.SubdomainPrefix
+		record.IdentitySignInHost = address.OwnSignInHost()
+	case !errors.Is(err, ErrBasementRuntimeCustodyMissing):
+		// Custody that exists but cannot be read is no reason to publish a
+		// record without the domain: that closes every Home Hub route.
+		return HomeAuthorityPublic{}, fmt.Errorf("localevidence: read the identity runtime address for the public Authority record: %w", err)
 	}
 	if site, siteErr := BasementLANDNSResolverAddress(workspaceRoot); siteErr == nil {
 		record.LANSiteAddress = site
@@ -94,14 +107,20 @@ func WriteHomeAuthorityPublic(workspaceRoot string, now time.Time) (HomeAuthorit
 	if err := record.validate(); err != nil {
 		return HomeAuthorityPublic{}, err
 	}
-	if prior, priorErr := LoadHomeAuthorityPublic(workspaceRoot); priorErr == nil && prior.sameExceptTime(record) {
-		return prior, nil
-	}
 	path, err := confinedCustodyPath(workspaceRoot, HomeAuthorityPublicRelPath)
 	if err != nil {
 		return HomeAuthorityPublic{}, err
 	}
-	if err := writePrivateJSON(path, record); err != nil {
+	// Any root command that derives the record rewrites it; the core reads it
+	// as the custody owner without a capability, and an unreadable record
+	// closes every Home Hub route (platform-nx6wbo).
+	own := func(file string) error { return chownToCustodyOwner(filepath.Dir(path), file) }
+	if prior, priorErr := LoadHomeAuthorityPublic(workspaceRoot); priorErr == nil && prior.sameExceptTime(record) {
+		record, err = prior, own(path)
+	} else {
+		err = writePrivateJSONOwned(path, record, own)
+	}
+	if err != nil {
 		return HomeAuthorityPublic{}, fmt.Errorf("localevidence: persist the public Authority record: %w", err)
 	}
 	return record, nil
@@ -172,7 +191,10 @@ func (r HomeAuthorityPublic) validate() error {
 		r.IdentityDomain != LegacyBasementDomain {
 		return invalid
 	}
-	if r.IdentityDomain == "" && r.IdentitySubdomainPrefix != "" {
+	if r.IdentityDomain == "" && (r.IdentitySubdomainPrefix != "" || r.IdentitySignInHost != "") {
+		return invalid
+	}
+	if r.IdentitySignInHost != "" && !validBasementRuntimeDomain(r.IdentitySignInHost) {
 		return invalid
 	}
 	if r.LANSiteAddress != "" {
@@ -202,7 +224,7 @@ func (r HomeAuthorityPublic) IdentityRuntimeAddress() (IdentityRuntimeAddress, e
 	if r.IdentityDomain == "" {
 		return IdentityRuntimeAddress{}, errors.New("localevidence: the Authority has no identity runtime address yet")
 	}
-	return IdentityRuntimeAddress{Domain: r.IdentityDomain, SubdomainPrefix: r.IdentitySubdomainPrefix}, nil
+	return IdentityRuntimeAddress{Domain: r.IdentityDomain, SubdomainPrefix: r.IdentitySubdomainPrefix, SignInSite: r.IdentitySignInHost}, nil
 }
 
 // HubHost is the Hub host (the base host of the identity runtime address).

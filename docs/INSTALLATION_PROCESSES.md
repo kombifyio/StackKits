@@ -18,8 +18,7 @@ optional Layer-3 Marketplace and custom-apps extension
 ([ADR-0042](ADR/ADR-0042-standalone-default-and-optional-platforms.md),
 [ADR-0054](ADR/ADR-0054-single-core-engine-and-coolify-extensibility-boundary.md)).
 
-Not implemented: managed-serverless provisioning, SaaS placement beyond S1, the
-legacy v0.6 `stackkit app add` PaaS handoff on native installations, internal
+Not implemented: managed-serverless provisioning, SaaS placement beyond S1, internal
 kombify operator MCPs. Customer-app deployment is `stackkit app own` with a
 `homelab.own-application/v1`, `/v2` or `/v3` document: v1 and v2 run one
 container, v3 runs a Compose project of several containers.
@@ -73,7 +72,7 @@ New installations use the native v2alpha2 fields and flags in [CONFIGURATION.md]
 | Domain strategy | `--domain`, `DOMAIN`, `--local-only`, `STACKKIT_LOCAL_ONLY`, network intent | Automatic `<base>.kombify.me` remote access by default; explicit `--local-only` uses `*.lab.home`; custom domains need their own DNS/TLS proof |
 | Optional applications | `--use-case`, `STACKKIT_USE_CASES` | Empty or `none` selects core only; omitted offers the picker or catalog defaults |
 | Compute and topology | Module profiles, sites, nodes, execution channels | CUE admits the attested local target; standalone acts on the installed server |
-| Execution selection | Workload alternative plus module-local profile; `--catalog-defaults` | Compose default; Komodo is the explicit operations-platform path; Marketplace installs Coolify as an application; legacy `paas` selects nothing native |
+| Execution selection | Workload alternative plus module-local profile; `--catalog-defaults` | Compose default; Marketplace installs Coolify as an application; legacy `paas` selects nothing native |
 | Setup policy | `bootstrap.*`, `application.*.setup.policy`, `services.*.setup.policy` | `manual`, `on_demand`, `automatic` |
 | Demo data | `demoData.enabled` | Explicit opt-in |
 | MCP write mode | `STACKKIT_MCP_ALLOW_WRITE`, `--mcp-allow-write` | Read-only tools stay available |
@@ -130,7 +129,7 @@ Whoever wants stepwise control installs the CLI and drives the verbs (P2); this 
 5. `stackkit init basement-kit --catalog-defaults --non-interactive --owner-source=local --owner-email <collected-email>` with the collected `--domain`, `--name`, `--owner-username`, `--use-case`, then `stackkit validate`. Empty use-case input is passed explicitly so it cannot become the default application set.
 6. Bootstraps the container runtime (Docker via get.docker.com when missing, docker group activated for non-root runs). Native `stackkit prepare` only checks prerequisites; the full installer owns bootstrap.
 7. Builds the local FROM-scratch `stackkit-server:local` image with the host CA bundle, falling back to the registry image when Docker or the binary is unavailable.
-8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change: a non-root run hands that Apply to root via passwordless `sudo` (restoring workspace ownership) or prints the exact command. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
+8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change. A non-root Basement run with passwordless sudo resolves the plan and applies it as that same root, keeping the installer's environment with `sudo --preserve-env=<names>` (Ubuntu 26.04 sudo-rs ignores bare `sudo -E`), then restores workspace ownership. Without passwordless sudo the installer tells the operator to re-run as root. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
 9. `stackkit verify` runs before the journal completes; for remote installs reach is enabled and verified HTTPS is awaited before the homelab address and one-time Owner passkey link print (with no shell commands on the default success path). A refused host exits 3 untouched; a failed rollout exits non-zero and names the next step in plain words.
 
 Important environment variables (each pre-seeds one decision):
@@ -176,8 +175,12 @@ Use when the user wants one command to a running homelab and can run shell on th
   --kombify-me` requires the registration base to match the applied
   `<base>.kombify.me` domain. It connects the remote listener without bypassing
   its access checks. Use `stackkit reach status` and verify from the intended client.
-  `lab.home` has no such tunnel path; use private VPN access to keep it. Cloud
-  Kit uses its public edge rather than this connector.
+  An explicitly chosen local-only homelab (`lab.home`) opens no tunnel by
+  design. To switch it to remote access later, allocate `<base>.kombify.me`
+  with `stackkit reach registration enroll` (or use an own domain), then run the
+  Owner-approved `stackkit user owner migrate-domain --to <name>`; passkeys are
+  re-registered on the public sign-in origin. Cloud Kit uses its public edge
+  rather than this connector.
 
 #### Pre-Init automatic enrollment (Basement Kit default)
 
@@ -362,7 +365,7 @@ fail closed with the kit's declared choices):
 | `--domain <base>` | `network.domain.base` authoring override. |
 | `--name <id>` | Deployment contract ID (default: normalized workspace name). |
 | `--use-case photos,files,vault` | Optional kit workloads with the governed catalog default alternative and canonical `secret://workloads/<id>/<ref>` inputs. |
-| `--platform coolify\|komodo` | Explicit compatibility workload-adapter selection, validated against `runtime.allowedAdapterRefs`; does not select Marketplace or define native defaults. |
+| `--platform coolify` | Explicit compatibility workload-adapter selection, validated against `runtime.allowedAdapterRefs`; does not select Marketplace or define native defaults. |
 | `--enable <capability-ids>` | Optional kit capabilities (`capabilities.enable`). |
 
 Journey: install binaries and kit catalog; create or select a workspace (contract ID derives from its name; one host runs one active local deployment); `stackkit init`; ensure Docker access (apply installs Docker on demand); generate and review the plan; apply after explicit approval (`--auto-approve` for automation; host admission runs first and refuses before mutation, strictness via `--preflight strict|warn|skip`); verify and collect evidence.
@@ -377,9 +380,7 @@ curl -sSL https://base.stackkit.cc | sh
 curl -sSL https://install.stackkit.cc | sh
 stackkit agent install-plan --json
 stackkit agent self-check --json
-stackkit init basement-kit --owner-source=local --owner-email you@example.com --non-interactive \
-  --use-case-alternative basement-core=standalone \
-  --module-compute-profile stackkits-basement-core-runtime=standard
+stackkit init basement-kit --owner-source=local --owner-email you@example.com --catalog-defaults --non-interactive
 stackkit validate
 stackkit generate
 stackkit plan
@@ -389,7 +390,7 @@ stackkit verify --http --json
 
 ## P4: External Agent Through SSH Or Remote Shell
 
-The operator provides target host, SSH user, key path, admin email and domain strategy; the agent confirms the host is dedicated to StackKits or safe to prepare, downloads the installer on the target and runs the one-liner or the explicit CLI lifecycle remotely. For a legacy v1 target only, `stackkit verify --host --legacy-remote-transport` is available; Architecture v2 invokes the on-host verifier through its externally resolved execution channel. SSH is the execution authority (not website MCP) and is not an Architecture v2 host-binding or execution-channel implementation. Preserve exact remote command output, the failing command, a stderr summary and the failure class.
+The operator provides target host, SSH user, key path, admin email and domain strategy; the agent confirms the host is dedicated to StackKits or safe to prepare, downloads the installer on the target and runs the one-liner or the explicit CLI lifecycle remotely. Architecture v2 invokes the on-host verifier through its externally resolved execution channel. SSH is the execution authority (not website MCP) and is not an Architecture v2 host-binding or execution-channel implementation. Preserve exact remote command output, the failing command, a stderr summary and the failure class.
 
 ## Remote MCP Transport And Day-2 Model
 

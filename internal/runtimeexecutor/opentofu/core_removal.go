@@ -81,10 +81,6 @@ func RemoveBasementCoreWorkload(ctx context.Context, workspace string, request w
 // OpenTofu or Terramate root the verified plan may select.
 func basementCoreRootContractHash(moduleRef, unitRef string) (string, bool) {
 	switch moduleRef + "/" + unitRef {
-	case "stackkits-basement-core-runtime/" + UnitRef:
-		return architecturev2renderer.BasementCoreOpenTofuRendererContract().ContractHash, true
-	case "stackkits-basement-core-runtime/" + TerramateUnitRef:
-		return architecturev2renderer.BasementCoreTerramateRendererContract().ContractHash, true
 	case "stackkits-basement-core-lite-runtime/" + UnitRef:
 		return architecturev2renderer.BasementCoreLiteOpenTofuRendererContract().ContractHash, true
 	case "stackkits-basement-core-lite-runtime/" + TerramateUnitRef:

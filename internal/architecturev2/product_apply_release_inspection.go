@@ -5,11 +5,27 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 )
+
+// ProductApplyRecoveryExpired reports whether an interrupted Apply can no
+// longer be continued at the given instant. Its evidence is valid for minutes,
+// so a slow failure is usually past it when the owner retries.
+func (j *ProductApplyFileJournal) ProductApplyRecoveryExpired(ctx context.Context, requestDigest string, at time.Time) (bool, error) {
+	_, _, capsule, err := j.loadProductApplyRecovery(ctx, requestDigest)
+	if err != nil {
+		return false, err
+	}
+	validUntil, err := time.Parse(time.RFC3339Nano, capsule.ValidUntil)
+	if err != nil {
+		return false, err
+	}
+	return !at.Before(validUntil), nil
+}
 
 // InspectFailedApplicationApply observes a settled target-only failure. The
 // caller holds the lifecycle lock and separately binds the request, checkpoint

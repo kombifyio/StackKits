@@ -29,7 +29,7 @@ with `chmod 600` on Unix or a private Windows ACL (remove inherited access and
 grant only the current account). The CLI verifies the requested owner through
 `/api/users/me` and confirms the server configuration; it records no credential
 values in the setup result, MCP arguments, or StackSpec. First use and client
-login remain separate user steps. Coolify and Komodo workloads have no local
+login remain separate user steps. Coolify workloads have no local
 native setup runner yet and stay on their declared manual path.
 
 Setup verifies the admitted Immich version before login and again after owner

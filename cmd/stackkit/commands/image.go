@@ -36,7 +36,7 @@ workloads. Homelab owns machine sysprep, VM images and enrollment.`}
 		}
 		return json.NewEncoder(cmd.OutOrStdout()).Encode(value)
 	}}
-	plan.Flags().StringVar(&profile, "profile", "cloud-core-compose", "CUE neutral profile (cloud-core-compose, basement-core-compose, basement-core-lite-compose)")
+	plan.Flags().StringVar(&profile, "profile", "cloud-core-compose", "CUE neutral profile (cloud-core-compose, basement-core-lite-compose)")
 	command.AddCommand(plan)
 	for _, operation := range []string{"prepare", "verify"} {
 		operation := operation

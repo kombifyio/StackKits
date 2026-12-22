@@ -30,7 +30,8 @@ type identitySetupResult struct {
 	RecoverySet    *recoverySetWrite `json:"recoverySet,omitempty"`
 	RecoverySetErr string            `json:"recoverySetError,omitempty"`
 	// RecoveryReady is true only while the last written recovery set binds
-	// the current identity origin; nothing reports recovery complete before.
+	// the current identity origin and the Owner confirmed that key and code
+	// are stored offline; nothing reports recovery complete before.
 	RecoveryReady    bool     `json:"recoveryReady"`
 	HubURL           string   `json:"hubUrl"`
 	CompanionLink    string   `json:"companionLink,omitempty"`
@@ -53,6 +54,8 @@ func newSetupIdentityCommand() *cobra.Command {
   2. the Owner-signed Home trust that every passkey and device check uses;
   3. the recovery key and recovery code, shown exactly once, and the first
      recovery set (local copy, --target directory, --backup-target upload);
+     at a terminal you confirm there that both are stored offline, otherwise
+     later with stackkit break-glass acknowledge;
   4. the Owner's first device: open the printed Hub address on a phone or
      laptop at home and connect it with the passkey; it is enrolled at once.
 
@@ -123,13 +126,13 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 	if err != nil {
 		return result, err
 	}
-	if status.Configured {
+	if status.Configured && !status.AwaitsBrowser {
 		result.Recovery = "configured"
-		if readiness := identity.RecoverySetReadinessFor(status, result.IdentityOrigin); !readiness.Ready {
+		if readiness := identity.RecoverySetReadinessFor(status, result.IdentityOrigin); !readiness.Ready && readiness.Next != breakGlassAcknowledgeCommand {
 			// Recovery was set up but no set of this origin is written (an
 			// earlier write failed, the key was rotated or the origin moved):
 			// write it now, never claim recovery ready before.
-			written, writeErr := writeRecoverySetEverywhere(ctx, root, destinations)
+			written, writeErr := writeRecoverySetEverywhere(ctx, root, destinations, "")
 			if writeErr != nil {
 				result.RecoverySetErr = writeErr.Error()
 				_, _ = fmt.Fprintf(out, "The recovery set was not written: %v\nRetry with: stackkit break-glass write\n", writeErr)
@@ -150,21 +153,21 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 			return result, err
 		}
 		result.Recovery, result.RecoveryKey, result.RecoveryCode = "created", secrets.RecoveryKey, secrets.RecoveryCode
-		written, writeErr := writeRecoverySetEverywhere(ctx, root, destinations)
+		written, writeErr := writeRecoverySetEverywhere(ctx, root, destinations, secrets.RecoveryKey)
 		if writeErr != nil {
 			result.RecoverySetErr = writeErr.Error()
 		} else {
 			result.RecoverySet = &written
 		}
 		if !quiet {
-			_, _ = fmt.Fprintln(out, "RECOVERY KEY (shown once; keep it offline and never with the recovery set):")
-			_, _ = fmt.Fprintln(out, "  "+secrets.RecoveryKey)
-			_, _ = fmt.Fprintln(out, "RECOVERY CODE (shown once; registers a new Owner passkey once):")
-			_, _ = fmt.Fprintln(out, "  "+secrets.RecoveryCode)
+			printRecoverySecrets(out, secrets)
 			if writeErr != nil {
 				_, _ = fmt.Fprintf(out, "The recovery set was not written: %v\nRetry with: stackkit break-glass write\n", writeErr)
 			} else {
 				printRecoverySetWrite(cmd, written)
+			}
+			if err := confirmRecoveryCustody(cmd, root, secrets); err != nil {
+				return result, err
 			}
 		}
 	}
@@ -179,7 +182,7 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 		return result, err
 	}
 	result.NextSteps = []string{
-		"stackkit backup schedule enable --owner-approve (scheduled backups also write the recovery set)",
+		"stackkit drive list (keep a second copy of the backup on an attached drive)",
 		"invite each person with explicit app access, for example stackkit user add <name> --email <email> --app photos --owner-approve",
 	}
 	readiness, err := identity.LoadRecoverySetReadiness(root)
@@ -189,10 +192,15 @@ func runIdentitySetup(cmd *cobra.Command, root string, destinations recoverySetD
 	result.RecoveryReady = readiness.Ready
 	if !readiness.Ready {
 		// Fail closed on the claim: the identity steps ran, but recovery is
-		// not ready until a recovery set of this origin is written.
+		// not ready until a recovery set of this origin is written and the
+		// Owner confirmed the offline custody.
+		missing := "no recovery set is written for " + result.IdentityOrigin
 		result.Recovery = "set-unwritten"
+		if readiness.Next == breakGlassAcknowledgeCommand {
+			missing, result.Recovery = "you have not confirmed that the recovery key and code are stored offline", "unacknowledged"
+		}
 		result.NextSteps = append([]string{readiness.Next}, result.NextSteps...)
-		_, _ = fmt.Fprintln(out, "Identity bootstrap is NOT complete: no recovery set is written for "+result.IdentityOrigin+". Next: "+readiness.Next)
+		_, _ = fmt.Fprintln(out, "Identity bootstrap is NOT complete: "+missing+". Next: "+readiness.Next)
 		return result, nil
 	}
 	_, _ = fmt.Fprintln(out, "Identity bootstrap complete. Next: "+result.NextSteps[0])

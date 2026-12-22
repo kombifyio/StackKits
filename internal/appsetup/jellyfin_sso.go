@@ -32,7 +32,7 @@ func (r *JellyfinOwnerResult) EnsureSSO(ctx context.Context, client *http.Client
 	}
 	owner, err := uuid.Parse(r.UserID)
 	issuer, issuerErr := url.Parse(request.Issuer)
-	if !r.UserIsAdmin || !r.StartupWizardCompleted || r.accessToken == "" || err != nil || owner == uuid.Nil || issuerErr != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" || request.ClientID != "stackkit-media" || request.ClientSecret == "" || strings.TrimSpace(request.OwnerSubject) == "" {
+	if !r.UserIsAdmin || !r.StartupWizardCompleted || r.accessToken == "" || err != nil || owner == uuid.Nil || issuerErr != nil || issuer.Scheme != "https" || issuer.Host == "" || issuer.User != nil || issuer.RawQuery != "" || issuer.Fragment != "" || !IsApplicationSignInClient(request.ClientID, "media") || request.ClientSecret == "" || strings.TrimSpace(request.OwnerSubject) == "" {
 		return errors.New("Jellyfin SSO requires a verified owner session and exact home identity custody")
 	}
 	client = cloneJellyfinHTTPClient(client)

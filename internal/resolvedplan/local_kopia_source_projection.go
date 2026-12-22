@@ -174,7 +174,7 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 				return nil, nil, fmt.Errorf("native Marketplace backup cannot acquire a workload adapter")
 			}
 			adapterRef = adapterID
-			if adapterID != "standalone-compose" && adapterID != "coolify" && adapterID != "komodo" && adapterID != "runtipi" && adapterID != "dokploy" {
+			if adapterID != "standalone-compose" && adapterID != "coolify" {
 				continue
 			}
 		}
@@ -185,7 +185,7 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 		if nativeMarketplace && workloadRef != "marketplace" {
 			return nil, nil, fmt.Errorf("native Marketplace backup names another workload")
 		}
-		if adapterRef == "coolify" || adapterRef == "komodo" || adapterRef == "dokploy" {
+		if adapterRef == "coolify" {
 			supported, err := localKopiaApplicationBackupSupported(lifecycles, workloadRef, adapterRef)
 			if err != nil {
 				return nil, nil, err
@@ -194,9 +194,6 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 				continue
 			}
 		}
-		// Runtipi source selection reaches its separate native group factory.
-		// The catalog's support row stays unchanged; effect admission requires
-		// exact retained source/image/helper qualification and signed custody.
 		siteRefs, err := stringListField(workload, path, "siteRefs", true)
 		if err != nil {
 			return nil, nil, err
@@ -241,7 +238,7 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 			}
 			runtimes = append(runtimes, localbackuppolicy.ApplicationRuntime{
 				RuntimeAdapterRef: func() string {
-					if adapterRef == "coolify" || adapterRef == "komodo" || adapterRef == "runtipi" || adapterRef == "dokploy" {
+					if adapterRef == "coolify" {
 						return adapterRef
 					}
 					return ""

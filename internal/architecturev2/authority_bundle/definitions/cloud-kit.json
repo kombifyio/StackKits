@@ -110,7 +110,7 @@
       "generation": {
         "outputRoot": "deploy",
         "strategy": "kit-template",
-        "target": "compose"
+        "target": "opentofu"
       },
       "install": {
         "bootstrapLevel": "tailored",
@@ -502,7 +502,7 @@
     ],
     "contractVersion": "1.0.0",
     "defaultStrategy": "kit-template",
-    "defaultTarget": "compose"
+    "defaultTarget": "opentofu"
   },
   "hostRequirements": {
     "headroomFactor": 0.8,

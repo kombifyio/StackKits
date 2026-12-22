@@ -2,7 +2,7 @@
 // Hub service worker: makes the Hub installable, keeps its shell and shows the
 // Authority notices by Web Push. Only shell assets enter this cache.
 // The worker never handles identity endpoints.
-const SHELL = 'stackkit-hub-shell-v7';
+const SHELL = 'stackkit-hub-shell-v8';
 const ASSETS = ['/device/', '/device/app.js', '/device/recovery.js', '/device/app.css', '/device/manifest.webmanifest', '/device/icon-192.png', '/device/icon-512.png'];
 
 self.addEventListener('install', (event) => {

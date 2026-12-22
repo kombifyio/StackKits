@@ -8,7 +8,8 @@ _accessAdminCheck: #AccessPolicyV2 & {
 _assertAccessAdminDevice:          true & _accessAdminCheck.enrolledDeviceRequired
 _assertAccessAdminStepUp:          true & _accessAdminCheck.ownerStepUpRequired
 _assertAccessAdminLANBound:        "local-only" & _accessAdminCheck.exposure
-_assertAccessDefaultLANOnly:       "local-only" & (#AccessPolicyV2 & {}).exposure
+_assertAccessDefaultRemote:        "remote-private" & (#AccessPolicyV2 & {}).exposure
+_assertAccessAnonymousDefaultLAN:  "local-only" & (#AccessPolicyV2 & {authentication: "none"}).exposure
 _assertAccessExplicitLocalOnly:    "local-only" & (#AccessPolicyV2 & {exposure: "local-only"}).exposure
 
 _assertRemoteAccessDefaultEnabled: true & PlatformCatalog.entries["remote-access"].enabledByDefault

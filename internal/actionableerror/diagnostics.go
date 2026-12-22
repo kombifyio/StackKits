@@ -14,6 +14,9 @@ const ReasonSelectedAdapterBackupRestoreUnavailable = "selected_adapter_backup_r
 // the workload before it acts.
 const ReasonWorkloadManagerTransitionRequired = "workload_manager_transition_required"
 
+// ReasonRetiredPlatformPresent marks a homelab a removed platform still manages.
+const ReasonRetiredPlatformPresent = "retired_platform_present"
+
 // The runtime taxonomy owns runtime causes and actions. This authority adds
 // construction-owned lifecycle conditions; CLI, MCP and generated docs consume
 // the same contracts rather than keeping their own recovery text.
@@ -63,6 +66,9 @@ var lifecycleDiagnostics = []Contract{
 	New("stackkit_command_failed", "pki_leaf_unavailable",
 		"The declared internal TLS leaf is not available through its route yet.",
 		[]string{"Keep the existing CA custody, inspect the router and step-ca health, then retry Apply; do not bypass TLS verification."}, true),
+	New("stackkit_command_denied", "application_sign_in_needs_authority",
+		"This application signs people in itself. The server that runs the homelab's sign-in has not registered it for its current address on this joined server.",
+		[]string{"Run `stackkit identity join app request --out <file>` here after `stackkit generate`, `stackkit identity join app register --request <file> --out <file>` on the server that runs the homelab's sign-in, where the owner approves it with a passkey, and `stackkit identity join app bind --clients <file>` here. Then repeat the refused command. If a transfer is not to continue, run `stackkit backup transfer-abort` here and `stackkit backup transfer-resume` on the source server."}, false),
 	New("stackkit_command_failed", "namespace_probe_unverified",
 		"The namespace probe could not verify the target kernel's container support.",
 		[]string{"On the target Linux host, run `stackkit host preflight` with non-interactive sudo or as root; an unprivileged unshare refusal does not prove an incompatible kernel."}, true),
@@ -104,7 +110,10 @@ var lifecycleDiagnostics = []Contract{
 		[]string{"Inspect the reported local resource and Docker availability; preserve the original workspace, release and backups. Release a blocking resource only within its owner-approved scope, then rerun remove with the same data policy. --force does not bypass incomplete removal or erase recovery custody."}, true),
 	New("stackkit_command_denied", ReasonWorkloadManagerTransitionRequired,
 		"The workload's containers and volumes belong to another manager; the requested manager was refused before it acted.",
-		[]string{"Keep the current manager, data and Owner custody; inspect it with `stackkit service manager <workload> --status --json`. Move a workload only through `stackkit service manager <workload> --to <manager> --owner-approve`, which records the handover before the new manager acts; a manager without an admitted transition stays refused. Never delete or recreate the workload's containers or volumes to pass this check."}, false),
+		[]string{"Keep the current manager, data and Owner custody. Removed workload managers are replaced only by restoring the application's own backup into a new StackKits workspace; see docs/runbooks/paas-to-opentofu-restore-cutover.md. Never delete or recreate the workload's containers or volumes to pass this check."}, false),
+	New("stackkit_command_denied", ReasonRetiredPlatformPresent,
+		"Komodo, Dokploy, Runtipi or the Coolify 4.1 built into the core still manages applications of this homelab, and this StackKits version no longer runs them. Nothing was changed.",
+		[]string{"Back up those applications, or remove them, with the StackKits version that installed them. Then restore the backup into a new StackKits workspace: docs/runbooks/paas-to-opentofu-restore-cutover.md. Do not delete their containers, volumes or `.stackkit` directory by hand."}, false),
 	New("stackkit_command_denied", ReasonSelectedAdapterBackupRestoreUnavailable,
 		"The workload's selected runtime adapter has no admitted backup/restore lifecycle, so its data is outside this node's signed backup source.",
 		[]string{
@@ -113,7 +122,7 @@ var lifecycleDiagnostics = []Contract{
 			"A Core-only snapshot does not prove backup coverage for this application.",
 		}, false),
 	New("stackkit_command_failed", "application_restore_scope_unsupported",
-		"The workload restores together with its node; only a Coolify- or Komodo-managed workload activates on its own.",
+		"The workload restores together with its node; only a Coolify-managed workload activates on its own.",
 		[]string{"Nothing was activated; keep the staged restore unchanged. Activate the node restore with `stackkit backup restore activate` without `--workload`, which restores the standalone Compose application volumes together."}, false),
 	New("stackkit_command_failed", "application_restore_workload_not_staged",
 		"The restore staged none of this workload's volumes under its backup coverage, so there is nothing to activate.",

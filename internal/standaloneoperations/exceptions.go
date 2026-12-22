@@ -22,7 +22,6 @@ type Exception struct {
 const (
 	scopeCLIUX      = "CLI user experience"
 	scopeRepository = "StackKits source repository tooling"
-	scopeV06        = "exact-v0.6 compatibility builds"
 	scopeSecret     = "secret-bearing input or output"
 	scopeAlias      = "CLI alias of a projected operation"
 	scopeAgent      = "agent bootstrap before an MCP connection exists"
@@ -39,6 +38,8 @@ var exceptions = []Exception{
 	{Command: []string{"operations"}, Reason: "Prints this operation catalog; MCP tools/list and /openmcp.json are the connector-native listing of the same contracts.", Scope: scopeCLIUX, Removal: "When MCP discovery stops deriving from this catalog."},
 	{Command: []string{"backup"}, Reason: "Command group whose RunE only prints help; every backup subcommand is classified individually.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
 	{Command: []string{"backup", "schedule"}, Reason: "Command group whose RunE only prints help; enable, disable and status are projected.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
+	{Command: []string{"backup", "photos"}, Reason: "Command group whose RunE only prints help; status, copy and restore are projected.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
+	{Command: []string{"drive"}, Reason: "Command group whose RunE only prints help; list, use, sync, status and stop are projected and restore is excepted individually.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
 	{Command: []string{"setup", "smart-home-integrations"}, Reason: "Command group whose RunE only prints help; inspect and configure are projected individually.", Scope: scopeCLIUX, Removal: "When the group gains behavior of its own."},
 	{Command: []string{"backup", "init"}, Reason: "Prints static first-run instructions without reading or changing state.", Scope: scopeCLIUX, Removal: "When it performs a real setup step."},
 	{Command: []string{"use-cases", "pick"}, Reason: "Interactive terminal multi-select; stackkit_init takes the same selection as explicit use_cases input.", Scope: scopeCLIUX, Removal: "When it gains a non-interactive capability beyond init --use-case."},
@@ -55,24 +56,17 @@ var exceptions = []Exception{
 	{Command: []string{"kit", "upgrade"}, Reason: "Deprecated alias of `stackkit upgrade`, projected as stackkit_upgrade.", Scope: scopeAlias, Removal: "When the deprecated alias is deleted."},
 	{Command: []string{"kit", "verify"}, Reason: "Deprecated alias of `stackkit verify --offline`, projected as stackkit_verify with offline=true.", Scope: scopeAlias, Removal: "When the deprecated alias is deleted."},
 
-	// Exact-v0.6 compatibility verbs, rejected on the native line.
-	{Command: []string{"addon", "add"}, Reason: "Mutates a StackSpec v1; native builds reject it, and the MCP connector registers no v1 authoring.", Scope: scopeV06, Removal: "When the v0.6 compatibility verb is deleted, or a native add-on selection operation replaces it."},
-	{Command: []string{"addon", "remove"}, Reason: "Mutates a StackSpec v1; native builds reject it, and the MCP connector registers no v1 authoring.", Scope: scopeV06, Removal: "When the v0.6 compatibility verb is deleted, or a native add-on selection operation replaces it."},
-	{Command: []string{"app", "add"}, Reason: "v0.6 PaaS handoff that mutates a StackSpec v1 and takes arbitrary --env values; native builds reject it.", Scope: scopeV06, Removal: "When the v0.6 compatibility verb is deleted."},
-	{Command: []string{"backup", "list"}, Reason: "Legacy Kopia adapter reachable only from exact-v0.6 builds; native snapshot state is served by stackkit_backup_status.", Scope: scopeV06, Removal: "When a native snapshot listing replaces the legacy adapter; project that operation then."},
-	{Command: []string{"backup", "verify"}, Reason: "Legacy validate-provider adapter reachable only from exact-v0.6 builds.", Scope: scopeV06, Removal: "When a native repository verification replaces the legacy adapter; project that operation then."},
-	{Command: []string{"backup", "migrate-from-restic"}, Reason: "One-shot v0.6 Restic importer reachable only from exact-v0.6 builds.", Scope: scopeV06, Removal: "When the v0.6 compatibility verb is deleted."},
-
 	// Commands whose input or output is a secret value.
 	{Command: []string{"secrets", "reveal"}, Reason: "Prints one workload secret value; MCP must never return secret values.", Scope: scopeSecret, Removal: "Never while the command's purpose is disclosing secret material."},
 	{Command: []string{"backup", "target", "import"}, Reason: "Reads S3 access keys and the repository passphrase from stdin; MCP must never accept secret values.", Scope: scopeSecret, Removal: "When target import accepts a local custody reference instead of secret values."},
-	{Command: []string{"cluster", "join-token"}, Reason: "Prints a bearer join token; MCP must never return secret values.", Scope: scopeSecret, Removal: "When the token is delivered only to a local file or custody reference and the command output carries no token."},
 	{Command: []string{"user", "add"}, Reason: "Always prints the invited user's one-time passkey setup URL, a bearer enrollment link.", Scope: scopeSecret, Removal: "When invitation can deliver the setup URL out of band and return only the invitation status."},
 	{Command: []string{"user", "owner", "activate"}, Reason: "Returns or reissues the owner's one-time passkey activation URL, a bearer enrollment link; stackkit_user_owner_status covers the non-secret state.", Scope: scopeSecret, Removal: "When activation can be reissued without returning the URL through the caller."},
 	{Command: []string{"break-glass", "setup"}, Reason: "Prints the Owner's recovery key and recovery code once; MCP must never return secret values, and recovery belongs to the Owner at the Authority.", Scope: scopeSecret, Removal: "Never while the command's purpose is handing the Owner their recovery secrets."},
+	{Command: []string{"break-glass", "acknowledge"}, Reason: "The Owner's own statement that the recovery key and code are stored offline; an agent cannot make it for the Owner.", Scope: scopeOwnerGrant, Removal: "Never while the command records what only the Owner can know."},
 	{Command: []string{"break-glass", "code"}, Reason: "Prints a new recovery code once; MCP must never return secret values.", Scope: scopeSecret, Removal: "Never while the command's purpose is handing the Owner a recovery secret."},
 	{Command: []string{"break-glass", "redeem"}, Reason: "Reads the recovery code and returns the Owner's one-time passkey registration link, a bearer enrollment link.", Scope: scopeSecret, Removal: "Never while redemption returns the link through the caller."},
 	{Command: []string{"break-glass", "restore"}, Reason: "Reads the Owner's recovery key from stdin to install restored identity custody; MCP must never accept secret values.", Scope: scopeSecret, Removal: "Never while restore needs the recovery key."},
+	{Command: []string{"drive", "restore"}, Reason: "Reads the Owner's recovery key to open the backup copy on a drive; MCP must never accept secret values, and the server the connector ran on may be gone.", Scope: scopeSecret, Removal: "Never while the restore needs the recovery key."},
 	{Command: []string{"break-glass", "write"}, Reason: "Owner recovery action that pauses the identity runtime; identity and recovery actions need the Owner at the Authority, not an agent lease (homelab identity target §7).", Scope: scopeOwnerGrant, Removal: "When an agent call can carry the Owner's per-action step-up for recovery actions."},
 	{Command: []string{"break-glass", "cancel"}, Reason: "Ends a pending Owner device recovery; recovery decisions belong to the Owner, and Owner devices cancel through their own proof-authenticated route.", Scope: scopeOwnerGrant, Removal: "When an agent call can carry the Owner's per-action step-up for recovery actions."},
 	{Command: []string{"break-glass", "status"}, Reason: "Owner recovery state on the Authority's console; the State Console reads the same state over the node API.", Scope: scopeOwnerGrant, Removal: "When recovery state is projected as a read-only tool."},

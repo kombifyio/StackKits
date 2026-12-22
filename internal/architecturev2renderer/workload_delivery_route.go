@@ -83,7 +83,7 @@ type applicationDeliveryRoute struct {
 }
 
 // ApplicationDeliveryRouteDescriptor is the non-secret route identity every
-// Coolify, Komodo, or standalone adapter must observe after Apply.
+// Coolify or standalone adapter must observe after Apply.
 //
 // Audience is the explicit application-wide access decision. It is omitted
 // from every marshalled artifact while no decision exists, so a plan without a
@@ -332,6 +332,18 @@ type ApplicationDeliveryConfigFileDescriptor struct {
 // cannot derive different paths for the same generated file.
 func StandaloneComposeConfigRelPath(containerPath string) string {
 	return "files/" + strings.ReplaceAll(strings.TrimPrefix(containerPath, "/"), "/", "_")
+}
+
+// RegistersOwnSignIn reports an application that signs people in itself: it
+// registers a client with the Pocket ID of the server it runs on, next to the
+// protected sign-in in front of its route.
+func (bundle ApplicationDeliveryBundleDescriptor) RegistersOwnSignIn() bool {
+	for _, component := range bundle.Components {
+		if component.PocketIDClient != nil || component.HomeAssistantOIDC != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ParseApplicationDeliveryWorkloadBundle validates the common v2 envelope and

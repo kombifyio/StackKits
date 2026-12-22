@@ -1,0 +1,81 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-browserless-runtime",
+  "workloadRef": "dev-browser-testing",
+  "alternativeRef": "browserless",
+  "release": "v2.66.0",
+  "entryComponent": "browserless",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "dev-browser-testing",
+    "targetPort": 3000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "browserless-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "token": {
+      "purpose": "Access token of the browser API"
+    }
+  },
+  "configFiles": [],
+  "networks": {
+    "browserless-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "browserless",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/browserless/chromium:v2.66.0",
+        "digest": "sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429"
+      },
+      "dependsOn": [],
+      "environment": {
+        "CONCURRENT": "4",
+        "HOST": "0.0.0.0",
+        "PORT": "3000",
+        "TIMEOUT": "60000"
+      },
+      "secretEnvironment": {
+        "TOKEN": "token"
+      },
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "browserless-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/.well-known/appspecific/com.chrome.devtools.json",
+        "port": 3000
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "1g",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

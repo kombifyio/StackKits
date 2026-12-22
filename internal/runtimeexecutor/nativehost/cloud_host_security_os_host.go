@@ -754,7 +754,10 @@ func validCloudHostSecurityArgs(args []string) error {
 		return nil
 	case slices.Equal(args, cloudHostSecurityNFTListArgs()),
 		slices.Equal(args, cloudHostSecuritySSHDValidateArgs()),
-		slices.Equal(args, cloudHostSecuritySSHDEffectiveArgs()):
+		slices.Equal(args, cloudHostSecuritySSHDEffectiveArgs()),
+		slices.Equal(args, cloudHostFirewallDaemonReloadArgs()),
+		slices.Equal(args, cloudHostFirewallEnableArgs()),
+		slices.Equal(args, cloudHostSecurityIsEnabledArgs(cloudHostFirewallUnitName)):
 		return nil
 	case len(args) == 3 && args[0] == "systemctl" && args[1] == "reload" && slices.Contains(cloudHostSecurityManagedUnits, args[2]):
 		return nil

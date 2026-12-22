@@ -129,7 +129,7 @@ modules/*/cue.mod/
 # RepoWise local development index/cache
 .repowise/
 
-# Local module-release artifacts (CI writes to RUNNER_TEMP)
+# Local module-release artifacts
 modules/*/module-release.json
 
 # local build/test artifacts (public-beta M0 hygiene)

@@ -3,9 +3,11 @@ package engine
 import (
 	"bytes"
 	"crypto/sha256"
+	"embed"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net"
 	"net/url"
 	"path/filepath"
@@ -14,10 +16,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/load"
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
 	"gopkg.in/yaml.v3"
 )
@@ -58,6 +62,9 @@ type AppModuleV3 struct {
 	Backup         *AppModuleV3Backup               `json:"backup,omitempty"`
 	Networks       map[string]AppModuleV3Network    `json:"networks"`
 	Components     []AppModuleV3Component           `json:"components"`
+	// ServicePort is the TCP port of an entry a health command observes; the
+	// node binds it on loopback only.
+	ServicePort int `json:"servicePort,omitempty"`
 }
 
 // AppModuleV3Delivery is the delivery contract.
@@ -142,6 +149,63 @@ type AppModuleV3Volume struct {
 	Backup     bool                     `json:"backup"`
 	ReadOnly   bool                     `json:"readOnly"`
 	SharedFrom *AppModuleV3VolumeSource `json:"sharedFrom,omitempty"`
+	// OwnerSource names the owner-custodied host source the plan may bind here
+	// read-only instead of the named volume ("media-library").
+	OwnerSource string `json:"ownerSource,omitempty"`
+	// SelfPath also mounts the volume at its own host path in every component
+	// that mounts it; the node adapter binds it.
+	SelfPath bool `json:"selfPath,omitempty"`
+}
+
+// AppModuleV3OwnerSourceMediaLibrary is the owner's media library.
+const AppModuleV3OwnerSourceMediaLibrary = "media-library"
+
+// AppModuleV3Companion is the wiring of a component to one selected add-on
+// workload of the same node. SecretEnvironment names the add-on's own custody
+// slots; TrustedAuthorities are the internal hosts the add-on calls this
+// application by.
+type AppModuleV3Companion struct {
+	WorkloadRef        string            `json:"workloadRef"`
+	AlternativeRef     string            `json:"alternativeRef"`
+	Environment        map[string]string `json:"environment"`
+	SecretEnvironment  map[string]string `json:"secretEnvironment"`
+	TrustedAuthorities []string          `json:"trustedAuthorities"`
+}
+
+// AppModuleV3CommandOption appends arguments to the command unless the owner
+// enabled the setting or, with UnlessAccelerated, selected a GPU profile.
+type AppModuleV3CommandOption struct {
+	Arguments         []string `json:"arguments"`
+	UnlessSetting     string   `json:"unlessSetting,omitempty"`
+	UnlessAccelerated bool     `json:"unlessAccelerated,omitempty"`
+}
+
+// AppModuleV3SettingVariant is what one value of an owner setting changes in a
+// component. An empty Value matches every value the owner set; Default marks
+// the variant of an unset setting.
+type AppModuleV3SettingVariant struct {
+	SettingRef        string            `json:"settingRef"`
+	Value             string            `json:"value,omitempty"`
+	Default           bool              `json:"default,omitempty"`
+	Arguments         []string          `json:"arguments,omitempty"`
+	Environment       map[string]string `json:"environment,omitempty"`
+	ValueEnvironment  string            `json:"valueEnvironment,omitempty"`
+	SecretEnvironment map[string]string `json:"secretEnvironment,omitempty"`
+	Egress            bool              `json:"egress,omitempty"`
+}
+
+// AppModuleV3OfflineModel is the import command of a Full Local run and the
+// target of the read-only model directory it imports.
+type AppModuleV3OfflineModel struct {
+	Command []string `json:"command"`
+	Target  string   `json:"target"`
+}
+
+// AppModuleV3AcceleratorProfile is the GPU grant of one selectable
+// accelerator profile and the image variant it runs, if any.
+type AppModuleV3AcceleratorProfile struct {
+	Access string            `json:"access"`
+	Image  *AppModuleV3Image `json:"image,omitempty"`
 }
 
 // AppModuleV3Health is the component health contract.
@@ -195,6 +259,25 @@ type AppModuleV3SecretFile struct {
 	PathEnvironment string `json:"pathEnvironment"`
 	UID             int    `json:"uid"`
 	GID             int    `json:"gid"`
+	// Encoding is the form the image reads: a bcrypt verifier
+	// ("bcrypt-base64") or the value under Key in a YAML file ("yaml"), which
+	// PathEnvironment then references. Empty is the value itself.
+	Encoding string `json:"encoding,omitempty"`
+	Key      string `json:"key,omitempty"`
+}
+
+// PathValue is what PathEnvironment carries.
+func (f AppModuleV3SecretFile) PathValue() string {
+	if f.Encoding == "yaml" {
+		return "!" + f.Target + " " + f.Key
+	}
+	return f.Target
+}
+
+// AppModuleV3Accelerator is one GPU grant.
+type AppModuleV3Accelerator struct {
+	Access     string `json:"access"`
+	ProfileRef string `json:"profileRef"`
 }
 
 // AppModuleV3Traits are the governed trait families.
@@ -203,7 +286,7 @@ type AppModuleV3Traits struct {
 	LANListeners []struct {
 		Port       int    `json:"port"`
 		Protocol   string `json:"protocol"`
-		SettingRef string `json:"settingRef"`
+		SettingRef string `json:"settingRef,omitempty"`
 	} `json:"lanListeners,omitempty"`
 	PublishedPorts []struct {
 		HostPort      int    `json:"hostPort"`
@@ -212,15 +295,13 @@ type AppModuleV3Traits struct {
 		HostIP        string `json:"hostIP,omitempty"`
 	} `json:"publishedPorts,omitempty"`
 	DevicePassthrough []struct {
-		HostPath   string `json:"hostPath"`
 		Target     string `json:"target"`
 		SettingRef string `json:"settingRef"`
 	} `json:"devicePassthrough,omitempty"`
-	Accelerator *struct {
-		Access     string `json:"access"`
-		ProfileRef string `json:"profileRef"`
-	} `json:"accelerator,omitempty"`
-	SandboxRuntime *struct {
+	Accelerator *AppModuleV3Accelerator `json:"accelerator,omitempty"`
+	// AcceleratorProfiles are the selectable grants; none is the CPU run.
+	AcceleratorProfiles map[string]AppModuleV3AcceleratorProfile `json:"acceleratorProfiles,omitempty"`
+	SandboxRuntime      *struct {
 		Runtime      string            `json:"runtime"`
 		CompanionEnv map[string]string `json:"companionEnv,omitempty"`
 	} `json:"sandboxRuntime,omitempty"`
@@ -228,6 +309,7 @@ type AppModuleV3Traits struct {
 	PeerNetworks           []struct {
 		WorkloadRef string `json:"workloadRef"`
 		NetworkRef  string `json:"networkRef"`
+		SettingRef  string `json:"settingRef,omitempty"`
 	} `json:"peerNetworks,omitempty"`
 	BundledPlugin *struct {
 		Kind      string            `json:"kind"`
@@ -235,6 +317,8 @@ type AppModuleV3Traits struct {
 		SHA256    string            `json:"sha256"`
 		Artifacts map[string]string `json:"artifacts,omitempty"`
 	} `json:"bundledPlugin,omitempty"`
+	ACMETLSALPNPort      int  `json:"acmeTLSALPNPort,omitempty"`
+	RouteHostLoopback    bool `json:"routeHostLoopback,omitempty"`
 	DockerLifecycleOwner bool `json:"dockerLifecycleOwner,omitempty"`
 	OwnHostSSH           bool `json:"ownHostSSH,omitempty"`
 
@@ -260,67 +344,148 @@ type AppModuleV3Traits struct {
 
 // AppModuleV3Component is one container.
 type AppModuleV3Component struct {
-	ID                   string                  `json:"id"`
-	Role                 string                  `json:"role"`
-	Lifecycle            string                  `json:"lifecycle"`
-	HealthFailure        string                  `json:"healthFailure"`
-	EnabledBySetting     string                  `json:"enabledBySetting,omitempty"`
-	Image                AppModuleV3Image        `json:"image"`
-	PullPolicy           string                  `json:"pullPolicy,omitempty"`
-	Restart              string                  `json:"restart,omitempty"`
-	Runtime              string                  `json:"runtime,omitempty"`
-	Command              []string                `json:"command,omitempty"`
-	Entrypoint           []string                `json:"entrypoint,omitempty"`
-	Init                 *bool                   `json:"init,omitempty"`
-	StopSignal           string                  `json:"stopSignal,omitempty"`
-	DependsOn            []string                `json:"dependsOn"`
-	DependsOnConditions  map[string]string       `json:"dependsOnConditions,omitempty"`
-	Environment          map[string]string       `json:"environment"`
-	SecretEnvironment    map[string]string       `json:"secretEnvironment"`
-	EnvironmentFromRoute map[string]string       `json:"environmentFromRoute,omitempty"`
-	SecretFiles          []AppModuleV3SecretFile `json:"secretFiles"`
-	Volumes              []AppModuleV3Volume     `json:"volumes"`
-	Networks             []string                `json:"networks"`
-	Egress               bool                    `json:"egress"`
-	Health               AppModuleV3Health       `json:"health"`
-	Resources            *AppModuleV3Resources   `json:"resources,omitempty"`
-	Security             *AppModuleV3Security    `json:"security,omitempty"`
-	Logging              *AppModuleV3Logging     `json:"logging,omitempty"`
-	DNS                  []string                `json:"dns,omitempty"`
-	ExtraHosts           []string                `json:"extraHosts,omitempty"`
-	MACAddress           string                  `json:"macAddress,omitempty"`
-	Labels               map[string]string       `json:"labels"`
-	Traits               AppModuleV3Traits       `json:"traits"`
+	ID               string                     `json:"id"`
+	Role             string                     `json:"role"`
+	Lifecycle        string                     `json:"lifecycle"`
+	HealthFailure    string                     `json:"healthFailure"`
+	EnabledBySetting string                     `json:"enabledBySetting,omitempty"`
+	Image            AppModuleV3Image           `json:"image"`
+	PullPolicy       string                     `json:"pullPolicy,omitempty"`
+	Restart          string                     `json:"restart,omitempty"`
+	Runtime          string                     `json:"runtime,omitempty"`
+	Command          []string                   `json:"command,omitempty"`
+	CommandOptions   []AppModuleV3CommandOption `json:"commandOptions,omitempty"`
+	// SettingVariants change the component by the value of an owner setting;
+	// OfflineModel replaces the command of a Full Local run.
+	SettingVariants      []AppModuleV3SettingVariant `json:"settingVariants,omitempty"`
+	OfflineModel         *AppModuleV3OfflineModel    `json:"offlineModel,omitempty"`
+	Entrypoint           []string                    `json:"entrypoint,omitempty"`
+	Init                 *bool                       `json:"init,omitempty"`
+	StopSignal           string                      `json:"stopSignal,omitempty"`
+	DependsOn            []string                    `json:"dependsOn"`
+	DependsOnConditions  map[string]string           `json:"dependsOnConditions,omitempty"`
+	Environment          map[string]string           `json:"environment"`
+	SecretEnvironment    map[string]string           `json:"secretEnvironment"`
+	EnvironmentFromRoute map[string]string           `json:"environmentFromRoute,omitempty"`
+	// OwnerEnvironment maps a variable to a field of the owner's identity
+	// ("email"), which the node adapter binds from custody at Apply.
+	OwnerEnvironment map[string]string `json:"ownerEnvironment,omitempty"`
+	// SettingEnvironment names the variables whose values the plan computed
+	// from the owner's settings.
+	SettingEnvironment []string `json:"settingEnvironment,omitempty"`
+	// RestoreActivationEnvironment names variables that are "true" only when
+	// restore activation created the container.
+	RestoreActivationEnvironment []string                `json:"restoreActivationEnvironment,omitempty"`
+	Companions                   []AppModuleV3Companion  `json:"companions,omitempty"`
+	SecretFiles                  []AppModuleV3SecretFile `json:"secretFiles"`
+	Volumes                      []AppModuleV3Volume     `json:"volumes"`
+	Networks                     []string                `json:"networks"`
+	Egress                       bool                    `json:"egress"`
+	Health                       AppModuleV3Health       `json:"health"`
+	Resources                    *AppModuleV3Resources   `json:"resources,omitempty"`
+	// ResourcesFromComputeProfile takes the ceiling from the plan's selected
+	// compute profile; Resources then states the default profile's.
+	ResourcesFromComputeProfile bool                 `json:"resourcesFromComputeProfile,omitempty"`
+	Security                    *AppModuleV3Security `json:"security,omitempty"`
+	Logging                     *AppModuleV3Logging  `json:"logging,omitempty"`
+	DNS                         []string             `json:"dns,omitempty"`
+	ExtraHosts                  []string             `json:"extraHosts,omitempty"`
+	MACAddress                  string               `json:"macAddress,omitempty"`
+	Labels                      map[string]string    `json:"labels"`
+	Traits                      AppModuleV3Traits    `json:"traits"`
 }
 
 // LoadAppModuleV3 evaluates the CUE package in moduleDir (relative to
 // repoRoot, the CUE module root), validates its AppModuleV3 field concretely
 // against foundation.#AppModuleV3 and decodes it strictly.
 func LoadAppModuleV3(repoRoot, moduleDir string) (AppModuleV3, error) {
-	path := "appModuleV3." + filepath.ToSlash(moduleDir)
-	instances := load.Instances([]string{"./" + filepath.ToSlash(filepath.Clean(moduleDir))}, &load.Config{Dir: repoRoot})
-	if len(instances) != 1 {
-		return AppModuleV3{}, fail(ErrInvalidModule, path, "expected one CUE instance, got %d", len(instances))
-	}
-	if err := instances[0].Err; err != nil {
-		return AppModuleV3{}, wrap(ErrInvalidModule, path, "load module package", err)
-	}
-	value := cuecontext.New().BuildInstance(instances[0])
-	if err := value.Err(); err != nil {
-		return AppModuleV3{}, wrap(ErrInvalidModule, path, "build module package", err)
-	}
-	declaration := value.LookupPath(cue.ParsePath(AppModuleV3Field))
-	if !declaration.Exists() {
-		return AppModuleV3{}, fail(ErrInvalidModule, path, "module declares no %s", AppModuleV3Field)
-	}
-	if err := declaration.Validate(cue.Concrete(true)); err != nil {
-		return AppModuleV3{}, wrap(ErrInvalidModule, path, "declaration is not concrete and valid", err)
-	}
-	raw, err := declaration.MarshalJSON()
+	exported, err := ExportAppModulesV3(repoRoot, moduleDir)
 	if err != nil {
-		return AppModuleV3{}, wrap(ErrInvalidModule, path, "export declaration", err)
+		return AppModuleV3{}, err
 	}
-	return DecodeAppModuleV3(raw)
+	return DecodeAppModuleV3(exported[0])
+}
+
+// ExportAppModulesV3 evaluates the CUE packages in moduleDirs together, so
+// the foundation package they share is built once, and returns the concrete
+// JSON export of each package's AppModuleV3 field in argument order. A package
+// with a second declaration names its field, as "modules/immich#AppModuleV3Lite".
+func ExportAppModulesV3(repoRoot string, moduleDirs ...string) ([][]byte, error) {
+	fields := make([]string, len(moduleDirs))
+	packages := make([]int, len(moduleDirs))
+	var arguments []string
+	for index, moduleDir := range moduleDirs {
+		directory, field, named := strings.Cut(moduleDir, "#")
+		if !named {
+			field = AppModuleV3Field
+		}
+		argument := "./" + filepath.ToSlash(filepath.Clean(directory))
+		fields[index], packages[index] = field, slices.Index(arguments, argument)
+		if packages[index] < 0 {
+			packages[index] = len(arguments)
+			arguments = append(arguments, argument)
+		}
+	}
+	instances := load.Instances(arguments, &load.Config{Dir: repoRoot})
+	if len(instances) != len(arguments) || len(moduleDirs) == 0 {
+		return nil, fail(ErrInvalidModule, "appModuleV3", "expected %d CUE instances, got %d", len(arguments), len(instances))
+	}
+	context := cuecontext.New()
+	exported := make([][]byte, len(moduleDirs))
+	for index, moduleDir := range moduleDirs {
+		instance := instances[packages[index]]
+		path := "appModuleV3." + filepath.ToSlash(moduleDir)
+		if err := instance.Err; err != nil {
+			return nil, wrap(ErrInvalidModule, path, "load module package", err)
+		}
+		value := context.BuildInstance(instance)
+		if err := value.Err(); err != nil {
+			return nil, wrap(ErrInvalidModule, path, "build module package", err)
+		}
+		declaration := value.LookupPath(cue.ParsePath(fields[index]))
+		if !declaration.Exists() {
+			return nil, fail(ErrInvalidModule, path, "module declares no %s", fields[index])
+		}
+		if err := declaration.Validate(cue.Concrete(true)); err != nil {
+			return nil, wrap(ErrInvalidModule, path, "declaration is not concrete and valid", err)
+		}
+		raw, err := declaration.MarshalJSON()
+		if err != nil {
+			return nil, wrap(ErrInvalidModule, path, "export declaration", err)
+		}
+		exported[index] = raw
+	}
+	return exported, nil
+}
+
+// EmbeddedAppModuleV3Dir holds the generated declaration of every workload
+// module whose production Compose renders from #AppModuleV3, one file per
+// module reference. Bundlegen exports them from modules/<slug>/module.cue.
+const EmbeddedAppModuleV3Dir = "internal/engine/appmodules"
+
+//go:embed appmodules/*.json
+var embeddedAppModuleFiles embed.FS
+
+var embeddedAppModules sync.Map // moduleRef -> func() (AppModuleV3, error)
+
+// EmbeddedAppModuleV3 returns the declaration of a workload module whose
+// production Compose renders from its #AppModuleV3 declaration. ok is false
+// for a module without one. The result is decoded once per process and shared;
+// callers must not modify it.
+func EmbeddedAppModuleV3(moduleRef string) (module AppModuleV3, ok bool, err error) {
+	raw, err := embeddedAppModuleFiles.ReadFile("appmodules/" + moduleRef + ".json")
+	if err != nil {
+		return AppModuleV3{}, false, nil
+	}
+	once, _ := embeddedAppModules.LoadOrStore(moduleRef, sync.OnceValues(func() (AppModuleV3, error) {
+		module, err := DecodeAppModuleV3(raw)
+		if err == nil && module.ModuleRef != moduleRef {
+			err = fail(ErrInvalidModule, "appModuleV3."+moduleRef, "embedded declaration names module %s", module.ModuleRef)
+		}
+		return module, err
+	}))
+	module, err = once.(func() (AppModuleV3, error))()
+	return module, true, err
 }
 
 // DecodeAppModuleV3 decodes an exported declaration strictly and validates
@@ -401,8 +566,11 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 		if module.Route != nil && (module.Route.TargetPort != entry.Health.Port) {
 			return fail(ErrInvalidModule, path+".route.targetPort", "route target port must be the entry health port")
 		}
-	} else if entry.Health.Kind != "command" || module.Route != nil {
-		return fail(ErrInvalidModule, path+".entryComponent", "entry must declare an HTTP health port for routed observation (or command health for an unrouted device workload)")
+	} else if entry.Health.Kind != "command" || module.Route != nil || module.ServicePort <= 0 {
+		return fail(ErrInvalidModule, path+".entryComponent", "entry must declare an HTTP health port for routed observation (or command health and a service port for an unrouted device workload)")
+	}
+	if module.ServicePort != 0 && entry.Health.Kind != "command" {
+		return fail(ErrInvalidModule, path+".servicePort", "only an entry a health command observes declares its service port")
 	}
 	if module.ModuleRef == EntePhotosModuleRef {
 		if module.Route == nil {
@@ -491,8 +659,35 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 			return fail(ErrInvalidModule, path+".labels", "label %q is owned by the renderer", name)
 		}
 	}
-	if len(component.EnvironmentFromRoute) != 0 && (component.ID != module.EntryComponent || module.Route == nil) {
-		return fail(ErrInvalidModule, path+".environmentFromRoute", "only the routed entry component binds route values")
+	for _, source := range component.EnvironmentFromRoute {
+		_, subdomain, sibling := strings.Cut(source, "/")
+		shared := slices.Contains([]string{"https-base-url", "https-base-url-list", "route-host"}, source)
+		if module.Route == nil || (!sibling && !shared && component.ID != module.EntryComponent) ||
+			(sibling && !slices.Contains(module.Route.CompanionSubdomains, subdomain)) {
+			return fail(ErrInvalidModule, path+".environmentFromRoute", "%q is bound by the routed entry component only, or needs a declared companion subdomain", source)
+		}
+	}
+	for name, field := range component.OwnerEnvironment {
+		if _, conflict := component.Environment[name]; conflict || field != "email" {
+			return fail(ErrInvalidModule, path+".ownerEnvironment", "%s conflicts with a declared variable or names no owner field", name)
+		}
+	}
+	for _, companion := range component.Companions {
+		if component.ID != module.EntryComponent {
+			return fail(ErrInvalidModule, path+".companions", "only the entry component is wired to a companion")
+		}
+		for name := range companion.SecretEnvironment {
+			if _, conflict := companion.Environment[name]; conflict {
+				return fail(ErrInvalidModule, path+".companions", "companion %s binds %s twice", companion.WorkloadRef, name)
+			}
+		}
+	}
+	if err := validateAppModuleV3SettingVariants(module, component, path+".settingVariants"); err != nil {
+		return err
+	}
+	if model := component.OfflineModel; model != nil && (component.Lifecycle != "one-shot" || len(model.Command) == 0 ||
+		volumeOwnsPath(component.Volumes, model.Target) || !TraitAdmitted(TraitOfflineModel, module.ModuleRef, component.ID)) {
+		return fail(ErrInvalidModule, path+".offlineModel", "an offline model import is not admitted for %s/%s", module.ModuleRef, component.ID)
 	}
 	if component.EnabledBySetting == HomeAssistantHomeKitSettingRef &&
 		(module.ModuleRef != "stackkits-home-assistant-runtime" || component.ID != HomeAssistantHomeKitComponentID) {
@@ -520,11 +715,13 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 		{TraitLANListeners, len(traits.LANListeners) != 0},
 		{TraitPublishedPorts, len(traits.PublishedPorts) != 0},
 		{TraitDevicePassthrough, len(traits.DevicePassthrough) != 0},
-		{TraitAccelerator, traits.Accelerator != nil},
+		{TraitAccelerator, traits.Accelerator != nil || len(traits.AcceleratorProfiles) != 0},
 		{TraitSandboxRuntime, traits.SandboxRuntime != nil},
 		{TraitHostKernelCapabilities, len(traits.HostKernelCapabilities) != 0},
 		{TraitPeerNetworks, len(traits.PeerNetworks) != 0},
 		{TraitBundledPlugin, traits.BundledPlugin != nil},
+		{TraitACMETLSALPN, traits.ACMETLSALPNPort != 0},
+		{TraitRouteHostLoopback, traits.RouteHostLoopback},
 		{TraitDockerLifecycleOwner, traits.DockerLifecycleOwner},
 		{TraitOwnHostSSH, traits.OwnHostSSH},
 		{TraitStopSignal, component.StopSignal != ""},
@@ -556,6 +753,13 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 		return fail(ErrInvalidModule, path+".traits.hostNetwork", "a host-network component joins no network and publishes nothing")
 	}
 	for _, volume := range component.Volumes {
+		if volume.OwnerSource != "" && (volume.OwnerSource != AppModuleV3OwnerSourceMediaLibrary || !TraitAdmitted(TraitOwnerMediaLibrary, module.ModuleRef, component.ID) ||
+			!volume.ReadOnly || volume.Backup || volume.SharedFrom != nil) {
+			return fail(ErrInvalidModule, path+".volumes", "owner source %q of volume %q is not an admitted read-only library", volume.OwnerSource, volume.ID)
+		}
+		if volume.SelfPath && (!traits.DockerLifecycleOwner || volume.SharedFrom != nil || volume.OwnerSource != "" || volume.ReadOnly) {
+			return fail(ErrInvalidModule, path+".volumes", "only the Docker lifecycle owner declares the writable self-path volume %q", volume.ID)
+		}
 		if volume.SharedFrom == nil {
 			continue
 		}
@@ -608,6 +812,29 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 	return nil
 }
 
+func validateAppModuleV3SettingVariants(module AppModuleV3, component AppModuleV3Component, path string) error {
+	values, defaults := map[string][]string{}, map[string]bool{}
+	for _, variant := range component.SettingVariants {
+		// An empty value answers every value, so it stands alone.
+		earlier := values[variant.SettingRef]
+		if slices.Contains(earlier, variant.Value) || slices.Contains(earlier, "") || variant.Value == "" && (len(earlier) != 0 || variant.Default) ||
+			variant.Default && defaults[variant.SettingRef] {
+			return fail(ErrInvalidModule, path, "setting %q has two answers for one value or an ambiguous default", variant.SettingRef)
+		}
+		values[variant.SettingRef] = append(earlier, variant.Value)
+		defaults[variant.SettingRef] = defaults[variant.SettingRef] || variant.Default
+		if variant.ValueEnvironment != "" && variant.Value != "" {
+			return fail(ErrInvalidModule, path, "setting %q binds the owner's value only in the variant for any value", variant.SettingRef)
+		}
+		for name, slot := range variant.SecretEnvironment {
+			if _, declared := module.Secrets[slot]; !declared || component.SecretEnvironment[name] != "" {
+				return fail(ErrInvalidModule, path, "setting %q binds %s twice or to an undeclared secret slot", variant.SettingRef, name)
+			}
+		}
+	}
+	return nil
+}
+
 // AppModuleRoute is the plan's delivery route of the entry component, as
 // the standalone Compose owner receives it.
 type AppModuleRoute struct {
@@ -626,16 +853,55 @@ type AppModuleRoute struct {
 	TLSProfileRef         string
 	TLSIssuerRef          string
 	TLSOwnerCapabilityRef string
+	// AdditionalHosts are the service's non-primary addresses
+	// (#ServiceRouteAddressV1); each joins the primary host rule.
+	AdditionalHosts []string
+	// LANGateSession routes the LAN listener through the Access Gate alone
+	// (#ResolvedServiceRouteV2.lanSignIn).
+	LANGateSession bool
+	// LANForwardAuthMiddleware is the owned zone's own TinyAuth middleware
+	// (#ResolvedServiceRouteV2.lanSignInZone); empty for the primary zone.
+	LANForwardAuthMiddleware string
+	// Embed lets kombify.io dashboards frame the application
+	// (catalog presentation `embed: "allowed"`).
+	Embed bool
 }
+
+// ApplicationEmbedFrameAncestors is the Content-Security-Policy a route of an
+// embeddable application answers with: only the application itself and
+// kombify.io dashboards may frame it.
+const ApplicationEmbedFrameAncestors = "frame-ancestors 'self' https://kombify.io https://*.kombify.io"
 
 // AppModuleRenderContext is the plan-bound input of one render. It carries
 // no workspace path and no secret material.
 type AppModuleRenderContext struct {
 	NodeRef string
 	Route   *AppModuleRoute
+	// EntryImage is the plan's admitted entry release override; nil runs the
+	// declared pin. Every other component keeps its declaration.
+	EntryImage *AppModuleV3Image
 	// EnabledSettings are the owner-enabled workload settings (LAN rights,
 	// device passthrough, notify).
 	EnabledSettings map[string]bool
+	// Settings are the values of the owner's settings that select a declared
+	// variant; an absent one runs the declared default.
+	Settings map[string]string
+	// OfflineModels are the host directories of the offline bundle's models by
+	// component. With one the workload runs Full Local: nothing keeps egress.
+	OfflineModels map[string]string
+	// Companions are the selected add-on workloads of this node, by workload
+	// and alternative.
+	Companions []AppModuleCompanion
+	// AcceleratorProfile is the selected GPU profile; empty is the CPU run.
+	AcceleratorProfile string
+	// SettingEnvironment are the values the plan computed from the owner's
+	// settings, by component and variable.
+	SettingEnvironment map[string]map[string]string
+	// ProfileResources are the selected compute profile's ceilings by component.
+	ProfileResources map[string]AppModuleV3Resources
+	// DevicePaths are the owner-chosen host devices by setting; OwnerSources
+	// are the owner-custodied host directories by source name.
+	DevicePaths, OwnerSources map[string]string
 	// HomeKitBridgeIP is the opt-in private RFC 1918 IPv4 address for Home
 	// Assistant's private HomeKit Bridge companion (homekit-bridge-lan).
 	HomeKitBridgeIP string
@@ -643,6 +909,22 @@ type AppModuleRenderContext struct {
 	// certificate already covers the route host (no ACME resolver label).
 	OriginServed bool
 }
+
+// AppModuleCompanion identifies one selected add-on workload.
+type AppModuleCompanion struct {
+	WorkloadRef    string
+	AlternativeRef string
+}
+
+// RestoreActivationComposeVariable is the Compose interpolation variable that
+// restore activation sets to "true" when it starts a restored workload. Every
+// other start leaves it false.
+const RestoreActivationComposeVariable = "STACKKIT_RESTORE_ACTIVATION"
+
+// AppModuleCompanionSecretSlot is the workload secret slot that carries an
+// add-on's secret; it names the add-on so it never collides with the
+// application's own slots.
+func AppModuleCompanionSecretSlot(workloadRef, slot string) string { return workloadRef + "-" + slot }
 
 // PendingHostTrait is a declared trait the node adapter binds from workspace
 // custody at Apply; the engine never renders it.
@@ -731,6 +1013,8 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		normalized := *ctx.Route
 		normalized.Host = origins.PhotosHost
 		normalized.Path = enteorigins.RequiredPath
+		// The API, account and storage origins exist for the primary host only.
+		normalized.AdditionalHosts = nil
 		ctx.Route = &normalized
 	}
 	if ctx.Route != nil {
@@ -839,7 +1123,42 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		routeHost = ctx.Route.Host
 	}
 	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings, HomeKitBridgeIP: homeKitBridgeIP}
+	profileApplied := ctx.AcceleratorProfile == ""
+	for componentID := range ctx.OfflineModels {
+		if !slices.ContainsFunc(activeComponents, func(active AppModuleV3Component) bool { return active.ID == componentID && active.OfflineModel != nil }) {
+			return AppModuleRender{}, fail(ErrRendererFailure, path+".components."+componentID+".offlineModel", "component imports no offline model")
+		}
+	}
 	for _, component := range activeComponents {
+		component, err := appModuleWithSettings(component, ctx.Settings)
+		if err != nil {
+			return AppModuleRender{}, wrap(ErrRendererFailure, path+".components."+component.ID+".settingVariants", "apply the owner's settings", err)
+		}
+		if len(ctx.OfflineModels) != 0 {
+			component.Egress = false
+		}
+		offlineModel := ctx.OfflineModels[component.ID]
+		if offlineModel != "" {
+			component.Command, component.CommandOptions = component.OfflineModel.Command, nil
+		}
+		for _, option := range component.CommandOptions {
+			if !ctx.EnabledSettings[option.UnlessSetting] && !(option.UnlessAccelerated && ctx.AcceleratorProfile != "") {
+				component.Command = append(slices.Clone(component.Command), option.Arguments...)
+			}
+		}
+		var trustedAuthorities []string
+		component, trustedAuthorities = appModuleWithCompanions(component, ctx.Companions)
+		if profile, declared := component.Traits.AcceleratorProfiles[ctx.AcceleratorProfile]; declared {
+			component.Traits.Accelerator = &AppModuleV3Accelerator{Access: profile.Access, ProfileRef: ctx.AcceleratorProfile}
+			if profile.Image != nil {
+				component.Image = *profile.Image
+			}
+			profileApplied = true
+		}
+		if ctx.EntryImage != nil && component.ID == module.EntryComponent {
+			// A declared start interval belongs to the declared image.
+			component.Image, component.Health.StartInterval = *ctx.EntryImage, ""
+		}
 		componentPath := path + ".components." + component.ID
 		service := WorkloadComposeService{
 			Image:       component.Image.Ref + "@" + component.Image.Digest,
@@ -865,6 +1184,12 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		for name, value := range component.Labels {
 			service.Labels[name] = value
+		}
+		if selected, bound := ctx.ProfileResources[component.ID]; bound {
+			if !component.ResourcesFromComputeProfile {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".resources", "module takes no resources from a compute profile")
+			}
+			component.Resources = &selected
 		}
 		service.Deploy = appModuleDeploy(component.Resources)
 		if component.Egress {
@@ -918,7 +1243,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				// Without a delivery route the legacy renderer binds nothing.
 				continue
 			}
-			value, err := appModuleRouteValue(source, *ctx.Route)
+			value, err := appModuleRouteValue(source, *ctx.Route, trustedAuthorities...)
 			if err != nil {
 				return AppModuleRender{}, wrap(ErrRendererFailure, componentPath+".environmentFromRoute."+key, "derive route value", err)
 			}
@@ -935,6 +1260,18 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		if component.Runtime != "" {
 			service.Runtime = component.Runtime
+		}
+		for name, value := range ctx.SettingEnvironment[component.ID] {
+			if _, conflict := service.Environment[name]; conflict || !slices.Contains(component.SettingEnvironment, name) {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".settingEnvironment", "%s conflicts with a declared variable or is not declared", name)
+			}
+			service.Environment[name] = composeLiteral(value)
+		}
+		for _, name := range component.RestoreActivationEnvironment {
+			if _, conflict := service.Environment[name]; conflict {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".restoreActivationEnvironment", "%s conflicts with a declared variable", name)
+			}
+			service.Environment[name] = "${" + RestoreActivationComposeVariable + ":-false}"
 		}
 		for environmentName, slot := range component.SecretEnvironment {
 			variable := AppModuleSecretVariable(component.ID, environmentName)
@@ -955,9 +1292,16 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			if _, conflict := service.Environment[file.PathEnvironment]; conflict {
 				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".secretFiles", "path variable %s conflicts", file.PathEnvironment)
 			}
-			service.Environment[file.PathEnvironment] = file.Target
+			service.Environment[file.PathEnvironment] = file.PathValue()
 		}
 		for _, volume := range component.Volumes {
+			if source := ctx.OwnerSources[volume.OwnerSource]; volume.OwnerSource != "" && source != "" {
+				service.Volumes = append(service.Volumes, map[string]any{
+					"type": "bind", "source": source, "target": volume.Target,
+					"read_only": true, "bind": map[string]any{"create_host_path": false},
+				})
+				continue
+			}
 			ref := component.ID + "-" + volume.ID
 			if volume.SharedFrom != nil {
 				if !governedAppModuleV3SharedVolume(module.ModuleRef, component.ID, volume) {
@@ -971,6 +1315,12 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				mount += ":ro"
 			}
 			service.Volumes = append(service.Volumes, mount)
+		}
+		if offlineModel != "" {
+			service.Volumes = append(service.Volumes, map[string]any{
+				"type": "bind", "source": offlineModel, "target": component.OfflineModel.Target,
+				"read_only": true, "bind": map[string]any{"create_host_path": false},
+			})
 		}
 		configDigest, mountedConfig := sha256.New(), 0
 		for _, file := range module.ConfigFiles {
@@ -1013,8 +1363,13 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			}
 		}
 		if component.ID == module.EntryComponent {
-			if component.Health.Kind == "http" && component.Health.Port > 0 {
-				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", component.Health.Port)}
+			// A device workload has no HTTP probe; its service port is bound instead.
+			loopbackPort := module.ServicePort
+			if component.Health.Kind == "http" {
+				loopbackPort = component.Health.Port
+			}
+			if loopbackPort > 0 {
+				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", loopbackPort)}
 			}
 			if ctx.Route != nil {
 				document.Networks[appModuleRoutingNetwork] = WorkloadComposeNetwork{Name: routingNetwork, External: true}
@@ -1026,7 +1381,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				for key, value := range labels {
 					service.Labels[key] = value
 				}
-			} else if component.Health.Kind == "http" && component.Health.Port > 0 {
+			} else if loopbackPort > 0 {
 				// Docker binds no published port for a container attached only
 				// to internal networks; the entry gets one workload-local bridge.
 				document.Networks[appModuleHealthNetwork] = WorkloadComposeNetwork{}
@@ -1034,6 +1389,25 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			}
 		}
 		traits := component.Traits
+		if len(traits.PublishedPorts) != 0 || traits.ACMETLSALPNPort != 0 {
+			if ctx.Route == nil || ctx.Route.Host == "" || ctx.Route.Exposure != "public" {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".traits.publishedPorts", "host ports are published only for a public route host")
+			}
+		}
+		if port := traits.ACMETLSALPNPort; port != 0 {
+			router := "stackkit-" + module.Route.ServiceRef + "-acme-tls-alpn"
+			service.Labels["traefik.tcp.routers."+router+".entrypoints"] = "websecure"
+			service.Labels["traefik.tcp.routers."+router+".rule"] = "HostSNI(`" + ctx.Route.Host + "`) && ALPN(`acme-tls/1`)"
+			service.Labels["traefik.tcp.routers."+router+".tls.passthrough"] = "true"
+			service.Labels["traefik.tcp.routers."+router+".service"] = router
+			service.Labels["traefik.tcp.services."+router+".loadbalancer.server.port"] = strconv.Itoa(port)
+		}
+		if traits.RouteHostLoopback {
+			if ctx.Route == nil || ctx.Route.Host == "" {
+				return AppModuleRender{}, fail(ErrRendererFailure, componentPath+".traits.routeHostLoopback", "component needs the route host")
+			}
+			service.ExtraHosts = append(service.ExtraHosts, ctx.Route.Host+":127.0.0.1")
+		}
 		for _, port := range traits.PublishedPorts {
 			binding := fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol)
 			if port.HostIP != "" {
@@ -1047,20 +1421,22 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			}
 		}
 		for _, device := range traits.DevicePassthrough {
-			if ctx.EnabledSettings[device.SettingRef] {
-				service.Devices = append(service.Devices, device.HostPath+":"+device.Target)
+			if hostPath := ctx.DevicePaths[device.SettingRef]; hostPath != "" {
+				service.Devices = append(service.Devices, hostPath+":"+device.Target)
 			}
 		}
 		for _, capName := range traits.HostKernelCapabilities {
 			switch capName {
 			case "kvm":
 				service.Devices = append(service.Devices, "/dev/kvm:/dev/kvm")
-				if module.ModuleRef == "stackkits-dockur-windows-runtime" {
-					service.Devices = append(service.Devices, "/dev/net/tun:/dev/net/tun")
-					service.CapAdd = append(service.CapAdd, "NET_ADMIN")
-				}
+			case "tun":
+				service.Devices = append(service.Devices, "/dev/net/tun:/dev/net/tun")
+				service.CapAdd = append(service.CapAdd, "NET_ADMIN")
 			case "android-binder":
+				// Android's init mounts binderfs and fusectl; upstream
+				// requires a privileged container.
 				service.Devices = append(service.Devices, "/dev/binder:/dev/binder")
+				service.Privileged = true
 			}
 		}
 		if accelerator := traits.Accelerator; accelerator != nil {
@@ -1082,6 +1458,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			}
 		}
 		for _, peer := range traits.PeerNetworks {
+			if peer.SettingRef != "" && !ctx.EnabledSettings[peer.SettingRef] {
+				continue
+			}
 			key := "peer-" + peer.WorkloadRef + "-" + peer.NetworkRef
 			document.Networks[key] = WorkloadComposeNetwork{Name: AppModuleComposeProjectName(peer.WorkloadRef, ctx.NodeRef) + "_" + peer.NetworkRef, External: true}
 			service.Networks = append(service.Networks, key)
@@ -1114,12 +1493,73 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		}
 		document.Services[component.ID] = service
 	}
+	if !profileApplied {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".acceleratorProfile", "module declares no accelerator profile %q", ctx.AcceleratorProfile)
+	}
 	compose, err := yaml.Marshal(document)
 	if err != nil {
 		return AppModuleRender{}, wrap(ErrRendererFailure, path, "marshal workload Compose definition", err)
 	}
 	result.Document, result.Compose = document, compose
 	return result, nil
+}
+
+// appModuleWithSettings applies the variant each of the owner's settings
+// selects. A value no variant answers is refused. The declaration stays
+// untouched.
+func appModuleWithSettings(component AppModuleV3Component, settings map[string]string) (AppModuleV3Component, error) {
+	if len(component.SettingVariants) == 0 {
+		return component, nil
+	}
+	environment, secrets := maps.Clone(component.Environment), maps.Clone(component.SecretEnvironment)
+	command, answered := slices.Clone(component.Command), map[string]bool{}
+	for _, variant := range component.SettingVariants {
+		if value := settings[variant.SettingRef]; value != "" {
+			matches := variant.Value == "" || variant.Value == value
+			answered[variant.SettingRef] = answered[variant.SettingRef] || matches
+			if !matches {
+				continue
+			}
+		} else if !variant.Default {
+			continue
+		}
+		command = append(command, variant.Arguments...)
+		maps.Copy(environment, variant.Environment)
+		if variant.ValueEnvironment != "" {
+			environment[variant.ValueEnvironment] = settings[variant.SettingRef]
+		}
+		maps.Copy(secrets, variant.SecretEnvironment)
+		component.Egress = component.Egress || variant.Egress
+	}
+	for setting, matched := range answered {
+		if !matched {
+			return component, fmt.Errorf("setting %q has no declared variant for the owner's value", setting)
+		}
+	}
+	component.Command, component.Environment, component.SecretEnvironment = command, environment, secrets
+	return component, nil
+}
+
+// appModuleWithCompanions adds the wiring of every selected companion to a
+// component and returns the internal hosts the companions call it by. The
+// declaration stays untouched.
+func appModuleWithCompanions(component AppModuleV3Component, selected []AppModuleCompanion) (AppModuleV3Component, []string) {
+	var authorities []string
+	environment, secrets := maps.Clone(component.Environment), maps.Clone(component.SecretEnvironment)
+	for _, companion := range component.Companions {
+		if !slices.Contains(selected, AppModuleCompanion{WorkloadRef: companion.WorkloadRef, AlternativeRef: companion.AlternativeRef}) {
+			continue
+		}
+		for name, value := range companion.Environment {
+			environment[name] = value
+		}
+		for name, slot := range companion.SecretEnvironment {
+			secrets[name] = AppModuleCompanionSecretSlot(companion.WorkloadRef, slot)
+		}
+		authorities = append(authorities, companion.TrustedAuthorities...)
+	}
+	component.Environment, component.SecretEnvironment = environment, secrets
+	return component, authorities
 }
 
 // RenderAppModuleV3OpenTofu wraps a render in the Stage 1 OpenTofu root of
@@ -1191,10 +1631,8 @@ func appModuleDeploy(declared *AppModuleV3Resources) *WorkloadComposeDeploy {
 // provides to workload routes.
 func CoreRoutingNetwork(coreModuleRef string) (string, error) {
 	switch coreModuleRef {
-	case "stackkits-basement-core-runtime", "stackkits-basement-core-lite-runtime":
+	case "stackkits-basement-core-lite-runtime":
 		return "stackkit-basement-core", nil
-	case "stackkits-cloud-core-runtime":
-		return "stackkit-cloud-core", nil
 	case "stackkits-cloud-core-standalone-runtime":
 		return "stackkit-cloud-core-standalone", nil
 	case "stackkits-cloud-core-joined-runtime":
@@ -1207,13 +1645,65 @@ func CoreRoutingNetwork(coreModuleRef string) (string, error) {
 // HomeCore reports a Core with separate LAN and remote listeners. A Cloud
 // Core's only listener is public and therefore remote.
 func HomeCore(coreModuleRef string) bool {
-	return coreModuleRef == "stackkits-basement-core-runtime" || coreModuleRef == "stackkits-basement-core-lite-runtime"
+	return coreModuleRef == "stackkits-basement-core-lite-runtime"
 }
 
-// appModuleRouteValue derives a route-bound variable value.
-func appModuleRouteValue(source string, route AppModuleRoute) (string, error) {
-	switch source {
-	case "https-root-url", "https-origin", "https-authority":
+// appModuleRouteValue derives a route-bound variable value. A source is
+// "https-root-url" (origin, path and a trailing slash), "https-base-url" (the
+// same without that slash), "https-base-url-list" (the base URL as a JSON
+// list), "https-origin" and "https-authority" (host and
+// non-default port), "https-trusted-origins" (the base URL, then the origin of
+// every additional address, comma-separated), "https-trusted-authorities" (the
+// authority of every address, then the internal companion hosts,
+// space-separated), "route-host", or "https-companion-origin/<subdomain>" and
+// "companion-host/<subdomain>" of a declared companion subdomain.
+func appModuleRouteValue(source string, route AppModuleRoute, companionHosts ...string) (string, error) {
+	kind, subdomain, _ := strings.Cut(source, "/")
+	switch kind {
+	case "https-base-url-list":
+		value, err := appModuleRouteValue("https-base-url", route)
+		if err != nil {
+			return "", err
+		}
+		return `["` + value + `"]`, nil
+	case "https-trusted-origins", "https-trusted-authorities":
+		primary := "https-base-url"
+		if kind == "https-trusted-authorities" {
+			primary = "https-authority"
+		}
+		value, err := appModuleRouteValue(primary, route)
+		if err != nil {
+			return "", err
+		}
+		values := []string{value}
+		for _, host := range route.AdditionalHosts {
+			address := route
+			address.Host, address.Path = host, ""
+			if value, err = appModuleRouteValue(primary, address); err != nil {
+				return "", err
+			}
+			values = append(values, value)
+		}
+		if kind == "https-trusted-authorities" {
+			return strings.Join(append(values, companionHosts...), " "), nil
+		}
+		return strings.Join(values, ","), nil
+	case "https-companion-origin", "companion-host":
+		origins, err := enteorigins.DeriveHosts(route.Host)
+		if err != nil {
+			return "", err
+		}
+		for _, sibling := range origins.Siblings() {
+			if sibling.Suffix != subdomain {
+				continue
+			}
+			if kind == "companion-host" {
+				return sibling.Host, nil
+			}
+			return "https://" + sibling.Host, nil
+		}
+		return "", fmt.Errorf("companion subdomain %q is not governed", subdomain)
+	case "https-root-url", "https-base-url", "https-origin", "https-authority":
 		if route.Host == "" || route.Protocol != "https" || !route.TLSRequired {
 			return "", fmt.Errorf("%s requires a declared HTTPS route", source)
 		}
@@ -1227,6 +1717,9 @@ func appModuleRouteValue(source string, route AppModuleRoute) (string, error) {
 		u := url.URL{Scheme: "https", Host: host}
 		if source == "https-root-url" {
 			u.Path = strings.TrimRight(route.Path, "/") + "/"
+		}
+		if source == "https-base-url" {
+			u.Path = strings.TrimRight(route.Path, "/")
 		}
 		return u.String(), nil
 	case "route-host":
@@ -1245,9 +1738,6 @@ func appModuleKombifySessionEligible(moduleRef string) bool {
 		"stackkits-vaultwarden-runtime",
 		"stackkits-passbolt-runtime",
 		"stackkits-coolify-runtime",
-		"stackkits-runtipi-runtime",
-		"stackkits-dokploy-runtime",
-		"stackkits-komodo-runtime",
 		"stackkits-redroid-runtime",
 		"stackkits-ntfy-live-runtime":
 		return false
@@ -1266,6 +1756,12 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 	rule := "PathPrefix(`" + route.Path + "`)"
 	if route.Host != "" {
 		rule = "Host(`" + route.Host + "`)"
+		if len(route.AdditionalHosts) != 0 {
+			for _, host := range route.AdditionalHosts {
+				rule += " || Host(`" + host + "`)"
+			}
+			rule = "(" + rule + ")"
+		}
 		if route.Path != "" && route.Path != "/" {
 			rule += " && PathPrefix(`" + route.Path + "`)"
 		}
@@ -1307,9 +1803,17 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 	if !HomeCore(route.CoreModuleRef) {
 		labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-remote@docker"
 	} else {
-		if endpoint.IngressAuth == "forward-auth" {
-			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker,stackkit-forward-auth@docker"
-			if route.Host != "" && endpoint.RequiredPrivilege == "user" && appModuleKombifySessionEligible(module.ModuleRef) {
+		if endpoint.IngressAuth == "forward-auth" && route.LANGateSession {
+			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker"
+		} else if endpoint.IngressAuth == "forward-auth" {
+			forwardAuth := "stackkit-forward-auth@docker"
+			if route.LANForwardAuthMiddleware != "" {
+				forwardAuth = route.LANForwardAuthMiddleware
+			}
+			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker," + forwardAuth
+			// The gate behind this router admits user routes only, so the
+			// router renders for every privilege, as production does.
+			if route.Host != "" && appModuleKombifySessionEligible(module.ModuleRef) {
 				kombifyRouter := router + "-kombify-session"
 				labels["traefik.http.routers."+kombifyRouter+".entrypoints"] = entrypoint
 				labels["traefik.http.routers."+kombifyRouter+".rule"] = rule + " && HeaderRegexp(`Cookie`,`(?:^|;\\s*)__Host-stackkit-kombify-session\\x3d`)"
@@ -1320,6 +1824,20 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
 					if route.TLSIssuerRef != "" && !originServed {
 						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
+			if route.Host != "" && endpoint.RequiredPrivilege == "user" && accessgatetable.AppCredentialRouter(module.ModuleRef) {
+				appRouter := router + "-app-credential"
+				labels["traefik.http.routers."+appRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+appRouter+".rule"] = accessgatetable.AppCredentialRule(rule)
+				labels["traefik.http.routers."+appRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+appRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
+				labels["traefik.http.routers."+appRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+appRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+appRouter+".tls.certresolver"] = "stackkits"
 					}
 				}
 			}
@@ -1334,6 +1852,38 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 					labels["traefik.http.routers."+appOIDCRouter+".tls"] = "true"
 					if route.TLSIssuerRef != "" && !originServed {
 						labels["traefik.http.routers."+appOIDCRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
+			// CI token exchange, token-authenticated API and Git smart HTTP
+			// reach the forge through the LAN Access Gate without the
+			// interactive sign-in.
+			if route.Host != "" && (module.ModuleRef == "stackkits-gitea-runtime" || module.ModuleRef == "stackkits-forgejo-runtime") {
+				forgeAPIRouter := router + "-forge-api"
+				labels["traefik.http.routers."+forgeAPIRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+forgeAPIRouter+".rule"] = rule + " && ((Method(`POST`) && Path(`/login/oauth/access_token`)) || (HeaderRegexp(`Authorization`,`.+`) && (PathPrefix(`/api/v1/`) || PathRegexp(`/info/refs$`) || PathRegexp(`/git-upload-pack$`))))"
+				labels["traefik.http.routers."+forgeAPIRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+forgeAPIRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+forgeAPIRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+forgeAPIRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+forgeAPIRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
+			// Signed forge webhooks reach the CI server the same way.
+			if route.Host != "" && module.ModuleRef == "stackkits-woodpecker-runtime" {
+				webhookRouter := router + "-webhook"
+				labels["traefik.http.routers."+webhookRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+webhookRouter+".rule"] = rule + " && Method(`POST`) && Path(`/api/hook`)"
+				labels["traefik.http.routers."+webhookRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+webhookRouter+".middlewares"] = "stackkit-access-gate-lan@docker"
+				labels["traefik.http.routers."+webhookRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+webhookRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+webhookRouter+".tls.certresolver"] = "stackkits"
 					}
 				}
 			}
@@ -1408,7 +1958,35 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 			}
 		}
 	}
+	if route.Embed {
+		appModuleEmbedLabels(labels, router)
+	}
 	return labels, nil
+}
+
+// appModuleEmbedLabels answers every router of the route with the kombify.io
+// frame-ancestors policy and removes the application's X-Frame-Options. The
+// headers middleware runs after the Access Gate and TinyAuth.
+func appModuleEmbedLabels(labels map[string]string, router string) {
+	middleware := router + "-embed"
+	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.Content-Security-Policy"] = ApplicationEmbedFrameAncestors
+	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.X-Frame-Options"] = ""
+	routers := make([]string, 0, 4)
+	for key := range labels {
+		if name, found := strings.CutPrefix(key, "traefik.http.routers."); found {
+			if name, found = strings.CutSuffix(name, ".rule"); found {
+				routers = append(routers, name)
+			}
+		}
+	}
+	for _, name := range routers {
+		key := "traefik.http.routers." + name + ".middlewares"
+		if chain := labels[key]; chain != "" {
+			labels[key] = chain + "," + middleware + "@docker"
+		} else {
+			labels[key] = middleware + "@docker"
+		}
+	}
 }
 
 func composeLiteral(value string) string { return strings.ReplaceAll(value, "$", "$$") }
@@ -1427,6 +2005,9 @@ func composeLiteralArguments(values []string) []string {
 func governedAppModuleV3SharedVolume(moduleRef, componentID string, volume AppModuleV3Volume) bool {
 	if volume.SharedFrom == nil {
 		return false
+	}
+	if slices.Contains(gameNodeSharedVolumes[moduleRef][componentID], volume.SharedFrom.ComponentRef+"/"+volume.SharedFrom.VolumeRef) {
+		return !volume.ReadOnly
 	}
 	if moduleRef == "stackkits-home-assistant-runtime" &&
 		(componentID == "home-assistant" || componentID == HomeAssistantMatterSocketInitID) &&

@@ -105,16 +105,17 @@ Contract: foundation.#ModuleContract & {
 // AppModuleV3 is the #AppModuleV3 declaration of comfyui (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-comfyui-runtime"]
+	let _accelerators = foundation.AppModuleV3CatalogAccelerators["stackkits-comfyui-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-comfyui-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-image-video"
 	alternativeRef: "comfyui"
 	release:        "comfy0.35.0-torch2.13.0-cuda13.0-runtime"
 	entryComponent: "comfyui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "comfyui"
+		serviceRef:        "ai-image-video"
 		targetPort:        8188
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -123,6 +124,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {}
+	configFiles: [
+		{componentRef: "comfyui", target: "/opt/ComfyUI/user/stackkit/fetch_model.py", configRendererRef: "config/comfyui-fetch-model"},
+		{componentRef: "comfyui", target: "/opt/ComfyUI/user/default/workflows/kombify-image-to-image.json", configRendererRef: "config/comfyui-kombify-image-to-image"},
+		{componentRef: "comfyui", target: "/opt/ComfyUI/user/default/workflows/kombify-text-to-image.json", configRendererRef: "config/comfyui-kombify-text-to-image"},
+		{componentRef: "comfyui", target: "/opt/ComfyUI/user/default/workflows/kombify-upscale-4x.json", configRendererRef: "config/comfyui-kombify-upscale-4x"},
+		{componentRef: "comfyui", target: "/opt/ComfyUI/user/default/workflows/kombify-video-wan22-5b.json", configRendererRef: "config/comfyui-kombify-video-wan22-5b"},
+	]
 	backup: {
 		volumes: [
 			{componentRef: "comfyui", volumeRef: "user"},
@@ -141,7 +149,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["comfyui"]
-			command: ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--disable-all-custom-nodes", "--disable-api-nodes"]
+			command: ["python", "main.py", "--listen", "0.0.0.0", "--port", "8188", "--disable-all-custom-nodes"]
+			commandOptions: [
+				{arguments: ["--disable-api-nodes"], unlessSetting: "comfyui-api-nodes"},
+				{arguments: ["--cpu"], unlessAccelerated: true},
+			]
+			stopSignal: "SIGINT"
 			environment: {}
 			secretEnvironment: {}
 			volumes: [
@@ -155,7 +168,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/system_stats", port: 8188}
 			resources: {memoryLimit: "28g", memoryReservation: "2g"}
 			labels: {}
-			traits: {}
+			traits: {
+				acceleratorProfiles: _accelerators["comfyui"]
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

@@ -16,7 +16,6 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
-	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/tofu"
 )
@@ -33,9 +32,6 @@ type Authority struct {
 // Execute so a missing package fails only an OpenTofu rollout, never a
 // Compose one.
 type Runtime struct {
-	// Borrowed only by an already admitted Komodo operation; never acquired by
-	// a deep helper. The process owner retains the same OS lock description.
-	komodoLease   *confinedfs.OutputLockLease
 	WorkspaceRoot string
 	Native        nativehost.NativeComposeRuntime
 	Binary        string

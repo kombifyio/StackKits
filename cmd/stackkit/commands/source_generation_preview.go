@@ -49,7 +49,7 @@ func originalGenerationReceipt(workspace, spec string) (generationartifact.Gener
 // The original source selector leaves the existing Owner/member receipt gate
 // only as an opaque verifiedOriginalApplyProgram. Installation provenance alone
 // can never identify an old Apply. No cache scan or semantic-version inference
-// is used, including when both binaries describe themselves as 0.54.8.
+// is used, including when both binaries declare the same version.
 func inspectPreviewSourceGeneration(ctx context.Context, workspace, spec, tag string) (publicUpgradeBridge, bool, error) {
 	var empty publicUpgradeBridge
 	receipt, receiptHash, err := originalGenerationReceipt(workspace, spec)

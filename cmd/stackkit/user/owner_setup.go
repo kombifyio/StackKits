@@ -1,13 +1,16 @@
 package user
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
+	"github.com/kombifyio/stackkits/internal/remotereach"
 	"github.com/spf13/cobra"
 )
 
@@ -90,7 +93,7 @@ func newOwnerSetupCommand(api householdAPI) *cobra.Command {
 				// A recovery set binds the identity origin it was written under:
 				// after a move only a set of the current origin counts.
 				// Recovery is done only once a written set binds the current
-				// origin; a configured key without a written set is not ready.
+				// origin and the Owner confirmed the offline custody.
 				readiness := identity.RecoverySetReadinessFor(recovery, origin)
 				recoveryDone, recoveryNext := readiness.Ready, "run stackkit break-glass setup --owner-approve (the key and code are shown once)"
 				recoveryDetail := "recovery key and code set up, code issued " + recovery.CodeIssuedAt.UTC().Format("2006-01-02")
@@ -99,8 +102,12 @@ func newOwnerSetupCommand(api householdAPI) *cobra.Command {
 				}
 				switch {
 				case !recovery.Configured:
+				case recovery.AwaitsBrowser:
+					recoveryNext = "confirm the recovery in the Homelab app, or start again here: run " + readiness.Next
 				case moved && recovery.SetIdentityOrigin != origin:
 					recoveryNext = "the identity origin moved to " + origin + " on " + movedAt.UTC().Format("2006-01-02") + ": write a recovery set that binds it (stackkit break-glass write)"
+				case readiness.SetWritten && recovery.SetIdentityOrigin == origin && !readiness.Ready:
+					recoveryNext = "store the recovery key and code offline, then run " + readiness.Next
 				case !readiness.Ready:
 					recoveryNext = "no recovery set is written for " + origin + ": run stackkit break-glass write"
 				}
@@ -145,11 +152,25 @@ func addOwnerReadiness(cmd *cobra.Command, activation localowner.OwnerActivation
 	if err != nil || address.PocketIDOrigin() != activation.Origin {
 		return
 	}
+	// Only a home server has a connector; a Cloud Kit is served by its public
+	// edge, so it reports no remote reach of its own.
+	if _, err := localevidence.LoadBasementRuntimeCustody(root); err == nil {
+		ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
+		data["remoteReach"] = remotereach.Host{Workspace: root, Run: runReadOnly}.Reach(ctx)
+		cancel()
+	}
 	if companion, err := identity.HomeCompanionEnrollmentAddress(root); err == nil {
 		data["companionAddress"] = companion
 	}
 	if recovery, err := identity.LoadRecoveryStatus(root); err == nil {
-		data["recoveryReady"] = identity.RecoverySetReadinessFor(recovery, activation.Origin).Ready
+		readiness := identity.RecoverySetReadinessFor(recovery, activation.Origin)
+		data["recoveryReady"] = readiness.Ready
+		data["recovery"] = map[string]any{
+			"action":        readiness.Action,
+			"acknowledged":  readiness.Acknowledged,
+			"verified":      readiness.SetVerification != "",
+			"offServerCopy": readiness.OffServerCopy,
+		}
 	}
 	binding, err := localevidence.LoadOwnerRuntimeBinding(root)
 	if err != nil || binding.PocketIDSubject == "" {
@@ -158,4 +179,8 @@ func addOwnerReadiness(cmd *cobra.Command, activation localowner.OwnerActivation
 	if _, ready, err := identity.CurrentOwnerDevice(root, binding.PocketIDSubject, time.Now()); err == nil {
 		data["ownerDeviceReady"] = ready
 	}
+}
+
+func runReadOnly(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return exec.CommandContext(ctx, name, args...).Output() // #nosec G204 -- remotereach passes a constant docker read; no shell is used.
 }

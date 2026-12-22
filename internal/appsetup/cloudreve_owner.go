@@ -366,13 +366,6 @@ func (r CloudreveOwnerResult) AccessTokenForHandoff() string {
 	return r.accessToken
 }
 
-// LoginResponseForHandoff returns a defensive copy of the login payload for
-// the legacy browser bridge. Native evidence must use CloudreveOwnerResult,
-// which has no token fields.
-func (r CloudreveOwnerResult) LoginResponseForHandoff() json.RawMessage {
-	return append(json.RawMessage(nil), r.loginPayload...)
-}
-
 // Cleanup invalidates the temporary Cloudreve session through the official
 // refresh-token logout endpoint and then clears all in-memory token material.
 func (r *CloudreveOwnerResult) Cleanup(ctx context.Context, client *http.Client, baseURL string) *skerrors.StackKitError {

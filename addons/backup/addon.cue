@@ -20,9 +20,7 @@
 //   - Kopia (Apache-2.0): client-side encryption, dedup, compression, S3/B2/
 //     SFTP/Hetzner-Storagebox backends, native Web-UI, Repository Server
 //     for multi-host fan-in.
-//   - Restic (BSD-2): the previous engine; supported only as a one-shot
-//     migration importer (`stackkit backup migrate-from-restic`) for two
-//     releases, then removed.
+//   - Restic (BSD-2) was the previous engine and is no longer supported.
 //
 // Offsite providers (unchanged from v1):
 //   - Backblaze B2 (cheapest object storage)
@@ -66,11 +64,8 @@ import "github.com/kombifyio/stackkits/foundation"
 
 	enabled: bool | *true
 
-	// Backup engine. Kopia is the only supported engine going forward.
-	// "restic-import" is a transitional value that triggers a one-shot
-	// migration of an existing Restic repository into Kopia and then
-	// switches to Kopia. See restic-importer.cue.
-	engine: *"kopia" | "restic-import"
+	// Backup engine. Kopia is the only supported engine.
+	engine: "kopia"
 
 	// Backup schedule (cron, host TZ).
 	schedule: string | *"0 2 * * *"

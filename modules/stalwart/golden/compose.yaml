@@ -19,6 +19,9 @@ services:
             - /bin/sh
             - -c
             - 'set -eu; printf ''%s'' ''{"@type":"RocksDb","path":"/var/lib/stalwart/"}'' > /etc/stalwart/config.json; secret=$$(cat "$$STACKKIT_ADMIN_SECRET_FILE"); export STALWART_RECOVERY_ADMIN="admin:$${secret:?}"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json & pid=$$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$$((i+1)); [ "$$i" -lt 90 ] || exit 1; sleep 1; done; printf ''user = "%s"\n'' "$$STALWART_RECOVERY_ADMIN" | curl -fsS -K - -H ''Content-Type: application/json'' -o /tmp/stackkit-seed.json -d ''{"using":["urn:ietf:params:jmap:core","urn:stalwart:jmap"],"methodCalls":[["x:Tracer/get",{"properties":["id"]},"t0"],["x:Tracer/set",{"#destroy":{"resultOf":"t0","name":"x:Tracer/get","path":"/list/*/id"},"create":{"stdout":{"@type":"Stdout","level":"info","ansi":false}}},"t1"],["x:NetworkListener/set",{"create":{"submission":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","tlsImplicit":false}}},"l1"]]}'' http://127.0.0.1:8080/jmap/; grep -q ''"submission":{"id"'' /tmp/stackkit-seed.json; grep -q ''"stdout":{"id"'' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill "$$pid"; wait "$$pid" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json'
+        environment:
+            STACKKIT_ADMIN_SECRET_FILE: /run/secrets/admin-password
+            STALWART_HOSTNAME: mail-server.home.example
         volumes:
             - stalwart-config:/etc/stalwart
             - stalwart-data:/var/lib/stalwart
@@ -28,13 +31,18 @@ services:
             - stackkit-workload-egress
         ports:
             - 127.0.0.1::8080
+            - 25:25/tcp
+            - 465:465/tcp
+            - 587:587/tcp
+            - 993:993/tcp
+            - 4190:4190/tcp
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: mail-server-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
-            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: public
             io.stackkit.route.health-gate-ref: route-mail-server
             io.stackkit.route.id: mail-server-remote-private
             io.stackkit.route.path: /
@@ -50,23 +58,26 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-mail-server-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-mail-server-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-mail-server-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-mail-server-kombify-session.rule: Host(`mail-server.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-mail-server-kombify-session.service: stackkit-mail-server
-            traefik.http.routers.stackkit-mail-server-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-mail-server-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-mail-server-remote.entrypoints: remote
             traefik.http.routers.stackkit-mail-server-remote.rule: Host(`mail-server.home.example`)
             traefik.http.routers.stackkit-mail-server-remote.service: stackkit-mail-server
             traefik.http.routers.stackkit-mail-server.entrypoints: websecure
-            traefik.http.routers.stackkit-mail-server.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-mail-server.rule: Host(`mail-server.home.example`)
             traefik.http.routers.stackkit-mail-server.tls: "true"
             traefik.http.routers.stackkit-mail-server.tls.certresolver: stackkits
             traefik.http.services.stackkit-mail-server.loadbalancer.server.port: "8080"
             traefik.http.services.stackkit-mail-server.loadbalancer.server.scheme: http
+            traefik.tcp.routers.stackkit-mail-server-acme-tls-alpn.entrypoints: websecure
+            traefik.tcp.routers.stackkit-mail-server-acme-tls-alpn.rule: HostSNI(`mail-server.home.example`) && ALPN(`acme-tls/1`)
+            traefik.tcp.routers.stackkit-mail-server-acme-tls-alpn.service: stackkit-mail-server-acme-tls-alpn
+            traefik.tcp.routers.stackkit-mail-server-acme-tls-alpn.tls.passthrough: "true"
+            traefik.tcp.services.stackkit-mail-server-acme-tls-alpn.loadbalancer.server.port: "443"
+        secrets:
+            - source: stalwart-admin-password
+              target: /run/secrets/admin-password
+              uid: "2000"
+              gid: "2000"
+              mode: 256
 networks:
     mail-server-internal:
         internal: true
@@ -77,3 +88,6 @@ networks:
 volumes:
     stalwart-config: {}
     stalwart-data: {}
+secrets:
+    stalwart-admin-password:
+        environment: STACKKIT_SECRET_STALWART_FILE_ADMIN_PASSWORD

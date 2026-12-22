@@ -44,7 +44,18 @@ var (
 	ErrMemberJoinSignature = errors.New("member_join_signature: the member identity join request is not signed by the pinned member key")
 	ErrMemberJoinRenewal   = errors.New("member_join_renewal: Home renews a member identity bundle only for a current, Owner-approved entry and its pinned key")
 	ErrMemberJoinInstall   = errors.New("member_join_renewal_install: the renewal is not a newer bundle of this member signed by the pinned Home key")
+	// ErrMemberNotIdentityJoined is the one renewal refusal that is an
+	// answer: Home has never joined this member's identity, so there is no
+	// bundle to renew yet. The identity join issues its first one.
+	ErrMemberNotIdentityJoined = fmt.Errorf("%w: Home has not joined this member's identity yet (member_not_identity_joined)", ErrMemberJoinRenewal)
 )
+
+// MemberRenewalOutcomeSchema is the document `identity join renew` writes in
+// place of a bundle when the member has not joined Home's identity yet.
+const MemberRenewalOutcomeSchema = "stackkit.homelab-member-renewal-outcome/v1"
+
+// MemberRenewalNotIdentityJoined is that document's one outcome.
+const MemberRenewalNotIdentityJoined = "not-identity-joined"
 
 // HomeMemberJoinRequest is what a Cloud member sends Home to join its
 // identity Authority: its StackInstance and member tuple, the pinned member
@@ -236,10 +247,6 @@ func RenewHomeMemberJoin(root, ownerRef string, issuer fleetmember.HomeVerifier,
 	if !validHomeMemberHostnames(hostnames) {
 		return HomeTrustBundle{}, errors.New("identity: a member's hostnames must be 0 to 32 sorted, unique, lowercase DNS names")
 	}
-	signer, err := loadHomeMemberBundleSigner(root, issuer, now)
-	if err != nil {
-		return HomeTrustBundle{}, err
-	}
 	releasePins, err := fleetmember.LockMemberKeyPins(root)
 	if err != nil {
 		return HomeTrustBundle{}, err
@@ -250,6 +257,15 @@ func RenewHomeMemberJoin(root, ownerRef string, issuer fleetmember.HomeVerifier,
 		return HomeTrustBundle{}, err
 	}
 	defer releaseServers()
+	// A member Home has not joined yet is answered before Home trust and the
+	// device issuer are loaded, which a fresh Home may not have yet.
+	if err := homeMemberFirstContact(root, issuer, stackID, nodeRef, ownerRef, now); err != nil {
+		return HomeTrustBundle{}, err
+	}
+	signer, err := loadHomeMemberBundleSigner(root, issuer, now)
+	if err != nil {
+		return HomeTrustBundle{}, err
+	}
 	servers, index, err := currentHomeMemberEntry(root, issuer, stackID, nodeRef, ownerRef, now)
 	if err != nil {
 		return HomeTrustBundle{}, err
@@ -274,6 +290,39 @@ func RenewHomeMemberJoin(root, ownerRef string, issuer fleetmember.HomeVerifier,
 		return HomeTrustBundle{}, err
 	}
 	return bundle, nil
+}
+
+// homeMemberFirstContact returns ErrMemberNotIdentityJoined only for the one
+// consistent state of a member Home has never joined: a first-contact pin of
+// this stack and node with this Home's valid certificate for the pinned key,
+// and no joined-servers entry of ownerRef, current or removed. It returns nil
+// when ownerRef has an entry, so the renewal goes on to check it, and fails
+// closed with the reason for every other state. The caller holds the pin lock
+// and the joined-servers lock.
+func homeMemberFirstContact(root string, issuer fleetmember.HomeVerifier, stackID, nodeRef, ownerRef string, now time.Time) error {
+	servers, err := loadHomeJoinedServers(root)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if slices.ContainsFunc(servers.Servers, func(entry homeJoinedServer) bool { return entry.Server.OwnerRef == ownerRef }) {
+		return nil
+	}
+	pin, err := fleetmember.ReadMemberKeyPin(root, nodeRef)
+	if err != nil {
+		return err
+	}
+	switch {
+	case pin.State == fleetmember.MemberKeyRevoked || slices.Contains(pin.RevokedKeyIDs, pin.KeyID):
+		return fmt.Errorf("%w: node %s", fleetmember.ErrMemberRevoked, nodeRef)
+	case pin.StackID != stackID || pin.Member.NodeRef != nodeRef:
+		return fmt.Errorf("%w: node %s is pinned for StackInstance %q, not %q", ErrMemberJoinRenewal, nodeRef, pin.StackID, stackID)
+	case pin.State != fleetmember.MemberKeyPinnedFirstContact:
+		return fmt.Errorf("%w: the pin of node %s is %s but Home has no joined-server entry for %s; the registry does not match the pin", ErrMemberJoinRenewal, nodeRef, pin.State, ownerRef)
+	}
+	if _, err := fleetmember.RequirePinnedMemberKey(root, issuer, stackID, pin.Member, pin.KeyID, now); err != nil {
+		return fmt.Errorf("%w: node %s has no valid certificate for its pinned key: %w", ErrMemberJoinRenewal, nodeRef, err)
+	}
+	return fmt.Errorf("%w: %s", ErrMemberNotIdentityJoined, ownerRef)
 }
 
 // currentHomeMemberEntry finds the one current joined-servers entry of
@@ -367,6 +416,48 @@ func InstallHomeJoinRenewal(root string, bundle HomeTrustBundle, now time.Time) 
 	return nil
 }
 
+// signedByPinnedHome reports whether the Home key this member's fleet custody
+// pinned signed bundle.
+func signedByPinnedHome(bundle HomeTrustBundle, custody fleetmember.Custody) bool {
+	public, err := base64.RawStdEncoding.Strict().DecodeString(custody.Verifier.PublicKey)
+	return err == nil && len(public) == ed25519.PublicKeySize &&
+		bundle.Schema == HomeTrustBundleSchema && bundle.OwnerRef == custody.Verifier.OwnerRef &&
+		localevidence.VerifyHomeTrustBundleByPinnedOwner(homeTrustBundleBytes(bundle), bundle.Signature,
+			custody.Verifier.OwnerRef, custody.Verifier.KeyID, ed25519.PublicKey(public)) == nil
+}
+
+// namesMember reports whether bundle was issued for this member's homelab,
+// Site and node.
+func namesMember(bundle HomeTrustBundle, custody fleetmember.Custody) bool {
+	return bundle.Server.OwnerRef == custody.StackID+"/"+custody.Binding.NodeRef &&
+		bundle.Server.SiteRef == custody.Binding.SiteRef && bundle.Server.NodeRef == custody.Binding.NodeRef
+}
+
+// LoadHomeMemberJoinedStatus is LoadHomeJoinedStatus for a fleet member. The
+// installed bundle counts only when the pinned Home key signed it for this
+// member; the state counts only under that bundle's issuer, for this member.
+// A missing bundle is fs.ErrNotExist: Home has not confirmed the member yet.
+func LoadHomeMemberJoinedStatus(root string, custody fleetmember.Custody, now time.Time) (HomeJoinedStatus, error) {
+	bundle, err := LoadHomeJoinedTrust(root)
+	if err != nil {
+		return HomeJoinedStatus{}, err
+	}
+	switch {
+	case !signedByPinnedHome(bundle, custody):
+		err = errors.New("identity: the installed trust is not signed by the pinned Home key")
+	case !namesMember(bundle, custody) || bundle.IntermediateCertificatePEM != "":
+		err = errors.New("identity: the installed trust is not this member's")
+	case bundle.IssuedAt.After(now.Add(HomeClockLeeway)):
+		err = errors.New("identity: the installed trust is issued in the future")
+	default:
+		err = verifyHomeJoinIssuer(bundle)
+	}
+	if err != nil {
+		return HomeJoinedStatus{}, err
+	}
+	return homeJoinedStatus(root, bundle, now), nil
+}
+
 // verifyHomeJoinRenewal is the whole check of a renewal against the installed
 // member bundle and the member custody. Each refusal is ErrMemberJoinInstall
 // with its reason.
@@ -374,12 +465,7 @@ func InstallHomeJoinRenewal(root string, bundle HomeTrustBundle, now time.Time) 
 //nolint:gocyclo // One ordered list of independent refusals.
 func verifyHomeJoinRenewal(bundle, installed HomeTrustBundle, custody fleetmember.Custody, now time.Time) error {
 	refuse := func(reason string) error { return fmt.Errorf("%w: %s", ErrMemberJoinInstall, reason) }
-	public, err := base64.RawStdEncoding.Strict().DecodeString(custody.Verifier.PublicKey)
-	if err != nil || len(public) != ed25519.PublicKeySize {
-		return refuse("the pinned Home key is malformed")
-	}
-	if bundle.Schema != HomeTrustBundleSchema || bundle.OwnerRef != custody.Verifier.OwnerRef || installed.OwnerRef != custody.Verifier.OwnerRef ||
-		localevidence.VerifyHomeTrustBundleByPinnedOwner(homeTrustBundleBytes(bundle), bundle.Signature, custody.Verifier.OwnerRef, custody.Verifier.KeyID, ed25519.PublicKey(public)) != nil {
+	if installed.OwnerRef != custody.Verifier.OwnerRef || !signedByPinnedHome(bundle, custody) {
 		return refuse("signature: not signed by the pinned Home key")
 	}
 	if bundle.IntermediateCertificatePEM != "" || installed.IntermediateCertificatePEM != "" {
@@ -393,12 +479,11 @@ func verifyHomeJoinRenewal(bundle, installed HomeTrustBundle, custody fleetmembe
 		bundle.Server.SiteRef != installed.Server.SiteRef || bundle.Server.NodeRef != installed.Server.NodeRef ||
 		bundle.Server.LANAddress != installed.Server.LANAddress || !same(bundle.ClientKeyThumbprint, installed.ClientKeyThumbprint) ||
 		bundle.IdentityDomain != installed.IdentityDomain || bundle.IdentitySubdomainPrefix != installed.IdentitySubdomainPrefix ||
-		!same(bundle.RootCertificatePEM, installed.RootCertificatePEM) ||
-		bundle.Server.OwnerRef != custody.StackID+"/"+custody.Binding.NodeRef || bundle.Server.SiteRef != custody.Binding.SiteRef ||
-		bundle.Server.NodeRef != custody.Binding.NodeRef {
+		bundle.IdentitySignInHost != installed.IdentitySignInHost ||
+		!same(bundle.RootCertificatePEM, installed.RootCertificatePEM) || !namesMember(bundle, custody) {
 		return refuse("identity: the Authority, member, client key, identity domain or root changed")
 	}
-	address := localevidence.IdentityRuntimeAddress{Domain: bundle.IdentityDomain, SubdomainPrefix: bundle.IdentitySubdomainPrefix}
+	address := bundle.identityAddress()
 	if bundle.Server.Hostnames == nil || !validHomeMemberHostnames(bundle.Server.Hostnames) {
 		return refuse("hostnames: 0 to 32 sorted, unique, lowercase DNS names")
 	}
@@ -419,7 +504,7 @@ func verifyHomeJoinRenewal(bundle, installed HomeTrustBundle, custody fleetmembe
 		return refuse("issuer: the device issuer or Pocket ID pin is invalid")
 	}
 	hub := "https://" + address.ServiceHost("base")
-	if validateHomeOrigin(hub) != nil || bundle.VerificationState != hub+HomeJoinedStatePath || bundle.PocketID.Issuer != address.PocketIDOrigin() {
+	if !validHomeJoinOrigins(bundle, address, hub) {
 		return refuse("origins: the Hub or Pocket ID origin is not the Authority's")
 	}
 	if bundle.AuthorityLANAddress != "" {
@@ -505,7 +590,7 @@ func (s homeMemberBundleSigner) sign(root string, server HomeJoinServer, thumbpr
 			Issuer: s.device.issuer, Audience: s.device.audience, KeyID: s.device.keyID,
 			Key: jose.JSONWebKey{Key: s.device.key, KeyID: s.device.keyID, Algorithm: string(jose.EdDSA), Use: "sig"},
 		},
-		IdentityDomain: s.address.Domain, IdentitySubdomainPrefix: s.address.SubdomainPrefix, AuthorityLANAddress: s.authority.LANSiteAddress,
+		IdentityDomain: s.address.Domain, IdentitySubdomainPrefix: s.address.SubdomainPrefix, IdentitySignInHost: s.address.OwnSignInHost(), AuthorityLANAddress: s.authority.LANSiteAddress,
 		VerificationState: "https://" + s.address.ServiceHost("base") + HomeJoinedStatePath,
 		Server:            server, ClientKeyThumbprint: thumbprint, RequestNonce: nonce,
 		IssuedAt: issued, ExpiresAt: issued.Add(homeMemberJoinLifetime),

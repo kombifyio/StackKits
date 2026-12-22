@@ -3,14 +3,14 @@ package architecturev2renderer
 import (
 	"context"
 	"crypto/sha256"
-	"embed"
 	"encoding/hex"
 	"encoding/json"
-	"io/fs"
 	"path"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
 
 // Private AI image and video (docs/use-case-expansion/ai-agents.md): ComfyUI
@@ -46,27 +46,15 @@ const (
 )
 
 var (
-	//go:embed assets/comfyui/fetch_model.py
-	comfyUIFetchModelScript string
-	//go:embed assets/comfyui/workflows/*.json
-	comfyUIWorkflowTemplates embed.FS
+	comfyUIFetchModelScript = assets.Read("comfyui/fetch_model.py")
 )
 
 // comfyUIConfigFiles are the governed read-only files: the reviewed workflow
 // templates and the model download script. None carries a secret.
 func comfyUIConfigFiles() []selectedPaaSConfigFile {
 	files := []selectedPaaSConfigFile{{Path: ComfyUIModelFetchScriptPath, Body: comfyUIFetchModelScript}}
-	names, err := fs.Glob(comfyUIWorkflowTemplates, "assets/comfyui/workflows/*.json")
-	if err != nil {
-		panic(err)
-	}
-	slices.Sort(names)
-	for _, name := range names {
-		body, err := comfyUIWorkflowTemplates.ReadFile(name)
-		if err != nil {
-			panic(err)
-		}
-		files = append(files, selectedPaaSConfigFile{Path: comfyUIWorkflowDir + "/" + path.Base(name), Body: string(body)})
+	for _, name := range assets.ComfyUIWorkflows() {
+		files = append(files, selectedPaaSConfigFile{Path: comfyUIWorkflowDir + "/" + path.Base(name), Body: assets.Read(name)})
 	}
 	return files
 }

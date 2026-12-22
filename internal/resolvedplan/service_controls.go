@@ -65,7 +65,7 @@ func resolveModuleServiceControls(moduleID string, contract map[string]any) ([]a
 		if err != nil {
 			return nil, err
 		}
-		if adapter != "compose" && adapter != "komodo" {
+		if adapter != "compose" {
 			return nil, fail(ErrContractConflict, controlPath+".adapter", "unsupported service-control adapter %q", adapter)
 		}
 		runtimeRef, err := stringField(control, controlPath, "runtimeRef")

@@ -294,7 +294,7 @@ func reachDomain(root string) (string, error) {
 	}
 	domain := strings.ToLower(address.Domain)
 	if address.SubdomainPrefix != "" || reservedHomelabName(domain) {
-		return "", fmt.Errorf("reach: %s is local-only; a local-only homelab has no remote reach path (use the VPN add-on)", domain)
+		return "", fmt.Errorf("reach: %s is local-only and has no remote reach path; switch it to remote access with the Owner-approved `stackkit user owner migrate-domain`, or use the VPN add-on", domain)
 	}
 	return domain, nil
 }

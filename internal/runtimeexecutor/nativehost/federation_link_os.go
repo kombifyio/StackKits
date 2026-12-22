@@ -3,6 +3,7 @@ package nativehost
 import (
 	"bytes"
 	"context"
+	"crypto/ecdh"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"reflect"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,6 +20,10 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 )
+
+// linkHandshakeWait bounds how long Verify waits for the peer: one keepalive
+// interval of Home (25 s) and one handshake retry (5 s).
+const linkHandshakeWait = 30 * time.Second
 
 type OSFederationLinkOperations struct {
 	root string
@@ -99,6 +105,9 @@ func overlayPolicyScoped(p FederationLinkApplyPolicy) bool {
 		!p.Overlay.AdvertiseDefaultRoute && !p.Overlay.AdvertisePrivateSubnets && !p.Overlay.AllowBroadRoutes
 }
 
+// EstablishInterSiteLink configures and activates this node's half of the
+// link and reads the configuration back. It does not wait for the peer: the
+// other Site may not have applied yet, so the handshake belongs to Verify.
 func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context, p FederationLinkApplyPolicy) (result FederationLinkObservation, err error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -116,7 +125,7 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	if err := o.ensureInterface(ctx, record); err != nil {
 		return result, err
 	}
-	if err := o.verifyInterface(ctx, record, false, 0); err != nil {
+	if err := o.verifyInterface(ctx, record, false); err != nil {
 		return result, err
 	}
 	if err := o.reconcileObsolete(ctx, p); err != nil {
@@ -147,22 +156,7 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	if _, err = o.run(ctx, nil, "ip", "route", "add", record.Peer.Address+"/32", "dev", name); err != nil {
 		return result, err
 	}
-	// Both Sites may apply concurrently. Wait only for the first authenticated
-	// WireGuard handshake, with a bounded bootstrap window; no ready receipt is
-	// emitted while the other Site is still down.
-	wait, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	for {
-		if err = o.verifyInterface(wait, record, true, time.Duration(p.Partition.MaxStaleVerificationSeconds)*time.Second); err == nil {
-			break
-		}
-		select {
-		case <-wait.Done():
-			return result, fmt.Errorf("federation: initial peer handshake unavailable: %w", err)
-		case <-time.After(200 * time.Millisecond):
-		}
-	}
-	return o.observe(ctx, p, "established")
+	return o.observe(ctx, p, FederationLinkConfigured)
 }
 
 // installGuardAndActivate installs the guard and marks the custody active
@@ -208,18 +202,6 @@ func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context
 	return setFederationLinkActivationLocked(o.root, record.FabricRef, true)
 }
 
-func (o *OSFederationLinkOperations) RemoveObsoleteInterSiteLink(ctx context.Context, p FederationLinkExpectation) (FederationLinkObservation, error) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if _, err := o.custodyRecord(p); err != nil {
-		return FederationLinkObservation{}, err
-	}
-	if err := o.reconcileObsolete(ctx, p); err != nil {
-		return FederationLinkObservation{}, err
-	}
-	return o.observe(ctx, p, "obsolete-removed")
-}
-
 func (o *OSFederationLinkOperations) reconcileObsolete(ctx context.Context, p FederationLinkExpectation) error {
 	id, err := loadLinkLocalIdentity(o.root)
 	if err != nil {
@@ -241,14 +223,12 @@ func (o *OSFederationLinkOperations) reconcileObsolete(ctx context.Context, p Fe
 	return nil
 }
 
+// VerifyInterSiteLink reads this node's half of the link back and requires a
+// handshake with the bound peer. It changes nothing.
 func (o *OSFederationLinkOperations) VerifyInterSiteLink(ctx context.Context, p FederationLinkExpectation) (FederationLinkObservation, error) {
-	return o.verify(ctx, p, "ready")
-}
-
-func (o *OSFederationLinkOperations) verify(ctx context.Context, p FederationLinkExpectation, status string) (FederationLinkObservation, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	return o.observe(ctx, p, status)
+	return o.observe(ctx, p, FederationLinkHandshakeVerified)
 }
 
 // stopInterSiteLink takes down an obsolete link this node activated, reads
@@ -293,9 +273,15 @@ func (o *OSFederationLinkOperations) stopInterSiteLink(ctx context.Context, fabr
 // interface when it is missing, and otherwise reconciles key, listen port,
 // peer set and address to the custody in force. An interface this call
 // created is deleted again when configuring it fails, so no half-created
-// interface is left behind.
+// interface is left behind. A stored key that is not the one the custody
+// signed is refused before the host is touched.
 func (o *OSFederationLinkOperations) ensureInterface(ctx context.Context, record federationLinkCustody) (err error) {
 	name := WireGuardFabricInterface(record.FabricRef)
+	key, err := o.boundPrivateKey(record)
+	if err != nil {
+		return err
+	}
+	clear(key)
 	if err := o.refuseTunnelCollision(ctx, name, record.Local.Address, record.Peer.Address); err != nil {
 		return err
 	}
@@ -328,7 +314,7 @@ func (o *OSFederationLinkOperations) configureInterface(ctx context.Context, nam
 		return err
 	}
 	if strings.TrimSpace(string(current)) != record.Local.PublicKey {
-		if err := o.setPrivateKey(ctx, name, record.FabricRef); err != nil {
+		if err := o.setPrivateKey(ctx, name, record); err != nil {
 			return err
 		}
 		current, err = o.run(ctx, nil, "wg", "show", name, "public-key")
@@ -369,10 +355,25 @@ func (o *OSFederationLinkOperations) configureInterface(ctx context.Context, nam
 	return o.reconcileAddress(ctx, name, record.Local.Address)
 }
 
+// boundPrivateKey reads the stored private key and requires its public half to
+// be the one in the signed custody. The caller clears the returned key.
+func (o *OSFederationLinkOperations) boundPrivateKey(record federationLinkCustody) ([]byte, error) {
+	key, err := readWireGuardKey(o.root, record.FabricRef)
+	if err != nil {
+		return nil, err
+	}
+	private, err := ecdh.X25519().NewPrivateKey(key)
+	if err != nil || base64.StdEncoding.EncodeToString(private.PublicKey().Bytes()) != record.Local.PublicKey {
+		clear(key)
+		return nil, errors.New("federation: the stored WireGuard key is not the one the link custody signed")
+	}
+	return key, nil
+}
+
 // setPrivateKey hands the confined key to wg on stdin, so it never appears in
 // an argument, a path wg would reopen, or a Go string.
-func (o *OSFederationLinkOperations) setPrivateKey(ctx context.Context, name, fabricRef string) error {
-	key, err := readWireGuardKey(o.root, fabricRef)
+func (o *OSFederationLinkOperations) setPrivateKey(ctx context.Context, name string, record federationLinkCustody) error {
+	key, err := o.boundPrivateKey(record)
 	if err != nil {
 		return err
 	}
@@ -561,7 +562,10 @@ func parseRouteDestination(dst string) (netip.Prefix, bool) {
 	return netip.PrefixFrom(addr, 32), true
 }
 
-func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, record federationLinkCustody, active bool, maxHandshakeAge time.Duration) error {
+// verifyInterface proves the interface carries exactly the bound peer, its /32
+// and no other route; active also requires what activation adds: the peer
+// route and this node's own end of the interface.
+func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, record federationLinkCustody, active bool) error {
 	name := WireGuardFabricInterface(record.FabricRef)
 	peerKey, peerAddress := record.Peer.PublicKey, record.Peer.Address
 	if !validWireGuardPublicKey(peerKey) {
@@ -596,11 +600,98 @@ func (o *OSFederationLinkOperations) verifyInterface(ctx context.Context, record
 	if !peerRoute {
 		return errors.New("federation: adopted peer route is absent")
 	}
-	raw, err = o.run(ctx, nil, "wg", "show", name, "latest-handshakes")
+	return o.verifyLocalInterface(ctx, name, record)
+}
+
+// verifyLocalInterface proves this node's own end: the custody's public key,
+// exactly the bound /32 as IPv4 address, a WireGuard interface that is up, and
+// on the Cloud the bound listen port.
+func (o *OSFederationLinkOperations) verifyLocalInterface(ctx context.Context, name string, record federationLinkCustody) error {
+	raw, err := o.run(ctx, nil, "wg", "show", name, "public-key")
 	if err != nil {
 		return err
 	}
-	return freshLinkHandshake(raw, peerKey, maxHandshakeAge)
+	if strings.TrimSpace(string(raw)) != record.Local.PublicKey {
+		return errors.New("federation: interface key does not match the bound public key")
+	}
+	if record.SiteKind == "cloud" {
+		if raw, err = o.run(ctx, nil, "wg", "show", name, "listen-port"); err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(raw)) != strconv.Itoa(int(record.ListenPort)) {
+			return errors.New("federation: interface does not listen on the bound UDP port")
+		}
+	}
+	if raw, err = o.run(ctx, nil, "ip", "-j", "-d", "addr", "show", "dev", name); err != nil {
+		return err
+	}
+	return localInterfaceBound(raw, name, record.Local.Address)
+}
+
+func localInterfaceBound(raw []byte, name, local string) error {
+	var links []struct {
+		Name     string   `json:"ifname"`
+		Flags    []string `json:"flags"`
+		LinkInfo struct {
+			Kind string `json:"info_kind"`
+		} `json:"linkinfo"`
+		Addresses []struct {
+			Family string `json:"family"`
+			Local  string `json:"local"`
+			Prefix int    `json:"prefixlen"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal(raw, &links); err != nil {
+		return fmt.Errorf("federation: interface state cannot be read: %w", err)
+	}
+	if len(links) != 1 || links[0].Name != name || links[0].LinkInfo.Kind != "wireguard" {
+		return errors.New("federation: the link's WireGuard interface is absent")
+	}
+	if !slices.Contains(links[0].Flags, "UP") {
+		return errors.New("federation: the link's interface is down")
+	}
+	bound := false
+	for _, address := range links[0].Addresses {
+		if address.Family != "inet" {
+			continue
+		}
+		if address.Local != local || address.Prefix != 32 {
+			return errors.New("federation: interface holds an undeclared address")
+		}
+		bound = true
+	}
+	if !bound {
+		return errors.New("federation: the bound tunnel address is absent from the interface")
+	}
+	return nil
+}
+
+// verifyHandshake requires a handshake of the bound peer within maxAge. It
+// waits up to linkHandshakeWait, because Home may start its next attempt only
+// with its next keepalive; that deadline also bounds each read.
+func (o *OSFederationLinkOperations) verifyHandshake(ctx context.Context, record federationLinkCustody, maxAge time.Duration) error {
+	name := WireGuardFabricInterface(record.FabricRef)
+	wait, cancel := context.WithTimeout(ctx, linkHandshakeWait)
+	defer cancel()
+	last := errors.New("federation: authenticated peer handshake absent")
+	for {
+		raw, err := o.run(wait, nil, "wg", "show", name, "latest-handshakes")
+		if err == nil {
+			if last = freshLinkHandshake(raw, record.Peer.PublicKey, maxAge); last == nil {
+				return nil
+			}
+		} else if wait.Err() == nil {
+			return err
+		}
+		select {
+		case <-wait.Done():
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			return fmt.Errorf("%w (%v)", ErrLinkHandshakeTimeout, last)
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // linkPeerRoute reads the interface's routes: only the peer /32 and local
@@ -643,19 +734,70 @@ func freshLinkHandshake(raw []byte, peerKey string, maxAge time.Duration) error 
 	return nil
 }
 
-// observe reads the custody in force (pin and lease checked) and proves the
-// kernel matches it: the guard with the lease's expiry, then the interface
-// with a fresh handshake.
-func (o *OSFederationLinkOperations) observe(ctx context.Context, p FederationLinkExpectation, status string) (FederationLinkObservation, error) {
+var errLinkCustodyChanged = errors.New("federation: the link custody changed during verification; verify again")
+
+// activeCustodyRecord is custodyRecord (policy, binding, member pin and lease
+// in force now) of an activated link.
+func (o *OSFederationLinkOperations) activeCustodyRecord(p FederationLinkExpectation) (federationLinkCustody, error) {
 	record, err := o.custodyRecord(p)
+	if err == nil && !record.Activated {
+		err = errors.New("federation: this node's link custody is not activated; run apply")
+	}
+	return record, err
+}
+
+// proveLocalLink proves the kernel matches the custody in force: the guard
+// with the lease's expiry, then the interface. The host reads can outlive the
+// lease, the member pin or the binding, so the custody is checked again after
+// the last of them.
+func (o *OSFederationLinkOperations) proveLocalLink(ctx context.Context, p FederationLinkExpectation) (federationLinkCustody, error) {
+	record, err := o.activeCustodyRecord(p)
+	if err != nil {
+		return record, err
+	}
+	if err := o.verifyGuard(ctx, record, time.Now()); err != nil {
+		return record, err
+	}
+	if err := o.verifyInterface(ctx, record, true); err != nil {
+		return record, err
+	}
+	current, err := o.activeCustodyRecord(p)
+	if err != nil {
+		return current, err
+	}
+	if !sameLinkBinding(current, record) {
+		return current, errLinkCustodyChanged
+	}
+	return current, nil
+}
+
+// observe proves this node's half of the link, and for a handshake-verified
+// status also the peer's fresh handshake. The wait for that handshake can
+// outlive the lease, the member pin or the binding, so the local half is
+// proven again after it, also when no handshake came: a timeout is reported
+// only for a half that still holds. It reads nothing about publications: a stack without
+// them has the same link.
+func (o *OSFederationLinkOperations) observe(ctx context.Context, p FederationLinkExpectation, status string) (FederationLinkObservation, error) {
+	record, err := o.proveLocalLink(ctx, p)
 	if err != nil {
 		return FederationLinkObservation{}, err
 	}
-	if err := o.verifyGuard(ctx, record, time.Now()); err != nil {
-		return FederationLinkObservation{}, err
-	}
-	if err := o.verifyInterface(ctx, record, true, time.Duration(p.Partition.MaxStaleVerificationSeconds)*time.Second); err != nil {
-		return FederationLinkObservation{}, err
+	peerProven := status == FederationLinkHandshakeVerified
+	if peerProven {
+		handshakeErr := o.verifyHandshake(ctx, record, time.Duration(p.Partition.MaxStaleVerificationSeconds)*time.Second)
+		if handshakeErr != nil && !errors.Is(handshakeErr, ErrLinkHandshakeTimeout) {
+			return FederationLinkObservation{}, handshakeErr
+		}
+		current, err := o.proveLocalLink(ctx, p)
+		if err != nil {
+			return FederationLinkObservation{}, err
+		}
+		if !sameLinkBinding(current, record) {
+			return FederationLinkObservation{}, errLinkCustodyChanged
+		}
+		if handshakeErr != nil {
+			return FederationLinkObservation{}, handshakeErr
+		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	return FederationLinkObservation{
@@ -667,8 +809,8 @@ func (o *OSFederationLinkOperations) observe(ctx context.Context, p FederationLi
 		OverlayContractRef: p.Overlay.ContractRef, Implementation: p.Overlay.Implementation, Initiation: p.Overlay.Initiation, TrafficMode: p.Overlay.TrafficMode,
 		OnCloudLoss: p.Partition.OnCloudLoss, OnLinkLoss: p.Partition.OnLinkLoss, CloudEdge: p.Partition.CloudEdge,
 		MaxStaleVerificationSeconds: p.Partition.MaxStaleVerificationSeconds, LocalIdentityAuthorityAvailable: true, DenyNewCrossSiteSessions: true,
-		LocalAgentConfigured: true, PeerAuthenticated: true, CustodyVerified: true, InitiatesLink: record.SiteKind == "home", AcceptsOnlyAuthenticatedPeers: true,
-		OutboundEstablished: true, DeclaredFlowsOnly: true, DefaultDeny: true, LocalAuthorityContinues: true, NewCrossSiteSessionsFailClosed: true,
+		LocalAgentConfigured: true, PeerAuthenticated: peerProven, CustodyVerified: true, InitiatesLink: record.SiteKind == "home", AcceptsOnlyAuthenticatedPeers: true,
+		OutboundEstablished: peerProven, DeclaredFlowsOnly: true, DefaultDeny: true, LocalAuthorityContinues: true, NewCrossSiteSessionsFailClosed: true,
 	}, nil
 }
 

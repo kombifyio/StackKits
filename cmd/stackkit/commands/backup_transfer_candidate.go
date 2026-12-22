@@ -95,7 +95,7 @@ func runApplicationTransferCandidate(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if !slices.Equal(added, workloads) {
-		return errors.New("the receiving candidate must add exactly the source applications; the destination already selects one of them")
+		return errors.New("the receiving candidate must add exactly the source applications; the destination already selects one of them. A move between nodes of this StackSpec is stackkit backup relocate-candidate")
 	}
 	file, err := os.OpenFile(output, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- The operator selects the baseline StackSpec and explicitly names the new private candidate file.
 	if err != nil {

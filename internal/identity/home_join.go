@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -316,6 +317,15 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 	if err := check(); err != nil {
 		return HomeTrustBundle{}, err
 	}
+	// A removed server whose sign-in clients could not be deleted then does not
+	// return with them: they end before it is current again.
+	if servers, loadErr := loadHomeJoinedServers(root); loadErr == nil && slices.ContainsFunc(servers.Servers, func(entry homeJoinedServer) bool {
+		return entry.Removed && entry.Server.OwnerRef == request.Server.OwnerRef
+	}) {
+		if _, err := endHomeJoinedClients(ctx, root, request.Server); err != nil {
+			return HomeTrustBundle{}, fmt.Errorf("identity: the sign-in clients of the removed server are not confirmed deleted: %w", err)
+		}
+	}
 	der, err := localevidence.IssueHomeJoinIntermediate(root, localevidence.HomeJoinIntermediateRequest{
 		CommonName: "StackKits intermediate " + request.Server.NodeRef, PublicKey: public,
 		Permitted: request.Server.Hostnames, Excluded: excluded,
@@ -335,7 +345,7 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 			Issuer: issuer.issuer, Audience: issuer.audience, KeyID: issuer.keyID,
 			Key: jose.JSONWebKey{Key: issuer.key, KeyID: issuer.keyID, Algorithm: string(jose.EdDSA), Use: "sig"},
 		},
-		IdentityDomain: address.Domain, IdentitySubdomainPrefix: address.SubdomainPrefix, AuthorityLANAddress: authority.LANSiteAddress,
+		IdentityDomain: address.Domain, IdentitySubdomainPrefix: address.SubdomainPrefix, IdentitySignInHost: address.OwnSignInHost(), AuthorityLANAddress: authority.LANSiteAddress,
 		VerificationState: "https://" + address.ServiceHost("base") + HomeJoinedStatePath,
 		Server:            request.Server, ClientKeyThumbprint: request.ClientKey.KeyID, RequestNonce: request.Nonce,
 		IntermediateCertificatePEM: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})),
@@ -355,6 +365,9 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 // LAN enrollment listener.
 func homeJoinIdentityNames(address localevidence.IdentityRuntimeAddress) []string {
 	names := []string{address.ServiceHost("id"), address.ServiceHost("base"), address.ServiceHost("auth")}
+	if host := address.OwnSignInHost(); host != "" {
+		names = append(names, host)
+	}
 	if homeJoinHostname.MatchString(HomeEnrollmentServerName) {
 		names = append(names, HomeEnrollmentServerName)
 	}

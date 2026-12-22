@@ -265,12 +265,7 @@ func validateSourceProjection(source Source) error {
 	if err != nil {
 		return err
 	}
-	var expected Source
-	if source.CoreModuleRef == "" {
-		expected, err = GovernedSourceWithApplicationVolumesAndRuntimes(applications, runtimes)
-	} else {
-		expected, err = GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule(source.CoreModuleRef, applications, runtimes)
-	}
+	expected, err := GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule(source.CoreModuleRef, applications, runtimes)
 	if err != nil {
 		return err
 	}

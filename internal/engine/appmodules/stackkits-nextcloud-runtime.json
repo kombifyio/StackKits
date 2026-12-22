@@ -1,0 +1,256 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-nextcloud-runtime",
+  "workloadRef": "files",
+  "alternativeRef": "nextcloud",
+  "release": "35.0.3-apache",
+  "entryComponent": "nextcloud",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "files",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "nextcloud-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Custody secret slot database-password for nextcloud"
+    },
+    "owner-password": {
+      "purpose": "Custody secret slot owner-password for nextcloud"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "nextcloud",
+        "volumeRef": "html"
+      },
+      {
+        "componentRef": "nextcloud-postgres",
+        "volumeRef": "database"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "nextcloud-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "nextcloud",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/nextcloud:35.0.3-apache",
+        "digest": "sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"
+      ],
+      "dependsOn": [
+        "nextcloud-postgres",
+        "nextcloud-valkey"
+      ],
+      "dependsOnConditions": {
+        "nextcloud-postgres": "service_healthy",
+        "nextcloud-valkey": "service_healthy"
+      },
+      "environment": {
+        "NEXTCLOUD_ADMIN_USER": "owner",
+        "OVERWRITEPROTOCOL": "https",
+        "POSTGRES_DB": "nextcloud",
+        "POSTGRES_HOST": "nextcloud-postgres",
+        "POSTGRES_USER": "nextcloud",
+        "REDIS_HOST": "nextcloud-valkey",
+        "TRUSTED_PROXIES": "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16"
+      },
+      "secretEnvironment": {
+        "NEXTCLOUD_ADMIN_PASSWORD": "owner-password",
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "environmentFromRoute": {
+        "NEXTCLOUD_TRUSTED_DOMAINS": "https-trusted-authorities",
+        "OVERWRITEHOST": "https-authority"
+      },
+      "companions": [
+        {
+          "alternativeRef": "euro-office",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": [
+            "nextcloud"
+          ],
+          "workloadRef": "files-office"
+        }
+      ],
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "html",
+          "target": "/var/www/html",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "nextcloud-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/status.php",
+        "port": 80
+      },
+      "resources": {
+        "memoryLimit": "3g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "SSL_CERT_FILE",
+            "CURL_CA_BUNDLE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "callbackURLs": [
+            "{{origin}}/apps/oidc_login/oidc",
+            "{{origin}}/index.php/apps/oidc_login/oidc"
+          ],
+          "environment": {
+            "OVERWRITECLIURL": "{{origin}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "nextcloud-postgres",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:18",
+        "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "nextcloud",
+        "POSTGRES_USER": "nextcloud"
+      },
+      "secretEnvironment": {
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "nextcloud-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-h",
+          "127.0.0.1",
+          "-U",
+          "nextcloud",
+          "-d",
+          "nextcloud"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "nextcloud-valkey",
+      "role": "cache",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/valkey/valkey:9-alpine",
+        "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+      },
+      "command": [
+        "valkey-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "cache",
+          "target": "/data",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "nextcloud-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "valkey-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

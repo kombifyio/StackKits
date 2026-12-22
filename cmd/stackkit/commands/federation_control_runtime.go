@@ -114,11 +114,16 @@ func init() {
 		options := architectureV2ExecutionCLIOptions{planPath: localPlan, expectedPlanHash: expectedHash, inventoryPath: inventoryPath, context: cmd.Context()}
 		options.verifiedPlanSink = func(p generationartifact.VerifiedPlan) error { return p.RequireExpectedPlanHash(expectedHash) }
 		options.inspectionSink = func(p generationartifact.PlanInspection) error { return json.NewEncoder(cmd.OutOrStdout()).Encode(p) }
-		options.verifySink = func(p architectureV2VerifyReport) error { return json.NewEncoder(cmd.OutOrStdout()).Encode(p) }
+		// Verify can fail after its report, so the report is written only on
+		// success: stdout carries one JSON document.
+		var verified *architectureV2VerifyReport
+		options.verifySink = func(p architectureV2VerifyReport) error { verified = &p; return nil }
 		gate := newArchitectureV2ExecutionGate()
-		gate.rejectV1 = true
 		if handled, err := gate.preflight(getWorkDir(), specFile, architectureV2ExecutionMode(localAction), options); handled {
-			return err
+			if err != nil || verified == nil {
+				return err
+			}
+			return json.NewEncoder(cmd.OutOrStdout()).Encode(verified)
 		}
 		return errors.New("native Architecture v2 plan required; no legacy execution fallback")
 	}}

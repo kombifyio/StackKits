@@ -1,0 +1,311 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-immich-runtime",
+  "workloadRef": "photos",
+  "alternativeRef": "immich",
+  "release": "v3.3.6",
+  "entryComponent": "immich-server",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": true,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [
+      "immich-postgres-init"
+    ],
+    "optionalAppsetupRef": "setup/immich-owner-bootstrap"
+  },
+  "route": {
+    "serviceRef": "photos",
+    "targetPort": 2283,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "immich-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Immich PostgreSQL password shared by the server, the database and its init job"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "immich-server",
+        "volumeRef": "library"
+      },
+      {
+        "componentRef": "immich-postgres",
+        "volumeRef": "database"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "immich-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "immich-server",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/immich-app/immich-server:v3.3.6",
+        "digest": "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"
+      },
+      "dependsOn": [
+        "immich-machine-learning",
+        "immich-postgres-init",
+        "immich-valkey"
+      ],
+      "environment": {
+        "DB_DATABASE_NAME": "immich",
+        "DB_HOSTNAME": "immich-postgres",
+        "DB_PORT": "5432",
+        "DB_USERNAME": "immich",
+        "IMMICH_MACHINE_LEARNING_URL": "http://immich-machine-learning:3003",
+        "REDIS_HOSTNAME": "immich-valkey",
+        "REDIS_PORT": "6379"
+      },
+      "secretEnvironment": {
+        "DB_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "library",
+          "target": "/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "immich-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/api/server/ping",
+        "port": 2283
+      },
+      "resources": {
+        "memoryLimit": "3g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "NODE_EXTRA_CA_CERTS"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "callbackURLs": [
+            "{{origin}}/auth/login",
+            "{{origin}}/user-settings",
+            "app.immich:///oauth-callback",
+            "https://kombify.io/app/immich-oauth"
+          ],
+          "environment": {
+            "IMMICH_CONFIG_FILE": "/etc/stackkit/immich.json"
+          },
+          "configuration": {
+            "target": "/etc/stackkit/immich.json",
+            "body": "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+          }
+        }
+      }
+    },
+    {
+      "id": "immich-machine-learning",
+      "role": "machine-learning",
+      "lifecycle": "daemon",
+      "healthFailure": "degraded",
+      "image": {
+        "ref": "ghcr.io/immich-app/immich-machine-learning:v3.3.4",
+        "digest": "sha256:1ab8674e7cec41009abb3812de62a16cc1917e73d486233a5471b048d26fc14d"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "model-cache",
+          "target": "/cache",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "immich-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "python3",
+          "healthcheck.py"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "3g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "immich-postgres",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
+        "digest": "sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "immich",
+        "POSTGRES_INITDB_ARGS": "--data-checksums",
+        "POSTGRES_USER": "immich"
+      },
+      "secretEnvironment": {
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "immich-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-U",
+          "immich",
+          "-d",
+          "postgres"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s",
+        "startInterval": "5s"
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "immich-postgres-init",
+      "role": "database-init",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0",
+        "digest": "sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23"
+      },
+      "command": [
+        "sh",
+        "-c",
+        "until pg_isready -h immich-postgres -U immich -d postgres; do sleep 1; done; psql -h immich-postgres -U immich -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'immich'\" | grep -q 1 || createdb -h immich-postgres -U immich immich"
+      ],
+      "dependsOn": [
+        "immich-postgres"
+      ],
+      "environment": {
+        "PGUSER": "immich"
+      },
+      "secretEnvironment": {
+        "PGPASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "immich-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "resources": {
+        "memoryLimit": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "immich-valkey",
+      "role": "cache",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/valkey/valkey:9",
+        "digest": "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"
+      },
+      "command": [
+        "valkey-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "immich-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "redis-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

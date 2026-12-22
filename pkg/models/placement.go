@@ -33,16 +33,6 @@ func NormalizePlacementMode(mode string) string {
 	return m
 }
 
-// IsKnownPlacementMode reports whether mode is one of the three axis values.
-func IsKnownPlacementMode(mode string) bool {
-	switch NormalizePlacementMode(mode) {
-	case PlacementLocalOnly, PlacementStandard, PlacementManaged:
-		return true
-	default:
-		return false
-	}
-}
-
 // EffectivePlacementMode resolves the effective mode: spec value → default.
 func (s *StackSpec) EffectivePlacementMode() string {
 	if s == nil {

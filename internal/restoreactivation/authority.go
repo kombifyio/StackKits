@@ -51,26 +51,18 @@ type coreBackupSource struct {
 	composeOutputRef string
 	policyOutputRef  string
 	runtimeDir       string
-	// explicitCoreRef requires the source policy to name its Core module; only
-	// the pre-profile Full-Core Basement policy may omit it.
-	explicitCoreRef bool
 }
 
 var coreBackupSources = []coreBackupSource{{
 	kitSlug: "basement-kit", moduleID: localbackuppolicy.CoreModuleRef,
-	composeOutputRef: "platform/basement-core/compose.yaml",
-	policyOutputRef:  "home/backup/kopia-source-policy.json",
-	runtimeDir:       ".stackkit/runtime/basement-core",
-}, {
-	kitSlug: "basement-kit", moduleID: localbackuppolicy.CoreLiteModuleRef,
 	composeOutputRef: "platform/basement-core-lite/compose.yaml",
 	policyOutputRef:  "home/backup/kopia-source-policy-lite.json",
-	runtimeDir:       ".stackkit/runtime/basement-core", explicitCoreRef: true,
+	runtimeDir:       ".stackkit/runtime/basement-core",
 }, {
 	kitSlug: "cloud-kit", moduleID: localbackuppolicy.CloudCoreModuleRef,
 	composeOutputRef: "platform/cloud-core-standalone/compose.yaml",
 	policyOutputRef:  "cloud/backup/kopia-source-policy.json",
-	runtimeDir:       ".stackkit/runtime/cloud-core-standalone", explicitCoreRef: true,
+	runtimeDir:       ".stackkit/runtime/cloud-core-standalone",
 }}
 
 func coreBackupSourceForModule(moduleID string) (coreBackupSource, bool) {
@@ -83,7 +75,7 @@ func coreBackupSourceForModule(moduleID string) (coreBackupSource, bool) {
 }
 
 // coreBackupSourceForProject returns the source that owns a core Compose
-// project; Full-Core and CoreLite share one project and one runtime directory.
+// project.
 func coreBackupSourceForProject(project string) (coreBackupSource, bool) {
 	for _, source := range coreBackupSources {
 		if source.composeProject() == project {
@@ -418,9 +410,7 @@ func deriveSourcePolicy(core map[string]any, profile coreBackupSource, stagingRo
 		text(source, "containerPath") == "" || text(source, "hostPath") == "" || source["readOnly"] != true {
 		return nil, "", errors.New("restoreactivation: backup source authority is incomplete")
 	}
-	boundCoreModuleID := text(source, "coreModuleRef")
-	if (boundCoreModuleID != "" && boundCoreModuleID != profile.moduleID) ||
-		(profile.explicitCoreRef && boundCoreModuleID != profile.moduleID) {
+	if text(source, "coreModuleRef") != profile.moduleID {
 		return nil, "", errors.New("restoreactivation: backup source authority is not bound to the selected core profile")
 	}
 	managed, err := stringArray(source, "managedVolumeNames")
@@ -619,7 +609,7 @@ type standaloneComposeApplicationBinding struct {
 
 // deriveStandaloneComposeApplications selects only the local adapter rows
 // whose CUE-owned lifecycle projection explicitly advertises backup/restore.
-// Coolify, Komodo, and any unknown delivery remain outside this authority.
+// Coolify and any unknown delivery remain outside this authority.
 func deriveStandaloneComposeApplications(
 	workspaceRoot string,
 	plan map[string]any,

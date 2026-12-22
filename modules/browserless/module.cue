@@ -93,3 +93,52 @@ Contract: foundation.#ModuleContract & {
 		output: description: "Browserless / Playwright dashboard"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of Browserless (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-browserless-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-browserless-runtime"
+	workloadRef:    "dev-browser-testing"
+	alternativeRef: "browserless"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "browserless"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	route: {
+		serviceRef:        "dev-browser-testing"
+		targetPort:        3000
+		upstreamProtocol:  "http"
+		ingressAuth:       "native"
+		healthRef:         "browserless-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {
+		"token": purpose: "Access token of the browser API"
+	}
+	networks: "browserless-internal": {}
+	components: [
+		{
+			id:        "browserless"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["browserless"]
+			environment: {
+				CONCURRENT: "4"
+				HOST:       "0.0.0.0"
+				PORT:       "3000"
+				TIMEOUT:    "60000"
+			}
+			secretEnvironment: {
+				TOKEN: "token"
+			}
+			networks: ["browserless-internal"]
+			egress: true
+			health: {kind: "http", path: "/.well-known/appspecific/com.chrome.devtools.json", port: 3000}
+			resources: {memoryLimit: "2g", memoryReservation: "1g", cpus: 2}
+			labels: {}
+			traits: {}
+		},
+	]
+}

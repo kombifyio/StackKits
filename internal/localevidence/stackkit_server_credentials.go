@@ -65,6 +65,58 @@ func EnsureStackKitServerCredentials(workspaceRoot string) (StackKitServerCreden
 	}, nil
 }
 
+// stackKitServerHubLANCredentialFile is the Basement core's Hub LAN
+// credential: the core router presents it only on its LAN-gated Hub router,
+// and the Hub's LAN-only routes refuse a request without it (StackKits
+// platform-c0udeo). The server reads it through --hub-lan-credential-file.
+const stackKitServerHubLANCredentialFile = "hub-lan-credential"
+
+// HomeHubLANRouterPolicyRelDir and HomeHubLANRouterPolicyFile locate the
+// router's copy of the credential: the file-provider middleware Apply writes
+// into the core router's private policy directory. It is removed together
+// with the custody copy.
+const (
+	HomeHubLANRouterPolicyRelDir = ".stackkit/runtime/basement-core/router-tls"
+	HomeHubLANRouterPolicyFile   = "hub-lan-listener.yaml"
+)
+
+// EnsureHomeHubLANCredential mints the Hub LAN credential once (32 bytes of
+// crypto/rand, base64url) into the owner-only stackkit-server custody and
+// returns its value for the router projection. An existing credential is
+// kept, so a re-apply never rotates it; minted is true only when this call
+// created it.
+func EnsureHomeHubLANCredential(workspaceRoot string) (credential []byte, minted bool, err error) {
+	directory, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := ensurePrivateCustodyDirectory(directory); err != nil {
+		return nil, false, err
+	}
+	minted, err = ensureCustodySecretFile(directory, stackKitServerHubLANCredentialFile, func(secret string) []byte {
+		return []byte(secret + "\n")
+	})
+	if err != nil {
+		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+	}
+	path := filepath.Join(directory, stackKitServerHubLANCredentialFile)
+	// A root Apply on a workspace whose custody belongs to the owner account
+	// (the installer hands the workspace back after Apply) would otherwise
+	// leave a root-owned file the server, which runs as the custody owner
+	// with no capability, cannot read.
+	if err := chownToCustodyOwner(directory, path); err != nil {
+		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+	}
+	if err := requirePrivateRuntimeFile(path); err != nil {
+		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // fixed custody path below the workspace
+	if err != nil {
+		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+	}
+	return []byte(strings.TrimSpace(string(raw))), minted, nil
+}
+
 // StackKitServerUserEnv names the Compose interpolation that carries the
 // credential owner's uid:gid.
 const StackKitServerUserEnv = "STACKKIT_SERVER_USER"
@@ -138,6 +190,14 @@ func RemoveStackKitServerCredentials(workspaceRoot string) error {
 	directory, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir)
 	if err != nil {
 		return err
+	}
+	// The router's copy of the Hub LAN credential goes with the custody copy.
+	routerPolicy, err := confinedCustodyPath(workspaceRoot, HomeHubLANRouterPolicyRelDir)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(filepath.Join(routerPolicy, HomeHubLANRouterPolicyFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("localevidence: remove the router Hub LAN credential: %w", err)
 	}
 	if info, err := os.Lstat(directory); errors.Is(err, os.ErrNotExist) {
 		return nil

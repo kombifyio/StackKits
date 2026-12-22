@@ -42,10 +42,17 @@ type architectureV2RuntimeObservationInput struct {
 	RolloutEvidence    bool
 	AccessEvidence     bool
 	ProcessChannelRefs map[string]bool
-	CloudVerify        *nativehost.CloudCoreVerifyObservation
-	Context            context.Context
-	HTTPProbe          bool
-	HTTPClient         *http.Client
+	// ConfiguredRuntime names the Inventory channel of a node the plan has no
+	// host binding for, such as the Cloud node whose remote owners a Modern
+	// Home dispatches.
+	ConfiguredRuntime *architectureV2ConfiguredStandardRuntime
+	CloudVerify       *nativehost.CloudCoreVerifyObservation
+	// LinkVerify is this node's live inter-site link check. Without it the
+	// link is projected from the recorded Apply.
+	LinkVerify *nativehost.FederationLinkVerification
+	Context    context.Context
+	HTTPProbe  bool
+	HTTPClient *http.Client
 }
 
 type architectureV2ApplyCommandResult struct {
@@ -126,6 +133,10 @@ func buildArchitectureV2RuntimeObservations(input architectureV2RuntimeObservati
 	if err != nil {
 		return nil, err
 	}
+	linkDigest, err := runtimeObservationLinkDigest(input.LinkVerify)
+	if err != nil {
+		return nil, err
+	}
 
 	groups := map[runtimeObservationScope]*runtimeobservation.Observation{}
 	for _, outcome := range input.Outcomes.Runtime {
@@ -148,6 +159,13 @@ func buildArchitectureV2RuntimeObservations(input architectureV2RuntimeObservati
 			status = input.CloudVerify.Status
 			observationRef = "runtime-observation://cloud-core/" + input.CloudVerify.ProjectRef
 			observationDigest = cloudDigest
+		}
+		if input.LinkVerify != nil && requirement.ModuleRef == nativehost.FederationLinkModuleRef {
+			// The link's runtime is this node's own half: guard, interface and
+			// custody. Handshake and relay belong to its health.
+			status = input.LinkVerify.Configuration
+			observationRef = "runtime-observation://federation-link/" + outcome.InstanceRef
+			observationDigest = linkDigest
 		}
 		observation.Runtime = append(observation.Runtime, runtimeobservation.RuntimeEvidence{
 			RequirementID: outcome.RequirementID, InstanceRef: outcome.InstanceRef, Status: status,
@@ -175,6 +193,16 @@ func buildArchitectureV2RuntimeObservations(input architectureV2RuntimeObservati
 			status = liveStatus
 			observationRef = "health-observation://cloud-core/" + outcome.RequirementID
 			observationDigest = cloudDigest
+		}
+		if requirement.SourceRef == nativehost.FederationLinkHealthSourceRef {
+			// Apply proves this node's half of the link, not the peer. Only a
+			// live Verify proves more, or that the link no longer holds.
+			status = nativehost.FederationLinkConfigured
+			if input.LinkVerify != nil {
+				status = input.LinkVerify.Status
+				observationRef = "health-observation://federation-link/" + outcome.RequirementID
+				observationDigest = linkDigest
+			}
 		}
 		healthStatus[requirement.SourceRef] = status
 		for scope, observation := range groups {
@@ -583,6 +611,18 @@ func runtimeObservationCloudVerification(observation *nativehost.CloudCoreVerify
 	return "sha256:" + hex.EncodeToString(sum[:]), probes, nil
 }
 
+func runtimeObservationLinkDigest(verification *nativehost.FederationLinkVerification) (string, error) {
+	if verification == nil {
+		return "", nil
+	}
+	raw, err := json.Marshal(verification)
+	if err != nil {
+		return "", fmt.Errorf("encode live inter-site link verification: %w", err)
+	}
+	sum := sha256.Sum256(raw)
+	return "sha256:" + hex.EncodeToString(sum[:]), nil
+}
+
 func runtimeObservationCloudServices(observation *nativehost.CloudCoreVerifyObservation) map[string]nativehost.BasementCoreServiceObservation {
 	result := map[string]nativehost.BasementCoreServiceObservation{}
 	if observation == nil {
@@ -678,6 +718,17 @@ func observationScope(siteRefs, nodeRefs []string, hostChannel map[string]string
 	scope := runtimeObservationScope{site: siteRefs[0], node: nodeRefs[0], channel: hostChannel[nodeRefs[0]]}
 	if scope.channel == "" && scope.site == input.FallbackSiteRef && scope.node == input.FallbackNodeRef {
 		scope.channel = input.FallbackChannelRef
+	}
+	if scope.channel == "" && input.ConfiguredRuntime != nil {
+		for _, binding := range input.ConfiguredRuntime.bindings {
+			if binding.SiteRef != scope.site || binding.NodeRef != scope.node {
+				continue
+			}
+			if scope.channel != "" {
+				return runtimeObservationScope{}, errors.New("has more than one execution channel")
+			}
+			scope.channel = strings.TrimSpace(binding.ChannelRef)
+		}
 	}
 	if scope.channel == "" {
 		return runtimeObservationScope{}, errors.New("has no exact execution channel")

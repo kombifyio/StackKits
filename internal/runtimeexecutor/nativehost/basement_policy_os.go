@@ -140,8 +140,7 @@ func (o *osBasementPolicyOperations) verifyRuntimeAuthority(ctx context.Context)
 		}
 		content, err = normalizeKopiaApplicationHostPaths(ctx, o.workspaceRoot, owner.Binding.SiteRef, owner.Binding.NodeRef, content)
 	}
-	if err != nil || (!architecturev2renderer.ValidateBasementCoreComposeArtifact(content) &&
-		!architecturev2renderer.ValidateBasementCoreLiteComposeArtifact(content)) {
+	if err != nil || !architecturev2renderer.ValidateBasementCoreLiteComposeArtifact(content) {
 		return errors.New("local Basement core runtime is not the exact owner-bound platform")
 	}
 	return nil

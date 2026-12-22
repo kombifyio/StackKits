@@ -32,7 +32,7 @@ plan.
 ## Select and apply
 
 - New Basement Kit workspace:
-  `stackkit init basement-kit --use-case automation-workflows`
+  `stackkit init basement-kit --catalog-defaults --owner-source=local --owner-email you@example.com --use-case automation-workflows`
 - Existing workspace:
   `stackkit use-cases add automation-workflows` followed by `stackkit generate`
   and `stackkit apply --owner-approve`.

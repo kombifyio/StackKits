@@ -108,3 +108,65 @@ Contract: foundation.#ModuleContract & {
 		output: description: "OpenCode Server dashboard"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of OpenCode (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-opencode-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-opencode-runtime"
+	workloadRef:    "dev-workbench"
+	alternativeRef: "opencode"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "opencode"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	route: {
+		serviceRef:        "dev-workbench"
+		targetPort:        4096
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "opencode-http"
+		requiredPrivilege: "admin"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {}
+	backup: {
+		volumes: [
+			{componentRef: "opencode", volumeRef: "state"},
+			{componentRef: "opencode", volumeRef: "workspace"},
+		]
+		hookRef:  "hook/quiesce-stop"
+		probeRef: "probe/http-status"
+	}
+	networks: "opencode-internal": {}
+	components: [
+		{
+			id:        "opencode"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["opencode"]
+			init:      true
+			command: ["serve", "--hostname", "0.0.0.0", "--port", "4096"]
+			environment: {
+				XDG_CACHE_HOME:  "/var/cache/opencode"
+				XDG_CONFIG_HOME: "/var/lib/opencode/config"
+				XDG_DATA_HOME:   "/var/lib/opencode/data"
+				XDG_STATE_HOME:  "/var/lib/opencode/state"
+			}
+			secretEnvironment: {}
+			volumes: [
+				{id: "cache", target: "/var/cache/opencode", class: "cache"},
+				{id: "state", target: "/var/lib/opencode", class: "persistent", backup: true},
+				{id: "workspace", target: "/workspace", class: "persistent", backup: true},
+			]
+			networks: ["opencode-internal"]
+			egress: true
+			health: {kind: "http", path: "/global/health", port: 4096}
+			resources: {memoryLimit: "4g", memoryReservation: "512m", cpus: 2}
+			labels: {}
+			traits: {
+				sandboxRuntime: runtime: "runsc"
+			}
+		},
+	]
+}

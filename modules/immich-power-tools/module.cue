@@ -101,14 +101,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-immich-power-tools-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-immich-power-tools-runtime"
-	workloadRef:    "photos"
+	workloadRef:    "photos-tools"
 	alternativeRef: "immich-power-tools"
 	release:        "0.24.0"
 	entryComponent: "immich-power-tools"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "immich-tools"
+		serviceRef:        "photos-tools"
 		targetPort:        3000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -154,7 +154,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/api/health", port: 3000}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "photos", networkRef: "immich-internal"}]
+			}
 		},
 	]
 }

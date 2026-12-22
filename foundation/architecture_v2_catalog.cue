@@ -17,7 +17,7 @@ import (
 // existing v2 install (internal/runtimeexecutor/nativehost
 // standalone_compose_immich_upgrade.go) until the governed backup, migration
 // and restore drill passes. Kiosk >= 0.40 and Power Tools >= 0.22 require v3.
-_architectureV2ImmichServerImage: {ref: "ghcr.io/immich-app/immich-server:v3.3.4", digest: "sha256:f6475c58b07a8d89ec845aa8782731d36656c3c17d943e0a101dc6ed99a2e53f"}
+_architectureV2ImmichServerImage: {ref: "ghcr.io/immich-app/immich-server:v3.3.6", digest: "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"}
 
 // Ente Photos native alternative (end-to-end encrypted photo library, fits Basic Cube S 4 GiB).
 // Pinned to verified GHCR/Docker Hub manifest index digests: Ente server & web
@@ -852,12 +852,6 @@ _architectureV2HomePrivateRemoteAccessCapabilities: ["private-remote-access"]
 _architectureV2HomePublicPublishEgressCapabilities: ["public-publish-egress"]
 _architectureV2HomeEncryptedOffsiteBackupCapabilities: ["encrypted-offsite-backup"]
 
-// The first product Compose lowering lane is Basement-owned rather than a
-// generic home-site behavior. Modern Homelab also has home sites, so placing
-// this capability on stackkits-local would incorrectly select Basement
-// rollout machinery into the hybrid kit.
-_architectureV2BasementComposeCapabilities: ["basement-compose-runtime"]
-
 _architectureV2CloudCapabilities: [
 	"site-cloud",
 	"cloud-core-runtime",
@@ -934,25 +928,6 @@ _architectureV2WorkloadContracts: [
 				secretInputs: {allowedRefs: [], requiredRefs: []}
 			}
 		}, {
-			id:          "standalone"
-			providerRef: "stackkits-basement-core"
-			moduleRef:   "stackkits-basement-core-runtime"
-			route: {serviceRef: "basement-hub", healthRef: "basement-hub-http"}
-			runtime: {
-				allowedKinds: ["container"]
-				allowedDeliveries: ["stackkit"]
-				allowedAdapterRefs: []
-			}
-			setup: {
-				mode:  "manual"
-				owner: "operator"
-				actionRefs: []
-			}
-			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
-				secretInputs: {allowedRefs: [], requiredRefs: []}
-			}
-		}, {
 			id:          "standalone-lite"
 			providerRef: "stackkits-basement-core"
 			moduleRef:   "stackkits-basement-core-lite-runtime"
@@ -994,25 +969,6 @@ _architectureV2WorkloadContracts: [
 			id:          "standalone-compose"
 			providerRef: "stackkits-cloud-core"
 			moduleRef:   "stackkits-cloud-core-standalone-runtime"
-			route: {serviceRef: "base", healthRef: "cloud-hub-http"}
-			runtime: {
-				allowedKinds: ["container"]
-				allowedDeliveries: ["stackkit"]
-				allowedAdapterRefs: []
-			}
-			setup: {
-				mode:  "manual"
-				owner: "operator"
-				actionRefs: []
-			}
-			inputs: {
-				settings: {allowedRefs: [], requiredRefs: []}
-				secretInputs: {allowedRefs: [], requiredRefs: []}
-			}
-		}, {
-			id:          "standalone"
-			providerRef: "stackkits-cloud-core"
-			moduleRef:   "stackkits-cloud-core-runtime"
 			route: {serviceRef: "base", healthRef: "cloud-hub-http"}
 			runtime: {
 				allowedKinds: ["container"]
@@ -1074,13 +1030,11 @@ _architectureV2WorkloadContracts: [
 			runtime: {
 				allowedKinds: ["container"]
 				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["coolify", "dokploy", "komodo", "standalone-compose"]
+				allowedAdapterRefs: ["coolify", "standalone-compose"]
 				defaultAdapterRef: "standalone-compose"
 				defaultFallbackAdapterRefs: []
 				compatibility: [
 					{adapterRef: "coolify", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "dokploy", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "komodo", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
@@ -1184,17 +1138,11 @@ _architectureV2WorkloadContracts: [
 			runtime: {
 				allowedKinds: ["container"]
 				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["coolify", "dokploy", "komodo", "runtipi", "standalone-compose"]
+				allowedAdapterRefs: ["coolify", "standalone-compose"]
 				defaultAdapterRef: "standalone-compose"
 				defaultFallbackAdapterRefs: []
 				compatibility: [
 					{adapterRef: "coolify", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "dokploy", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "komodo", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					// Explicit only: Files binds to Runtipi when the Marketplace runs
-					// Runtipi; no default or compute tier selects it. Backup quiesces
-					// the exact app containers like the other adapters.
-					{adapterRef: "runtipi", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
@@ -1267,13 +1215,11 @@ _architectureV2WorkloadContracts: [
 			runtime: {
 				allowedKinds: ["container"]
 				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["coolify", "dokploy", "komodo", "standalone-compose"]
+				allowedAdapterRefs: ["coolify", "standalone-compose"]
 				defaultAdapterRef: "standalone-compose"
 				defaultFallbackAdapterRefs: []
 				compatibility: [
 					{adapterRef: "coolify", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "dokploy", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
-					{adapterRef: "komodo", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
@@ -2088,12 +2034,11 @@ _architectureV2WorkloadContracts: [
 			runtime: {
 				allowedKinds: ["container"]
 				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["coolify", "komodo", "standalone-compose"]
+				allowedAdapterRefs: ["coolify", "standalone-compose"]
 				defaultAdapterRef: "standalone-compose"
 				defaultFallbackAdapterRefs: []
 				compatibility: [
 					{adapterRef: "coolify", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}},
-					{adapterRef: "komodo", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}},
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
@@ -2472,12 +2417,11 @@ _architectureV2WorkloadContracts: [
 			runtime: {
 				allowedKinds: ["container"]
 				allowedDeliveries: ["application-adapter"]
-				allowedAdapterRefs: ["coolify", "komodo", "standalone-compose"]
+				allowedAdapterRefs: ["coolify", "standalone-compose"]
 				defaultAdapterRef: "standalone-compose"
 				defaultFallbackAdapterRefs: []
 				compatibility: [
 					{adapterRef: "coolify", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}},
-					{adapterRef: "komodo", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: false}},
 					{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}},
 				]
 			}
@@ -2754,17 +2698,6 @@ _architectureV2Capabilities: list.Concat([
 		}
 		supportedSiteKinds: ["home"]
 		evidence: ["SK-S1"]
-	}],
-	[for capabilityID in _architectureV2BasementComposeCapabilities {
-		metadata: {
-			id:          capabilityID
-			version:     "1.0.0"
-			description: "Basement-owned Compose rollout contract; it is not inferred from a home site or legacy context."
-			layer:       "platform"
-		}
-		requires: [{id: "site-local"}]
-		supportedSiteKinds: ["home"]
-		evidence: ["basement-compose-contract-governance"]
 	}],
 	[for capabilityID in _architectureV2CloudCapabilities {
 		metadata: {
@@ -3175,21 +3108,6 @@ _architectureV2Providers: list.Concat([[
 		}]
 	},
 	{
-		metadata: {id: "stackkits-basement-compose", version: "1.0.0"}
-		provides: _architectureV2BasementComposeCapabilities
-		requires: [{id: "topology-core"}, {id: "site-local"}]
-		supportedSiteKinds: ["home"]
-		realization: {
-			kind: "modules"
-			moduleRefs: {
-				required: ["stackkits-basement-compose-runtime"]
-				optional: ["socket-proxy"]
-			}
-		}
-		health: [{id: "stackkits-basement-compose-contract", kind: "contract"}]
-		evidence: ["basement-compose-contract-governance"]
-	},
-	{
 		metadata: {id: "stackkits-basement-core", version: "1.0.0"}
 		provides: _architectureV2BasementCoreCapabilities
 		workloadRefs: ["basement-core"]
@@ -3205,7 +3123,7 @@ _architectureV2Providers: list.Concat([[
 			kind: "modules"
 			moduleRefs: {
 				required: []
-				optional: ["stackkits-basement-core-runtime", "stackkits-basement-core-lite-runtime"]
+				optional: ["stackkits-basement-core-lite-runtime"]
 			}
 		}
 		health: [{id: "basement-core-provider-contract", kind: "contract"}]
@@ -3226,7 +3144,7 @@ _architectureV2Providers: list.Concat([[
 			kind: "modules"
 			moduleRefs: {
 				required: []
-				optional: ["stackkits-cloud-core-runtime", "stackkits-cloud-core-standalone-runtime", "stackkits-cloud-core-joined-runtime"]
+				optional: ["stackkits-cloud-core-standalone-runtime", "stackkits-cloud-core-joined-runtime"]
 			}
 		}
 		health: [{id: "cloud-core-provider-contract", kind: "contract"}]
@@ -4025,28 +3943,6 @@ _architectureV2Providers: list.Concat([[
 		evidence: ["coolify-adapter-contract"]
 	},
 	{
-		metadata: {id: "stackkits-komodo", version: "1.0.0"}
-		provides: []
-		runtimeAdapterRefs: ["komodo"]
-		requires: [
-			{id: "runtime-paas"},
-			{id: "service-catalog"},
-		]
-		supportedSiteKinds: ["home", "cloud"]
-		realization: {
-			kind: "modules"
-			moduleRefs: {
-				required: ["stackkits-komodo-bootstrap-runtime", "stackkits-komodo-core-runtime", "stackkits-komodo-periphery-runtime"]
-				optional: []
-			}
-		}
-		health: [
-			{id: "komodo-core-runtime-contract", kind: "contract"},
-			{id: "komodo-periphery-runtime-contract", kind: "contract"},
-		]
-		evidence: ["komodo-core-adapter-contract", "komodo-periphery-agent-contract"]
-	},
-	{
 		metadata: {id: "stackkits-standalone-compose", version: "1.0.0"}
 		provides: []
 		runtimeAdapterRefs: ["standalone-compose"]
@@ -4264,30 +4160,6 @@ _architectureV2HomeExtensionRuntimeSupports: {
 			evidence: requiredRefs: [for ref in ["home-private-remote-access-evidence"] if runtimeName == "privateRemoteAccess" {ref}]
 		}
 	}
-}
-
-_architectureV2BasementComposeExecutorContractSupport: #ModuleRealizationSupportV2 & {
-	contractVersion: "1.0.0"
-	scope:           "concrete"
-	level:           "generation-ready"
-	compatibleRendererRefs: ["stackkit"]
-	inputs: {contractComplete: true, requiredRefs: []}
-	planInputs: {
-		contractComplete: true
-		requiredRefs: ["stackId", "kit", "moduleTargets", "moduleCapabilities", "sites", "controlPlane"]
-	}
-	artifacts: {
-		requiredRefs: ["basement-compose-runtime-executor-contract"]
-		outputBindings: [{
-			artifactRef: "basement-compose-runtime-executor-contract", unitRef: "executor-contract", outputRef: "basement/runtime/executor-contract.json"
-		}]
-		contracts: [{
-			id: "basement-compose-runtime-executor-contract", kind: "native-config", format: "json", mode: "0640", required: true
-			compatibleTargets: ["compose", "opentofu"]
-			unitRef: "executor-contract", outputRef: "basement/runtime/executor-contract.json"
-		}]
-	}
-	evidence: requiredRefs: []
 }
 
 _architectureV2CloudHostSecuritySupport: #ModuleRealizationSupportV2 & {
@@ -4686,36 +4558,6 @@ _architectureV2CloudIdentityTrustSupport: #ModuleRealizationSupportV2 & {
 		}]
 	}
 	evidence: requiredRefs: ["cloud-identity-trust-enforcement"]
-}
-
-_architectureV2SocketProxySupport: #ModuleRealizationSupportV2 & {
-	contractVersion: "1.0.0"
-	scope:           "concrete"
-	level:           "generation-ready"
-	compatibleRendererRefs: ["stackkit"]
-	inputs: {
-		contractComplete: true
-		requiredRefs: []
-	}
-	artifacts: {
-		requiredRefs: ["socket-proxy-compose"]
-		outputBindings: [{
-			artifactRef: "socket-proxy-compose"
-			unitRef:     "compose"
-			outputRef:   "foundation/socket-proxy/compose.yaml"
-		}]
-		contracts: [{
-			id:       "socket-proxy-compose"
-			kind:     "compose"
-			format:   "yaml"
-			mode:     "0640"
-			required: true
-			compatibleTargets: ["compose"]
-			unitRef:   "compose"
-			outputRef: "foundation/socket-proxy/compose.yaml"
-		}]
-	}
-	evidence: requiredRefs: []
 }
 
 // Terramate companion stacks (ADR-0045 section 2 and section 5). A stack unit
@@ -5949,72 +5791,6 @@ _architectureV2StandaloneComposeAdapterSupport: #ModuleRealizationSupportV2 & {
 	evidence: requiredRefs: []
 }
 
-_architectureV2KomodoCoreAdapterSupport: #ModuleRealizationSupportV2 & {
-	contractVersion: "1.0.0"
-	scope:           "concrete"
-	level:           "generation-ready"
-	compatibleRendererRefs: ["stackkit"]
-	inputs: {contractComplete: true, requiredRefs: []}
-	artifacts: {
-		requiredRefs: ["komodo-core-runtime-adapter"]
-		outputBindings: [{
-			artifactRef: "komodo-core-runtime-adapter"
-			unitRef:     "komodo-core-adapter"
-			outputRef:   "platform/komodo/core-runtime-adapter.json"
-		}]
-		contracts: [{
-			id:       "komodo-core-runtime-adapter"
-			kind:     "native-config"
-			format:   "json"
-			mode:     "0640"
-			required: true
-			compatibleTargets: ["compose", "opentofu"]
-			unitRef:   "komodo-core-adapter"
-			outputRef: "platform/komodo/core-runtime-adapter.json"
-		}]
-	}
-	evidence: requiredRefs: []
-}
-
-_architectureV2KomodoPeripheryAgentSupport: #ModuleRealizationSupportV2 & {
-	contractVersion: "1.0.0"
-	scope:           "concrete"
-	level:           "generation-ready"
-	compatibleRendererRefs: ["stackkit"]
-	inputs: {contractComplete: true, requiredRefs: []}
-	artifacts: {
-		requiredRefs: ["komodo-periphery-runtime-agent"]
-		outputBindings: [{
-			artifactRef: "komodo-periphery-runtime-agent"
-			unitRef:     "komodo-periphery-agent"
-			outputRef:   "platform/komodo/periphery-agent.json"
-		}]
-		contracts: [{
-			id:       "komodo-periphery-runtime-agent"
-			kind:     "native-config"
-			format:   "json"
-			mode:     "0640"
-			required: true
-			compatibleTargets: ["compose", "opentofu"]
-			unitRef:   "komodo-periphery-agent"
-			outputRef: "platform/komodo/periphery-agent.json"
-		}]
-	}
-	evidence: requiredRefs: []
-}
-
-_basementCoreLiteServiceEndpoints: [
-	for endpoint in _basementCoreServiceEndpoints
-	if endpoint.serviceRef != "coolify" {endpoint},
-]
-_basementCoreLiteRuntimeListeners: [
-	for listener in _basementCoreRuntimeListeners
-	if listener.componentRef != "coolify" {listener},
-]
-_basementCoreLiteServiceControls: [
-	for control in _basementCoreServiceControls
-	if control.serviceRef != "coolify" {control},
-]
 _architectureV2PhotosLiteInfrastructure: #WorkloadInfrastructureV1 & {
 	storageAllocation: {
 		moduleRef: "stackkits-storage-allocation"
@@ -6109,15 +5885,6 @@ _basementCoreServiceEndpoints: [
 		originSelector: "control-authority-site"
 		healthRef:      "tinyauth-http"
 	},
-	{
-		serviceRef:        "coolify", upstreamProtocol: "http", targetPort: 8080
-		requiredPrivilege: "admin"
-		ingressAuth:       "forward-auth"
-		allowedIngressProtocols: ["http", "https"]
-		allowedExposures: ["local", "remote-private"]
-		originSelector: "control-authority-site"
-		healthRef:      "coolify-http"
-	},
 ]
 
 _cloudCoreServiceEndpoints: [
@@ -6148,20 +5915,11 @@ _cloudCoreServiceEndpoints: [
 		originSelector: "control-authority-site"
 		healthRef:      "cloud-tinyauth-http"
 	},
-	{
-		serviceRef:        "coolify", upstreamProtocol: "http", targetPort: 8080
-		requiredPrivilege: "admin"
-		ingressAuth:       "forward-auth"
-		allowedIngressProtocols: ["http", "https"]
-		allowedExposures: ["remote-private", "public"]
-		originSelector: "control-authority-site"
-		healthRef:      "cloud-coolify-http"
-	},
 ]
 
 // The router is the only host listener reachable from outside the node. Every
 // direct component listener binds to loopback: node-local consumers (Owner
-// custody, Coolify platform config, Verify probes) already address 127.0.0.1,
+// custody, Verify probes) already address 127.0.0.1,
 // and a LAN or Internet client must traverse the router and its route policy.
 _cloudCoreRuntimeListeners: [
 	{id: "web-http", componentRef: "router", transport: "tcp", bindAddress: "0.0.0.0", port: 80, targetPort: 80, sharing: "virtual-host", listenerGroupRef: "public-web", exposure: "public", sourceServiceRefs: []},
@@ -6169,7 +5927,6 @@ _cloudCoreRuntimeListeners: [
 	{id: "router-admin", componentRef: "router", transport: "tcp", bindAddress: "127.0.0.1", port: 8080, targetPort: 8080, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
 	{id: "pocketid-direct", componentRef: "pocketid", transport: "tcp", bindAddress: "127.0.0.1", port: 1411, targetPort: 1411, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
 	{id: "tinyauth-direct", componentRef: "tinyauth", transport: "tcp", bindAddress: "127.0.0.1", port: 4000, targetPort: 3000, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
-	{id: "coolify-direct", componentRef: "coolify", transport: "tcp", bindAddress: "127.0.0.1", port: 8000, targetPort: 8080, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
 	// Owner-local MCP and Verify probes; remote agents reach /mcp only through
 	// the router on the base host.
 	{id: "stackkit-server-direct", componentRef: "stackkit-server", transport: "tcp", bindAddress: "127.0.0.1", port: 8082, targetPort: 8082, sharing: "exclusive", exposure: "remote-private", sourceServiceRefs: []},
@@ -6228,7 +5985,6 @@ _coreLANDNSListenersAreResolverOnly: [...({port: 53, exposure: "lan"})] & [
 
 _sharedCoreServiceControls: [
 	{key: "auth", serviceRef: "auth", adapter: "compose", runtimeRef: "cloud-core", componentRefs: ["tinyauth"], allowedActions: ["start", "restart", "logs"], critical: true},
-	{key: "coolify", serviceRef: "coolify", adapter: "compose", runtimeRef: "cloud-core", componentRefs: ["coolify", "coolify-postgres", "coolify-redis", "coolify-realtime"], allowedActions: ["start", "stop", "restart", "logs"], critical: false},
 	{key: "id", serviceRef: "id", adapter: "compose", runtimeRef: "cloud-core", componentRefs: ["pocketid"], allowedActions: ["start", "restart", "logs"], critical: true},
 ]
 
@@ -6236,9 +5992,22 @@ _cloudCoreServiceControls: list.Concat([_sharedCoreServiceControls, [
 	{key: "base", serviceRef: "base", adapter: "compose", runtimeRef: "cloud-core", componentRefs: ["router", "socket-proxy", "hub", "stackkit-server"], allowedActions: ["start", "restart", "logs"], critical: true},
 ]])
 
-_basementCoreServiceControls: list.Concat([_sharedCoreServiceControls, [
-	{key: "base", serviceRef: "basement-hub", adapter: "compose", runtimeRef: "cloud-core", componentRefs: ["router", "router-remote", "socket-proxy", "step-ca", "kopia-agent", "hub", "lan-dns", "stackkit-server"], allowedActions: ["start", "restart", "logs"], critical: true},
-]])
+// The Basement core runs in .stackkit/runtime/basement-core as Compose project
+// stackkit-basement-core. Its controls name that runtime; with the shared Cloud
+// reference no restart, log read or health match finds a container at home.
+_basementCoreServiceControls: [
+	for control in list.Concat([_sharedCoreServiceControls, [
+		{key: "base", serviceRef: "basement-hub", adapter: "compose", runtimeRef: "basement-core", componentRefs: ["router", "router-remote", "socket-proxy", "step-ca", "kopia-agent", "hub", "lan-dns", "stackkit-server"], allowedActions: ["start", "restart", "logs"], critical: true},
+	]]) {
+		key:            control.key
+		serviceRef:     control.serviceRef
+		adapter:        control.adapter
+		runtimeRef:     "basement-core"
+		componentRefs:  control.componentRefs
+		allowedActions: control.allowedActions
+		critical:       control.critical
+	},
+]
 
 _architectureV2LocalKopiaComponent: {
 	_networkRef: string | *"basement-backup"
@@ -6262,7 +6031,7 @@ _architectureV2LocalKopiaComponent: {
 }
 
 _architectureV2LocalKopiaSourceRenderUnit: {
-	_outputRef:   string | *"home/backup/kopia-source-policy.json"
+	_outputRef:   string
 	id:           "source-policy"
 	kind:         "native-config"
 	rendererRef:  "stackkit"
@@ -7306,258 +7075,6 @@ _architectureV2Modules: list.Concat([[
 	},
 	{
 		metadata: {
-			id:          "stackkits-basement-compose-runtime"
-			version:     "1.0.0"
-			description: "Residual Basement-only Compose rollout owner; concrete foundation helpers lower independently beneath it."
-		}
-		role:        "platform"
-		providerRef: "stackkits-basement-compose"
-		provides:    _architectureV2BasementComposeCapabilities
-		requires: ["stackkits-core-host-bootstrap"]
-		supportedSiteKinds: ["home"]
-		runtime: {execution: "contract-handoff", kind: "host", delivery: "stackkit"}
-		runtimeOwnerRequirement: {
-			status:         "unbound", ownerRef: "stackkits-basement-compose-executor"
-			capabilityRefs: _architectureV2BasementComposeCapabilities
-			targetScope:    "home-sites"
-			operations: ["apply-compose-project", "remove-compose-project", "verify-compose-project"]
-			requiredHealthRef:   "basement-compose-runtime-health"
-			requiredEvidenceRef: "basement-compose-runtime-evidence"
-		}
-		renderUnits: [{
-			id:           "executor-contract", kind:                                       "native-config", rendererRef: "stackkit"
-			templateRef:  "builtin://basement/runtime/executor-contract/v1.json", version: "1.0.0"
-			contractHash: "sha256:3e9795cc29f1d063184a5be004b796341f1c408d40bd7c4e41b814f979c795ad"
-			publicInputRefs: [], secretInputRefs: []
-			planInputRefs: ["stackId", "kit", "moduleTargets", "moduleCapabilities", "sites", "controlPlane"]
-			outputs: ["basement/runtime/executor-contract.json"]
-			placement: {scope: "module", cardinality: "single"}
-		}]
-		renderVariants: [
-			{
-				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:caa13cedcc306755ce50179a0e6ba5f6eecefa8c58f8e472770c04c8cde92212"
-				unitRefs: ["executor-contract"]
-				artifactRefs: ["basement-compose-runtime-executor-contract"]
-				publicInputRefs: [], secretInputRefs: []
-				planInputRefs: ["stackId", "kit", "moduleTargets", "moduleCapabilities", "sites", "controlPlane"]
-			},
-			{
-				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:d4b39bdc9ca285e10c899bbf0619035cbe66c596365bace374d69def776d69d4"
-				unitRefs: ["executor-contract"]
-				artifactRefs: ["basement-compose-runtime-executor-contract"]
-				publicInputRefs: [], secretInputRefs: []
-				planInputRefs: ["stackId", "kit", "moduleTargets", "moduleCapabilities", "sites", "controlPlane"]
-			},
-		]
-		realizationSupport: _architectureV2BasementComposeExecutorContractSupport
-		health: [{id: "stackkits-basement-compose-contract", kind: "contract"}]
-		evidence: ["basement-compose-contract-governance"]
-	},
-	{
-		metadata: {
-			id:          "socket-proxy"
-			version:     "1.0.0"
-			description: "Basement node-local Docker API isolation proxy backed by one explicitly approved daemon socket."
-		}
-		role:        "platform"
-		providerRef: "stackkits-basement-compose"
-		// This helper provides an implementation interface, not a product
-		// capability. The Basement Compose runtime owner above carries the
-		// capability selection and readiness responsibility.
-		provides: []
-		requires: ["stackkits-basement-compose-runtime"]
-		supportedSiteKinds: ["home"]
-		nodeSelection: {
-			authority:           "any"
-			controlPlaneMembers: "any"
-		}
-		runtime: {
-			kind:     "container"
-			delivery: "stackkit"
-			engine:   "docker"
-			image: {
-				ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-				digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
-			}
-		}
-		renderUnits: [{
-			id:           "compose"
-			kind:         "compose"
-			rendererRef:  "stackkit"
-			templateRef:  "builtin://foundation/socket-proxy/compose.yaml"
-			version:      "1.0.0"
-			contractHash: "sha256:7f7beb9fdefe9f6c4f4acfdae8d0f71a754356f9dd29112992927f884438a47c"
-			publicInputRefs: []
-			secretInputRefs: []
-			outputs: ["foundation/socket-proxy/compose.yaml"]
-			placement: {
-				scope:       "node-local"
-				cardinality: "one-per-daemon"
-				daemonRef:   "docker-default"
-			}
-			providesInterfaces: [{
-				id:       "docker-api-readonly"
-				kind:     "docker-http-readonly-v1"
-				protocol: "docker-http"
-				version:  "v1"
-				endpoint: {
-					ref:        "docker-api"
-					visibility: "node-local"
-					transport:  "tcp"
-					networkRef: "docker-api-readonly"
-					address:    "socket-proxy"
-					port:       2375
-				}
-				scopes: ["CONTAINERS", "EVENTS", "NETWORKS", "PING", "VERSION"]
-				coLocation:    "same-node-and-network"
-				daemonRef:     "docker-default"
-				policyProfile: "docker-readonly-baseline"
-			}]
-			requiresInterfaces: [{
-				id:       "docker-provider-backing"
-				kind:     "docker-socket-direct-v1"
-				protocol: "docker-engine"
-				version:  "v1"
-				endpoint: {
-					visibility: "node-local"
-					transport:  "unix-socket"
-					pathSource: "daemon-binding"
-				}
-				scopes: ["docker-api:full"]
-				coLocation:    "same-node"
-				daemonRef:     "docker-default"
-				policyProfile: "docker-provider-backing"
-			}]
-		}]
-		renderVariants: [{
-			id:           "compose", target: "compose", rendererRef: "stackkit"
-			contractHash: "sha256:bf2cf9138330226055c10bf0de998ff20b4c96d61de2a183aca3b4a1997c3cdd"
-			unitRefs: ["compose"]
-			artifactRefs: ["socket-proxy-compose"]
-			publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-		}]
-		realizationSupport: _architectureV2SocketProxySupport
-		health: [{id: "socket-proxy-contract", kind: "contract"}]
-		evidence: ["socket-proxy-provider-backing-governance"]
-	},
-	{
-		metadata: {
-			id:          "stackkits-cloud-core-runtime"
-			version:     "1.0.0"
-			description: "Provider-neutral Cloud core runtime for routing, local identity, access control, Coolify, and the operator hub on an externally supplied host."
-		}
-		role:        "workload"
-		providerRef: "stackkits-cloud-core"
-		provides:    _architectureV2CloudCoreCapabilities
-		requires: ["stackkits-public-tls-contract"]
-		supportedSiteKinds: ["cloud"]
-		nodeSelection: {
-			authority:           "control-authority-site"
-			controlPlaneMembers: "only"
-			requiredRoles: ["controller", "worker"]
-		}
-		runtimeRequirements: {
-			minCpuCores:  2
-			minRamGB:     4
-			minStorageGB: 20
-		}
-		computeProfiles:       _architectureV2CloudCoreComputeProfiles
-		defaultComputeProfile: "standard"
-		runtime: {
-			kind:     "container"
-			delivery: "stackkit"
-			engine:   "docker"
-			image: {
-				ref:    "ghcr.io/coollabsio/coolify:4.1.2"
-				digest: "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"
-			}
-			entryComponentRef: "coolify"
-			components:        _architectureV2CloudCoreFullComponents
-		}
-		serviceControls: _cloudCoreServiceControls
-		renderUnits: [{
-			id:              "compose", kind:                                 "compose", rendererRef: "stackkit"
-			templateRef:     "builtin://cloud/core/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:40477c1fea40ed3b119935629e8a939624b6cedd3479a8c76c0bd5b9a89ae291"
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
-			outputs: ["platform/cloud-core/compose.yaml"]
-			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _cloudCoreServiceEndpoints
-			runtimeListeners: _cloudCoreVerificationRuntimeListeners
-		}, {
-			id:              "opentofu", kind:                               "opentofu", rendererRef: "stackkit"
-			templateRef:     "builtin://cloud/core/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:c190b53cd0907df22b36c6c699c6d5d16321e8c9cbeed43605f03f5f7d22cb35"
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
-			outputs: ["platform/cloud-core/main.tf"]
-			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _cloudCoreServiceEndpoints
-			runtimeListeners: _cloudCoreVerificationRuntimeListeners
-		}, {
-			id:              "terramate", kind:                            "terramate", rendererRef: "stackkit"
-			templateRef:     "builtin://cloud/core/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:6fca830893c220f541bec828f6792b1eef132d91220c2ce53de23e945bfda313"
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-			inputBindings: _architectureV2TinyAuthRouteACLInputs.inputBindings
-			outputs: ["platform/cloud-core/main.tf", "platform/cloud-core/stack.tm.hcl"]
-			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _cloudCoreServiceEndpoints
-			runtimeListeners: _cloudCoreVerificationRuntimeListeners
-		}]
-		renderVariants: [{
-			id:           "compose", target: "compose", rendererRef: "stackkit"
-			contractHash: "sha256:2489edf0ac17ca7c7439affc1010881dcb8e596b89d07878e49ff51c0c88f92b"
-			unitRefs: ["compose"], artifactRefs: ["cloud-core-compose"]
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-		}, {
-			id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-			contractHash: "sha256:6b245aa7ba15ba268baa422b84b2c549e83fd960ebaa2b351e65fe399847e614"
-			unitRefs: ["opentofu"], artifactRefs: ["cloud-core-opentofu"]
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-		}, {
-			id:           "terramate", target: "terramate", rendererRef: "stackkit"
-			contractHash: "sha256:5961224d210651af0a3079de0cd8f898fb3ce019620fb9de0c81fc9e1454b54e"
-			unitRefs: ["terramate"], artifactRefs: ["cloud-core-terramate-opentofu", "cloud-core-terramate-stack"]
-			publicInputRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs, secretInputRefs: [], planInputRefs: []
-		}]
-		realizationSupport: {
-			contractVersion: "1.0.0", scope: "concrete", level: "apply-ready"
-			compatibleRendererRefs: ["stackkit"]
-			inputs: {contractComplete: true, requiredRefs: _architectureV2TinyAuthRouteACLInputs.publicInputRefs}
-			planInputs: {contractComplete: true, requiredRefs: []}
-			artifacts: {
-				requiredRefs: ["cloud-core-compose", "cloud-core-opentofu", "cloud-core-terramate-opentofu", "cloud-core-terramate-stack"]
-				outputBindings: [
-					{artifactRef: "cloud-core-compose", unitRef: "compose", outputRef: "platform/cloud-core/compose.yaml"},
-					{artifactRef: "cloud-core-opentofu", unitRef: "opentofu", outputRef: "platform/cloud-core/main.tf"},
-					{artifactRef: "cloud-core-terramate-opentofu", unitRef: "terramate", outputRef: "platform/cloud-core/main.tf"},
-					{artifactRef: "cloud-core-terramate-stack", unitRef: "terramate", outputRef: "platform/cloud-core/stack.tm.hcl"},
-				]
-				contracts: [{
-					id: "cloud-core-compose", kind: "compose", format: "yaml", mode: "0640", required: true
-					compatibleTargets: ["compose"], unitRef: "compose", outputRef: "platform/cloud-core/compose.yaml"
-				}, {
-					id: "cloud-core-opentofu", kind: "opentofu", format: "hcl", mode: "0640", required: true
-					compatibleTargets: ["opentofu"], unitRef: "opentofu", outputRef: "platform/cloud-core/main.tf"
-				}, {
-					id: "cloud-core-terramate-opentofu", kind: "terramate", format: "hcl", mode: "0640", required: true
-					compatibleTargets: ["terramate"], unitRef: "terramate", outputRef: "platform/cloud-core/main.tf"
-				}, {
-					id: "cloud-core-terramate-stack", kind: "terramate", format: "hcl", mode: "0640", required: true
-					compatibleTargets: ["terramate"], unitRef: "terramate", outputRef: "platform/cloud-core/stack.tm.hcl"
-				}]
-			}
-			evidence: requiredRefs: ["cloud-core-runtime-evidence"]
-		}
-		health: _architectureV2CloudCoreHealthContracts
-		evidence: ["cloud-core-runtime-evidence"]
-	},
-	{
-		metadata: {
 			id:          "stackkits-cloud-core-standalone-runtime"
 			version:     "1.0.0"
 			description: "Account-free Cloud core runtime with routing, owner identity, access control and the operator hub on standalone Compose; platform-manager services are omitted."
@@ -7594,39 +7111,39 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:bf4fc6e98d27993f3399d18703e37483d794c8585cc3a57db24c3d2b1903ec1a"
+			contractHash:    "sha256:86c297d374ae6e4288d354f5036f51a798c557672d797b4defb5516380152e5e"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
 			inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
 			outputs: ["platform/cloud-core-standalone/compose.yaml"]
 			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _architectureV2CloudStandaloneServiceEndpoints
-			runtimeListeners: _architectureV2CloudStandaloneRuntimeListeners
+			serviceEndpoints: _cloudCoreServiceEndpoints
+			runtimeListeners: _cloudCoreVerificationRuntimeListeners
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:c0b05d08f5ba62075d3fe60ff54f926bfb35e67ad6f3c09804a7751a9ab2cfd7"
+			contractHash:    "sha256:d69b0750a202d12a892aa473157e6e1fe9f31da4b1891963ea83d06301e0425c"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
 			inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
 			outputs: ["platform/cloud-core-standalone/main.tf"]
 			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _architectureV2CloudStandaloneServiceEndpoints
-			runtimeListeners: _architectureV2CloudStandaloneRuntimeListeners
+			serviceEndpoints: _cloudCoreServiceEndpoints
+			runtimeListeners: _cloudCoreVerificationRuntimeListeners
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:7beba99f8221816fc76ae4bc9402674efaf0d6386993921c8d9e0befc86e735b"
+			contractHash:    "sha256:e59a31d361ab48074084308f4a30a77286c11febf770642c22d5d113486e2c1e"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
 			inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
 			outputs: ["platform/cloud-core-standalone/main.tf", "platform/cloud-core-standalone/stack.tm.hcl"]
 			placement: {scope: "node-local", cardinality: "one-per-node"}
-			serviceEndpoints: _architectureV2CloudStandaloneServiceEndpoints
-			runtimeListeners: _architectureV2CloudStandaloneRuntimeListeners
+			serviceEndpoints: _cloudCoreServiceEndpoints
+			runtimeListeners: _cloudCoreVerificationRuntimeListeners
 		}, _architectureV2LocalKopiaSourceRenderUnit & {_outputRef: "cloud/backup/kopia-source-policy.json"}]
 		renderVariants: [{
 			id:           "compose", target: "compose", rendererRef: "stackkit"
@@ -7674,7 +7191,7 @@ _architectureV2Modules: list.Concat([[
 			}
 			evidence: requiredRefs: ["cloud-core-runtime-evidence"]
 		}
-		health: _architectureV2CloudStandaloneHealthContracts
+		health: _architectureV2CloudCoreHealthContracts
 		evidence: ["cloud-core-runtime-evidence"]
 	},
 	{
@@ -7801,360 +7318,6 @@ _architectureV2Modules: list.Concat([[
 	},
 	{
 		metadata: {
-			id:          "stackkits-basement-core-runtime"
-			version:     "1.0.0"
-			description: "Required standalone Basement core runtime with exact Compose and OpenTofu realizations for routing, identity, internal PKI, Coolify, and the operator hub."
-		}
-		role:        "workload"
-		providerRef: "stackkits-basement-core"
-		provides:    _architectureV2BasementCoreCapabilities
-		requires: ["stackkits-home-backup-target"]
-		supportedSiteKinds: ["home"]
-		nodeSelection: {
-			authority:           "control-authority-site"
-			controlPlaneMembers: "only"
-			requiredRoles: ["controller", "worker"]
-		}
-		runtimeRequirements: {
-			minCpuCores:  2
-			minRamGB:     4
-			minStorageGB: 20
-		}
-		computeProfiles:       _architectureV2BasementCoreComputeProfiles
-		defaultComputeProfile: "standard"
-		runtime: {
-			kind:     "container"
-			delivery: "stackkit"
-			engine:   "docker"
-			image: {
-				ref:    "ghcr.io/coollabsio/coolify:4.1.2"
-				digest: "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"
-			}
-			entryComponentRef: "coolify"
-			components: [
-				{
-					id: "router", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/traefik/traefik:v3"
-						digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
-					}
-					dependsOn: ["socket-proxy"], networkRefs: ["basement-core", "basement-control"]
-					health: {kind: "http", path: "/ping", port: 8080}
-					resources: {memoryLimit: "256m"}
-				},
-				{
-					// The remote listener (homelab identity target §7): its only
-					// entrypoint binds the Access Gate; relay and tunnel connectors
-					// reach it only on the remote-connector network.
-					id: "router-remote", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/traefik/traefik:v3"
-						digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
-					}
-					dependsOn: ["socket-proxy", "stackkit-server"], networkRefs: ["basement-core", "basement-control", "remote-connector"]
-					health: {kind: "http", path: "/ping", port: 8080}
-					resources: {memoryLimit: "128m"}
-				},
-				{
-					id: "socket-proxy", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/tecnativa/docker-socket-proxy:v0.4.2"
-						digest: "sha256:1f3a6f303320723d199d2316a3e82b2e2685d86c275d5e3deeaf182573b47476"
-					}
-					dependsOn: [], networkRefs: ["basement-control"]
-					health: {kind: "image"}
-					resources: {memoryLimit: "128m"}
-				},
-				{
-					id: "pocketid", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/kombifyio/stackkits:pocketid-cas-v0.65.4-g56ab0e9ca31bde6c67d8be0c532cdde6bb111091"
-						digest: "sha256:da1b8c356d018139bd0b6ab104e68f2a41d9f9ed64a210b6fd3d419a22715a1c"
-					}
-					dependsOn: [], networkRefs: ["basement-core"]
-					volumes: [
-						{id: "pocketid-data", target: "/app/data", class: "persistent", backup: true},
-						{id: "pocketid-cache", target: "/app/cache", class: "cache", backup: false},
-					]
-					health: {kind: "command", command: ["/app/pocket-id", "healthcheck"]}
-					resources: {memoryLimit: "512m"}
-				},
-				{
-					id: "tinyauth", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/tinyauthapp/tinyauth:v5.1.2"
-						digest: "sha256:910f84801dc9597398458d45f8d305eb232dc583d6927c87cc29626527947d35"
-					}
-					dependsOn: ["pocketid"], networkRefs: ["basement-core"]
-					volumes: [{id: "tinyauth-data", target: "/data", class: "persistent", backup: true}]
-					health: {kind: "command", command: ["tinyauth", "healthcheck"]}
-					resources: {memoryLimit: "256m"}
-				},
-				{
-					id: "step-ca", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "smallstep/step-ca:0.30.2"
-						digest: "sha256:a2b17872915c193259b75a5474c398326f41bd199f0842093e52cf4182bc8270"
-					}
-					dependsOn: [], networkRefs: ["basement-core"]
-					volumes: [{id: "step-ca-db", target: "/home/step/db", class: "persistent", backup: true}]
-					health: {kind: "http", path: "/health", port: 9000}
-					resources: {memoryLimit: "256m"}
-				},
-				{
-					// The resolver that makes the site's own names answer on the
-					// LAN. Pin and architecture match the lan-dns policy manifest
-					// exactly, so the declared contract and the running container
-					// cannot drift apart. The pin is the klutchell/unbound 1.26.1
-					// multi-arch index (linux/amd64, linux/arm64, linux/arm/v7,
-					// linux/arm/v6), so the default resolver also runs on a
-					// Raspberry Pi. The image is distroless and stateless: the
-					// root hints and trust anchor ship in /var/unbound, and the
-					// site zone is included from /etc/unbound/custom.conf.d.
-					id: "lan-dns", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "docker.io/klutchell/unbound:1.26.1"
-						digest: "sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36"
-					}
-					dependsOn: [], networkRefs: ["basement-core"]
-					// The image declares no HEALTHCHECK, and a check against an
-					// Internet name would make core health depend on reaching
-					// the Internet. A site that is healthy while offline must
-					// not report otherwise, so this asks the resolver for a name
-					// it answers from its built-in local zone. Site names are
-					// proven by verify, not by liveness.
-					health: {kind: "command", command: ["drill", "@127.0.0.1", "localhost", "A"]}
-					resources: {memoryLimit: "256m"}
-				},
-				{
-					id: "coolify", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/coollabsio/coolify:4.1.2"
-						digest: "sha256:3a27ba5f7f98ff7763a0a4d6715ec36e564f9622eea8f492c46f90716ea2525f"
-					}
-					dependsOn: ["coolify-postgres", "coolify-redis", "coolify-realtime"], networkRefs: ["basement-core", "basement-control"]
-					environment: {
-						AUTOUPDATE:         "false"
-						CDN_URL:            "http://hub/.stackkit/offline/coolify/cdn"
-						VERSIONS_URL:       "http://hub/.stackkit/offline/coolify/versions.json"
-						UPGRADE_SCRIPT_URL: "http://hub/.stackkit/offline/coolify/upgrade.sh"
-						RELEASES_URL:       "http://hub/.stackkit/offline/coolify/releases.json"
-					}
-					volumes: [
-						{id: "coolify-data", target: "/var/www/html/storage", class: "persistent", backup: true},
-						{id: "coolify-ssh", target: "/var/www/html/storage/app/ssh", class: "persistent", backup: true},
-						{id: "coolify-applications", target: "/var/www/html/storage/app/applications", class: "persistent", backup: true},
-						{id: "coolify-databases", target: "/var/www/html/storage/app/databases", class: "persistent", backup: true},
-						{id: "coolify-services", target: "/var/www/html/storage/app/services", class: "persistent", backup: true},
-						{id: "coolify-backups", target: "/var/www/html/storage/app/backups", class: "persistent", backup: true},
-					]
-					health: {kind: "http", path: "/api/health", port: 8080}
-					resources: {memoryLimit: "1g"}
-				},
-				{
-					id: "coolify-postgres", role: "database", lifecycle: "daemon"
-					image: {
-						ref:    "docker.io/library/postgres:15-alpine"
-						digest: "sha256:3d0f7584ed7d04e27fa050d6683a74746608faf21f202be78460d679cc56461f"
-					}
-					dependsOn: [], networkRefs: ["basement-control"]
-					volumes: [{id: "coolify-postgres-data", target: "/var/lib/postgresql/data", class: "persistent", backup: true}]
-					health: {kind: "command", command: ["pg_isready", "-U", "coolify"]}
-					resources: {memoryLimit: "512m"}
-				},
-				{
-					id: "coolify-redis", role: "cache", lifecycle: "daemon"
-					image: {
-						ref:    "docker.io/library/redis:7-alpine"
-						digest: "sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
-					}
-					dependsOn: [], networkRefs: ["basement-control"]
-					volumes: [{id: "coolify-redis-data", target: "/data", class: "persistent", backup: true}]
-					health: {kind: "command", command: ["redis-cli", "ping"]}
-					resources: {memoryLimit: "256m"}
-				},
-				{
-					id: "coolify-realtime", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "ghcr.io/coollabsio/coolify-realtime:1.0.16"
-						digest: "sha256:b5bb9d1c95d9b4ca59773b82d1e1a2bf4ccac5fbed33be19b9b3906574db3629"
-					}
-					dependsOn: ["coolify-redis"], networkRefs: ["basement-control"]
-					health: {kind: "http", path: "/ready", port: 6001}
-				},
-				_architectureV2LocalKopiaComponent,
-				{
-					id: "hub", role: "application", lifecycle: "daemon"
-					image: {
-						ref:    "docker.io/library/nginx:alpine"
-						digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"
-					}
-					dependsOn: ["tinyauth"], networkRefs: ["basement-core"]
-					health: {kind: "http", path: "/healthz", port: 80}
-					resources: {memoryLimit: "256m"}
-				},
-				_architectureV2StackKitServerComponent & {_networkRef: "basement-core"},
-			]
-		}
-		serviceControls: _basementCoreServiceControls
-		renderUnits: [
-			{
-				id:              "compose", kind:                                    "compose", rendererRef: "stackkit"
-				templateRef:     "builtin://basement/core/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:1408ae08bb5b9f642000bf66b9ad1ce173997862f67cb0518dc8719790d955a5"
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
-				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
-				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
-				inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
-				outputs: ["platform/basement-core/compose.yaml"]
-				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreServiceEndpoints
-				runtimeListeners: _basementCoreRuntimeListeners
-			},
-			{
-				id:              "opentofu", kind:                                  "opentofu", rendererRef: "stackkit"
-				templateRef:     "builtin://basement/core/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:442d0875ac9626a4b50aafd059462005b1b4d26e437d446fdbc55609b8372cdf"
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
-				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
-				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
-				inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
-				outputs: ["platform/basement-core/main.tf"]
-				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreServiceEndpoints
-				runtimeListeners: _basementCoreRuntimeListeners
-			},
-			{
-				id:              "terramate", kind:                               "terramate", rendererRef: "stackkit"
-				templateRef:     "builtin://basement/core/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:a4f47f9597d47b63343f4903e54f351b7b3ac39ecfcad0b5f53b36e88c105a06"
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
-				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
-				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
-				inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
-				outputs: [
-					"platform/basement-core/main.tf",
-					"platform/basement-core/stack.tm.hcl",
-				]
-				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreServiceEndpoints
-				runtimeListeners: _basementCoreRuntimeListeners
-			},
-			_architectureV2LocalKopiaSourceRenderUnit,
-		]
-		renderVariants: [
-			{
-				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:e3a6bc1d4d6535820c078be09a73e6b6570ecfade6308b308b3107b43bab572d"
-				unitRefs: ["compose", "source-policy"], artifactRefs: ["basement-core-compose", "local-kopia-backup-source-policy"]
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs, secretInputRefs: []
-				planInputRefs: _architectureV2LocalKopiaSourceRenderUnit.planInputRefs
-			},
-			{
-				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:467b1890a9f818d1a0d0f18b31f180493bb0b7cb4be53b0db07f72c64fcc9324"
-				unitRefs: ["opentofu", "source-policy"], artifactRefs: ["basement-core-opentofu", "local-kopia-backup-source-policy"]
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs, secretInputRefs: []
-				planInputRefs: _architectureV2LocalKopiaSourceRenderUnit.planInputRefs
-			},
-			{
-				id:           "terramate", target: "terramate", rendererRef: "stackkit"
-				contractHash: "sha256:6fe3aacb585e3ddb57a577ddcd1513ed56c6858779d0fe249538861df4f2307d"
-				unitRefs: ["terramate", "source-policy"]
-				artifactRefs: [
-					"basement-core-terramate-opentofu",
-					"basement-core-terramate-stack",
-					"local-kopia-backup-source-policy",
-				]
-				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs, secretInputRefs: []
-				planInputRefs: _architectureV2LocalKopiaSourceRenderUnit.planInputRefs
-			},
-		]
-		realizationSupport: {
-			contractVersion: "1.0.0"
-			scope:           "concrete"
-			level:           "apply-ready"
-			compatibleRendererRefs: ["stackkit"]
-			inputs: {contractComplete: true, requiredRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs}
-			planInputs: {
-				contractComplete: true
-				requiredRefs:     _architectureV2LocalKopiaSourceRenderUnit.planInputRefs
-			}
-			artifacts: {
-				requiredRefs: [
-					"basement-core-compose",
-					"basement-core-opentofu",
-					"basement-core-terramate-opentofu",
-					"basement-core-terramate-stack",
-					"local-kopia-backup-source-policy",
-				]
-				outputBindings: [
-					{
-						artifactRef: "basement-core-compose", unitRef: "compose"
-						outputRef:   "platform/basement-core/compose.yaml"
-					},
-					{
-						artifactRef: "basement-core-opentofu", unitRef: "opentofu"
-						outputRef:   "platform/basement-core/main.tf"
-					},
-					{
-						artifactRef: "basement-core-terramate-opentofu", unitRef: "terramate"
-						outputRef:   "platform/basement-core/main.tf"
-					},
-					{
-						artifactRef: "basement-core-terramate-stack", unitRef: "terramate"
-						outputRef:   "platform/basement-core/stack.tm.hcl"
-					},
-					{
-						artifactRef: "local-kopia-backup-source-policy", unitRef: "source-policy"
-						outputRef:   "home/backup/kopia-source-policy.json"
-					},
-				]
-				contracts: [
-					{
-						id: "basement-core-compose", kind: "compose", format: "yaml", mode: "0640", required: true
-						compatibleTargets: ["compose"], unitRef: "compose"
-						outputRef:                               "platform/basement-core/compose.yaml"
-					},
-					{
-						id: "basement-core-opentofu", kind: "opentofu", format: "hcl", mode: "0640", required: true
-						compatibleTargets: ["opentofu"], unitRef: "opentofu"
-						outputRef:                                "platform/basement-core/main.tf"
-					},
-					{
-						id: "basement-core-terramate-opentofu", kind: "terramate", format: "hcl", mode: "0640", required: true
-						compatibleTargets: ["terramate"], unitRef: "terramate"
-						outputRef:                                 "platform/basement-core/main.tf"
-					},
-					{
-						id: "basement-core-terramate-stack", kind: "terramate", format: "hcl", mode: "0640", required: true
-						compatibleTargets: ["terramate"], unitRef: "terramate"
-						outputRef:                                 "platform/basement-core/stack.tm.hcl"
-					},
-					{
-						id: "local-kopia-backup-source-policy", kind: "native-config", format: "json", mode: "0600", required: true
-						compatibleTargets: ["compose", "opentofu", "terramate"], unitRef: "source-policy"
-						outputRef:                                                        "home/backup/kopia-source-policy.json"
-					},
-				]
-			}
-			evidence: requiredRefs: ["basement-core-runtime-evidence"]
-		}
-		health: [
-			{id: "basement-router-http", kind: "http", path: "/ping", port: 8080, expectedStatuses: [200]},
-			{id: "pocketid-http", kind: "http", path: "/", port: 1411, expectedStatuses: [200, 302]},
-			{id: "tinyauth-http", kind: "http", path: "/", port: 4000, expectedStatuses: [200, 302]},
-			{id: "step-ca-tcp", kind: "tcp", port: 9000},
-			{id: "coolify-http", kind: "http", path: "/", port: 8000, expectedStatuses: [200, 302]},
-			{id: "local-kopia-runtime-container", kind: "container", scope: "each-node"},
-			{id: "basement-hub-http", kind: "http", path: "/healthz", port: 80, expectedStatuses: [200, 301]},
-			{id: "stackkit-server-http", kind: "http", path: "/health", port: 8082, expectedStatuses: [200]},
-			{id: "stackkit-mcp-route", kind: "http", path: "/api/http/routers/stackkit-mcp@docker", port: 8080, expectedStatuses: [200]},
-		]
-		evidence: ["basement-core-runtime-evidence"]
-	},
-	{
-		metadata: {
 			id:          "stackkits-basement-core-lite-runtime"
 			version:     "1.0.0"
 			description: "Basement core runtime without Coolify PaaS: routing, identity, internal PKI, and the operator hub."
@@ -8192,7 +7355,7 @@ _architectureV2Modules: list.Concat([[
 						ref:    "ghcr.io/traefik/traefik:v3"
 						digest: "sha256:652929a140a32d7cafafb13c6cdfab5376cfeff800f51397b87b524501ed02a8"
 					}
-					dependsOn: ["socket-proxy"], networkRefs: ["basement-core", "basement-control"]
+					dependsOn: ["socket-proxy", "lan-dns", "step-ca"], networkRefs: ["basement-core", "basement-control"]
 					health: {kind: "http", path: "/ping", port: 8080}
 					resources: {memoryLimit: "256m"}
 				},
@@ -8294,38 +7457,38 @@ _architectureV2Modules: list.Concat([[
 				_architectureV2StackKitServerComponent & {_networkRef: "basement-core"},
 			]
 		}
-		serviceControls: _basementCoreLiteServiceControls
+		serviceControls: _basementCoreServiceControls
 		renderUnits: [
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:7c06ef8e3e9795850ab66a573b040a8f4645b9ec8223c29e05d75f0bcb9c14e2"
+				contractHash:    "sha256:08bd9bac69bb9577400857d190fc66497ae18304cb91c88ba5f039f04b8f246f"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
 				inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
 				outputs: ["platform/basement-core-lite/compose.yaml"]
 				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreLiteServiceEndpoints
-				runtimeListeners: _basementCoreLiteRuntimeListeners
+				serviceEndpoints: _basementCoreServiceEndpoints
+				runtimeListeners: _basementCoreRuntimeListeners
 			},
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:fec7a53fc00e33ff1f4a84fe794568ba968efee9375d2e7d2b29a6d335831059"
+				contractHash:    "sha256:10a071049b6c065a94cc61d4976b59bf3e6585d70edbdf4dbe48723ee0a6a462"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
 				inputBindings:   _architectureV2CoreComposeRenderInputs.inputBindings
 				outputs: ["platform/basement-core-lite/main.tf"]
 				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreLiteServiceEndpoints
-				runtimeListeners: _basementCoreLiteRuntimeListeners
+				serviceEndpoints: _basementCoreServiceEndpoints
+				runtimeListeners: _basementCoreRuntimeListeners
 			},
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:d3f70c2e11bb9af0e32bda8222d64c2fb8031940762a29031f9b84cda47f58c0"
+				contractHash:    "sha256:880c7666c4f356b505149e4e38286639113859421c3d73ae047eaddc3551c79e"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -8335,8 +7498,8 @@ _architectureV2Modules: list.Concat([[
 					"platform/basement-core-lite/stack.tm.hcl",
 				]
 				placement: {scope: "node-local", cardinality: "one-per-node"}
-				serviceEndpoints: _basementCoreLiteServiceEndpoints
-				runtimeListeners: _basementCoreLiteRuntimeListeners
+				serviceEndpoints: _basementCoreServiceEndpoints
+				runtimeListeners: _basementCoreRuntimeListeners
 			},
 			_architectureV2LocalKopiaSourceRenderUnit & {_outputRef: "home/backup/kopia-source-policy-lite.json"},
 		]
@@ -8485,7 +7648,7 @@ _architectureV2Modules: list.Concat([[
 						environment: IMMICH_CONFIG_FILE: "/etc/stackkit/immich.json"
 						configuration: {
 							target: "/etc/stackkit/immich.json"
-							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":true,\"mobileRedirectUri\":\"https://kombify.io/app/immich-oauth\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
 						}
 					}
 					secretEnvironment: DB_PASSWORD: "database-password"
@@ -8560,8 +7723,8 @@ _architectureV2Modules: list.Concat([[
 			rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich/bundle/v2.json"
-			version:      "3.3.0"
-			contractHash: "sha256:18d3cc6d4e6b8575a0a11e84e6d07c1551ad504b41a9186e1e762ef9a94ebf99"
+			version:      "3.4.0"
+			contractHash: "sha256:6de75290d792ae20da6d71b37bc5c3fa323e9904706aedd6862c0bd75f2459e9"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -8674,7 +7837,7 @@ _architectureV2Modules: list.Concat([[
 						environment: IMMICH_CONFIG_FILE: "/etc/stackkit/immich.json"
 						configuration: {
 							target: "/etc/stackkit/immich.json"
-							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":true,\"mobileRedirectUri\":\"https://kombify.io/app/immich-oauth\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
 						}
 					}
 					secretEnvironment: DB_PASSWORD: "database-password"
@@ -8731,8 +7894,8 @@ _architectureV2Modules: list.Concat([[
 			rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/immich-lite/bundle/v2.json"
-			version:      "3.3.0"
-			contractHash: "sha256:ccbc6de993362c7f5ac1dc96d1572982fa9ddbb0a3ab2cf3a68064ac93b16ade"
+			version:      "3.4.0"
+			contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -8763,13 +7926,13 @@ _architectureV2Modules: list.Concat([[
 		renderVariants: [
 			{
 				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:ccbc6de993362c7f5ac1dc96d1572982fa9ddbb0a3ab2cf3a68064ac93b16ade"
+				contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
 				unitRefs: ["immich-server"], artifactRefs: ["immich-lite-workload-bundle"]
 				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password"], planInputRefs: []
 			},
 			{
 				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:ccbc6de993362c7f5ac1dc96d1572982fa9ddbb0a3ab2cf3a68064ac93b16ade"
+				contractHash: "sha256:677a56f884ee226c8668608d006bcb2656be262a367dbd1e7a97b99584d6ce7f"
 				unitRefs: ["immich-server"], artifactRefs: ["immich-lite-workload-bundle"]
 				publicInputRefs: ["delivery-route"], secretInputRefs: ["database-password"], planInputRefs: []
 			},
@@ -9454,16 +8617,12 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "vaultwarden", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/dani-garcia/vaultwarden:1.37.2"
-					digest: "sha256:094b5689ed81549bd293418395c7cf495ae9d960fc2d4928cef2083ef913d912"
+					ref:    "ghcr.io/dani-garcia/vaultwarden:1.37.5"
+					digest: "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
 				}
 				// Further tested upstream release (multi-arch index digest, amd64
 				// and arm64) one installation can move to with a retained-data
 				// rollback: `stackkit use-cases upgrade vault --to 1.37.5`.
-				releases: [{image: {
-					ref:    "ghcr.io/dani-garcia/vaultwarden:1.37.5"
-					digest: "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
-				}}]
 				dependsOn: []
 				networkRefs: ["vaultwarden-internal"]
 				environment: SIGNUPS_ALLOWED: "false"
@@ -9493,7 +8652,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/vaultwarden/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:44226a82f065830cdc96c5d73667432429b8ba8f65ff0d71e692e32cc8b40cee"
+			contractHash: "sha256:2f8800f0e1e966465b6b87fb6f152275e3f3554c0ef2ca82fe938c64d101aedf"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -13398,8 +12557,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "jellyfin", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/jellyfin/jellyfin:12.1"
-					digest: "sha256:78d3ea1207d1322471fcac39a614f004f2ccf7e878f95ab2977d752f07e4dd7e"
+					ref:    "docker.io/jellyfin/jellyfin:12.4"
+					digest: "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 				}
 				dependsOn: []
 				networkRefs: ["jellyfin-internal"]
@@ -13428,7 +12587,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/jellyfin/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:9ae6436e4d6f64059b0686caa405d9379f776c0fe744c3793e24417a5334ccbb"
+			contractHash: "sha256:963d84ece656796bcd094c783b1b58df842f7c36ec2c03f54e21e290e8c1cbd1"
 			publicInputRefs: ["delivery-route", "storage-roots"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -13797,9 +12956,9 @@ _architectureV2Modules: list.Concat([[
 			evidenceRequired:  true
 			// application-setup-local-api admits native `stackkit setup` for
 			// this adapter across every generation target that binds to it
-			// (compose, opentofu, terramate). The coolify and komodo adapters
-			// declare it too: their managers run the same bundle, so setup
-			// reuses this loopback session under the verified manager custody.
+			// (compose, opentofu, terramate). The coolify adapter declares it
+			// too: Coolify runs the same bundle, so setup reuses this loopback
+			// session under the verified manager custody.
 			capabilities: ["application-setup-local-api"]
 		}
 		runtime: {execution: "contract-handoff", kind: "host", delivery: "stackkit"}
@@ -13832,127 +12991,6 @@ _architectureV2Modules: list.Concat([[
 		realizationSupport: _architectureV2StandaloneComposeAdapterSupport
 		health: [{id: "standalone-compose-runtime-contract", kind: "contract"}]
 		evidence: ["standalone-compose-adapter-contract"]
-	},
-	{
-		metadata: {
-			id:          "stackkits-komodo-core-runtime"
-			version:     "1.0.0"
-			description: "Workload-scoped Komodo Core API adapter; StackKits bootstraps its own node-local dependency and retains node custody; server-provider lifecycle remains external."
-		}
-		role:        "platform"
-		providerRef: "stackkits-komodo"
-		provides: []
-		requires: ["stackkits-komodo-bootstrap-runtime"]
-		supportedSiteKinds: ["home", "cloud"]
-		nodeSelection: {
-			authority:           "control-authority-site"
-			controlPlaneMembers: "only"
-			requiredRoles: ["worker"]
-		}
-		runtimeAdapter: {
-			id: "komodo"
-			supportedKinds: ["container"]
-			supportedDeliveries: ["application-adapter"]
-			operations: ["apply", "observe"]
-			capabilities: ["application-setup-local-api"]
-			agentRefs: ["komodo-periphery"]
-			credentialCustody: "external-owner"
-			providerLifecycle: "not-owned"
-			evidenceRequired:  true
-		}
-		runtime: {execution: "contract-handoff", kind: "control-plane", delivery: "external-control-plane"}
-		renderUnits: [{
-			id:          "komodo-core-adapter"
-			kind:        "native-config"
-			rendererRef: "stackkit"
-			compatibleTargets: ["compose", "opentofu"]
-			templateRef:  "builtin://platform/komodo/core-runtime-adapter/v1.json"
-			version:      "1.0.0"
-			contractHash: "sha256:c9f14e4bd228574a3a4c26465141fcc0f57f1eddf8d24aa5d418f28df8095c34"
-			publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			outputs: ["platform/komodo/core-runtime-adapter.json"]
-			placement: {scope: "node-local", cardinality: "one-per-node"}
-		}]
-		renderVariants: [
-			{
-				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:2c3b41071fea2cc762fe0051473e2b8dca24c7469964b875cd1bc8b5e3697274"
-				unitRefs: ["komodo-core-adapter"], artifactRefs: ["komodo-core-runtime-adapter"]
-				publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			},
-			{
-				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:3a03864406d17b324d61c923ce55c12616364e9cdb8a844c699b81da8badaaff"
-				unitRefs: ["komodo-core-adapter"], artifactRefs: ["komodo-core-runtime-adapter"]
-				publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			},
-		]
-		realizationSupport: _architectureV2KomodoCoreAdapterSupport
-		health: [{id: "komodo-core-runtime-contract", kind: "contract", scope: "each-node"}]
-		evidence: ["komodo-core-adapter-contract"]
-	},
-	{
-		metadata: {
-			id:          "stackkits-komodo-periphery-runtime"
-			version:     "1.0.0"
-			description: "Komodo Periphery node-agent handoff for control-authority-site workers; host execution and all trust material remain executor-mediated."
-		}
-		role:        "platform"
-		providerRef: "stackkits-komodo"
-		provides: []
-		requires: ["stackkits-komodo-core-runtime"]
-		supportedSiteKinds: ["home", "cloud"]
-		nodeSelection: {
-			authority:           "control-authority-site"
-			controlPlaneMembers: "any"
-			requiredRoles: ["worker"]
-		}
-		runtimeAdapterAgent: {
-			id:          "komodo-periphery"
-			adapterRef:  "komodo"
-			role:        "node-agent"
-			targetScope: "control-authority-site-workers"
-			connection: {
-				direction:         "outbound-to-control-plane"
-				transport:         "tls"
-				minimumTLSVersion: "TLS1.3"
-				authentication:    "mutual-key"
-			}
-			credentialCustody: "external-owner"
-			hostExecution:     "executor-mediated"
-			providerLifecycle: "not-owned"
-			evidenceRequired:  true
-		}
-		runtime: {execution: "contract-handoff", kind: "host", delivery: "external-control-plane"}
-		renderUnits: [{
-			id:          "komodo-periphery-agent"
-			kind:        "native-config"
-			rendererRef: "stackkit"
-			compatibleTargets: ["compose", "opentofu"]
-			templateRef:  "builtin://platform/komodo/periphery-agent/v1.json"
-			version:      "1.0.0"
-			contractHash: "sha256:73f2410689ff511901d9e8a255022f4a499816662fb5f387a3f2a16f9e0e6b95"
-			publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			outputs: ["platform/komodo/periphery-agent.json"]
-			placement: {scope: "node-local", cardinality: "one-per-node"}
-		}]
-		renderVariants: [
-			{
-				id:           "compose", target: "compose", rendererRef: "stackkit"
-				contractHash: "sha256:6ad3cfd8d11856955479bce39d0d06219cf4df410f3d5395c0b24d42c698c58a"
-				unitRefs: ["komodo-periphery-agent"], artifactRefs: ["komodo-periphery-runtime-agent"]
-				publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			},
-			{
-				id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-				contractHash: "sha256:08fd20fcd5a4d80d0c6b3c3a8ec41dc872aa3effc1b8d33435c1d665eb280aa3"
-				unitRefs: ["komodo-periphery-agent"], artifactRefs: ["komodo-periphery-runtime-agent"]
-				publicInputRefs: [], secretInputRefs: [], planInputRefs: []
-			},
-		]
-		realizationSupport: _architectureV2KomodoPeripheryAgentSupport
-		health: [{id: "komodo-periphery-runtime-contract", kind: "contract", scope: "each-node"}]
-		evidence: ["komodo-periphery-agent-contract"]
 	},
 ],
 	_architectureV2ProfileExtensionModules,
@@ -14013,17 +13051,6 @@ _architectureV2AddOns: [{
 }]
 
 _architectureV2PrivilegedInterfaceApprovals: list.Concat([[
-	{
-		id:            "approve-socket-proxy-backing"
-		kind:          "docker-socket-direct-v1"
-		moduleRef:     "socket-proxy"
-		unitRef:       "compose"
-		providerRef:   "stackkits-basement-compose"
-		daemonRef:     "docker-default"
-		policyProfile: "docker-provider-backing"
-		reasonCode:    "provider-backing"
-		evidenceRef:   "socket-proxy-provider-backing-governance"
-	},
 	{
 		// ADR-0043: Wings owns game-server containers; no other workload
 		// component can request the Docker socket.
@@ -14348,9 +13375,9 @@ ArchitectureV2InternalHomeWorkloadRefs: _architectureV2InternalHomeWorkloadRefs
 
 ArchitectureV2Catalog: #ArchitectureV2CatalogContract & {
 	capabilities: [for contract in _architectureV2Capabilities {#CapabilityContract & contract}]
-	providers: [for contract in list.Concat([_architectureV2Providers, _architectureV2MarketplaceProviders, _architectureV2DokployProviders, _architectureV2HomeAssistantInstanceProviders, _architectureV2NtfyLiveProviders, _architectureV2N8nProviders, _architectureV2ActivepiecesProviders, _architectureV2WorkbenchHostProviders, _architectureV2OpenCodeProviders, _architectureV2DevCIProviders, _architectureV2DevTestEmulatorProviders, _architectureV2WikiProviders, _architectureV2AdguardHomeProviders, _architectureV2SingleServiceProviders, _architectureV2InternalProviders]) {#CapabilityProvider & contract}]
+	providers: [for contract in list.Concat([_architectureV2Providers, _architectureV2MarketplaceProviders, _architectureV2HomeAssistantInstanceProviders, _architectureV2NtfyLiveProviders, _architectureV2N8nProviders, _architectureV2ActivepiecesProviders, _architectureV2WorkbenchHostProviders, _architectureV2OpenCodeProviders, _architectureV2DevCIProviders, _architectureV2DevTestEmulatorProviders, _architectureV2WikiProviders, _architectureV2AdguardHomeProviders, _architectureV2SingleServiceProviders, _architectureV2InternalProviders]) {#CapabilityProvider & contract}]
 	addons: [for contract in _architectureV2AddOns {#AddOnContract & contract}]
-	modules: [for contract in list.Concat([_architectureV2Modules, _architectureV2MarketplaceModules, _architectureV2KomodoBootstrapModules, _architectureV2DokployModules, _architectureV2HomeAssistantInstanceModules, _architectureV2NtfyLiveModules, _architectureV2N8nModules, _architectureV2ActivepiecesModules, _architectureV2WorkbenchHostModules, _architectureV2OpenCodeModules, _architectureV2DevCIModules, _architectureV2DevTestEmulatorModules, _architectureV2WikiModules, _architectureV2AdguardHomeModules, _architectureV2SingleServiceModules, _architectureV2InternalModules]) {#ModuleContractV2 & contract}]
+	modules: [for contract in list.Concat([_architectureV2Modules, _architectureV2MarketplaceModules, _architectureV2HomeAssistantInstanceModules, _architectureV2NtfyLiveModules, _architectureV2N8nModules, _architectureV2ActivepiecesModules, _architectureV2WorkbenchHostModules, _architectureV2OpenCodeModules, _architectureV2DevCIModules, _architectureV2DevTestEmulatorModules, _architectureV2WikiModules, _architectureV2AdguardHomeModules, _architectureV2SingleServiceModules, _architectureV2InternalModules]) {#ModuleContractV2 & contract}]
 	workloads: list.Concat([_architectureV2WorkloadContracts, _architectureV2MarketplaceWorkloads, _architectureV2NtfyLiveWorkloads, _architectureV2N8nWorkloads, _architectureV2WorkbenchHostWorkloads, _architectureV2DevCIWorkloads, _architectureV2DevTestEmulatorWorkloads, _architectureV2WikiWorkloads, _architectureV2AdguardHomeWorkloads, _architectureV2InternalWorkloadContracts])
 	applicationLifecycles: list.Concat([_architectureV2ApplicationLifecycleContracts, _architectureV2NtfyLiveLifecycles, _architectureV2N8nLifecycles, _architectureV2WorkbenchHostLifecycles, _architectureV2DevCILifecycles, _architectureV2DevTestEmulatorLifecycles, _architectureV2WikiLifecycles, _architectureV2AdguardHomeLifecycles, _architectureV2MarketplaceLifecycles, _architectureV2InternalApplicationLifecycleContracts])
 	privilegedInterfaceApprovals: [for contract in _architectureV2PrivilegedInterfaceApprovals {#PrivilegedInterfaceApprovalV2 & contract}]
@@ -14376,8 +13403,9 @@ ArchitectureV2ModuleImages: {
 			for component in module.runtime.components if component.image.digest != _|_ {
 				(component.id): {
 					let parts = strings.Split(component.image.ref, ":")
-					image: strings.Join(parts[:len(parts)-1], ":")
-					tag:   "\(parts[len(parts)-1])@\(component.image.digest)"
+					image:   strings.Join(parts[:len(parts)-1], ":")
+					release: parts[len(parts)-1]
+					tag:     "\(parts[len(parts)-1])@\(component.image.digest)"
 				}
 			}
 		}

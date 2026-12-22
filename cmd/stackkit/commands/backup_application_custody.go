@@ -13,7 +13,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"strings"
 )
 
@@ -47,17 +46,8 @@ func nativeBackupApplicationCustody(authority nativeV2BackupAuthority, selected 
 			return nativehost.ObserveMarketplaceContainerCustody(ctx, authority.WorkspaceRoot, d)
 		}
 		deployment := deployments[requested.ComposeProject]
-		if deployment.RuntimeAdapter.ID == "runtipi" {
-			return nativehost.ObserveRuntipiContainerCustody(ctx, authority.WorkspaceRoot, deployment)
-		}
 		if deployment.RuntimeAdapter.ID == "coolify" {
 			return nativehost.ObserveCoolifyContainerCustody(ctx, authority.WorkspaceRoot, deployment)
-		}
-		if deployment.RuntimeAdapter.ID == "komodo" {
-			return nativehost.ObserveKomodoContainerCustody(ctx, authority.WorkspaceRoot, deployment)
-		}
-		if deployment.RuntimeAdapter.ID == "dokploy" {
-			return nativehost.ObserveDokployContainerCustody(ctx, authority.WorkspaceRoot, deployment)
 		}
 		return nativehost.ObserveStandaloneComposeContainerCustody(ctx, authority.WorkspaceRoot, deployment)
 	}, nil
@@ -236,27 +226,6 @@ func verifyNativeV2SelectedApplications(ctx context.Context, authority nativeV2B
 				return err
 			}
 			selectedValidator = selectedOperations.(nativehost.SelectedPaaSWorkloadObservationValidator)
-		}
-		if deployment.RuntimeAdapter.ID == "runtipi" {
-			selectedOperations, err = nativehost.NewOSRuntipiWorkloadOperations(authority.WorkspaceRoot)
-			if err != nil {
-				return err
-			}
-			selectedValidator = selectedOperations.(nativehost.SelectedPaaSWorkloadObservationValidator)
-		}
-		if deployment.RuntimeAdapter.ID == "komodo" {
-			selectedOperations, err = nativehost.NewOSKomodoWorkloadOperations(authority.WorkspaceRoot)
-			if err != nil {
-				return err
-			}
-			selectedValidator = selectedOperations.(nativehost.SelectedPaaSWorkloadObservationValidator)
-		}
-		if deployment.RuntimeAdapter.ID == "dokploy" {
-			owner, err := opentofu.NewDokployWorkloadOwner(opentofu.Runtime{WorkspaceRoot: authority.WorkspaceRoot})
-			if err != nil {
-				return err
-			}
-			selectedOperations, selectedValidator = owner, owner
 		}
 		observation, err := selectedOperations.ObserveWorkload(ctx, deployment)
 		if err != nil {

@@ -59,7 +59,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "audiobookshelf"
 		type:     "application"
 		image:    "ghcr.io/advplyr/audiobookshelf"
-		tag:      "2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3"
+		tag:      "2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed"
 		required: false
 		status:   "implemented"
 
@@ -130,14 +130,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-audiobookshelf-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-audiobookshelf-runtime"
-	workloadRef:    "media"
+	workloadRef:    "media-audiobooks"
 	alternativeRef: "audiobookshelf"
 	release:        "2.36.1"
 	entryComponent: "audiobookshelf"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "audiobooks"
+		serviceRef:        "media-audiobooks"
 		targetPort:        80
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -168,7 +168,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "config", target: "/config", class: "persistent", backup: true},
 				{id: "metadata", target: "/metadata", class: "persistent", backup: true},
-				{id: "library", target: "/audiobooks", class: "persistent", readOnly: true},
+				{id: "library", target: "/audiobooks", class: "persistent", readOnly: true, ownerSource: "media-library"},
 			]
 			networks: ["audiobookshelf-internal"]
 			health: {kind: "http", path: "/healthcheck", port: 80}

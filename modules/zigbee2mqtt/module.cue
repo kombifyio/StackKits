@@ -102,14 +102,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-zigbee2mqtt-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-zigbee2mqtt-runtime"
-	workloadRef:    "smart-home"
+	workloadRef:    "smart-home-zigbee"
 	alternativeRef: "zigbee2mqtt"
 	release:        "2.14.1"
 	entryComponent: "zigbee2mqtt"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "zigbee"
+		serviceRef:        "smart-home-zigbee"
 		targetPort:        8080
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -145,9 +145,13 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				ZIGBEE2MQTT_CONFIG_SERIAL_PORT:           "/dev/zigbee"
 				ZIGBEE2MQTT_DATA:                         "/app/data"
 			}
-			secretEnvironment: {
-				ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: "mqtt-password"
-			}
+			secretEnvironment: {}
+			settingEnvironment: ["ZIGBEE2MQTT_CONFIG_MQTT_SERVER", "ZIGBEE2MQTT_CONFIG_SERIAL_ADAPTER"]
+			// Zigbee2MQTT copies every configuration variable into its data
+			// volume; the reference keeps the broker password out of it.
+			secretFiles: [
+				{slot: "mqtt-password", target: "/run/secrets/zigbee2mqtt-mqtt.yaml", pathEnvironment: "ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD", uid: 0, gid: 0, encoding: "yaml", key: "mqtt_password"},
+			]
 			volumes: [
 				{id: "data", target: "/app/data", class: "persistent", backup: true},
 			]
@@ -155,7 +159,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/", port: 8080}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
-			traits: {}
+			traits: {
+				devicePassthrough: [{settingRef: "usb-device", target: "/dev/zigbee"}]
+			}
 		},
 	]
 }

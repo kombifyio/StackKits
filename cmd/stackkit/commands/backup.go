@@ -4,31 +4,19 @@ package commands
 //
 // Native v2 configure/status/run/restore are authorized from the exact local
 // ResolvedPlan, generation closure, owner custody, and Apply evidence before
-// entering the Kopia runtime. Remaining v0.6-only verbs retain their isolated
-// compatibility adapter until their native lifecycle slices replace it.
+// entering the Kopia runtime.
 //
 // Subcommands:
 //   init                    print first-run wizard instructions
 //   configure               configure/connect the local Kopia repository
 //   status                  show local Kopia repository status
 //   run                     force a snapshot of all configured paths
-//   list                    list snapshots (table or --json)
 //   restore <anchor>        verify and stage one owner-signed snapshot anchor
 //   restore abandon <id>    close one pending or staged restore journal
-//   verify                  trigger validate-provider ad-hoc
-//   migrate-from-restic     drive the one-shot Restic→Kopia importer
-//
-// Managed fleet enrollment is intentionally implemented in
-// backup_managed.go. Public exports omit that file while retaining this
-// complete local operator surface.
 
 import (
-	"context"
 	"fmt"
-	"os"
-	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
@@ -56,24 +44,9 @@ var (
 	backupEmergencyExportLargeMediaMode string
 	backupEmergencyExportRecipients     []string
 	backupEmergencyExportSourcePaths    []string
-	backupMigrateDryRun                 bool
-	backupRunOperationID                string
+
+	backupRunOperationID string
 )
-
-// backupEngine exists only for the exact-v0.6 compatibility verbs that remain
-// in source during the v0.8 deprecation window. Native configure/status/run use
-// the CUE-owned Compose service through localbackupruntime.
-var backupEngine = func() backupexec.Engine {
-	return backupexec.NewDockerEngine(backupexec.DefaultContainer)
-}
-
-var runResticImporter = func(ctx context.Context, args []string) error {
-	cmdLine := exec.CommandContext(ctx, "docker", args...) // #nosec G204 -- The local restic import workflow constructs Docker argv from the admitted backup configuration.
-	cmdLine.Stdout = os.Stdout
-	cmdLine.Stderr = os.Stderr
-	cmdLine.Stdin = os.Stdin
-	return cmdLine.Run()
-}
 
 var backupCmd = &cobra.Command{
 	Use:   "backup",
@@ -84,19 +57,23 @@ var backupCmd = &cobra.Command{
 	},
 	Long: `Manage backups for this StackKit deployment.
 
+Every server backs itself up: each Apply configures the local repository and
+starts the daily schedule, with or without a kombify plan. A drive connected
+with 'stackkit drive' holds a second copy.
+
 Backups are powered by Kopia (see ADR-0016) and run in the local
 kopia-agent service rendered by the kit core (Basement or Cloud standalone). Native configure, status,
 and run revalidate the exact local Plan, generated artifacts, owner custody,
 and Apply evidence before touching Kopia. Repository, source, exclusions,
 service identity, and credentials are CUE- or owner-custody-owned.`,
-	Example: `  # Configure the local Kopia repository after stackkit apply
-  stackkit backup configure
+	Example: `  # Check repository readiness and the latest snapshot and restore receipts
+  stackkit backup status
 
   # Take a snapshot now
   stackkit backup run
 
-  # Check repository readiness and the latest snapshot and restore receipts
-  stackkit backup status
+  # Keep a second copy on a connected drive
+  stackkit drive list
 
   # Restore a snapshot into isolated staging
   stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve`,
@@ -119,9 +96,12 @@ var backupConfigureCmd = &cobra.Command{
 	Args:        cobra.NoArgs,
 	Long: `Configure the local Kopia repository from the exact generated StackSpec v2 backup policy.
 
+Every Apply does this by itself; 'stackkit backup ensure' repeats the whole
+automatic setup, including the schedule.
+
 The repository path and kopia-agent service are CUE-owned and cannot be
 overridden at the command line.`,
-	Example: `  # Configure the repository once the Basement core is applied
+	Example: `  # Create or reconnect the repository only
   stackkit backup configure
 
   # Configure it and print the command result as JSON
@@ -158,13 +138,6 @@ var backupRunCmd = &cobra.Command{
   # Use your own operation ID so a retry cannot create a second snapshot
   stackkit backup run --operation-id manual-2026-09-18`,
 	RunE: runBackupRun,
-}
-
-var backupListCmd = &cobra.Command{
-	Use:         "list",
-	Short:       "List snapshots in the local repository",
-	Annotations: map[string]string{legacyV06BeforeObservabilityAnnotation: "backup list"},
-	RunE:        runBackupList,
 }
 
 var backupRestoreCmd = &cobra.Command{
@@ -223,13 +196,6 @@ required.`,
 	RunE:        runBackupRestoreRecover,
 }
 
-var backupVerifyCmd = &cobra.Command{
-	Use:         "verify",
-	Short:       "Validate the repository against its storage provider",
-	Annotations: map[string]string{legacyV06BeforeObservabilityAnnotation: "backup verify"},
-	RunE:        runBackupVerify,
-}
-
 var backupEmergencyExportCmd = &cobra.Command{
 	Use:   "emergency-export",
 	Short: "Export selected local data as an encrypted portable recovery archive",
@@ -250,19 +216,6 @@ original host, Kopia, or a Kombify account.`,
 	RunE: runBackupEmergencyExport,
 }
 
-var backupMigrateResticCmd = &cobra.Command{
-	Use:         "migrate-from-restic",
-	Short:       "Import an existing Restic repository into Kopia (one-shot)",
-	Annotations: map[string]string{legacyV06BeforeObservabilityAnnotation: "backup migrate-from-restic"},
-	Long: `Drive the one-shot Restic-to-Kopia importer.
-
-Reads the Restic repository configured in the v1 addon, walks every
-snapshot, and re-creates it inside Kopia preserving original timestamps.
-After a successful import the addon flips engine: "restic-import" to
-"kopia" automatically.`,
-	RunE: runBackupMigrateRestic,
-}
-
 func init() {
 	// Subcommand-specific flags.
 	backupConfigureCmd.Flags().BoolVar(&backupOutputJSON, "json", false, "Emit stackkit.command-result/v1 JSON")
@@ -274,7 +227,6 @@ func init() {
 	backupRunCmd.Flags().BoolVar(&backupOutputJSON, "json", false, "Emit stackkit.command-result/v1 JSON")
 	backupRunCmd.Flags().StringVar(&backupRunOperationID, "operation-id", "",
 		"Stable idempotency key for this snapshot operation")
-	backupListCmd.Flags().BoolVar(&backupOutputJSON, "json", false, "Output snapshots as JSON")
 	backupRestoreCmd.Flags().BoolVar(&backupOutputJSON, "json", false, "Emit stackkit.command-result/v1 JSON")
 	backupRestoreCmd.Flags().StringVar(&backupRestoreOperationID, "operation-id", "",
 		"Stable idempotency key for this staged restore operation")
@@ -311,18 +263,13 @@ func init() {
 	backupRestoreCmd.AddCommand(backupRestoreAbandonCmd, backupRestoreActivateCmd, backupRestoreRecoverCmd)
 	configureEmergencyBackupCommands()
 	configureApplicationTransferCommands()
-	backupMigrateResticCmd.Flags().BoolVar(&backupMigrateDryRun, "dry-run", false,
-		"Print the plan without importing")
 	// Wire subcommands.
 	backupCmd.AddCommand(backupInitCmd)
 	backupCmd.AddCommand(backupConfigureCmd)
 	backupCmd.AddCommand(backupStatusCmd)
 	backupCmd.AddCommand(backupRunCmd)
-	backupCmd.AddCommand(backupListCmd)
 	backupCmd.AddCommand(backupRestoreCmd)
-	backupCmd.AddCommand(backupVerifyCmd)
 	backupCmd.AddCommand(backupEmergencyExportCmd, backupEmergencyRestoreCmd)
-	backupCmd.AddCommand(backupMigrateResticCmd)
 
 	// Self-register on the root command — same pattern as break_glass.go.
 	rootCmd.AddCommand(backupCmd)
@@ -342,12 +289,11 @@ func runBackupInit(cmd *cobra.Command, args []string) error {
 	fmt.Println("       stackkit apply")
 	fmt.Println("       stackkit verify")
 	fmt.Println()
-	fmt.Println("  2. Configure the CUE-owned local repository:")
-	fmt.Println("       stackkit backup configure")
-	fmt.Println()
-	fmt.Println("  3. Check repository status and create the first snapshot:")
+	fmt.Println("  2. The backup is on: Apply configured it, started its schedule and takes the first snapshot within minutes. Check it:")
 	fmt.Println("       stackkit backup status")
-	fmt.Println("       stackkit backup run")
+	fmt.Println()
+	fmt.Println("  3. Keep a second copy on a drive, so a broken disk loses nothing:")
+	fmt.Println("       stackkit drive list")
 	fmt.Println()
 	printInfo("Repository, source, exclusions, service, and passphrase custody have no CLI overrides.")
 	printInfo("Documentation: addons/backup/README.md and docs/CLI.md")
@@ -375,46 +321,6 @@ func runBackupStatus(cmd *cobra.Command, args []string) error {
 
 func runBackupRun(cmd *cobra.Command, args []string) error {
 	return machineAwareCommandError(cmd, runNativeV2BackupCommand(cmd, nativeV2BackupRun, backupRunOperationID))
-}
-
-func runBackupList(cmd *cobra.Command, args []string) error {
-	if err := requireLegacyBackupCLI("list"); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), backupQuickOperationTimeout)
-	defer cancel()
-
-	out, err := backupEngine().ListSnapshotsJSON(ctx)
-	if err != nil {
-		return fmt.Errorf("list snapshots: %w", err)
-	}
-
-	if backupOutputJSON {
-		fmt.Print(out)
-		return nil
-	}
-
-	// Pretty-print: id, source, time, size.
-	snapshots, parseErr := backupexec.ParseSnapshots(out)
-	if parseErr != nil {
-		// Fall back to raw output if Kopia's schema drifts under us.
-		fmt.Print(out)
-		return nil
-	}
-	if len(snapshots) == 0 {
-		printWarning("No snapshots yet")
-		return nil
-	}
-	fmt.Printf("%-14s %-30s %-25s %s\n", "ID", "SOURCE", "TIME (UTC)", "SIZE")
-	for _, s := range snapshots {
-		fmt.Printf("%-14s %-30s %-25s %s\n",
-			truncate(s.ID, 14),
-			truncate(s.SourcePath, 30),
-			s.StartTime.UTC().Format(time.RFC3339),
-			humanSize(s.TotalSize),
-		)
-	}
-	return nil
 }
 
 func runBackupRestore(cmd *cobra.Command, args []string) error {
@@ -508,87 +414,9 @@ func runBackupRestoreRecover(cmd *cobra.Command, args []string) error {
 	))
 }
 
-func runBackupVerify(cmd *cobra.Command, args []string) error {
-	if err := requireLegacyBackupCLI("verify"); err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), backupLongOperationTimeout)
-	defer cancel()
-	printInfo("Running kopia repository validate-provider (this may take a while)…")
-	out, err := backupEngine().ValidateProvider(ctx)
-	if err != nil {
-		printError("validate-provider failed: %v", err)
-		fmt.Fprintln(os.Stderr, out)
-		return err
-	}
-	if verbose {
-		fmt.Println(out)
-	}
-	printSuccess("Repository validates against the storage provider")
-	return nil
-}
-
-func runBackupMigrateRestic(cmd *cobra.Command, args []string) error {
-	if err := requireLegacyBackupCLI("migrate-from-restic"); err != nil {
-		return err
-	}
-	if backupMigrateDryRun {
-		printInfo("DRY RUN — no data will be written")
-	}
-	// The importer ships as a one-shot service in the addon
-	// (addons/backup/restic-importer.cue). We trigger it by having
-	// docker-compose run that service. The image's entrypoint reads
-	// RESTIC_REPOSITORY / RESTIC_PASSWORD / KOPIA_PASSWORD from env
-	// (already wired by the addon) and walks every snapshot.
-	args2 := []string{"compose", "run", "--rm", "restic-importer"}
-	if backupMigrateDryRun {
-		args2 = append(args2, "--dry-run")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), backupLongOperationTimeout)
-	defer cancel()
-
-	if err := runResticImporter(ctx, args2); err != nil {
-		if ctx.Err() == context.DeadlineExceeded {
-			return fmt.Errorf("restic-importer exceeded %s command budget: %w", backupLongOperationTimeout, ctx.Err())
-		}
-		return fmt.Errorf("restic-importer failed: %w (run with --verbose for details)", err)
-	}
-	if !backupMigrateDryRun {
-		printSuccess("Restic snapshots imported into Kopia. Update addons/backup engine: \"restic-import\" → \"kopia\" and re-apply.")
-	}
-	return nil
-}
-
-func requireLegacyBackupCLI(operation string) error {
-	return requireLegacyV06Command(
-		"backup "+strings.TrimSpace(operation),
-		"this compatibility operation has no canonical StackSpec v2 contract; use exact v0.6 compatibility or a native v2 lifecycle command",
-	)
-}
-
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
-}
-
-func humanSize(b int64) string {
-	const unit = 1024
-	if b < unit {
-		return fmt.Sprintf("%d B", b)
-	}
-	div, exp := int64(unit), 0
-	for n := b / unit; n >= unit; n /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(b)/float64(div), "KMGTPE"[exp])
-}
 
 // silence unused-import linter when the tests run with build tags that
 // strip stub-only code paths.

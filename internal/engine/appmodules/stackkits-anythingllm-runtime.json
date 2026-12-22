@@ -1,0 +1,254 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-anythingllm-runtime",
+  "workloadRef": "ai",
+  "alternativeRef": "anythingllm",
+  "release": "1.16.2",
+  "entryComponent": "anythingllm",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai",
+    "targetPort": 3001,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "anythingllm-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "owner-password": {
+      "purpose": "Custody secret slot owner-password for anythingllm"
+    },
+    "session-key": {
+      "purpose": "Custody secret slot session-key for anythingllm"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "anythingllm",
+        "volumeRef": "storage"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "private-ai-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "anythingllm",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/mintplexlabs/anythingllm:1.16.2",
+        "digest": "sha256:480b0f105efd6a4c8a4cde82713fe81348d75c979a24a38e9ed8e236bed0fd17"
+      },
+      "entrypoint": [
+        "/bin/bash",
+        "-ec",
+        "touch /app/server/storage/.env && ln -sfn /app/server/storage/.env /app/server/.env && exec /usr/local/bin/docker-entrypoint.sh"
+      ],
+      "init": true,
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {
+        "DISABLE_TELEMETRY": "true",
+        "EMBEDDING_BASE_PATH": "http://ollama:11434",
+        "EMBEDDING_ENGINE": "ollama",
+        "LLM_PROVIDER": "ollama",
+        "OLLAMA_BASE_PATH": "http://ollama:11434",
+        "SERVER_PORT": "3001",
+        "STORAGE_DIR": "/app/server/storage"
+      },
+      "secretEnvironment": {
+        "AUTH_TOKEN": "owner-password",
+        "JWT_SECRET": "session-key"
+      },
+      "companions": [
+        {
+          "workloadRef": "ai-search",
+          "alternativeRef": "searxng",
+          "environment": {
+            "AGENT_SEARXNG_API_URL": "http://searxng:8080/search"
+          },
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-image-video",
+          "alternativeRef": "comfyui",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-assistant",
+          "alternativeRef": "hermes",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-harness",
+          "alternativeRef": "openhands",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-control-plane",
+          "alternativeRef": "paperclip",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-gateway",
+          "alternativeRef": "litellm",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-vectors",
+          "alternativeRef": "qdrant",
+          "environment": {
+            "VECTOR_DB": "qdrant",
+            "QDRANT_ENDPOINT": "http://qdrant:6333",
+            "EMBEDDING_MODEL_PREF": "bge-m3"
+          },
+          "secretEnvironment": {
+            "QDRANT_API_KEY": "api-key"
+          },
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-speech",
+          "alternativeRef": "speechkit",
+          "environment": {
+            "STT_PROVIDER": "generic-openai",
+            "STT_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1",
+            "STT_OPEN_AI_COMPATIBLE_MODEL": "whisper-1",
+            "WHISPER_PROVIDER": "generic-openai",
+            "WHISPER_GENERIC_OPEN_AI_BASE_URL": "http://speechkit:18080/v1",
+            "WHISPER_GENERIC_OPEN_AI_MODEL": "whisper-1",
+            "TTS_PROVIDER": "generic-openai",
+            "TTS_OPEN_AI_COMPATIBLE_ENDPOINT": "http://speechkit:18080/v1",
+            "TTS_OPEN_AI_COMPATIBLE_MODEL": "tts-1",
+            "TTS_OPEN_AI_COMPATIBLE_VOICE_MODEL": "af_bella"
+          },
+          "secretEnvironment": {
+            "STT_OPEN_AI_COMPATIBLE_KEY": "server-token",
+            "TTS_OPEN_AI_COMPATIBLE_KEY": "server-token",
+            "WHISPER_GENERIC_OPEN_AI_API_KEY": "server-token"
+          },
+          "trustedAuthorities": []
+        }
+      ],
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "storage",
+          "target": "/app/server/storage",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/api/ping",
+        "port": 3001
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "ollama",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/ollama/ollama:0.34.0",
+        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+      },
+      "dependsOn": [],
+      "environment": {
+        "OLLAMA_KEEP_ALIVE": "5m"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "models",
+          "target": "/root/.ollama",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "ollama",
+          "list"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "10g",
+        "memoryReservation": "1g"
+      },
+      "labels": {},
+      "traits": {
+        "acceleratorProfiles": {
+          "nvidia": {
+            "access": "cdi"
+          },
+          "amd": {
+            "access": "rocm-device-nodes",
+            "image": {
+              "ref": "docker.io/ollama/ollama:0.34.0-rocm",
+              "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

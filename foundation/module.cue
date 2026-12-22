@@ -73,7 +73,7 @@ package foundation
 // (foundation/app_module_v3.cue): internal/engine renders it and its
 // delivery contract ("opentofu-stage1" or "compose") applies the Compose
 // project through the ADR-0045 Stage 1 wrapper or the standalone Compose
-// owner (scripts/release/check-l3-paas-contract.mjs admits both).
+// owner.
 #ModuleDelivery: {
 	type:      #DeliveryType
 	managedBy: #DeliveryManager
@@ -225,7 +225,7 @@ package foundation
 		}
 	}
 
-	// Mode-only shorthand (NOT #PlacementIntent like #FoundationStackKit.placementMode):
+	// Mode-only shorthand (not #PlacementIntent):
 	// at module level the sub-dimensions (exposure/coupling) are StackKit-managed,
 	// so the per-unit override is mode-only.
 	placementMode?: #PlacementMode

@@ -85,26 +85,9 @@ func requireNativeBackupManagerDelivery(workspace string, targets []generationar
 			return fmt.Errorf("backup refuses workload custody for another instance or node")
 		}
 		manager := deploymentcontract.HostDeploymentManager(state)
-		if err := deploymentcontract.RequireHostDeploymentManager(state, manager); err != nil {
-			return &pendingBackupManagerDelivery{workload: target.WorkloadRef, operation: state.Handover.ID}
-		}
 		if manager != target.RuntimeAdapter.ID {
 			return &unsupportedBackupDelivery{workload: target.WorkloadRef, adapter: manager, planAdapter: target.RuntimeAdapter.ID}
 		}
 	}
 	return nil
-}
-
-type pendingBackupManagerDelivery struct{ workload, operation string }
-
-func (e *pendingBackupManagerDelivery) Error() string {
-	return fmt.Sprintf("workload %q backup/restore is denied while manager handover %q is pending", e.workload, e.operation)
-}
-
-func (e *pendingBackupManagerDelivery) ActionableError() actionableerror.Contract {
-	return actionableerror.New("stackkit_command_denied", "workload_manager_handover_pending", e.Error(), []string{
-		"Preserve the existing application data and both manager claims.",
-		"Inspect and resume only the exact pending manager handover, then recheck backup coverage.",
-		"A Core-only snapshot does not prove backup coverage for this application.",
-	}, true)
 }

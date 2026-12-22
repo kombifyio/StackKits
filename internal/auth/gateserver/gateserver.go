@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/auth/accessgate"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -35,8 +36,11 @@ func init() {
 // New is the Access Gate listener of stackkit-server. It answers the routers'
 // forward-auth calls only and carries no API key, CORS or other route: the
 // router reaches it inside the core network, and no host port publishes it.
-func New(baseDir, listen string, table accessgate.Table) (*http.Server, error) {
-	handler, err := Handler(baseDir, table, Options(baseDir))
+// arrivals receives which listener each admitted request used.
+func New(baseDir, listen string, table accessgate.Table, arrivals *accessgatetable.Arrivals) (*http.Server, error) {
+	options := Options(baseDir)
+	options.Arrivals = arrivals
+	handler, err := Handler(baseDir, table, options)
 	if err != nil {
 		return nil, err
 	}

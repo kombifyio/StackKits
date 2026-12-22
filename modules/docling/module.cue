@@ -85,12 +85,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-docling-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-docling-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-documents"
 	alternativeRef: "docling"
 	release:        "v1.35.0"
 	entryComponent: "docling"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
+	route: {
+		serviceRef:        "ai-documents"
+		targetPort:        5001
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "docling-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
 	secrets: {}
 	networks: {
 		"docling-internal": {}
@@ -111,7 +120,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/health", port: 5001}
 			resources: {memoryLimit: "6g", memoryReservation: "1g"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

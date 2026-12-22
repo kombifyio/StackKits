@@ -366,40 +366,12 @@
       "supportedSiteKinds": [
         "home"
       ]
-    },
-    {
-      "evidence": [
-        "resolved-plan-contract"
-      ],
-      "metadata": {
-        "description": "Basement-owned Compose rollout contract; it is not inferred from a home site or legacy context.",
-        "id": "basement-compose-runtime",
-        "layer": "platform",
-        "version": "1.0.0"
-      },
-      "requires": [
-        {
-          "id": "site-local",
-          "optional": false
-        }
-      ],
-      "supportedSiteKinds": [
-        "home"
-      ]
     }
   ],
   "integrity": {
     "addonCapabilities": [],
     "addonRequirements": [],
-    "capabilityRequirements": [
-      {
-        "capability": "basement-compose-runtime",
-        "matches": [
-          "site-local"
-        ],
-        "requires": "site-local"
-      }
-    ],
+    "capabilityRequirements": [],
     "defaultProviderUniqueness": [
       {
         "capability": "topology-core",
@@ -700,18 +672,6 @@
         "capability": "lan-dns",
         "matches": [],
         "siteKind": "cloud"
-      },
-      {
-        "capability": "basement-compose-runtime",
-        "matches": [
-          "fixture-basement-provider"
-        ],
-        "siteKind": "home"
-      },
-      {
-        "capability": "basement-compose-runtime",
-        "matches": [],
-        "siteKind": "cloud"
       }
     ],
     "moduleCapabilities": [
@@ -889,13 +849,6 @@
           "local-backup-runtime"
         ],
         "module": "fixture-http-consumer"
-      },
-      {
-        "capability": "basement-compose-runtime",
-        "matches": [
-          "basement-compose-runtime"
-        ],
-        "module": "fixture-http-consumer"
       }
     ],
     "moduleGovernance": [
@@ -957,8 +910,7 @@
             "local-control-authority",
             "offline-autonomy",
             "local-backup-target",
-            "local-backup-runtime",
-            "basement-compose-runtime"
+            "local-backup-runtime"
           ],
           "providerID": "fixture-basement-provider"
         }
@@ -1137,13 +1089,6 @@
         "capability": "local-backup-runtime",
         "matches": [
           "local-backup-runtime"
-        ],
-        "provider": "fixture-basement-provider"
-      },
-      {
-        "capability": "basement-compose-runtime",
-        "matches": [
-          "basement-compose-runtime"
         ],
         "provider": "fixture-basement-provider"
       }
@@ -1424,8 +1369,7 @@
         "local-control-authority",
         "offline-autonomy",
         "local-backup-target",
-        "local-backup-runtime",
-        "basement-compose-runtime"
+        "local-backup-runtime"
       ],
       "realizationSupport": {
         "artifacts": {
@@ -1640,8 +1584,7 @@
         "local-control-authority",
         "offline-autonomy",
         "local-backup-target",
-        "local-backup-runtime",
-        "basement-compose-runtime"
+        "local-backup-runtime"
       ],
       "realization": {
         "kind": "modules",

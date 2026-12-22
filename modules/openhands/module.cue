@@ -97,20 +97,20 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-openhands-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-openhands-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-harness"
 	alternativeRef: "openhands"
 	release:        "1.24.0"
 	entryComponent: "openhands"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "openhands"
+		serviceRef:        "ai-harness"
 		targetPort:        8000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
 		healthRef:         "openhands-http"
 		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private"]
 	}
 	secrets: {}
 	backup: {
@@ -147,6 +147,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			resources: {memoryLimit: "6g", memoryReservation: "1g", cpus: 2}
 			labels: {}
 			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
 				sandboxRuntime: {runtime: "runsc"}
 			}
 		},

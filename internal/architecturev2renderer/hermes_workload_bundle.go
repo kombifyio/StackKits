@@ -3,13 +3,14 @@ package architecturev2renderer
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
 
 // Private AI personal assistant (docs/use-case-expansion/ai-agents.md): Hermes
@@ -35,12 +36,9 @@ const (
 )
 
 var (
-	//go:embed assets/hermes/start.sh
-	hermesStartScript string
-	//go:embed assets/hermes/managed-config.yaml
-	hermesManagedConfig string
-	//go:embed assets/hermes/seed-config.yaml
-	hermesSeedConfig string
+	hermesStartScript   = assets.Read("hermes/start.sh")
+	hermesManagedConfig = assets.Read("hermes/managed-config.yaml")
+	hermesSeedConfig    = assets.Read("hermes/seed-config.yaml")
 
 	hermesSecretSlots = []string{"dashboard-password", "dashboard-session-secret"}
 )

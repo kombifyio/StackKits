@@ -419,8 +419,6 @@ func normalizeEngine(engine, backend string) string {
 	switch value {
 	case "", "kopia":
 		return "kopia"
-	case "restic", "restic-import":
-		return "restic-import"
 	default:
 		return value
 	}

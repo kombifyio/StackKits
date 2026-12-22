@@ -2,10 +2,8 @@ package api
 
 import (
 	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,25 +12,10 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
-	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/logging"
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
-	"github.com/kombifyio/stackkits/internal/verify"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
-
-type managementCheck struct {
-	Name    string `json:"name"`
-	Status  string `json:"status"`
-	Target  string `json:"target,omitempty"`
-	Message string `json:"message"`
-}
-
-type managementVerifyRequest struct {
-	HTTP   bool `json:"http"`
-	Strict bool `json:"strict"`
-}
 
 type managementSpecSummary struct {
 	SourceVersion   stackspecmigration.SourceVersion
@@ -72,17 +55,10 @@ func (s *Server) handleManagementStatus(w http.ResponseWriter, r *http.Request) 
 		if spec.SpecHash != "" {
 			data["specHash"] = spec.SpecHash
 		}
-		if spec.SourceVersion.IsV2() {
-			data["status"] = "intent_valid"
-			data["operational"] = false
-			data["readiness"] = "resolve-required"
-			data["stateAuthority"] = "resolved-plan-and-execution-evidence"
-		} else {
-			data["status"] = "ok"
-			data["operational"] = true
-			data["mode"] = spec.Mode
-			data["domain"] = spec.Domain
-		}
+		data["status"] = "intent_valid"
+		data["operational"] = false
+		data["readiness"] = "resolve-required"
+		data["stateAuthority"] = "resolved-plan-and-execution-evidence"
 	}
 	if specErr != nil {
 		data["specError"] = specErr.Error()
@@ -97,169 +73,10 @@ func (s *Server) handleManagementStatus(w http.ResponseWriter, r *http.Request) 
 			data["status"] = "error"
 		}
 	}
-	if state != nil && spec != nil && spec.SourceVersion == stackspecmigration.SourceVersionV1 {
-		data["deploymentStatus"] = state.Status
-		data["lastApplied"] = state.LastApplied
-	}
 	if stateErr != nil {
 		data["stateError"] = stateErr.Error()
 	}
 	writeSuccess(w, r, http.StatusOK, data)
-}
-
-func (s *Server) handleManagementVerify(w http.ResponseWriter, r *http.Request) {
-	if s.rejectNativeManagementWithoutPlan(w) {
-		return
-	}
-	var req managementVerifyRequest
-	if r.Body != nil {
-		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
-		if err != nil {
-			writeError(w, r, http.StatusBadRequest, "failed to read request body")
-			return
-		}
-		defer r.Body.Close()
-		if len(strings.TrimSpace(string(body))) > 0 {
-			if err := json.Unmarshal(body, &req); err != nil {
-				writeError(w, r, http.StatusBadRequest, "invalid JSON format")
-				return
-			}
-		}
-	}
-
-	spec, _, specErr := s.loadWorkspaceSpec()
-	if specErr != nil {
-		var resolveErr *architecturev2.ResolveError
-		if errors.As(specErr, &resolveErr) {
-			writeMappedArchitectureV2ResolveError(w, specErr)
-		} else {
-			writeError(w, r, http.StatusBadRequest, specErr.Error())
-		}
-		return
-	}
-	state, _, _ := s.loadWorkspaceState()
-	access := s.loadVerifyAccessSummary()
-	report := verify.RunLocal(context.Background(), verify.Input{
-		Spec:   spec,
-		State:  state,
-		Docker: docker.NewClient(),
-		Access: access,
-		Options: verify.Options{
-			HTTP:   req.HTTP,
-			Strict: req.Strict,
-		},
-		HTTP: &http.Client{Timeout: 10 * time.Second},
-	})
-	writeSuccess(w, r, http.StatusOK, report)
-}
-
-func (s *Server) handleManagementDoctor(w http.ResponseWriter, r *http.Request) {
-	if s.rejectNativeManagementWithoutPlan(w) {
-		return
-	}
-	spec, specPath, specErr := s.loadWorkspaceSpec()
-	state, statePath, stateErr := s.loadWorkspaceState()
-	checks := []managementCheck{}
-	add := func(name, status, target, message string) {
-		checks = append(checks, managementCheck{Name: name, Status: status, Target: target, Message: message})
-	}
-
-	if specErr != nil || spec == nil {
-		add("stack-spec", "fail", specPath, "stack-spec.yaml is missing or invalid")
-	} else {
-		add("stack-spec", "pass", specPath, "stack spec loaded")
-		if spec.StackKit == "basement-kit" {
-			add("release-kit", "pass", spec.StackKit, "BaseKit is the release-ready one-click path")
-		} else {
-			add("release-kit", "warn", spec.StackKit, "Unreleased kit definitions remain outside the public beta release matrix")
-		}
-	}
-
-	if stateErr != nil {
-		add("deployment-state", "fail", statePath, stateErr.Error())
-	} else if state == nil {
-		add("deployment-state", "warn", statePath, "deployment state is missing; run stackkit apply first")
-	} else {
-		add("deployment-state", "pass", statePath, "deployment state loaded")
-	}
-
-	deployDir := filepath.Join(s.config.BaseDir, config.GetDeployDir())
-	if hasGeneratedTerraform(deployDir) {
-		add("generated-preview", "pass", deployDir, "generated OpenTofu files are present")
-	} else {
-		add("generated-preview", "warn", deployDir, "generated OpenTofu files are missing; run stackkit generate")
-	}
-
-	if s.logDir() != "" {
-		if _, err := os.Stat(s.logDir()); err == nil {
-			add("logs", "pass", s.logDir(), "log directory is readable")
-		} else {
-			add("logs", "warn", s.logDir(), "log directory is not present yet")
-		}
-	}
-
-	status := "pass"
-	for _, check := range checks {
-		if check.Status == "fail" {
-			status = "fail"
-			break
-		}
-		if check.Status == "warn" && status == "pass" {
-			status = "warn"
-		}
-	}
-	writeSuccess(w, r, http.StatusOK, map[string]any{
-		"status": status,
-		"checks": checks,
-	})
-}
-
-func (s *Server) handleManagementPlan(w http.ResponseWriter, r *http.Request) {
-	if s.rejectNativeManagementWithoutPlan(w) {
-		return
-	}
-	spec, specPath, specErr := s.loadWorkspaceSpec()
-	deployDir := filepath.Join(s.config.BaseDir, config.GetDeployDir())
-	tfFiles := listTerraformFiles(deployDir)
-	ready := specErr == nil && spec != nil && len(tfFiles) > 0
-	nextCommands := []string{"stackkit validate", "stackkit generate", "stackkit plan"}
-	if !stackspecadmission.RejectOperationalV1(s.config.Version) {
-		nextCommands = []string{"stackkit migrate --complete-with <explicit-v2> --spec-output <stack-spec-v2.json>"}
-	}
-
-	data := map[string]any{
-		"dryRun":         true,
-		"mutation":       false,
-		"ready":          ready,
-		"specPath":       specPath,
-		"deployDir":      deployDir,
-		"terraformFiles": tfFiles,
-		"nextCommands":   nextCommands,
-	}
-	if spec != nil {
-		data["stackkit"] = spec.StackKit
-		data["mode"] = spec.Mode
-	}
-	if specErr != nil {
-		data["specError"] = specErr.Error()
-	}
-	if !ready {
-		data["status"] = "not_ready"
-	} else {
-		data["status"] = "ready"
-	}
-	writeSuccess(w, r, http.StatusOK, data)
-}
-
-func (s *Server) rejectNativeManagementWithoutPlan(w http.ResponseWriter) bool {
-	if !stackspecadmission.RejectOperationalV1(s.config.Version) {
-		return false
-	}
-	writeArchitectureV2ResolveError(w, http.StatusNotImplemented, &architecturev2.ResolveError{
-		Code:    architecturev2.ErrOperationalUnavailable,
-		Message: "native Architecture v2 management requires an exact verified ResolvedPlan and execution evidence; the legacy node-local management reader is retired",
-	})
-	return true
 }
 
 func (s *Server) loadWorkspaceSpecSummary() (*managementSpecSummary, string, error) {
@@ -284,25 +101,16 @@ func (s *Server) loadWorkspaceSpecSummary() (*managementSpecSummary, string, err
 			SpecHash: validation.SpecHash, ValidationScope: "spec-only",
 		}, specPath, nil
 	}
-	if stackspecadmission.RejectOperationalV1(s.config.Version) {
-		service, serviceErr := s.architectureV2ResolveService()
-		if serviceErr != nil {
-			return nil, specPath, serviceErr
-		}
-		_, resolveErr := service.Resolve(architecturev2.ResolveInput{StackSpec: loaded.Document.Raw})
-		if resolveErr == nil {
-			resolveErr = &architecturev2.ResolveError{Code: architecturev2.ErrResolveFailed, Message: "StackSpec v1 unexpectedly entered the Architecture v2 resolver"}
-		}
-		return nil, specPath, resolveErr
+	service, serviceErr := s.architectureV2ResolveService()
+	if serviceErr != nil {
+		return nil, specPath, serviceErr
 	}
-	legacy, err := loader.LoadLegacyStackSpec(path)
-	if err != nil {
-		return nil, specPath, err
+	_, resolveErr := service.Resolve(architecturev2.ResolveInput{StackSpec: loaded.Document.Raw})
+	if resolveErr == nil {
+		resolveErr = &architecturev2.ResolveError{Code: architecturev2.ErrResolveFailed, Message: "StackSpec v1 unexpectedly entered the Architecture v2 resolver"}
 	}
-	return &managementSpecSummary{
-		SourceVersion: loaded.Document.Version, StackKit: legacy.StackKit, Mode: legacy.Mode,
-		Domain: legacy.Domain, ValidationScope: "legacy-operational",
-	}, specPath, nil
+	return nil, specPath, resolveErr
+
 }
 
 func (s *Server) handleRunEvidence(w http.ResponseWriter, r *http.Request) {
@@ -349,35 +157,6 @@ func (s *Server) runEvidenceDir(runID string) (string, bool) {
 	return runDir, true
 }
 
-func (s *Server) loadWorkspaceSpec() (*models.StackSpec, string, error) {
-	loader := config.NewLoader(s.config.BaseDir)
-	path := config.GetDefaultSpecPath()
-	specPath := filepath.Join(s.config.BaseDir, path)
-	loaded, err := loader.ReadStackSpecDocument(path)
-	if err != nil {
-		return nil, specPath, err
-	}
-	if loaded.Document.Version == stackspecmigration.SourceVersionV1 && stackspecadmission.RejectOperationalV1(s.config.Version) {
-		service, serviceErr := s.architectureV2ResolveService()
-		if serviceErr != nil {
-			return nil, specPath, serviceErr
-		}
-		_, resolveErr := service.Resolve(architecturev2.ResolveInput{StackSpec: loaded.Document.Raw})
-		if resolveErr == nil {
-			resolveErr = &architecturev2.ResolveError{Code: architecturev2.ErrResolveFailed, Message: "StackSpec v1 unexpectedly entered the Architecture v2 resolver"}
-		}
-		return nil, specPath, resolveErr
-	}
-	if loaded.Document.Version.IsV2() {
-		return nil, specPath, &architecturev2.ResolveError{
-			Code:    architecturev2.ErrInvalidStackSpec,
-			Message: "canonical StackSpec v2 requires the governed Architecture v2 management path; refusing the legacy workspace reader",
-		}
-	}
-	spec, err := loader.LoadLegacyStackSpec(path)
-	return spec, specPath, err
-}
-
 func (s *Server) loadWorkspaceState() (*models.DeploymentState, string, error) {
 	loader := config.NewLoader(s.config.BaseDir)
 	path := filepath.Join(".stackkit", "state.yaml")
@@ -389,18 +168,6 @@ func (s *Server) loadWorkspaceState() (*models.DeploymentState, string, error) {
 	return state, statePath, nil
 }
 
-func (s *Server) loadVerifyAccessSummary() *verify.AccessSummary {
-	data, err := os.ReadFile(filepath.Join(s.config.BaseDir, ".stackkit", "access.json"))
-	if err != nil {
-		return nil
-	}
-	var access verify.AccessSummary
-	if err := json.Unmarshal(data, &access); err != nil {
-		return nil
-	}
-	return &access
-}
-
 func (s *Server) logDir() string {
 	if strings.TrimSpace(s.config.LogDir) != "" {
 		return s.config.LogDir
@@ -409,25 +176,6 @@ func (s *Server) logDir() string {
 		return ""
 	}
 	return filepath.Join(s.config.BaseDir, ".stackkit", "logs")
-}
-
-func hasGeneratedTerraform(dir string) bool {
-	return len(listTerraformFiles(dir)) > 0
-}
-
-func listTerraformFiles(dir string) []string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	files := []string{}
-	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".tf" {
-			continue
-		}
-		files = append(files, entry.Name())
-	}
-	return files
 }
 
 func readRunJSONFile(runDir, filename string) map[string]any {

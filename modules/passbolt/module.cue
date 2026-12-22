@@ -222,15 +222,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["passbolt"]
 			command: ["/usr/bin/wait-for.sh", "-t", "0", "passbolt-mariadb:3306", "--", "/docker-entrypoint.sh"]
 			dependsOn: ["passbolt-mariadb"]
+			environmentFromRoute: {
+				APP_FULL_BASE_URL: "https-base-url"
+			}
 			environment: {
 				DATASOURCES_DEFAULT_DATABASE:               "passbolt"
 				DATASOURCES_DEFAULT_HOST:                   "passbolt-mariadb"
 				DATASOURCES_DEFAULT_USERNAME:               "passbolt"
 				PASSBOLT_PLUGINS_SELF_REGISTRATION_ENABLED: "false"
 				PASSBOLT_SSL_FORCE:                         "false"
-			}
-			environmentFromRoute: {
-				APP_FULL_BASE_URL: "https-origin"
 			}
 			secretEnvironment: {
 				DATASOURCES_DEFAULT_PASSWORD: "database-password"

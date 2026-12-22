@@ -93,3 +93,53 @@ Contract: foundation.#ModuleContract & {
 		output: description: "Windows Test VM (dockur/windows) dashboard"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of Windows (dockur) (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-dockur-windows-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-dockur-windows-runtime"
+	workloadRef:    "dev-test-devices"
+	alternativeRef: "dockur-windows"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "dockur-windows"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	route: {
+		serviceRef:        "dev-test-devices"
+		targetPort:        8006
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "dockur-windows-http"
+		requiredPrivilege: "admin"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {}
+	networks: "dockur-windows-internal": {}
+	components: [
+		{
+			id:        "dockur-windows"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["dockur-windows"]
+			environment: {
+				CPU_CORES: "2"
+				DISK_SIZE: "32G"
+				RAM_SIZE:  "4G"
+				VERSION:   "11"
+			}
+			secretEnvironment: {}
+			volumes: [
+				{id: "storage", target: "/storage", class: "cache"},
+			]
+			networks: ["dockur-windows-internal"]
+			egress: true
+			health: {kind: "http", path: "/", port: 8006}
+			resources: {memoryLimit: "6g", memoryReservation: "4g", cpus: 2}
+			labels: {}
+			traits: {
+				hostKernelCapabilities: ["kvm", "tun"]
+			}
+		},
+	]
+}

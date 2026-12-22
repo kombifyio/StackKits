@@ -1,8 +1,12 @@
 package engine
 
 import (
+	"path"
 	"sort"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
+	"github.com/kombifyio/stackkits/internal/enteorigins"
 )
 
 // ConfigRenderInput is everything a config renderer may read. It carries plan
@@ -29,6 +33,17 @@ type ConfigRenderer struct {
 // non-I/O function of ConfigRenderInput: anything that needs custody or host
 // facts is a host-fact trait the node adapter binds at Apply.
 var configRenderers = map[string]ConfigRenderer{
+	"config/ente-photos-gateway-conf": {
+		Ref:         "config/ente-photos-gateway-conf",
+		Description: "Ente Photos gateway: one nginx server per derived photos, accounts, API and object host",
+		Render: func(input ConfigRenderInput) (string, error) {
+			origins, err := enteorigins.DeriveHosts(input.RouteHost)
+			if err != nil {
+				return "", err
+			}
+			return EntePhotosGatewayNginxConf(origins), nil
+		},
+	},
 	"config/home-assistant-configuration-yaml": {
 		Ref:         "config/home-assistant-configuration-yaml",
 		Description: "StackKits-owned Home Assistant baseline: OIDC include, automation includes, external URL and trusted proxies",
@@ -46,6 +61,54 @@ var configRenderers = map[string]ConfigRenderer{
 			), nil
 		},
 	},
+}
+
+// governedConfigAssets are the fixed files of the registry by renderer name.
+var governedConfigAssets = map[string]string{
+	"config/hermes-start-script":             "hermes/start.sh",
+	"config/hermes-managed-config":           "hermes/managed-config.yaml",
+	"config/hermes-seed-config":              "hermes/seed-config.yaml",
+	"config/roundcube-config":                "roundcube/config.php",
+	"config/roundcube-init-script":           "roundcube/init.sh",
+	"config/roundcube-mailbox-script":        "roundcube/mailbox.sh",
+	"config/roundcube-devices":               "roundcube/devices.php",
+	"config/roundcube-devices-conf":          "roundcube/devices.conf",
+	"config/speechkit-server-profile":        "speechkit/server.toml",
+	"config/comfyui-fetch-model":             "comfyui/fetch_model.py",
+	"config/calagopus-credentials":           "calagopus/credentials.sh",
+	"config/calagopus-panel-entrypoint":      "calagopus/panel-entrypoint.sh",
+	"config/calagopus-bootstrap-owner":       "calagopus/bootstrap-owner.sh",
+	"config/calagopus-keys-script":           "calagopus/keys.sh",
+	"config/calagopus-keys-sql":              "calagopus/keys.sql",
+	"config/calagopus-node-script":           "calagopus/node.sh",
+	"config/pelican-credentials":             "pelican/credentials.sh",
+	"config/pelican-panel-entrypoint":        "pelican/panel-entrypoint.sh",
+	"config/pelican-caddyfile":               "pelican/Caddyfile",
+	"config/pelican-bootstrap-script":        "pelican/bootstrap.sh",
+	"config/pelican-bootstrap-php":           "pelican/bootstrap.php",
+	"config/pterodactyl-credentials":         "pterodactyl/credentials.sh",
+	"config/pterodactyl-artisan-script":      "pterodactyl/artisan.sh",
+	"config/pterodactyl-panel-entrypoint":    "pterodactyl/panel-entrypoint.sh",
+	"config/pterodactyl-nginx-conf":          "pterodactyl/nginx-panel.conf",
+	"config/pterodactyl-bootstrap-script":    "pterodactyl/bootstrap.sh",
+	"config/pterodactyl-bootstrap-php":       "pterodactyl/bootstrap.php",
+	"config/game-egg-minecraft-java-vanilla": "game/egg-vanilla-minecraft.json",
+	"config/game-egg-minecraft-java-paper":   "game/egg-paper.json",
+	"config/game-egg-minecraft-bedrock":      "pterodactyl/egg-minecraft-bedrock.json",
+	"config/game-egg-terraria-vanilla":       "pterodactyl/egg-terraria-vanilla.json",
+	"config/game-egg-valheim-vanilla":        "pterodactyl/egg-valheim-vanilla.json",
+}
+
+func init() {
+	for _, name := range assets.ComfyUIWorkflows() {
+		governedConfigAssets["config/comfyui-"+strings.TrimSuffix(path.Base(name), ".json")] = name
+	}
+	for ref, name := range governedConfigAssets {
+		configRenderers[ref] = ConfigRenderer{
+			Ref: ref, Description: "Governed file " + name,
+			Render: func(ConfigRenderInput) (string, error) { return assets.Read(name), nil },
+		}
+	}
 }
 
 // LookupConfigRenderer returns the registered renderer for ref.

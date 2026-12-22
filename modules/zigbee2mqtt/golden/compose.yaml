@@ -1,4 +1,4 @@
-name: stackkit-smart-home-main
+name: stackkit-smart-home-zigbee-main
 services:
     zigbee2mqtt:
         image: ghcr.io/koenkk/zigbee2mqtt:2.14.1@sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3
@@ -20,7 +20,7 @@ services:
             ZIGBEE2MQTT_CONFIG_FRONTEND_ENABLED: "true"
             ZIGBEE2MQTT_CONFIG_FRONTEND_PORT: "8080"
             ZIGBEE2MQTT_CONFIG_HOMEASSISTANT_ENABLED: "true"
-            ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: ${STACKKIT_SECRET_ZIGBEE2MQTT_ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD:?required}
+            ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD: '!/run/secrets/zigbee2mqtt-mqtt.yaml mqtt_password'
             ZIGBEE2MQTT_CONFIG_MQTT_USER: stackkit
             ZIGBEE2MQTT_CONFIG_SERIAL_PORT: /dev/zigbee
             ZIGBEE2MQTT_DATA: /app/data
@@ -35,11 +35,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: zigbee-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: smart-home-zigbee-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-zigbee
-            io.stackkit.route.id: zigbee-remote-private
+            io.stackkit.route.health-gate-ref: route-smart-home-zigbee
+            io.stackkit.route.id: smart-home-zigbee-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -53,23 +53,29 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-zigbee-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-zigbee-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-zigbee-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-zigbee-kombify-session.rule: Host(`zigbee.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-zigbee-kombify-session.service: stackkit-zigbee
-            traefik.http.routers.stackkit-zigbee-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-zigbee-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-zigbee-remote.entrypoints: remote
-            traefik.http.routers.stackkit-zigbee-remote.rule: Host(`zigbee.home.example`)
-            traefik.http.routers.stackkit-zigbee-remote.service: stackkit-zigbee
-            traefik.http.routers.stackkit-zigbee.entrypoints: websecure
-            traefik.http.routers.stackkit-zigbee.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-zigbee.rule: Host(`zigbee.home.example`)
-            traefik.http.routers.stackkit-zigbee.tls: "true"
-            traefik.http.routers.stackkit-zigbee.tls.certresolver: stackkits
-            traefik.http.services.stackkit-zigbee.loadbalancer.server.port: "8080"
-            traefik.http.services.stackkit-zigbee.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.rule: Host(`smart-home-zigbee.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.service: stackkit-smart-home-zigbee
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-smart-home-zigbee-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-smart-home-zigbee-remote.entrypoints: remote
+            traefik.http.routers.stackkit-smart-home-zigbee-remote.rule: Host(`smart-home-zigbee.home.example`)
+            traefik.http.routers.stackkit-smart-home-zigbee-remote.service: stackkit-smart-home-zigbee
+            traefik.http.routers.stackkit-smart-home-zigbee.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-zigbee.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-smart-home-zigbee.rule: Host(`smart-home-zigbee.home.example`)
+            traefik.http.routers.stackkit-smart-home-zigbee.tls: "true"
+            traefik.http.routers.stackkit-smart-home-zigbee.tls.certresolver: stackkits
+            traefik.http.services.stackkit-smart-home-zigbee.loadbalancer.server.port: "8080"
+            traefik.http.services.stackkit-smart-home-zigbee.loadbalancer.server.scheme: http
+        secrets:
+            - source: zigbee2mqtt-mqtt-password
+              target: /run/secrets/zigbee2mqtt-mqtt.yaml
+              uid: "0"
+              gid: "0"
+              mode: 256
 networks:
     stackkit-routing:
         name: stackkit-basement-core
@@ -78,3 +84,6 @@ networks:
         internal: true
 volumes:
     zigbee2mqtt-data: {}
+secrets:
+    zigbee2mqtt-mqtt-password:
+        environment: STACKKIT_SECRET_ZIGBEE2MQTT_FILE_MQTT_PASSWORD

@@ -88,10 +88,9 @@ for an optional additive VPN. A VPN can reach an explicit `local-only` site
 
 | Concern | Release value |
 | --- | --- |
-| Default core and application realization | Standalone Compose is the complete primary experience. New Basement and Cloud core choices resolve to `standalone-compose`; application delivery defaults to Compose. No Coolify or Komodo services are installed by the default core. |
+| Default core and application realization | Standalone Compose is the complete primary experience. New Basement and Cloud core choices resolve to `standalone-compose`; application delivery defaults to Compose. No Coolify services are installed by the default core. |
 | Optional Layer-3 extensibility | Marketplace owns the optional Coolify 4.7.5+ app store and custom-apps extension outside default core (`AUTOUPDATE=false`, behind Kit-Traefik and the required `coolify-cookie-scrubber` sidecar in both modes; never managing curated core apps). Apply bootstraps `kombify-agent-apps` with a scoped `{read, write, deploy}` token behind the engine-agnostic `layer3-extension/v1` deploy seam (used optionally by Dev Gitea/Forgejo Git deploys and Sites Factory Compose custom-domain exports via `stackkit coolify facade --execute` and StackKits MCP; no Dokploy in 1.0). Single-node installs run in `single-node-trusted-owner` mode; `isolated-extension-vm` executor-side isolation (zero Core-host SSH, mandatory cookie-scrubber on private mesh IP) is wired, while multi-host plan-compiler emission and cross-node OIDC/CA handoff remain pending. See ADR-0049 (amended) and ADR-0054. |
-| Komodo compatibility metadata | `komodo` is labelled Beta in the native workload compatibility contract; this does not prove current-pin runtime support or application backup/restore parity. |
-| Layer-2 PaaS platforms | Komodo, Dokploy and legacy core Coolify `4.1.2` are retired from 1.0 core execution by ADR-0054; remaining adapter values are legacy compatibility metadata and establish no support. Coolify `4.7.5+` is only the optional Layer-3 Marketplace and custom-apps extension. |
+| Layer-2 PaaS platforms | Komodo, Dokploy and legacy core Coolify `4.1.2` are removed (ADR-0054); their adapter values are refused. Coolify `4.7.5+` is only the optional Layer-3 Marketplace and custom-apps extension. |
 | Legacy PaaS values | Historical `paas: none` is not the native `standalone-compose` alternative. `dockge` is not a native platform alternative. |
 | Dockge status | Experimental/constrained Compose manager service only; not a normal Basement Kit PaaS. |
 | Native module profiles | `stackkit/v2alpha2` selects each module's `computeProfile` explicitly. The default standalone core supports its declared profiles without becoming a reduced edition. Historical `lite` module IDs remain stable; they do not force Photos or Media to the same profile. Immich Lite is a separate workload alternative. See ADR-0039 and ADR-0042. |
@@ -130,12 +129,12 @@ alternative and module profile explicitly.
 
 The CUE compatibility map distinguishes the delivery adapters: standalone
 Compose declares support for the native application backup/restore path.
-Photos/Immich, Files/Cloudreve and Vault/Vaultwarden on Coolify and on Komodo
+Photos/Immich, Files/Cloudreve and Vault/Vaultwarden on Coolify
 declare the native Kopia backup path and workload-scoped restore activation,
 retaining the signed manager and exact node volume identities, as ESPHome on
-Coolify already did. Every other Coolify or Komodo row keeps its own declared
+Coolify already did. Every other Coolify row keeps its own declared
 capability; a row without backup/restore is refused with
-`selected_adapter_backup_restore_unavailable`. Both managers remain Beta. A rendered
+`selected_adapter_backup_restore_unavailable`. Coolify remains Beta. A rendered
 backup classification or a fallback adapter list does not establish recovery
 parity or authorize an automatic adapter switch. These declarations are not
 evidence of a successful live deployment or restore. Existing data stays with its
@@ -297,22 +296,28 @@ returned by consumer listing or onboarding; it is reachable only when the
 business audience is requested explicitly. A business kit composes the
 existing foundation modules and never changes a consumer kit default.
 
-### AppModuleV3 declarations (Stage 1 pilots)
+### AppModuleV3 declarations
 
-A module can also declare a top-level `AppModuleV3` value typed by
+Every curated application module declares a top-level `AppModuleV3` value typed by
 [`foundation.#AppModuleV3`](../foundation/app_module_v3.cue). It is the complete
 container contract (images by catalog reference, security fields, health,
 volumes, networks, secrets by slot, route endpoint, two-tier lifecycle, backup
-hook and probe references, generated config files and the eight governed trait
-families) that `internal/engine` renders into the workload Compose project
+hook and probe references, generated config files, owner settings and the
+governed traits) that `internal/engine` renders into the workload Compose project
 without a module-specific Go renderer. Its `delivery.contract` is
 `opentofu-stage1` (the ADR-0045 Stage 1 OpenTofu wrapper) or `compose`.
 
-- `cloudreve`, `immich` and `home-assistant` are the pilots. Each keeps its
-  legacy `Contract` until Phase 2 and pins its rendered Compose in
-  `modules/<module>/golden/compose.yaml`; `internal/engine/pilot_golden_test.go`
-  proves the engine output is byte-identical to that baseline and that the
-  declaration matches the authority catalog component graph.
+- `productionAppModules` in `internal/architecturev2/cmd/bundlegen/app_modules.go`
+  lists the declarations `mise run generate:architecture-v2` embeds in the CLI.
+  A new application needs its entry there: Apply refuses a curated workload
+  without an embedded declaration. Only an owner's own applications render
+  without one.
+- Apply compares the rendered project with the workload bundle of the plan and
+  refuses a difference, so a catalog change needs the same change in the
+  declaration.
+- `modules/<module>/golden/compose.yaml` pins the rendered Compose of the default
+  selection; `internal/engine/pilot_golden_test.go` and
+  `internal/engine/phase2a_golden_test.go` compare it byte for byte.
 - Setup actions, backup hooks, probes and config renderers are references into
   closed engine registries (`setup/*`, `hook/*`, `probe/*`, `config/*`); a new
   reference needs its registry entry first.

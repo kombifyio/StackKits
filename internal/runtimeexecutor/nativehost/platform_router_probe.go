@@ -14,8 +14,7 @@ import (
 
 // verifyKitRouterDeniesAnonymous proves that a Layer-2 platform UI is only
 // reachable through the node's own Core router with Kit TLS 1.3 and that the
-// router's forward-auth refuses an anonymous request. The Marketplace and
-// Dokploy bootstraps share it; dockerRun runs one Docker CLI command.
+// router's forward-auth refuses an anonymous request. dockerRun runs one Docker CLI command.
 func verifyKitRouterDeniesAnonymous(ctx context.Context, workspace, label, coreProject, coreNetwork, host string, dockerRun func(context.Context, []string) ([]byte, error)) error {
 	raw, err := dockerRun(ctx, []string{"ps", "--filter", "label=com.docker.compose.project=" + coreProject, "--filter", "label=com.docker.compose.service=router", "--no-trunc", "--quiet"})
 	if err != nil {

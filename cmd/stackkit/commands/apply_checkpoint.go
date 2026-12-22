@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutordispatch"
@@ -31,9 +33,12 @@ type applyCheckpoint struct {
 	tx                       *confinedfs.Transaction
 }
 
+// errCheckpointPlanHashMismatch refuses resuming a managed release under another plan.
+var errCheckpointPlanHashMismatch = errors.New("interrupted apply checkpoint planHash does not match current ResolvedPlan")
+
 func openApplyCheckpoint(workspace string, tx *confinedfs.Transaction, hash string, roots []string, node string) (*applyCheckpoint, error) {
 	cp := &applyCheckpoint{PlanHash: hash, workspace: workspace, node: node, roots: roots, tx: tx}
-	raw, _, err := tx.ReadStableBounded(applyCheckpointPath, 1<<20)
+	raw, info, err := tx.ReadStableBounded(applyCheckpointPath, 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return cp, nil
 	}
@@ -44,7 +49,18 @@ func openApplyCheckpoint(workspace string, tx *confinedfs.Transaction, hash stri
 		return nil, err
 	}
 	if cp.PlanHash != hash {
-		return nil, opentofu.ErrCheckpointPlanHashMismatch
+		if cp.Release != nil {
+			return nil, errCheckpointPlanHashMismatch
+		}
+		// The owner changed the definition after an Apply that did not finish,
+		// usually to correct what stopped it. Nothing of the old plan can be
+		// resumed, so every root of the new plan is applied, as after any other
+		// change. Only the signed progress of a managed release stays bound to
+		// its own plan.
+		if err := tx.RemoveRegularFile(applyCheckpointPath, info); err != nil {
+			return nil, err
+		}
+		return &applyCheckpoint{PlanHash: hash, workspace: workspace, node: node, roots: roots, tx: tx}, nil
 	}
 	for _, root := range cp.CompletedRoots {
 		if !slices.Contains(roots, root) {
@@ -54,6 +70,31 @@ func openApplyCheckpoint(workspace string, tx *confinedfs.Transaction, hash stri
 	cp.existing = true
 	cp.previous = slices.Clone(cp.CompletedRoots)
 	return cp, nil
+}
+
+// restartIfExpired drops the progress of an ordinary Apply whose evidence
+// expired. Continuing it is refused for good, and a complete Apply of the same
+// plan converges the same roots. A managed release keeps its signed progress.
+func (cp *applyCheckpoint) restartIfExpired(ctx context.Context, now time.Time) (*applyCheckpoint, error) {
+	if len(cp.previous) == 0 || cp.Release != nil {
+		return cp, nil
+	}
+	journal, err := architecturev2.NewProductApplyFileJournal(cp.workspace)
+	if err != nil {
+		return nil, err
+	}
+	expired, err := journal.ProductApplyRecoveryExpired(ctx, cp.RequestDigest, now)
+	if err = errors.Join(err, journal.Close()); err != nil || !expired {
+		return cp, err
+	}
+	_, info, err := cp.tx.ReadStable(applyCheckpointPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := cp.tx.RemoveRegularFile(applyCheckpointPath, info); err != nil {
+		return nil, err
+	}
+	return &applyCheckpoint{PlanHash: cp.PlanHash, workspace: cp.workspace, node: cp.node, roots: cp.roots, tx: cp.tx}, nil
 }
 func (cp *applyCheckpoint) context(ctx context.Context) context.Context {
 	observer := runtimeexecutordispatch.JournalObserver{Completed: cp.committed}

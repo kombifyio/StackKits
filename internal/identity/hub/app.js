@@ -245,7 +245,9 @@ async function submitEnrollment(flow, idToken) {
 // the Gate exchanges it for a session of this browser on that host.
 async function launchInto(target, state) {
   const url = new URL(target);
-  if (url.protocol !== 'https:' || url.port !== '' || !(config.launchHosts || []).includes(url.hostname)) {
+  const served = (config.launchHosts || []).includes(url.hostname) ||
+    (config.launchDomains || []).some(domain => url.hostname.endsWith('.' + domain));
+  if (url.protocol !== 'https:' || url.port !== '' || !served) {
     throw new Error('This link does not lead to a service of your homelab.');
   }
   const canKombify = config.kombifySignInEnabled === true &&
@@ -428,10 +430,19 @@ const messages = {
     expired: "The request expired. Sign in again to start a new one.",
     unavailable: "Could not check the request. Check the connection to your home and try again.",
     connected: "Device connected.",
+    reachTitle: "Ways to your services",
+    reachHome: "At home",
+    reachAway: "Away",
+    reachLast: "last request",
+    reachNone: "no request since",
+    reachOff: "off",
+    reachVpnOn: "The VPN is on. Its devices connect as if at home.",
+    reachVpnOff: "The VPN is off.",
+    reachVpnUnknown: "Could not read whether the VPN is on.",
     lastUsed: "Last used",
     passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
     oidcHelp: "Choose this option for supported Pocket ID apps with custom headers. Sign in with your passkey and copy the header into the app. Renew access before it expires.",
-    connectHint: "Your homelab uses its own passkey so its services stay protected and keep working on their own. At home this device connects at once; away, confirm on another connected device or ask the Owner.",
+    connectHint: "Your homelab keeps its own passkey because it protects administration, the vault, and recovery. At home this device connects at once; away, confirm on another connected device or ask the Owner.",
     kombifyTitle: "Or sign in with kombify",
     kombifyHint: "Opens this user service for up to 1 hour with your kombify account. Administration, Vault, secrets, recovery, and native Pocket ID apps always require your homelab passkey.",
     kombifyButton: "Sign in with kombify",
@@ -463,10 +474,19 @@ const messages = {
     expired: "Die Anfrage ist abgelaufen. Melde dich für eine neue Anfrage erneut an.",
     unavailable: "Die Anfrage konnte nicht geprüft werden. Prüfe die Verbindung nach Hause und versuche es erneut.",
     connected: "Gerät verbunden.",
+    reachTitle: "Wege zu deinen Diensten",
+    reachHome: "Zuhause",
+    reachAway: "Unterwegs",
+    reachLast: "letzte Anfrage",
+    reachNone: "keine Anfrage seit",
+    reachOff: "aus",
+    reachVpnOn: "Das VPN ist an. Seine Geräte verbinden sich wie zuhause.",
+    reachVpnOff: "Das VPN ist aus.",
+    reachVpnUnknown: "Ob das VPN an ist, ließ sich nicht lesen.",
     lastUsed: "Zuletzt genutzt",
     passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
     oidcHelp: "Für unterstützte Pocket-ID-Apps mit eigenen HTTP-Headern. Melde dich per Passkey an und kopiere den Header in die App. Erneuere den Zugang vor Ablauf.",
-    connectHint: "Dein Homelab nutzt einen eigenen Passkey, damit seine Dienste geschützt bleiben und selbstständig laufen. Zuhause verbindet sich dieses Gerät sofort; unterwegs bestätigst du es auf einem anderen verbundenen Gerät oder fragst den Owner.",
+    connectHint: "Dein Homelab behält einen eigenen Passkey, weil er Verwaltung, Tresor und Wiederherstellung schützt. Zuhause verbindet sich dieses Gerät sofort; unterwegs bestätigst du es auf einem anderen verbundenen Gerät oder fragst den Owner.",
     kombifyTitle: "Oder mit kombify anmelden",
     kombifyHint: "Öffnet diesen Nutzerdienst für bis zu 1 Stunde mit deinem kombify-Konto. Administration, Vault, Secrets, Wiederherstellung und native Pocket-ID-Apps verlangen immer den Homelab-Passkey.",
     kombifyButton: "Mit kombify anmelden",
@@ -498,10 +518,19 @@ const messages = {
     expired: "La demande a expiré. Reconnectez-vous pour en créer une autre.",
     unavailable: "Vérification impossible. Vérifiez la connexion au domicile et réessayez.",
     connected: "Appareil connecté.",
+    reachTitle: "Accès à vos services",
+    reachHome: "À la maison",
+    reachAway: "À l’extérieur",
+    reachLast: "dernière requête",
+    reachNone: "aucune requête depuis le",
+    reachOff: "désactivé",
+    reachVpnOn: "Le VPN est activé. Ses appareils se connectent comme à la maison.",
+    reachVpnOff: "Le VPN est désactivé.",
+    reachVpnUnknown: "Impossible de lire si le VPN est activé.",
     lastUsed: "Dernière utilisation",
     passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
     oidcHelp: "Pour les applications Pocket ID compatibles avec les en-têtes personnalisés. Utilisez votre clé d’accès et copiez l’en-tête dans l’application. Renouvelez l’accès avant son expiration.",
-    connectHint: "Votre homelab utilise sa propre clé d’accès pour que ses services restent protégés et fonctionnent de façon autonome. À la maison, cet appareil se connecte aussitôt ; à distance, confirmez sur un autre appareil connecté ou demandez au propriétaire.",
+    connectHint: "Votre homelab garde sa propre clé d’accès, parce qu’elle protège l’administration, le coffre et la récupération. À la maison, cet appareil se connecte aussitôt ; à distance, confirmez sur un autre appareil connecté ou demandez au propriétaire.",
     kombifyTitle: "Ou se connecter avec kombify",
     kombifyHint: "Ouvre ce service utilisateur pendant 1 heure maximum avec votre compte kombify. L’administration, le coffre, les secrets, la récupération et les applications Pocket ID natives exigent toujours la clé d’accès du homelab.",
     kombifyButton: "Se connecter avec kombify",
@@ -533,10 +562,19 @@ const messages = {
     expired: "La solicitud ha caducado. Inicia sesión para crear otra.",
     unavailable: "No se pudo comprobar. Revisa la conexión con tu hogar y vuelve a intentarlo.",
     connected: "Dispositivo conectado.",
+    reachTitle: "Accesos a tus servicios",
+    reachHome: "En casa",
+    reachAway: "Fuera de casa",
+    reachLast: "última solicitud",
+    reachNone: "sin solicitudes desde",
+    reachOff: "desactivado",
+    reachVpnOn: "La VPN está activada. Sus dispositivos se conectan como en casa.",
+    reachVpnOff: "La VPN está desactivada.",
+    reachVpnUnknown: "No se pudo leer si la VPN está activada.",
     lastUsed: "Último uso",
     passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
     oidcHelp: "Para aplicaciones de Pocket ID compatibles con encabezados personalizados. Usa tu clave de acceso y copia el encabezado en la aplicación. Renueva el acceso antes de que caduque.",
-    connectHint: "Tu homelab usa su propia clave de acceso para que sus servicios sigan protegidos y funcionen por sí solos. En casa este dispositivo se conecta al momento; fuera, confírmalo en otro dispositivo conectado o pídeselo al propietario.",
+    connectHint: "Tu homelab conserva su propia clave de acceso porque protege la administración, la bóveda y la recuperación. En casa este dispositivo se conecta al momento; fuera, confírmalo en otro dispositivo conectado o pídeselo al propietario.",
     kombifyTitle: "O inicia sesión con kombify",
     kombifyHint: "Abre este servicio de usuario hasta 1 hora con tu cuenta de kombify. La administración, Vault, los secretos, la recuperación y las apps nativas de Pocket ID siempre requieren la clave de acceso del homelab.",
     kombifyButton: "Iniciar sesión con kombify",
@@ -568,10 +606,19 @@ const messages = {
     expired: "انتهت صلاحية الطلب. سجّل الدخول لبدء طلب جديد.",
     unavailable: "تعذّر التحقق. افحص الاتصال بالمنزل وحاول مجددًا.",
     connected: "تم توصيل الجهاز.",
+    reachTitle: "طرق الوصول إلى خدماتك",
+    reachHome: "في المنزل",
+    reachAway: "خارج المنزل",
+    reachLast: "آخر طلب",
+    reachNone: "لا طلبات منذ",
+    reachOff: "متوقف",
+    reachVpnOn: "شبكة VPN مفعّلة. تتصل أجهزتها كما لو كانت في المنزل.",
+    reachVpnOff: "شبكة VPN متوقفة.",
+    reachVpnUnknown: "تعذّرت قراءة حالة شبكة VPN.",
     lastUsed: "آخر استخدام",
     passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
     oidcHelp: "لتطبيقات Pocket ID المتوافقة مع الترويسات المخصصة. استخدم مفتاح المرور وانسخ الترويسة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
-    connectHint: "يستخدم homelab مفتاح مرور خاصًا به لتبقى خدماته محمية وتعمل بشكل مستقل. في المنزل يتصل هذا الجهاز فورًا؛ وخارج المنزل أكّده من جهاز آخر متصل أو اطلب ذلك من المالك.",
+    connectHint: "يحتفظ homelab بمفتاح مرور خاص به لأنه يحمي الإدارة والخزنة والاستعادة. في المنزل يتصل هذا الجهاز فورًا؛ وخارج المنزل أكّده من جهاز آخر متصل أو اطلب ذلك من المالك.",
     kombifyTitle: "أو سجّل الدخول عبر kombify",
     kombifyHint: "يفتح خدمة المستخدم هذه لمدة تصل إلى ساعة واحدة بحساب kombify. الإدارة وVault والأسرار والاستعادة وتطبيقات Pocket ID الأصلية تتطلب دائمًا مفتاح مرور homelab.",
     kombifyButton: "تسجيل الدخول عبر kombify",
@@ -603,10 +650,19 @@ const messages = {
     expired: "अनुरोध की समय सीमा समाप्त हो गई। नए अनुरोध के लिए फिर से साइन इन करें।",
     unavailable: "जाँच नहीं हो सकी। घर से कनेक्शन जाँचकर फिर कोशिश करें।",
     connected: "डिवाइस जुड़ गया।",
+    reachTitle: "आपकी सेवाओं तक के रास्ते",
+    reachHome: "घर पर",
+    reachAway: "घर से बाहर",
+    reachLast: "पिछला अनुरोध",
+    reachNone: "तब से कोई अनुरोध नहीं:",
+    reachOff: "बंद",
+    reachVpnOn: "VPN चालू है। इसके डिवाइस घर की तरह ही जुड़ते हैं।",
+    reachVpnOff: "VPN बंद है।",
+    reachVpnUnknown: "VPN चालू है या नहीं, यह पढ़ा नहीं जा सका।",
     lastUsed: "अंतिम बार इस्तेमाल",
     passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
     oidcHelp: "कस्टम हेडर वाले समर्थित Pocket ID ऐप के लिए। पासकी से साइन इन करें और हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
-    connectHint: "आपका होमलब अपनी खुद की पासकी इस्तेमाल करता है ताकि इसकी सेवाएँ सुरक्षित रहें और अपने आप चलती रहें। घर पर यह डिवाइस तुरंत जुड़ जाता है; बाहर होने पर दूसरे जुड़े डिवाइस से पुष्टि करें या मालिक से पूछें।",
+    connectHint: "आपका होमलब अपनी पासकी रखता है, क्योंकि यही प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। घर पर यह डिवाइस तुरंत जुड़ जाता है; बाहर होने पर दूसरे जुड़े डिवाइस से पुष्टि करें या मालिक से पूछें।",
     kombifyTitle: "या kombify से साइन इन करें",
     kombifyHint: "आपके kombify अकाउंट से इस उपयोगकर्ता सेवा को अधिकतम 1 घंटे के लिए खोलता है। एडमिनिस्ट्रेशन, Vault, सीक्रेट्स, रिकवरी और नेटिव Pocket ID ऐप्स के लिए हमेशा होमलैब की पासकी चाहिए।",
     kombifyButton: "kombify से साइन इन करें",
@@ -638,10 +694,19 @@ const messages = {
     expired: "申请已过期。请重新登录以发起新申请。",
     unavailable: "无法检查申请。请检查与家庭网络的连接，然后重试。",
     connected: "设备已连接。",
+    reachTitle: "访问服务的途径",
+    reachHome: "在家",
+    reachAway: "外出",
+    reachLast: "上次请求",
+    reachNone: "自此无请求：",
+    reachOff: "关闭",
+    reachVpnOn: "VPN 已开启。其设备的连接方式与在家相同。",
+    reachVpnOff: "VPN 已关闭。",
+    reachVpnUnknown: "无法读取 VPN 是否开启。",
     lastUsed: "上次使用",
     passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
     oidcHelp: "适用于支持自定义请求头的 Pocket ID 应用。使用通行密钥登录并将请求头复制到应用中。请在到期前续期。",
-    connectHint: "你的 homelab 使用自己的通行密钥，让其中的服务保持受保护并可独立运行。在家中此设备会立即连接；外出时请在另一台已连接设备上确认，或联系所有者。",
+    connectHint: "你的 homelab 保留自己的通行密钥，因为它保护管理、保险库和恢复。在家中此设备会立即连接；外出时请在另一台已连接设备上确认，或联系所有者。",
     kombifyTitle: "或使用 kombify 登录",
     kombifyHint: "使用你的 kombify 账号打开此用户服务（最长 1 小时）。管理功能、Vault、密钥、恢复以及原生 Pocket ID 应用始终需要 homelab 通行密钥。",
     kombifyButton: "使用 kombify 登录",
@@ -652,8 +717,17 @@ const messages = {
 };
 const language = navigator.language.split('-')[0].toLowerCase();
 const copy = messages[language] || messages.en;
-if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#connect').dir = $('#kombify-signin').dir = 'rtl';
+// Built here, not in the page: while the worker changes versions, this script
+// can meet an older cached page.
+const reachSection = document.createElement('div');
+reachSection.id = 'reach';
+reachSection.hidden = true;
+reachSection.innerHTML = '<h3 id="reach-title"></h3><ul id="reach-list"></ul><p id="reach-vpn"></p>';
+$('#open-services').after(reachSection);
+if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#reach').dir = $('#connect').dir = $('#kombify-signin').dir = 'rtl';
 $('#restart').textContent = copy.restart;
+$('#reach-title').textContent = copy.reachTitle;
+$('#reach').lang = messages[language] ? language : 'en';
 $('#check-approval').textContent = copy.check;
 $('#pass-help').textContent = copy.passHelp;
 $('#oidc-help').textContent = copy.oidcHelp;
@@ -746,6 +820,7 @@ function clearServices() {
   serviceView = new AbortController();
   $('#open-list').replaceChildren();
   $('#open-services').hidden = true;
+  showReach();
 }
 
 function serviceDestination(entry) {
@@ -756,7 +831,36 @@ function serviceDestination(entry) {
   return 'https://' + host + '/';
 }
 
-async function renderServices(device, signal) {
+// Only the Owner's answer carries the ways to each service. A request counts
+// when the Gate let it through that way; an open way without one says so.
+// Without an answer nothing of an earlier one stays on the page.
+function showReach(reach) {
+  const services = Array.isArray(reach?.services) ? reach.services : [];
+  $('#reach').hidden = services.length === 0;
+  const time = value => new Date(value).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+  $('#reach-vpn').textContent = !services.length ? '' :
+    { on: copy.reachVpnOn, off: copy.reachVpnOff }[reach.vpn] || copy.reachVpnUnknown;
+  $('#reach-list').replaceChildren(...services.map(service => {
+    const row = document.createElement('li');
+    const address = document.createElement('strong');
+    address.dir = 'ltr';
+    address.textContent = service.host + (service.path === '/' ? '' : service.path);
+    row.append(address, ...[[copy.reachHome, service.home], [copy.reachAway, service.away]].map(([place, way]) => {
+      const line = document.createElement('span');
+      line.dataset.way = !way?.allowed ? 'off' : way.lastAt ? 'seen' : 'open';
+      if (!way?.allowed) line.textContent = place + ' · ' + copy.reachOff;
+      else {
+        const at = document.createElement('time');
+        at.textContent = time(way.lastAt || reach.since);
+        line.append(place + ' · ' + (way.lastAt ? copy.reachLast : copy.reachNone) + ' ', at);
+      }
+      return line;
+    }));
+    return row;
+  }));
+}
+
+async function renderServices(device, signal, hasApps) {
   if (signal.aborted) return;
   const section = $('#open-services');
   const list = $('#open-list');
@@ -769,7 +873,8 @@ async function renderServices(device, signal) {
     active = null;
     clearTimeout(expiration);
     list.replaceChildren();
-    section.hidden = false;
+    showReach();
+    section.hidden = !hasApps;
     help.textContent = message;
     if (retry) {
       const row = document.createElement('li');
@@ -779,7 +884,7 @@ async function renderServices(device, signal) {
   }
   signal.addEventListener('abort', () => { active?.abort(); clearTimeout(expiration); }, { once: true });
   window.addEventListener('offline', () => {
-    if (!section.hidden || active) reset(copy.offline, true);
+    if (!section.hidden || !reachSection.hidden || active) reset(copy.offline, true);
   }, { signal });
 
   function button(label, action) {
@@ -856,6 +961,7 @@ async function renderServices(device, signal) {
       const snapshot = await deviceRequest('GET', paths.services, undefined, request.signal, device);
       if (signal.aborted || request.signal.aborted) return;
       if (!Array.isArray(snapshot.services)) throw new Error();
+      showReach(snapshot.reach);
       show(snapshot, selected, launch);
     } catch (error) {
       if (!signal.aborted && !request.signal.aborted) {
@@ -929,9 +1035,8 @@ async function render() {
     session.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
   )));
   // A slow route read must not delay the Owner's approval queue.
-  if (passes.length || oidcSessions.length) {
-    void renderServices(credential.device, view).catch(error => { if (!view.aborted) fail(error); });
-  }
+  void renderServices(credential.device, view, passes.length + oidcSessions.length > 0)
+    .catch(error => { if (!view.aborted) fail(error); });
   // Owner approvals answer only on the home network; away the list is empty.
   const { requests } = await deviceRequest('GET', paths.approvals).catch((error) => {
     if (error.reason === 'lan_only') return { requests: [] };

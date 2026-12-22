@@ -41,6 +41,8 @@ func inspectNativeV2GeneratedAuthority(ctx context.Context, workspace, requested
 	return inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{})
 }
 
+var errNativeV2ClosureUnavailable = errors.New("native v2 local lifecycle requires the exact generation- and Apply-ready Architecture v2 closure")
+
 func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec string, options nativeV2InspectionOptions) (nativeV2AppliedAuthority, error) {
 	heldRoot, err := confinedfs.Open(workspace)
 	if err != nil {
@@ -80,7 +82,7 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 		len(inspection.Readiness.Generation.Blockers) != 0 ||
 		(options.requireApply && len(inspection.Readiness.Apply.Blockers) != 0) ||
 		inspection.ExecutorInvoked {
-		return nativeV2AppliedAuthority{}, errors.New("native v2 local lifecycle requires the exact generation- and Apply-ready Architecture v2 closure")
+		return nativeV2AppliedAuthority{}, errNativeV2ClosureUnavailable
 	}
 
 	planPath := filepath.Join(workspace, filepath.FromSlash(inspection.OutputRoot), ".stackkit", "resolved-plan.json")

@@ -198,7 +198,6 @@ check_archive_contents() {
     addons/backup/README.md \
     addons/backup/addon.cue \
     addons/backup/integrity.cue \
-    addons/backup/restic-importer.cue \
     foundation/stackkit.cue \
     modules/tinyauth/module.cue \
     modules/pocketid/module.cue; do
@@ -214,8 +213,7 @@ check_archive_contents() {
     require_file "$list" "$p"
   done
   for p in \
-    addons/backup/managed.cue \
-    cmd/stackkit/commands/backup_managed.go; do
+    addons/backup/managed.cue; do
     forbid_file "$list" "$p"
   done
   # A reader of the bundled Open Spec must be able to follow its contracts.

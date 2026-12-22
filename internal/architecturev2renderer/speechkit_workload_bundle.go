@@ -3,7 +3,6 @@ package architecturev2renderer
 import (
 	"context"
 	"crypto/sha256"
-	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"maps"
@@ -11,6 +10,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
 
 // Private AI speech (docs/use-case-expansion/ai-agents.md): the kombify
@@ -63,8 +64,7 @@ var speechKitSTTFiles = []struct{ Name, SHA256 string }{
 }
 
 var (
-	//go:embed assets/speechkit/server.toml
-	speechKitServerProfile string
+	speechKitServerProfile = assets.Read("speechkit/server.toml")
 
 	speechKitSecretSlots = []string{speechKitTokenSlot}
 )

@@ -101,7 +101,7 @@ func deriveMarketplaceRuntimeCustody(workspace string, plan map[string]any, outp
 		return nil, errors.New("restoreactivation: Marketplace recipe differs from its selected recovery graph")
 	}
 	for _, component := range graph.Components {
-		index := slices.IndexFunc(d.Components, func(image architecturev2renderer.KomodoBootstrapImage) bool {
+		index := slices.IndexFunc(d.Components, func(image architecturev2renderer.MarketplaceComponentImage) bool {
 			return image.ID == component.ComponentRef
 		})
 		if index < 0 || component.Lifecycle != "daemon" || component.HealthFailure != "" ||

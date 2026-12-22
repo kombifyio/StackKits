@@ -1,0 +1,111 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-immich-power-tools-runtime",
+  "workloadRef": "photos-tools",
+  "alternativeRef": "immich-power-tools",
+  "release": "0.24.0",
+  "entryComponent": "immich-power-tools",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "photos-tools",
+    "targetPort": 3000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "immich-power-tools-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Custody secret slot database-password for immich-power-tools"
+    },
+    "immich-api-key": {
+      "purpose": "Custody secret slot immich-api-key for immich-power-tools"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "immich-power-tools",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "immich-power-tools-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "immich-power-tools",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/immich-power-tools/immich-power-tools:0.24.0",
+        "digest": "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"
+      },
+      "dependsOn": [],
+      "environment": {
+        "DB_DATABASE_NAME": "immich",
+        "DB_HOST": "immich-postgres",
+        "DB_PORT": "5432",
+        "DB_USERNAME": "immich",
+        "IMMICH_URL": "http://immich-server:2283"
+      },
+      "secretEnvironment": {
+        "DB_PASSWORD": "database-password",
+        "IMMICH_API_KEY": "immich-api-key"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/app/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "immich-power-tools-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/api/health",
+        "port": 3000
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "photos",
+            "networkRef": "immich-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

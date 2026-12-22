@@ -561,9 +561,28 @@ func StepCALocalTrust(workspaceRoot string) (*x509.CertPool, string, error) {
 	return roots, "localhost", nil
 }
 
+// CoreRootCertificatePEM is the root this server's certificates chain to: the
+// Authority's on a joined server, its own otherwise.
+func CoreRootCertificatePEM(workspaceRoot string) (string, error) {
+	joined, err := LoadJoinedCore(workspaceRoot)
+	if err == nil {
+		return joined.AuthorityRootPEM, nil
+	}
+	if !errors.Is(err, ErrJoinedCoreMissing) {
+		return "", err
+	}
+	owner, err := LoadOwnerCustody(workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	return owner.StepCARootCertificatePEM, nil
+}
+
 // JoinedOwnerRuntimeBinding is a joined server's owner identity for its
 // core: this server's Owner custody and the Authority's Owner subject. It is
-// never written; the Authority's Pocket ID holds the account.
+// never written; the Authority's Pocket ID holds the account. Its digest is the
+// lineage of this server's backups, so it holds only what names the owner: not
+// when the server joined, which a renewed join changes, and no contact detail.
 func JoinedOwnerRuntimeBinding(workspaceRoot string) (OwnerRuntimeBinding, error) {
 	joined, err := LoadJoinedCore(workspaceRoot)
 	if err != nil {
@@ -580,8 +599,19 @@ func JoinedOwnerRuntimeBinding(workspaceRoot string) (OwnerRuntimeBinding, error
 	return OwnerRuntimeBinding{
 		APIVersion: OwnerRuntimeBindingAPIVersion, Kind: "JoinedOwnerRuntimeBinding",
 		OwnerRef: owner.OwnerRef, KeyID: owner.KeyID, PocketIDSubject: joined.AuthorityOwnerSubject,
-		PocketIDEmail: owner.PocketID.Email, StepCARootCertificateSHA256: certificateDigest(root.Raw), BoundAt: joined.BoundAt,
+		StepCARootCertificateSHA256: certificateDigest(root.Raw),
 	}, nil
+}
+
+// CurrentOwnerRuntimeBinding is the owner identity this server's data belongs
+// to: the Authority's Owner on a joined server, the Owner of its own Pocket ID
+// otherwise. Backup and the live verification it builds on read it here, so a
+// second server is backed up like the first one.
+func CurrentOwnerRuntimeBinding(workspaceRoot string) (OwnerRuntimeBinding, error) {
+	if JoinedCoreActive(workspaceRoot) {
+		return JoinedOwnerRuntimeBinding(workspaceRoot)
+	}
+	return LoadOwnerRuntimeBinding(workspaceRoot)
 }
 
 // JoinedCoreComposeEnvironment is the Compose environment of the core's

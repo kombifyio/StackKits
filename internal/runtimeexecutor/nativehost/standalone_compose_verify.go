@@ -112,26 +112,6 @@ func VerifyAppliedCoolifyWorkloads(
 	return verifySelectedPaaSDeployments(ctx, deployments, operations)
 }
 
-// VerifyAppliedRuntipiWorkloads observes Files on the node's Runtipi
-// installation through the same owner Apply used.
-func VerifyAppliedRuntipiWorkloads(
-	ctx context.Context,
-	request runtimeexecutor.ExecutionRequest,
-	binding LocalTargetBinding,
-	operations SelectedPaaSWorkloadOperations,
-) ([]StandaloneComposeWorkloadVerifyObservation, error) {
-	if ctx == nil || operations == nil {
-		return nil, errors.New("Runtipi workload verification requires a context and operations owner")
-	}
-	ctx, cancel := context.WithTimeout(ctx, standaloneComposeVerifyReadinessBudget)
-	defer cancel()
-	deployments, err := appliedSelectedPaaSWorkloads(request, binding, "runtipi", "stackkits-runtipi-runtime")
-	if err != nil || len(deployments) == 0 {
-		return nil, err
-	}
-	return verifySelectedPaaSDeployments(ctx, deployments, operations)
-}
-
 func verifySelectedPaaSDeployments(ctx context.Context, deployments []SelectedPaaSWorkloadDeployment, operations SelectedPaaSWorkloadOperations) ([]StandaloneComposeWorkloadVerifyObservation, error) {
 	validate := ValidateSelectedPaaSWorkloadObservation
 	if validator, ok := operations.(SelectedPaaSWorkloadObservationValidator); ok {
@@ -279,25 +259,4 @@ func standaloneComposeMissingComponents(
 	}
 	sort.Strings(missing)
 	return strings.Join(missing, ", ")
-}
-
-// VerifyAppliedDokployWorkloads observes Photos, Files and Vault on this
-// node's Dokploy through the same owner Apply used. These workloads own no
-// OpenTofu root; this observation is their runtime verification.
-func VerifyAppliedDokployWorkloads(
-	ctx context.Context,
-	request runtimeexecutor.ExecutionRequest,
-	binding LocalTargetBinding,
-	operations SelectedPaaSWorkloadOperations,
-) ([]StandaloneComposeWorkloadVerifyObservation, error) {
-	if ctx == nil || operations == nil {
-		return nil, errors.New("Dokploy workload verification requires a context and operations owner")
-	}
-	ctx, cancel := context.WithTimeout(ctx, standaloneComposeVerifyReadinessBudget)
-	defer cancel()
-	deployments, err := appliedSelectedPaaSWorkloads(request, binding, "dokploy", "stackkits-dokploy-runtime")
-	if err != nil || len(deployments) == 0 {
-		return nil, err
-	}
-	return verifySelectedPaaSDeployments(ctx, deployments, operations)
 }

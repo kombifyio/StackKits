@@ -390,6 +390,27 @@ func (g *Gate) appOIDCSession(ctx context.Context, route Route, host, path strin
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
 }
 
+// hasAppCredential reports a request that carries a Hub-issued app credential,
+// valid or not.
+func hasAppCredential(header http.Header) bool {
+	return len(header.Values(HeaderAppOIDC)) != 0 || len(header.Values(HeaderAppPass)) != 0
+}
+
+// appCredential returns the principal of the request's app credential. An app
+// OIDC session takes precedence; a refused one is never retried as a pass.
+func (g *Gate) appCredential(ctx context.Context, route Route, host, path string, header http.Header) (Principal, Reason) {
+	if len(header.Values(HeaderAppOIDC)) != 0 {
+		if principal, ok := g.appOIDCSession(ctx, route, host, path, header); ok {
+			return principal, ""
+		}
+		return Principal{}, ReasonAppOIDCSessionRefused
+	}
+	if principal, ok := g.appPass(ctx, route, host, header); ok {
+		return principal, ""
+	}
+	return Principal{}, ReasonAppPassRefused
+}
+
 // isNavigation reports a top-level browser navigation: a GET whose fetch
 // metadata says navigate, or, from a browser without fetch metadata, a GET
 // that accepts HTML.

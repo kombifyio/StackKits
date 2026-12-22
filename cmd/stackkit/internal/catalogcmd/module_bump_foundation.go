@@ -16,6 +16,7 @@ import (
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/ast"
 	"cuelang.org/go/cue/ast/astutil"
+	"cuelang.org/go/cue/build"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/cue/format"
 	"cuelang.org/go/cue/literal"
@@ -105,15 +106,20 @@ func foundationImageOwner(path string, source []byte, service string) (*foundati
 	return &foundationOwnedImage{module: moduleID, component: componentID}, nil
 }
 
+// A split CUE field has no single authored value to edit.
 func bumpField(declarations []ast.Decl, name string) *ast.Field {
+	var match *ast.Field
 	for _, declaration := range declarations {
 		if field, ok := declaration.(*ast.Field); ok {
 			if label, _, err := ast.LabelName(field.Label); err == nil && label == name {
-				return field
+				if match != nil {
+					return nil
+				}
+				match = field
 			}
 		}
 	}
-	return nil
+	return match
 }
 
 func bumpLabel(label ast.Label) string {
@@ -176,15 +182,23 @@ func factsImageOwner(moduleDirectory, service string) (*foundationOwnedImage, er
 	return owner, nil
 }
 
-func validateFoundationProjection(root string, owner foundationOwnedImage, image, tag string) error {
+func loadFoundation(root string) (*build.Instance, error) {
 	instances := load.Instances([]string{"./foundation"}, &load.Config{Dir: root, ModuleRoot: root})
 	if len(instances) != 1 {
-		return fmt.Errorf("could not load Foundation package")
+		return nil, fmt.Errorf("could not load Foundation package")
 	}
-	if instances[0].Err != nil {
-		return fmt.Errorf("load Foundation: %w", instances[0].Err)
+	if err := instances[0].Err; err != nil {
+		return nil, fmt.Errorf("load Foundation: %w", err)
 	}
-	value := cuecontext.New().BuildInstance(instances[0])
+	return instances[0], nil
+}
+
+func validateFoundationProjection(root string, owner foundationOwnedImage, image, tag string) error {
+	instance, err := loadFoundation(root)
+	if err != nil {
+		return err
+	}
+	value := cuecontext.New().BuildInstance(instance)
 	if err := value.Validate(); err != nil {
 		return fmt.Errorf("validate Foundation: %w", err)
 	}
@@ -218,11 +232,26 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 		}
 		root = parent
 	}
-	path, err := confinedfs.ResolveModuleArtifactPath(filepath.Join(root, "foundation"), "architecture_v2_catalog.cue")
+	foundation, err := loadFoundation(root)
 	if err != nil {
 		return err
 	}
-	// #nosec G304 -- ResolveModuleArtifactPath confines these fixed artifacts to the selected module or Foundation root.
+	file, component, err := foundationImageComponent(foundation.Files, owner)
+	if err != nil {
+		return err
+	}
+	path, err := confinedfs.ResolveModuleArtifactPath(filepath.Join(root, "foundation"), filepath.Base(file.Filename))
+	if err != nil {
+		return err
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("Foundation catalog must be a regular file")
+	}
+	// #nosec G304 -- Only an authored architecture_v2_*.cue in the selected Foundation root.
 	source, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -246,7 +275,7 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 	if err != nil {
 		return err
 	}
-	rewritten, err := rewriteFoundationImage(path, source, owner, service.Image+":"+oldTag, oldDigest, service.Image+":"+moduleBumpTag, moduleBumpDigest)
+	rewritten, err := rewriteFoundationImage(foundation.Files, file, source, component, service.Image+":"+oldTag, oldDigest, service.Image+":"+moduleBumpTag, moduleBumpDigest)
 	if err != nil {
 		return err
 	}
@@ -254,16 +283,12 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 	if err != nil {
 		return err
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	// #nosec G703 -- ResolveModuleArtifactPath confines this fixed Foundation catalog artifact to the selected local root.
+	// #nosec G703 -- ResolveModuleArtifactPath confines this selected Foundation catalog artifact to the selected local root.
 	if err := os.WriteFile(path, rewritten, info.Mode().Perm()); err != nil {
 		return err
 	}
 	restore := func(cause error) error {
-		// #nosec G703 -- ResolveModuleArtifactPath confines this fixed Foundation catalog artifact to the selected local root.
+		// #nosec G703 -- ResolveModuleArtifactPath confines this selected Foundation catalog artifact to the selected local root.
 		if err := os.WriteFile(path, source, info.Mode().Perm()); err != nil {
 			return fmt.Errorf("%v; restore Foundation authority: %w", cause, err)
 		}
@@ -302,53 +327,99 @@ func bumpFoundationImage(cmd *cobra.Command, moduleDirectory string, before skcu
 	return nil
 }
 
-func rewriteFoundationImage(path string, source []byte, owner foundationOwnedImage, oldRef, oldDigest, newRef, newDigest string) ([]byte, error) {
-	file, err := parser.ParseFile(path, source, parser.ParseComments)
-	if err != nil {
-		return nil, err
-	}
-	var images []*ast.StructLit
-	var components []*ast.StructLit
-	astutil.Apply(file, func(c astutil.Cursor) bool {
-		module, ok := c.Node().(*ast.StructLit)
-		if !ok {
-			return true
+// The catalog is split over several files. Select the authored runtime component
+// in the active Foundation package before resolving its image in the same file.
+func foundationImageComponent(files []*ast.File, owner foundationOwnedImage) (*ast.File, *ast.StructLit, error) {
+	var selected *ast.File
+	var component *ast.StructLit
+	matches := 0
+	for _, file := range files {
+		if ok, _ := filepath.Match("architecture_v2_*.cue", filepath.Base(file.Filename)); !ok {
+			continue
 		}
-		metadata := bumpField(module.Elts, "metadata")
-		if metadata == nil {
-			return true
-		}
-		identity, ok := metadata.Value.(*ast.StructLit)
-		if !ok {
-			return true
-		}
-		id := bumpField(identity.Elts, "id")
-		if id == nil {
-			return true
-		}
-		if name, _ := bumpString(id.Value); name != owner.module {
-			return true
-		}
-		astutil.Apply(module, func(cursor astutil.Cursor) bool {
-			component, ok := cursor.Node().(*ast.StructLit)
+		ast.Walk(file, func(n ast.Node) bool {
+			module, ok := n.(*ast.StructLit)
 			if !ok {
 				return true
 			}
-			id, image := bumpField(component.Elts, "id"), bumpField(component.Elts, "image")
-			if id != nil && image != nil {
-				if name, _ := bumpString(id.Value); name == owner.component {
-					if value, ok := image.Value.(*ast.StructLit); ok {
-						images = append(images, value)
-						components = append(components, component)
-					}
+			metadata, ok := bumpStructValue(bumpField(module.Elts, "metadata"))
+			if !ok {
+				return true
+			}
+			if id, _ := bumpStringValue(bumpField(metadata.Elts, "id")); id != owner.module {
+				return true
+			}
+			runtime, ok := bumpStructValue(bumpField(module.Elts, "runtime"))
+			if !ok {
+				return false
+			}
+			components := bumpField(runtime.Elts, "components")
+			if components == nil {
+				return false
+			}
+			list, ok := components.Value.(*ast.ListLit)
+			if !ok {
+				return false
+			}
+			for _, item := range list.Elts {
+				c, ok := item.(*ast.StructLit)
+				if !ok {
+					continue
+				}
+				if id, _ := bumpStringValue(bumpField(c.Elts, "id")); id == owner.component {
+					selected, component = file, c
+					matches++
 				}
 			}
-			return true
+			return false
 		}, nil)
-		return false
-	}, nil)
-	if len(images) != 1 || len(components) != 1 {
-		return nil, fmt.Errorf("Foundation owner %s/%s must select exactly one concrete image", owner.module, owner.component)
+	}
+	if matches != 1 {
+		return nil, nil, fmt.Errorf("Foundation owner %s/%s must select exactly one component", owner.module, owner.component)
+	}
+	return selected, component, nil
+}
+
+// Follow package-unique hidden fields resolved in the same file by the CUE parser.
+// A local shadow, split definition, cycle or computed image is not writable.
+func foundationImageLiteral(files []*ast.File, file *ast.File, field *ast.Field) *ast.StructLit {
+	seen := map[*ast.Field]bool{}
+	for field != nil && !seen[field] {
+		seen[field] = true
+		if image, ok := bumpStructValue(field); ok {
+			return image
+		}
+		alias, ok := field.Value.(*ast.Ident)
+		if !ok || alias.Scope != file || len(alias.Name) < 2 || alias.Name[0] != '_' {
+			return nil
+		}
+		// Hidden fields are package-wide, even when the parser resolved a
+		// same-file declaration. Never edit one part of a unification.
+		field = nil
+		for _, source := range files {
+			for _, decl := range source.Decls {
+				binding, ok := decl.(*ast.Field)
+				if !ok {
+					continue
+				}
+				name, ident, _ := ast.LabelName(binding.Label)
+				if !ident || name != alias.Name {
+					continue
+				}
+				if field != nil || source != file || binding.Value != alias.Node {
+					return nil
+				}
+				field = binding
+			}
+		}
+	}
+	return nil
+}
+
+func rewriteFoundationImage(files []*ast.File, file *ast.File, source []byte, component *ast.StructLit, oldRef, oldDigest, newRef, newDigest string) ([]byte, error) {
+	image := foundationImageLiteral(files, file, bumpField(component.Elts, "image"))
+	if image == nil {
+		return nil, fmt.Errorf("Foundation component must select one concrete image")
 	}
 	type replacement struct {
 		start, end int
@@ -356,7 +427,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 	}
 	var changes []replacement
 	for _, item := range []struct{ field, old, next string }{{"ref", oldRef, newRef}, {"digest", oldDigest, newDigest}} {
-		field := bumpField(images[0].Elts, item.field)
+		field := bumpField(image.Elts, item.field)
 		if field == nil {
 			return nil, fmt.Errorf("Foundation owner has no concrete %s", item.field)
 		}
@@ -367,7 +438,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 	}
 	// A release admitted for the bumped version becomes the default; keep the
 	// releases list valid by removing that now-duplicate entry.
-	if releases := bumpField(components[0].Elts, "releases"); releases != nil {
+	if releases := bumpField(component.Elts, "releases"); releases != nil {
 		if list, ok := releases.Value.(*ast.ListLit); ok {
 			var kept []ast.Expr
 			removed := false
@@ -378,7 +449,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 					continue
 				}
 				imageField := bumpField(entry.Elts, "image")
-				imageStruct, _ := imageFieldValue(imageField)
+				imageStruct := foundationImageLiteral(files, file, imageField)
 				refField := (*ast.Field)(nil)
 				digestField := (*ast.Field)(nil)
 				if imageStruct != nil {
@@ -442,7 +513,7 @@ func rewriteFoundationImage(path string, source []byte, owner foundationOwnedIma
 	return rewritten, nil
 }
 
-func imageFieldValue(field *ast.Field) (*ast.StructLit, bool) {
+func bumpStructValue(field *ast.Field) (*ast.StructLit, bool) {
 	if field == nil {
 		return nil, false
 	}

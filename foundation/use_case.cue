@@ -587,7 +587,7 @@ import (
 #UseCaseCommittedCell: {
 	kit:         "basement-kit" | "cloud-kit" | "modern-homelab"
 	alternative: #UseCaseModuleSlug
-	adapter:     "standalone-compose" | "komodo" | "coolify"
+	adapter:     "standalone-compose" | "coolify"
 	tier:        "low" | "standard" | "high"
 }
 

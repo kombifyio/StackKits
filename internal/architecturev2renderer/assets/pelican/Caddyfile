@@ -1,0 +1,31 @@
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+	}
+}
+
+(panel) {
+	root * /var/www/html/public
+	encode gzip
+	@node path /api/servers /api/servers/* /api/system /api/system/* /api/update /api/update/* /api/transfers /api/transfers/* /download /download/* /upload /upload/*
+	handle @node {
+		reverse_proxy wings:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		file_server
+		php_fastcgi 127.0.0.1:9000
+	}
+}
+
+http://:80 {
+	import panel
+}
+
+https://:443 {
+	tls /tmp/stackkit/tls/node.crt /tmp/stackkit/tls/node.key
+	import panel
+}

@@ -120,6 +120,9 @@ func main() {
 			if err == nil {
 				err = writeReferencedModuleScaffolds(*repoFlag, *outFlag)
 			}
+			if err == nil {
+				err = writeAppModuleDeclarations(*repoFlag)
+			}
 		}
 		if err == nil && strings.TrimSpace(*contractFixtureOutFlag) != "" {
 			err = runContractFixture(*repoFlag, *contractFixtureOutFlag)
@@ -181,6 +184,8 @@ func writeProductKitsGo(repoFlag, bundleOut, relativeOutput string) error {
 // releases come only from the compiled catalog.
 type rendererWorkloadImage struct {
 	moduleID, goPrefix, componentRef string
+	// goldenModule owns the AppModuleV3 Compose reference for this runtime.
+	goldenModule string
 	// entrypoint also projects the entry component's governed entrypoint.
 	entrypoint bool
 }
@@ -192,9 +197,9 @@ var internalRendererWorkloadImages []rendererWorkloadImage
 
 var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-home-assistant-runtime", goPrefix: "homeAssistant"},
-	{moduleID: "stackkits-jellyfin-runtime", goPrefix: "jellyfin"},
-	{moduleID: "stackkits-vaultwarden-runtime", goPrefix: "vaultwarden"},
-	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI"},
+	{moduleID: "stackkits-jellyfin-runtime", goPrefix: "jellyfin", goldenModule: "jellyfin"},
+	{moduleID: "stackkits-vaultwarden-runtime", goPrefix: "vaultwarden", goldenModule: "vaultwarden"},
+	{moduleID: "stackkits-private-ai-runtime", goPrefix: "privateAI", goldenModule: "ollama"},
 	{moduleID: "stackkits-emby-runtime", goPrefix: "emby"},
 	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passbolt"},
 	{moduleID: "stackkits-passbolt-runtime", goPrefix: "passboltMariaDB", componentRef: "passbolt-mariadb"},
@@ -213,6 +218,7 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-euro-office-runtime", goPrefix: "eurooffice"},
 	{moduleID: "stackkits-mosquitto-runtime", goPrefix: "mosquitto"},
 	{moduleID: "stackkits-zigbee2mqtt-runtime", goPrefix: "zigbee2mqtt"},
+	{moduleID: "stackkits-immich-runtime", goPrefix: "immichServer", goldenModule: "immich"},
 	{moduleID: "stackkits-immich-public-proxy-runtime", goPrefix: "immichPublicProxy"},
 	{moduleID: "stackkits-immich-kiosk-runtime", goPrefix: "immichKiosk"},
 	{moduleID: "stackkits-comfyui-runtime", goPrefix: "comfyui"},
@@ -226,7 +232,7 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-searxng-runtime", goPrefix: "searxng"},
 	{moduleID: "stackkits-tika-runtime", goPrefix: "tika"},
 	{moduleID: "stackkits-ntfy-live-runtime", goPrefix: "ntfyLive"},
-	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8n"},
+	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8n", goldenModule: "n8n"},
 	{moduleID: "stackkits-n8n-runtime", goPrefix: "n8nPostgres", componentRef: "n8n-postgres"},
 	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepieces"},
 	{moduleID: "stackkits-activepieces-runtime", goPrefix: "activepiecesPostgres", componentRef: "activepieces-postgres"},
@@ -252,7 +258,7 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-anythingllm-runtime", goPrefix: "anythingLLM", entrypoint: true},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "kombifyAIConnector", componentRef: "kombify-ai-connector"},
 	{moduleID: "stackkits-private-ai-runtime", goPrefix: "ollamaModelPull", componentRef: "ollama-model-general"},
-	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylPanel"},
+	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylPanel", goldenModule: "pterodactyl"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylWings", componentRef: "wings"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylDatabase", componentRef: "panel-database"},
 	{moduleID: "stackkits-pterodactyl-runtime", goPrefix: "pterodactylCache", componentRef: "panel-cache"},
@@ -263,7 +269,7 @@ var rendererWorkloadImages = []rendererWorkloadImage{
 	{moduleID: "stackkits-pelican-runtime", goPrefix: "pelicanPanel"},
 	{moduleID: "stackkits-pelican-runtime", goPrefix: "pelicanWings", componentRef: "wings"},
 	{moduleID: "stackkits-roundcube-runtime", goPrefix: "roundcube"},
-	{moduleID: "stackkits-stalwart-runtime", goPrefix: "stalwart", entrypoint: true},
+	{moduleID: "stackkits-stalwart-runtime", goPrefix: "stalwart", goldenModule: "stalwart", entrypoint: true},
 }
 
 type catalogImage struct {
@@ -283,12 +289,14 @@ type catalogRendererModule struct {
 }
 
 type catalogRendererComponent struct {
-	raw        json.RawMessage
-	ID         string       `json:"id"`
-	Image      catalogImage `json:"image"`
-	Command    []string     `json:"command"`
-	Entrypoint []string     `json:"entrypoint"`
-	Releases   []struct {
+	// EnabledBySetting names the owner setting that selects the component.
+	EnabledBySetting string `json:"enabledBySetting"`
+	raw              json.RawMessage
+	ID               string       `json:"id"`
+	Image            catalogImage `json:"image"`
+	Command          []string     `json:"command"`
+	Entrypoint       []string     `json:"entrypoint"`
+	Releases         []struct {
 		Image catalogImage `json:"image"`
 	} `json:"releases"`
 }
@@ -355,6 +363,11 @@ func writeRendererWorkloadImageConstants(repoRoot, relativeOutput string, images
 		index, ok := moduleIndex[selected.moduleID]
 		if !ok {
 			return fmt.Errorf("generated product authority catalog omits renderer workload module %q", selected.moduleID)
+		}
+		if selected.goldenModule != "" {
+			if err := projectComposeImages(repoRoot, selected.goldenModule, catalog.Modules[index]); err != nil {
+				return err
+			}
 		}
 		runtime := catalog.Modules[index].Runtime
 		if selected.componentRef != "" {

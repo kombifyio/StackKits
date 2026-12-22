@@ -85,14 +85,15 @@ Contract: foundation.#ModuleContract & {
 	}
 }
 
-// AppModuleV3 is the #AppModuleV3 declaration of ollama (ADR-0055 Phase 2A).
+// AppModuleV3 is the #AppModuleV3 declaration of private AI (Open WebUI and Ollama) (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-private-ai-runtime"]
+	let _pullModel = ["set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"", "ollama-model-pull"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-private-ai-runtime"
 	workloadRef:    "ai"
-	alternativeRef: "ollama"
-	release:        "v0.11.3"
+	alternativeRef: "private-ai"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "open-webui"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: requiredSafetyInit: ["ollama-model-general", "ollama-model-coding", "ollama-model-vision"]
@@ -101,13 +102,15 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		targetPort:        8080
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
-		healthRef:         "ollama-http"
+		healthRef:         "private-ai-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"owner-password": purpose: "Custody secret slot owner-password for ollama"
-		"session-key": purpose: "Custody secret slot session-key for ollama"
+		"external-provider-api-key": purpose:  "API key of the owner's external provider"
+		"kombify-ai-connector-token": purpose: "Tunnel token of the kombify connector"
+		"owner-password": purpose:             "Password of the Open WebUI administrator"
+		"session-key": purpose:                "Session signing key of Open WebUI"
 	}
 	backup: {
 		volumes: [
@@ -116,30 +119,40 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
-	networks: {
-		"private-ai-internal": {}
-	}
+	networks: "private-ai-internal": {}
 	components: [
 		{
 			id:        "open-webui"
 			role:      "application"
 			lifecycle: "daemon"
 			image:     _images["open-webui"]
+			settingVariants: [{
+				// Any OpenAI-compatible provider the owner names.
+				settingRef: "external-provider"
+				environment: ENABLE_OPENAI_API: "true"
+				valueEnvironment: "OPENAI_API_BASE_URL"
+				secretEnvironment: OPENAI_API_KEY: "external-provider-api-key"
+				egress: true
+			}]
 			dependsOn: ["ollama"]
 			environment: {
-				ENABLE_OPENAI_API: "false"
-				ENABLE_PERSISTENT_CONFIG: "false"
-				ENABLE_SIGNUP: "false"
-				HF_HUB_OFFLINE: "1"
-				OFFLINE_MODE: "true"
-				OLLAMA_BASE_URL: "http://ollama:11434"
+				ENABLE_OPENAI_API:               "false"
+				ENABLE_PERSISTENT_CONFIG:        "false"
+				ENABLE_SIGNUP:                   "false"
+				HF_HUB_OFFLINE:                  "1"
+				OFFLINE_MODE:                    "true"
+				OLLAMA_BASE_URL:                 "http://ollama:11434"
 				RAG_EMBEDDING_MODEL_AUTO_UPDATE: "false"
-				WHISPER_MODEL_AUTO_UPDATE: "false"
+				WHISPER_MODEL_AUTO_UPDATE:       "false"
+			}
+			ownerEnvironment: {
+				WEBUI_ADMIN_EMAIL: "email"
 			}
 			secretEnvironment: {
 				WEBUI_ADMIN_PASSWORD: "owner-password"
-				WEBUI_SECRET_KEY: "session-key"
+				WEBUI_SECRET_KEY:     "session-key"
 			}
+			companions: foundation.AppModuleV3CatalogCompanions[moduleRef]["open-webui"]
 			volumes: [
 				{id: "data", target: "/app/backend/data", class: "persistent", backup: true},
 			]
@@ -156,7 +169,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:     _images["ollama"]
 			environment: {
 				OLLAMA_CONTEXT_LENGTH: "8192"
-				OLLAMA_KEEP_ALIVE: "5m"
+				OLLAMA_KEEP_ALIVE:     "5m"
 			}
 			secretEnvironment: {}
 			volumes: [
@@ -167,18 +180,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "command", command: ["ollama", "list"]}
 			resources: {memoryLimit: "10g", memoryReservation: "1g"}
 			labels: {}
-			traits: {}
+			traits: {
+				acceleratorProfiles: foundation.AppModuleV3CatalogAccelerators[moduleRef]["ollama"]
+			}
 		},
 		{
-			id:        "kombify-ai-connector"
-			role:      "application"
-			lifecycle: "daemon"
-			healthFailure: "degraded"
-			image:     _images["kombify-ai-connector"]
+			id:               "kombify-ai-connector"
+			role:             "application"
+			lifecycle:        "daemon"
+			healthFailure:    "degraded"
+			enabledBySetting: "kombify-connector"
+			image:            _images["kombify-ai-connector"]
 			command: ["tunnel", "--no-autoupdate", "--metrics", "127.0.0.1:20241", "run", "--token-file", "/run/secrets/kombify-ai-connector-token"]
 			dependsOn: ["ollama"]
 			environment: {}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "kombify-ai-connector-token", target: "/run/secrets/kombify-ai-connector-token", pathEnvironment: "TUNNEL_TOKEN_FILE", uid: 65532, gid: 65532},
+			]
 			networks: ["private-ai-internal"]
 			egress: true
 			health: {kind: "command", command: ["cloudflared", "tunnel", "--metrics", "127.0.0.1:20241", "ready"]}
@@ -187,12 +206,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			traits: {}
 		},
 		{
-			id:        "ollama-model-general"
-			role:      "application"
-			lifecycle: "one-shot"
-			image:     _images["ollama-model-general"]
+			id:               "ollama-model-general"
+			role:             "application"
+			lifecycle:        "one-shot"
+			enabledBySetting: "model-pack-general"
+			image:            _images["ollama-model-general"]
 			entrypoint: ["/bin/sh", "-c"]
-			command: ["set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"", "ollama-model-pull"]
+			command: _pullModel
+			settingVariants: [
+				{settingRef: "model-size", value: "small", default: true, arguments: ["qwen3.5:4b"]},
+				{settingRef: "model-size", value: "medium", arguments: ["qwen3.5:9b"]},
+				{settingRef: "model-size", value: "large", arguments: ["qwen3.5:27b"]},
+			]
 			dependsOn: ["ollama"]
 			environment: {
 				OLLAMA_HOST: "http://ollama:11434"
@@ -205,12 +230,23 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			traits: {}
 		},
 		{
-			id:        "ollama-model-coding"
-			role:      "application"
-			lifecycle: "one-shot"
-			image:     _images["ollama-model-coding"]
+			id:               "ollama-model-coding"
+			role:             "application"
+			lifecycle:        "one-shot"
+			enabledBySetting: "model-pack-coding"
+			image:            _images["ollama-model-coding"]
 			entrypoint: ["/bin/sh", "-c"]
-			command: ["set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"", "ollama-model-pull"]
+			command: _pullModel
+			settingVariants: [
+				{settingRef: "model-size", value: "small", default: true, arguments: ["qwen2.5-coder:1.5b"]},
+				{settingRef: "model-size", value: "medium", arguments: ["qwen2.5-coder:7b"]},
+				{settingRef: "model-size", value: "large", arguments: ["qwen3-coder:30b"]},
+			]
+			// The one pack whose weights the offline bundle carries.
+			offlineModel: {
+				command: ["set -eu; model=\"$1\"; expected=\"$2\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Local Ollama is unavailable\" >&2; exit 1; fi; sleep 1; done; ollama create \"$model\" -f /run/stackkit/offline-model/Modelfile; ollama show --modelfile \"$model\" | grep -qF \"$expected\" || { echo \"Local model weights differ from the admitted bundle\" >&2; exit 1; }; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\"", "ollama-model-import", "qwen2.5-coder:1.5b", "sha256-7628c5cfd1a3f958ebcd9d96293acc725acbe5e74c9cba2c2d4b421cfde7e0d6"]
+				target: "/run/stackkit/offline-model"
+			}
 			dependsOn: ["ollama"]
 			environment: {
 				OLLAMA_HOST: "http://ollama:11434"
@@ -223,12 +259,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			traits: {}
 		},
 		{
-			id:        "ollama-model-vision"
-			role:      "application"
-			lifecycle: "one-shot"
-			image:     _images["ollama-model-vision"]
+			id:               "ollama-model-vision"
+			role:             "application"
+			lifecycle:        "one-shot"
+			enabledBySetting: "model-pack-vision"
+			image:            _images["ollama-model-vision"]
 			entrypoint: ["/bin/sh", "-c"]
-			command: ["set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"", "ollama-model-pull"]
+			command: _pullModel
+			settingVariants: [
+				{settingRef: "model-size", value: "small", default: true, arguments: ["qwen3-vl:4b"]},
+				{settingRef: "model-size", value: "medium", arguments: ["qwen3-vl:8b"]},
+				{settingRef: "model-size", value: "large", arguments: ["qwen3-vl:32b"]},
+			]
 			dependsOn: ["ollama"]
 			environment: {
 				OLLAMA_HOST: "http://ollama:11434"

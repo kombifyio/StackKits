@@ -1,0 +1,88 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-esphome-runtime",
+  "workloadRef": "smart-home-esphome",
+  "alternativeRef": "esphome",
+  "release": "2026.9.0",
+  "entryComponent": "esphome",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "smart-home-esphome",
+    "targetPort": 6052,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "esphome-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "esphome",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "esphome-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "esphome",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/esphome/esphome:2026.9.0",
+        "digest": "sha256:f6509fcf917a732fd80058567b237d5b9286b9dc6c8dde1b655fbb69ebd600ad"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "esphome-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 6052
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

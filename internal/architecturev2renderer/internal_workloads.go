@@ -1,12 +1,16 @@
 package architecturev2renderer
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/kombifyio/stackkits/internal/engine"
+)
 
 // RestoreActivationComposeVariable is the Compose interpolation variable that
 // restore activation sets to "true" when it starts a restored workload. A
 // component's restoreActivationEnvironment reads it with a "false" default,
 // so every other start leaves it false.
-const RestoreActivationComposeVariable = "STACKKIT_RESTORE_ACTIVATION"
+const RestoreActivationComposeVariable = engine.RestoreActivationComposeVariable
 
 // internalWorkloadBundleRenderers registers the renderers of internal-only
 // workloads (authority manifest internalSources). The private build adds them
@@ -121,6 +125,9 @@ func init() {
 	})
 	governedCustodyNodeRights[pelicanWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
 		"panel": pelicanPanelSecretFiles, "panel-bootstrap": pelicanBootstrapSecretFiles,
+	})
+	governedCustodyNodeRights[activepiecesWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
+		"activepieces": activepiecesSecretFiles, "activepieces-postgres": activepiecesPostgresSecretFiles,
 	})
 	governedCustodyNodeRights[pterodactylWorkloadModuleID] = governedEntrypointSecretFiles(map[string][]selectedPaaSSecretFile{
 		"panel": pterodactylPanelSecretFiles, "panel-bootstrap": pterodactylBootstrapSecretFiles,

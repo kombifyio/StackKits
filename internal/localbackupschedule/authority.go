@@ -72,6 +72,34 @@ func PrepareAuthorization(workspace string, binding AuthorizationBinding, ownerA
 	if !ownerApproved {
 		return Authorization{}, errors.New("backup schedule requires explicit local Owner approval")
 	}
+	return prepareAuthorization(workspace, binding, false)
+}
+
+// CarryForwardAuthorization moves a schedule that is not switched off to the
+// authority the current converged Apply left behind, and creates the first one
+// when none exists. The Owner approved that Apply, and backup is part of every
+// homelab, so a new Plan, policy or CLI needs no second approval. A schedule
+// the Owner disabled stays disabled, and one of another Owner, authority or
+// workspace is never adopted. Like an explicit approval it returns a prepared
+// record that ActivateAuthorization enables after trigger readback.
+func CarryForwardAuthorization(workspace string, binding AuthorizationBinding) (Authorization, error) {
+	existing, err := LoadAuthorization(workspace)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return Authorization{}, err
+	}
+	if err == nil {
+		if existing.State == "disabled" {
+			return Authorization{}, errors.New("backup schedule was disabled by the Owner; only an explicit approval enables it again")
+		}
+		if existing.Binding.OwnerRef != binding.OwnerRef || existing.Binding.AuthorityRef != binding.AuthorityRef ||
+			existing.Binding.WorkspaceRoot != binding.WorkspaceRoot {
+			return Authorization{}, errors.New("backup schedule belongs to a different Owner, authority or workspace")
+		}
+	}
+	return prepareAuthorization(workspace, binding, true)
+}
+
+func prepareAuthorization(workspace string, binding AuthorizationBinding, carryForward bool) (Authorization, error) {
 	if err := validateAuthorizationBinding(workspace, binding); err != nil {
 		return Authorization{}, err
 	}
@@ -96,6 +124,14 @@ func PrepareAuthorization(workspace string, binding AuthorizationBinding, ownerA
 	record.State = "prepared"
 	record.ChangedAt = now
 	record.ApprovedAt = now
+	if carryForward {
+		// The approval keeps covering every slot after the last one it
+		// completed: a slot due during the change is neither lost nor run twice.
+		record.ApprovedAt = existing.ApprovedAt
+		if execution := existing.Execution; execution != nil && execution.State == "completed" && !preserveExecution {
+			record.ApprovedAt = execution.Slot.Add(time.Nanosecond)
+		}
+	}
 	if preserveExecution {
 		execution := *existing.Execution
 		if execution.ApprovedAt.IsZero() {
@@ -199,9 +235,9 @@ func DisableAuthorization(workspace string, ownerApproved bool) (Authorization, 
 
 // StaleAuthorizationError reports an enabled schedule whose Owner approval
 // was given for an earlier Apply, policy artifact or CLI than the ones now in
-// force. Every re-apply (a CLI upgrade included) re-signs Plan and Apply, so
-// scheduled snapshots pause until the Owner approves the current binding
-// again; approval is never carried forward without the Owner.
+// force. Every re-apply (a CLI upgrade included) re-signs Plan and Apply.
+// Apply and the scheduled run carry the schedule forward themselves
+// (CarryForwardAuthorization), so this error means that step did not succeed.
 type StaleAuthorizationError struct {
 	LineageDiffers bool
 	PolicyDiffers  bool
@@ -226,14 +262,14 @@ func (e *StaleAuthorizationError) Error() string {
 		changed = append(changed, "schedule binding")
 	}
 	return "backup schedule was approved for an earlier " + strings.Join(changed, ", ") +
-		" than the current one; scheduled snapshots are paused until you run `stackkit backup schedule enable --owner-approve`"
+		" than the current one and was not carried forward yet; run `stackkit backup ensure`"
 }
 
 // Guidance lists the exact recovery commands for the actionable-error contract.
 func (e *StaleAuthorizationError) Guidance() []string {
 	return []string{
-		"Run `stackkit backup configure` if `stackkit backup status` reports the configuration was made for an earlier Apply, then `stackkit backup schedule enable --owner-approve` to approve the schedule for the current Apply and CLI.",
-		"Until then no scheduled snapshot runs; `stackkit status` and `stackkit backup schedule status` report the paused schedule.",
+		"Run `stackkit backup ensure` to carry the backup configuration and its schedule forward to the current Apply and CLI. The next scheduled run also tries this by itself.",
+		"`stackkit status` and `stackkit backup schedule status` report the schedule until it follows the current Apply.",
 	}
 }
 
@@ -247,7 +283,7 @@ func RequireAuthorization(workspace string, current AuthorizationBinding) (Autho
 	}
 	now := time.Now().UTC()
 	if record.State != "enabled" {
-		return Authorization{}, errors.New("backup schedule is not enabled; run `stackkit backup schedule enable --owner-approve` to approve the current cadence")
+		return Authorization{}, errors.New("scheduled backups are off because the owner stopped them; run `stackkit backup schedule enable --owner-approve` to start them again")
 	}
 	if !reflect.DeepEqual(record.Binding, current) {
 		return Authorization{}, &StaleAuthorizationError{
@@ -276,9 +312,21 @@ func BeginScheduledAttempt(workspace string, current AuthorizationBinding) (reco
 	if record.Execution != nil && record.Execution.State == "pending" {
 		return record, false, nil
 	}
-	slot, err := LatestSlot(current.Schedule, time.Now().UTC())
+	now := time.Now().UTC()
+	slot, err := LatestSlot(current.Schedule, now)
 	if err != nil {
 		return Authorization{}, false, err
+	}
+	if record.Execution == nil && slot.Before(record.ApprovedAt) {
+		// A server without any snapshot does not wait for its first cadence
+		// slot: the timer's first run after activation takes the snapshot.
+		exists, existsErr := backuplifecycle.HasSnapshotAnchor(workspace)
+		if existsErr != nil {
+			return Authorization{}, false, existsErr
+		}
+		if !exists {
+			slot = now
+		}
 	}
 	if slot.Before(record.ApprovedAt) || (record.Execution != nil && !slot.After(record.Execution.Slot)) {
 		return record, true, nil

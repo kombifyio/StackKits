@@ -114,7 +114,6 @@
       "public-publish-egress",
       "encrypted-offsite-backup",
       "telemetry-collection",
-      "basement-compose-runtime",
       "availability-ha"
     ],
     "required": [

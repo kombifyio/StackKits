@@ -225,9 +225,17 @@ func (v *HomeVerifier) activeDevice(id, account string, now time.Time) bool {
 }
 
 // HomeLaunchURL is the Hub page a browser without a session is sent to: the
-// Hub signs the launch for target and state there.
+// Hub signs the launch for target and state there. A joined server serves no
+// Hub of its own; the device key a launch needs is at the Authority's.
 func HomeLaunchURL(root, target, state string) (string, error) {
 	hub, ok := homeHubOrigin(root)
+	if homeJoined(root) {
+		bundle, err := LoadHomeJoinedTrust(root)
+		if err != nil {
+			return "", err
+		}
+		hub, ok = strings.CutSuffix(bundle.VerificationState, HomeJoinedStatePath)
+	}
 	if !ok {
 		return "", errors.New("identity: no Hub origin")
 	}

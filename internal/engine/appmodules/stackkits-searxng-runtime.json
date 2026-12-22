@@ -1,0 +1,90 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-searxng-runtime",
+  "workloadRef": "ai-search",
+  "alternativeRef": "searxng",
+  "release": "2026.9.25-12f8b6515",
+  "entryComponent": "searxng",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-search",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "searxng-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "searxng-secret": {
+      "purpose": "Custody secret slot searxng-secret for searxng"
+    }
+  },
+  "configFiles": [],
+  "networks": {
+    "searxng-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "searxng",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/searxng/searxng:2026.9.25-12f8b6515",
+        "digest": "sha256:5286edb35782454ab8a102c5eff6b54bff745853191b46aeead95f225aa6dfb6"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "printf 'use_default_settings: true\\nsearch:\\n  formats:\\n    - html\\n    - json\\n' > /etc/searxng/settings.yml && if [ -f /run/stackkit/secrets/searxng-settings.yml ]; then cat /run/stackkit/secrets/searxng-settings.yml >> /etc/searxng/settings.yml && chmod 0600 /etc/searxng/settings.yml; fi && exec /usr/local/searxng/entrypoint.sh"
+      ],
+      "dependsOn": [],
+      "environment": {
+        "SEARXNG_LIMITER": "false",
+        "SEARXNG_PUBLIC_INSTANCE": "false"
+      },
+      "secretEnvironment": {
+        "SEARXNG_SECRET": "searxng-secret"
+      },
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "searxng-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/healthz",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

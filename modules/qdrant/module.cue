@@ -88,12 +88,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-qdrant-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-qdrant-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-vectors"
 	alternativeRef: "qdrant"
 	release:        "v1.20.0"
 	entryComponent: "qdrant"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
+	route: {
+		serviceRef:        "ai-vectors"
+		targetPort:        6333
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "qdrant-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
 	secrets: {
 		"api-key": purpose: "Custody secret slot api-key for qdrant"
 	}
@@ -126,7 +135,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/healthz", port: 6333}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

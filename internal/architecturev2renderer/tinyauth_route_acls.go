@@ -17,7 +17,7 @@ import (
 
 const (
 	tinyAuthRouteACLInputRef     = "tinyauth-route-acls"
-	tinyAuthRouteACLContractSalt = "|authorization:tinyauth-v5-static-exact-host-groups,unknown-host-deny,no-docker-provider,pocketid-provider-email-admission|access-gate:stackkit-server-8083,compiler-route-table-v1,lan-gate-then-tinyauth,remote-gate-only,trust-forward-header-off"
+	tinyAuthRouteACLContractSalt = "|authorization:tinyauth-v5-static-exact-host-groups,session-max-lifetime-3600s,unknown-host-deny,no-docker-provider,pocketid-provider-email-admission|access-gate:stackkit-server-8083,compiler-route-table-v1,lan-gate-then-tinyauth,remote-gate-only,trust-forward-header-off"
 )
 
 var tinyAuthRouteACLEnvironmentPattern = regexp.MustCompile(`^TINYAUTH_APPS_ROUTE([A-F0-9]{64})_(CONFIG_DOMAIN|OAUTH_WHITELIST|OAUTH_GROUPS)$`)

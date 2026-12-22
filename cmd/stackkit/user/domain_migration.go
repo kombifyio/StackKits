@@ -73,8 +73,8 @@ func newDomainMigrationCommand(api householdAPI) *cobra.Command {
 
 func newHouseholdActivateCommand(api householdAPI) *cobra.Command {
 	command := &cobra.Command{
-		Use: "activate <username>", Short: "Reissue passkey enrollment for an existing household member", Args: cobra.ExactArgs(1),
-		Long: "Reissue a one-time passkey registration link for a household member who has no passkey yet. With --reset the Owner resets the passkey of a member who lost every usable passkey: the link is issued although Pocket ID still lists the lost ones, which the member then removes in their account settings. The Owner recovers their own account with the recovery code (stackkit break-glass redeem).",
+		Use: "activate <username>", Short: "Reissue passkey enrollment or re-admit a suspended household member", Args: cobra.ExactArgs(1),
+		Long: "Reissue a one-time passkey registration link for a household member who has no passkey yet. A member a recovery restore suspended (stackkit break-glass restore) is re-admitted and keeps their account, apps and passkey. With --reset the Owner resets the passkey of a member who lost every usable passkey: the link is issued although Pocket ID still lists the lost ones, which the member then removes in their account settings. The Owner recovers their own account with the recovery code (stackkit break-glass redeem).",
 		Example: `  # Reset the passkey of a member who lost their phone
   stackkit user activate alex --reset --owner-approve`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -106,7 +106,11 @@ func newHouseholdActivateCommand(api householdAPI) *cobra.Command {
 			if jsonOutput(cmd) {
 				return writeJSON(cmd, map[string]any{"username": user.Username, "status": user.Status, "setupURL": user.SetupURL, "expiresAt": user.ExpiresAt})
 			}
-			_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n%s\n", user.Username, user.Status, user.SetupURL)
+			text := user.Username + ": " + user.Status + "\n"
+			if user.SetupURL != "" {
+				text += user.SetupURL + "\n"
+			}
+			_, err = fmt.Fprint(cmd.OutOrStdout(), text)
 			return err
 		},
 	}

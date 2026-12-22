@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path"
 	"strings"
 	"time"
@@ -214,8 +213,8 @@ func validateExplicitRecoveryAuthority(
 // restored to and its Generate, Plan, Apply and Verify must not be replayed.
 // It returns false, leaving today's rollback path in force, whenever the
 // history is not exactly prepared; it refuses when the checkpoint differs
-// from the signed prior authority or the workspace shows a target install or
-// Apply. The recovering CLI may be any release that carries this code.
+// from the signed prior authority or the workspace shows a target Apply. The
+// recovering CLI may be any release that carries this code.
 func releasePreparedPublicUpgrade(
 	workspace, operationID string,
 	record lifecyclemutation.Record,
@@ -259,7 +258,7 @@ func releasePreparedPublicUpgrade(
 			if err := validateExplicitRecoveryAuthority(record, snapshot); err != nil {
 				return err
 			}
-			// Nothing of the target may be installed or applied; any doubt
+			// Nothing of the target may be applied; any doubt
 			// refuses and never replays the prior release.
 			if err := requirePreparedTargetNeverApplied(workspace, record, snapshot); err != nil {
 				return err
@@ -284,12 +283,13 @@ func releasePreparedPublicUpgrade(
 
 // requirePreparedTargetNeverApplied proves from workspace state, not from the
 // running process, that the target of a prepared-only upgrade was never
-// installed or applied: (1) the content-addressed Apply result the checkpoint
-// sealed still exists and was produced by the signed prior release, (2) no
-// Apply result at all was recorded after the checkpoint was captured (the
-// latest applied executor identity is therefore still the prior release), and
-// (3) a different target release has no installed release-cache directory.
-// Unreadable or ambiguous state is a refusal.
+// applied: (1) the content-addressed Apply result the checkpoint sealed still
+// exists and was produced by the signed prior release, and (2) no Apply result
+// at all was recorded after the checkpoint was captured (the latest applied
+// executor identity is therefore still the prior release). Unreadable or
+// ambiguous state is a refusal. The target in the workspace release cache
+// proves nothing: every upgrade downloads it there before the operation
+// starts, and only an Apply makes it the running release.
 func requirePreparedTargetNeverApplied(
 	workspace string,
 	record lifecyclemutation.Record,
@@ -356,19 +356,6 @@ func requirePreparedTargetNeverApplied(
 	}
 	if !sealedFound {
 		return errors.New("the checkpoint's sealed Apply result is missing; refusing to release the prepared operation")
-	}
-	if record.Target.Version != record.Prior.Version && record.Target.Authority == "" {
-		kit, err := loadWorkspaceKit(workspace)
-		if err != nil {
-			return fmt.Errorf("load StackKit identity: %w", err)
-		}
-		_, installDir, err := appliedPublicUpgradeReleasePath(workspace, kit, record.Target.Version, currentReleasePlatform())
-		if err != nil {
-			return err
-		}
-		if _, statErr := os.Lstat(installDir); !errors.Is(statErr, os.ErrNotExist) {
-			return fmt.Errorf("the target release %s is installed under the workspace release cache or its state is unreadable; refusing to release operation %s", record.Target.Version, record.OperationID)
-		}
 	}
 	return nil
 }

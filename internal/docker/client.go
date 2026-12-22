@@ -66,13 +66,6 @@ type Client struct {
 // ClientOption configures the Docker client
 type ClientOption func(*Client)
 
-// WithBinary sets the Docker binary path
-func WithBinary(binary string) ClientOption {
-	return func(c *Client) {
-		c.binary = binary
-	}
-}
-
 // WithTimeout sets the operation timeout
 func WithTimeout(timeout time.Duration) ClientOption {
 	return func(c *Client) {
@@ -1177,20 +1170,4 @@ func parseReclaimedSpace(output string) int64 {
 		}
 	}
 	return 0
-}
-
-// GetServiceStatus converts container info to service status
-func GetServiceStatus(container *ContainerInfo) models.ServiceStatus {
-	if container == nil {
-		return models.ServiceStatusUnknown
-	}
-
-	if container.State.Running {
-		return models.ServiceStatusRunning
-	}
-	if container.State.Restarting {
-		return models.ServiceStatusStarting
-	}
-
-	return models.ServiceStatusStopped
 }

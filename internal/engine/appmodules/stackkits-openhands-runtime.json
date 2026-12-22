@@ -1,0 +1,118 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-openhands-runtime",
+  "workloadRef": "ai-harness",
+  "alternativeRef": "openhands",
+  "release": "1.24.0",
+  "entryComponent": "openhands",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-harness",
+    "targetPort": 8000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "openhands-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "openhands",
+        "volumeRef": "settings"
+      },
+      {
+        "componentRef": "openhands",
+        "volumeRef": "workspace"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "openhands-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "openhands",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/openhands/agent-canvas:1.24.0",
+        "digest": "sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "s=/home/openhands/.openhands/settings.json; if [ ! -e \"$s\" ]; then printf '%s\\n' \"$STACKKIT_OPENHANDS_SETTINGS_SEED\" > \"$s\"; chmod 600 \"$s\"; fi; unset STACKKIT_OPENHANDS_SETTINGS_SEED; exec tini -- /opt/agent-canvas/entrypoint.sh"
+      ],
+      "dependsOn": [],
+      "environment": {
+        "DO_NOT_TRACK": "1",
+        "STACKKIT_OPENHANDS_SETTINGS_SEED": "{\"schema_version\":3,\"agent_settings\":{\"schema_version\":6,\"agent_kind\":\"openhands\",\"llm\":{\"model\":\"ollama_chat/qwen3.5:9b\",\"base_url\":\"http://ollama:11434\"}}}",
+        "VITE_DO_NOT_TRACK": "1"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "settings",
+          "target": "/home/openhands/.openhands",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "workspace",
+          "target": "/projects",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "openhands-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/alive",
+        "port": 8000
+      },
+      "resources": {
+        "memoryLimit": "6g",
+        "memoryReservation": "1g",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "sandboxRuntime": {
+          "runtime": "runsc"
+        },
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

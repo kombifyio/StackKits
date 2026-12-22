@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-assistant-main
 services:
     hermes:
         image: docker.io/nousresearch/hermes-agent:v2026.9.24@sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7
@@ -27,23 +27,88 @@ services:
             HERMES_DASHBOARD_HOST: 0.0.0.0
             HERMES_DASHBOARD_PORT: "9119"
             SEARXNG_URL: http://searxng:8080
+            STACKKIT_DASHBOARD_PASSWORD_FILE: /run/secrets/dashboard-password
+            STACKKIT_DASHBOARD_SESSION_SECRET_FILE: /run/secrets/dashboard-session-secret
+            STACKKIT_HERMES_RESTORE_ACTIVATION: ${STACKKIT_RESTORE_ACTIVATION:-false}
         volumes:
+            - ./files/opt_stackkit_managed_config.yaml:/opt/stackkit/managed/config.yaml:ro
+            - ./files/opt_stackkit_seed_config.yaml:/opt/stackkit/seed/config.yaml:ro
+            - ./files/opt_stackkit_start.sh:/opt/stackkit/start.sh:ro
             - hermes-data:/opt/data
             - hermes-policy:/opt/stackkit
         networks:
             - hermes-internal
+            - peer-ai-private-ai-internal
+            - stackkit-routing
             - stackkit-workload-egress
-            - stackkit-workload-health
         ports:
             - 127.0.0.1::9119
         labels:
+            io.stackkit.config-digest: sha256:07ec5a366136bd61d9ef8f1dc316576575377f987818891e9b3e42b749107346
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: ai-assistant-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-ai-assistant
+            io.stackkit.route.id: ai-assistant-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "9119"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.rule: Host(`ai-assistant.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.service: stackkit-ai-assistant
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-assistant-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-assistant-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-assistant-remote.rule: Host(`ai-assistant.home.example`)
+            traefik.http.routers.stackkit-ai-assistant-remote.service: stackkit-ai-assistant
+            traefik.http.routers.stackkit-ai-assistant.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-assistant.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-assistant.rule: Host(`ai-assistant.home.example`)
+            traefik.http.routers.stackkit-ai-assistant.tls: "true"
+            traefik.http.routers.stackkit-ai-assistant.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-assistant.loadbalancer.server.port: "9119"
+            traefik.http.services.stackkit-ai-assistant.loadbalancer.server.scheme: http
+        secrets:
+            - source: hermes-dashboard-password
+              target: /run/secrets/dashboard-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: hermes-dashboard-session-secret
+              target: /run/secrets/dashboard-session-secret
+              uid: "0"
+              gid: "0"
+              mode: 256
 networks:
     hermes-internal:
         internal: true
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
     stackkit-workload-egress: {}
-    stackkit-workload-health: {}
 volumes:
     hermes-data: {}
     hermes-policy: {}
+secrets:
+    hermes-dashboard-password:
+        environment: STACKKIT_SECRET_HERMES_FILE_DASHBOARD_PASSWORD
+    hermes-dashboard-session-secret:
+        environment: STACKKIT_SECRET_HERMES_FILE_DASHBOARD_SESSION_SECRET

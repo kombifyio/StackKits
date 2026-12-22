@@ -307,6 +307,7 @@ Contract: foundation.#ModuleContract & {
 // AppModuleV3 is the #AppModuleV3 declaration of nextcloud (ADR-0055 Phase 2A).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-nextcloud-runtime"]
+	let _companions = foundation.AppModuleV3CatalogCompanions["stackkits-nextcloud-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-nextcloud-runtime"
 	workloadRef:    "files"
@@ -322,7 +323,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		ingressAuth:       "native"
 		healthRef:         "nextcloud-http"
 		requiredPrivilege: "user"
-		allowedExposures:  ["local", "remote-private", "public"]
+		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
 		"database-password": purpose: "Custody secret slot database-password for nextcloud"
@@ -347,10 +348,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			image:               _images["nextcloud"]
 			entrypoint:          ["/bin/sh", "-ec", "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground"]
 			dependsOn:           ["nextcloud-postgres", "nextcloud-valkey"]
+			// Nextcloud installs its schema on first boot, so it waits for the final
+			// PostgreSQL TCP listener and the Valkey ping.
 			dependsOnConditions: {"nextcloud-postgres": "service_healthy", "nextcloud-valkey": "service_healthy"}
 			environmentFromRoute: {
-				NEXTCLOUD_TRUSTED_DOMAINS: "https-authority"
-				OVERWRITEHOST:             "https-authority"
+				NEXTCLOUD_TRUSTED_DOMAINS: "https-trusted-authorities"
+				OVERWRITEHOST: "https-authority"
 			}
 			environment: {
 				NEXTCLOUD_ADMIN_USER: "owner"
@@ -368,6 +371,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "html", target: "/var/www/html", class: "persistent", backup: true},
 			]
+			companions: [for wiring in _companions["nextcloud"] {wiring & {trustedAuthorities: ["nextcloud"]}}]
 			networks:  ["nextcloud-internal"]
 			health:    {kind: "http", path: "/status.php", port: 80}
 			resources: {memoryLimit: "3g", memoryReservation: "512m"}

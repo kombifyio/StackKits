@@ -228,6 +228,60 @@ func (h Host) Health(ctx context.Context) string {
 	return strings.TrimSpace(string(out))
 }
 
+// Remote reach as the Owner's readiness reports it.
+const (
+	// ReachOff is a homelab without a connector: complete for home use, and it
+	// never needs Internet access.
+	ReachOff = "off"
+	// ReachConnected is a connector with a live connection to its tunnel. It
+	// says nothing about one app's own route.
+	ReachConnected = "connected"
+	// ReachDisconnected is an enabled connector that runs without a tunnel
+	// connection, or does not run.
+	ReachDisconnected = "disconnected"
+	// ReachUnknown is a state this node could not read, or a connector that is
+	// still starting.
+	ReachUnknown = "unknown"
+)
+
+// Reach reports whether remote access works right now, as the connector's own
+// check sees it. What cannot be observed is ReachUnknown, never a guess.
+func (h Host) Reach(ctx context.Context) string {
+	if _, err := h.Load(); errors.Is(err, os.ErrNotExist) {
+		// Install writes the state last. A token or project without a state is
+		// an enable that did not finish, and its connector may be running.
+		for _, path := range []string{h.tokenFile(), h.composeFile()} {
+			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+				return ReachUnknown
+			}
+		}
+		return ReachOff
+	} else if err != nil {
+		return ReachUnknown
+	}
+	// A listing, not an inspect: it separates a connector that is gone (no
+	// line) from an engine that does not answer (an error).
+	out, err := h.Run(ctx, "docker", "ps", "--all", "--filter", "name=^/"+ConnectorContainer+"$", "--format", "{{.State}}")
+	if err != nil {
+		return ReachUnknown
+	}
+	if strings.TrimSpace(string(out)) != "running" {
+		return ReachDisconnected
+	}
+	// The newest probe (every 10 s), not the health status: that stays
+	// "healthy" until nine probes in a row have failed. While it is "starting"
+	// the engine still lists the probes of the run before.
+	out, err = h.Run(ctx, "docker", "inspect", "-f", "{{if .State.Health}}{{.State.Health.Status}}{{range .State.Health.Log}} {{.ExitCode}}{{end}}{{end}}", ConnectorContainer)
+	probes := strings.Fields(string(out))
+	if err != nil || len(probes) < 2 || probes[0] == "starting" {
+		return ReachUnknown
+	}
+	if probes[len(probes)-1] == "0" {
+		return ReachConnected
+	}
+	return ReachDisconnected
+}
+
 func (h Host) now() time.Time {
 	if h.Now != nil {
 		return h.Now()

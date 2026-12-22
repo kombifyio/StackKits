@@ -467,7 +467,7 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 		if result.WorkloadRef != "files" || result.ActionRef != appsetup.NextcloudOwnerLoginAction ||
 			oidc.AppID != appsetup.NextcloudOIDCAppID || strings.TrimSpace(oidc.AppVersion) == "" ||
 			oidc.ProviderIdentifier != appsetup.NextcloudOIDCProviderID ||
-			oidc.ClientID != appsetup.NextcloudOIDCClientID ||
+			!appsetup.IsApplicationSignInClient(oidc.ClientID, "files") ||
 			!strings.HasPrefix(oidc.DiscoveryEndpoint, "https://") ||
 			!strings.HasPrefix(oidc.CallbackURL, "https://") ||
 			oidc.CABundlePath != appsetup.NextcloudOIDCCABundlePath ||

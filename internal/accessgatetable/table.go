@@ -145,6 +145,12 @@ type Route struct {
 	// issued by the Hub (homelab identity target §6.3); only a user route a
 	// person signs in to, reachable away from home, carries it.
 	AppAccessAway bool `json:"appAccessAway,omitempty"`
+	// AppAccessHome marks a user route whose own mobile app reaches it on the
+	// LAN listener with a credential the Hub issued to an enrolled device. The
+	// app keeps no TinyAuth browser cookie, so the compiler renders a LAN
+	// router for that credential next to the forward-auth one. It opens
+	// nothing on the remote listener.
+	AppAccessHome bool `json:"appAccessHome,omitempty"`
 	// DeviceProofEndpoint marks the Authority's own device identity routes
 	// (the Hub host's /api/v1/identity/): their endpoint verifies the device
 	// credential and DPoP proof itself, so the gate hands both through. Every
@@ -215,6 +221,9 @@ func (t Table) Validate() error {
 		if err := route.validate(); err != nil {
 			return fmt.Errorf("%w: routes[%d] %q: %v", ErrInvalidTable, index, route.ID, err)
 		}
+		if route.AppAccessHome && !t.LANListener {
+			return fmt.Errorf("%w: routes[%d] %q: app access at home needs the LAN listener", ErrInvalidTable, index, route.ID)
+		}
 		key := route.Host + "\x00" + route.Path + "\x00" + fmt.Sprint(route.ExactPath)
 		if seen[key] {
 			return fmt.Errorf("%w: routes[%d] duplicates host %q path %q", ErrInvalidTable, index, route.Host, route.Path)
@@ -274,6 +283,9 @@ func (r Route) validate() error {
 	case r.AppAccessAway && (r.Privilege != PrivilegeUser || r.Authentication != AuthenticationHuman ||
 		(r.Exposure != ExposureRemotePrivate && r.Exposure != ExposurePublic) || r.DeviceProofEndpoint || r.IdentityAdministration != ""):
 		return errors.New("app access away exists only on a user route a person signs in to away from home")
+	case r.AppAccessHome && (r.Privilege != PrivilegeUser || r.IngressAuth != IngressForwardAuth ||
+		(r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice)):
+		return errors.New("app access at home exists only on a forward-auth user route a person signs in to")
 	case r.Privilege == PrivilegeSignIn && (r.Authentication != AuthenticationHuman || r.IngressAuth == IngressForwardAuth):
 		return errors.New("a sign-in surface authenticates natively")
 	case r.Privilege != PrivilegeUser && r.Privilege != PrivilegeSignIn &&
@@ -370,9 +382,9 @@ func (r Route) KombifySessionAllowed(_ string) bool {
 }
 
 // AppOIDCSessionAllowed is the §6.3 device-bound Pocket ID app OIDC session
-// path for native clients (such as Bitwarden clients against Vaultwarden) and
-// Owner-opened away user apps. Vault administration (/admin) remains a
-// per-request device-proof/Owner step-up surface.
+// path for native clients (such as Bitwarden clients against Vaultwarden),
+// Owner-opened away user apps and mobile apps at home. Vault administration
+// (/admin) remains a per-request device-proof/Owner step-up surface.
 func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
@@ -380,5 +392,19 @@ func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
 	if r.Privilege == PrivilegeVault {
 		return !isVaultAdminPath(requestPath)
 	}
-	return r.Privilege == PrivilegeUser && r.AppAccessAway
+	return r.Privilege == PrivilegeUser && (r.AppAccessAway || r.AppAccessHome)
+}
+
+// AppCredentialRouter reports whether the module's own mobile app can send a
+// custom request header and therefore gets a LAN router for the Hub's app
+// credentials (Immich: Settings, Advanced, custom proxy headers).
+func AppCredentialRouter(moduleRef string) bool {
+	return moduleRef == "stackkits-immich-runtime" || moduleRef == "stackkits-immich-lite-runtime"
+}
+
+// AppCredentialRule narrows a host rule to requests that carry one of the
+// Hub's app credentials. No space follows a comma, so the rule reads back
+// byte for byte.
+func AppCredentialRule(rule string) string {
+	return rule + " && (HeaderRegexp(`" + HeaderAppOIDC + "`,`.+`) || HeaderRegexp(`" + HeaderAppPass + "`,`.+`))"
 }

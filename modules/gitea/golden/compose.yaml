@@ -28,8 +28,10 @@ services:
             GITEA__security__INSTALL_LOCK: "true"
             GITEA__security__REVERSE_PROXY_LIMIT: "0"
             GITEA__server__DISABLE_SSH: "true"
+            GITEA__server__ROOT_URL: https://dev.home.example/
             GITEA__service__DISABLE_REGISTRATION: "true"
             GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
+            STACKKITS_OWNER_PASSWORD_FILE: /run/secrets/owner-password
         volumes:
             - gitea-config:/etc/gitea
             - gitea-data:/var/lib/gitea
@@ -42,11 +44,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: git-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: dev-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-git
-            io.stackkit.route.id: git-remote-private
+            io.stackkit.route.health-gate-ref: route-dev
+            io.stackkit.route.id: dev-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -60,23 +62,36 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-git-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-git-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-git-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-git-kombify-session.rule: Host(`git.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-git-kombify-session.service: stackkit-git
-            traefik.http.routers.stackkit-git-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-git-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-git-remote.entrypoints: remote
-            traefik.http.routers.stackkit-git-remote.rule: Host(`git.home.example`)
-            traefik.http.routers.stackkit-git-remote.service: stackkit-git
-            traefik.http.routers.stackkit-git.entrypoints: websecure
-            traefik.http.routers.stackkit-git.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-git.rule: Host(`git.home.example`)
-            traefik.http.routers.stackkit-git.tls: "true"
-            traefik.http.routers.stackkit-git.tls.certresolver: stackkits
-            traefik.http.services.stackkit-git.loadbalancer.server.port: "3000"
-            traefik.http.services.stackkit-git.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-dev-forge-api.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-forge-api.middlewares: stackkit-access-gate-lan@docker
+            traefik.http.routers.stackkit-dev-forge-api.priority: "1500"
+            traefik.http.routers.stackkit-dev-forge-api.rule: Host(`dev.home.example`) && ((Method(`POST`) && Path(`/login/oauth/access_token`)) || (HeaderRegexp(`Authorization`,`.+`) && (PathPrefix(`/api/v1/`) || PathRegexp(`/info/refs$`) || PathRegexp(`/git-upload-pack$`))))
+            traefik.http.routers.stackkit-dev-forge-api.service: stackkit-dev
+            traefik.http.routers.stackkit-dev-forge-api.tls: "true"
+            traefik.http.routers.stackkit-dev-forge-api.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-dev-kombify-session.rule: Host(`dev.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-dev-kombify-session.service: stackkit-dev
+            traefik.http.routers.stackkit-dev-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-dev-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-remote.rule: Host(`dev.home.example`)
+            traefik.http.routers.stackkit-dev-remote.service: stackkit-dev
+            traefik.http.routers.stackkit-dev.entrypoints: websecure
+            traefik.http.routers.stackkit-dev.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev.rule: Host(`dev.home.example`)
+            traefik.http.routers.stackkit-dev.tls: "true"
+            traefik.http.routers.stackkit-dev.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev.loadbalancer.server.port: "3000"
+            traefik.http.services.stackkit-dev.loadbalancer.server.scheme: http
+        secrets:
+            - source: gitea-owner-password
+              target: /run/secrets/owner-password
+              uid: "1000"
+              gid: "1000"
+              mode: 256
 networks:
     gitea-internal:
         internal: true
@@ -86,3 +101,6 @@ networks:
 volumes:
     gitea-config: {}
     gitea-data: {}
+secrets:
+    gitea-owner-password:
+        environment: STACKKIT_SECRET_GITEA_FILE_OWNER_PASSWORD

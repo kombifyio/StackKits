@@ -1,0 +1,307 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-home-assistant-runtime",
+  "workloadRef": "smart-home",
+  "alternativeRef": "home-assistant",
+  "release": "2026.9.4",
+  "entryComponent": "home-assistant",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [],
+    "optionalAppsetupRef": "setup/home-assistant-owner-bootstrap"
+  },
+  "route": {
+    "serviceRef": "smart-home",
+    "targetPort": 8123,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "home-assistant-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [
+    {
+      "componentRef": "home-assistant",
+      "target": "/config/configuration.yaml",
+      "configRendererRef": "config/home-assistant-configuration-yaml"
+    },
+    {
+      "componentRef": "home-assistant",
+      "target": "/config/stackkits-init.sh",
+      "configRendererRef": "config/home-assistant-init-script"
+    }
+  ],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "home-assistant",
+        "volumeRef": "config"
+      },
+      {
+        "componentRef": "matter-server",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "home-assistant-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "home-assistant",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
+        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "/config/stackkits-init.sh"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "home-assistant-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8123
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "bundledPlugin": {
+          "kind": "hass-oidc",
+          "version": "1.2.1",
+          "sha256": "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd",
+          "artifacts": {
+            "patch": "stackkit-owner-binding-v1",
+            "patchSHA256": "sha256:052c4e0b85b962a5fad74e395f250f4d5cf9eff63fa5be68fc1c4494535d1a8a",
+            "aiofilesSHA256": "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695",
+            "joserfcSHA256": "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224"
+          }
+        },
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "SSL_CERT_FILE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": true,
+          "callbackPath": "/auth/oidc/callback",
+          "environment": {},
+          "configuration": {
+            "target": "/config/stackkit-oidc.yaml",
+            "body": "client_id: \"{{clientId}}\"\ndiscovery_url: \"{{issuer}}/.well-known/openid-configuration\"\nroles:\n  admin: admins\n  user: household\nclaims:\n  username: sub\n  groups: groups\nfeatures:\n  automatic_user_linking: false\n  force_https: true\n  default_redirect: false\nnetwork:\n  tls_verify: true\n  tls_ca_path: /etc/stackkit/ca-bundle.pem"
+          }
+        },
+        "homeAssistantNotify": {
+          "settingRef": "kombify-notify",
+          "target": "/config/stackkit-notify"
+        }
+      }
+    },
+    {
+      "id": "matter-socket-init",
+      "role": "database-init",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "enabledBySetting": "matter-server",
+      "image": {
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
+        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+      },
+      "command": [
+        "/bin/sh",
+        "-ec",
+        "test -d /run/matter-server && test ! -L /run/matter-server && chown 1000:1000 /run/matter-server && chmod 0700 /run/matter-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "socket",
+          "target": "/run/matter-server",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false,
+          "sharedFrom": {
+            "componentRef": "matter-server",
+            "volumeRef": "socket"
+          }
+        }
+      ],
+      "networks": [
+        "home-assistant-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "resources": {
+        "memoryLimit": "64m",
+        "memoryReservation": "16m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "matter-server",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "enabledBySetting": "matter-server",
+      "image": {
+        "ref": "ghcr.io/matter-js/matterjs-server:1.6.1",
+        "digest": "sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7"
+      },
+      "dependsOn": [
+        "matter-socket-init"
+      ],
+      "environment": {
+        "DISABLE_DASHBOARD": "true",
+        "LISTEN_ADDRESS": "/run/matter-server/ws.sock",
+        "LOG_LEVEL": "info",
+        "NODE_OPTIONS": "--max-old-space-size=512",
+        "STORAGE_PATH": "/data"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "socket",
+          "target": "/run/matter-server",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [],
+      "egress": false,
+      "health": {
+        "command": [
+          "/usr/local/bin/healthcheck.sh"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s",
+        "startInterval": "5s"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "hostNetwork": true
+      }
+    },
+    {
+      "id": "homekit-bridge-lan",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "enabledBySetting": "homekit-bridge-ip",
+      "image": {
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
+        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+      },
+      "dependsOn": [
+        "home-assistant"
+      ],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "homekit-socket",
+          "target": "/run/stackkit-homekit",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false,
+          "sharedFrom": {
+            "componentRef": "home-assistant",
+            "volumeRef": "homekit-socket"
+          }
+        }
+      ],
+      "networks": [],
+      "egress": false,
+      "health": {
+        "command": [
+          "/bin/sh",
+          "-ec",
+          "kill -0 1 && test -d /run/stackkit-homekit && test ! -L /run/stackkit-homekit && test -r /run/stackkit-homekit && test -w /run/stackkit-homekit && test -x /run/stackkit-homekit"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "128m",
+        "memoryReservation": "32m"
+      },
+      "security": {
+        "capDrop": [
+          "ALL"
+        ],
+        "securityOpt": [
+          "no-new-privileges:true"
+        ],
+        "user": "1000:1000",
+        "readOnly": true
+      },
+      "labels": {},
+      "traits": {
+        "hostNetwork": true
+      }
+    }
+  ]
+}

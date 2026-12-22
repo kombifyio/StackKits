@@ -27,7 +27,7 @@ var (
 )
 
 func isHomeCoreModule(moduleID string) bool {
-	return moduleID == basementCoreModuleID || moduleID == basementCoreLiteModuleID
+	return moduleID == basementCoreLiteModuleID
 }
 
 // coreServiceHost is the host the core template routes a core endpoint on.
@@ -246,6 +246,9 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			// (#ResolvedServiceRouteV2.lanSignIn); the table refuses the marker
 			// on anything but a forward-auth route a person signs in to.
 			next.LANGateSession = route.LANSignIn == foundation.LANSignInGateSession
+			next.AppAccessHome = accessgatetable.AppCredentialRouter(route.ModuleRef) && isHomeCoreModule(unit.ModuleID()) &&
+				next.Privilege == accessgatetable.PrivilegeUser && next.IngressAuth == accessgatetable.IngressForwardAuth &&
+				(next.Authentication == accessgatetable.AuthenticationHuman || next.Authentication == accessgatetable.AuthenticationHumanDevice)
 			duplicate := false
 			for _, existing := range table.Routes {
 				if existing.Host == next.Host && existing.Path == next.Path && !existing.ExactPath {

@@ -1,0 +1,76 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-tika-runtime",
+  "workloadRef": "ai-documents",
+  "alternativeRef": "tika",
+  "release": "4.0.0-1",
+  "entryComponent": "tika",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-documents",
+    "targetPort": 9998,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "tika-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "tika-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "tika",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/apache/tika:4.0.0-1",
+        "digest": "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "tika-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/tika",
+        "port": 9998
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

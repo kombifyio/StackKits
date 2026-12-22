@@ -163,7 +163,7 @@ func validateCloudHostSecurityUnit(unit RenderUnit, contract RendererContract) (
 	if err := decodeStrict(unit.PlanInputsJSON(), &inputs); err != nil {
 		return CloudHostSecurityPolicy{}, wrap(ErrInvalidPlan, path+".planInputs", "decode bounded Cloud host-security inputs", err)
 	}
-	spec := executorContractBundleSpecs[5]
+	spec := executorContractBundleSpecFor(cloudHostSecurityModuleID)
 	if err := validateExecutorContractPlanCommon(inputs.StackID, inputs.Kit, inputs.Sites, inputs.ModuleTargets, inputs.ModuleCapabilities, inputs.ControlPlane, spec, path+".planInputs"); err != nil {
 		return CloudHostSecurityPolicy{}, err
 	}

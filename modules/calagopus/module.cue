@@ -236,14 +236,14 @@ Contract: foundation.#ModuleContract & {
 	}
 }
 
-// AppModuleV3 is the #AppModuleV3 declaration of calagopus (ADR-0055 Phase 2A).
+// AppModuleV3 is the #AppModuleV3 declaration of Calagopus (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-calagopus-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-calagopus-runtime"
 	workloadRef:    "game"
 	alternativeRef: "calagopus"
-	release:        "1.2.4"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: requiredSafetyInit: ["panel-bootstrap", "panel-keys", "wings-bootstrap"]
@@ -251,27 +251,43 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		serviceRef:        "game"
 		targetPort:        8000
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
-		healthRef:         "calagopus-http"
+		ingressAuth:       "native"
+		healthRef:         "calagopus-panel-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {
-		"database-password": purpose: "Custody secret slot database-password for calagopus"
+		"application-api-key": purpose: "Setup key of the node bootstrap and the setup action"
+		"client-api-key": purpose:      "The owner's client key"
+		"database-password": purpose:   "PostgreSQL password of the Panel database"
+		"encryption-key": purpose:      "Encryption key of the Panel"
+		"owner-password": purpose:      "Password of the owner account the bootstrap creates"
 	}
+	// The startup files carry no secret; custody values arrive as secret files.
+	let _files = [
+		{target: "/stackkit/credentials.sh", configRendererRef: "config/calagopus-credentials"},
+		{target: "/stackkit/panel-entrypoint.sh", configRendererRef: "config/calagopus-panel-entrypoint"},
+		{target: "/stackkit/bootstrap-owner.sh", configRendererRef: "config/calagopus-bootstrap-owner"},
+		{target: "/stackkit/keys.sh", configRendererRef: "config/calagopus-keys-script"},
+		{target: "/stackkit/keys.sql", configRendererRef: "config/calagopus-keys-sql"},
+		{target: "/stackkit/node.sh", configRendererRef: "config/calagopus-node-script"},
+		{target: "/stackkit/eggs/minecraft-java-vanilla.json", configRendererRef: "config/game-egg-minecraft-java-vanilla"},
+		{target: "/stackkit/eggs/minecraft-java-paper.json", configRendererRef: "config/game-egg-minecraft-java-paper"},
+		{target: "/stackkit/eggs/minecraft-bedrock.json", configRendererRef: "config/game-egg-minecraft-bedrock"},
+		{target: "/stackkit/eggs/terraria-vanilla.json", configRendererRef: "config/game-egg-terraria-vanilla"},
+		{target: "/stackkit/eggs/valheim-vanilla.json", configRendererRef: "config/game-egg-valheim-vanilla"},
+	]
+	configFiles: [for ref in ["panel", "panel-bootstrap", "panel-keys", "wings-bootstrap"] for file in _files {componentRef: ref, file}]
 	backup: {
 		volumes: [
 			{componentRef: "panel", volumeRef: "data"},
 			{componentRef: "panel-database", volumeRef: "database"},
-			{componentRef: "wings-bootstrap", volumeRef: "data"},
 			{componentRef: "wings", volumeRef: "data"},
 		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
-	networks: {
-		"game-internal": {}
-	}
+	networks: "game-internal": {}
 	components: [
 		{
 			id:        "panel"
@@ -281,17 +297,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			entrypoint: ["/bin/sh", "/stackkit/panel-entrypoint.sh"]
 			dependsOn: ["panel-cache", "panel-database"]
 			environment: {
-				APP_ENABLE_WINGS_PROXY: "true"
-				APP_LOG_DIRECTORY: "/var/log/calagopus"
-				APP_PRIMARY: "true"
+				APP_ENABLE_WINGS_PROXY:   "true"
+				APP_LOG_DIRECTORY:        "/var/log/calagopus"
+				APP_PRIMARY:              "true"
 				APP_USE_DECRYPTION_CACHE: "false"
-				APP_USE_INTERNAL_CACHE: "true"
-				DATABASE_MIGRATE: "true"
-				PORT: "8000"
-				REDIS_URL: "redis://panel-cache"
-				TZ: "UTC"
+				APP_USE_INTERNAL_CACHE:   "true"
+				DATABASE_MIGRATE:         "true"
+				PORT:                     "8000"
+				REDIS_URL:                "redis://panel-cache"
+				TZ:                       "UTC"
 			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "encryption-key", target: "/run/secrets/encryption-key", pathEnvironment: "STACKKIT_ENCRYPTION_KEY_FILE", uid: 0, gid: 0},
+			]
 			volumes: [
 				{id: "data", target: "/var/lib/calagopus", class: "persistent", backup: true},
 				{id: "logs", target: "/var/log/calagopus", class: "cache"},
@@ -309,7 +329,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["panel-database"]
 			environment: {
-				POSTGRES_DB: "panel"
+				POSTGRES_DB:   "panel"
 				POSTGRES_USER: "panel"
 			}
 			secretEnvironment: {
@@ -350,17 +370,25 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			command: ["/stackkit/bootstrap-owner.sh"]
 			dependsOn: ["panel"]
 			environment: {
-				APP_ENABLE_WINGS_PROXY: "true"
-				APP_LOG_DIRECTORY: "/var/log/calagopus"
-				APP_PRIMARY: "true"
+				APP_ENABLE_WINGS_PROXY:   "true"
+				APP_LOG_DIRECTORY:        "/var/log/calagopus"
+				APP_PRIMARY:              "true"
 				APP_USE_DECRYPTION_CACHE: "false"
-				APP_USE_INTERNAL_CACHE: "true"
-				DATABASE_MIGRATE: "true"
-				PORT: "8000"
-				REDIS_URL: "redis://panel-cache"
-				TZ: "UTC"
+				APP_USE_INTERNAL_CACHE:   "true"
+				DATABASE_MIGRATE:         "true"
+				PORT:                     "8000"
+				REDIS_URL:                "redis://panel-cache"
+				TZ:                       "UTC"
+			}
+			ownerEnvironment: {
+				STACKKIT_OWNER_EMAIL: "email"
 			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "encryption-key", target: "/run/secrets/encryption-key", pathEnvironment: "STACKKIT_ENCRYPTION_KEY_FILE", uid: 0, gid: 0},
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKIT_OWNER_PASSWORD_FILE", uid: 0, gid: 0},
+			]
 			volumes: [
 				{id: "stackkit", target: "/stackkit", class: "cache"},
 			]
@@ -379,10 +407,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			dependsOn: ["panel-bootstrap"]
 			environment: {
 				PGDATABASE: "panel"
-				PGHOST: "panel-database"
-				PGUSER: "panel"
+				PGHOST:     "panel-database"
+				PGUSER:     "panel"
+			}
+			ownerEnvironment: {
+				STACKKIT_OWNER_EMAIL: "email"
 			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "database-password", target: "/run/secrets/database-password", pathEnvironment: "STACKKIT_DB_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "application-api-key", target: "/run/secrets/application-api-key", pathEnvironment: "STACKKIT_APPLICATION_API_KEY_FILE", uid: 0, gid: 0},
+				{slot: "client-api-key", target: "/run/secrets/client-api-key", pathEnvironment: "STACKKIT_CLIENT_API_KEY_FILE", uid: 0, gid: 0},
+			]
 			volumes: [
 				{id: "stackkit", target: "/stackkit", class: "cache"},
 			]
@@ -400,10 +436,16 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			command: ["/stackkit/node.sh"]
 			dependsOn: ["panel-keys"]
 			environment: {}
+			environmentFromRoute: {
+				STACKKIT_PANEL_ORIGIN: "https-base-url"
+			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "application-api-key", target: "/run/secrets/application-api-key", pathEnvironment: "STACKKIT_APPLICATION_API_KEY_FILE", uid: 0, gid: 0},
+			]
 			volumes: [
 				{id: "stackkit", target: "/stackkit", class: "cache"},
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, sharedFrom: {componentRef: "wings", volumeRef: "data"}},
 			]
 			networks: ["game-internal"]
 			health: {kind: "completion"}
@@ -419,27 +461,30 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			command: ["--config", "/stackkit/game-data/config.yml"]
 			dependsOn: ["wings-bootstrap"]
 			environment: {
-				CALAGOPUS_DOCKER_FIREWALL_BACKEND: "disabled"
-				CALAGOPUS_DOCKER_NETWORK_INTERFACE: "10.213.0.1"
+				CALAGOPUS_DOCKER_FIREWALL_BACKEND:              "disabled"
+				CALAGOPUS_DOCKER_NETWORK_INTERFACE:             "10.213.0.1"
 				CALAGOPUS_DOCKER_NETWORK_INTERFACES_V4_GATEWAY: "10.213.0.1"
-				CALAGOPUS_DOCKER_NETWORK_INTERFACES_V4_SUBNET: "10.213.0.0/24"
-				CALAGOPUS_DOCKER_NETWORK_MODE: "sk_game_nw"
-				CALAGOPUS_DOCKER_NETWORK_NAME: "sk_game_nw"
-				CALAGOPUS_IGNORE_PANEL_CONFIG_UPDATES: "true"
-				CALAGOPUS_IGNORE_PANEL_WINGS_UPGRADES: "true"
-				CALAGOPUS_SYSTEM_PASSWD_ENABLED: "true"
-				TZ: "UTC"
-				WINGS_GID: "988"
-				WINGS_UID: "988"
-				WINGS_USERNAME: "calagopus"
+				CALAGOPUS_DOCKER_NETWORK_INTERFACES_V4_SUBNET:  "10.213.0.0/24"
+				CALAGOPUS_DOCKER_NETWORK_MODE:                  "sk_game_nw"
+				CALAGOPUS_DOCKER_NETWORK_NAME:                  "sk_game_nw"
+				CALAGOPUS_IGNORE_PANEL_CONFIG_UPDATES:          "true"
+				CALAGOPUS_IGNORE_PANEL_WINGS_UPGRADES:          "true"
+				CALAGOPUS_SYSTEM_PASSWD_ENABLED:                "true"
+				TZ:                                             "UTC"
+				WINGS_GID:                                      "988"
+				WINGS_UID:                                      "988"
+				WINGS_USERNAME:                                 "calagopus"
+			}
+			environmentFromRoute: {
+				CALAGOPUS_ALLOWED_ORIGINS: "https-base-url-list"
 			}
 			secretEnvironment: {}
 			volumes: [
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, selfPath: true},
 				{id: "logs", target: "/var/log/calagopus-wings", class: "cache"},
 			]
 			networks: ["game-internal"]
-			health: {kind: "completion"}
+			health: {kind: "image"}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
 			traits: {

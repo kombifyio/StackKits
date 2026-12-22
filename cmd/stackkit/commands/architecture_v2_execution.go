@@ -35,11 +35,9 @@ import (
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
-	"github.com/kombifyio/stackkits/pkg/models"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 )
@@ -131,7 +129,6 @@ type architectureV2ExecutionGate struct {
 	newVerifyAuthority func(string, architectureV2ExecutionCLIOptions) (architectureV2ExecutionAuthority, error)
 	newRegistry        func() (*architecturev2renderer.Registry, error)
 	versions           generationartifact.ComponentVersions
-	rejectV1           bool
 	now                func() time.Time
 	removeCompose      func(context.Context, string, workloadremoval.Request) (workloadremoval.Result, error)
 	removeMarketplace  func(context.Context, string, workloadremoval.Request) (workloadremoval.Result, error)
@@ -152,8 +149,7 @@ func newArchitectureV2ExecutionGate() architectureV2ExecutionGate {
 			Generator: componentVersion,
 			Runtime:   componentVersion,
 		},
-		rejectV1: architectureV2RejectsV1Execution(version),
-		now:      time.Now,
+		now: time.Now,
 	}
 }
 
@@ -169,30 +165,19 @@ func architectureV2ComponentVersion(buildVersion string) string {
 	return normalized
 }
 
-// preflight preserves the v0.6 compatibility executor only for that explicitly
-// versioned M release. From v0.7/M+1 onward every classified v1 document is
-// handled at the migration boundary and cannot fall through to a legacy
-// generator or executor. v2 always continues through the governed path.
+// preflight handles every classified StackSpec: v2 continues through the
+// governed path, v1 stops at the migration boundary. It reports false only when
+// no readable StackSpec exists.
 func (g architectureV2ExecutionGate) preflight(wd, requestedSpecPath string, mode architectureV2ExecutionMode, options architectureV2ExecutionCLIOptions) (bool, error) {
 	rawSpec, sourceVersion, handled, err := classifyArchitectureV2ExecutionSpec(wd, requestedSpecPath)
 	if err != nil || !handled {
 		return handled, err
 	}
 	if sourceVersion == stackspecmigration.SourceVersionV1 {
-		if !g.rejectV1 {
-			return false, nil
-		}
+
 		return true, g.rejectV1Execution(rawSpec, mode)
 	}
 	return true, g.preflightV2(wd, rawSpec, mode, options)
-}
-
-// architectureV2RejectsV1Execution makes ADR-0029's M+1 removal explicit.
-// v0.6 remains the sole compatibility minor because its first-party init and
-// mutation commands still write v1. v0.7+ may read v1 for migration, but raw
-// v1 cannot enter generation or runtime execution.
-func architectureV2RejectsV1Execution(buildVersion string) bool {
-	return stackspecadmission.RejectOperationalV1(buildVersion)
 }
 
 // admitCommandBeforeDeployObservability is the lightweight root boundary for
@@ -200,7 +185,21 @@ func architectureV2RejectsV1Execution(buildVersion string) bool {
 // only; CUE resolution, plan/artifact verification, and execution remain owned
 // by the command after logging starts.
 func admitCommandBeforeDeployObservability(cmd *cobra.Command) error {
-	if cmd == nil || commandDisablesDeployObservability(cmd) {
+	if cmd == nil {
+		return nil
+	}
+	if commandActsOnApplications(cmd) {
+		if cmd == removeCmd {
+			adoptConventionalInstallerWorkspace(getWorkDir())
+		}
+		// Whole-deployment removal needs only Docker access, so custody this
+		// account cannot read stops it. Every other command meets that custody
+		// again before it acts.
+		if err := opentofu.RequireNoRetiredPlatform(getWorkDir()); err != nil && (cmd == removeCmd || !errors.Is(err, os.ErrPermission)) {
+			return err
+		}
+	}
+	if commandDisablesDeployObservability(cmd) {
 		return nil
 	}
 	switch cmd {
@@ -217,24 +216,12 @@ func admitCommandBeforeDeployObservability(cmd *cobra.Command) error {
 			return err
 		}
 	}
-	// Current-source generation is native-v2-only for every build identity.
-	// Immutable v0.6 release artifacts retain their historical implementation,
-	// but rebuilding current source with an old version string must not restore
-	// the retired v1 generator or create lifecycle state before denying it.
-	if !architectureV2RejectsV1Execution(version) && cmd != generateCmd {
-		return nil
-	}
+
 	if cmd == verifyCmd && verifyOffline {
 		return nil
 	}
-	if cmd == removeCmd {
-		adoptConventionalInstallerWorkspace(getWorkDir())
-		if strings.TrimSpace(removeWorkloadRef) == "" && !removeJSON && !removeTerminalEvidenceJSON {
-			return nil
-		}
-	}
-	if operation := legacyV06OnlyOperation(cmd); operation != "" {
-		return requireLegacyV06Command(operation, "this command still depends on exact-v0.6 operational artifacts and has no governed Architecture v2 implementation")
+	if cmd == removeCmd && strings.TrimSpace(removeWorkloadRef) == "" && !removeJSON && !removeTerminalEvidenceJSON {
+		return nil
 	}
 	mode, native := map[*cobra.Command]architectureV2ExecutionMode{
 		generateCmd: architectureV2Generate,
@@ -266,30 +253,43 @@ func admitCommandBeforeDeployObservability(cmd *cobra.Command) error {
 	return nil
 }
 
-// legacyV06OnlyOperation names the exact-v0.6 operation a command depends on,
-// or "" when root admission lets the command run on the native v2 line. The
-// generated CLI reference uses the same rule to label refused commands.
-func legacyV06OnlyOperation(cmd *cobra.Command) string {
-	if cmd == nil || commandDisablesDeployObservability(cmd) {
-		return ""
+// commandActsOnApplications reports whether a command changes the applications
+// of this server or reads their custody to do so. Read-only catalog, status and
+// release listings stay available.
+func commandActsOnApplications(cmd *cobra.Command) bool {
+	path := strings.Fields(cmd.CommandPath())
+	if len(path) < 2 {
+		return false
 	}
-	for current := cmd; current != nil; current = current.Parent() {
-		if operation := strings.TrimSpace(current.Annotations[legacyV06BeforeObservabilityAnnotation]); operation != "" {
-			return operation
-		}
+	switch path[1] {
+	case "generate", "apply", "prepare", "remove", "upgrade", "backup", "service", "app", "application", "setup", "advanced", "addon":
+		return true
+	case "kit":
+		return len(path) > 2 && path[2] == "upgrade"
+	case "use-cases":
+		return len(path) > 2 && slices.Contains([]string{"add", "configure", "pick", "upgrade"}, path[2])
 	}
-	return ""
+	return false
 }
 
-// requireNativeV2StackSpec prevents native-line commands from interpreting a
-// missing intent document as permission to enter a legacy default, host
-// preparation, or IaC path. Exact v0.6 builds retain their bounded
-// compatibility behavior; v0.7+ must begin from an explicitly initialized v2
-// StackSpec (or, for managed apply, from the separately verified fetch flow).
-func requireNativeV2StackSpec(wd, requestedSpecPath string, mode architectureV2ExecutionMode) error {
-	if !architectureV2RejectsV1Execution(version) {
-		return nil
+// unclassifiedStackSpecError explains why no execution authority admits the
+// requested StackSpec: it is missing, or present but not classifiable.
+func unclassifiedStackSpecError(wd, requestedSpecPath string, mode architectureV2ExecutionMode) error {
+	if err := requireNativeV2StackSpec(wd, requestedSpecPath, mode); err != nil {
+		return err
 	}
+	return fmt.Errorf(
+		"%s: StackSpec %s exists but could not be classified for execution; repair the file or recreate it with stackkit init",
+		mode, requestedSpecPath,
+	)
+}
+
+// requireNativeV2StackSpec prevents commands from interpreting a missing intent
+// document as permission to act on defaults. A lifecycle begins from an
+// explicitly initialized v2 StackSpec or, for managed apply, from the
+// separately verified fetch flow.
+func requireNativeV2StackSpec(wd, requestedSpecPath string, mode architectureV2ExecutionMode) error {
+
 	loader := config.NewLoader(wd)
 	resolvedPath, displayPath, _, err := loader.ResolveStackSpecPathForRead(requestedSpecPath)
 	if err != nil {
@@ -316,9 +316,7 @@ func admitApplyBeforeDeployObservability(wd, requestedSpecPath string) error {
 	); err != nil {
 		return err
 	}
-	if !architectureV2RejectsV1Execution(version) {
-		return nil
-	}
+
 	if err := requireNativeV2StackSpec(wd, requestedSpecPath, architectureV2Apply); err != nil {
 		return err
 	}
@@ -343,11 +341,11 @@ func classifyArchitectureV2ExecutionSpec(wd, requestedSpecPath string) ([]byte, 
 	loader := config.NewLoader(wd)
 	specPath, _, _, err := loader.ResolveStackSpecPathForRead(requestedSpecPath)
 	if err != nil {
-		return nil, "", false, nil // Preserve the legacy loader's existing diagnostic.
+		return nil, "", false, nil
 	}
 	rawSpec, err := os.ReadFile(specPath) // #nosec G304 -- This reads the active StackSpec selected by the local CLI workspace loader.
 	if err != nil {
-		return nil, "", false, nil // Preserve the legacy loader's existing diagnostic.
+		return nil, "", false, nil
 	}
 
 	document, readErr := stackspecmigration.Read(rawSpec)
@@ -393,34 +391,6 @@ func (g architectureV2ExecutionGate) rejectV1Execution(rawSpec []byte, mode arch
 		),
 		Report: migrationErr.Report,
 		Cause:  migrationErr.Cause,
-	}
-}
-
-// loadLegacyOperationalStackSpec is the bounded v0.6-only bridge for commands
-// that have not yet acquired a governed Architecture-v2 implementation. It
-// classifies raw bytes before models.StackSpec decoding, rejects v1 at M+1,
-// and never lets a canonical v2 document fall through the lossy legacy model.
-func loadLegacyOperationalStackSpec(wd, requestedSpecPath string, mode architectureV2ExecutionMode) (*models.StackSpec, error) {
-	loader := config.NewLoader(wd)
-	loaded, err := loader.ReadStackSpecDocument(requestedSpecPath)
-	if err != nil {
-		return nil, err
-	}
-	switch loaded.Document.Version {
-	case stackspecmigration.SourceVersionV1:
-		gate := newArchitectureV2ExecutionGate()
-		if gate.rejectV1 {
-			return nil, gate.rejectV1Execution(loaded.Document.Raw, mode)
-		}
-		return loader.LoadLegacyStackSpec(requestedSpecPath)
-	case stackspecmigration.SourceVersionV2Alpha1, stackspecmigration.SourceVersionV2Alpha2:
-		return nil, fmt.Errorf(
-			"%s: canonical StackSpec v2 cannot use the legacy %s implementation; a governed ResolvedPlan-based path is required",
-			mode,
-			mode,
-		)
-	default:
-		return nil, fmt.Errorf("%s: unsupported classified StackSpec version %q", mode, loaded.Document.Version)
 	}
 }
 
@@ -555,6 +525,13 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		}
 		if mode == architectureV2Apply || mode == architectureV2Verify {
 			if err := requireArchitectureV2MemberPlan(wd, persisted); err != nil {
+				return err
+			}
+		}
+		// Before any host change, and before Verify looks for the result of an
+		// Apply this refuses. An offline Verify reads recorded evidence only.
+		if mode == architectureV2Apply || mode == architectureV2Verify && !options.verifyOffline {
+			if err := requireArchitectureV2MemberTarget(wd, persisted); err != nil {
 				return err
 			}
 		}
@@ -702,6 +679,23 @@ func withArchitectureV2OutputLock(wd, outputRoot string, execute func(*confinedf
 		return &architecturev2renderer.Error{Code: architecturev2renderer.ErrOutputTransaction, Path: wd, Message: "open held workspace for architecture v2 output lock", Err: err}
 	}
 	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	if err := opentofu.RequireNoRetiredPlatform(wd); err != nil && !errors.Is(err, os.ErrPermission) {
+		return err
+	}
+	// Every CLI writer holds the unified node action_lease first, so the
+	// host-exec spool consumer and the watchdog never change the node while
+	// an apply, restore, transfer or setup runs (ADR-0054 §1, ADR-0051).
+	releaseLease, err := holdCLINodeLease(wd)
+	if err != nil {
+		code := architecturev2renderer.ErrOutputTransaction
+		message := "acquire the node action_lease"
+		if errors.Is(err, confinedfs.ErrOutputLockBusy) {
+			code = architecturev2renderer.ErrOutputBusy
+			message = "another writer is changing this node; retry when it finishes"
+		}
+		return &architecturev2renderer.Error{Code: code, Path: wd, Message: message, Err: err}
+	}
+	defer func() { returnErr = errors.Join(returnErr, releaseLease()) }()
 	transaction, err := root.BeginTransaction()
 	if err != nil {
 		return &architecturev2renderer.Error{Code: architecturev2renderer.ErrOutputTransaction, Path: wd, Message: "begin held workspace transaction for architecture v2 output lock", Err: err}
@@ -916,7 +910,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		if err != nil {
 			return err
 		}
-		owner, runtime, localCloudCore, err := verifyArchitectureV2HostState(
+		owner, runtime, localOwners, err := verifyArchitectureV2HostState(
 			verifyContext, wd, persisted, manifest, options.verifyOffline, processRuntime, result.Summary(),
 			func() (runtimeexecutor.ExecutionRequest, error) {
 				custody, ok := rawVerifyAuthority.(architectureV2AppliedRuntimeCustody)
@@ -941,12 +935,13 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		if custodyErr != nil {
 			return localApplyCustodyError(custodyErr)
 		}
-		if verifyLocal.member != nil && !processRuntime {
+		if verifyLocal.member != nil && !processRuntime && !localOwners {
 			return errors.New("member Verify requires the shared Inventory execution channels the Home owner admitted")
 		}
 		verifyObservedAt, verifyObservationRunID := historicalRuntimeObservationIdentity(result.Summary().AppliedAt)
 		observationSource, observationLive := runtimeobservation.SourceVerifiedApplyEvidence, false
 		var cloudVerify *nativehost.CloudCoreVerifyObservation
+		var linkVerify *nativehost.FederationLinkVerification
 		if runtime != nil && runtime.cloud != nil {
 			now := time.Now
 			if g.now != nil {
@@ -955,6 +950,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 			verifyObservedAt = now().UTC()
 			verifyObservationRunID = runtimeObservationRunID(verifyObservedAt)
 			observationSource, observationLive, cloudVerify = runtimeobservation.SourceLocalRuntime, true, runtime.cloud
+			linkVerify = runtime.FederationLink
 		}
 		access, accessErr := readArchitectureV2AccessSummary(wd, persisted, result.Summary())
 		if accessErr != nil {
@@ -970,6 +966,8 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 			RolloutEvidence:    rolloutRecorder != nil || deployLog != nil,
 			AccessEvidence:     access != nil,
 			CloudVerify:        cloudVerify,
+			LinkVerify:         linkVerify,
+			ConfiguredRuntime:  configuredRuntime,
 			Context:            verifyContext,
 			HTTPProbe:          options.httpProbe,
 			HTTPClient:         httpProbeClientForWorkspace(wd),
@@ -977,7 +975,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		if observationErr != nil {
 			return observationErr
 		}
-		if processRuntime && !localCloudCore && runtime != nil {
+		if processRuntime && !localOwners && runtime != nil {
 			runtime.ServiceCount, runtime.ProbeCount = runtimeObservationCounts(observations)
 			runtime.ExecutionMode = runtimeObservationExecutionMode(observations, runtimeObservationProcessChannelRefs(configuredRuntime))
 		}
@@ -999,17 +997,28 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 			}
 			return err
 		}
+		statePlan := persisted
+		if architectureV2ModernPlan(persisted) {
+			// A Modern plan spans hosts; this one holds only its own roots.
+			if statePlan, err = verifyLocal.scopedPlan(persisted); err != nil {
+				return err
+			}
+		}
 		openTofuState, stateErr := verifyArchitectureV2OpenTofuState(
-			verifyContext, wd, persisted, runtime, options.verifyOffline,
+			verifyContext, wd, statePlan, runtime, options.verifyOffline,
 		)
 		if stateErr != nil {
 			return stateErr
 		}
 		report.OpenTofuState = openTofuState
 		if options.verifySink != nil {
-			return options.verifySink(report)
+			if err := options.verifySink(report); err != nil {
+				return err
+			}
 		}
-		return nil
+		// Every caller gets the failure; one that shows the complete report
+		// matches *architectureV2VerifyIncompleteError.
+		return architectureV2ModernVerifyFailure(report)
 	}
 	if mode != architectureV2Apply {
 		return generationartifact.ExecutorNotImplemented(persisted.Binding().Renderer)
@@ -1059,6 +1068,9 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		return err
 	}
 	if err := checkpoint.bindReleaseProgress(persisted); err != nil {
+		return err
+	}
+	if checkpoint, err = checkpoint.restartIfExpired(executionContext, now().UTC()); err != nil {
 		return err
 	}
 	executionContext = checkpoint.context(executionContext)
@@ -1166,6 +1178,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		RolloutEvidence:    rolloutRecorder != nil || deployLog != nil,
 		AccessEvidence:     true,
 		ProcessChannelRefs: runtimeObservationProcessChannelRefs(configuredRuntime),
+		ConfiguredRuntime:  configuredRuntime,
 	})
 	if err != nil {
 		return requireArchitectureV2ApplicationLifecycleRecovery(
@@ -1445,8 +1458,6 @@ const (
 	architectureV2WorkloadRemovalMarketplace       architectureV2WorkloadRemovalKind = "marketplace"
 	architectureV2WorkloadRemovalBasementCore      architectureV2WorkloadRemovalKind = "basement-core"
 	architectureV2WorkloadRemovalCoolify           architectureV2WorkloadRemovalKind = "coolify"
-	architectureV2WorkloadRemovalRuntipi           architectureV2WorkloadRemovalKind = "runtipi"
-	architectureV2WorkloadRemovalDokploy           architectureV2WorkloadRemovalKind = "dokploy"
 )
 
 func (g architectureV2ExecutionGate) executeNativeWorkloadRemoval(
@@ -1552,12 +1563,6 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 	}
 	if removalKind == architectureV2WorkloadRemovalCoolify {
 		remove = nativehost.RemoveCoolifyWorkload
-	}
-	if removalKind == architectureV2WorkloadRemovalRuntipi {
-		remove = nativehost.RemoveRuntipiWorkload
-	}
-	if removalKind == architectureV2WorkloadRemovalDokploy {
-		remove = nativehost.RemoveDokployWorkload
 	}
 	if removalKind == architectureV2WorkloadRemovalBasementCore {
 		remove = g.removeCore
@@ -1676,12 +1681,6 @@ func architectureV2WorkloadRemovalDispatch(
 	}
 	if adapterID == "coolify" && moduleRef == "stackkits-coolify-runtime" {
 		return architectureV2WorkloadRemovalCoolify, nil
-	}
-	if adapterID == "runtipi" && moduleRef == "stackkits-runtipi-runtime" {
-		return architectureV2WorkloadRemovalRuntipi, nil
-	}
-	if adapterID == "dokploy" && moduleRef == "stackkits-dokploy-runtime" {
-		return architectureV2WorkloadRemovalDokploy, nil
 	}
 	if architectureV2MarketplaceRemovalTarget(target) {
 		return architectureV2WorkloadRemovalMarketplace, nil
@@ -2155,6 +2154,8 @@ func printApplyLedger(ledger applyledger.Ledger) {
 					printInfo("      %s", guidance)
 				}
 			}
+		case applyledger.OutcomeOutOfScope:
+			printInfo("  %s: the server %s/%s applies it", label, unit.Subject.SiteRef, unit.Subject.NodeRef)
 		default:
 			printWarning("  %s: %s", label, unit.Outcome)
 		}

@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -16,11 +18,80 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 )
 
 // ApplicationTransferSecretBindings resolves CUE secret slots from verified
 // generated bundles. It does not need an already installed application.
 func ApplicationTransferSecretBindings(workspace string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest, selected []string) (map[string]map[string]string, error) {
+	bundles, err := plannedApplicationBundles(workspace, plan, manifest)
+	if err != nil {
+		return nil, err
+	}
+	all := make(map[string]map[string]string, len(bundles))
+	for workload, bundle := range bundles {
+		all[workload] = bundle.SecretRefs
+	}
+	result := map[string]map[string]string{}
+	for _, workload := range selected {
+		slots, exists := all[workload]
+		if !exists {
+			return nil, errors.New("selected workload has no native secret-slot bundle")
+		}
+		for _, ref := range slots {
+			for other, otherSlots := range all {
+				if other != workload {
+					for _, otherRef := range otherSlots {
+						if ref == otherRef {
+							return nil, errors.New("selected credential is shared with an unrelated workload")
+						}
+					}
+				}
+			}
+		}
+		result[workload] = slots
+	}
+	return result, nil
+}
+
+// RequireApplicationSignInHere refuses a receiving server that is joined to an
+// Authority when its plan places an application with its own sign-in on it and
+// the Authority has not registered that sign-in: its first Apply could never
+// finish. The refusal comes with the admission, while the application still runs
+// on the source.
+func RequireApplicationSignInHere(workspace, siteRef, nodeRef string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest) error {
+	if !localevidence.JoinedCoreActive(workspace) {
+		return nil
+	}
+	bundles, err := NodeApplicationBundles(workspace, siteRef, nodeRef, plan, manifest)
+	if err != nil {
+		return err
+	}
+	for _, bundle := range bundles {
+		if _, err := localowner.RequireJoinedApplicationSignIn(workspace, bundle); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NodeApplicationBundles are the application bundles of the verified generation
+// that run on one node, by workload.
+func NodeApplicationBundles(workspace, siteRef, nodeRef string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest) ([]architecturev2renderer.ApplicationDeliveryBundleDescriptor, error) {
+	all, err := plannedApplicationBundles(workspace, plan, manifest)
+	if err != nil {
+		return nil, err
+	}
+	bundles := []architecturev2renderer.ApplicationDeliveryBundleDescriptor{}
+	for _, workload := range slices.Sorted(maps.Keys(all)) {
+		if bundle := all[workload]; bundle.SiteRef == siteRef && bundle.NodeRef == nodeRef {
+			bundles = append(bundles, bundle)
+		}
+	}
+	return bundles, nil
+}
+
+func plannedApplicationBundles(workspace string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest) (map[string]architecturev2renderer.ApplicationDeliveryBundleDescriptor, error) {
 	if manifest.Binding != plan.Binding() {
 		return nil, errors.New("secret-slot generation differs from candidate Plan")
 	}
@@ -42,7 +113,7 @@ func ApplicationTransferSecretBindings(workspace string, plan generationartifact
 		return nil, err
 	}
 	defer tx.Close()
-	all := map[string]map[string]string{}
+	all := map[string]architecturev2renderer.ApplicationDeliveryBundleDescriptor{}
 	for _, raw := range workloads {
 		w, ok := raw.(map[string]any)
 		if !ok {
@@ -87,28 +158,9 @@ func ApplicationTransferSecretBindings(workspace string, plan generationartifact
 		if bundle.WorkloadRef != binding.WorkloadRef || bundle.ModuleRef != binding.ModuleRef || bundle.SiteRef != binding.SiteRef || bundle.NodeRef != binding.NodeRef {
 			return nil, errors.New("secret-slot bundle differs from selected workload")
 		}
-		all[binding.WorkloadRef] = bundle.SecretRefs
+		all[binding.WorkloadRef] = bundle
 	}
-	result := map[string]map[string]string{}
-	for _, workload := range selected {
-		slots, exists := all[workload]
-		if !exists {
-			return nil, errors.New("selected workload has no native secret-slot bundle")
-		}
-		for _, ref := range slots {
-			for other, otherSlots := range all {
-				if other != workload {
-					for _, otherRef := range otherSlots {
-						if ref == otherRef {
-							return nil, errors.New("selected credential is shared with an unrelated workload")
-						}
-					}
-				}
-			}
-		}
-		result[workload] = slots
-	}
-	return result, nil
+	return all, nil
 }
 
 func ReadApplicationTransferSecrets(workspace string, bindings map[string]map[string]string) (map[string]map[string][]byte, error) {
@@ -164,6 +216,46 @@ func VerifyApplicationTransferSecretCustody(workspace string, t backuplifecycle.
 }
 
 func RequireApplicationTransferTargetAbsent(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workloads []string, closure ...[]localbackuppolicy.ApplicationRuntime) error {
+	return requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, false, closure...)
+}
+
+// SetAsideApplicationTransferTargetNeverStarted accepts a receiving application
+// whose first Apply stopped before Docker owned anything for it: no container,
+// network, volume or manager custody. Only its rendered runtime directory is
+// left. It moves to .stackkit/runtime/aborted-transfers, so that the source can
+// resume and a later transfer can prepare this server again.
+func SetAsideApplicationTransferTargetNeverStarted(ctx context.Context, workspace, transferID string, policy localbackuppolicy.Policy, workloads []string, closure ...[]localbackuppolicy.ApplicationRuntime) error {
+	if err := requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, true, closure...); err != nil {
+		return err
+	}
+	graphs, _, err := backuplifecycle.SelectApplicationTransfer(policy, workloads, closure...)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	aside := path.Join(".stackkit/runtime/aborted-transfers", strings.TrimPrefix(transferID, "sha256:"))
+	for _, g := range graphs {
+		rendered := path.Join(".stackkit/runtime/applications", g.ComposeProject)
+		if _, err := root.Lstat(rendered); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := root.MkdirAll(aside, 0o700); err != nil {
+			return err
+		}
+		if err := root.Rename(rendered, path.Join(aside, g.ComposeProject)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func requireApplicationTransferTargetAbsent(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workloads []string, allowRendered bool, closure ...[]localbackuppolicy.ApplicationRuntime) error {
 	r, err := NewDockerRuntime(workspace)
 	if err != nil {
 		return err
@@ -175,8 +267,13 @@ func RequireApplicationTransferTargetAbsent(ctx context.Context, workspace strin
 	}
 	for _, g := range graphs {
 		dir := filepath.Join(workspace, ".stackkit", "runtime", "applications", g.ComposeProject)
-		if _, e := os.Lstat(dir); e == nil {
-			return errors.New("receiving workload already has runtime custody; initial transfer preparation requires an un-applied application")
+		if info, e := os.Lstat(dir); e == nil {
+			if !allowRendered || !info.IsDir() {
+				return errors.New("receiving workload already has runtime custody; initial transfer preparation requires an un-applied application")
+			}
+			if e := requireNothingStartedFrom(ctx, runtime, g.ComposeProject, dir); e != nil {
+				return e
+			}
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return e
 		}
@@ -203,6 +300,26 @@ func RequireApplicationTransferTargetAbsent(ctx context.Context, workspace strin
 	for _, v := range volumes {
 		if slices.Contains(existing, v.VolumeName) {
 			return errors.New("receiving workload already has a destination data volume")
+		}
+	}
+	return nil
+}
+
+// requireNothingStartedFrom refuses a rendered runtime directory Docker already
+// owns something for: a network or volume of its Compose project, or a container
+// started from the directory under another project name.
+func requireNothingStartedFrom(ctx context.Context, runtime *dockerRuntime, project, dir string) error {
+	for _, args := range [][]string{
+		{"network", "ls", "-q", "--filter", "label=com.docker.compose.project=" + project},
+		{"volume", "ls", "-q", "--filter", "label=com.docker.compose.project=" + project},
+		{"ps", "-aq", "--filter", "label=com.docker.compose.project.working_dir=" + dir},
+	} {
+		owned, err := runtime.docker(ctx, args...)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(owned)) != "" {
+			return errors.New("receiving workload already owns Docker resources")
 		}
 	}
 	return nil

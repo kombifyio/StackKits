@@ -46,6 +46,7 @@ type HomeTrustBundle struct {
 	DeviceIssuer               HomeJoinDeviceIssuer                    `json:"deviceIssuer"`
 	IdentityDomain             string                                  `json:"identityDomain"`
 	IdentitySubdomainPrefix    string                                  `json:"identitySubdomainPrefix,omitempty"`
+	IdentitySignInHost         string                                  `json:"identitySignInHost,omitempty"`
 	AuthorityLANAddress        string                                  `json:"authorityLanAddress,omitempty"`
 	VerificationState          string                                  `json:"verificationState"`
 	Server                     HomeJoinServer                          `json:"server"`
@@ -55,6 +56,13 @@ type HomeTrustBundle struct {
 	IssuedAt                   time.Time                               `json:"issuedAt"`
 	ExpiresAt                  time.Time                               `json:"expiresAt"`
 	Signature                  localevidence.OwnerPolicyStateSignature `json:"signature"`
+}
+
+// identityAddress is the address of the Authority's identity runtime.
+func (bundle HomeTrustBundle) identityAddress() localevidence.IdentityRuntimeAddress {
+	return localevidence.IdentityRuntimeAddress{
+		Domain: bundle.IdentityDomain, SubdomainPrefix: bundle.IdentitySubdomainPrefix, SignInSite: bundle.IdentitySignInHost,
+	}
 }
 
 func homeTrustBundleBytes(bundle HomeTrustBundle) []byte {
@@ -116,11 +124,11 @@ func InstallHomeJoin(root string, bundle HomeTrustBundle, now time.Time) error {
 	// records where the Authority's Pocket ID answers (the bundle's Owner-signed
 	// LAN address). It refuses an intermediate that does not cover this
 	// server's own core names.
-	authority := localevidence.IdentityRuntimeAddress{Domain: bundle.IdentityDomain, SubdomainPrefix: bundle.IdentitySubdomainPrefix}
+	authority := bundle.identityAddress()
 	if _, err := localevidence.BindJoinedCore(root, localevidence.JoinedCoreInput{
 		AuthoritySiteRef: bundle.AuthoritySiteRef, AuthorityOwnerSubject: bundle.OwnerSubject,
 		AuthorityRootPEM: bundle.RootCertificatePEM, IntermediatePEM: bundle.IntermediateCertificatePEM, IntermediateKey: private,
-		AuthorityIdentityHost: authority.ServiceHost("id"), AuthorityLANAddress: bundle.AuthorityLANAddress,
+		AuthorityIdentityHost: authority.SignInHost(), AuthorityLANAddress: bundle.AuthorityLANAddress,
 	}); err != nil {
 		return err
 	}
@@ -139,6 +147,14 @@ func InstallHomeJoin(root string, bundle HomeTrustBundle, now time.Time) error {
 	}
 	invalidateHomeVerifier(root)
 	return nil
+}
+
+// validHomeJoinOrigins admits only the Authority's own Hub and sign-in origin,
+// each in its canonical spelling.
+func validHomeJoinOrigins(bundle HomeTrustBundle, address localevidence.IdentityRuntimeAddress, hub string) bool {
+	return validateHomeOrigin(hub) == nil && bundle.VerificationState == hub+HomeJoinedStatePath &&
+		(bundle.IdentitySignInHost == "" || homeJoinHostname.MatchString(bundle.IdentitySignInHost)) &&
+		validateHomeOrigin(address.PocketIDOrigin()) == nil && bundle.PocketID.Issuer == address.PocketIDOrigin()
 }
 
 // verifyHomeTrustBundle is the whole check of a bundle against the pending
@@ -166,7 +182,7 @@ func verifyHomeTrustBundle(bundle HomeTrustBundle, request HomeJoinRequest, conf
 		!now.Before(bundle.ExpiresAt) || bundle.OwnerRef == request.Server.OwnerRef {
 		return ErrHomeJoinRefused
 	}
-	address := localevidence.IdentityRuntimeAddress{Domain: bundle.IdentityDomain, SubdomainPrefix: bundle.IdentitySubdomainPrefix}
+	address := bundle.identityAddress()
 	intermediate, err := parseHomeJoinCertificate(bundle.IntermediateCertificatePEM)
 	if err != nil || verifyHomeJoinIntermediate(intermediate, rootCert, request, homeJoinIdentityNames(address), bundle.ExpiresAt, now) != nil {
 		return ErrHomeJoinRefused
@@ -175,7 +191,7 @@ func verifyHomeTrustBundle(bundle HomeTrustBundle, request HomeJoinRequest, conf
 		return err
 	}
 	hub := "https://" + address.ServiceHost("base")
-	if validateHomeOrigin(hub) != nil || bundle.VerificationState != hub+HomeJoinedStatePath || bundle.PocketID.Issuer != address.PocketIDOrigin() {
+	if !validHomeJoinOrigins(bundle, address, hub) {
 		return ErrHomeJoinRefused
 	}
 	if bundle.AuthorityLANAddress != "" {
@@ -306,6 +322,9 @@ func LeaveHomeJoin(root string) error {
 	}
 	invalidateHomeVerifier(root)
 	if err := localevidence.DiscardJoinedTinyAuthPocketIDBinding(root); err != nil {
+		return err
+	}
+	if err := discardHomeJoinedApps(root); err != nil {
 		return err
 	}
 	if _, err := localevidence.InstallBasementLANDNSZone(root, nil); err != nil && !errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing) {

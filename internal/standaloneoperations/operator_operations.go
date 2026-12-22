@@ -194,7 +194,7 @@ var operatorOperations = []Contract{
 
 	// Host contract.
 	{ID: "stackkit.compat", ToolName: "stackkit_compat", Title: "Compatibility diagnostics", Description: "Use before installing on an unusual host or operating system. Shows the published support evidence and runs non-destructive host diagnostics; it certifies no server.", Command: []string{"compat"}, Idempotent: true},
-	{ID: "stackkit.prepare", ToolName: "stackkit_prepare", Title: "Prepare check", Description: "Use before init or apply to see whether this machine is ready. Runs the read-only host checks that apply also runs; installs nothing.", Command: []string{"prepare", "--json", "--non-interactive"}, Idempotent: true},
+	{ID: "stackkit.prepare", ToolName: "stackkit_prepare", Title: "Prepare check", Description: "Use before init or apply to see whether this machine is ready. Runs the read-only host checks that apply also runs; installs nothing.", Command: []string{"prepare", "--json"}, Idempotent: true},
 	{
 		ID: "stackkit.host.attach-conformance", ToolName: "stackkit_host_attach_conformance", Title: "Attach host conformance",
 		Description: "Use before planning for a host that is not this machine. Attaches the host binding and its conformance receipt to the inventory; changes only that inventory file.",

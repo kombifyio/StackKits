@@ -94,3 +94,63 @@ Contract: foundation.#ModuleContract & {
 		output: description: "Forgejo Actions Runner dashboard"
 	}
 }
+
+// AppModuleV3 is the #AppModuleV3 declaration of Forgejo Runner (ADR-0055).
+AppModuleV3: foundation.#AppModuleV3 & {
+	let _images = foundation.AppModuleV3CatalogImages["stackkits-forgejo-runner-runtime"]
+	apiVersion:     "stackkit.app-module/v3"
+	moduleRef:      "stackkits-forgejo-runner-runtime"
+	workloadRef:    "dev-ci"
+	alternativeRef: "forgejo-runner"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
+	entryComponent: "forgejo-runner"
+	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
+	lifecycle: {}
+	route: {
+		serviceRef:        "dev-ci"
+		targetPort:        8088
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "forgejo-runner-http"
+		requiredPrivilege: "admin"
+		allowedExposures: ["local", "remote-private"]
+	}
+	secrets: {
+		"registration-token": purpose: "Registration token of the runner"
+	}
+	backup: {
+		volumes: [
+			{componentRef: "forgejo-runner", volumeRef: "data"},
+		]
+		hookRef:  "hook/quiesce-stop"
+		probeRef: "probe/http-status"
+	}
+	networks: "forgejo-runner-internal": {}
+	components: [
+		{
+			id:        "forgejo-runner"
+			role:      "application"
+			lifecycle: "daemon"
+			image:     _images["forgejo-runner"]
+			command: ["/bin/sh", "-ec", "mkdir -p /data /data/cache && chown -R 1000:1000 /data /data/cache && (grep -q '^[^:]*:[^:]*:1000:' /etc/group || addgroup -g 1000 runner) && grp=$(awk -F: '$3==1000{print $1;exit}' /etc/group) && (grep -q '^[^:]*:[^:]*:1000:' /etc/passwd || adduser -D -u 1000 -G \"$grp\" -h /data runner) && usr=$(awk -F: '$3==1000{print $1;exit}' /etc/passwd) && printf 'log:\\n  level: info\\nrunner:\\n  file: /data/.runner\\n  capacity: 2\\n  timeout: 1h\\n  labels:\\n    - \"linux-host:host\"\\ncache:\\n  enabled: true\\n  dir: /data/cache\\n  host: 0.0.0.0\\n  port: 8088\\ncontainer:\\n  docker_host: \"-\"\\n' > /data/config.yaml && chown 1000:1000 /data/config.yaml && exec su -s /bin/sh \"$usr\" -c 'export HOME=/data; if [ ! -f /data/.runner ]; then /bin/forgejo-runner register --no-interactive --instance http://forgejo:3000 --token \"$FORGEJO_RUNNER_REGISTRATION_TOKEN\" --name stackkit-runner --labels \"linux-host:host\" --config /data/config.yaml; fi; exec /bin/forgejo-runner daemon --config /data/config.yaml'"]
+			environment: {}
+			secretEnvironment: {
+				FORGEJO_RUNNER_REGISTRATION_TOKEN: "registration-token"
+			}
+			volumes: [
+				{id: "cache", target: "/data/cache", class: "cache"},
+				{id: "data", target: "/data", class: "persistent", backup: true},
+			]
+			networks: ["forgejo-runner-internal"]
+			egress: true
+			health: {kind: "http", path: "/", port: 8088}
+			resources: {memoryLimit: "4g", memoryReservation: "512m", cpus: 2}
+			security: user: "0:0"
+			labels: {}
+			traits: {
+				sandboxRuntime: runtime: "runsc"
+				peerNetworks: [{workloadRef: "dev", networkRef: "forgejo-internal"}]
+			}
+		},
+	]
+}

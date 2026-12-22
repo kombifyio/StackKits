@@ -3,7 +3,7 @@
 > Cloud single-environment homelab (1..N nodes, exactly one `main`) for VPS/cloud deployments with a public domain. Installer: `https://cloud.stackkit.cc`. CUE is the source of truth; OpenTofu output is generated.
 
 > **Taxonomy (ADR-0026):** Cloud Kit is the
-> **cloud** product profile derived from the shared `base.#StackBase` library —
+> **cloud** product profile over the shared contracts in `foundation/`:
 > the cloud adaptation of [Basement Kit](../basement-kit/README.md) (installer
 > `base.stackkit.cc`). It is a single-*environment* kit (one trust domain, one `main`), **not**
 > Modern Homelab: a hybrid local+cloud deployment is **Modern Homelab**, and redundant

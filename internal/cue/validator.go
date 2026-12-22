@@ -37,88 +37,6 @@ func NewValidator(baseDir string) *Validator {
 	}
 }
 
-// ValidateStackKit validates a StackKit against CUE schemas
-func (v *Validator) ValidateStackKit(stackkitDir string) (*models.ValidationResult, error) {
-	result := &models.ValidationResult{Valid: true}
-
-	if _, err := os.Stat(stackkitDir); err != nil {
-		result.Valid = false
-		result.Errors = append(result.Errors, models.ValidationError{
-			Path:    stackkitDir,
-			Message: fmt.Sprintf("stackkit directory not found: %v", err),
-			Code:    "STACKKIT_DIR_ERROR",
-		})
-		return result, nil
-	}
-
-	// Prefer an existing workspace/root cue.mod. Creating a nested cue.mod in a
-	// repo checkout makes CUE treat basement-kit as its own module and breaks imports
-	// such as github.com/kombifyio/stackkits/foundation.
-	if _, ok := resolveCueModuleRoot(v.baseDir, stackkitDir); !ok {
-		if err := ensureCueModule(stackkitDir); err != nil {
-			result.Warnings = append(result.Warnings, models.ValidationError{
-				Path:    stackkitDir,
-				Message: fmt.Sprintf("could not set up CUE module: %v", err),
-				Code:    "CUE_MODULE_WARNING",
-			})
-		}
-	}
-
-	cfg := cueLoadConfig(stackkitDir, v.baseDir)
-	if cfg.ModuleRoot == "" {
-		result.Warnings = append(result.Warnings, models.ValidationError{
-			Path:    stackkitDir,
-			Message: "no CUE module root found; imports may not resolve",
-			Code:    "CUE_MODULE_WARNING",
-		})
-	}
-
-	// Load CUE files from the stackkit directory
-	instances := load.Instances([]string{"."}, cfg)
-	if len(instances) == 0 {
-		return nil, fmt.Errorf("no CUE files found in %s", stackkitDir)
-	}
-
-	inst := instances[0]
-	if inst.Err != nil {
-		result.Valid = false
-		result.Errors = append(result.Errors, models.ValidationError{
-			Path:    stackkitDir,
-			Message: fmt.Sprintf("failed to load CUE instance: %v", inst.Err),
-			Code:    "LOAD_ERROR",
-		})
-		return result, nil
-	}
-
-	// Build the value
-	value := v.ctx.BuildInstance(inst)
-	if err := value.Err(); err != nil {
-		result.Valid = false
-		for _, e := range errors.Errors(err) {
-			result.Errors = append(result.Errors, models.ValidationError{
-				Path:    fmt.Sprintf("%v", errors.Positions(e)),
-				Message: e.Error(),
-				Code:    "BUILD_ERROR",
-			})
-		}
-		return result, nil
-	}
-
-	// Validate the value
-	if err := value.Validate(cue.Concrete(true)); err != nil {
-		result.Valid = false
-		for _, e := range errors.Errors(err) {
-			result.Errors = append(result.Errors, models.ValidationError{
-				Path:    fmt.Sprintf("%v", errors.Positions(e)),
-				Message: e.Error(),
-				Code:    "VALIDATION_ERROR",
-			})
-		}
-	}
-
-	return result, nil
-}
-
 // ValidateSpec validates a stack-spec against CUE schema
 func (v *Validator) ValidateSpec(spec *models.StackSpec) (*models.ValidationResult, error) {
 	result := &models.ValidationResult{Valid: true}
@@ -756,29 +674,6 @@ func (v *Validator) ValidateCUEFile(path string) (*models.ValidationResult, erro
 	return result, nil
 }
 
-// ensureCueModule creates a cue.mod/module.cue in the given directory if one
-// doesn't exist. This allows standalone kit directories (e.g. ~/.stackkits/basement-kit/)
-// to resolve CUE imports without requiring manual setup.
-func ensureCueModule(dir string) error {
-	modDir := filepath.Join(dir, "cue.mod")
-	modFile := filepath.Join(modDir, "module.cue")
-
-	if _, err := os.Stat(modFile); err == nil {
-		return nil // already exists
-	}
-
-	if err := os.MkdirAll(modDir, 0750); err != nil {
-		return fmt.Errorf("create cue.mod: %w", err)
-	}
-
-	content := `module: "github.com/kombifyio/stackkits"
-language: {
-	version: "v0.9.0"
-}
-`
-	return os.WriteFile(modFile, []byte(content), 0600)
-}
-
 func cueLoadConfig(dir, preferredRoot string) *load.Config {
 	cfg := &load.Config{Dir: dir}
 	if root, ok := resolveCueModuleRoot(preferredRoot, dir); ok {
@@ -839,8 +734,10 @@ func hasRepoBasePackage(dir string) bool {
 	_, err := os.Stat(filepath.Join(dir, "foundation", "module.cue"))
 	return err == nil
 }
-
-// GetSchemaDir returns the CUE schema directory
-func (v *Validator) GetSchemaDir() string {
-	return v.schemaDir
+func platformFallbackEnabled(spec *models.StackSpec) bool {
+	if spec == nil || !spec.PlatformFallback.Enabled {
+		return false
+	}
+	mode := strings.TrimSpace(spec.PlatformFallback.Mode)
+	return mode == "" || mode == models.PlatformFallbackStandaloneCompose
 }

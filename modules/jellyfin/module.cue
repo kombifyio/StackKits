@@ -217,7 +217,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-jellyfin-runtime"
 	workloadRef:    "media"
 	alternativeRef: "jellyfin"
-	release:        "12.1"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "jellyfin"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: optionalAppsetupRef: "setup/jellyfin-owner-bootstrap"
@@ -252,7 +252,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			volumes: [
 				{id: "config", target: "/config", class: "persistent", backup: true},
 				{id: "cache", target: "/cache", class: "cache"},
-				{id: "library", target: "/media", class: "persistent", readOnly: true},
+				{id: "library", target: "/media", class: "persistent", readOnly: true, ownerSource: "media-library"},
 			]
 			networks: ["jellyfin-internal"]
 			health: {kind: "http", path: "/health", port: 8096}

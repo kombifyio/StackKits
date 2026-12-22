@@ -1,0 +1,91 @@
+name: stackkit-dev-workbench-main
+services:
+    opencode:
+        image: ghcr.io/anomalyco/opencode:2.5.1@sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e
+        restart: unless-stopped
+        runtime: runsc
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 4g
+                    cpus: "2"
+                reservations:
+                    memory: 512m
+        command:
+            - serve
+            - --hostname
+            - 0.0.0.0
+            - --port
+            - "4096"
+        environment:
+            XDG_CACHE_HOME: /var/cache/opencode
+            XDG_CONFIG_HOME: /var/lib/opencode/config
+            XDG_DATA_HOME: /var/lib/opencode/data
+            XDG_STATE_HOME: /var/lib/opencode/state
+        volumes:
+            - opencode-cache:/var/cache/opencode
+            - opencode-state:/var/lib/opencode
+            - opencode-workspace:/workspace
+        networks:
+            - opencode-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::4096
+        init: true
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: dev-workbench-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-dev-workbench
+            io.stackkit.route.id: dev-workbench-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "4096"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.rule: Host(`dev-workbench.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.service: stackkit-dev-workbench
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-dev-workbench-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-workbench-remote.rule: Host(`dev-workbench.home.example`)
+            traefik.http.routers.stackkit-dev-workbench-remote.service: stackkit-dev-workbench
+            traefik.http.routers.stackkit-dev-workbench.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-workbench.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-workbench.rule: Host(`dev-workbench.home.example`)
+            traefik.http.routers.stackkit-dev-workbench.tls: "true"
+            traefik.http.routers.stackkit-dev-workbench.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev-workbench.loadbalancer.server.port: "4096"
+            traefik.http.services.stackkit-dev-workbench.loadbalancer.server.scheme: http
+networks:
+    opencode-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}
+volumes:
+    opencode-cache: {}
+    opencode-state: {}
+    opencode-workspace: {}

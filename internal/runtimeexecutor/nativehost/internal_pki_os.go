@@ -66,7 +66,11 @@ func (o *osInternalPKIOperations) root(ctx context.Context, policy InternalPKIPo
 	if owner.Binding.SiteRef != policy.SiteRef || owner.Binding.NodeRef != policy.NodeRef || owner.Binding.ChannelRef != policy.ExecutionChannelRef {
 		return nil, errors.New("internal PKI owner custody differs from the executing target")
 	}
-	block, _ := pem.Decode([]byte(owner.StepCARootCertificatePEM))
+	rootPEM, err := localevidence.CoreRootCertificatePEM(o.workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	block, _ := pem.Decode([]byte(rootPEM))
 	if block == nil {
 		return nil, errors.New("internal PKI owner root is unavailable")
 	}

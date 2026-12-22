@@ -59,6 +59,9 @@ type homeHubConfig struct {
 	CredentialWindow int    `json:"credentialSeconds"`
 	// LaunchHosts are the only hosts the Hub signs a launch proof for.
 	LaunchHosts []string `json:"launchHosts"`
+	// LaunchDomains are the names of the joined servers. The Hub signs a launch
+	// proof for them and for every host below them.
+	LaunchDomains []string `json:"launchDomains,omitempty"`
 	// KombifyLaunchHosts are the AuthenticationHuman PrivilegeUser hosts that
 	// admit kombify-account sessions (never Vault or privileged hosts).
 	KombifyLaunchHosts []string `json:"kombifyLaunchHosts,omitempty"`
@@ -79,6 +82,9 @@ func NewHomeHubServer(ctx context.Context, root, listen string, options HomeHubO
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return nil, errors.New("identity: the Hub listener needs host:port")
 	}
+	if err := validHomeHubLANCredential(options.LANCredential); err != nil {
+		return nil, err
+	}
 	absolute, err := filepath.Abs(root)
 	if err != nil {
 		return nil, err
@@ -87,7 +93,7 @@ func NewHomeHubServer(ctx context.Context, root, listen string, options HomeHubO
 	RegisterHomeHubRoutes(mux, absolute, options)
 	go deliverHomePushNotices(ctx, absolute)
 	return &http.Server{
-		Addr: listen, Handler: homeHubHost(absolute, mux),
+		Addr: listen, Handler: homeHubHost(absolute, options.LANCredential, mux),
 		ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 60 * time.Second, IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 32 << 10,
 	}, nil
@@ -117,6 +123,12 @@ type HomeHubOptions struct {
 	AdditionalKombifyLaunchHosts func() ([]string, error)
 	// ServiceRoutes loads the same signed local route table used by the Gate.
 	ServiceRoutes func() (accessgatetable.Table, error)
+	// Arrivals is what the Gate of this process admitted per route and listener.
+	Arrivals *accessgatetable.Arrivals
+	// LANCredential is the per-install Hub LAN credential
+	// (LoadHomeHubLANCredential). Without it no request counts as LAN-gated,
+	// so the LAN-only routes refuse every request.
+	LANCredential []byte
 }
 
 // RegisterHomeHubRoutes mounts the Hub shell, its configuration and code
@@ -184,23 +196,24 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 		recovery = options.Signer.RecoveryHandler()
 	}
 	for _, route := range []string{RecoveryRequestPath, RecoveryCompletePath, RecoveryCancelPath, RecoveryOwnerDevicePath} {
-		mux.Handle("POST "+route, homeLANListenerOnly(recovery))
+		mux.Handle("POST "+route, homeLANListenerOnly(options.LANCredential, recovery))
 	}
-	mux.Handle("GET "+RecoveryDeviceNoticesPath, homeLANListenerOnly(recovery))
+	mux.Handle("GET "+RecoveryDeviceNoticesPath, homeLANListenerOnly(options.LANCredential, recovery))
 	registerHomePushRoutes(mux, root)
 	registerHomeAppPassRoutes(mux, root, options.AppHosts)
 	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts)
 	approvals := http.NewServeMux()
 	registerHomeStepUpRequestRoutes(approvals, root)
-	mux.Handle(HomeStepUpRequestsPath, homeLANListenerOnly(approvals))
-	mux.Handle(HomeStepUpRequestsPath+"/", homeLANListenerOnly(approvals))
+	mux.Handle(HomeStepUpRequestsPath, homeLANListenerOnly(options.LANCredential, approvals))
+	mux.Handle(HomeStepUpRequestsPath+"/", homeLANListenerOnly(options.LANCredential, approvals))
 }
 
 // homeLANListenerOnly serves a route only for a request the Access Gate
-// admitted on the LAN listener.
-func homeLANListenerOnly(next http.Handler) http.Handler {
+// admitted on the LAN listener and the router forwarded from its LAN-gated
+// Hub router (homeHubLANGated); a listener claim alone is refused.
+func homeLANListenerOnly(credential []byte, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if values := r.Header.Values(homeAccessListenerHeader); len(values) != 1 || values[0] != "lan" {
+		if !homeHubLANGated(r, credential) {
 			denyHomeIdentity(w, http.StatusForbidden, "lan_only", false)
 			return
 		}
@@ -241,7 +254,8 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 		config.LaunchHosts = append(config.LaunchHosts, hosts...)
 	}
 	// A joined server's hosts open browser sessions from this Hub too.
-	for _, host := range homeJoinedLaunchHosts(root, time.Now()) {
+	config.LaunchDomains = homeJoinedLaunchHosts(root, time.Now())
+	for _, host := range config.LaunchDomains {
 		if !slices.Contains(config.LaunchHosts, host) {
 			config.LaunchHosts = append(config.LaunchHosts, host)
 		}
@@ -360,8 +374,8 @@ func registerHomeKombifySignInRoutes(mux *http.ServeMux, root string, options Ho
 
 // homeHubHost serves only the Hub host. The routers send nothing else here; a
 // request naming another host never reaches the identity routes.
-func homeHubHost(root string, next http.Handler) http.Handler {
-	setup := clientsetup.Handler(root)
+func homeHubHost(root string, credential []byte, next http.Handler) http.Handler {
+	setup := clientsetup.Handler(root, func(r *http.Request) bool { return homeHubLANGated(r, credential) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == clientsetup.Path || strings.HasPrefix(r.URL.Path, clientsetup.Path+"/") {
 			setup.ServeHTTP(w, r)

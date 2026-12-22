@@ -6,7 +6,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 )
 
 // LoadOwnedCoolifyServiceConfig resolves only an existing signed node service.

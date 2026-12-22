@@ -1,7 +1,9 @@
 package localevidence
 
 import (
+	"encoding/json"
 	"errors"
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -123,4 +125,69 @@ func BindPocketIDRuntime(workspace string, observed PocketIDRuntimeBinding) (Own
 		*p = observed
 		return nil
 	})
+}
+
+// pocketIDFirstApplyRelPath marks a PocketID this workspace started on a node
+// that had neither its container nor its data, until the owner is bound to it.
+const pocketIDFirstApplyRelPath = ".stackkit/evidence/pocketid-first-apply.json"
+
+type pocketIDFirstApply struct {
+	Project  string `json:"project"`
+	ImageRef string `json:"imageRef"`
+	// Signature binds the record to the established owner of this workspace.
+	Signature OwnerPolicyStateSignature `json:"signature"`
+}
+
+func pocketIDFirstApplyState(project, image string) []byte {
+	return []byte("stackkit.pocketid-first-apply/v1\x00" + project + "\x00" + image)
+}
+
+func MarkPocketIDFirstApply(workspace, project, image string) error {
+	path, err := confinedCustodyPath(workspace, pocketIDFirstApplyRelPath)
+	if err != nil {
+		return err
+	}
+	signature, err := SignOwnerPolicyState(workspace, pocketIDFirstApplyState(project, image))
+	if err != nil {
+		return err
+	}
+	return writePrivateJSON(path, pocketIDFirstApply{Project: project, ImageRef: image, Signature: signature})
+}
+
+// PocketIDFirstApplyPending reports whether this workspace started exactly this
+// provider and has not finished its first Apply.
+func PocketIDFirstApplyPending(workspace, project, image string) (bool, error) {
+	path, err := confinedCustodyPath(workspace, pocketIDFirstApplyRelPath)
+	if err != nil {
+		return false, err
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // fixed workspace evidence path
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := requirePrivateRuntimeFile(path); err != nil {
+		return false, err
+	}
+	var pending pocketIDFirstApply
+	if err := json.Unmarshal(raw, &pending); err != nil {
+		return false, errors.New("localevidence: invalid PocketID first Apply record")
+	}
+	if err := VerifyOwnerPolicyState(workspace, pocketIDFirstApplyState(pending.Project, pending.ImageRef), pending.Signature); err != nil {
+		return false, err
+	}
+	return pending.Project == project && pending.ImageRef == image, nil
+}
+
+func FinishPocketIDFirstApply(workspace string) error {
+	path, err := confinedCustodyPath(workspace, pocketIDFirstApplyRelPath)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
 }

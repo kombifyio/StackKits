@@ -1,0 +1,196 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-paperclip-runtime",
+  "workloadRef": "ai-control-plane",
+  "alternativeRef": "paperclip",
+  "release": "2026.916.1",
+  "entryComponent": "paperclip",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-control-plane",
+    "targetPort": 3100,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "paperclip-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Custody secret slot database-password for paperclip"
+    },
+    "session-secret": {
+      "purpose": "Custody secret slot session-secret for paperclip"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "paperclip",
+        "volumeRef": "home"
+      },
+      {
+        "componentRef": "paperclip-postgres",
+        "volumeRef": "database"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "paperclip-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "paperclip",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/paperclipai/paperclip:2026.916.1",
+        "digest": "sha256:a02ac35ac41df911af477422ea0e781cf41d2b2c600c66f0a5ac9d8c63f52c2c"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "-ec",
+        "export DATABASE_URL=\"$(node -e 'const u = new URL(\"postgres://paperclip@paperclip-postgres:5432/paperclip\"); u.password = require(\"fs\").readFileSync(process.env.STACKKIT_PAPERCLIP_DB_PASSWORD_FILE, \"utf8\"); process.stdout.write(u.href);')\"; export BETTER_AUTH_SECRET=\"$(cat \"$STACKKIT_SESSION_SECRET_FILE\")\"; unset STACKKIT_PAPERCLIP_DB_PASSWORD_FILE STACKKIT_SESSION_SECRET_FILE; exec /usr/bin/tini -- docker-entrypoint.sh node --import ./server/node_modules/tsx/dist/loader.mjs server/dist/index.js"
+      ],
+      "dependsOn": [
+        "paperclip-postgres"
+      ],
+      "environment": {
+        "HOST": "0.0.0.0",
+        "PAPERCLIP_DEPLOYMENT_EXPOSURE": "private",
+        "PAPERCLIP_DEPLOYMENT_MODE": "authenticated",
+        "PAPERCLIP_HIDDEN_SETTINGS": "instance.general.feedbackDataSharingPreference",
+        "PAPERCLIP_HOME": "/paperclip",
+        "PAPERCLIP_INSTANCE_ID": "default",
+        "PAPERCLIP_SETTING_DEFAULTS": "{\"feedbackDataSharingPreference\":\"not_allowed\"}",
+        "PORT": "3100",
+        "SERVE_UI": "true"
+      },
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "PAPERCLIP_ALLOWED_HOSTNAMES": "route-host"
+      },
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "STACKKIT_PAPERCLIP_DB_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "session-secret",
+          "target": "/run/secrets/session-secret",
+          "pathEnvironment": "STACKKIT_SESSION_SECRET_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "home",
+          "target": "/paperclip",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "paperclip-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/api/health",
+        "port": 3100
+      },
+      "resources": {
+        "memoryLimit": "4g",
+        "memoryReservation": "512m",
+        "cpus": 2
+      },
+      "labels": {},
+      "traits": {
+        "sandboxRuntime": {
+          "runtime": "runsc"
+        },
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    },
+    {
+      "id": "paperclip-postgres",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:17-alpine",
+        "digest": "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "paperclip",
+        "POSTGRES_USER": "paperclip"
+      },
+      "secretEnvironment": {
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "paperclip-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-U",
+          "paperclip",
+          "-d",
+          "paperclip"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

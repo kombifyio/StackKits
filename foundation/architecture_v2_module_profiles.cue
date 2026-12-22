@@ -41,17 +41,8 @@ _architectureV2CoreHostFloor: {
 	provenance: hostFloor: _architectureV2CoreComputeProfile.provenance.hostFloor
 }
 
-_architectureV2CloudCoreComputeProfile: _architectureV2CoreComputeProfile & {
-	description: "Cloud routing, owner identity, application management, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability."
-	components: ["router", "socket-proxy", "pocketid", "tinyauth", "coolify", "coolify-postgres", "coolify-redis", "coolify-realtime", "hub", "stackkit-server"]
-}
-_architectureV2CloudCoreComputeProfiles: {
-	standard: _architectureV2CloudCoreComputeProfile
-	high:     _architectureV2CloudCoreComputeProfile
-}
-
 _architectureV2CloudStandaloneCoreComputeProfile: #ModuleComputeProfileV2 & {
-	description:        "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify and Komodo are omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts."
+	description:        "Cloud routing, owner identity, public edge, the hub and the StackKits server with its MCP endpoint using standalone Compose. Coolify is omitted; public TLS, offsite backup and provider lifecycle remain separately owned contracts."
 	maturity:           "supported", executable: true, realization: "apply-ready"
 	platformManagement: "standalone"
 	hostFloor:          _architectureV2CoreComputeProfile.hostFloor
@@ -86,15 +77,6 @@ _architectureV2CloudJoinedCoreComputeProfile: #ModuleComputeProfileV2 & {
 }
 _architectureV2CloudJoinedCoreComputeProfiles: {
 	standard: _architectureV2CloudJoinedCoreComputeProfile
-}
-
-_architectureV2BasementCoreComputeProfile: _architectureV2CoreComputeProfile & {
-	description: "Local routing, owner identity, internal certificates, the site resolver, application management, backup agent, the hub and the StackKits server with its MCP endpoint. Standard and high have the same declared components and resource envelope; high does not claim additional capacity or availability."
-	components: ["router", "router-remote", "socket-proxy", "pocketid", "tinyauth", "step-ca", "lan-dns", "coolify", "coolify-postgres", "coolify-redis", "coolify-realtime", "kopia-agent", "hub", "stackkit-server"]
-}
-_architectureV2BasementCoreComputeProfiles: {
-	standard: _architectureV2BasementCoreComputeProfile
-	high:     _architectureV2BasementCoreComputeProfile
 }
 
 _architectureV2BasementStandaloneCoreComputeProfile: #ModuleComputeProfileV2 & {

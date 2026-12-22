@@ -17,12 +17,27 @@ import (
 
 const (
 	federationLinkProviderRef      = "stackkits-federation-link"
-	federationLinkModuleRef        = "stackkits-federation-link-runtime"
+	federationLinkModuleRef        = FederationLinkModuleRef
 	federationLinkUnitRef          = "executor-contract"
 	federationLinkOutputRef        = "modern/federation/link/executor-contract.json"
 	federationLinkArtifactPrefix   = "federation-link-executor-contract-instance-"
-	federationLinkHealthSourceRef  = "federation-link-health"
+	federationLinkHealthSourceRef  = FederationLinkHealthSourceRef
 	federationLinkMaxArtifactBytes = 256 << 10
+)
+
+// FederationLinkModuleRef names the link module, the owner of its runtime.
+const FederationLinkModuleRef = "stackkits-federation-link-runtime"
+
+// FederationLinkHealthSourceRef names the link module's health contract.
+const FederationLinkHealthSourceRef = "federation-link-health"
+
+// What an observation of the link proves. Configured is the result of Apply:
+// this node's interface, guard, peer route and lease match its custody, and
+// nothing is claimed about the peer. Handshake-verified is the result of
+// Verify: configured, and the peer authenticated recently.
+const (
+	FederationLinkConfigured        = "configured"
+	FederationLinkHandshakeVerified = "handshake-verified"
 )
 
 // FederationLinkApplyPolicy is the exact provider-free Site/node policy passed
@@ -50,6 +65,8 @@ type FederationLinkExpectation = FederationLinkApplyPolicy
 // FederationLinkObservation is a bounded local configuration/readback
 // receipt. It deliberately contains no address, endpoint, key, token,
 // provider handle, lease, or transport implementation detail.
+// PeerAuthenticated and OutboundEstablished are true only in an observation
+// that proved the handshake.
 type FederationLinkObservation struct {
 	PolicyDigest                    string   `json:"policyDigest"`
 	Status                          string   `json:"status"`
@@ -98,9 +115,12 @@ type FederationLinkObservation struct {
 	NewCrossSiteSessionsFailClosed  bool     `json:"newCrossSiteSessionsFailClosed"`
 }
 
+// FederationLinkOperations is the node-local link owner. Apply runs only
+// EstablishInterSiteLink, which also takes down links this node activated for
+// an earlier binding; it never waits for the peer, so either Site can apply
+// first. VerifyInterSiteLink changes nothing and requires the handshake.
 type FederationLinkOperations interface {
 	EstablishInterSiteLink(context.Context, FederationLinkApplyPolicy) (FederationLinkObservation, error)
-	RemoveObsoleteInterSiteLink(context.Context, FederationLinkExpectation) (FederationLinkObservation, error)
 	VerifyInterSiteLink(context.Context, FederationLinkExpectation) (FederationLinkObservation, error)
 }
 
@@ -157,39 +177,22 @@ func (e *FederationLinkExecutor) Execute(ctx context.Context, request runtimeexe
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("establish exact inter-Site link: %w", err)
 	}
 	establishedAt, err := federationLinkCheckedAt(e.now, evaluatedAt)
-	if err != nil || !validFederationLinkObservation(established, policy, "established", evaluatedAt, establishedAt) {
+	if err != nil || !validFederationLinkObservation(established, policy, FederationLinkConfigured, evaluatedAt, establishedAt) {
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("establish observation does not prove the exact federation link")
-	}
-
-	removed, err := e.operations.RemoveObsoleteInterSiteLink(ctx, cloneFederationLinkPolicy(policy))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("remove obsolete inter-Site link state: %w", err)
-	}
-	removedAt, err := federationLinkCheckedAt(e.now, establishedAt)
-	if err != nil || !validFederationLinkObservation(removed, policy, "obsolete-removed", evaluatedAt, removedAt) {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("removal observation does not prove exact federation link reconciliation")
-	}
-
-	verified, err := e.operations.VerifyInterSiteLink(ctx, cloneFederationLinkPolicy(policy))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("verify exact inter-Site link: %w", err)
-	}
-	verifiedAt, err := federationLinkCheckedAt(e.now, removedAt)
-	if err != nil || !validFederationLinkObservation(verified, policy, "ready", evaluatedAt, verifiedAt) {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("verification observation does not prove a fresh fail-closed federation link")
 	}
 
 	evidence, err := json.Marshal(struct {
 		SchemaVersion string                    `json:"schemaVersion"`
 		Establish     FederationLinkObservation `json:"establish"`
-		Remove        FederationLinkObservation `json:"remove"`
-		Verify        FederationLinkObservation `json:"verify"`
-	}{"stackkit.federation-link-evidence/v1", established, removed, verified})
+	}{"stackkit.federation-link-evidence/v2", established})
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("marshal federation link evidence: %w", err)
 	}
 	sum := sha256.Sum256(evidence)
 	digest := "sha256:" + hex.EncodeToString(sum[:])
+	// The executor contract has one post-apply success value. Here it means
+	// that this node enforces the link contract; projections show it as
+	// "configured", and only Verify speaks about the peer.
 	return runtimeexecutor.ExecutionOutcome{
 		Runtime: []runtimeexecutor.RuntimeOutcome{{
 			RequirementID: target.RequirementID, InstanceRef: target.InstanceRef,
@@ -207,8 +210,8 @@ func (e *FederationLinkExecutor) Execute(ctx context.Context, request runtimeexe
 func validateFederationLinkRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority FederationLinkAuthority, evaluatedAt time.Time) (runtimeexecutor.RuntimeTarget, runtimeexecutor.HealthTarget, FederationLinkApplyPolicy, error) {
 	emptyTarget, emptyHealth := runtimeexecutor.RuntimeTarget{}, runtimeexecutor.HealthTarget{}
 	if len(request.RuntimeTargets) != 1 || len(request.HealthTargets) != 1 ||
-		len(request.AccessBindings) != 0 || len(request.Artifacts) != 1 {
-		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("federation link executor requires exactly one runtime, one health target, one artifact, and no access binding")
+		len(request.AccessBindings) != 0 {
+		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("federation link executor requires exactly one runtime, one health target, and no access binding")
 	}
 	if !validCoreHostBootstrapDigest(request.RequestDigest) {
 		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("federation link executor requires the sealed request digest")
@@ -234,14 +237,19 @@ func validateFederationLinkRequest(request runtimeexecutor.ExecutionRequest, bin
 		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("runtime target does not bind the exact node-local federation link artifact")
 	}
 	health := request.HealthTargets[0]
-	if health.RequirementID != federationLinkHealthSourceRef+"/"+wantInstance ||
+	wantHealthRequirementID := "module-" + federationLinkModuleRef + "-" + federationLinkHealthSourceRef + "-node-" + binding.NodeRef
+	if health.RequirementID != wantHealthRequirementID ||
 		health.SourceRef != federationLinkHealthSourceRef || health.ContractHash != authority.HealthContractHash ||
 		health.Phase != "post-apply" || health.Kind != "contract" || health.TargetKind != "module" ||
 		health.TargetRef != federationLinkModuleRef || health.RouteRef != "" || health.BackendPoolRef != "" ||
 		!slices.Equal(health.SiteRefs, target.SiteRefs) || !slices.Equal(health.NodeRefs, target.NodeRefs) {
 		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, errors.New("health target is not the exact federation link postcondition")
 	}
-	artifact := request.Artifacts[0]
+	// The dispatcher keeps the plan metadata beside the owned artifact.
+	artifact, err := exactOwnedArtifactWithPlanMetadata(request.Artifacts, wantArtifactID)
+	if err != nil {
+		return emptyTarget, emptyHealth, FederationLinkApplyPolicy{}, fmt.Errorf("select federation link artifact: %w", err)
+	}
 	if artifact.ID != wantArtifactID || artifact.Kind != "native-config" || artifact.Format != "json" ||
 		artifact.Mode != "0640" || artifact.OwnerKind != "render-instance" || artifact.OwnerRef != wantInstance ||
 		artifact.OwnerContractHash != target.UnitContractHash || artifact.ProviderRef != federationLinkProviderRef ||
@@ -316,6 +324,8 @@ func federationLinkCheckedAt(now func() time.Time, notBefore time.Time) (time.Ti
 }
 
 func validFederationLinkObservation(observation FederationLinkObservation, expectation FederationLinkExpectation, status string, evaluatedAt, checkedAt time.Time) bool {
+	// Only a verified handshake may claim the peer, and it must.
+	peerProven := status == FederationLinkHandshakeVerified
 	if observation.PolicyDigest != expectation.PolicyDigest || observation.Status != status ||
 		observation.EvaluatedAt != expectation.EvaluatedAt ||
 		observation.StackID != expectation.StackID || observation.SiteRef != expectation.SiteRef ||
@@ -341,8 +351,8 @@ func validFederationLinkObservation(observation FederationLinkObservation, expec
 		observation.MaxStaleVerificationSeconds != expectation.Partition.MaxStaleVerificationSeconds ||
 		observation.LocalIdentityAuthorityAvailable != expectation.Partition.LocalIdentityAuthorityAvailable ||
 		observation.DenyNewCrossSiteSessions != expectation.Partition.DenyNewCrossSiteSessions ||
-		!observation.LocalAgentConfigured || !observation.PeerAuthenticated || !observation.CustodyVerified ||
-		!observation.AcceptsOnlyAuthenticatedPeers || !observation.OutboundEstablished ||
+		!observation.LocalAgentConfigured || observation.PeerAuthenticated != peerProven || !observation.CustodyVerified ||
+		!observation.AcceptsOnlyAuthenticatedPeers || observation.OutboundEstablished != peerProven ||
 		!observation.DeclaredFlowsOnly || !observation.DefaultDeny ||
 		observation.DefaultRouteAdvertised || observation.PrivateSubnetsAdvertised ||
 		observation.BroadRoutesAllowed || observation.GeneralLANAccess ||

@@ -526,10 +526,11 @@ func runUserList(cmd *cobra.Command, api householdAPI) error {
 	for _, user := range users {
 		if _, err = fmt.Fprintf(
 			cmd.OutOrStdout(),
-			"%s\t%s\t%s\n",
+			"%s\t%s\t%s\t%s\n",
 			user.Username,
 			user.Email,
 			user.DisplayName,
+			user.Status,
 		); err != nil {
 			return err
 		}

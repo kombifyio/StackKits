@@ -128,13 +128,15 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 			return fmt.Errorf("--no-recreate requires a verified live installation; refusing normal Apply")
 		}
 		return withLifecycleMutation(wd, "apply", func() error {
-			adopted, err := (opentofu.Runtime{WorkspaceRoot: wd}).ConvergeAdoptions(cmd.Context())
-			if err != nil {
+			return withCLINodeLease(wd, func() error {
+				adopted, err := (opentofu.Runtime{WorkspaceRoot: wd}).ConvergeAdoptions(cmd.Context())
+				if err != nil {
+					return err
+				}
+				err = writeCommandResult(cmd, "apply", map[string]any{"noRecreate": true, "planHash": report.PlanHash, "adopted": adopted})
+				machineResultWritten = err == nil
 				return err
-			}
-			err = writeCommandResult(cmd, "apply", map[string]any{"noRecreate": true, "planHash": report.PlanHash, "adopted": adopted})
-			machineResultWritten = err == nil
-			return err
+			})
 		})
 	}
 	if err := admitApplyBeforeDeployObservability(wd, specFile); err != nil {
@@ -148,12 +150,12 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	})
 	if handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Apply, applyOptions); handled {
 		if err == nil {
-			// The runtime converged: the local backup follows the re-signed
-			// Apply (an upgraded CLI re-signs it even for an unchanged spec)
-			// and the owner is set up in every application, as on every
-			// other execution path.
-			runApplyPostHook("backup-rebind", "Carrying forward local backup configuration", func() {
-				runAutomaticBackupRebind(cmd.Context(), wd)
+			// The runtime converged: the local backup is set up, or follows
+			// the re-signed Apply (an upgraded CLI re-signs it even for an
+			// unchanged spec), and the owner is set up in every application,
+			// as on every other execution path.
+			runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
+				runAutomaticBackupBaseline(cmd.Context(), wd)
 			})
 			var ownerOutcomes []automaticOwnerSetupOutcome
 			runApplyPostHook("owner-setup", "Setting up application owners", func() {
@@ -181,18 +183,7 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 		}
 		return err
 	}
-	if err := requireNativeV2StackSpec(wd, specFile, architectureV2Apply); err != nil {
-		return err
-	}
-	// The Architecture v2 gate owns execution for every StackSpec it can
-	// classify, and the admission above proves the file exists. Reaching this
-	// point therefore means the spec is present but unreadable as either
-	// canonical v2 or bounded v1 compatibility input, so no execution
-	// authority admits it. Fail closed instead of inferring one.
-	return fmt.Errorf(
-		"apply: StackSpec %s exists but could not be classified for execution; repair the file or recreate it with stackkit init",
-		specFile,
-	)
+	return unclassifiedStackSpecError(wd, specFile, architectureV2Apply)
 }
 
 // Completion means the hook returned, not that its best-effort work succeeded.

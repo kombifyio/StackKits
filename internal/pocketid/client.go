@@ -496,6 +496,33 @@ func (c *Client) UpdateUserGroups(ctx context.Context, userID string, groupIDs [
 	return &user, nil
 }
 
+// EnableUser lifts the suspension of one account and returns the server
+// readback. Every other profile field keeps its value; groups are not part of
+// this request. An administrator is refused.
+func (c *Client) EnableUser(ctx context.Context, userID string) (*User, error) {
+	user, err := c.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.IsAdmin {
+		return nil, errors.New("enable user: an administrator is not enabled this way")
+	}
+	if !user.Disabled {
+		return user, nil
+	}
+	body := map[string]any{
+		"username": user.Username, "firstName": user.FirstName, "lastName": user.LastName, "displayName": user.DisplayName,
+		"isAdmin": false, "emailVerified": user.EmailVerified, "disabled": false,
+	}
+	if user.Email != "" {
+		body["email"] = user.Email
+	}
+	if err := c.do(ctx, http.MethodPut, "/api/admin/users/"+user.ID, body, nil); err != nil {
+		return nil, fmt.Errorf("enable user %q: %w", user.ID, err)
+	}
+	return c.GetUser(ctx, user.ID)
+}
+
 // userCreateResp tolerates email being either string, null, or absent.
 type userCreateResp struct {
 	ID          string  `json:"id"`
@@ -765,6 +792,69 @@ func (c *Client) GetOIDCClient(ctx context.Context, clientID string) (*OIDCClien
 		return nil, fmt.Errorf("get oidc client %q: %w", clientID, err)
 	}
 	return &client, nil
+}
+
+// ListOIDCClientIDs returns the id of every registered client. Like ListUsers it
+// fails closed on a changing, repeated or incomplete collection.
+func (c *Client) ListOIDCClientIDs(ctx context.Context) ([]string, error) {
+	result := []string{}
+	seen := map[string]bool{}
+	expected := int64(-1)
+	for page := 1; ; page++ {
+		var response struct {
+			Data []struct {
+				ID string `json:"id"`
+			} `json:"data"`
+			Pagination struct {
+				CurrentPage int   `json:"currentPage"`
+				TotalPages  int   `json:"totalPages"`
+				TotalItems  int64 `json:"totalItems"`
+			} `json:"pagination"`
+		}
+		path := fmt.Sprintf("/api/admin/clients?pagination%%5Blimit%%5D=100&pagination%%5Bpage%%5D=%d&sort%%5Bcolumn%%5D=name&sort%%5Bdirection%%5D=asc", page)
+		if err := c.do(ctx, http.MethodGet, path, nil, &response); err != nil {
+			return nil, fmt.Errorf("list oidc clients: %w", err)
+		}
+		if expected == -1 {
+			expected = response.Pagination.TotalItems
+		}
+		if response.Pagination.CurrentPage != page || response.Pagination.TotalItems != expected || expected < 0 {
+			return nil, errors.New("list oidc clients: the collection changed or its pagination is invalid")
+		}
+		for _, client := range response.Data {
+			if client.ID == "" || seen[client.ID] {
+				return nil, errors.New("list oidc clients: invalid or repeated client in paginated response")
+			}
+			seen[client.ID] = true
+			result = append(result, client.ID)
+		}
+		if page >= response.Pagination.TotalPages {
+			if int64(len(result)) != expected {
+				return nil, errors.New("list oidc clients: incomplete paginated response")
+			}
+			return result, nil
+		}
+	}
+}
+
+// DeleteOIDCClient removes one client with its secrets; no one signs in through
+// it afterwards. A client that is already gone is a success.
+func (c *Client) DeleteOIDCClient(ctx context.Context, clientID string) error {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" || strings.ContainsAny(clientID, "/?#") {
+		return errors.New("delete oidc client: id is invalid")
+	}
+	if err := c.do(ctx, http.MethodDelete, "/api/admin/clients/"+clientID, nil, nil); err != nil {
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
+			return nil
+		}
+		return fmt.Errorf("delete oidc client %q: %w", clientID, err)
+	}
+	if _, err := c.GetOIDCClient(ctx, clientID); !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("delete oidc client %q: Pocket ID still answers for it", clientID)
+	}
+	return nil
 }
 
 // CreateOIDCClientSecret adds a secret to the confidential client. The raw

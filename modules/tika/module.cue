@@ -79,12 +79,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-tika-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-tika-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-documents"
 	alternativeRef: "tika"
 	release:        "4.0.0-1"
 	entryComponent: "tika"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
+	route: {
+		serviceRef:        "ai-documents"
+		targetPort:        9998
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "tika-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
 	secrets: {}
 	networks: {
 		"tika-internal": {}
@@ -101,7 +110,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/tika", port: 9998}
 			resources: {memoryLimit: "2g", memoryReservation: "512m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

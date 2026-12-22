@@ -39,10 +39,10 @@ type NextcloudOIDCHost interface {
 	Status(context.Context) (NextcloudStatus, error)
 	AppList(context.Context) (NextcloudAppList, error)
 	HasCABundle(context.Context, string) error
-	CheckOIDCProvider(context.Context, string) error
+	CheckOIDCProvider(ctx context.Context, issuer, clientID string) error
 	InstallOIDCAppArchive(context.Context, []byte) error
 	EnableOIDCApp(context.Context) error
-	ConfigureOIDC(context.Context, string, []byte) error
+	ConfigureOIDC(ctx context.Context, issuer, clientID string, clientSecret []byte) error
 }
 
 // NextcloudOIDCRequest is the plan-bound native OIDC setup input. The client
@@ -91,8 +91,8 @@ func SetupNextcloudOIDC(ctx context.Context, host NextcloudOIDCHost, httpClient 
 	if err != nil {
 		return NextcloudOIDCResult{}, err
 	}
-	if req.ClientID != NextcloudOIDCClientID {
-		return NextcloudOIDCResult{}, fmt.Errorf("Nextcloud OIDC client ID %q differs from the governed %q client", req.ClientID, NextcloudOIDCClientID)
+	if !IsApplicationSignInClient(req.ClientID, "files") {
+		return NextcloudOIDCResult{}, fmt.Errorf("Nextcloud OIDC client ID %q is not the governed client of this application", req.ClientID)
 	}
 	caBundlePath := strings.TrimSpace(req.CABundlePath)
 	if caBundlePath == "" {
@@ -125,7 +125,7 @@ func SetupNextcloudOIDC(ctx context.Context, host NextcloudOIDCHost, httpClient 
 	if _, conflict := apps.Enabled["user_oidc"]; conflict {
 		return NextcloudOIDCResult{}, errors.New("an existing Nextcloud user_oidc identity backend needs an explicit migration before enabling OpenID Connect Login")
 	}
-	if err := host.CheckOIDCProvider(ctx, issuerOrigin); err != nil {
+	if err := host.CheckOIDCProvider(ctx, issuerOrigin, req.ClientID); err != nil {
 		return NextcloudOIDCResult{}, err
 	}
 	installedFresh, existingPreserved := false, false
@@ -162,14 +162,14 @@ func SetupNextcloudOIDC(ctx context.Context, host NextcloudOIDCHost, httpClient 
 		installedFresh = true
 	}
 
-	if err := host.ConfigureOIDC(ctx, issuerOrigin, req.ClientSecret); err != nil {
+	if err := host.ConfigureOIDC(ctx, issuerOrigin, req.ClientID, req.ClientSecret); err != nil {
 		return NextcloudOIDCResult{}, err
 	}
 	apps, err = host.AppList(ctx)
 	if err != nil || compareSemver(apps.Enabled[NextcloudOIDCAppID], NextcloudOIDCPinnedVersion) < 0 {
 		return NextcloudOIDCResult{}, errors.New("Nextcloud did not report the expected enabled oidc_login app")
 	}
-	callbackURL, err := verifyNextcloudOIDCLoginInitiation(ctx, httpClient, base, nextcloudHost, nextcloudOrigin, issuerHost)
+	callbackURL, err := verifyNextcloudOIDCLoginInitiation(ctx, httpClient, base, nextcloudHost, nextcloudOrigin, issuerHost, req.ClientID)
 	if err != nil {
 		return NextcloudOIDCResult{}, err
 	}
@@ -184,7 +184,7 @@ func verifyNextcloudOIDCLoginInitiation(
 	ctx context.Context,
 	client *http.Client,
 	base *url.URL,
-	nextcloudHost, nextcloudOrigin, issuerHost string,
+	nextcloudHost, nextcloudOrigin, issuerHost, clientID string,
 ) (string, error) {
 	session := &http.Client{
 		Transport:     client.Transport,
@@ -213,7 +213,7 @@ func verifyNextcloudOIDCLoginInitiation(
 		return "", errors.New("Nextcloud OIDC login initiation redirected outside the governed Pocket ID HTTPS issuer")
 	}
 	query := parsed.Query()
-	if query.Get("client_id") != NextcloudOIDCClientID ||
+	if query.Get("client_id") != clientID ||
 		query.Get("response_type") != "code" ||
 		query.Get("code_challenge_method") != "S256" ||
 		query.Get("state") == "" || len(query.Get("code_challenge")) != 43 {

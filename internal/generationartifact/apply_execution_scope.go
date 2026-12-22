@@ -23,11 +23,13 @@ type ApplyExecutionScopeBinding struct {
 }
 
 // ApplyExecutionScope selects the runtime targets one host executes from a
-// multi-host plan. A target whose owner is in DispatchedOwnerRefs runs only
-// through the authority's execution channel dispatch (remote-only process
-// owners); every other target runs on the host whose tuple it names. The
+// multi-host plan. Every target runs on the host whose tuple it names. A target
+// whose owner is in DispatchedOwnerRefs is a remote-only process owner: the
+// host it names dispatches it through its own execution channel, and the
+// authority also dispatches it for a node no certified member holds. The
 // authority lists the certified Members whose targets it leaves to them, so a
-// target that belongs to no host fails closed instead of silently vanishing.
+// target that belongs to no host fails closed instead of silently vanishing,
+// and no host dispatches into another host's node.
 type ApplyExecutionScope struct {
 	Role                string                       `json:"role"`
 	StackID             string                       `json:"stackId"`
@@ -51,10 +53,18 @@ func (s ApplyExecutionScope) Includes(requirement ApplyRuntimeRequirement) bool 
 	if len(requirement.SiteRefs) != 1 || len(requirement.NodeRefs) != 1 {
 		return false
 	}
-	if containsSortedString(s.DispatchedOwnerRefs, requirement.OwnerRef) {
-		return s.Role == ApplyExecutionRoleAuthority
+	if requirement.SiteRefs[0] == s.Local.SiteRef && requirement.NodeRefs[0] == s.Local.NodeRef {
+		return true
 	}
-	return requirement.SiteRefs[0] == s.Local.SiteRef && requirement.NodeRefs[0] == s.Local.NodeRef
+	if s.Role != ApplyExecutionRoleAuthority || !containsSortedString(s.DispatchedOwnerRefs, requirement.OwnerRef) {
+		return false
+	}
+	for _, member := range s.Members {
+		if member.SiteRef == requirement.SiteRefs[0] && member.NodeRef == requirement.NodeRefs[0] {
+			return false
+		}
+	}
+	return true
 }
 
 // Validate checks the closed scope shape. Plan-dependent rules are checked by

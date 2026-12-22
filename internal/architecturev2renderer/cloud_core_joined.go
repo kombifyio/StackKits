@@ -64,13 +64,9 @@ func CloudJoinedCoreTerramateRendererContract() RendererContract {
 
 var cloudJoinedCoreComponentsJSON = sync.OnceValue(func() string {
 	return filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
-		"pocketid":         {},
-		"tinyauth":         {},
-		"coolify":          {},
-		"coolify-postgres": {},
-		"coolify-redis":    {},
-		"coolify-realtime": {},
-		"hub":              {},
+		"pocketid": {},
+		"tinyauth": {},
+		"hub":      {},
 	})
 })
 
@@ -84,27 +80,15 @@ var cloudJoinedCoreCompose = sync.OnceValue(buildCloudJoinedCoreCompose)
 // shared project name behind.
 func buildCloudJoinedCoreCompose() string {
 	compose := filterCloudComposeMapping(cloudCoreCompose, "services", map[string]struct{}{
-		"pocketid":         {},
-		"tinyauth":         {},
-		"coolify":          {},
-		"coolify-postgres": {},
-		"coolify-redis":    {},
-		"coolify-realtime": {},
-		"hub":              {},
-		"stackkit-server":  {},
+		"pocketid":        {},
+		"tinyauth":        {},
+		"hub":             {},
+		"stackkit-server": {},
 	})
 	compose = filterCloudComposeMapping(compose, "volumes", map[string]struct{}{
-		"pocketid-data":         {},
-		"pocketid-cache":        {},
-		"tinyauth-data":         {},
-		"coolify-data":          {},
-		"coolify-ssh":           {},
-		"coolify-applications":  {},
-		"coolify-databases":     {},
-		"coolify-services":      {},
-		"coolify-backups":       {},
-		"coolify-postgres-data": {},
-		"coolify-redis-data":    {},
+		"pocketid-data":  {},
+		"pocketid-cache": {},
+		"tinyauth-data":  {},
 	})
 	for _, replacement := range []struct{ old, new string }{
 		{"name: stackkit-cloud-core\n", "name: " + cloudJoinedCoreComposeProjectName + "\n"},

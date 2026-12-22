@@ -101,7 +101,7 @@ Contract: foundation.#ModuleContract & {
 		}
 
 		// Matches the generated rollout: the kombify-point router gets the
-		// tinyauth middleware when TinyAuth is enabled (basement-kit/templates/simple/main.tf).
+		// tinyauth middleware when TinyAuth is enabled.
 		accessPolicy: {
 			outerAuth: "tinyauth-pocketid"
 			appAuth:   "none"

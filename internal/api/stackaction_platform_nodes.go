@@ -12,7 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/fallback/platformdeploy"
+	"github.com/kombifyio/stackkits/internal/extensions/coolify/platformdeploy"
 	sshpin "github.com/kombifyio/stackkits/internal/ssh"
 	stackaction "github.com/kombifyio/stackkits/internal/stackaction"
 )
@@ -205,14 +205,10 @@ func runtimePlatformDeployNodesStackAction(ctx context.Context, nodes []stackact
 			if err != nil {
 				return nil, pinChecks, fmt.Errorf("invalid platform node %q onboarding_ref: %w", node.Name, err)
 			}
-			onboarding, err := resolver.ResolveNodeOnboarding(ctx, *onboardingRef)
-			if err != nil {
+			if _, err := resolver.ResolveNodeOnboarding(ctx, *onboardingRef); err != nil {
 				return nil, pinChecks, fmt.Errorf("resolve platform node %q onboarding ref: %w", node.Name, err)
 			}
-			bootstrap = &platformdeploy.NodeBootstrap{
-				KomodoCoreAddress:   node.Bootstrap.KomodoCoreAddress,
-				KomodoOnboardingKey: strings.TrimSpace(onboarding.OnboardingKey),
-			}
+			bootstrap = &platformdeploy.NodeBootstrap{}
 			if node.Bootstrap.SSH != nil {
 				accessRef, err := normalizeStackActionReference(node.Bootstrap.SSH.AccessProfileRef, stackActionScopeRuntimeSSH, time.Now())
 				if err != nil {
@@ -264,7 +260,6 @@ func clearRuntimePlatformDeployNodeSecrets(nodes []platformdeploy.SupplementalNo
 		if nodes[index].Bootstrap == nil {
 			continue
 		}
-		nodes[index].Bootstrap.KomodoOnboardingKey = ""
 		if nodes[index].Bootstrap.SSH != nil {
 			nodes[index].Bootstrap.SSH.PrivateKey = ""
 		}

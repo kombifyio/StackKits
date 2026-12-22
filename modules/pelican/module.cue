@@ -155,14 +155,14 @@ Contract: foundation.#ModuleContract & {
 	}
 }
 
-// AppModuleV3 is the #AppModuleV3 declaration of pelican (ADR-0055 Phase 2A).
+// AppModuleV3 is the #AppModuleV3 declaration of Pelican (ADR-0055).
 AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-pelican-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-pelican-runtime"
 	workloadRef:    "game"
 	alternativeRef: "pelican"
-	release:        "v1.0.0-beta38"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "panel"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: requiredSafetyInit: ["panel-bootstrap"]
@@ -170,49 +170,71 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		serviceRef:        "game"
 		targetPort:        80
 		upstreamProtocol:  "http"
-		ingressAuth:       "forward-auth"
-		healthRef:         "pelican-http"
+		ingressAuth:       "native"
+		healthRef:         "pelican-panel-http"
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
-	secrets: {}
+	secrets: {
+		"app-key": purpose:             "Application key of the Panel"
+		"application-api-key": purpose: "Application key of the setup action"
+		"client-api-key": purpose:      "The owner's client key"
+		"owner-password": purpose:      "Password of the owner account the bootstrap creates"
+	}
+	// The startup files carry no secret; custody values arrive as secret files.
+	let _files = [
+		{target: "/stackkit/credentials.sh", configRendererRef: "config/pelican-credentials"},
+		{target: "/stackkit/panel-entrypoint.sh", configRendererRef: "config/pelican-panel-entrypoint"},
+		{target: "/etc/caddy/Caddyfile", configRendererRef: "config/pelican-caddyfile"},
+		{target: "/stackkit/bootstrap.sh", configRendererRef: "config/pelican-bootstrap-script"},
+		{target: "/stackkit/bootstrap.php", configRendererRef: "config/pelican-bootstrap-php"},
+		{target: "/stackkit/eggs/minecraft-java-vanilla.json", configRendererRef: "config/game-egg-minecraft-java-vanilla"},
+		{target: "/stackkit/eggs/minecraft-java-paper.json", configRendererRef: "config/game-egg-minecraft-java-paper"},
+		{target: "/stackkit/eggs/minecraft-bedrock.json", configRendererRef: "config/game-egg-minecraft-bedrock"},
+		{target: "/stackkit/eggs/terraria-vanilla.json", configRendererRef: "config/game-egg-terraria-vanilla"},
+		{target: "/stackkit/eggs/valheim-vanilla.json", configRendererRef: "config/game-egg-valheim-vanilla"},
+	]
+	configFiles: [for ref in ["panel", "panel-bootstrap"] for file in _files if file.target != "/etc/caddy/Caddyfile" || ref == "panel" {componentRef: ref, file}]
 	backup: {
 		volumes: [
 			{componentRef: "panel", volumeRef: "data"},
-			{componentRef: "panel-bootstrap", volumeRef: "panel-data"},
-			{componentRef: "panel-bootstrap", volumeRef: "data"},
 			{componentRef: "wings", volumeRef: "data"},
 		]
 		hookRef:  "hook/quiesce-stop"
 		probeRef: "probe/http-status"
 	}
-	networks: {
-		"game-internal": {}
-	}
+	networks: "game-internal": {}
 	components: [
 		{
-			id:        "panel"
-			role:      "application"
-			lifecycle: "daemon"
-			image:     _images["panel"]
+			id:         "panel"
+			role:       "application"
+			lifecycle:  "daemon"
+			image:      _images["panel"]
+			stopSignal: "SIGTERM"
 			entrypoint: ["/bin/ash", "/stackkit/panel-entrypoint.sh"]
 			command: ["supervisord", "-n", "-c", "/etc/supervisord.conf"]
-			stopSignal: "SIGTERM"
 			environment: {
-				APP_DEBUG: "false"
-				APP_ENV: "production"
-				APP_INSTALLED: "true"
-				APP_TIMEZONE: "UTC"
-				BEHIND_PROXY: "true"
-				CACHE_STORE: "file"
-				DB_CONNECTION: "sqlite"
-				MAIL_MAILER: "log"
+				APP_DEBUG:        "false"
+				APP_ENV:          "production"
+				APP_INSTALLED:    "true"
+				APP_TIMEZONE:     "UTC"
+				BEHIND_PROXY:     "true"
+				CACHE_STORE:      "file"
+				DB_CONNECTION:    "sqlite"
+				MAIL_MAILER:      "log"
 				PHP_INI_SCAN_DIR: ":/tmp/stackkit/php"
 				QUEUE_CONNECTION: "database"
-				SESSION_DRIVER: "file"
-				TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+				SESSION_DRIVER:   "file"
+				TRUSTED_PROXIES:  "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+			}
+			environmentFromRoute: {
+				APP_URL:             "https-base-url"
+				STACKKIT_ROUTE_HOST: "route-host"
 			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "app-key", target: "/run/secrets/app-key", pathEnvironment: "STACKKIT_APP_KEY_FILE", uid: 82, gid: 82},
+			]
 			volumes: [
 				{id: "data", target: "/pelican-data", class: "persistent", backup: true},
 				{id: "caddy", target: "/etc/caddy", class: "cache"},
@@ -222,36 +244,52 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/up", port: 80}
 			resources: {memoryLimit: "1g", memoryReservation: "256m"}
 			labels: {}
-			traits: {}
+			traits: {
+				routeHostLoopback: true
+			}
 		},
 		{
-			id:        "panel-bootstrap"
-			role:      "database-init"
-			lifecycle: "one-shot"
-			image:     _images["panel-bootstrap"]
+			id:         "panel-bootstrap"
+			role:       "database-init"
+			lifecycle:  "one-shot"
+			image:      _images["panel-bootstrap"]
+			stopSignal: "SIGTERM"
 			entrypoint: ["/bin/ash"]
 			command: ["/stackkit/bootstrap.sh"]
-			stopSignal: "SIGTERM"
 			dependsOn: ["panel"]
 			environment: {
-				APP_DEBUG: "false"
-				APP_ENV: "production"
-				APP_INSTALLED: "true"
-				APP_TIMEZONE: "UTC"
-				BEHIND_PROXY: "true"
-				CACHE_STORE: "file"
-				DB_CONNECTION: "sqlite"
-				MAIL_MAILER: "log"
+				APP_DEBUG:        "false"
+				APP_ENV:          "production"
+				APP_INSTALLED:    "true"
+				APP_TIMEZONE:     "UTC"
+				BEHIND_PROXY:     "true"
+				CACHE_STORE:      "file"
+				DB_CONNECTION:    "sqlite"
+				MAIL_MAILER:      "log"
 				PHP_INI_SCAN_DIR: ":/tmp/stackkit/php"
 				QUEUE_CONNECTION: "database"
-				SESSION_DRIVER: "file"
-				TRUSTED_PROXIES: "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+				SESSION_DRIVER:   "file"
+				TRUSTED_PROXIES:  "10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
+			}
+			environmentFromRoute: {
+				APP_URL:               "https-base-url"
+				STACKKIT_PANEL_ORIGIN: "https-base-url"
+				STACKKIT_ROUTE_HOST:   "route-host"
+			}
+			ownerEnvironment: {
+				STACKKIT_OWNER_EMAIL: "email"
 			}
 			secretEnvironment: {}
+			secretFiles: [
+				{slot: "app-key", target: "/run/secrets/app-key", pathEnvironment: "STACKKIT_APP_KEY_FILE", uid: 0, gid: 0},
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKIT_OWNER_PASSWORD_FILE", uid: 0, gid: 0},
+				{slot: "application-api-key", target: "/run/secrets/application-api-key", pathEnvironment: "STACKKIT_APPLICATION_API_KEY_FILE", uid: 0, gid: 0},
+				{slot: "client-api-key", target: "/run/secrets/client-api-key", pathEnvironment: "STACKKIT_CLIENT_API_KEY_FILE", uid: 0, gid: 0},
+			]
 			volumes: [
 				{id: "stackkit", target: "/stackkit", class: "cache"},
-				{id: "panel-data", target: "/pelican-data", class: "persistent", backup: true},
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
+				{id: "panel-data", target: "/pelican-data", class: "persistent", backup: true, sharedFrom: {componentRef: "panel", volumeRef: "data"}},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, sharedFrom: {componentRef: "wings", volumeRef: "data"}},
 			]
 			networks: ["game-internal"]
 			health: {kind: "completion"}
@@ -267,18 +305,18 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			command: ["/usr/bin/wings", "--config", "/stackkit/game-data/config.yml"]
 			dependsOn: ["panel-bootstrap"]
 			environment: {
-				TZ: "UTC"
-				WINGS_GID: "988"
-				WINGS_UID: "988"
+				TZ:             "UTC"
+				WINGS_GID:      "988"
+				WINGS_UID:      "988"
 				WINGS_USERNAME: "pelican"
 			}
 			secretEnvironment: {}
 			volumes: [
-				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true},
+				{id: "data", target: "/stackkit/game-data", class: "persistent", backup: true, selfPath: true},
 				{id: "logs", target: "/var/log/pelican", class: "cache"},
 			]
 			networks: ["game-internal"]
-			health: {kind: "completion"}
+			health: {kind: "image"}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
 			traits: {

@@ -74,9 +74,7 @@ func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peer
 	go keepHomeAccountGroupsCurrent(ctx, absolute)
 	go keepHomeLANCertificateCurrent(ctx, absolute)
 	go keepHomePublicCertificateCurrent(ctx, absolute)
-	if err := SyncRecoveryNoticeProjection(absolute); err != nil {
-		slog.Warn("recovery notices were not projected", "error", err)
-	}
+	go keepRecoveryNoticesPublished(ctx, absolute)
 	server := &http.Server{
 		Handler: homeSignerHandler(absolute), ReadHeaderTimeout: homeSignerReadHeaderTimeout,
 		ReadTimeout: homeSignerRequestTimeout, WriteTimeout: homeSignerRequestTimeout, MaxHeaderBytes: 16 << 10,

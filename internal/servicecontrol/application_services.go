@@ -71,7 +71,7 @@ func (p servicePlanProjection) applicationServiceControls(declared []serviceDefi
 	result := make([]serviceDefinition, 0)
 	for _, workload := range p.Workloads {
 		adapterID := workload.Alternative.Runtime.Adapter.ID
-		if (adapterID != standaloneComposeRuntimeAdapter && adapterID != "komodo" && adapterID != "coolify" && adapterID != dokployServiceAdapter) || len(workload.NodeRefs) != 1 {
+		if (adapterID != standaloneComposeRuntimeAdapter && adapterID != "coolify") || len(workload.NodeRefs) != 1 {
 			continue
 		}
 		serviceRef := workload.Alternative.Route.ServiceRef
@@ -106,7 +106,7 @@ func (p servicePlanProjection) applicationServiceControls(declared []serviceDefi
 		taken["key\x00"+workload.ID] = struct{}{}
 		taken["ref\x00"+serviceRef] = struct{}{}
 		controlAdapter := applicationComposeAdapter
-		if adapterID == "komodo" || adapterID == "coolify" || adapterID == dokployServiceAdapter {
+		if adapterID == "coolify" {
 			controlAdapter = adapterID
 		}
 		actions := []string{ActionLogs, ActionRestart, ActionStart, ActionStop}

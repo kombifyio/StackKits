@@ -1,6 +1,7 @@
 package backuplifecycle
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -21,6 +22,18 @@ func LoadSnapshotAnchor(workspaceRoot, anchorID string) (SnapshotAnchor, error) 
 		return SnapshotAnchor{}, fmt.Errorf("backuplifecycle: close snapshot anchor workspace: %w", err)
 	}
 	return (&Service{workspaceRoot: absolute}).loadStoredSnapshotAnchor(anchorID)
+}
+
+// HasSnapshotAnchor reports whether any snapshot receipt exists in this
+// workspace. It reads names only; a caller that relies on a receipt loads and
+// verifies it.
+func HasSnapshotAnchor(workspaceRoot string) (bool, error) {
+	absolute, err := filepath.Abs(workspaceRoot)
+	if err != nil {
+		return false, err
+	}
+	ids, err := (&Service{workspaceRoot: absolute}).historyIDs(context.Background(), anchorDirectory)
+	return len(ids) != 0, err
 }
 
 // SnapshotAnchorEvidenceRef returns the owner-custody path derived solely from

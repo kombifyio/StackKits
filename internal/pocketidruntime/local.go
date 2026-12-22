@@ -304,6 +304,10 @@ func prepareVolumes(ctx context.Context, items []container, project string, requ
 		}
 		args = append(args, "--mount", "type=volume,source="+name+",target=/app/"+dir+",volume-nocopy")
 	}
+	// Before the ownership helper, which also covers what this leaves.
+	if err := releaseUpstreamSchemaVersion(ctx, project); err != nil {
+		return err
+	}
 	// Never mount custody or pass the encryption key. Do not follow
 	// symlinks or rewrite already owned entries.
 	args = append(args, OwnershipHelperImage,
@@ -375,7 +379,17 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 	if err != nil {
 		return err
 	}
-	if old != nil && bindingMissing {
+	running := old != nil && old.State.Running && !old.State.Restarting && !old.State.Dead && old.Config.Image == image && hasRootlessCache(old, project)
+	firstApply, err := localevidence.PocketIDFirstApplyPending(workspace, project, image)
+	if err != nil {
+		return err
+	}
+	// A first Apply that failed after Compose started this provider and before
+	// the owner was bound resumes here. The record proves that this workspace
+	// started it on empty storage; a lost binding or another workspace's
+	// provider has none and stays refused.
+	resumesFirstApply := bindingMissing && firstApply && keepQualified && running && officialV3
+	if old != nil && bindingMissing && !resumesFirstApply {
 		return errors.New("PocketID existing provider requires its owner installation binding before transition")
 	}
 	if old != nil {
@@ -383,7 +397,6 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 			return err
 		}
 	}
-	running := old != nil && old.State.Running && !old.State.Restarting && !old.State.Dead && old.Config.Image == image && hasRootlessCache(old, project)
 	if running && previous != nil && previous.Ready && previous.ImageRef == image && previous.ContainerID == old.ID && previous.StartedAt == old.State.StartedAt && previous.ImageID == old.Image {
 		return nil // Reconcile the same running incarnation without a needless restart.
 	}
@@ -395,10 +408,24 @@ func prepare(ctx context.Context, workspace, project string, definition []byte, 
 			return nil
 		}
 	}
+	if resumesFirstApply {
+		return errors.New("PocketID existing provider requires its owner installation binding before transition")
+	}
 	if err := localevidence.InvalidatePocketIDRuntime(workspace); err != nil {
 		return err
 	}
 	if old == nil {
+		if bindingMissing && !firstApply && keepQualified && officialV3 {
+			data, err := docker(ctx, "volume", "ls", "--quiet", "--filter", "name=^"+project+"_pocketid-data$")
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(string(data)) == "" {
+				if err := localevidence.MarkPocketIDFirstApply(workspace, project, image); err != nil {
+					return err
+				}
+			}
+		}
 		return prepareVolumes(ctx, items, project, previous != nil && (previous.Volume != "" || previous.PreviousContainerID != ""))
 	}
 	if _, err := docker(ctx, "container", "update", "--restart=no", old.ID); err != nil {
@@ -475,21 +502,45 @@ func Complete(ctx context.Context, workspace, project string, definition []byte,
 	if err != nil || strings.TrimSpace(string(raw)) != current.Image {
 		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID image content differs from selected immutable reference")
 	}
-	if upstreamV3(image) {
-		return installed, nil // The upstream Cloud provider has no membership CAS contract.
+	contract := ""
+	if managedImage(image) {
+		if contract, err = membershipContract(ctx, workspace); err != nil {
+			return localevidence.OwnerRuntimeBinding{}, err
+		}
+	} else if installed.PocketIDRuntime == nil {
+		// The owner binding digest leaves the container out only once one is
+		// bound. The upstream Cloud provider, which has no membership contract,
+		// is therefore bound in the first Apply: a later restore replaces the
+		// container, and the owner must keep its digest. An installation
+		// recorded without a bound container keeps the digest it has.
+		first, err := localevidence.PocketIDFirstApplyPending(workspace, project, image)
+		if err != nil {
+			return localevidence.OwnerRuntimeBinding{}, err
+		}
+		if !first {
+			return installed, nil
+		}
 	}
-	key, err := localevidence.ReadBasementRuntimePocketIDAdminKey(workspace)
+	bound, err := localevidence.BindPocketIDRuntime(workspace, localevidence.PocketIDRuntimeBinding{Project: project, ContainerID: current.ID, ImageRef: image, ImageID: current.Image, StartedAt: current.State.StartedAt, Volume: volume, Contract: contract, Ready: true})
 	if err != nil {
 		return localevidence.OwnerRuntimeBinding{}, err
 	}
-	contract := ""
-	err = pocketid.NewClient("http://127.0.0.1:1411", key).RequireMembershipCAS(ctx)
-	if err == nil {
-		contract = pocketid.MembershipContract
-	} else if !errors.Is(err, pocketid.ErrNotFound) {
-		return localevidence.OwnerRuntimeBinding{}, errors.New("PocketID authenticated capability unavailable")
+	return bound, localevidence.FinishPocketIDFirstApply(workspace)
+}
+
+func membershipContract(ctx context.Context, workspace string) (string, error) {
+	key, err := localevidence.ReadBasementRuntimePocketIDAdminKey(workspace)
+	if err != nil {
+		return "", err
 	}
-	return localevidence.BindPocketIDRuntime(workspace, localevidence.PocketIDRuntimeBinding{Project: project, ContainerID: current.ID, ImageRef: image, ImageID: current.Image, StartedAt: current.State.StartedAt, Volume: volume, Contract: contract, Ready: true})
+	err = pocketid.NewClient("http://127.0.0.1:1411", key).RequireMembershipCAS(ctx)
+	if errors.Is(err, pocketid.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", errors.New("PocketID authenticated capability unavailable")
+	}
+	return pocketid.MembershipContract, nil
 }
 
 // Require is called by the managed receiver before any provider effect. It

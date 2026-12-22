@@ -951,12 +951,7 @@ func ExtendBackupPolicy(workspace string, p localbackuppolicy.Policy) (localback
 	if !changed {
 		return p, nil
 	}
-	var extended localbackuppolicy.Source
-	if source.CoreModuleRef == "" {
-		extended, err = localbackuppolicy.GovernedSourceWithApplicationVolumesAndRuntimes(source.ApplicationVolumes, source.ApplicationRuntimes)
-	} else {
-		extended, err = localbackuppolicy.GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule(source.CoreModuleRef, source.ApplicationVolumes, source.ApplicationRuntimes)
-	}
+	extended, err := localbackuppolicy.GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule(source.CoreModuleRef, source.ApplicationVolumes, source.ApplicationRuntimes)
 	if err != nil {
 		return p, err
 	}

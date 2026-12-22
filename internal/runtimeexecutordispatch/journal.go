@@ -21,7 +21,7 @@ type preparedExecution struct {
 	compensation runtimeapply.CompensationMode
 	critical     bool
 	// platform is the Marketplace installation; platformBound runs through its
-	// adapter (Coolify, Runtipi) and needs that installation.
+	// adapter (Coolify) and needs that installation.
 	platform, platformBound bool
 }
 

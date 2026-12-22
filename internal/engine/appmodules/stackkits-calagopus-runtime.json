@@ -1,0 +1,763 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-calagopus-runtime",
+  "workloadRef": "game",
+  "alternativeRef": "calagopus",
+  "release": "1.2.4",
+  "entryComponent": "panel",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [
+      "panel-bootstrap",
+      "panel-keys",
+      "wings-bootstrap"
+    ]
+  },
+  "route": {
+    "serviceRef": "game",
+    "targetPort": 8000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "native",
+    "healthRef": "calagopus-panel-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "application-api-key": {
+      "purpose": "Setup key of the node bootstrap and the setup action"
+    },
+    "client-api-key": {
+      "purpose": "The owner's client key"
+    },
+    "database-password": {
+      "purpose": "PostgreSQL password of the Panel database"
+    },
+    "encryption-key": {
+      "purpose": "Encryption key of the Panel"
+    },
+    "owner-password": {
+      "purpose": "Password of the owner account the bootstrap creates"
+    }
+  },
+  "configFiles": [
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-credentials",
+      "target": "/stackkit/credentials.sh"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-panel-entrypoint",
+      "target": "/stackkit/panel-entrypoint.sh"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-bootstrap-owner",
+      "target": "/stackkit/bootstrap-owner.sh"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-keys-script",
+      "target": "/stackkit/keys.sh"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-keys-sql",
+      "target": "/stackkit/keys.sql"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/calagopus-node-script",
+      "target": "/stackkit/node.sh"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/game-egg-minecraft-java-vanilla",
+      "target": "/stackkit/eggs/minecraft-java-vanilla.json"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/game-egg-minecraft-java-paper",
+      "target": "/stackkit/eggs/minecraft-java-paper.json"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/game-egg-minecraft-bedrock",
+      "target": "/stackkit/eggs/minecraft-bedrock.json"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/game-egg-terraria-vanilla",
+      "target": "/stackkit/eggs/terraria-vanilla.json"
+    },
+    {
+      "componentRef": "panel",
+      "configRendererRef": "config/game-egg-valheim-vanilla",
+      "target": "/stackkit/eggs/valheim-vanilla.json"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-credentials",
+      "target": "/stackkit/credentials.sh"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-panel-entrypoint",
+      "target": "/stackkit/panel-entrypoint.sh"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-bootstrap-owner",
+      "target": "/stackkit/bootstrap-owner.sh"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-keys-script",
+      "target": "/stackkit/keys.sh"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-keys-sql",
+      "target": "/stackkit/keys.sql"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/calagopus-node-script",
+      "target": "/stackkit/node.sh"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-java-vanilla",
+      "target": "/stackkit/eggs/minecraft-java-vanilla.json"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-java-paper",
+      "target": "/stackkit/eggs/minecraft-java-paper.json"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-bedrock",
+      "target": "/stackkit/eggs/minecraft-bedrock.json"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/game-egg-terraria-vanilla",
+      "target": "/stackkit/eggs/terraria-vanilla.json"
+    },
+    {
+      "componentRef": "panel-bootstrap",
+      "configRendererRef": "config/game-egg-valheim-vanilla",
+      "target": "/stackkit/eggs/valheim-vanilla.json"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-credentials",
+      "target": "/stackkit/credentials.sh"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-panel-entrypoint",
+      "target": "/stackkit/panel-entrypoint.sh"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-bootstrap-owner",
+      "target": "/stackkit/bootstrap-owner.sh"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-keys-script",
+      "target": "/stackkit/keys.sh"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-keys-sql",
+      "target": "/stackkit/keys.sql"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/calagopus-node-script",
+      "target": "/stackkit/node.sh"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/game-egg-minecraft-java-vanilla",
+      "target": "/stackkit/eggs/minecraft-java-vanilla.json"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/game-egg-minecraft-java-paper",
+      "target": "/stackkit/eggs/minecraft-java-paper.json"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/game-egg-minecraft-bedrock",
+      "target": "/stackkit/eggs/minecraft-bedrock.json"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/game-egg-terraria-vanilla",
+      "target": "/stackkit/eggs/terraria-vanilla.json"
+    },
+    {
+      "componentRef": "panel-keys",
+      "configRendererRef": "config/game-egg-valheim-vanilla",
+      "target": "/stackkit/eggs/valheim-vanilla.json"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-credentials",
+      "target": "/stackkit/credentials.sh"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-panel-entrypoint",
+      "target": "/stackkit/panel-entrypoint.sh"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-bootstrap-owner",
+      "target": "/stackkit/bootstrap-owner.sh"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-keys-script",
+      "target": "/stackkit/keys.sh"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-keys-sql",
+      "target": "/stackkit/keys.sql"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/calagopus-node-script",
+      "target": "/stackkit/node.sh"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-java-vanilla",
+      "target": "/stackkit/eggs/minecraft-java-vanilla.json"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-java-paper",
+      "target": "/stackkit/eggs/minecraft-java-paper.json"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/game-egg-minecraft-bedrock",
+      "target": "/stackkit/eggs/minecraft-bedrock.json"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/game-egg-terraria-vanilla",
+      "target": "/stackkit/eggs/terraria-vanilla.json"
+    },
+    {
+      "componentRef": "wings-bootstrap",
+      "configRendererRef": "config/game-egg-valheim-vanilla",
+      "target": "/stackkit/eggs/valheim-vanilla.json"
+    }
+  ],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "panel",
+        "volumeRef": "data"
+      },
+      {
+        "componentRef": "panel-database",
+        "volumeRef": "database"
+      },
+      {
+        "componentRef": "wings",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "game-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "panel",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/calagopus/panel:1.2.4",
+        "digest": "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"
+      },
+      "entrypoint": [
+        "/bin/sh",
+        "/stackkit/panel-entrypoint.sh"
+      ],
+      "dependsOn": [
+        "panel-cache",
+        "panel-database"
+      ],
+      "environment": {
+        "APP_ENABLE_WINGS_PROXY": "true",
+        "APP_LOG_DIRECTORY": "/var/log/calagopus",
+        "APP_PRIMARY": "true",
+        "APP_USE_DECRYPTION_CACHE": "false",
+        "APP_USE_INTERNAL_CACHE": "true",
+        "DATABASE_MIGRATE": "true",
+        "PORT": "8000",
+        "REDIS_URL": "redis://panel-cache",
+        "TZ": "UTC"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "STACKKIT_DB_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "encryption-key",
+          "target": "/run/secrets/encryption-key",
+          "pathEnvironment": "STACKKIT_ENCRYPTION_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/var/lib/calagopus",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "logs",
+          "target": "/var/log/calagopus",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "stackkit",
+          "target": "/stackkit",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8000
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "panel-database",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:18-alpine",
+        "digest": "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "panel",
+        "POSTGRES_USER": "panel"
+      },
+      "secretEnvironment": {
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-U",
+          "panel",
+          "-d",
+          "panel"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "panel-cache",
+      "role": "cache",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/valkey/valkey:9-alpine",
+        "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+      },
+      "command": [
+        "valkey-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "cache",
+          "target": "/data",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "valkey-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "256m",
+        "memoryReservation": "64m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "panel-bootstrap",
+      "role": "database-init",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/calagopus/panel:1.2.4",
+        "digest": "sha256:95ee4a9ea6b3c1567179610ca8f5637f7e8d7f6bc4f97a4207afba6b9cd21d1a"
+      },
+      "command": [
+        "/stackkit/bootstrap-owner.sh"
+      ],
+      "entrypoint": [
+        "/bin/sh"
+      ],
+      "dependsOn": [
+        "panel"
+      ],
+      "environment": {
+        "APP_ENABLE_WINGS_PROXY": "true",
+        "APP_LOG_DIRECTORY": "/var/log/calagopus",
+        "APP_PRIMARY": "true",
+        "APP_USE_DECRYPTION_CACHE": "false",
+        "APP_USE_INTERNAL_CACHE": "true",
+        "DATABASE_MIGRATE": "true",
+        "PORT": "8000",
+        "REDIS_URL": "redis://panel-cache",
+        "TZ": "UTC"
+      },
+      "secretEnvironment": {},
+      "ownerEnvironment": {
+        "STACKKIT_OWNER_EMAIL": "email"
+      },
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "STACKKIT_DB_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "encryption-key",
+          "target": "/run/secrets/encryption-key",
+          "pathEnvironment": "STACKKIT_ENCRYPTION_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "owner-password",
+          "target": "/run/secrets/owner-password",
+          "pathEnvironment": "STACKKIT_OWNER_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "stackkit",
+          "target": "/stackkit",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "panel-keys",
+      "role": "database-init",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:18-alpine",
+        "digest": "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"
+      },
+      "command": [
+        "/stackkit/keys.sh"
+      ],
+      "entrypoint": [
+        "/bin/sh"
+      ],
+      "dependsOn": [
+        "panel-bootstrap"
+      ],
+      "environment": {
+        "PGDATABASE": "panel",
+        "PGHOST": "panel-database",
+        "PGUSER": "panel"
+      },
+      "secretEnvironment": {},
+      "ownerEnvironment": {
+        "STACKKIT_OWNER_EMAIL": "email"
+      },
+      "secretFiles": [
+        {
+          "slot": "database-password",
+          "target": "/run/secrets/database-password",
+          "pathEnvironment": "STACKKIT_DB_PASSWORD_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "application-api-key",
+          "target": "/run/secrets/application-api-key",
+          "pathEnvironment": "STACKKIT_APPLICATION_API_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        },
+        {
+          "slot": "client-api-key",
+          "target": "/run/secrets/client-api-key",
+          "pathEnvironment": "STACKKIT_CLIENT_API_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "stackkit",
+          "target": "/stackkit",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "wings-bootstrap",
+      "role": "database-init",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/calagopus/wings:1.2.4",
+        "digest": "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a"
+      },
+      "command": [
+        "/stackkit/node.sh"
+      ],
+      "entrypoint": [
+        "/bin/sh"
+      ],
+      "dependsOn": [
+        "panel-keys"
+      ],
+      "environment": {},
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "STACKKIT_PANEL_ORIGIN": "https-base-url"
+      },
+      "secretFiles": [
+        {
+          "slot": "application-api-key",
+          "target": "/run/secrets/application-api-key",
+          "pathEnvironment": "STACKKIT_APPLICATION_API_KEY_FILE",
+          "uid": 0,
+          "gid": 0
+        }
+      ],
+      "volumes": [
+        {
+          "id": "stackkit",
+          "target": "/stackkit",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        },
+        {
+          "id": "data",
+          "target": "/stackkit/game-data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false,
+          "sharedFrom": {
+            "componentRef": "wings",
+            "volumeRef": "data"
+          }
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "wings",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/calagopus/wings:1.2.4",
+        "digest": "sha256:61417524f2701e0fa614c0816f219268c7ae1043d4d45b07bbbbacbe781c2e5a"
+      },
+      "command": [
+        "--config",
+        "/stackkit/game-data/config.yml"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-c",
+        "export CALAGOPUS_SYSTEM_ROOT_DIRECTORY=\"$STACKKIT_GAME_DATA_HOST_PATH\" CALAGOPUS_SYSTEM_PASSWD_DIRECTORY=\"$STACKKIT_GAME_DATA_HOST_PATH/passwd\"; exec /usr/bin/calagopus-wings \"$@\"",
+        "calagopus-wings"
+      ],
+      "dependsOn": [
+        "wings-bootstrap"
+      ],
+      "environment": {
+        "CALAGOPUS_DOCKER_FIREWALL_BACKEND": "disabled",
+        "CALAGOPUS_DOCKER_NETWORK_INTERFACE": "10.213.0.1",
+        "CALAGOPUS_DOCKER_NETWORK_INTERFACES_V4_GATEWAY": "10.213.0.1",
+        "CALAGOPUS_DOCKER_NETWORK_INTERFACES_V4_SUBNET": "10.213.0.0/24",
+        "CALAGOPUS_DOCKER_NETWORK_MODE": "sk_game_nw",
+        "CALAGOPUS_DOCKER_NETWORK_NAME": "sk_game_nw",
+        "CALAGOPUS_IGNORE_PANEL_CONFIG_UPDATES": "true",
+        "CALAGOPUS_IGNORE_PANEL_WINGS_UPGRADES": "true",
+        "CALAGOPUS_SYSTEM_PASSWD_ENABLED": "true",
+        "TZ": "UTC",
+        "WINGS_GID": "988",
+        "WINGS_UID": "988",
+        "WINGS_USERNAME": "calagopus"
+      },
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "CALAGOPUS_ALLOWED_ORIGINS": "https-base-url-list"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/stackkit/game-data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false,
+          "selfPath": true
+        },
+        {
+          "id": "logs",
+          "target": "/var/log/calagopus-wings",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "game-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "image"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "dockerLifecycleOwner": true
+      }
+    }
+  ]
+}

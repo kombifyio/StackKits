@@ -33,12 +33,12 @@ _architectureV2MarketplaceComputeProfile: #ModuleComputeProfileV2 & {
 	provenance: {hostFloor: _architectureV2PolicyFloorProvenance, reservation: _architectureV2PolicyReservationProvenance, recommended: _architectureV2PolicyRecommendedProvenance}
 }
 
-_architectureV2MarketplaceProviders: [#PreparedRuntipiProvider, {
+_architectureV2MarketplaceProviders: [{
 	metadata: {id: "stackkits-marketplace", version: "1.0.0"}
 	provides: [], workloadRefs: ["marketplace"]
 	requires: [{id: "service-catalog"}, {id: "storage-data-policy"}, {id: "backup-core"}]
 	supportedSiteKinds: ["home", "cloud"]
-	realization: {kind: "modules", moduleRefs: {required: [], optional: ["stackkits-marketplace-coolify-runtime", "stackkits-marketplace-runtipi-runtime"]}}
+	realization: {kind: "modules", moduleRefs: {required: [], optional: ["stackkits-marketplace-coolify-runtime"]}}
 	evidence: ["marketplace-native-installation"]
 }]
 
@@ -71,7 +71,7 @@ _architectureV2MarketplaceLifecycles: [#ApplicationLifecycleContractV1 & {
 	lifecycle: #StandardUseCaseLifecycle & {stages: setup: {}}
 }]
 
-_architectureV2MarketplaceModules: [#PreparedRuntipiMarketplaceModule, #PreparedRuntipiAdapterModule, {
+_architectureV2MarketplaceModules: [{
 	metadata: {id: "stackkits-marketplace-coolify-runtime", version: "1.0.0", description: "Node-custodied Marketplace installation with a pinned Coolify control application, private API, closed root bootstrap and PocketID. It does not acquire a workload execution adapter."}
 	role: "workload", providerRef: "stackkits-marketplace"
 	provides: [], requires: ["stackkits-core-host-bootstrap"]

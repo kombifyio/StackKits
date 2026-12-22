@@ -34,6 +34,15 @@ func joinedBasementOwnerIdentity(workspaceRoot string) (localevidence.OwnerRunti
 	return localevidence.JoinedOwnerRuntimeBinding(workspaceRoot)
 }
 
+// ExpectedServices is the service set a ready project must show: without the
+// identity authority on a joined core.
+func (observation BasementCoreVerifyObservation) ExpectedServices(project BasementCoreProject) []BasementCoreServiceExpectation {
+	if observation.Joined {
+		return joinedBasementCoreServices(project.Services)
+	}
+	return project.Services
+}
+
 // joinedBasementCoreServices drops the services of the identity-authority
 // profile from the pinned service set a joined core runs.
 func joinedBasementCoreServices(services []BasementCoreServiceExpectation) []BasementCoreServiceExpectation {

@@ -19,11 +19,9 @@ const (
 	APIVersion = "stackkit.local-kopia-runtime-policy/v1"
 	Kind       = "LocalKopiaRuntimePolicy"
 
-	// CoreModuleRef and CoreLiteModuleRef are the only runtime profiles that
-	// may own the local Kopia source. An empty Source.CoreModuleRef is retained
-	// solely for decoding pre-profile Full-Core policy artifacts.
-	CoreModuleRef      = "stackkits-basement-core-runtime"
-	CoreLiteModuleRef  = "stackkits-basement-core-lite-runtime"
+	// CoreModuleRef and CloudCoreModuleRef are the only runtime profiles that
+	// may own the local Kopia source. Every source names its profile.
+	CoreModuleRef      = "stackkits-basement-core-lite-runtime"
 	CloudCoreModuleRef = "stackkits-cloud-core-standalone-runtime"
 
 	ServiceRef          = "kopia-agent"
@@ -57,20 +55,6 @@ var (
 )
 
 var managedVolumeNames = []string{
-	"stackkit-basement-core_coolify-applications",
-	"stackkit-basement-core_coolify-backups",
-	"stackkit-basement-core_coolify-data",
-	"stackkit-basement-core_coolify-databases",
-	"stackkit-basement-core_coolify-postgres-data",
-	"stackkit-basement-core_coolify-redis-data",
-	"stackkit-basement-core_coolify-services",
-	"stackkit-basement-core_coolify-ssh",
-	"stackkit-basement-core_pocketid-data",
-	"stackkit-basement-core_step-ca-db",
-	"stackkit-basement-core_tinyauth-data",
-}
-
-var managedLiteVolumeNames = []string{
 	"stackkit-basement-core_pocketid-data",
 	"stackkit-basement-core_step-ca-db",
 	"stackkit-basement-core_tinyauth-data",
@@ -82,10 +66,8 @@ type coreSourceProfile struct {
 
 func coreProfile(coreModuleRef string) (coreSourceProfile, error) {
 	switch coreModuleRef {
-	case "", CoreModuleRef:
+	case CoreModuleRef:
 		return coreSourceProfile{managedVolumeNames: managedVolumeNames}, nil
-	case CoreLiteModuleRef:
-		return coreSourceProfile{managedVolumeNames: managedLiteVolumeNames}, nil
 	case CloudCoreModuleRef:
 		return coreSourceProfile{managedVolumeNames: []string{"stackkit-cloud-core-standalone_pocketid-data", "stackkit-cloud-core-standalone_tinyauth-data"}}, nil
 	default:
@@ -260,11 +242,8 @@ func NewWithApplicationVolumesAndRuntimes(stackID, siteRef, nodeRef string, appl
 // NewWithApplicationVolumesAndRuntimesForCoreModule returns a policy bound to
 // one of the finite local Core runtime profiles. The profile controls the
 // governed Core volume set; application volumes remain compiler-selected.
-// Full-Core intentionally retains the fieldless legacy wire encoding so a
-// profile-aware regeneration does not change an otherwise identical artifact;
-// CoreLite remains explicitly identified in the source.
 func NewWithApplicationVolumesAndRuntimesForCoreModule(coreModuleRef, stackID, siteRef, nodeRef string, applicationVolumes []ApplicationVolume, applicationRuntimes []ApplicationRuntime) (Policy, error) {
-	source, err := governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef, coreModuleRef != "" && coreModuleRef != CoreModuleRef, applicationVolumes, applicationRuntimes)
+	source, err := governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef, applicationVolumes, applicationRuntimes)
 	if err != nil {
 		return Policy{}, err
 	}
@@ -295,8 +274,7 @@ func New(stackID, siteRef, nodeRef string) (Policy, error) {
 }
 
 // NewForCoreModule returns a policy bound to one of the finite local Core
-// runtime profiles. Full-Core uses the pre-profile fieldless encoding for
-// compatibility; CoreLite carries its explicit module binding.
+// runtime profiles.
 func NewForCoreModule(coreModuleRef, stackID, siteRef, nodeRef string) (Policy, error) {
 	return NewWithApplicationVolumesAndRuntimesForCoreModule(coreModuleRef, stackID, siteRef, nodeRef, nil, nil)
 }
@@ -352,7 +330,7 @@ func (source Source) RuntimeProfile() Runtime {
 // GovernedSource returns a detached copy of the exact read-only backup source.
 // Exclusion order is a canonical contract: repository, config, then cache.
 func GovernedSource() Source {
-	return governedSource(CoreModuleRef, false)
+	return governedSource(CoreModuleRef)
 }
 
 // GovernedSourceForCoreModule returns the exact source for a supported Core
@@ -362,16 +340,17 @@ func GovernedSourceForCoreModule(coreModuleRef string) (Source, error) {
 	if _, err := coreProfile(coreModuleRef); err != nil {
 		return Source{}, err
 	}
-	return governedSource(coreModuleRef, true), nil
+	return governedSource(coreModuleRef), nil
 }
 
-func governedSource(coreModuleRef string, explicit bool) Source {
+func governedSource(coreModuleRef string) Source {
 	profile, _ := coreProfile(coreModuleRef)
 	source := Source{
 		Kind:               "docker-volume-root",
 		HostPath:           "/var/lib/docker/volumes",
 		ContainerPath:      SourcePath,
 		ReadOnly:           true,
+		CoreModuleRef:      coreModuleRef,
 		ManagedVolumeNames: append([]string(nil), profile.managedVolumeNames...),
 		ExcludePaths: []string{
 			"/source/docker-volumes/stackkit-basement-core_kopia-repository/_data",
@@ -385,22 +364,12 @@ func governedSource(coreModuleRef string, explicit bool) Source {
 		Custody:         Custody,
 		RuntimeMaterial: RuntimeMaterial,
 	}
-	if explicit {
-		source.CoreModuleRef = coreModuleRef
-	}
 	if coreModuleRef == CloudCoreModuleRef {
 		for index := range source.ExcludePaths {
 			source.ExcludePaths[index] = strings.ReplaceAll(source.ExcludePaths[index], "stackkit-basement-core", source.ComposeProject())
 		}
 	}
 	return source
-}
-
-func governedSourceForRef(coreModuleRef string) (Source, error) {
-	if coreModuleRef == "" {
-		return GovernedSource(), nil
-	}
-	return GovernedSourceForCoreModule(coreModuleRef)
 }
 
 // GovernedSourceWithApplicationVolumes extends the CUE-owned Core source with
@@ -413,17 +382,17 @@ func GovernedSourceWithApplicationVolumes(applicationVolumes []ApplicationVolume
 // GovernedSourceWithApplicationVolumesAndRuntimes extends the CUE-owned Core
 // source with selected application volumes and their closed runtime graphs.
 func GovernedSourceWithApplicationVolumesAndRuntimes(applicationVolumes []ApplicationVolume, applicationRuntimes []ApplicationRuntime) (Source, error) {
-	return governedSourceWithApplicationVolumesAndRuntimes(CoreModuleRef, false, applicationVolumes, applicationRuntimes)
+	return governedSourceWithApplicationVolumesAndRuntimes(CoreModuleRef, applicationVolumes, applicationRuntimes)
 }
 
 // GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule extends the
 // selected finite Core profile with compiler-owned application volumes and
 // runtime graphs.
 func GovernedSourceWithApplicationVolumesAndRuntimesForCoreModule(coreModuleRef string, applicationVolumes []ApplicationVolume, applicationRuntimes []ApplicationRuntime) (Source, error) {
-	return governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef, true, applicationVolumes, applicationRuntimes)
+	return governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef, applicationVolumes, applicationRuntimes)
 }
 
-func governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef string, explicit bool, applicationVolumes []ApplicationVolume, applicationRuntimes []ApplicationRuntime) (Source, error) {
+func governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef string, applicationVolumes []ApplicationVolume, applicationRuntimes []ApplicationRuntime) (Source, error) {
 	applications, err := canonicalApplicationVolumes(applicationVolumes)
 	if err != nil {
 		return Source{}, err
@@ -438,7 +407,7 @@ func governedSourceWithApplicationVolumesAndRuntimes(coreModuleRef string, expli
 	if _, err := coreProfile(coreModuleRef); err != nil {
 		return Source{}, err
 	}
-	source := governedSource(coreModuleRef, explicit)
+	source := governedSource(coreModuleRef)
 	if len(applications) == 0 && len(runtimes) == 0 {
 		return source, nil
 	}
@@ -493,12 +462,6 @@ func SourceDigest(source Source) (string, error) {
 	if err := validateSourceProjection(source); err != nil {
 		return "", err
 	}
-	// Full-Core's new explicit profile marker is metadata for selecting the
-	// same governed source, not a new physical source identity. Keep it out of
-	// the digest while preserving CoreLite's distinct marker and volume set.
-	if source.CoreModuleRef == CoreModuleRef {
-		source.CoreModuleRef = ""
-	}
 	encoded, err := json.Marshal(source)
 	if err != nil {
 		return "", fmt.Errorf("marshal local Kopia source digest: %w", err)
@@ -513,19 +476,18 @@ func SourceDigest(source Source) (string, error) {
 // narrow compatibility rule allows pre-restore anchors to remain usable while
 // every new snapshot excludes staged restore bytes.
 func IsRecognizedSnapshotSelection(containerPath string, excludes []string) bool {
-	return IsRecognizedSnapshotSelectionForCoreModule("", containerPath, excludes)
+	return IsRecognizedSnapshotSelectionForCoreModule(CoreModuleRef, containerPath, excludes)
 }
 
 // IsRecognizedSnapshotSelectionForCoreModule accepts the current or
-// pre-staging selection for one supported Core profile. Empty moduleRef is the
-// legacy Full-Core encoding and is intentionally never inferred as Lite.
+// pre-staging selection for one supported Core profile.
 func IsRecognizedSnapshotSelectionForCoreModule(coreModuleRef, containerPath string, excludes []string) bool {
 	_, ok := recognizedSnapshotSource(coreModuleRef, containerPath, excludes)
 	return ok
 }
 
 func recognizedSnapshotSource(coreModuleRef, containerPath string, excludes []string) (Source, bool) {
-	current, err := governedSourceForRef(coreModuleRef)
+	current, err := GovernedSourceForCoreModule(coreModuleRef)
 	if err != nil || containerPath != current.ContainerPath {
 		return Source{}, false
 	}

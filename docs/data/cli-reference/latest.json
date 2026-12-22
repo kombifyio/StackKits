@@ -1110,83 +1110,14 @@
       "group": "reference",
       "usage": "stackkit app [flags]",
       "short": "Inspect application delivery and run a Homelab own application",
-      "description": "Inspect the governed Architecture v2 application-delivery matrix for\nCoolify, Komodo, and standalone Compose.\n\nOptional customer PaaS handoff metadata remains available only on the explicit\nv0.6 StackSpec compatibility line. StackKit-owned applications come from the CUE\ncatalog. Customer-workload desired state belongs to Homelab: app own consumes\nits versioned one-container document on an installed Direct Compose Home node.",
+      "description": "Inspect the governed Architecture v2 application-delivery matrix for\nCoolify and standalone Compose.\n\nStackKit-owned applications come from the CUE catalog. Customer-workload desired state belongs to Homelab: app own consumes\nits versioned one-container document on an installed Direct Compose Home node.",
       "runnable": false,
       "examples": [],
       "flags": [],
       "subcommands": [
-        "stackkit app add",
         "stackkit app compatibility",
         "stackkit app own"
       ]
-    },
-    {
-      "path": "stackkit app add",
-      "name": "add",
-      "parent": "stackkit app",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit app add <name> [flags]",
-      "short": "Add or update a v0.6 compatibility PaaS app handoff",
-      "description": "",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "auth",
-          "type": "string",
-          "default": "login-gateway",
-          "description": "Route auth mode: login-gateway or public",
-          "required": false
-        },
-        {
-          "name": "env",
-          "type": "stringArray",
-          "description": "Plain environment variable as KEY=value; repeatable",
-          "required": false
-        },
-        {
-          "name": "health-path",
-          "type": "string",
-          "default": "/health",
-          "description": "HTTP health path",
-          "required": false
-        },
-        {
-          "name": "host",
-          "type": "string",
-          "description": "Route host for the app",
-          "required": false
-        },
-        {
-          "name": "image",
-          "type": "string",
-          "description": "Container image for the PaaS handoff",
-          "required": false
-        },
-        {
-          "name": "kind",
-          "type": "string",
-          "default": "sveltekit",
-          "description": "App kind (currently only sveltekit)",
-          "required": false
-        },
-        {
-          "name": "port",
-          "type": "int",
-          "default": "3000",
-          "description": "Container port exposed by the app",
-          "required": false
-        },
-        {
-          "name": "secret",
-          "type": "stringArray",
-          "description": "Secret reference as KEY=env:NAME, KEY=vault:NAME or KEY=file:PATH; repeatable",
-          "required": false
-        }
-      ],
-      "subcommands": [],
-      "legacy": true
     },
     {
       "path": "stackkit app compatibility",
@@ -1912,20 +1843,20 @@
       "group": "care",
       "usage": "stackkit backup [flags]",
       "short": "Manage backups (Kopia engine)",
-      "description": "Manage backups for this StackKit deployment.\n\nBackups are powered by Kopia (see ADR-0016) and run in the local\nkopia-agent service rendered by the kit core (Basement or Cloud standalone). Native configure, status,\nand run revalidate the exact local Plan, generated artifacts, owner custody,\nand Apply evidence before touching Kopia. Repository, source, exclusions,\nservice identity, and credentials are CUE- or owner-custody-owned.",
+      "description": "Manage backups for this StackKit deployment.\n\nEvery server backs itself up: each Apply configures the local repository and\nstarts the daily schedule, with or without a kombify plan. A drive connected\nwith 'stackkit drive' holds a second copy.\n\nBackups are powered by Kopia (see ADR-0016) and run in the local\nkopia-agent service rendered by the kit core (Basement or Cloud standalone). Native configure, status,\nand run revalidate the exact local Plan, generated artifacts, owner custody,\nand Apply evidence before touching Kopia. Repository, source, exclusions,\nservice identity, and credentials are CUE- or owner-custody-owned.",
       "runnable": true,
       "examples": [
         {
-          "command": "stackkit backup configure",
-          "description": "Configure the local Kopia repository after stackkit apply"
+          "command": "stackkit backup status",
+          "description": "Check repository readiness and the latest snapshot and restore receipts"
         },
         {
           "command": "stackkit backup run",
           "description": "Take a snapshot now"
         },
         {
-          "command": "stackkit backup status",
-          "description": "Check repository readiness and the latest snapshot and restore receipts"
+          "command": "stackkit drive list",
+          "description": "Keep a second copy on a connected drive"
         },
         {
           "command": "stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve",
@@ -1937,9 +1868,13 @@
         "stackkit backup configure",
         "stackkit backup emergency-export",
         "stackkit backup emergency-restore",
+        "stackkit backup ensure",
         "stackkit backup init",
-        "stackkit backup list",
-        "stackkit backup migrate-from-restic",
+        "stackkit backup photos",
+        "stackkit backup relocate-abort",
+        "stackkit backup relocate-candidate",
+        "stackkit backup relocate-finish",
+        "stackkit backup relocate-target",
         "stackkit backup restore",
         "stackkit backup run",
         "stackkit backup schedule",
@@ -1958,8 +1893,7 @@
         "stackkit backup transfer-resume",
         "stackkit backup transfer-serve",
         "stackkit backup transfer-target",
-        "stackkit backup transfer-withdraw",
-        "stackkit backup verify"
+        "stackkit backup transfer-withdraw"
       ]
     },
     {
@@ -1970,12 +1904,12 @@
       "group": "care",
       "usage": "stackkit backup configure [flags]",
       "short": "Configure the CUE-governed local Kopia repository",
-      "description": "Configure the local Kopia repository from the exact generated StackSpec v2 backup policy.\n\nThe repository path and kopia-agent service are CUE-owned and cannot be\noverridden at the command line.",
+      "description": "Configure the local Kopia repository from the exact generated StackSpec v2 backup policy.\n\nEvery Apply does this by itself; 'stackkit backup ensure' repeats the whole\nautomatic setup, including the schedule.\n\nThe repository path and kopia-agent service are CUE-owned and cannot be\noverridden at the command line.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit backup configure",
-          "description": "Configure the repository once the Basement core is applied"
+          "description": "Create or reconnect the repository only"
         },
         {
           "command": "stackkit backup configure --json",
@@ -2106,6 +2040,36 @@
       "subcommands": []
     },
     {
+      "path": "stackkit backup ensure",
+      "name": "ensure",
+      "parent": "stackkit backup",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup ensure [flags]",
+      "short": "Set up or repair the standard local backup",
+      "description": "Set up or repair the standard local backup of this server.\n\nEvery converged Apply does this by itself. The command configures the local\nrepository, starts the schedule of the applied Plan and carries both forward to\nthe current Apply and CLI. A server without any snapshot takes its first one\nabout ten minutes later. A schedule the owner stopped stays stopped.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup ensure",
+          "description": "Set up the local backup, or repair it after a failed automatic setup"
+        },
+        {
+          "command": "stackkit backup ensure --json",
+          "description": "The same, with the result as JSON"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit backup init",
       "name": "init",
       "parent": "stackkit backup",
@@ -2120,48 +2084,363 @@
       "subcommands": []
     },
     {
-      "path": "stackkit backup list",
-      "name": "list",
+      "path": "stackkit backup photos",
+      "name": "photos",
       "parent": "stackkit backup",
       "aliases": [],
       "group": "care",
-      "usage": "stackkit backup list [flags]",
-      "short": "List snapshots in the local repository",
-      "description": "",
+      "usage": "stackkit backup photos [flags]",
+      "short": "Show, update or read back the copy of your photos",
+      "description": "Photos are part of the backup of every server.\n\nThey are copied after every backup run while the applications keep running: to\nthe backup drive when one is in use, otherwise to the disk of this server as\nlong as it has room for them.",
       "runnable": true,
       "examples": [],
       "flags": [
         {
           "name": "json",
           "type": "bool",
-          "description": "Output snapshots as JSON",
-          "required": false
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "persistent": true
         }
       ],
-      "subcommands": [],
-      "legacy": true
+      "subcommands": [
+        "stackkit backup photos copy",
+        "stackkit backup photos restore",
+        "stackkit backup photos status"
+      ]
     },
     {
-      "path": "stackkit backup migrate-from-restic",
-      "name": "migrate-from-restic",
+      "path": "stackkit backup photos copy",
+      "name": "copy",
+      "parent": "stackkit backup photos",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup photos copy [flags]",
+      "short": "Update the copy of your photos now",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup photos copy",
+          "description": "Copy new photos now instead of after the next backup run"
+        }
+      ],
+      "flags": [
+        {
+          "name": "background",
+          "type": "bool",
+          "description": "Copy in the background and return",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit backup photos"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup photos restore",
+      "name": "restore",
+      "parent": "stackkit backup photos",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup photos restore [flags]",
+      "short": "Write the newest copy of your photos into an empty folder",
+      "description": "Write the newest copy of every photo library into an empty folder.\n\nRunning applications and their photos are not touched. When this server is\ngone, use 'stackkit drive restore' on another computer instead.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup photos restore --to /srv/restored-photos --owner-approve",
+          "description": "Read the photos back into a folder"
+        }
+      ],
+      "flags": [
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve writing the photos into this folder",
+          "required": false
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "description": "Empty folder the photos are written to",
+          "required": true
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit backup photos"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup photos status",
+      "name": "status",
+      "parent": "stackkit backup photos",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup photos status [flags]",
+      "short": "Show whether your photos are in the backup",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup photos status",
+          "description": "Show the copy of every photo library"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit backup photos"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup relocate-abort",
+      "name": "relocate-abort",
       "parent": "stackkit backup",
       "aliases": [],
       "group": "care",
-      "usage": "stackkit backup migrate-from-restic [flags]",
-      "short": "Import an existing Restic repository into Kopia (one-shot)",
-      "description": "Drive the one-shot Restic-to-Kopia importer.\n\nReads the Restic repository configured in the v1 addon, walks every\nsnapshot, and re-creates it inside Kopia preserving original timestamps.\nAfter a successful import the addon flips engine: \"restic-import\" to\n\"kopia\" automatically.",
+      "usage": "stackkit backup relocate-abort [flags]",
+      "short": "Restore the prior placement and hold the destination runtime stopped",
+      "description": "",
       "runnable": true,
       "examples": [],
       "flags": [
         {
-          "name": "dry-run",
+          "name": "archive-sha256",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
+          "required": false
+        },
+        {
+          "name": "candidate-output",
+          "type": "string",
+          "description": "New candidate path for the restored placement",
+          "required": false
+        },
+        {
+          "name": "capability",
+          "type": "string",
+          "description": "Homelab capability for this exact destination unwind",
+          "required": false
+        },
+        {
+          "name": "expected-plan-hash",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
+          "required": false
+        },
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "Existing local inventory for the restored placement",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
           "type": "bool",
-          "description": "Print the plan without importing",
+          "description": "Restore the prior placement; the application stays in the shared StackSpec",
+          "required": false
+        },
+        {
+          "name": "source-fingerprint",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
+          "required": false
+        },
+        {
+          "name": "source-owner",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
+          "required": false
+        },
+        {
+          "name": "source-receipt",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
+          "required": false
+        },
+        {
+          "name": "transfer-id",
+          "type": "string",
+          "description": "Exact admitted relocation authority",
           "required": false
         }
       ],
-      "subcommands": [],
-      "legacy": true
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup relocate-candidate",
+      "name": "relocate-candidate",
+      "parent": "stackkit backup",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup relocate-candidate [flags]",
+      "short": "Author a same-StackSpec placement change that keeps the application and its data",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "node",
+          "type": "string",
+          "description": "Destination node in this StackSpec",
+          "required": false
+        },
+        {
+          "name": "output",
+          "type": "string",
+          "description": "New relocation candidate StackSpec path",
+          "required": false
+        },
+        {
+          "name": "use-case",
+          "type": "string",
+          "description": "Relocate every currently selected member of this catalog use case",
+          "required": false
+        },
+        {
+          "name": "workload",
+          "type": "stringArray",
+          "description": "Selected application to relocate; repeat for a use case",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup relocate-finish",
+      "name": "relocate-finish",
+      "parent": "stackkit backup",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup relocate-finish [flags]",
+      "short": "After a verified destination, retire only this node's runtime and adopt the relocation",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "candidate-output",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "candidate-spec",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "capability",
+          "type": "string",
+          "description": "Homelab capability for this exact runtime retirement",
+          "required": false
+        },
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve retiring this node's runtime while the application stays in the shared StackSpec",
+          "required": false
+        },
+        {
+          "name": "source-receipt",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "target-fingerprint",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "target-outcome",
+          "type": "string",
+          "description": "Exact relocation source-retirement input",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup relocate-target",
+      "name": "relocate-target",
+      "parent": "stackkit backup",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup relocate-target [flags]",
+      "short": "Admit a same-StackSpec relocation candidate and issue the receiving-node admission",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "candidate-spec",
+          "type": "string",
+          "description": "Homelab-approved relocation candidate StackSpec to persist and generate",
+          "required": false
+        },
+        {
+          "name": "capability",
+          "type": "string",
+          "description": "Managed node: Homelab capability for this exact receiving admission",
+          "required": false
+        },
+        {
+          "name": "expected-plan-hash",
+          "type": "string",
+          "description": "Exact receiving candidate Plan hash",
+          "required": false
+        },
+        {
+          "name": "expected-spec-hash",
+          "type": "string",
+          "description": "Exact current intent the relocation candidate was authored from",
+          "required": false
+        },
+        {
+          "name": "identity-file",
+          "type": "string",
+          "description": "Existing private receiving age identity (default: a new node-held identity)",
+          "required": false
+        },
+        {
+          "name": "portable-configuration-digest",
+          "type": "string",
+          "description": "Canonical digest of the portable application configuration",
+          "required": false
+        },
+        {
+          "name": "source-owner",
+          "type": "string",
+          "description": "Source Owner the Homelab receive capability names",
+          "required": false
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit backup restore",
@@ -2436,7 +2715,7 @@
       "aliases": [],
       "group": "care",
       "usage": "stackkit backup schedule [flags]",
-      "short": "Control the Owner-approved local backup timer",
+      "short": "Control the local backup timer",
       "description": "",
       "runnable": true,
       "examples": [],
@@ -2462,7 +2741,7 @@
       "aliases": [],
       "group": "care",
       "usage": "stackkit backup schedule disable [flags]",
-      "short": "Revoke scheduled backup execution and stop its timer",
+      "short": "Stop scheduled backups until the owner turns them on again",
       "description": "",
       "runnable": true,
       "examples": [
@@ -2495,13 +2774,13 @@
       "aliases": [],
       "group": "care",
       "usage": "stackkit backup schedule enable [flags]",
-      "short": "Approve and enable the exact CUE backup cadence",
-      "description": "",
+      "short": "Turn scheduled backups on again after the owner stopped them",
+      "description": "Turn scheduled backups on again after the owner stopped them.\n\nEvery converged Apply starts the schedule by itself and keeps it current, so\nthis command is only needed after 'stackkit backup schedule disable'.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit backup schedule enable --owner-approve",
-          "description": "Approve the backup cadence from the applied plan and start its timer"
+          "description": "Start the backup timer of the applied plan again"
         }
       ],
       "flags": [
@@ -3551,21 +3830,6 @@
       "subcommands": []
     },
     {
-      "path": "stackkit backup verify",
-      "name": "verify",
-      "parent": "stackkit backup",
-      "aliases": [],
-      "group": "care",
-      "usage": "stackkit backup verify [flags]",
-      "short": "Validate the repository against its storage provider",
-      "description": "",
-      "runnable": true,
-      "examples": [],
-      "flags": [],
-      "subcommands": [],
-      "legacy": true
-    },
-    {
       "path": "stackkit binary-capabilities",
       "name": "binary-capabilities",
       "parent": "stackkit",
@@ -3600,17 +3864,74 @@
         }
       ],
       "subcommands": [
+        "stackkit break-glass acknowledge",
         "stackkit break-glass cancel",
         "stackkit break-glass code",
         "stackkit break-glass list",
         "stackkit break-glass notices",
         "stackkit break-glass redeem",
         "stackkit break-glass restore",
+        "stackkit break-glass resume",
         "stackkit break-glass setup",
         "stackkit break-glass show-bundle",
         "stackkit break-glass status",
         "stackkit break-glass write"
       ]
+    },
+    {
+      "path": "stackkit break-glass acknowledge",
+      "name": "acknowledge",
+      "parent": "stackkit break-glass",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit break-glass acknowledge [flags]",
+      "short": "Confirm that the recovery key and code are stored offline",
+      "description": "Record on the Authority that the Owner stored the recovery key and recovery\ncode offline. Recovery counts as ready only after this confirmation. It needs\nneither the key nor the code. From then on only 'break-glass setup --rotate'\nwith the Owner's passkey step-up replaces them. A recovery set up before\nStackKits asked for the confirmation stays ready and can be confirmed the same\nway.\n\nA setup made with --seal-to needs --setup-id and the token from inside its\nenvelope: it shows that the envelope was opened. --confirmation-file reads that\ntoken from a file, or from standard input with \"-\", never from an argument.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit break-glass acknowledge --owner-approve",
+          "description": "After you wrote down the recovery key and code"
+        },
+        {
+          "command": "stackkit break-glass acknowledge --owner-approve --setup-id <id> --confirmation-file - --json",
+          "description": "For a setup made with --seal-to, with the token on standard input"
+        }
+      ],
+      "flags": [
+        {
+          "name": "confirmation-file",
+          "type": "string",
+          "description": "Read the token from inside the envelope of a --seal-to setup from this file, or from standard input with \"-\"",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Print a JSON result",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Confirm that the Owner stored the recovery key and code offline",
+          "required": false
+        },
+        {
+          "name": "setup-id",
+          "type": "string",
+          "description": "Confirm only the setup with this ID",
+          "required": false
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "description": "Override the bundle directory (default: /var/lib/stackkit/recovery)",
+          "required": false,
+          "inheritedFrom": "stackkit break-glass"
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit break-glass cancel",
@@ -3797,11 +4118,11 @@
       "group": "care",
       "usage": "stackkit break-glass restore [flags]",
       "short": "Restore a recovery set onto a replacement Authority",
-      "description": "Restore a recovery set onto a replacement Authority. Run it in the\nworkspace directory of the new host before generate and apply: it verifies\nthe whole set with the recovery key, fills fresh Docker volumes for the\nPocket ID and step-ca databases, and installs the identity custody. The\nidentity origin stays the same (the Pocket ID host is the passkey relying\nparty), so existing passkeys keep working. The key is read from --key-file\nor standard input, never from an argument.",
+      "description": "Restore a recovery set onto a replacement Authority. Run it in the\nworkspace directory of the new host before generate and apply: it verifies\nthe whole set with the recovery key, fills fresh Docker volumes for the\nPocket ID and step-ca databases, and installs the identity custody. The\nidentity origin stays the same (the Pocket ID host is the passkey relying\nparty), so the Owner's passkey keeps working. The set cannot know a device\nor a person removed after it was written. Every device therefore enrolls again\nat home with its owner's passkey, and every other person stays suspended until\nthe Owner re-admits them (stackkit user activate <username> --owner-approve).\n--nothing-removed-since keeps devices and people as they were in the set. The\nkey is read from --key-file or standard input, never from an argument.",
       "runnable": true,
       "examples": [
         {
-          "command": "stackkit break-glass restore --from break-glass-main.age --owner-approve\nstackkit generate && stackkit apply",
+          "command": "stackkit break-glass restore --from break-glass-main.age --owner-approve\nstackkit secrets materialize && stackkit generate && stackkit apply",
           "description": "Restore, then roll the Authority out again from the same StackSpec"
         }
       ],
@@ -3825,9 +4146,48 @@
           "required": false
         },
         {
+          "name": "nothing-removed-since",
+          "type": "bool",
+          "description": "Confirm that no device and no person was removed after the set was written, and keep all of them",
+          "required": false
+        },
+        {
           "name": "owner-approve",
           "type": "bool",
           "description": "Authorize installing the restored identity custody",
+          "required": false
+        },
+        {
+          "name": "dir",
+          "type": "string",
+          "description": "Override the bundle directory (default: /var/lib/stackkit/recovery)",
+          "required": false,
+          "inheritedFrom": "stackkit break-glass"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit break-glass resume",
+      "name": "resume",
+      "parent": "stackkit break-glass",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit break-glass resume [flags]",
+      "short": "Unpause the identity runtime after an interrupted recovery command",
+      "description": "Unpause the identity runtime that a recovery command paused and could not\nunpause because it was killed. Only the containers that command noted are\nunpaused; without such a note nothing happens. Running it again is safe.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit break-glass resume",
+          "description": "After a recovery command was killed and nobody can sign in"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Print a JSON result",
           "required": false
         },
         {
@@ -3848,7 +4208,7 @@
       "group": "care",
       "usage": "stackkit break-glass setup [flags]",
       "short": "Create the recovery key and code, show both once and write the first recovery set",
-      "description": "Create the Owner's recovery key and recovery code on the Authority, print both\nexactly once, and write the first recovery set.\n\nStore the recovery key offline and apart from the recovery set: whoever\nholds both holds the Authority's identity. StackKits keeps only the public\nhalf of the key, so it can write new sets but never read one. kombify never\nreceives the key. --rotate replaces an existing key and code; it asks for the\nOwner's passkey step-up on an enrolled Owner device in the Hub first.",
+      "description": "Create the Owner's recovery key and recovery code on the Authority, print both\nexactly once, write the first recovery set and open it with the key as a\nrestore would.\n\nStore the recovery key offline and apart from the recovery set: whoever\nholds both holds the Authority's identity. StackKits keeps only the public\nhalf of the key, so it can write new sets but never read one. kombify never\nreceives the key. Recovery is ready once the Owner confirmed that both are\nstored: at a terminal by typing back one group of the code, otherwise with\n'stackkit break-glass acknowledge'. --rotate replaces an existing key and\ncode; it asks for the Owner's passkey step-up on an enrolled Owner device in\nthe Hub first.\n\n--seal-to encrypts the key and code to a P-256 public key that a browser made\nfor this one setup. The output then holds only that envelope, never the key or\ncode. --attempt-id names that one request and works once. The envelope also\nholds a confirmation token, and only 'break-glass acknowledge' with that token\nconfirms such a setup. It may replace a key the Owner never confirmed, but not a\nconfirmed one.",
       "runnable": true,
       "examples": [
         {
@@ -3858,9 +4218,19 @@
         {
           "command": "stackkit break-glass setup --owner-approve --backup-target --json",
           "description": "Machine-readable, for the setup flow that shows key and code once"
+        },
+        {
+          "command": "stackkit break-glass setup --owner-approve --seal-to <public-key> --attempt-id <random-id> --backup-target-if-bound --json",
+          "description": "For the Homelab app: only the browser that made the key can read the result"
         }
       ],
       "flags": [
+        {
+          "name": "attempt-id",
+          "type": "string",
+          "description": "Single-use name of this --seal-to request (22 to 64 base64url characters)",
+          "required": false
+        },
         {
           "name": "backup-target",
           "type": "bool",
@@ -3868,9 +4238,15 @@
           "required": false
         },
         {
+          "name": "backup-target-if-bound",
+          "type": "bool",
+          "description": "Like --backup-target when a target is bound; otherwise, or when the upload fails, keep the local set and report it",
+          "required": false
+        },
+        {
           "name": "json",
           "type": "bool",
-          "description": "Print a JSON result that contains the recovery key and code",
+          "description": "Print a JSON result; without --seal-to it contains the recovery key and code",
           "required": false
         },
         {
@@ -3883,6 +4259,12 @@
           "name": "rotate",
           "type": "bool",
           "description": "Replace an existing recovery key and code",
+          "required": false
+        },
+        {
+          "name": "seal-to",
+          "type": "string",
+          "description": "Return key and code only encrypted to this P-256 public key (65 raw bytes, base64url)",
           "required": false
         },
         {
@@ -3981,6 +4363,12 @@
           "name": "backup-target",
           "type": "bool",
           "description": "Also upload the set to the S3 backup target bound with 'stackkit backup target import'",
+          "required": false
+        },
+        {
+          "name": "backup-target-if-bound",
+          "type": "bool",
+          "description": "Like --backup-target when a target is bound; otherwise, or when the upload fails, keep the local set and report it",
           "required": false
         },
         {
@@ -4321,71 +4709,6 @@
         }
       ],
       "subcommands": []
-    },
-    {
-      "path": "stackkit cluster",
-      "name": "cluster",
-      "parent": "stackkit",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit cluster [flags]",
-      "short": "Manage StackKits multi-node cluster membership",
-      "description": "",
-      "runnable": false,
-      "examples": [],
-      "flags": [],
-      "subcommands": [
-        "stackkit cluster join-token"
-      ]
-    },
-    {
-      "path": "stackkit cluster join-token",
-      "name": "join-token",
-      "parent": "stackkit cluster",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit cluster join-token [flags]",
-      "short": "Create a join token for worker or storage nodes",
-      "description": "Create a join token for worker or storage nodes.\n\nThe token is the only supported path for treating another BaseKit install as a\nmember of this homelab. Coolify remote-server registration and Homelab mirror\nupdates consume this cluster identity in later rollout steps.",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "endpoint",
-          "type": "string",
-          "description": "Main node endpoint workers use to join",
-          "required": false
-        },
-        {
-          "name": "homelab-id",
-          "type": "string",
-          "description": "Homelab ID (defaults to stack spec name)",
-          "required": false
-        },
-        {
-          "name": "main-node",
-          "type": "string",
-          "description": "Main node ID/name (defaults to the main-like node in stack spec)",
-          "required": false
-        },
-        {
-          "name": "output",
-          "shorthand": "o",
-          "type": "string",
-          "default": ".stackkit/cluster/join-token.json",
-          "description": "Output path for the token JSON",
-          "required": false
-        },
-        {
-          "name": "ttl",
-          "type": "duration",
-          "default": "24h0m0s",
-          "description": "Token validity duration",
-          "required": false
-        }
-      ],
-      "subcommands": [],
-      "legacy": true
     },
     {
       "path": "stackkit compat",
@@ -5267,71 +5590,6 @@
       "subcommands": []
     },
     {
-      "path": "stackkit dokploy-runtime",
-      "name": "dokploy-runtime",
-      "parent": "stackkit",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit dokploy-runtime [flags]",
-      "short": "Inspect the optional Dokploy OpenTofu provider integration",
-      "description": "",
-      "runnable": false,
-      "examples": [],
-      "flags": [],
-      "subcommands": [
-        "stackkit dokploy-runtime bind-bootstrap",
-        "stackkit dokploy-runtime prepare"
-      ]
-    },
-    {
-      "path": "stackkit dokploy-runtime bind-bootstrap",
-      "name": "bind-bootstrap",
-      "parent": "stackkit dokploy-runtime",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit dokploy-runtime bind-bootstrap [flags]",
-      "short": "Authenticate and encrypt the existing node-owned Dokploy bootstrap identity",
-      "description": "",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "local-endpoint",
-          "type": "string",
-          "description": "Literal loopback URL for the existing Dokploy API when bootstrap stores its public UI URL",
-          "required": false
-        }
-      ],
-      "subcommands": []
-    },
-    {
-      "path": "stackkit dokploy-runtime prepare",
-      "name": "prepare",
-      "parent": "stackkit dokploy-runtime",
-      "aliases": [],
-      "group": "reference",
-      "usage": "stackkit dokploy-runtime prepare [flags]",
-      "short": "Prepare an exact existing service's import-bound root without applying it",
-      "description": "",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "compose-id",
-          "type": "string",
-          "description": "Held Dokploy composeId; never a display-name lookup",
-          "required": true
-        },
-        {
-          "name": "project",
-          "type": "string",
-          "description": "Exact generated node workload project",
-          "required": true
-        }
-      ],
-      "subcommands": []
-    },
-    {
       "path": "stackkit drift",
       "name": "drift",
       "parent": "stackkit",
@@ -5441,6 +5699,265 @@
           "type": "bool",
           "description": "Record explicit local Owner approval for standard reconciliation",
           "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive",
+      "name": "drive",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive [flags]",
+      "short": "Use a connected drive for the backup or for media",
+      "description": "Use a drive connected to this server.\n\nA backup drive holds a second, encrypted copy of the local backup and is\nupdated after every backup run. A media drive stays mounted for the media\napplications. Files that are already on a drive are never changed; only an\nempty drive is formatted, and only with --erase.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "persistent": true
+        }
+      ],
+      "subcommands": [
+        "stackkit drive list",
+        "stackkit drive restore",
+        "stackkit drive status",
+        "stackkit drive stop",
+        "stackkit drive sync",
+        "stackkit drive use"
+      ]
+    },
+    {
+      "path": "stackkit drive list",
+      "name": "list",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive list [flags]",
+      "short": "Show the drives connected to this server",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive list",
+          "description": "Show every drive that is not the disk of this server"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive restore",
+      "name": "restore",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive restore <drive> [flags]",
+      "short": "Read the backup back from a drive, without the old server",
+      "description": "Write the newest backup on a drive into an empty folder.\n\nIt works on any Linux computer with Docker, also after the server is gone. The\nrecovery key from 'stackkit break-glass setup' opens the copy; it is read from\n--key-file or standard input, never from an argument. Running applications are\nnot touched.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --to /srv/restored --key-file recovery-key.txt",
+          "description": "Read everything back from the backup drive"
+        }
+      ],
+      "flags": [
+        {
+          "name": "key-file",
+          "type": "string",
+          "description": "File with the recovery key (default: standard input)",
+          "required": false
+        },
+        {
+          "name": "to",
+          "type": "string",
+          "description": "Empty folder the files are written to",
+          "required": true
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive status",
+      "name": "status",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive status [flags]",
+      "short": "Show the backup copy on the drive",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive status",
+          "description": "Show whether the second copy is up to date"
+        }
+      ],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive stop",
+      "name": "stop",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive stop [drive] [flags]",
+      "short": "Stop using a drive; everything on it stays",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive stop --owner-approve",
+          "description": "Stop copying the backup to the drive"
+        },
+        {
+          "command": "stackkit drive stop 4E1A-22F7 --for media --owner-approve",
+          "description": "Release a media drive"
+        }
+      ],
+      "flags": [
+        {
+          "name": "for",
+          "type": "string",
+          "default": "backup",
+          "description": "Which use ends: backup or media",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve no longer using this drive",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive sync",
+      "name": "sync",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive sync [flags]",
+      "short": "Update the backup copy on the drive now",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive sync",
+          "description": "Update the copy after the drive was connected again"
+        }
+      ],
+      "flags": [
+        {
+          "name": "background",
+          "type": "bool",
+          "description": "Copy in the background and return",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit drive use",
+      "name": "use",
+      "parent": "stackkit drive",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit drive use <drive> [flags]",
+      "short": "Use a drive for the backup copy or for media",
+      "description": "Use a drive for the second copy of the backup or for media.\n\nFor the backup, the first copy starts right away and every later backup run\nupdates it. For media, the drive is mounted now and after every restart, and\nthe command prints the folder for storage.mediaRoot in the StackSpec.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit drive use 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --owner-approve",
+          "description": "Keep a second copy of the backup on a drive"
+        },
+        {
+          "command": "stackkit drive use /dev/sdb --erase --owner-approve",
+          "description": "Prepare a new, empty drive and use it for the backup"
+        },
+        {
+          "command": "stackkit drive use 4E1A-22F7 --for media --owner-approve",
+          "description": "Play films and music from a drive"
+        }
+      ],
+      "flags": [
+        {
+          "name": "background",
+          "type": "bool",
+          "description": "Start the first copy in the background and return",
+          "required": false
+        },
+        {
+          "name": "erase",
+          "type": "bool",
+          "description": "Format an empty drive first; a drive with files is never formatted",
+          "required": false
+        },
+        {
+          "name": "for",
+          "type": "string",
+          "default": "backup",
+          "description": "What the drive is used for: backup or media",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Approve using this drive",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit stackkit.command-result/v1 JSON",
+          "required": false,
+          "inheritedFrom": "stackkit drive"
         }
       ],
       "subcommands": []
@@ -6303,7 +6820,7 @@
       "group": "start",
       "usage": "stackkit generate [flags]",
       "short": "Generate governed deployment artifacts from a stack specification",
-      "description": "Resolve canonical StackSpec v2 intent through the embedded CUE authority,\npersist the exact ResolvedPlan atomically, and render its governed artifacts\ntransactionally beneath the plan-owned outputRoot.\n\nStackSpec v1 generation is retired. Use a published exact-v0.6 binary for a\nhistorical workspace or migrate the intent to StackSpec v2 before generating.\nLegacy --force and --fragments switches are rejected by the native v2 path.",
+      "description": "Resolve canonical StackSpec v2 intent through the embedded CUE authority,\npersist the exact ResolvedPlan atomically, and render its governed artifacts\ntransactionally beneath the plan-owned outputRoot.\n\nStackSpec v1 generation is retired. Migrate the intent to StackSpec v2 before\ngenerating.\nLegacy --force and --fragments switches are rejected by the native v2 path.",
       "runnable": true,
       "examples": [
         {
@@ -7429,6 +7946,7 @@
       "examples": [],
       "flags": [],
       "subcommands": [
+        "stackkit identity join app",
         "stackkit identity join approve",
         "stackkit identity join client",
         "stackkit identity join install",
@@ -7440,6 +7958,99 @@
         "stackkit identity join status",
         "stackkit identity join zone"
       ]
+    },
+    {
+      "path": "stackkit identity join app",
+      "name": "app",
+      "parent": "stackkit identity join",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join app [flags]",
+      "short": "Register the applications of a joined server that sign people in themselves at the Authority",
+      "description": "A joined server runs no Pocket ID, so the Authority registers the sign-in of its applications. The joined server writes one signed request for all of them, the Owner approves it with a passkey step-up at the Authority, and the joined server binds the answer. Both documents may be carried by anyone: each secret is sealed to a key that never leaves the joined server. Repeat the three steps when an application or its address is added or removed: the request lists every application, and one that is no longer listed loses its sign-in.",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit identity join app bind",
+        "stackkit identity join app register",
+        "stackkit identity join app request"
+      ]
+    },
+    {
+      "path": "stackkit identity join app bind",
+      "name": "bind",
+      "parent": "stackkit identity join app",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join app bind [flags]",
+      "short": "On a joined server: take the registered sign-in of its applications into custody",
+      "description": "Admits only the Authority's answer to this server's open request, once. Run stackkit apply afterwards: it configures the applications with their sign-in.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "clients",
+          "type": "string",
+          "description": "The answer (stackkit.homelab-app-sign-in/v1) the Authority wrote",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity join app register",
+      "name": "register",
+      "parent": "stackkit identity join app",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join app register [flags]",
+      "short": "At the Authority: register a joined server's applications with the Owner's passkey; secrets leave sealed only",
+      "description": "Admits only a request signed by a current joined server, with addresses inside the names the Owner approved for it. After the Owner approved exactly this request in the Hub, the Authority's Pocket ID registers each application under the same groups as on this server and deletes the clients of applications the request no longer lists.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "out",
+          "type": "string",
+          "description": "Write the sealed clients to this file instead of standard output",
+          "required": false
+        },
+        {
+          "name": "request",
+          "type": "string",
+          "description": "The request (stackkit.homelab-app-sign-in-request/v1) the joined server wrote",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit identity join app request",
+      "name": "request",
+      "parent": "stackkit identity join app",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit identity join app request [flags]",
+      "short": "On a joined server: write the sign-in request for the applications of the generated plan",
+      "description": "Reads the current generated plan, so run stackkit generate first. An application keeps the secret it has; --rotate asks for new ones, and the earlier secrets end when the Authority registers the request. The request is valid for one hour and replaces an open one.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "out",
+          "type": "string",
+          "description": "Write the request to this file instead of standard output",
+          "required": false
+        },
+        {
+          "name": "rotate",
+          "type": "bool",
+          "description": "Ask for a new secret for every application",
+          "required": false
+        }
+      ],
+      "subcommands": []
     },
     {
       "path": "stackkit identity join approve",
@@ -7608,8 +8219,8 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit identity join remove <server-ref> [flags]",
-      "short": "At the Authority: end a joined server's trust",
-      "description": "Refuse the server's verification-state reads at once: it opens no new browser session, and every credential it still accepts expires within the one hour credential lifetime.",
+      "short": "At the Authority: end a joined server's trust and its sign-in clients",
+      "description": "Refuse the server's verification-state reads at once: it opens no new browser session, and every credential it still accepts expires within the one hour credential lifetime. The sign-in clients of the server and of its applications are deleted in the Authority's Pocket ID, so nobody signs in there again. If Pocket ID does not confirm that, the command fails and the server stays removed; run it again to finish.",
       "runnable": true,
       "examples": [],
       "flags": [],
@@ -7623,7 +8234,7 @@
       "group": "reference",
       "usage": "stackkit identity join renew [flags]",
       "short": "At Home: renew a Cloud member's identity bundle for its approved client key, without a passkey",
-      "description": "Re-sign the member's trust bundle for the client key the Owner approved at join, for the hostnames this Home's plan now routes from the member, valid for 90 days. Refused unless the member's joined-server entry is current, its key pin is Owner-confirmed for the key the join was approved under, and this Home's certificate for that key is valid. The member installs it with identity join install-renewal.",
+      "description": "Re-sign the member's trust bundle for the client key the Owner approved at join, for the hostnames this Home's plan now routes from the member, valid for 90 days. Refused unless the member's joined-server entry is current, its key pin is Owner-confirmed for the key the join was approved under, and this Home's certificate for that key is valid. The member installs it with identity join install-renewal. A member Home has not joined yet gets, instead of a bundle, the document {schema: stackkit.homelab-member-renewal-outcome/v1, outcome: not-identity-joined, server}.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -8213,7 +8824,7 @@
           "name": "profile",
           "type": "string",
           "default": "cloud-core-compose",
-          "description": "CUE neutral profile (cloud-core-compose, basement-core-compose, basement-core-lite-compose)",
+          "description": "CUE neutral profile (cloud-core-compose, basement-core-lite-compose)",
           "required": false
         }
       ],
@@ -8350,7 +8961,7 @@
       "group": "start",
       "usage": "stackkit init [stackkit] [flags]",
       "short": "Initialize a new deployment from a StackKit",
-      "description": "Create a stack-spec.yaml in your deployment directory.\nThis saves your choices; it does not install services or change the host.\nThe standalone local path works without a kombify account or Homelab.\n\nStart with the selected Kit's catalog defaults. --owner-source=local keeps the\nowner on this machine and needs --owner-email for the local PocketID owner.\nRemote access is the default: without --domain or --local-only, Basement Kit\nregisters this homelab at kombify Me (no kombify account needed), waits for\nemail verification and allocates <base>.kombify.me. Pass --domain to use your\nown domain, or --local-only (STACKKIT_LOCAL_ONLY=1) for an explicitly LAN-only\nlab.home setup with no outbound registration or remote access.\nCloud Kit local ownership requires --domain with your own domain or an\nallocated <zone>.kombify.me install zone. The shared kombify.me parent cannot\nisolate this installation's login cookies. DNS may be configured after init.\n\nReview the saved configuration before generating or applying it. Defaults\nare recorded as explicit intent and validated by the Kit's CUE contract.\nRequired information, such as a domain, is requested when the Kit needs it.\nUse --non-interactive in scripts to fail instead of prompting.\n\nFor precise control, use --use-case-alternative and --module-compute-profile\ninstead of --catalog-defaults. These selections come from the chosen Kit.\nA use case built from capability modules (Private AI) takes\n--use-case-capability <use-case>.<capability>=<option|off>; omitted modules\nkeep their defaults, and planned modules are refused until they install.\nNative authoring uses stackkit/v2alpha2; --api-version stackkit/v2alpha1\nselects the explicit legacy graph adapter. Flags marked v0.6 compatibility\nare accepted only by an explicitly versioned v0.6 binary.",
+      "description": "Create a stack-spec.yaml in your deployment directory.\nThis saves your choices; it does not install services or change the host.\nThe standalone local path works without a kombify account or Homelab.\n\nStart with the selected Kit's catalog defaults. --owner-source=local keeps the\nowner on this machine and needs --owner-email for the local PocketID owner.\nRemote access is the default: without --domain or --local-only, Basement Kit\nregisters this homelab at kombify Me (no kombify account needed), waits for\nemail verification and allocates <base>.kombify.me. Pass --domain to use your\nown domain, or --local-only (STACKKIT_LOCAL_ONLY=1) for an explicitly LAN-only\nlab.home setup with no outbound registration or remote access.\nCloud Kit local ownership requires --domain with your own domain or an\nallocated <zone>.kombify.me install zone. The shared kombify.me parent cannot\nisolate this installation's login cookies. DNS may be configured after init.\n\nReview the saved configuration before generating or applying it. Defaults\nare recorded as explicit intent and validated by the Kit's CUE contract.\nRequired information, such as a domain, is requested when the Kit needs it.\nUse --non-interactive in scripts to fail instead of prompting.\n\nFor precise control, use --use-case-alternative and --module-compute-profile\ninstead of --catalog-defaults. These selections come from the chosen Kit.\nA use case built from capability modules (Private AI) takes\n--use-case-capability <use-case>.<capability>=<option|off>; omitted modules\nkeep their defaults, and planned modules are refused until they install.\nNative authoring uses stackkit/v2alpha2; --api-version stackkit/v2alpha1\nselects the explicit legacy graph adapter.",
       "runnable": true,
       "examples": [
         {
@@ -8374,7 +8985,7 @@
           "description": "Private AI with its default modules (inference with Ollama, chat with Open WebUI) named explicitly"
         },
         {
-          "command": "stackkit init basement-kit --owner-source=local --owner-email you@example.com --use-case-alternative basement-core=standalone --module-compute-profile stackkits-basement-core-runtime=standard",
+          "command": "stackkit init basement-kit --owner-source=local --owner-email you@example.com --use-case-alternative basement-core=standalone-compose --module-compute-profile stackkits-basement-core-lite-runtime=standard",
           "description": "Pick the core alternative and module profile explicitly instead of catalog defaults"
         },
         {
@@ -8387,12 +8998,6 @@
           "name": "address-zone",
           "type": "string",
           "description": "Address zone axis (custom-domain, kombify-me, or local-only); inferred from --domain and Kit when omitted",
-          "required": false
-        },
-        {
-          "name": "admin-email",
-          "type": "string",
-          "description": "v0.6 compatibility only: admin email for login accounts",
           "required": false
         },
         {
@@ -8427,37 +9032,6 @@
           "required": false
         },
         {
-          "name": "cloud-oidc-client-id",
-          "type": "string",
-          "description": "v0.6 compatibility only: Cloud OIDC client ID",
-          "required": false
-        },
-        {
-          "name": "cloud-oidc-client-secret-ref",
-          "type": "string",
-          "description": "v0.6 compatibility only: Cloud OIDC client secret reference (e.g. secret://)",
-          "required": false
-        },
-        {
-          "name": "cloud-oidc-foreign-subject",
-          "type": "string",
-          "description": "v0.6 compatibility only: Cloud user's foreign subject ID",
-          "required": false
-        },
-        {
-          "name": "cloud-oidc-issuer",
-          "type": "string",
-          "description": "v0.6 compatibility only: Cloud OIDC issuer URL for auto/cloud owner handoff",
-          "required": false
-        },
-        {
-          "name": "cluster-mode",
-          "type": "string",
-          "default": "first",
-          "description": "v0.6 compatibility only: cluster mode (first|join)",
-          "required": false
-        },
-        {
           "name": "compute-tier",
           "type": "string",
           "description": "Legacy v2alpha1 only: declared kit graph (low, standard, high)",
@@ -8488,28 +9062,9 @@
           "required": false
         },
         {
-          "name": "force",
-          "shorthand": "f",
-          "type": "bool",
-          "description": "v0.6 compatibility only: overwrite existing files",
-          "required": false
-        },
-        {
           "name": "hardware-profile",
           "type": "string",
           "description": "Device class for nodes[0].hardware.profile (standard, pi, gpu, storage). pi is a constrained homelab device, not Raspberry-only. Not auto-detected from inventory",
-          "required": false
-        },
-        {
-          "name": "local-dns",
-          "type": "bool",
-          "description": "v0.6 compatibility only: use Kombify Point local DNS names",
-          "required": false
-        },
-        {
-          "name": "local-name",
-          "type": "string",
-          "description": "v0.6 compatibility only: local DNS short name for --local-dns",
           "required": false
         },
         {
@@ -8522,12 +9077,6 @@
           "name": "locale",
           "type": "string",
           "description": "Host locale for system.locale (such as de_DE.UTF-8; default en_US.UTF-8)",
-          "required": false
-        },
-        {
-          "name": "mode",
-          "type": "string",
-          "description": "v0.6 compatibility only: installation mode (bare, bootstrapped, advanced)",
           "required": false
         },
         {
@@ -8573,20 +9122,6 @@
           "required": false
         },
         {
-          "name": "output",
-          "shorthand": "o",
-          "type": "string",
-          "default": "deploy",
-          "description": "v0.6 compatibility only: output directory for generated files",
-          "required": false
-        },
-        {
-          "name": "owner-bootstrap-mode",
-          "type": "string",
-          "description": "v0.6 compatibility only: owner bootstrap mode (auto|custom|none)",
-          "required": false
-        },
-        {
           "name": "owner-display-name",
           "type": "string",
           "description": "Desired PocketID owner display name for --owner-source=local",
@@ -8601,7 +9136,7 @@
         {
           "name": "owner-source",
           "type": "string",
-          "description": "Owner custody source (native standalone: local, implied by an --owner-* flag or by a terminal that asks for the owner; v0.6 compatibility: local|cloud)",
+          "description": "Owner custody source (native standalone: local, implied by an --owner-* flag or by a terminal that asks for the owner)",
           "required": false
         },
         {
@@ -8626,24 +9161,6 @@
           "name": "preinstalled-manifest",
           "type": "string",
           "description": "Reverify a neutral image cache before fresh per-clone initialization",
-          "required": false
-        },
-        {
-          "name": "recovery-material-ref",
-          "type": "string",
-          "description": "v0.6 compatibility only: reference to orchestrator-owned recovery material; plaintext recovery passphrases are never accepted in stack specs",
-          "required": false
-        },
-        {
-          "name": "recovery-passphrase-hash",
-          "type": "string",
-          "description": "v0.6 compatibility only: recovery passphrase hash (argon2id PHC); prompts when missing",
-          "required": false
-        },
-        {
-          "name": "service-profile",
-          "type": "string",
-          "description": "v0.6 compatibility only: BaseKit service profile",
           "required": false
         },
         {
@@ -10081,8 +10598,8 @@
       "aliases": [],
       "group": "start",
       "usage": "stackkit plan [flags]",
-      "short": "Preview infrastructure changes",
-      "description": "Inspect the governed Architecture v2 plan or preview v0.6 infrastructure changes.\n\nOn native v0.7, this command verifies and inspects the exact ResolvedPlan,\ngeneration manifest, receipt, and generated artifact hashes without invoking\nan executor. Exact v0.6 retains its packaged OpenTofu preview; --out and\n--destroy apply only to that preview and are rejected on the native line.",
+      "short": "Inspect the generated plan",
+      "description": "Inspect the governed Architecture v2 plan.\n\nThis command verifies and inspects the exact ResolvedPlan, generation\nmanifest, receipt, and generated artifact hashes without invoking an executor.\n--out and --destroy are rejected.",
       "runnable": true,
       "examples": [
         {
@@ -10157,7 +10674,7 @@
       "group": "start",
       "usage": "stackkit prepare [flags]",
       "short": "Prepare a system for StackKit deployment",
-      "description": "Prepare a system for StackKit deployment and inspect the selected StackSpec path.\n\nOn the native Architecture v2 line this command performs read-only local host\nvalidation (Docker, Compose, kernel, resources, storage, and required ports).\nIt never installs or configures host packages and never uses a hosted account.\nThe exact-v0.6 compatibility adapter retains its historical preparation flow.\n\nThis command:\n  1. Selects the versioned StackSpec execution path\n  2. Checks host prerequisites on native Architecture v2\n  3. Retains historical target preparation through the exact-v0.6 compatibility adapter",
+      "description": "Check this host against the selected StackSpec before deployment.\n\nThe command performs read-only local host validation (Docker, Compose, kernel,\nresources, storage, and required ports). It never installs or configures host\npackages and never uses a hosted account.",
       "runnable": true,
       "examples": [
         {
@@ -10175,72 +10692,9 @@
       ],
       "flags": [
         {
-          "name": "auto-fix",
-          "type": "bool",
-          "default": "true",
-          "description": "Auto-correct fixable issues (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "dry-run",
-          "type": "bool",
-          "description": "Show what would be done (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "force",
-          "type": "bool",
-          "description": "Continue even with insufficient disk space (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "host",
-          "type": "string",
-          "default": "localhost",
-          "description": "Target host IP/hostname (exact-v0.6 only)",
-          "required": false
-        },
-        {
           "name": "json",
           "type": "bool",
           "description": "Emit the native-v2 host preflight report as stackkit.command-result/v1 JSON",
-          "required": false
-        },
-        {
-          "name": "key",
-          "type": "string",
-          "description": "SSH private key path (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "non-interactive",
-          "type": "bool",
-          "description": "Fail instead of prompting when prepare needs operator input (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "port",
-          "type": "int",
-          "default": "22",
-          "description": "SSH port for remote targets (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "skip-docker",
-          "type": "bool",
-          "description": "Skip Docker installation check (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "skip-tofu",
-          "type": "bool",
-          "description": "Skip packaged OpenTofu check (exact-v0.6 only)",
-          "required": false
-        },
-        {
-          "name": "user",
-          "type": "string",
-          "description": "SSH username (exact-v0.6 only)",
           "required": false
         }
       ],
@@ -11772,30 +12226,20 @@
         {
           "command": "stackkit secrets reveal --workload photos --slot database-password",
           "description": "Print the Photos database password from local owner custody"
-        },
-        {
-          "command": "stackkit secrets reveal --platform dokploy --slot owner-password",
-          "description": "Print the local Dokploy owner password for the login behind PocketID"
         }
       ],
       "flags": [
         {
-          "name": "platform",
-          "type": "string",
-          "description": "Print the node-held owner login of this Layer-2 platform instead (dokploy)",
-          "required": false
-        },
-        {
           "name": "slot",
           "type": "string",
-          "description": "Declared workload secret slot, or owner-email/owner-password with --platform",
+          "description": "Declared workload secret slot",
           "required": true
         },
         {
           "name": "workload",
           "type": "string",
           "description": "Selected workload ID",
-          "required": false
+          "required": true
         }
       ],
       "subcommands": []
@@ -11814,7 +12258,6 @@
       "flags": [],
       "subcommands": [
         "stackkit service logs",
-        "stackkit service manager",
         "stackkit service restart",
         "stackkit service start",
         "stackkit service stop"
@@ -11862,67 +12305,6 @@
           "type": "int",
           "default": "100",
           "description": "Number of redacted log entries to return (1..200)",
-          "required": false
-        }
-      ],
-      "subcommands": []
-    },
-    {
-      "path": "stackkit service manager",
-      "name": "manager",
-      "parent": "stackkit service",
-      "aliases": [],
-      "group": "care",
-      "usage": "stackkit service manager <workload-ref> [flags]",
-      "short": "Transfer an existing node-owned workload between managers or to its native Core",
-      "description": "",
-      "runnable": true,
-      "examples": [
-        {
-          "command": "stackkit service manager media --to standalone-compose --owner-approve\nstackkit service manager media --to komodo --owner-approve\nstackkit service manager media --to komodo --resume handover-<operation-id> --owner-approve"
-        }
-      ],
-      "flags": [
-        {
-          "name": "cancel",
-          "type": "bool",
-          "description": "Cancel the exact pending native Core transfer before any target attachment request",
-          "required": false
-        },
-        {
-          "name": "json",
-          "type": "bool",
-          "description": "Write the versioned manager result as JSON",
-          "required": false
-        },
-        {
-          "name": "native-core",
-          "type": "bool",
-          "description": "Transfer an existing Komodo workload to this node's native Core using its fresh generated Plan",
-          "required": false
-        },
-        {
-          "name": "owner-approve",
-          "type": "bool",
-          "description": "Explicitly approve the owner-bound manager transition",
-          "required": false
-        },
-        {
-          "name": "resume",
-          "type": "string",
-          "description": "Resume the exact pending handover operation",
-          "required": false
-        },
-        {
-          "name": "status",
-          "type": "bool",
-          "description": "Read the durable manager and handover outcome without mutation",
-          "required": false
-        },
-        {
-          "name": "to",
-          "type": "string",
-          "description": "Target manager: standalone-compose or komodo",
           "required": false
         }
       ],
@@ -12381,7 +12763,7 @@
       "group": "start",
       "usage": "stackkit setup identity [flags]",
       "short": "Finish the identity bootstrap: Owner passkey, recovery key and code, first Owner device",
-      "description": "Finish the homelab identity bootstrap on the applied Authority, in order:\n\n  1. the Owner passkey on the identity origin recorded during init (the activation link\n     is printed and the command waits for the passkey);\n  2. the Owner-signed Home trust that every passkey and device check uses;\n  3. the recovery key and recovery code, shown exactly once, and the first\n     recovery set (local copy, --target directory, --backup-target upload);\n  4. the Owner's first device: open the printed Hub address on a phone or\n     laptop at home and connect it with the passkey; it is enrolled at once.\n\nEvery step that is already done is skipped, so the command can be run again\nafter an interruption. The recovery key and code are never shown again.",
+      "description": "Finish the homelab identity bootstrap on the applied Authority, in order:\n\n  1. the Owner passkey on the identity origin recorded during init (the activation link\n     is printed and the command waits for the passkey);\n  2. the Owner-signed Home trust that every passkey and device check uses;\n  3. the recovery key and recovery code, shown exactly once, and the first\n     recovery set (local copy, --target directory, --backup-target upload);\n     at a terminal you confirm there that both are stored offline, otherwise\n     later with stackkit break-glass acknowledge;\n  4. the Owner's first device: open the printed Hub address on a phone or\n     laptop at home and connect it with the passkey; it is enrolled at once.\n\nEvery step that is already done is skipped, so the command can be run again\nafter an interruption. The recovery key and code are never shown again.",
       "runnable": true,
       "examples": [
         {
@@ -12394,6 +12776,12 @@
           "name": "backup-target",
           "type": "bool",
           "description": "Also upload the set to the S3 backup target bound with 'stackkit backup target import'",
+          "required": false
+        },
+        {
+          "name": "backup-target-if-bound",
+          "type": "bool",
+          "description": "Like --backup-target when a target is bound; otherwise, or when the upload fails, keep the local set and report it",
           "required": false
         },
         {
@@ -13332,8 +13720,8 @@
       "aliases": [],
       "group": "care",
       "usage": "stackkit user activate <username> [flags]",
-      "short": "Reissue passkey enrollment for an existing household member",
-      "description": "Reissue a one-time passkey registration link for a household member who has no passkey yet. With --reset the Owner resets the passkey of a member who lost every usable passkey: the link is issued although Pocket ID still lists the lost ones, which the member then removes in their account settings. The Owner recovers their own account with the recovery code (stackkit break-glass redeem).",
+      "short": "Reissue passkey enrollment or re-admit a suspended household member",
+      "description": "Reissue a one-time passkey registration link for a household member who has no passkey yet. A member a recovery restore suspended (stackkit break-glass restore) is re-admitted and keeps their account, apps and passkey. With --reset the Owner resets the passkey of a member who lost every usable passkey: the link is issued although Pocket ID still lists the lost ones, which the member then removes in their account settings. The Owner recovers their own account with the recovery code (stackkit break-glass redeem).",
       "runnable": true,
       "examples": [
         {
@@ -13913,7 +14301,7 @@
       "group": "care",
       "usage": "stackkit verify [flags]",
       "short": "Run post-deployment verification checks",
-      "description": "Run read-only post-deployment checks from the host where the StackKit is deployed.\n\nThe verifier checks the stack spec, deployment state, Docker daemon, StackKit\ncontainers, Docker health status, and optionally HTTP routes from the generated\naccess summary.\n\n--host and its SSH flags (--user, --key, --port, --remote-dir,\n--legacy-remote-transport) drive the retired raw-SSH verifier that only an\nexact v0.6 build still runs; --strict applies to that verifier and the v0.6\nlocal checks. On current releases, run verify on the deployed host.",
+      "description": "Run read-only post-deployment checks from the host where the StackKit is deployed.\n\nThe verifier checks the stack spec, deployment state, Docker daemon, StackKit\ncontainers, Docker health status, and optionally HTTP routes from the generated\naccess summary.",
       "runnable": true,
       "examples": [
         {
@@ -13959,12 +14347,6 @@
           "required": false
         },
         {
-          "name": "host",
-          "type": "string",
-          "description": "Remote host to verify over SSH",
-          "required": false
-        },
-        {
           "name": "http",
           "type": "bool",
           "description": "Verify generated service URLs with HTTP requests",
@@ -13983,18 +14365,6 @@
           "required": false
         },
         {
-          "name": "key",
-          "type": "string",
-          "description": "SSH private key path for remote verification",
-          "required": false
-        },
-        {
-          "name": "legacy-remote-transport",
-          "type": "bool",
-          "description": "Explicitly allow the deprecated raw-SSH verifier for a StackSpec v1 target",
-          "required": false
-        },
-        {
           "name": "notify",
           "type": "bool",
           "description": "Also send a delivery check to every declared owner notification channel and record its receipt",
@@ -14007,35 +14377,9 @@
           "required": false
         },
         {
-          "name": "port",
-          "type": "int",
-          "default": "22",
-          "description": "SSH port for remote verification",
-          "required": false
-        },
-        {
-          "name": "remote-dir",
-          "type": "string",
-          "default": "/opt/stackkit",
-          "description": "Remote StackKit working directory",
-          "required": false
-        },
-        {
           "name": "resolved-plan",
           "type": "string",
           "description": "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)",
-          "required": false
-        },
-        {
-          "name": "strict",
-          "type": "bool",
-          "description": "Treat warnings as verification failure",
-          "required": false
-        },
-        {
-          "name": "user",
-          "type": "string",
-          "description": "SSH username for remote verification",
           "required": false
         }
       ],

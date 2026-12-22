@@ -232,6 +232,7 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 			if err := withdrawProjectedSubject(ctx, &state, binding.PocketIDSubject, client, fenced, chain, persist); err != nil {
 				return HouseholdUser{}, err
 			}
+			s.forgetHouseholdActivation(state.PocketIDSubject)
 		}
 		state.CreationPending = false
 		state.RemovalAttempted = false
@@ -246,6 +247,7 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 			}
 			// The higher add retained the old delete marker until this absence
 			// proved removal. Sign a fresh incarnation before checking its UUID.
+			s.forgetHouseholdActivation(state.PocketIDSubject)
 			if err := newIncarnation(); err != nil {
 				return HouseholdUser{}, err
 			}

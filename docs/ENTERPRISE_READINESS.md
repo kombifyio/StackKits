@@ -26,12 +26,12 @@ rollout matrices graduate.
 | Source surface | Curated public `kombifyio/stackKits` mirror only. A private-source build is not Enterprise release evidence. |
 | Operating system | Fresh Ubuntu target used by the production-style VM gate. |
 | Toolchain | `stackkit`, `stackkit-server`, `stackkit-mcp`, packaged OpenTofu, root `cue.mod`, shared `foundation/`, the released kit definitions, and required `modules/` from the release archive. |
-| Application layer | Platform baseline, protected routes, Node Hub, explicit setup drops, and ready-to-use selected use cases under their native standalone Compose lifecycle. Optional Marketplace installs Coolify outside default core; Komodo is the planned operations platform without a store. |
+| Application layer | Platform baseline, protected routes, Node Hub, explicit setup drops, and ready-to-use selected use cases under their native standalone Compose lifecycle. Optional Marketplace installs Coolify outside default core. |
 
 ## Non-Goals
 
 - No Enterprise claim for unreleased kit definitions.
-- No claim that native Compose evidence proves an explicit legacy Coolify rollout, Marketplace, or Komodo operations; each selected path needs its own current-pin receipt.
+- No claim that native Compose evidence proves an explicit legacy Coolify rollout, or Marketplace; each selected path needs its own current-pin receipt.
 - No unsupported public release path from the private development repo.
 - No multi-tenant backup service: Enterprise backup claims cover only the self-hosted single-node Kopia path.
 - Customer-installed app lifecycle outside StackKits is owned by its selected application/admin surface. Product-bundled use cases are in scope for their exact StackKits lifecycle; Coolify is not their default owner.
@@ -75,7 +75,6 @@ and include:
 | --- | --- |
 | Public export audit | `scripts/public/export-public.*` plus `scripts/public/check-public-surface.*` pass on exported contents. |
 | Archive validation | `scripts/release/validate-release-archives.sh dist` passes for the full and BaseKit archives. |
-| Retained legacy L3 PaaS compatibility | `scripts/release/check-l3-paas-contract.mjs` validates legacy module/template PaaS intent, retaining the evidence field `release-evidence.json.checks.defaultL3PaaSDelivery.status`. Its name does not change native Compose defaults or establish runtime support. Current-pin receipts for the exact selected application lifecycle remain required. User-installed apps outside StackKits lifecycle are out of scope. |
 | Live installer smoke | `tests/e2e/test_live_installers.sh` proves shell content instead of HTML fallback. |
 | Fresh Ubuntu BaseKit | Clean target installs from released archive or installer; Base Hub warning appears; protected services reject anonymous access; Photos setup runs. |
 | Supply chain | Checksums, SBOMs, and artifact/image attestations exist and verify before evidence marks them as passed. |
@@ -88,7 +87,7 @@ and include:
 - Rollout evidence lives under `.stackkit/runs/<runId>/` locally and may be mirrored to Admin/Homelab only after redaction.
 - Failure output must classify setup, auth, routing, image, platform, or app-layer causes without dumping provider tokens.
 - Open P0 Beads blockers that affect BaseKit production behavior must be closed with evidence before an Enterprise release is announced; non-core P1 deferrals must be labeled outside the Enterprise claim.
-- The complete native standalone application lifecycle is core Enterprise scope. The Layer-2 PaaS platforms (Coolify, Komodo, Dokploy) and Marketplace on Coolify are admitted separately by current-pin receipts.
+- The complete native standalone application lifecycle is core Enterprise scope. Marketplace on Coolify is admitted separately by current-pin receipts.
 
 ## Current Blockers
 

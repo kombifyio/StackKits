@@ -1,0 +1,80 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-docling-runtime",
+  "workloadRef": "ai-documents",
+  "alternativeRef": "docling",
+  "release": "v1.35.0",
+  "entryComponent": "docling",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "ai-documents",
+    "targetPort": 5001,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "docling-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "networks": {
+    "docling-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "docling",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "quay.io/docling-project/docling-serve-cpu:v1.35.0",
+        "digest": "sha256:79e5fcd19ab227ed36323fa5fa31820d14d53efc4f073417ba37be7931c7af0a"
+      },
+      "dependsOn": [],
+      "environment": {
+        "DOCLING_SERVE_ENABLE_UI": "false",
+        "DOCLING_SERVE_MAX_SYNC_WAIT": "600",
+        "HF_HUB_OFFLINE": "1"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "docling-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/health",
+        "port": 5001
+      },
+      "resources": {
+        "memoryLimit": "6g",
+        "memoryReservation": "1g"
+      },
+      "labels": {},
+      "traits": {
+        "peerNetworks": [
+          {
+            "workloadRef": "ai",
+            "networkRef": "private-ai-internal"
+          }
+        ]
+      }
+    }
+  ]
+}

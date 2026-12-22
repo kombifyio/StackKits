@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/kombifyio/stackkits/foundation"
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"gopkg.in/yaml.v3"
 )
 
@@ -144,6 +147,7 @@ func tinyAuthZoneService(zone TinyAuthZone, image string) (string, error) {
       SSL_CERT_FILE: /step-ca/root.crt
       TINYAUTH_APPURL: "https://` + zone.AuthHost + `"
       TINYAUTH_AUTH_ACLS_POLICY: deny
+      TINYAUTH_AUTH_SESSIONMAXLIFETIME: "3600"
       TINYAUTH_AUTH_SECURECOOKIE: "true"
       TINYAUTH_DATABASE_PATH: /data/tinyauth.db
       TINYAUTH_LABELPROVIDER: none
@@ -342,7 +346,7 @@ func BasementCoreZoneServiceContracts(content []byte) []BasementCoreServiceContr
 		return nil
 	}
 	var tinyAuth BasementCoreServiceContract
-	for _, contract := range BasementCoreServiceContracts() {
+	for _, contract := range BasementCoreLiteServiceContracts() {
 		if contract.Ref == "tinyauth" {
 			tinyAuth = contract
 		}
@@ -426,9 +430,13 @@ func BasementCoreTinyAuthZoneClients(content []byte) []TinyAuthZoneClient {
 
 // BasementCoreLANSignInNames are the names the LAN resolver must answer with
 // this node for a rendered Basement core: the sign-in host its Pocket ID LAN
-// router serves (when it differs from id.<domain>) and every owned zone with
-// a TinyAuth instance (auth.<zone> and the zone's services).
-func BasementCoreLANSignInNames(content []byte) []string {
+// router serves (when it differs from id.<domain>), every owned zone with
+// a TinyAuth instance (auth.<zone> and the zone's services), and every other
+// host a home-only route serves. Such a host (one service on an own domain, a
+// flat kombify.me name) has no public path: without this answer neither a
+// device at home nor the step-ca challenge for its certificate finds it. The
+// resolver already answers domain, the node's own, and every name below it.
+func BasementCoreLANSignInNames(content []byte, domain string) []string {
 	var names []string
 	if match := pocketIDSignInHostPattern.FindSubmatch(content); match != nil {
 		names = append(names, string(match[2]))
@@ -437,6 +445,34 @@ func BasementCoreLANSignInNames(content []byte) []string {
 		appURL := strings.TrimSuffix(client.CallbackURL, tinyAuthOAuthCallbackPath)
 		names = append(names, strings.TrimPrefix(appURL, "https://auth."))
 	}
+	zones := append([]string{domain}, names...)
+	for _, host := range homeOnlyRouteHosts(content) {
+		if !slices.ContainsFunc(zones, func(zone string) bool { return host == zone || strings.HasSuffix(host, "."+zone) }) {
+			names = append(names, host)
+		}
+	}
 	sort.Strings(names)
-	return names
+	return slices.Compact(names)
+}
+
+// homeOnlyRouteHosts are the hosts the rendered core's gate table serves on
+// the LAN only.
+func homeOnlyRouteHosts(content []byte) []string {
+	line := accessGateRoutesLine.Find(content)
+	if line == nil {
+		return nil
+	}
+	var environment map[string]string
+	var table accessgatetable.Table
+	if yaml.Unmarshal(line, &environment) != nil ||
+		json.Unmarshal([]byte(environment[accessGateRoutesEnvironment]), &table) != nil {
+		return nil
+	}
+	var hosts []string
+	for _, route := range table.Routes {
+		if route.Exposure == accessgatetable.ExposureLocalOnly {
+			hosts = append(hosts, normalizeZoneHost(route.Host))
+		}
+	}
+	return hosts
 }

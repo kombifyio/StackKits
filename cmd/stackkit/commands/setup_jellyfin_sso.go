@@ -9,11 +9,11 @@ import (
 )
 
 func configureJellyfinSSO(ctx context.Context, client *http.Client, baseURL, workspace string, observed *appsetup.JellyfinOwnerResult) error {
-	binding, err := localevidence.LoadOwnerRuntimeBinding(workspace)
+	binding, err := localevidence.CurrentOwnerRuntimeBinding(workspace)
 	if err != nil {
 		return err
 	}
-	address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+	signIn, err := localowner.ResolveApplicationSignIn(workspace, "media")
 	if err != nil {
 		return err
 	}
@@ -22,5 +22,5 @@ func configureJellyfinSSO(ctx context.Context, client *http.Client, baseURL, wor
 		return err
 	}
 	defer clear(secret)
-	return observed.EnsureSSO(ctx, client, baseURL, appsetup.JellyfinSSORequest{Issuer: address.PocketIDOrigin(), ClientID: localowner.ApplicationOIDCClientID("media"), ClientSecret: string(secret), OwnerSubject: binding.PocketIDSubject})
+	return observed.EnsureSSO(ctx, client, baseURL, appsetup.JellyfinSSORequest{Issuer: signIn.Issuer, ClientID: signIn.ClientID, ClientSecret: string(secret), OwnerSubject: binding.PocketIDSubject})
 }

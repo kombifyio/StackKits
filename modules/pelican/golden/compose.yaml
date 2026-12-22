@@ -28,6 +28,7 @@ services:
             APP_ENV: production
             APP_INSTALLED: "true"
             APP_TIMEZONE: UTC
+            APP_URL: https://game.home.example
             BEHIND_PROXY: "true"
             CACHE_STORE: file
             DB_CONNECTION: sqlite
@@ -35,8 +36,20 @@ services:
             PHP_INI_SCAN_DIR: :/tmp/stackkit/php
             QUEUE_CONNECTION: database
             SESSION_DRIVER: file
+            STACKKIT_APP_KEY_FILE: /run/secrets/app-key
+            STACKKIT_ROUTE_HOST: game.home.example
             TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
         volumes:
+            - ./files/etc_caddy_Caddyfile:/etc/caddy/Caddyfile:ro
+            - ./files/stackkit_bootstrap.php:/stackkit/bootstrap.php:ro
+            - ./files/stackkit_bootstrap.sh:/stackkit/bootstrap.sh:ro
+            - ./files/stackkit_credentials.sh:/stackkit/credentials.sh:ro
+            - ./files/stackkit_eggs_minecraft-bedrock.json:/stackkit/eggs/minecraft-bedrock.json:ro
+            - ./files/stackkit_eggs_minecraft-java-paper.json:/stackkit/eggs/minecraft-java-paper.json:ro
+            - ./files/stackkit_eggs_minecraft-java-vanilla.json:/stackkit/eggs/minecraft-java-vanilla.json:ro
+            - ./files/stackkit_eggs_terraria-vanilla.json:/stackkit/eggs/terraria-vanilla.json:ro
+            - ./files/stackkit_eggs_valheim-vanilla.json:/stackkit/eggs/valheim-vanilla.json:ro
+            - ./files/stackkit_panel-entrypoint.sh:/stackkit/panel-entrypoint.sh:ro
             - panel-caddy:/etc/caddy
             - panel-data:/pelican-data
             - panel-stackkit:/stackkit
@@ -45,13 +58,16 @@ services:
             - stackkit-routing
         ports:
             - 127.0.0.1::80
+        extra_hosts:
+            - game.home.example:127.0.0.1
         stop_signal: SIGTERM
         labels:
+            io.stackkit.config-digest: sha256:d7de74512fabae9457921259a18393c9d9ec5d7ba78af1a98cfc3c17500f40c6
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: game-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-game
             io.stackkit.route.id: game-remote-private
@@ -68,23 +84,21 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-game-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-game-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-game-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-game-kombify-session.rule: Host(`game.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-game-kombify-session.service: stackkit-game
-            traefik.http.routers.stackkit-game-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-game-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-game-remote.entrypoints: remote
             traefik.http.routers.stackkit-game-remote.rule: Host(`game.home.example`)
             traefik.http.routers.stackkit-game-remote.service: stackkit-game
             traefik.http.routers.stackkit-game.entrypoints: websecure
-            traefik.http.routers.stackkit-game.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-game.rule: Host(`game.home.example`)
             traefik.http.routers.stackkit-game.tls: "true"
             traefik.http.routers.stackkit-game.tls.certresolver: stackkits
             traefik.http.services.stackkit-game.loadbalancer.server.port: "80"
             traefik.http.services.stackkit-game.loadbalancer.server.scheme: http
+        secrets:
+            - source: panel-app-key
+              target: /run/secrets/app-key
+              uid: "82"
+              gid: "82"
+              mode: 256
     panel-bootstrap:
         image: ghcr.io/pelican/panel:v1.0.0-beta38@sha256:46f356f3fda423b1d43f0dc3c71efc056cd8b9bec365d1d7817306a17ee5694a
         command:
@@ -99,6 +113,7 @@ services:
             APP_ENV: production
             APP_INSTALLED: "true"
             APP_TIMEZONE: UTC
+            APP_URL: https://game.home.example
             BEHIND_PROXY: "true"
             CACHE_STORE: file
             DB_CONNECTION: sqlite
@@ -106,18 +121,55 @@ services:
             PHP_INI_SCAN_DIR: :/tmp/stackkit/php
             QUEUE_CONNECTION: database
             SESSION_DRIVER: file
+            STACKKIT_APP_KEY_FILE: /run/secrets/app-key
+            STACKKIT_APPLICATION_API_KEY_FILE: /run/secrets/application-api-key
+            STACKKIT_CLIENT_API_KEY_FILE: /run/secrets/client-api-key
+            STACKKIT_OWNER_PASSWORD_FILE: /run/secrets/owner-password
+            STACKKIT_PANEL_ORIGIN: https://game.home.example
+            STACKKIT_ROUTE_HOST: game.home.example
             TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
         volumes:
-            - panel-bootstrap-data:/stackkit/game-data
-            - panel-bootstrap-panel-data:/pelican-data
+            - ./files/stackkit_bootstrap.php:/stackkit/bootstrap.php:ro
+            - ./files/stackkit_bootstrap.sh:/stackkit/bootstrap.sh:ro
+            - ./files/stackkit_credentials.sh:/stackkit/credentials.sh:ro
+            - ./files/stackkit_eggs_minecraft-bedrock.json:/stackkit/eggs/minecraft-bedrock.json:ro
+            - ./files/stackkit_eggs_minecraft-java-paper.json:/stackkit/eggs/minecraft-java-paper.json:ro
+            - ./files/stackkit_eggs_minecraft-java-vanilla.json:/stackkit/eggs/minecraft-java-vanilla.json:ro
+            - ./files/stackkit_eggs_terraria-vanilla.json:/stackkit/eggs/terraria-vanilla.json:ro
+            - ./files/stackkit_eggs_valheim-vanilla.json:/stackkit/eggs/valheim-vanilla.json:ro
+            - ./files/stackkit_panel-entrypoint.sh:/stackkit/panel-entrypoint.sh:ro
             - panel-bootstrap-stackkit:/stackkit
+            - panel-data:/pelican-data
+            - wings-data:/stackkit/game-data
         networks:
             - game-internal
         stop_signal: SIGTERM
         user: "0:0"
         labels:
+            io.stackkit.config-digest: sha256:763d32a44684a628fca599fa78d2f44082a22b7b1ba5ccdadc6072f094ffe850
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: one-shot
+        secrets:
+            - source: panel-bootstrap-app-key
+              target: /run/secrets/app-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: panel-bootstrap-owner-password
+              target: /run/secrets/owner-password
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: panel-bootstrap-application-api-key
+              target: /run/secrets/application-api-key
+              uid: "0"
+              gid: "0"
+              mode: 256
+            - source: panel-bootstrap-client-api-key
+              target: /run/secrets/client-api-key
+              uid: "0"
+              gid: "0"
+              mode: 256
     wings:
         image: ghcr.io/pelican/wings:v1.0.0-beta29@sha256:39837cfc49b0513313e57dc4b977a769cb784cf81af3f25a5ea46d869b4b0846
         restart: unless-stopped
@@ -160,11 +212,20 @@ networks:
         name: stackkit-basement-core
         external: true
 volumes:
-    panel-bootstrap-data: {}
-    panel-bootstrap-panel-data: {}
     panel-bootstrap-stackkit: {}
     panel-caddy: {}
     panel-data: {}
     panel-stackkit: {}
     wings-data: {}
     wings-logs: {}
+secrets:
+    panel-app-key:
+        environment: STACKKIT_SECRET_PANEL_FILE_APP_KEY
+    panel-bootstrap-app-key:
+        environment: STACKKIT_SECRET_PANEL_BOOTSTRAP_FILE_APP_KEY
+    panel-bootstrap-application-api-key:
+        environment: STACKKIT_SECRET_PANEL_BOOTSTRAP_FILE_APPLICATION_API_KEY
+    panel-bootstrap-client-api-key:
+        environment: STACKKIT_SECRET_PANEL_BOOTSTRAP_FILE_CLIENT_API_KEY
+    panel-bootstrap-owner-password:
+        environment: STACKKIT_SECRET_PANEL_BOOTSTRAP_FILE_OWNER_PASSWORD

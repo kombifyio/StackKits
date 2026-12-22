@@ -448,7 +448,7 @@ func (store Store) beginRecorded(contract Contract, request BeginRequest) (State
 		now := normalizedNow(request.Now)
 		if current := currentOperation(*state); current != nil &&
 			(current.Status == StatusRunning || current.Status == StatusRecoveryRequired) &&
-			!applyRetrySupersedes(*current, request) {
+			!applyRetrySupersedes(*current, request) && !settledUpgradeSupersedes(*current) {
 			switch {
 			case abandonedApplySupersedes(*current, request):
 				abandonOperation(&state.Operations[len(state.Operations)-1], request.ID, now)
@@ -490,11 +490,23 @@ const applyOperationRef = "stackkit.apply"
 // recovery-required. Apply re-converges the complete workload from the
 // current plan, which is exactly the recovery its diagnostic asks for
 // ("retry stackkit apply"); the old operation stays in the signed history.
-// Every other recovery-required operation (restore, backup, setup) still
-// blocks until its own recovery path completes.
+// Every other recovery-required operation except an upgrade (restore, backup,
+// setup) still blocks until its own recovery path completes.
 func applyRetrySupersedes(current Operation, request BeginRequest) bool {
 	return current.Status == StatusRecoveryRequired &&
 		current.OperationRef == applyOperationRef && request.OperationRef == applyOperationRef
+}
+
+// upgradeOperationRef is the release upgrade as every workload records it.
+const upgradeOperationRef = "stackkit.upgrade"
+
+// settledUpgradeSupersedes admits a new operation after an upgrade that ended
+// recovery-required. The signed lifecycle journal owns that recovery (`stackkit
+// upgrade --recover`), for the whole host and often under another plan, so
+// this record cannot follow it. Every mutating command first requires that
+// journal to be idle, and an unfinished upgrade never reaches this point.
+func settledUpgradeSupersedes(current Operation) bool {
+	return current.Status == StatusRecoveryRequired && current.OperationRef == upgradeOperationRef
 }
 
 // abandonedApplySupersedes admits a new Apply after an Apply that is still

@@ -1,0 +1,268 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-paperless-runtime",
+  "workloadRef": "documents",
+  "alternativeRef": "paperless-ngx",
+  "release": "3.1.3",
+  "entryComponent": "paperless",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "documents",
+    "targetPort": 8000,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "paperless-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "database-password": {
+      "purpose": "Custody secret slot database-password for paperless-ngx"
+    },
+    "owner-password": {
+      "purpose": "Custody secret slot owner-password for paperless-ngx"
+    },
+    "session-key": {
+      "purpose": "Custody secret slot session-key for paperless-ngx"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "paperless",
+        "volumeRef": "data"
+      },
+      {
+        "componentRef": "paperless",
+        "volumeRef": "media"
+      },
+      {
+        "componentRef": "paperless",
+        "volumeRef": "consume"
+      },
+      {
+        "componentRef": "paperless-postgres",
+        "volumeRef": "database"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "paperless-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "paperless",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/paperless-ngx/paperless-ngx:3.1.3",
+        "digest": "sha256:aa810a36942c63d4ee70d00eda7236cd3d6acfb7eb3f7987fb568ed14df8817a"
+      },
+      "dependsOn": [
+        "paperless-postgres",
+        "paperless-valkey"
+      ],
+      "environment": {
+        "PAPERLESS_ADMIN_USER": "owner",
+        "PAPERLESS_DBENGINE": "postgresql",
+        "PAPERLESS_DBHOST": "paperless-postgres",
+        "PAPERLESS_DBNAME": "paperless",
+        "PAPERLESS_DBUSER": "paperless",
+        "PAPERLESS_REDIS": "redis://paperless-valkey:6379"
+      },
+      "secretEnvironment": {
+        "PAPERLESS_ADMIN_PASSWORD": "owner-password",
+        "PAPERLESS_DBPASS": "database-password",
+        "PAPERLESS_SECRET_KEY": "session-key"
+      },
+      "environmentFromRoute": {
+        "PAPERLESS_URL": "https-base-url",
+        "PAPERLESS_CSRF_TRUSTED_ORIGINS": "https-trusted-origins"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/usr/src/paperless/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "media",
+          "target": "/usr/src/paperless/media",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "consume",
+          "target": "/usr/src/paperless/consume",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "export",
+          "target": "/usr/src/paperless/export",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "paperless-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8000
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "768m"
+      },
+      "labels": {},
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "REQUESTS_CA_BUNDLE",
+            "SSL_CERT_FILE"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "callbackPath": "/accounts/oidc/pocketid/login/callback/",
+          "environment": {
+            "PAPERLESS_APPS": "allauth.socialaccount.providers.openid_connect",
+            "PAPERLESS_SOCIALACCOUNT_ALLOW_SIGNUPS": "true",
+            "PAPERLESS_SOCIALACCOUNT_PROVIDERS": "{\"openid_connect\":{\"SCOPE\":[\"openid\",\"profile\",\"email\",\"groups\"],\"OAUTH_PKCE_ENABLED\":true,\"APPS\":[{\"provider_id\":\"pocketid\",\"name\":\"Pocket ID\",\"client_id\":\"{{clientId}}\",\"secret\":\"{{clientSecret}}\",\"settings\":{\"server_url\":\"{{issuer}}\"}}]}}",
+            "PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS": "true",
+            "PAPERLESS_SOCIAL_ACCOUNT_SYNC_SUPERUSER_GROUP": "owners",
+            "PAPERLESS_SOCIAL_AUTO_SIGNUP": "true"
+          }
+        }
+      }
+    },
+    {
+      "id": "paperless-postgres",
+      "role": "database",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/library/postgres:18",
+        "digest": "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
+      },
+      "dependsOn": [],
+      "environment": {
+        "POSTGRES_DB": "paperless",
+        "POSTGRES_USER": "paperless"
+      },
+      "secretEnvironment": {
+        "POSTGRES_PASSWORD": "database-password"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "database",
+          "target": "/var/lib/postgresql",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "paperless-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "pg_isready",
+          "-U",
+          "paperless",
+          "-d",
+          "paperless"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "384m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "paperless-valkey",
+      "role": "cache",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/valkey/valkey:9-alpine",
+        "digest": "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"
+      },
+      "command": [
+        "valkey-server"
+      ],
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "cache",
+          "target": "/data",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "paperless-internal"
+      ],
+      "egress": false,
+      "health": {
+        "command": [
+          "valkey-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "512m",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

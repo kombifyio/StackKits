@@ -6,10 +6,8 @@ import "fmt"
 // supply a Docker routing network. A missing owner is never guessed.
 func standaloneComposeCoreNetwork(module string) (string, error) {
 	switch module {
-	case "stackkits-basement-core-runtime", "stackkits-basement-core-lite-runtime":
+	case basementCoreLiteModuleRef:
 		return "stackkit-basement-core", nil
-	case "stackkits-cloud-core-runtime":
-		return "stackkit-cloud-core", nil
 	case "stackkits-cloud-core-standalone-runtime":
 		return "stackkit-cloud-core-standalone", nil
 	case "stackkits-cloud-core-joined-runtime":
@@ -22,7 +20,7 @@ func standaloneComposeCoreNetwork(module string) (string, error) {
 // standaloneComposeHomeCore reports a core with separate LAN and remote
 // listeners. A Cloud core's only listener is public and therefore remote.
 func standaloneComposeHomeCore(module string) bool {
-	return module == "stackkits-basement-core-runtime" || module == "stackkits-basement-core-lite-runtime"
+	return module == basementCoreLiteModuleRef
 }
 
 // standaloneComposeRemoteListenerLabel marks a container whose labels the

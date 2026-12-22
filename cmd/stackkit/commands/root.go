@@ -32,8 +32,7 @@ var (
 )
 
 const (
-	noDeployObservabilityAnnotation        = "stackkit.io/no-deploy-observability"
-	legacyV06BeforeObservabilityAnnotation = "stackkit.io/legacy-v0.6-before-observability"
+	noDeployObservabilityAnnotation = "stackkit.io/no-deploy-observability"
 )
 
 // SetVersionInfo sets version information from build
@@ -224,7 +223,6 @@ func init() {
 	rootCmd.AddCommand(appCmd)
 	rootCmd.AddCommand(compatCmd)
 	rootCmd.AddCommand(docsCmd)
-	rootCmd.AddCommand(clusterCmd)
 	rootCmd.AddCommand(agentCmd)
 	rootCmd.AddCommand(hostCmd)
 	rootCmd.AddCommand(newWalletItemCommand())
@@ -235,6 +233,7 @@ func init() {
 	rootCmd.AddCommand(newNetworkCommand())
 	rootCmd.AddCommand(newRelocateCommand())
 	rootCmd.AddCommand(newDeviceCommand())
+	rootCmd.AddCommand(newDriveCommand())
 	rootCmd.AddCommand(newConnectCommand())
 	rootCmd.AddCommand(newVPNCommand())
 	rootCmd.AddCommand(newReachCommand())

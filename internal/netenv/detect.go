@@ -3,7 +3,6 @@ package netenv
 
 import (
 	"context"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -108,12 +107,6 @@ func detectOverride() *Result {
 	}
 }
 
-// PrivateIP returns the first non-loopback RFC1918 address on the host.
-// It is intentionally network-local only and does not call external services.
-func PrivateIP() string {
-	return getPrivateIP()
-}
-
 // isKombifyCloud checks if the server was provisioned by kombify Cloud.
 // It checks for the STACKKIT_NODE_CONTEXT env var or the local context file.
 // Both "cloud" and "vps" are treated as cloud context — VPS-type Sim nodes
@@ -131,29 +124,6 @@ func isKombifyCloud() bool {
 		}
 	}
 	return false
-}
-
-// GetCloudUserEmail returns the authenticated user's email when running in
-// kombify Cloud context. The email is injected by the Cloud platform via the
-// STACKKIT_USER_EMAIL environment variable or the local user-email file.
-//
-// Returns an empty string when:
-//   - Not running in kombify Cloud context
-//   - Neither STACKKIT_USER_EMAIL nor the local user-email file is set
-func GetCloudUserEmail() string {
-	if !isKombifyCloud() {
-		return ""
-	}
-	if email := strings.TrimSpace(os.Getenv("STACKKIT_USER_EMAIL")); email != "" {
-		return email
-	}
-	// Fallback: read from file (injected by Sim engine for Docker-based nodes)
-	if data, err := os.ReadFile("/etc/kombify/user_email"); err == nil {
-		if email := strings.TrimSpace(string(data)); email != "" {
-			return email
-		}
-	}
-	return ""
 }
 
 // getPublicIP fetches the external IP using a public API.
@@ -290,25 +260,5 @@ func FormatEnvironment(env models.NetworkEnvironment) string {
 		return "kombify Cloud (managed)"
 	default:
 		return "Unknown"
-	}
-}
-
-// SuggestDomain returns the recommended domain strategy for the detected environment.
-func SuggestDomain(env models.NetworkEnvironment, currentDomain string) (domain string, reason string) {
-	switch env {
-	case models.NetEnvCloud:
-		return models.DomainKombifyMe, "deployed via kombify Cloud — using kombify.me for public access"
-	case models.NetEnvVPS:
-		if models.IsLocalDomain(currentDomain) {
-			return models.DomainKombifyMe, fmt.Sprintf("running on a VPS (public server) — local domain '%s' won't be reachable from outside", currentDomain)
-		}
-		return currentDomain, ""
-	case models.NetEnvHome:
-		if currentDomain == "" {
-			return DefaultLocalDomain(), "local/private target detected — using configured local domain"
-		}
-		return currentDomain, ""
-	default:
-		return currentDomain, ""
 	}
 }

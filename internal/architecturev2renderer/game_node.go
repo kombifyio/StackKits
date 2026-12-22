@@ -15,20 +15,6 @@ type GameNodeModule struct {
 	ModuleRef string
 	// WingsComponent receives the Docker socket and the self-path data volume.
 	WingsComponent string
-	// ConfigWriter mounts Wings' data volume to converge Wings' configuration.
-	ConfigWriter string
-	// ConfigWriterShares are the other components' volumes ConfigWriter
-	// mounts, as "component/volume"; Wings' data is always among them.
-	ConfigWriterShares []string
-	// LoopbackComponent resolves the route host to loopback; empty when the
-	// Panel proxies the node itself.
-	LoopbackComponent string
-	// RootComponent runs as root although its image declares another user,
-	// because it writes into the root-owned Wings data volume.
-	RootComponent string
-	// SIGTERMComponents replace an image stop signal the backup quiesce owner
-	// does not admit.
-	SIGTERMComponents []string
 	// ReadableConfigFiles makes the governed startup files readable by an
 	// unprivileged image user; they carry no secret material, which reaches
 	// the containers only as custody files.
@@ -36,22 +22,10 @@ type GameNodeModule struct {
 }
 
 var gameNodeModules = map[string]GameNodeModule{
-	pterodactylWorkloadModuleID: {
-		ModuleRef: pterodactylWorkloadModuleID, WingsComponent: "wings", ConfigWriter: "panel-bootstrap",
-		ConfigWriterShares: []string{"wings/data"}, LoopbackComponent: "panel", SIGTERMComponents: []string{"panel", "panel-bootstrap"},
-	},
-	pelicanWorkloadModuleID: {
-		// The bootstrap converges the Panel's SQLite database in place.
-		ModuleRef: pelicanWorkloadModuleID, WingsComponent: "wings", ConfigWriter: "panel-bootstrap",
-		ConfigWriterShares: []string{"wings/data", "panel/data"}, LoopbackComponent: "panel", RootComponent: "panel-bootstrap",
-		SIGTERMComponents: []string{"panel", "panel-bootstrap"},
-		// The Pelican Panel image runs as www-data.
-		ReadableConfigFiles: true,
-	},
-	calagopusWorkloadModuleID: {
-		ModuleRef: calagopusWorkloadModuleID, WingsComponent: "wings", ConfigWriter: "wings-bootstrap",
-		ConfigWriterShares: []string{"wings/data"},
-	},
+	pterodactylWorkloadModuleID: {ModuleRef: pterodactylWorkloadModuleID, WingsComponent: "wings"},
+	// The Pelican Panel image runs as www-data.
+	pelicanWorkloadModuleID:   {ModuleRef: pelicanWorkloadModuleID, WingsComponent: "wings", ReadableConfigFiles: true},
+	calagopusWorkloadModuleID: {ModuleRef: calagopusWorkloadModuleID, WingsComponent: "wings"},
 }
 
 // GameNodeModuleFor returns the game-node shape of moduleRef; only the

@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
@@ -123,17 +122,6 @@ func (l *Loader) LoadLegacyStackSpec(path string) (*models.StackSpec, error) {
 	return &spec, nil
 }
 
-// LoadStackSpec is the v0.6 compatibility name for the legacy-only loader.
-// Deprecated: new code must call ReadStackSpecDocument and route by version.
-// Legacy compatibility code should call LoadLegacyStackSpec explicitly.
-//
-// stack-spec.yaml remains the canonical CLI file. If the caller asks for the
-// canonical default and it is missing, kombination.yaml is accepted as a
-// user-intent alias for Homelab/CLI interoperability.
-func (l *Loader) LoadStackSpec(path string) (*models.StackSpec, error) {
-	return l.LoadLegacyStackSpec(path)
-}
-
 // ResolveStackSpecPathForRead resolves the spec path and reports whether the
 // Homelab/user-intent alias was selected.
 func (l *Loader) ResolveStackSpecPathForRead(path string) (string, string, bool, error) {
@@ -158,43 +146,6 @@ func (l *Loader) ResolveStackSpecPathForRead(path string) (string, string, bool,
 	return fullPath, defaultStackSpecPath, false, nil
 }
 
-// SaveLegacyStackSpecV06 persists the bounded models.StackSpec compatibility
-// document. Callers must enforce the exact v0.6 build admission before using
-// this serializer; canonical v2 bytes must never pass through this model.
-func (l *Loader) SaveLegacyStackSpecV06(spec *models.StackSpec, path string) error {
-	fullPath := l.resolvePath(path)
-
-	data, err := yaml.Marshal(spec)
-	if err != nil {
-		return fmt.Errorf("failed to marshal stack-spec: %w", err)
-	}
-
-	// Ensure directory exists
-	dir := filepath.Dir(fullPath)
-	if err := os.MkdirAll(dir, 0750); err != nil {
-		return fmt.Errorf("failed to create directory: %w", err)
-	}
-
-	root, err := confinedfs.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open stack-spec directory: %w", err)
-	}
-	defer func() { _ = root.Close() }()
-	view, err := root.View(".")
-	if err != nil {
-		return fmt.Errorf("open stack-spec directory view: %w", err)
-	}
-	result, err := view.WriteAtomic0600(filepath.Base(fullPath), data)
-	if err != nil {
-		if result.Installed {
-			return fmt.Errorf("stack-spec.yaml was atomically replaced but durability verification failed: %w", err)
-		}
-		return fmt.Errorf("failed to atomically write stack-spec.yaml: %w", err)
-	}
-
-	return nil
-}
-
 // LoadDeploymentState loads the deployment state file
 func (l *Loader) LoadDeploymentState(path string) (*models.DeploymentState, error) {
 	fullPath := l.resolvePath(path)
@@ -213,30 +164,6 @@ func (l *Loader) LoadDeploymentState(path string) (*models.DeploymentState, erro
 	}
 
 	return &state, nil
-}
-
-// SaveDeploymentState saves the deployment state file
-func (l *Loader) SaveDeploymentState(state *models.DeploymentState, path string) error {
-	fullPath := l.resolvePath(path)
-
-	data, err := yaml.Marshal(state)
-	if err != nil {
-		return fmt.Errorf("failed to marshal deployment state: %w", err)
-	}
-
-	if err := os.WriteFile(fullPath, data, 0600); err != nil {
-		return fmt.Errorf("failed to write deployment state: %w", err)
-	}
-
-	return nil
-}
-
-// FindStackKitDir finds the stackkit directory for a given name.
-//
-// The lookup is the consumer/prosumer product line. A business kit is only
-// found through FindStackKitDirForAudience with an explicit business request.
-func (l *Loader) FindStackKitDir(name string) (string, error) {
-	return l.FindStackKitDirForAudience(name, productkits.AudienceConsumer)
 }
 
 // FindStackKitDirForAudience finds the stackkit directory for a given name
@@ -433,15 +360,6 @@ func applySpecDefaults(spec *models.StackSpec) {
 	}
 }
 
-// ExpandPath expands ~ and environment variables in a path
-func ExpandPath(path string) string {
-	if strings.HasPrefix(path, "~/") {
-		home, _ := os.UserHomeDir()
-		path = filepath.Join(home, path[2:])
-	}
-	return os.ExpandEnv(path)
-}
-
 // GetDefaultSpecPath returns the default spec file path
 func GetDefaultSpecPath() string {
 	return defaultStackSpecPath
@@ -455,17 +373,6 @@ func GetSpecAliasPath() string {
 // GetDeployDir returns the deployment output directory
 func GetDeployDir() string {
 	return "deploy"
-}
-
-// DiscoverStackKits scans directories for stackkit.yaml files and returns loaded StackKits.
-// It scans the given directories in order and deduplicates by name.
-//
-// The listing is the consumer/prosumer product line: a kit that declares
-// audience "business" is never returned here, even when it sits next to the
-// consumer kits in the same directory. A business kit is reachable only through
-// DiscoverStackKitsForAudience with an explicit business request.
-func (l *Loader) DiscoverStackKits(dirs ...string) ([]*models.StackKit, error) {
-	return l.DiscoverStackKitsForAudience(productkits.AudienceConsumer, dirs...)
 }
 
 // DiscoverStackKitsForAudience scans directories for stackkit.yaml files and

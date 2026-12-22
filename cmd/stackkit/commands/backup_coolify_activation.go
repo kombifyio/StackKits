@@ -65,18 +65,7 @@ func nativeApplicationRestoreActivationRuntime(ctx context.Context, workspace st
 		if _, err := current(ctx); err != nil {
 			return backupexec.QuiesceContainer{}, err
 		}
-		var ids map[string]string
-		var err error
-		switch binding.Runtime.RuntimeAdapterRef {
-		case "coolify":
-			ids, err = nativehost.ObserveCoolifyContainerCustody(ctx, workspace, deployment)
-		case "runtipi":
-			ids, err = nativehost.ObserveRuntipiContainerCustody(ctx, workspace, deployment)
-		case "dokploy":
-			ids, err = nativehost.ObserveDokployContainerCustody(ctx, workspace, deployment)
-		default:
-			ids, err = nativehost.ObserveKomodoContainerCustody(ctx, workspace, deployment)
-		}
+		ids, err := nativehost.ObserveCoolifyContainerCustody(ctx, workspace, deployment)
 		if err != nil {
 			return backupexec.QuiesceContainer{}, err
 		}

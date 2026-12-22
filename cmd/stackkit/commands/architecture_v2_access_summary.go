@@ -349,9 +349,6 @@ func architectureV2RuntimeIdentity(engine, adapter, runtimeRef, componentID stri
 		identity.Kind = "docker_compose_service"
 		identity.Project = "stackkit-" + runtimeRef
 		identity.File = ".stackkit/runtime/applications/stackkit-" + runtimeRef + "/compose.yaml"
-	case "komodo":
-		identity.Kind = "komodo_service"
-		identity.Deployment = runtimeRef
 	case "coolify":
 		identity.Kind = "coolify_service"
 		identity.Deployment = runtimeRef
@@ -406,7 +403,7 @@ func architectureV2AccessServiceControls(modules []architectureV2AccessModule) (
 		for _, control := range module.ServiceControls {
 			key := architectureV2AccessServiceKey(control.Key)
 			if key == "" || architectureV2AccessServiceKey(control.ServiceRef) != key ||
-				(control.Adapter != "compose" && control.Adapter != "application-compose" && control.Adapter != "komodo" && control.Adapter != "coolify") ||
+				(control.Adapter != "compose" && control.Adapter != "application-compose" && control.Adapter != "coolify") ||
 				strings.TrimSpace(control.RuntimeRef) == "" || len(control.ComponentRefs) == 0 || len(control.AllowedActions) == 0 {
 				return nil, fmt.Errorf("verified Architecture v2 plan has an invalid service-control projection")
 			}

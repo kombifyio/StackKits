@@ -205,7 +205,7 @@ func (p gamePlatform) validateUnit(unit RenderUnit, contract RendererContract) (
 // validatePrivileges accepts exactly the Wings lifecycle-owner socket
 // requirement and its central approval (ADR-0043, ADR-0048).
 func (p gamePlatform) validatePrivileges(unit RenderUnit, siteRef, nodeRef, path string) error {
-	var required []socketProxyRequiredInterfaceContract
+	var required []dockerSocketRequiredInterfaceContract
 	if err := decodeStrict(unit.RequiredInterfacesJSON(), &required); err != nil || len(required) != 1 {
 		return wrap(ErrInvalidPlan, path+".requiresInterfaces", "decode exact Wings lifecycle interface", errOrCount(err, len(required), 1))
 	}

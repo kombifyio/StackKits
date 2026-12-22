@@ -31,7 +31,7 @@ func nativeBackupApplicationBindings(ctx context.Context, authority nativeV2Back
 	}
 	var bindings []backupexec.ApplicationRuntimeBinding
 	for _, graph := range source.ApplicationRuntimes {
-		if graph.RuntimeAdapterRef != "coolify" && graph.RuntimeAdapterRef != "komodo" && graph.RuntimeAdapterRef != "runtipi" && graph.RuntimeAdapterRef != "dokploy" {
+		if graph.RuntimeAdapterRef != "coolify" {
 			continue
 		}
 		deployment := deployments[graph.ComposeProject]
@@ -40,30 +40,6 @@ func nativeBackupApplicationBindings(ctx context.Context, authority nativeV2Back
 			if volume.ComposeProject == graph.ComposeProject {
 				volumes = append(volumes, volume)
 			}
-		}
-		if graph.RuntimeAdapterRef == "runtipi" {
-			binding, err := nativehost.BindRuntipiBackupRuntime(ctx, authority.WorkspaceRoot, deployment, graph, volumes)
-			if err != nil {
-				return nil, err
-			}
-			bindings = append(bindings, binding)
-			continue
-		}
-		if graph.RuntimeAdapterRef == "komodo" {
-			binding, err := nativehost.BindKomodoBackupRuntime(ctx, authority.WorkspaceRoot, deployment, graph, volumes)
-			if err != nil {
-				return nil, err
-			}
-			bindings = append(bindings, binding)
-			continue
-		}
-		if graph.RuntimeAdapterRef == "dokploy" {
-			binding, err := nativehost.BindDokployBackupRuntime(ctx, authority.WorkspaceRoot, deployment, graph, volumes)
-			if err != nil {
-				return nil, err
-			}
-			bindings = append(bindings, binding)
-			continue
 		}
 		state, err := deploymentcontract.LoadOwnerHostDeployment(authority.WorkspaceRoot, graph.ComposeProject)
 		if err != nil {

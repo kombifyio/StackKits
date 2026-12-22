@@ -455,7 +455,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-immich-runtime"
 	workloadRef:    "photos"
 	alternativeRef: "immich"
-	release:        "v3.3.4"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "immich-server"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {
@@ -474,7 +474,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	secrets: "database-password": purpose: "Immich PostgreSQL password shared by the server, the database and its init job"
 	backup: {
 		volumes: [
-			{componentRef: "immich-server", volumeRef:   "library"},
+			{componentRef: "immich-server", volumeRef: "library"},
 			{componentRef: "immich-postgres", volumeRef: "database"},
 		]
 		hookRef:  "hook/quiesce-stop"
@@ -509,7 +509,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				environment: IMMICH_CONFIG_FILE: "/etc/stackkit/immich.json"
 				configuration: {
 					target: "/etc/stackkit/immich.json"
-					body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":true,\"mobileRedirectUri\":\"https://kombify.io/app/immich-oauth\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+					body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
 				}
 			}
 		}
@@ -552,10 +552,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		image:     _images["immich-postgres-init"]
 		command: ["sh", "-c", "until pg_isready -h immich-postgres -U immich -d postgres; do sleep 1; done; psql -h immich-postgres -U immich -d postgres -tAc \"SELECT 1 FROM pg_database WHERE datname = 'immich'\" | grep -q 1 || createdb -h immich-postgres -U immich immich"]
 		dependsOn: ["immich-postgres"]
-		environment: PGUSER:       "immich"
+		environment: PGUSER:           "immich"
 		secretEnvironment: PGPASSWORD: "database-password"
 		networks: ["immich-internal"]
-		health: kind: "completion"
+		health: kind:           "completion"
 		resources: memoryLimit: "256m"
 		labels: {}
 	}, {

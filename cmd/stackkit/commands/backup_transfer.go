@@ -69,6 +69,7 @@ func configureApplicationTransferCommands() {
 	configureApplicationTransferConfigurationCommand()
 	configureApplicationTransferCandidateCommand()
 	configureApplicationTransferControlCommands()
+	configureApplicationRelocationCommands()
 	configureApplicationTransferTransportCommands()
 }
 
@@ -94,6 +95,9 @@ func newNativeV2ApplicationBackupService(authority nativeV2BackupAuthority, work
 		return nil, err
 	}
 	if err = runtime.BindApplicationTransferClosure(closure, custody); err != nil {
+		return nil, err
+	}
+	if err = runtime.ConfigureSnapshotScope(context.Background(), backuplifecycle.RepositoryScope{OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef, Lineage: authority.Lineage}); err != nil {
 		return nil, err
 	}
 	if exportWhileQuiesced != nil {

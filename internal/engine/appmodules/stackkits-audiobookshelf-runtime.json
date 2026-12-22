@@ -1,0 +1,124 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-audiobookshelf-runtime",
+  "workloadRef": "media-audiobooks",
+  "alternativeRef": "audiobookshelf",
+  "release": "2.36.1",
+  "entryComponent": "audiobookshelf",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "media-audiobooks",
+    "targetPort": 80,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "audiobookshelf-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "audiobookshelf",
+        "volumeRef": "config"
+      },
+      {
+        "componentRef": "audiobookshelf",
+        "volumeRef": "metadata"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "audiobookshelf-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "audiobookshelf",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/advplyr/audiobookshelf:2.36.1",
+        "digest": "sha256:3528a93b6442ffe54bd46771bbbab7c97084e1101071586d9dc2254f30bb4358"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "metadata",
+          "target": "/metadata",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "library",
+          "target": "/audiobooks",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": true,
+          "ownerSource": "media-library"
+        }
+      ],
+      "networks": [
+        "audiobookshelf-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/healthcheck",
+        "port": 80
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {
+        "homeIdentityAccess": {
+          "caBundleTarget": "/etc/stackkit/ca-bundle.pem",
+          "caBundleEnvironment": [
+            "NODE_EXTRA_CA_CERTS"
+          ]
+        },
+        "pocketIDClient": {
+          "publicClient": false,
+          "callbackURLs": [
+            "{{origin}}/auth/openid/callback",
+            "{{origin}}/auth/openid/mobile-redirect"
+          ],
+          "environment": {
+            "ROUTER_BASE_PATH": ""
+          }
+        }
+      }
+    }
+  ]
+}

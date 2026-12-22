@@ -3,9 +3,12 @@ package localbackupruntime
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
+	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/backupexec"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
@@ -34,6 +37,31 @@ func NewApplicationSnapshotRuntime(workspace string, policy localbackuppolicy.Po
 	r.snapshotWorkloads = slices.Clone(workloads)
 	r.quiescer = applicationScopeQuiescer{ContainerQuiescer: r.quiescer, workloads: slices.Clone(workloads)}
 	return r, nil
+}
+
+// ConfigureSnapshotScope sets the source policies of the selected applications.
+// A volume the regular local backup leaves out, such as a photo library, has none
+// yet, and a snapshot is refused without the exact policy of each of its sources.
+func (r *Runtime) ConfigureSnapshotScope(ctx context.Context, scope backuplifecycle.RepositoryScope) error {
+	if r == nil || len(r.snapshotWorkloads) == 0 {
+		return errors.New("application snapshot requires scope")
+	}
+	if err := r.ready(ctx); err != nil {
+		return err
+	}
+	secret, err := r.loadAuthorizedSecret(scope.OwnerRef, scope.AuthorityRef, scope.Lineage)
+	if err != nil {
+		return fmt.Errorf("localbackupruntime: load backup custody for the selected sources: %w", err)
+	}
+	defer backupcustody.Clear(secret)
+	source := r.sourceProjection()
+	if err := r.newEngine().ConfigureSourcePolicy(ctx, source.ContainerPath, source.ExcludePaths, secret); err != nil {
+		if diagnostic, ok := backupexec.SafeDiagnostic(err); ok {
+			return fmt.Errorf("localbackupruntime: configure the selected sources failed: %s", diagnostic)
+		}
+		return errors.New("localbackupruntime: configure the selected sources failed")
+	}
+	return nil
 }
 
 type applicationScopeQuiescer struct {

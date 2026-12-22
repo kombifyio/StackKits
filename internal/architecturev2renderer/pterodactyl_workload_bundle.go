@@ -2,12 +2,13 @@ package architecturev2renderer
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"net/url"
 	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
 
 const (
@@ -33,21 +34,12 @@ const (
 	PterodactylValheimEggSHA256  = "6b027d661b24523a67630d5f96482eaaa83897af7c446fbb17eb8bf270d10ed7"
 )
 
-var (
-	//go:embed assets/pterodactyl/egg-minecraft-bedrock.json
-	pterodactylBedrockEgg string
-	//go:embed assets/pterodactyl/egg-terraria-vanilla.json
-	pterodactylTerrariaEgg string
-	//go:embed assets/pterodactyl/egg-valheim-vanilla.json
-	pterodactylValheimEgg string
-)
-
 // pterodactylEggs are the imported Eggs beyond the Panel's seeded catalog,
 // each pinned by content digest.
 var pterodactylEggs = []struct{ Path, Body, SHA256 string }{
-	{Path: "/stackkit/eggs/minecraft-bedrock.json", Body: pterodactylBedrockEgg, SHA256: PterodactylBedrockEggSHA256},
-	{Path: "/stackkit/eggs/terraria-vanilla.json", Body: pterodactylTerrariaEgg, SHA256: PterodactylTerrariaEggSHA256},
-	{Path: "/stackkit/eggs/valheim-vanilla.json", Body: pterodactylValheimEgg, SHA256: PterodactylValheimEggSHA256},
+	{Path: "/stackkit/eggs/minecraft-bedrock.json", Body: assets.Read("pterodactyl/egg-minecraft-bedrock.json"), SHA256: PterodactylBedrockEggSHA256},
+	{Path: "/stackkit/eggs/terraria-vanilla.json", Body: assets.Read("pterodactyl/egg-terraria-vanilla.json"), SHA256: PterodactylTerrariaEggSHA256},
+	{Path: "/stackkit/eggs/valheim-vanilla.json", Body: assets.Read("pterodactyl/egg-valheim-vanilla.json"), SHA256: PterodactylValheimEggSHA256},
 }
 
 var pterodactylSecretSlots = []string{"database-password", "database-root-password", "app-key", "hashids-salt", "owner-password", "application-api-key", "client-api-key"}
@@ -229,7 +221,7 @@ func validatePterodactylWorkloadUnit(unit RenderUnit, contract RendererContract)
 // validatePterodactylPrivileges accepts exactly the Wings lifecycle-owner
 // socket requirement and its central approval (ADR-0043).
 func validatePterodactylPrivileges(unit RenderUnit, siteRef, nodeRef, path string) error {
-	var required []socketProxyRequiredInterfaceContract
+	var required []dockerSocketRequiredInterfaceContract
 	if err := decodeStrict(unit.RequiredInterfacesJSON(), &required); err != nil || len(required) != 1 {
 		return wrap(ErrInvalidPlan, path+".requiresInterfaces", "decode exact Wings lifecycle interface", errOrCount(err, len(required), 1))
 	}
@@ -436,283 +428,26 @@ func validPterodactylSecretRefs(refs map[string]string) bool {
 // material; custody values reach the containers only as custody files.
 func pterodactylConfigFiles() []selectedPaaSConfigFile {
 	files := []selectedPaaSConfigFile{
-		{Path: "/stackkit/credentials.sh", Body: pterodactylCredentialsShell},
-		{Path: "/stackkit/artisan.sh", Body: pterodactylArtisanShell},
-		{Path: "/stackkit/panel-entrypoint.sh", Body: pterodactylPanelEntrypoint},
-		{Path: "/stackkit/nginx-panel.conf", Body: pterodactylNginxTemplate},
-		{Path: "/stackkit/bootstrap.sh", Body: pterodactylBootstrapShell},
-		{Path: "/stackkit/bootstrap.php", Body: pterodactylBootstrapPHP},
+		// Sourced by every governed Panel script: the
+		// credentials come from their custody files (root, 0400) into the process
+		// environment; none is in the container configuration.
+		{Path: "/stackkit/credentials.sh", Body: assets.Read("pterodactyl/credentials.sh")},
+		// Runs php artisan with the governed credentials:
+		// a plain docker exec gets only the container configuration, which holds
+		// none of them, so operators run
+		// docker exec <panel> ash /stackkit/artisan.sh <command>.
+		{Path: "/stackkit/artisan.sh", Body: assets.Read("pterodactyl/artisan.sh")},
+		// The Panel derives Laravel's key from custody material, serves its node paths
+		// to Wings, and trusts a node certificate that exists only inside the Panel.
+		{Path: "/stackkit/panel-entrypoint.sh", Body: assets.Read("pterodactyl/panel-entrypoint.sh")},
+		{Path: "/stackkit/nginx-panel.conf", Body: assets.Read("pterodactyl/nginx-panel.conf")},
+		{Path: "/stackkit/bootstrap.sh", Body: assets.Read("pterodactyl/bootstrap.sh")},
+		// The bootstrap is idempotent: every run converges the owner, location, node,
+		// API keys, allocations, curated Eggs and the Wings configuration.
+		{Path: "/stackkit/bootstrap.php", Body: assets.Read("pterodactyl/bootstrap.php")},
 	}
 	for _, egg := range pterodactylEggs {
 		files = append(files, selectedPaaSConfigFile{Path: egg.Path, Body: egg.Body})
 	}
 	return files
 }
-
-// pterodactylCredentialsShell is sourced by every governed Panel script: the
-// credentials come from their custody files (root, 0400) into the process
-// environment; none is in the container configuration.
-const pterodactylCredentialsShell = `export DB_PASSWORD="$(cat "$STACKKIT_DB_PASSWORD_FILE")"
-export APP_KEY="base64:$(cat "$STACKKIT_APP_KEY_FILE")="
-export HASHIDS_SALT="$(tr -dc 'A-Za-z0-9' < "$STACKKIT_HASHIDS_SALT_FILE" | cut -c1-20)"
-`
-
-// pterodactylArtisanShell runs php artisan with the governed credentials:
-// a plain docker exec gets only the container configuration, which holds
-// none of them, so operators run
-// docker exec <panel> ash /stackkit/artisan.sh <command>.
-const pterodactylArtisanShell = `#!/bin/ash
-set -eu
-cd /app
-. /stackkit/credentials.sh
-exec php artisan "$@"
-`
-
-// The Panel derives Laravel's key from custody material, serves its node paths
-// to Wings, and trusts a node certificate that exists only inside the Panel.
-const pterodactylPanelEntrypoint = `#!/bin/ash
-set -eu
-. /stackkit/credentials.sh
-# Without /app/var/.env the upstream entrypoint writes APP_KEY and
-# HASHIDS_SALT into it, in the persistent var volume. The governed
-# environment always carries both (artisan.sh for docker exec), so they
-# never belong there: the file is created empty, and an earlier install's
-# copies are removed. Every other line stays.
-touch /app/var/.env
-sed -i -e '/^APP_KEY=/d' -e '/^HASHIDS_SALT=/d' /app/var/.env
-mkdir -p /stackkit-local/tls
-openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=${STACKKIT_ROUTE_HOST}" \
-  -addext "subjectAltName=DNS:${STACKKIT_ROUTE_HOST}" \
-  -keyout /stackkit-local/tls/node.key -out /stackkit-local/tls/node.crt >/dev/null 2>&1
-cat /etc/ssl/certs/ca-certificates.crt /stackkit-local/tls/node.crt > /stackkit-local/ca-bundle.pem
-printf 'curl.cainfo=/stackkit-local/ca-bundle.pem\nopenssl.cafile=/stackkit-local/ca-bundle.pem\n' > /usr/local/etc/php/conf.d/zz-stackkit.ini
-cp /stackkit/nginx-panel.conf /etc/nginx/http.d/panel.conf
-# The upstream entrypoint removes the stock site only when it writes its own
-# config; with ours in place the stock default server would answer port 80
-# and hide the node proxy (and the live console) from the router.
-rm -f /etc/nginx/http.d/default.conf
-exec /bin/ash .github/docker/entrypoint.sh "$@"
-`
-
-const pterodactylNginxTemplate = `server {
-    listen 80;
-    listen 443 ssl;
-    server_name _;
-    ssl_certificate /stackkit-local/tls/node.crt;
-    ssl_certificate_key /stackkit-local/tls/node.key;
-
-    root /app/public;
-    index index.html index.htm index.php;
-    charset utf-8;
-    access_log off;
-    error_log /var/log/nginx/pterodactyl.app-error.log error;
-    client_max_body_size 100m;
-    client_body_timeout 120s;
-    sendfile off;
-
-    # Wings node API and console on the Panel origin (ADR-0043).
-    location ~ ^/(api/servers|api/system|api/update|api/transfers|download|upload)(/|$) {
-        proxy_pass http://wings:8080;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_read_timeout 3600s;
-        proxy_request_buffering off;
-        proxy_buffering off;
-    }
-
-    location / {
-        try_files $uri $uri/ /index.php?$query_string;
-    }
-
-    location = /favicon.ico { access_log off; log_not_found off; }
-    location = /robots.txt  { access_log off; log_not_found off; }
-
-    location ~ \.php$ {
-        fastcgi_split_path_info ^(.+\.php)(/.+)$;
-        fastcgi_pass 127.0.0.1:9000;
-        fastcgi_index index.php;
-        include fastcgi_params;
-        fastcgi_param PHP_VALUE "upload_max_filesize = 100M \n post_max_size=100M";
-        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
-        fastcgi_param HTTP_PROXY "";
-        fastcgi_intercept_errors off;
-        fastcgi_buffer_size 16k;
-        fastcgi_buffers 4 16k;
-        fastcgi_connect_timeout 300;
-        fastcgi_send_timeout 300;
-        fastcgi_read_timeout 300;
-    }
-
-    location ~ /\.ht {
-        deny all;
-    }
-}
-`
-
-const pterodactylBootstrapShell = `#!/bin/ash
-set -eu
-cd /app
-. /stackkit/credentials.sh
-export STACKKIT_OWNER_PASSWORD="$(cat "$STACKKIT_OWNER_PASSWORD_FILE")"
-export STACKKIT_APPLICATION_API_KEY="$(cat "$STACKKIT_APPLICATION_API_KEY_FILE")"
-export STACKKIT_CLIENT_API_KEY="$(cat "$STACKKIT_CLIENT_API_KEY_FILE")"
-exec php /stackkit/bootstrap.php
-`
-
-// The bootstrap is idempotent: every run converges the owner, location, node,
-// API keys, allocations, curated Eggs and the Wings configuration.
-const pterodactylBootstrapPHP = `<?php
-declare(strict_types=1);
-
-require '/app/vendor/autoload.php';
-$app = require '/app/bootstrap/app.php';
-$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Schema;
-use Pterodactyl\Models\Allocation;
-use Pterodactyl\Models\ApiKey;
-use Pterodactyl\Models\Egg;
-use Pterodactyl\Models\Location;
-use Pterodactyl\Models\Node;
-use Pterodactyl\Models\User;
-use Symfony\Component\Yaml\Yaml;
-
-function envOrFail(string $name): string {
-    $value = getenv($name);
-    if ($value === false || $value === '') {
-        fwrite(STDERR, "missing required environment {$name}\n");
-        exit(2);
-    }
-    return $value;
-}
-
-$deadline = time() + 900;
-while (true) {
-    try {
-        if (Schema::hasTable('api_keys') && Schema::hasTable('settings') && Egg::query()->count() > 0) {
-            break;
-        }
-    } catch (Throwable $e) {
-    }
-    if (time() > $deadline) {
-        fwrite(STDERR, "Panel database was not migrated and seeded in time\n");
-        exit(3);
-    }
-    sleep(3);
-}
-
-$email = envOrFail('STACKKIT_OWNER_EMAIL');
-$routeHost = envOrFail('STACKKIT_ROUTE_HOST');
-$origin = envOrFail('STACKKIT_PANEL_ORIGIN');
-$dataHost = rtrim(envOrFail('STACKKIT_GAME_DATA_HOST_PATH'), '/');
-
-$user = User::query()->where('email', $email)->first();
-if ($user === null) {
-    $user = app(Pterodactyl\Services\Users\UserCreationService::class)->handle([
-        'email' => $email, 'username' => 'owner', 'name_first' => 'Home', 'name_last' => 'Owner',
-        'password' => envOrFail('STACKKIT_OWNER_PASSWORD'), 'root_admin' => true,
-    ]);
-}
-
-$location = Location::query()->firstOrCreate(['short' => 'home'], ['long' => 'StackKits game node']);
-
-$memoryMb = 4096;
-foreach (file('/proc/meminfo') ?: [] as $line) {
-    if (preg_match('/^MemTotal:\s+(\d+)\s+kB/', $line, $m)) {
-        // The platform (Panel, database, cache, Wings) and the Basement core
-        // keep 3 GB; the rest is game memory the Panel may allocate.
-        $memoryMb = max(2048, intdiv((int) $m[1], 1024) - 3072);
-    }
-}
-$diskMb = max(10240, (int) floor(((float) disk_total_space('/stackkit/game-data')) / 1048576 * 0.8));
-
-$nodeAttributes = [
-    'name' => 'stackkit-node', 'description' => 'StackKits game node', 'location_id' => $location->id,
-    'fqdn' => $routeHost, 'scheme' => 'https', 'behind_proxy' => true, 'public' => false,
-    'memory' => $memoryMb, 'memory_overallocate' => 0, 'disk' => $diskMb, 'disk_overallocate' => 0,
-    'upload_size' => 100, 'daemonListen' => 443, 'daemonSFTP' => 2022,
-    'daemonBase' => $dataHost . '/volumes', 'maintenance_mode' => false,
-];
-$node = Node::query()->where('name', 'stackkit-node')->first();
-if ($node === null) {
-    $node = app(Pterodactyl\Services\Nodes\NodeCreationService::class)->handle($nodeAttributes);
-} else {
-    $node->forceFill(['fqdn' => $routeHost, 'scheme' => 'https', 'behind_proxy' => true, 'daemonListen' => 443,
-        'daemonBase' => $dataHost . '/volumes', 'memory' => $memoryMb, 'disk' => $diskMb])->save();
-}
-
-$ensureKey = function (string $material, string $prefix, int $type, array $permissions) use ($user): void {
-    if (strlen($material) < 43) {
-        fwrite(STDERR, "API key material is too short\n");
-        exit(4);
-    }
-    $identifier = $prefix . substr($material, 0, 11);
-    $token = substr($material, 11, 32);
-    $key = ApiKey::query()->where('identifier', $identifier)->first();
-    if ($key === null) {
-        $key = new ApiKey();
-        $key->forceFill(array_merge([
-            'user_id' => $user->id, 'key_type' => $type, 'identifier' => $identifier,
-            'token' => encrypt($token), 'memo' => 'StackKits custody', 'allowed_ips' => [],
-        ], $permissions))->save();
-    }
-};
-$full = ['r_servers' => 3, 'r_nodes' => 3, 'r_allocations' => 3, 'r_users' => 3, 'r_locations' => 3,
-    'r_nests' => 3, 'r_eggs' => 3, 'r_database_hosts' => 3, 'r_server_databases' => 3];
-$ensureKey(envOrFail('STACKKIT_APPLICATION_API_KEY'), 'ptla_', ApiKey::TYPE_APPLICATION, $full);
-$ensureKey(envOrFail('STACKKIT_CLIENT_API_KEY'), 'ptlc_', ApiKey::TYPE_ACCOUNT, []);
-
-// Minecraft Bedrock and Java, Terraria, and Valheim (game plus query port).
-$ports = ['19132', '25565', '25566', '25567', '25568', '25569', '25570', '7777', '2456', '2457'];
-$existing = Allocation::query()->where('node_id', $node->id)->pluck('port')->map(fn ($p) => (string) $p)->all();
-$missing = array_values(array_diff($ports, $existing));
-if ($missing !== []) {
-    app(Pterodactyl\Services\Allocations\AssignmentService::class)->handle($node, ['allocation_ip' => '0.0.0.0', 'allocation_ports' => $missing]);
-}
-
-foreach (glob('/stackkit/eggs/*.json') ?: [] as $eggFile) {
-    $definition = json_decode((string) file_get_contents($eggFile), true);
-    if (Egg::query()->where('name', $definition['name'])->exists()) {
-        continue;
-    }
-    $nestName = ['Vanilla Bedrock' => 'Minecraft', 'Terraria Vanilla' => 'Terraria', 'Valheim' => 'Valheim'][$definition['name']] ?? null;
-    if ($nestName === null) {
-        fwrite(STDERR, "stackkit: Egg {$definition['name']} has no curated nest\n");
-        exit(1);
-    }
-    $nest = Pterodactyl\Models\Nest::query()->where('name', $nestName)->first()
-        ?? app(Pterodactyl\Services\Nests\NestCreationService::class)->handle(['name' => $nestName, 'description' => 'Curated by StackKits'], 'stackkits@kombify.io');
-    app(Pterodactyl\Services\Eggs\Sharing\EggImporterService::class)
-        ->handle(new UploadedFile($eggFile, basename($eggFile), 'application/json', null, true), $nest->id);
-}
-
-$config = Yaml::parse($node->fresh()->getYamlConfiguration());
-$config['remote'] = 'http://panel';
-$config['allowed_origins'] = [$origin];
-$config['api']['host'] = '0.0.0.0';
-$config['api']['port'] = 8080;
-$config['api']['ssl']['enabled'] = false;
-$config['system']['root_directory'] = $dataHost;
-$config['system']['data'] = $dataHost . '/volumes';
-$config['system']['archive_directory'] = $dataHost . '/archives';
-$config['system']['backup_directory'] = $dataHost . '/backups';
-$config['system']['tmp_directory'] = $dataHost . '/tmp';
-$config['system']['log_directory'] = '/var/log/pterodactyl';
-$config['system']['passwd']['enable'] = true;
-$config['system']['passwd']['directory'] = $dataHost . '/passwd';
-$config['system']['machine_id']['enabled'] = true;
-$config['system']['machine_id']['directory'] = $dataHost . '/machine-id';
-$config['docker']['network']['name'] = 'stackkit_game_nw';
-$config['docker']['network']['network_mode'] = 'stackkit_game_nw';
-$config['docker']['network']['interface'] = '10.213.0.1';
-$config['docker']['network']['interfaces']['v4'] = ['subnet' => '10.213.0.0/24', 'gateway' => '10.213.0.1'];
-$config['docker']['network']['interfaces']['v6'] = ['subnet' => 'fdba:17c8:6c94::/64', 'gateway' => 'fdba:17c8:6c94::1011'];
-file_put_contents('/stackkit/game-data/config.yml', Yaml::dump($config, 8, 2, Yaml::DUMP_EMPTY_ARRAY_AS_SEQUENCE));
-chmod('/stackkit/game-data/config.yml', 0600);
-fwrite(STDOUT, "Pterodactyl bootstrap converged\n");
-`

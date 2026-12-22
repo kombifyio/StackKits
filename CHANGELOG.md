@@ -1,9 +1,88 @@
 # Changelog
 
+- Fixed: Immich can be moved to another server. `stackkit backup transfer-export` stopped with "effective source policy verification failed", because the photo library is not part of the regular local backup and had no policy in the backup repository, and the receiving server refused Immich's cache volume. A move that stopped at its safety snapshot can also be repeated when the application has a container without storage.
+
+- Security: a sign-in on the home network ends at the latest after one hour. Every use renewed it without a limit, so a removed person whose browser stayed open kept reaching the applications. A current person is signed in again through Pocket ID.
+
+- Added: an application that signs people in itself, such as Immich, Vaultwarden or Jellyfin, runs on a server that joined another server's home and is opened there with the same passkey and account. `stackkit identity join app request`, `register` and `bind` register it at the server that runs the home's sign-in; the owner approves it once with a passkey. Removing the application or the server deletes its sign-in there.
+
+- Changed: `stackkit identity join remove` also deletes the sign-in clients of the removed server and fails until that is confirmed. Before, they stayed registered.
+
+- Security: the firewall of a Cloud Kit server returns after a restart. Apply loaded it into the running system only, so after a restart the server had no StackKits firewall until the next `stackkit apply`. Apply now also installs `stackkit-cloud-firewall.service`, which loads the same rules and the openings of the published sites before the network and Docker start, and fails if that unit is not in place. Existing servers get it with their next `stackkit apply` or upgrade.
+- Fixed: `stackkit apply` of a Modern Homelab, which is not released yet, no longer stops on the Home server at the federation backup ("has no governed host"). Each server applies and verifies only its own part and names the other server for the rest. The federation policy, backup and observability checks run on both servers and are listed by `stackkit verify`; backup refuses copies to the other site and reports nothing as protected, and observability records the declared flows without claiming monitoring. Later steps of the Apply are still missing.
+- Fixed: a second server that joined a home is verified, backed up and can receive a moved application. `stackkit verify` always failed there, the automatic local backup was never configured and `stackkit backup transfer-import` was refused, because all three looked for an owner record that only the first server has.
+
+- Fixed: `stackkit backup transfer-abort` releases a move whose first Apply on the receiving server failed before the application started. Before, the abort was refused and the application stayed stopped on both servers.
+
+- Changed: an application that signs people in itself, such as Vaultwarden, Immich or Jellyfin, is refused on a server that joined another server's home as soon as the move is prepared or Apply starts. Before, the source was stopped first and Apply failed after two minutes without naming the reason.
+
+- Fixed: a second server joins a home on `lab.home`. Its Apply checked its certificates against its own root instead of the first server's and always failed with `pki_leaf_unavailable`.
+
+- Fixed: `stackkit apply` can be repeated after an Apply that failed late. Once the evidence of the first attempt had expired, every retry was refused with "recovery authority expired before execution".
+
+- Fixed: a new device can be enrolled after a second `stackkit generate` and `stackkit apply` that change nothing in the core. The running server lost sight of the enrollment policy when generate replaced the plan's directory and answered every enrollment with 503.
+
+- Fixed: a homelab installed with v0.65.4 or older comes up again after an upgrade to Pocket ID 3. Pocket ID's own upgrade refused the schema version our 2.16.0 build had recorded, so the sign-in service never started. Apply now records the matching upstream version in the drained database first; people, passkeys and subjects stay the same.
+
+- Fixed: an upgrade that ended in recovery and was then recovered no longer blocks every later `stackkit apply`.
+
+- Fixed: a home on a kombifyid.com sign-in origin uses that origin everywhere: the server's own sign-in client, the join bundle of a further server and `stackkit break-glass restore`, which had refused a valid recovery set of such a home.
+
+- Fixed: a home without remote reach publishes service names on the owner's own domains in the local DNS, and a changed address gets its certificate at once. The router had asked the certificate authority before the local DNS knew the new name.
+
+- Fixed: a newly invited person reaches a service with their first enrolled device within seconds instead of up to a minute.
+
+- Changed: `stackkit break-glass restore` revives no right that was withdrawn after the recovery set was written. It ends every restored device and suspends every person except the Owner; the Owner lets a person back in with `stackkit user activate`, with the same passkey. `--nothing-removed-since` keeps devices and people when nothing was withdrawn. The command also checks that Docker runs before it changes anything.
+
+- Fixed: `stackkit apply` works after an Apply that failed and a corrected definition. The progress record of the failed Apply had refused every plan but its own.
+
+- Added: every server backs itself up without any plan, account or manual step. Each converged Apply and each upgrade configures the local backup, starts its daily schedule and takes the first snapshot within minutes; before, this needed three commands, and every update paused the schedule until the owner approved it again. `stackkit backup ensure` repeats a failed setup. A schedule the owner stopped stays stopped, and `stackkit status` names every state in which a server is not backed up.
+- Added: `stackkit drive` uses a connected drive. `drive list` shows the drives, `drive use` keeps a second, encrypted copy of the backup on one and updates it after every backup run, or mounts it for media, where applications wait for it at start and see it again when it is plugged in later; only an empty drive is formatted, and only with `--erase`. `drive restore` reads the backup back from the drive with the owner's recovery key, without the original server.
+- Added: photos are part of every backup. After each backup run every photo library is copied while its application keeps running: to the backup drive when one is in use, otherwise to the server's own disk while it has room; without room, `stackkit status` says how much is missing and asks for a drive. Before, only the photo database was backed up unless the owner had chosen media coverage. `stackkit backup photos status|copy|restore` shows, updates and reads back the copy, and `stackkit drive restore` returns the photos too.
+- Fixed: the operations for the photo copy (`stackkit backup photos status|copy|restore`) work for AI agents and other callers that ask for JSON. The commands had refused the `--json` flag these callers pass.
+- Removed: the code of StackKits 0.6 that no current build could run (kombify-StackKits-tjwj.3.4). The commands `stackkit app add`, `addon add`, `addon remove`, `cluster join-token`, `backup list`, `backup verify`, `backup migrate-from-restic` and `backup enroll`, which only refused, are gone, and so are the 0.6-only flags of `init`, `prepare` and `verify`. `stackkit-server` no longer answers the endpoints that always returned 501: `/api/v1/verify`, `/api/v1/doctor`, `/api/v1/plan`, `/api/v1/setup/*`, `/api/v1/registry/*` and `/stackkit/files/session`. The hand-written OpenTofu templates of the kits, the Restic importer and the version 1 schemas (`#StackBase`, `#FoundationStackKit`) are removed. Commands that work on a current homelab do not change; a 0.6 definition is still recognised and answered with the way to migrate it.
+- Removed: the core that also ran Coolify 4.1.2 (use-case alternatives `basement-core=standalone` and `cloud-core=standalone`, modules `stackkits-basement-core-runtime` and `stackkits-cloud-core-runtime`, image profile `basement-core-compose`). The default core of Basement Kit and Cloud Kit does not change, and Coolify stays available through the Marketplace use case. A StackSpec that names a removed module or alternative is refused by `stackkit generate`. On a homelab that still runs that core, commands that change it stop with `retired_platform_present` before anything changes; back it up with the StackKits version that installed it and restore into a new workspace (docs/runbooks/paas-to-opentofu-restore-cutover.md) (ADR-0054, kombify-StackKits-tjwj.3.4).
+- Fixed: Activepieces, the alternative to n8n in `automation-workflows`, can be applied. `stackkit apply` refused its own bundle with `custody files and restore activation variables are admitted only for a governed component` (kombify-StackKits-tjwj.3.3).
+- Fixed: a Cloud Kit homelab installs again. Since 2026-11-10 every Cloud Kit `stackkit apply`, on Compose and on OpenTofu, waited five minutes and then failed with `Cloud core readiness did not complete` although its router was running: the router check looked for the Home router's container, which a Cloud node does not have. It now reads the Cloud router at the node's own loopback address. The same check on the Cloud server of a Modern Homelab is repaired with it (kombify-StackKits-tjwj.6).
+- Fixed: a first Cloud Kit `stackkit apply` that stops after Pocket ID started, for example because the server restarted, continues when it is run again. Before, every further Apply was refused with `PocketID existing provider requires its owner installation binding` (kombify-StackKits-tjwj.6).
+- Fixed: `stackkit backup restore` completes on a Cloud Kit homelab installed with this release. The restored Pocket ID was refused as `restored runtime differs from the signed activation authority`, because the owner record did not name its container. Homelabs installed earlier keep their owner record unchanged (kombify-StackKits-tjwj.6).
+- Changed: `stackkit init cloud-kit` now writes the `opentofu` execution target by default, as Basement Kit does. The rendered services do not change. A homelab whose spec already names a target keeps it. Modern Homelab still defaults to `compose` (kombify-StackKits-tjwj.6).
+
+- Changed: a Modern Homelab node is now applied and verified in two separate steps. Apply configures the node's half of the inter-site link, reports it as `configured` and no longer waits for the other site, so Home and the Cloud server can apply in either order. `stackkit verify` now covers the Home node and the Cloud server: it checks the node's core and applications, its own end of the link (key, address, interface, listen port, firewall and lease, again after the wait), a recent WireGuard handshake (`link_handshake_timeout`) and then the relay path. The relay is not part of this release, so Verify of a Modern Homelab still fails, with `link_dataplane_missing` and a complete report. A Cloud server that was not yet confirmed at Home shows its sign-in as `waiting-for-home-confirmation`; `joined` needs a trust signed by its own Home for this server (platform-zfxjx0.7).
+- Known limit: the Cloud server of a Modern Homelab cannot be applied or verified with the generation targets `opentofu` and `terramate` yet. Both now stop with `member_opentofu_custody_missing` before anything on the server changes, because OpenTofu state and its receipts need the owner's key, which that server never holds. The `compose` target, which `stackkit init modern-homelab` selects, is not affected by this limit (platform-zfxjx0.7).
+- Fixed: Apply of a Modern Homelab refused the inter-site link on every node because its health check was looked up under a wrong name, and a Home that also runs steps on its Cloud server could not write the result of its Apply or Verify (platform-zfxjx0.7).
+
+- Removed: Komodo, Dokploy and Runtipi as places to run applications (ADR-0054). Applications run as standalone Compose, or on Coolify through the Marketplace. A StackSpec that names one of the three is refused, `stackkit service manager` and its Komodo handover are gone, and the release no longer ships the `sebastianfs82/komodo` and `vanillauys/dokploy` OpenTofu providers. If a homelab still uses one of them, back it up with the installed StackKits version before updating and restore into a new workspace: `docs/runbooks/paas-to-opentofu-restore-cutover.md`.
+
+- Fixed: a server with the StackKits firewall starts again after a reboot. The firewall unit waited for a boot stage that itself waits for the network the unit has to precede; Ubuntu 26.04 with a cloud network source never finished booting and 24.04 left services out of the boot. The unit now loads right after the local file systems, and the next `stackkit apply` updates it on existing servers (platform-nx6wbo).
+
+- Fixed: the Home Hub no longer answers 404 on every route after a Basement Kit install that a normal account ran with sudo. Apply now gives the core's custody to the account that owns the workspace before the identity signer and `stackkit-server` start, and again when it completes; until now both started as root and could read none of it once the installer gave the workspace back. The public Authority record keeps that account when a later root command rewrites it. An affected install recovers when the installer runs again with the new version; updating the CLI alone does not repair it. The port check now recognises the core's own server when it was started as root, which it refused as a foreign process before. The installer's last step, `verify`, now runs with the same account and environment as `generate` and `apply`, so it no longer reports `binding_mismatch` after a successful Apply (platform-nx6wbo).
+- Fixed: remote access keeps working after a restart when a normal account installed with sudo. The installer gave every workspace file to that account, including the tunnel token only the connector may read, so the connector could not start again. It now gives back only the files root created. An affected install with a kombify.me address recovers when the installer runs again, or with `sudo stackkit reach enable --kombify-me`.
+
+- Added: recovery setup without a terminal. `stackkit break-glass setup --seal-to <public-key> --attempt-id <id>` returns the recovery key and code only encrypted to the Owner's browser, and may be repeated with a new attempt ID until the Owner confirmed. `stackkit break-glass acknowledge` records that both are stored offline; a sealed setup needs the confirmation from its opened envelope, read from a file or standard input (platform-jsnuml.7).
+- Fixed: an interrupted or slow recovery set no longer leaves Pocket ID and step-ca paused. The pause ends after 45 seconds at most. `stackkit break-glass resume` unpauses what a killed command left behind, and so does the next recovery command. A failed setup keeps the previous recovery set and its state, and a recovery change no longer reports a failure when only its notices to the Owner devices could not be written: they follow on their own (platform-jsnuml.7).
+- Changed: a new recovery counts as ready only after its recovery set was read back and opened with the new key and the Owner confirmed the offline custody. A recovery set up earlier stays ready and can be confirmed later. `stackkit user owner status --json` reports `recovery` with the next action, the confirmation, the verification and whether the bound backup target holds a copy. An older StackKits version cannot read the recovery state this one writes, so do not go back after a new setup (platform-jsnuml.7).
+
+- Added: on an Owner's device the Homelab Hub lists for every service address whether it opens at home and away, with the last request the Access Gate let through that way, and whether the VPN add-on is on. A way that is allowed but unused says since when no request came in. The record holds no person or address, is kept in memory only and starts again when `stackkit-server` restarts. An app is offered for direct opening at home only when the Gate would let it through there (platform-jsnuml.9).
+
+- Fixed: the signed application update feed is published once a day again. Its workflow had been removed on 2026-12-21, and servers reject a feed older than 48 hours, so they would have stopped offering application updates and security notices on 2026-12-23. The run no longer opens update pull requests for overdue candidates (platform-m09kf.13.19.32).
+
+- Added: `stackkit user owner status --json` reports `remoteReach` on a home server: `off` (home use only, complete without Internet), `connected`, `disconnected` or `unknown`. It is the connector's own tunnel state; what cannot be read is `unknown`, never a guess (platform-jsnuml.2).
+
+- Fixed: `stackkit drift detect` now reports a standalone Compose application whose container is missing, runs a different image, has stopped or turned unhealthy, or lost its route as drift (`hasDrift: true`, `standalone-compose-*` code), and a Standard `stackkit drift reconcile --owner-approve` proceeds to its checkpointed re-apply. Before, these failed the command as an error. A failed or unreadable Docker Compose status now fails with `runtime-status-unavailable` and is never treated as drift, so reconcile keeps the current deployment (kombify-StackKits-tjwj.6).
+
+- Fixed local certificate issuance during Basement and Basement Lite startup. The LAN router now waits for the local DNS resolver and a trusted HTTPS response from the certificate authority before requesting certificates for the Hub and sign-in services.
+
 - Fixed: the LiteLLM model router add-on moves from v1.112.2 to v1.114.1 (digest-pinned), which carries the fixes for the 20 BerriAI/litellm advisories published 2026-12-16 (fixed in 1.114.0, including GHSA-f67f-9557-458c, GHSA-jf5m-38r6-hv7v, GHSA-xxg4-3v2c-w2vc, GHSA-3j2q-w3f4-h3qp and GHSA-qrcj-4j5h-p4h3) plus the v1.114.1 startup and MCP/guardrail hardening fixes. Existing installations pick it up with the next application update (platform-7eeity).
 
 - Added: a Modern Homelab seeds the joined Cloud core on its Cloud server (alternative `joined` of `cloud-core`, module `stackkits-cloud-core-joined-runtime`), rendered for Compose, OpenTofu and Terramate: Traefik on ports 80 and 443 with ACME HTTP-01, the socket proxy and `stackkit-server` with the remote Access Gate. It runs no Pocket ID, TinyAuth, hub, MCP router, PaaS or Kopia and serves no route of its own; a Cloud-placed Forgejo or DokuWiki route binds to it and is reached only through the remote gate, which refuses every request until the member identity join. Only human or human+device user routes can bind to it; an anonymous, workload, agent, sign-in or remote-opted-in administration route on the Cloud site is refused at render time. The Cloud Kit cannot select it and a Modern Homelab cannot select a standalone Cloud core. Applying it on the member host follows in the next slice; founding a Modern Homelab stays behind `modern_homelab_founding` (platform-zfxjx0.7).
 - Changed: at its next update a Cloud Kit homelab gets a new catalog hash, authority fingerprint and plan hash, because the `cloud-core` workload and the `stackkits-cloud-core` provider list the new module. Its Compose, OpenTofu and Terramate artifacts stay byte-identical, so no container is recreated. Basement Kit plans and artifacts do not change (platform-zfxjx0.7).
+
+- Changed: every writer on a node now holds one node action lease. `stackkit` commands that change the deployment (including `apply --no-recreate` and `adopt compose`), the `host-exec` job consumer and the `watchdog` repairs no longer run at the same time. A command waits up to 30 seconds for a running watchdog or host job and otherwise stops with `output_transaction_busy` naming the holder; queued host jobs stay queued and the watchdog only observes while another writer holds the lease (kombify-StackKits-tjwj.6).
+
+- Fixed: `stackkit watchdog` no longer starts containers that were stopped on purpose. It leaves alone the source or target of an application move (also after `transfer-finish` retired it with its data), an application stopped with `stackkit app own --action stop`, a service stopped with `stackkit service stop`, and init containers that finished their work. Before, it started them within five minutes, so a moved application could run on both nodes, and each finished init container ended in a false circuit-breaker incident. Restarts now also wait for a running backup, stop, upgrade or restore; a refused cycle reports `lifecycle_not_settled` and the next one tries again (kombify-StackKits-tjwj.6, kombify-StackKits-jlq2).
+
+- Fixed: a Cloud Kit homelab can connect a Home Assistant it does not run itself. `stackkit generate` and `apply` failed for the Smart Home alternatives `home-assistant-existing`, `home-assistant-haos` and `home-assistant-imported` with `cannot reference optional field: sourceRef`, although `stackkit init cloud-kit` accepted them. Basement Kit was not affected (kombify-StackKits-tjwj.6).
 
 - Added: Forgejo and DokuWiki can run on the Cloud site of a Modern Homelab. `stackkit init modern-homelab` takes `--workload-site <workload>=<site>` and `--cloud-data <workload>`; a Cloud-placed application gets a public route behind the Access Gate with an enrolled device, and its data is kept on the Cloud only with that consent. Every other application stays at home, and the compiler refuses any spec that puts an application's data on the Cloud site without the consent binding. The use-case catalog marks the two modules `cloudEligible` (platform-zfxjx0.7).
 - Changed: a Basement Kit or Cloud Kit homelab that runs Forgejo or DokuWiki recreates that one container once at its next update; its data volumes are kept and nothing else changes. A Basement Kit owner who enables public publishing can now also publish DokuWiki, behind the Access Gate, as for Forgejo (platform-zfxjx0.7).
@@ -414,6 +493,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+- Changed: on a server with a bound off-site target, `stackkit backup run` (without `--scheduled`) now also copies the data off site and reports it as `offsite` in the result. If the local snapshot succeeds and the copy fails, the command exits non-zero with `backup_offsite_copy_failed`; a retry with the same operation ID copies again without a second local snapshot. A busy node is waited for up to 10 minutes.
+
 - Fixed: verified release archives download through a separate long-body client with a 30 s stalled-read guard while metadata requests keep their 30 s timeout. Pocket ID owner enrollment accepts only the custody-derived `id.<domain>` sign-in host (including the subdomain-prefix rule) or a lowercase key-bound `h<24 hex>.kombifyid.com` site, refusing uppercase, empty-domain and foreign hosts.
 
 - Mail can now initialize Stalwart alone on a dedicated Cloud node. Roundcube remains the default. Both Coolify trust modes require the cookie scrubber. CLI and MCP now list the same four operations and report public scope names in `agentScopes` instead of `agentToken.scopes`.
@@ -455,6 +536,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `plan --json` reports the local Owner's verified public identity and host binding for the exact inspected StackInstance and plan. Missing or member-only custody is explicitly unavailable; invalid custody fails inspection. No signing key is exposed and no executor is invoked.
 
 ### Security
+- Changed: `stackkit backup status` on a server without a completed Apply and without any backup custody answers with the actionable reason `stack_not_applied` and the next step instead of a generic failure. Apply evidence or backup custody that exists but cannot be verified keeps its original failure.
 
 * **StackActions accept per-caller Ed25519 service tokens:** the internal StackAction routes verify EdDSA tokens against `SERVICE_AUTH_ED25519_PUBLIC_KEYS` (each key bound to one caller service) and reject HS256 tokens once `SERVICE_AUTH_REQUIRE_ED25519=true`, so the shared `SERVICE_AUTH_SECRET` no longer lets its holder speak as Techstack. Without keys the HS256 path is unchanged; a malformed key set stops `stackkit-server` at startup.
 
@@ -603,6 +685,348 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.69.10 (2026-12-22)
+
+### Highlights
+
+This version follows v0.67.18. The versions 0.68.0 to 0.69.9 were not published; their sections in the changelog are part of it.
+
+- **Removed platforms:** Komodo, Dokploy, Runtipi and the core that carried Coolify 4.1.2 are gone. Coolify stays available through the Marketplace. A homelab that still uses one of them is refused before anything changes.
+- **Upgrade from v0.65.4 or older:** the homelab comes up again after the change to Pocket ID 3, and an upgrade that was recovered no longer blocks later applies.
+- **Backups without setup:** every server backs itself up without a plan, an account or a manual step, photos included, and keeps a second copy on a connected drive with `stackkit drive`.
+- **Cloud Kit servers:** a first installation on a new cloud server completes, and the firewall is loaded again after a restart (#6023, #6059).
+
+### Security
+
+* **identity:** a sign-in on the home network ends after one hour at the latest, so a removed person whose browser stayed open loses access. An existing server gets this with its next Apply
+* **identity:** a new invitation link for a household member ends the earlier one at once
+
+### Added
+
+* **identity:** an application that signs people in itself, such as Immich, Vaultwarden or Jellyfin, runs on a server that joined another server's home and opens with the same passkey
+
+### Changed
+
+* **applications:** every curated application renders from its own module. A homelab whose stored bundle differs is refused until its plan is resolved again
+* **cli:** the code of StackKits 0.6 is gone, with the commands that only refused and the version 1 schemas. A 0.6 definition is still recognised and answered with the way to migrate it (#6062, #6069)
+
+### Fixed
+
+* **transfer:** Immich can be moved to another server with its photo library
+* **automation:** Activepieces can be applied
+* **backup:** `stackkit backup photos` works for callers that ask for JSON
+
+## 0.69.9 (2026-12-22)
+
+### Security
+
+* **cloud:** the firewall of a Cloud Kit server is loaded again after a restart. An existing server gets this with its next Apply or upgrade
+
+## 0.69.8 (2026-12-22)
+
+### Changed
+
+* **transfer:** an application that signs people in itself is refused on a server that joined another home before its source stops
+* **applications:** removed Komodo, Dokploy, Runtipi and the core that carried Coolify 4.1.2. Coolify stays available through the Marketplace. A homelab that still uses one of them is refused before anything changes
+
+### Fixed
+
+* **transfer:** a server that joined another home is verified, backed up and receives a moved application, and a move whose first apply failed can be aborted
+* **services:** the sign-in, ID and hub services of a home installed with Basement Kit report their real state and can be restarted
+
+## 0.69.7 (2026-12-22)
+
+### Added
+
+* **backup:** every server backs itself up without a plan, an account or a manual step, and keeps a second copy on a connected drive with `stackkit drive`
+* **photos:** photos are part of every backup
+* **identity:** set up owner recovery without a terminal, with the recovery key and code encrypted to the owner's browser
+
+### Changed
+
+* **identity:** restoring an owner's recovery set revives no right that was withdrawn after the set was written
+
+### Fixed
+
+* **upgrade:** a homelab installed with v0.65.4 or older comes up again after the upgrade to Pocket ID 3, and an upgrade that was recovered no longer blocks later applies
+* **identity:** a second server joins a home on `lab.home`, and a new device can be enrolled after a repeated `generate` and `apply`
+* **photos:** the official Immich app connects and signs in at home
+
+## 0.69.6 (2026-12-22)
+
+### Added
+
+* **engine:** render 43 more applications from their module declarations (#6006, #6024)
+* **hub:** show the owner the ways to each service
+* **modern:** apply and verify each Modern Homelab node on its own
+
+### Fixed
+
+* **cloud-kit:** probe the Cloud core router on loopback and count the core runtimes as required, so a first installation on a new cloud server completes
+* **cloud-kit:** resume the first apply, activate restores and default to OpenTofu
+* **cloud-kit:** generate a homelab with an external Home Assistant
+* **install:** keep the Home Hub and the boot order after a sudo install
+* **release:** publish a public release to the end (#6027, #6030)
+
+## 0.69.5 (2026-12-21)
+
+### Added
+
+* **backup:** relocate an application between nodes of one StackSpec with its data
+* **engine:** render Cloudreve from its embedded #AppModuleV3 module
+* **lease:** hold one node action_lease for CLI writers, host-exec and watchdog
+
+### Fixed
+
+* **basement:** wait for LAN DNS and trusted step-ca before requesting local certificates
+* **ci:** pass the private module reader key to the Go pre-merge check
+* **deps:** update internal products
+* **drift:** classify standalone Compose status as drift or unavailable before a Standard reconcile
+* **guard-release:** extract the Advanced operations catalog without a SIGPIPE-prone probe
+* **homelab:** deliver the service leg through deploy.yml homelab-service target
+* **homelab:** give the homelab-service render job the fallback job's token permissions
+* **homelab:** start self-hosted installs, name registration failures, show remote access readiness (, , )
+* **journeys:** validate only the local B3 or Connected Free scenario selected
+* **os-compat:** run the Proxmox lab lane on rack-pve with its own custody
+* **watchdog:** keep deliberately stopped containers stopped
+
+## 0.69.4 (2026-12-21)
+
+### Fixed
+
+* **guard-release:** keep authenticated native Delivery children when the declared version advances on main
+
+## 0.69.3 (2026-12-21)
+
+### Fixed
+
+* **homelab:** bind Windows update and rollback to the published installers
+* **homelab:** prove connected free guest absence after interrupted startup
+* **homelab:** verify explicit IONOS and Centron packages through the managed wizard
+
+## 0.69.2 (2026-12-21)
+
+### Added
+
+* **auth:** exclude kombify-launch on Vault hosts and add Hub passkey protection hint
+
+## 0.69.1 (2026-12-21)
+
+### Fixed
+
+* **journeys:** materialize the B3 baseline helper and prove a refused launch
+
+## 0.69.0 (2026-12-21)
+
+### Added
+
+* **access:** default authenticated routes to remote-private in #AccessPolicyV2 and align local-only docs
+* **guard:** the runtime tree carries and links kombify-connect
+* **homelab:** verify installed Workbench device keys on the admitted Windows runner
+
+### Fixed
+
+* **architecture-v2:** keep renderer contract hashes in step with image bumps
+* **build:** align StackKits and Homelab builders with Go 1.27.5
+* **ci:** use the requalified Homelab app contract for Render admission
+* **delivery:** compare queued website releases with live Pages production
+* **delivery:** verify the admitted module snapshot across queued releases
+* **guard-qualification:** retry keyless signing with fresh cosign runs
+* **homelab:** bind local paid runs and Windows device custody to verified sources
+* **homelab:** check the current Render recipe before scheduling image builds
+* **homelab:** fetch the exact signed Guard release before managed qualification
+* **homelab:** managed lanes read provider custody from homelab-stg-lane environment secrets
+* **homelab:** prove B2 Windows update and rollback with bounded owned cleanup
+* **homelab:** verify the authenticated plan before accepting the Render build
+* **install:** preserve installer environment explicitly across sudo-rs for generate and apply
+* **journeys:** exercise Connected free on a private KVM guest and verify scoped teardown
+* **journeys:** follow the released Core Trio through its full rack lifecycle
+* **journeys:** verify paid server runs against the served StackKits release and runtime
+* **stackkits:** bind runtime consumers to the verified published release
+* **stackkits:** verify embedded sources and generated inventory when the release contract changes
+* **test-window:** accept a rack KVM guest's own cleanup receipt as cleanup proof of a failed build service-compat window run
+* **tool-update:** align rendered application references with catalog updates
+* **tool-update:** derive Jellyfin and Vaultwarden Compose pins from the catalog
+* **tool-update:** regenerate application facts with every image bump
+* **tool-update:** resolve shared Foundation images and preserve observed tags
+
+### Changed
+
+* **homelab:** reuse Go packages in the qualified image build
+
+
+
+## 0.68.19 (2026-12-21)
+
+### Fixed
+
+* **build:** align StackKits and Homelab builders with Go 1.27.5
+
+## 0.68.18 (2026-12-21)
+
+### Fixed
+
+* **homelab:** verify the authenticated plan before accepting the Render build
+
+## 0.68.17 (2026-12-21)
+
+### Fixed
+
+* **homelab:** prove B2 Windows update and rollback with bounded owned cleanup
+
+## 0.68.16 (2026-12-21)
+
+### Fixed
+
+* **stackkits:** verify embedded sources and generated inventory when the release contract changes
+
+## 0.68.15 (2026-12-21)
+
+### Fixed
+
+* **homelab:** bind local paid runs and Windows device custody to verified sources
+
+## 0.68.14 (2026-12-21)
+
+### Fixed
+
+* **journeys:** exercise Connected free on a private KVM guest and verify scoped teardown
+
+### Changed
+
+* **homelab:** reuse Go packages in the qualified image build
+
+## 0.68.13 (2026-12-21)
+
+### Fixed
+
+* **stackkits:** bind runtime consumers to the verified published release
+
+## 0.68.12 (2026-12-20)
+
+### Fixed
+
+* **delivery:** compare queued website releases with live Pages production
+* **journeys:** verify paid server runs against the served StackKits release and runtime
+
+## 0.68.11 (2026-12-20)
+
+### Added
+
+* **guard:** the runtime tree carries and links kombify-connect
+
+### Fixed
+
+* **delivery:** verify the admitted module snapshot across queued releases
+* **journeys:** follow the released Core Trio through its full rack lifecycle
+
+## 0.68.10 (2026-12-20)
+
+### Fixed
+
+* **tool-update:** align rendered application references with catalog updates
+* **tool-update:** derive Jellyfin and Vaultwarden Compose pins from the catalog
+
+## 0.68.9 (2026-12-20)
+
+### Fixed
+
+* **tool-update:** resolve shared Foundation images and preserve observed tags
+
+## 0.68.8 (2026-12-20)
+
+### Fixed
+
+* **homelab:** check the current Render recipe before scheduling image builds
+
+## 0.68.7 (2026-12-20)
+
+### Added
+
+* **homelab:** verify installed Workbench device keys on the admitted Windows runner
+
+## 0.68.6 (2026-12-20)
+
+### Fixed
+
+* **homelab:** fetch the exact signed Guard release before managed qualification
+
+## 0.68.5 (2026-12-20)
+
+### Fixed
+
+* **ci:** use the requalified Homelab app contract for Render admission
+
+## 0.68.4 (2026-12-19)
+
+### Fixed
+
+* **architecture-v2:** keep renderer contract hashes in step with image bumps
+* **homelab:** managed lanes read provider custody from homelab-stg-lane environment secrets
+
+## 0.68.3 (2026-12-19)
+
+### Fixed
+
+* **tool-update:** regenerate application facts with every image bump
+
+## 0.68.2 (2026-12-19)
+
+### Fixed
+
+* **guard-qualification:** retry keyless signing with fresh cosign runs
+
+## 0.68.1 (2026-12-19)
+
+### Fixed
+
+* **test-window:** accept a rack KVM guest's own cleanup receipt as cleanup proof of a failed build service-compat window run
+
+## 0.68.0 (2026-12-19)
+
+### Added
+
+* **federation:** link key, bind and remove with signed statements; revocation closes the link
+* **fleet:** member identity join approval, renewal and renewal install (, S1a-2)
+* **guard-window:** run scenario q as suite homelab-guard-terminal-executor
+* **homelab:** owners can start an interrupted move's application on its source again ( part 7)
+* **homelab:** Proxmox hosts, VMs, kits and use cases in the Wiki report
+* **identity:** add key-bound kombifyid.com sign-in origin, multi-domain addresses and per-zone TinyAuth/Gate
+* **identity:** wire per-zone TinyAuth containers, kombifyid.com init/DNS/CA cutover & real-VM Blueprint scenario
+* **journey-d:** Homelab reader as a test-window lane; fix(repin): released-CLI gate and seed authoring name their address mode (, )
+* **modern-homelab:** Access-Gate-only joined Cloud core (, M2b-1)
+* **modern-homelab:** executor, bindings and CLI for the joined Cloud core (, M2b-2)
+* **modern:** federation link lease and binding v2 (, S1b-2)
+* **test-window:** admit the kombifyid-multidomain Blueprint scenario
+
+### Fixed
+
+* **ci:** move StackKits guard wait to fleet-delivery-wait and known-error to fleet-ci
+* **ci:** repin Homelab Render download admission to the requalified contract
+* **ci:** resolve tool-update-pr duplicate auth header, client-shell version bump, and J3 runner disk reclamation
+* **delivery:** repin the Homelab Render download admission to workspace main
+* **delivery:** widen StackKits OSS publisher observation to 7300 s
+* **guard-window:** dispatch G10/G11 golden-image lanes natively on GitHub, leaving build service
+* **homelab-render:** monotonic Render publication — a newer prepared release no longer refuses one already dispatched
+* **identity:** Home Hub LAN-only routes require the router-injected per-install LAN credential
+* **installer:** print the Owner passkey link from the Cloud Kit installer
+* **journey-d:** the Homelab reader signs through step signer 057730ed
+* **mise:** do not run the tool installer in ci:bootstrap under an offline suite
+* **os-compat:** fix Blueprint cell summarize/artifact identity and record apply timeout diagnostics
+* **stackkits:** bind keyed sign-in enrollment and bound release download and host budgets
+* **stackkits:** check local package for Marketplace Coolify before managed updates and rollback
+* **stackkits:** pre-pull PocketID Alpine helper and extend restore-activation timeout budget
+* **wiki:** green main at the Wiki agent surface and refuse a taken-over starter seed
+
+
+
+## 0.67.19 (2026-12-19)
+
+### Fixed
+
+* **ci:** resolve tool-update-pr duplicate auth header, client-shell version bump, and J3 runner disk reclamation
+* **identity:** Home Hub LAN-only routes require the router-injected per-install LAN credential
 
 ## 0.67.18 (2026-12-19)
 

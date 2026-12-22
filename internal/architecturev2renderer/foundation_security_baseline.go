@@ -77,10 +77,6 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(monitoringAgent.contract, monitoringAgent); err != nil {
 		return nil, err
 	}
-	socketProxy := newSocketProxyComposeRenderer()
-	if err := registry.Register(socketProxy.contract, socketProxy); err != nil {
-		return nil, err
-	}
 	localAutonomy := newLocalAutonomyPolicyRenderer()
 	if err := registry.Register(localAutonomy.contract, localAutonomy); err != nil {
 		return nil, err
@@ -318,18 +314,6 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(homeAssistantWorkload.contract, homeAssistantWorkload); err != nil {
 		return nil, err
 	}
-	basementCoreCompose := newBasementCoreComposeRenderer()
-	if err := registry.Register(basementCoreCompose.contract, basementCoreCompose); err != nil {
-		return nil, err
-	}
-	basementCoreOpenTofu := newBasementCoreOpenTofuRenderer()
-	if err := registry.Register(basementCoreOpenTofu.contract, basementCoreOpenTofu); err != nil {
-		return nil, err
-	}
-	basementCoreTerramate := newBasementCoreTerramateRenderer()
-	if err := registry.Register(basementCoreTerramate.contract, basementCoreTerramate); err != nil {
-		return nil, err
-	}
 	basementCoreLiteCompose := newBasementCoreLiteComposeBoundRenderer()
 	if err := registry.Register(basementCoreLiteCompose.inner.contract, basementCoreLiteCompose); err != nil {
 		return nil, err
@@ -342,24 +326,12 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(basementCoreLiteTerramate.contract, basementCoreLiteTerramate); err != nil {
 		return nil, err
 	}
-	cloudCoreCompose := newCloudCoreComposeRenderer()
-	if err := registry.Register(cloudCoreCompose.contract, cloudCoreCompose); err != nil {
-		return nil, err
-	}
 	cloudStandaloneCoreCompose := newCloudStandaloneCoreComposeRenderer()
 	if err := registry.Register(cloudStandaloneCoreCompose.contract, cloudStandaloneCoreCompose); err != nil {
 		return nil, err
 	}
-	cloudCoreOpenTofu := newCloudCoreOpenTofuRenderer()
-	if err := registry.Register(cloudCoreOpenTofu.contract, cloudCoreOpenTofu); err != nil {
-		return nil, err
-	}
 	cloudStandaloneCoreOpenTofu := newCloudStandaloneCoreOpenTofuRenderer()
 	if err := registry.Register(cloudStandaloneCoreOpenTofu.contract, cloudStandaloneCoreOpenTofu); err != nil {
-		return nil, err
-	}
-	cloudCoreTerramate := newCloudCoreTerramateRenderer()
-	if err := registry.Register(cloudCoreTerramate.contract, cloudCoreTerramate); err != nil {
 		return nil, err
 	}
 	cloudStandaloneCoreTerramate := newCloudStandaloneCoreTerramateRenderer()
@@ -391,28 +363,7 @@ func NewProductRegistry() (*Registry, error) {
 	if err := registry.Register(standaloneComposeAdapter.contract, standaloneComposeAdapter); err != nil {
 		return nil, err
 	}
-	komodoCore := newKomodoCoreRenderer()
-	komodoBootstrap := newKomodoBootstrapRenderer()
 	if err := registry.Register(MarketplaceCoolifyRendererContract(), marketplaceCoolifyRenderer{}); err != nil {
-		return nil, err
-	}
-	// Runtipi is an explicit, non-default Marketplace alternative; its
-	// workload adapter runs Files on that same installation.
-	if err := registry.Register(MarketplaceRuntipiRendererContract(), marketplaceRuntipiRenderer{}); err != nil {
-		return nil, err
-	}
-	runtipiAdapter := newRuntipiRuntimeAdapterRenderer()
-	if err := registry.Register(runtipiAdapter.contract, runtipiAdapter); err != nil {
-		return nil, err
-	}
-	if err := registry.Register(KomodoBootstrapRendererContract(), komodoBootstrap); err != nil {
-		return nil, err
-	}
-	if err := registry.Register(komodoCore.contract, komodoCore); err != nil {
-		return nil, err
-	}
-	komodoPeriphery := newKomodoPeripheryRenderer()
-	if err := registry.Register(komodoPeriphery.contract, komodoPeriphery); err != nil {
 		return nil, err
 	}
 	for _, extension := range productRegistryExtensions {

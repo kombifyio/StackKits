@@ -1,17 +1,12 @@
 package commands
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
-	"github.com/kombifyio/stackkits/internal/iac"
 	"github.com/spf13/cobra"
 )
 
@@ -25,13 +20,12 @@ var (
 
 var planCmd = &cobra.Command{
 	Use:   "plan",
-	Short: "Preview infrastructure changes",
-	Long: `Inspect the governed Architecture v2 plan or preview v0.6 infrastructure changes.
+	Short: "Inspect the generated plan",
+	Long: `Inspect the governed Architecture v2 plan.
 
-On native v0.7, this command verifies and inspects the exact ResolvedPlan,
-generation manifest, receipt, and generated artifact hashes without invoking
-an executor. Exact v0.6 retains its packaged OpenTofu preview; --out and
---destroy apply only to that preview and are rejected on the native line.`,
+This command verifies and inspects the exact ResolvedPlan, generation
+manifest, receipt, and generated artifact hashes without invoking an executor.
+--out and --destroy are rejected.`,
 	Example: `  # Inspect the generated plan, its readiness, and artifact hashes
   stackkit plan
 
@@ -52,7 +46,6 @@ func init() {
 }
 
 func runPlan(cmd *cobra.Command, args []string) error {
-	ctx := context.Background()
 	wd := getWorkDir()
 	if planSourceGeneration {
 		if !planJSON || planOut != "" || planDestroy || planV2ExecutionOptions.inventoryPath != "" || planV2ExecutionOptions.planPath != "" || planV2ExecutionOptions.manifestPath != "" || planV2ExecutionOptions.receiptPath != "" {
@@ -89,81 +82,7 @@ func runPlan(cmd *cobra.Command, args []string) error {
 		// a caller can tell a stale plan from any other refusal.
 		return machineAwareCommandError(cmd, err)
 	}
-	if planJSON {
-		return &architectureV2PlanOptionError{Flag: "--json", Message: "JSON plan inspection is available only for native Architecture v2; exact v0.6 keeps the OpenTofu preview"}
-	}
-
-	// Load spec
-	loader := config.NewLoader(wd)
-	spec, err := loader.LoadStackSpec(specFile)
-	if err != nil {
-		return fmt.Errorf("failed to load spec: %w", err)
-	}
-
-	printInfo("Planning deployment: %s (mode: %s)", spec.StackKit, spec.Mode)
-
-	// Determine deploy directory
-	deployDir := filepath.Join(wd, config.GetDeployDir())
-	if _, statErr := os.Stat(deployDir); os.IsNotExist(statErr) {
-		return fmt.Errorf("deploy directory not found: %s\nRun 'stackkit init' first", deployDir)
-	}
-
-	// Create IaC executor from spec (supports OpenTofu and Terramate modes)
-	executor, err := iac.NewExecutorFromSpec(spec, deployDir)
-	if err != nil {
-		return fmt.Errorf("failed to create executor: %w", err)
-	}
-
-	// Check if tool is installed
-	if !executor.IsInstalled() {
-		return fmt.Errorf("%s is not installed. Run 'stackkit prepare' first", executor.Mode())
-	}
-
-	// Initialize if needed
-	tfStatePath := filepath.Join(deployDir, ".terraform")
-	if _, statErr := os.Stat(tfStatePath); os.IsNotExist(statErr) {
-		printInfo("Initializing %s...", executor.Mode())
-		if initErr := executor.Init(ctx); initErr != nil {
-			return fmt.Errorf("init error: %w", initErr)
-		}
-		printSuccess("Initialized successfully")
-	}
-
-	// Run plan
-	printInfo("Running plan...")
-
-	planFile := planOut
-	if planFile == "" {
-		planFile = filepath.Join(deployDir, "plan.tfplan")
-	}
-
-	planResult, err := executor.Plan(ctx, planFile, planDestroy)
-	if err != nil {
-		return fmt.Errorf("plan error: %w", err)
-	}
-
-	// Display plan output
-	if planResult.Output != "" {
-		fmt.Println()
-		fmt.Println(planResult.Output)
-	}
-
-	fmt.Println()
-	if planResult.HasChanges {
-		printInfo("Plan summary: %d to add, %d to change, %d to destroy",
-			planResult.Add, planResult.Change, planResult.Destroy)
-
-		if planOut != "" {
-			printSuccess("Plan saved to: %s", planFile)
-			printInfo("Run 'stackkit apply %s' to apply this plan", planFile)
-		} else {
-			printInfo("Run 'stackkit apply' to apply these changes")
-		}
-	} else {
-		printSuccess("No changes. Infrastructure is up-to-date.")
-	}
-
-	return nil
+	return unclassifiedStackSpecError(wd, specFile, architectureV2Plan)
 }
 
 type architectureV2PlanOptionError struct {

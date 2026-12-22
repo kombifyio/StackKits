@@ -94,13 +94,8 @@ func requireArchitectureV2BasementCoreRemovalCapability(plan generationartifact.
 	return errors.New("Basement core removal module is absent from the verified plan")
 }
 
-// The Marketplace runs Coolify by default or Runtipi when explicitly chosen;
-// each installation is removed by its own native owner.
 func architectureV2MarketplaceRemovalTarget(target runtimeexecutor.RuntimeTarget) bool {
 	module, unit, contract := architecturev2renderer.MarketplaceCoolifyModuleRef, architecturev2renderer.MarketplaceCoolifyUnitRef, architecturev2renderer.MarketplaceCoolifyRendererContract()
-	if target.ModuleRef == architecturev2renderer.MarketplaceRuntipiModuleRef {
-		module, unit, contract = architecturev2renderer.MarketplaceRuntipiModuleRef, architecturev2renderer.MarketplaceRuntipiUnitRef, architecturev2renderer.MarketplaceRuntipiRendererContract()
-	}
 	return target.OwnerKind == "module" && target.OwnerRef == module && target.ModuleRef == module &&
 		target.UnitRef == unit && target.ProviderRef == "stackkits-marketplace" &&
 		target.WorkloadRef == "marketplace" && target.RuntimeKind == "host" && target.RuntimeDelivery == "stackkit" &&

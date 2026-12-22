@@ -1,0 +1,96 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-emby-runtime",
+  "workloadRef": "media",
+  "alternativeRef": "emby",
+  "release": "4.10.0.40",
+  "entryComponent": "emby",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "media",
+    "targetPort": 8096,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "emby-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "emby",
+        "volumeRef": "config"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "emby-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "emby",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/emby/embyserver:4.10.0.40",
+        "digest": "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "config",
+          "target": "/config",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "library",
+          "target": "/media",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": true,
+          "ownerSource": "media-library"
+        }
+      ],
+      "networks": [
+        "emby-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/emby/System/Ping",
+        "port": 8096
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

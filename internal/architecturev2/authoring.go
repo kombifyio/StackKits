@@ -43,7 +43,7 @@ type AuthoringOverrides struct {
 	// SignInOrigin is an optional explicit sign-in origin host separate from
 	// network.domain.base; omitted derives from the single sign-in origin rule.
 	SignInOrigin string
-	// Platform selects the workload runtime adapter (e.g. coolify, komodo,
+	// Platform selects the workload runtime adapter (coolify or
 	// standalone-compose) for every workload chosen via UseCases. It is
 	// validated against each selected alternative's runtime.allowedAdapterRefs
 	// and requires at least one use case.
@@ -224,7 +224,7 @@ func resolveUseCaseWorkloadSelections(
 	}
 	if len(useCases) == 0 {
 		if platform != "" {
-			return nil, resolveError(ErrInvalidStackSpec, "--platform selects the runtime adapter for chosen use cases; combine it with --use-case (e.g. --use-case photos --platform komodo)", nil)
+			return nil, resolveError(ErrInvalidStackSpec, "--platform selects the runtime adapter for chosen use cases; combine it with --use-case (e.g. --use-case photos --platform coolify)", nil)
 		}
 		return nil, nil
 	}

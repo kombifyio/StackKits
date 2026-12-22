@@ -84,12 +84,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-searxng-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-searxng-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-search"
 	alternativeRef: "searxng"
 	release:        "2026.9.25-12f8b6515"
 	entryComponent: "searxng"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
+	route: {
+		serviceRef:        "ai-search"
+		targetPort:        8080
+		upstreamProtocol:  "http"
+		ingressAuth:       "forward-auth"
+		healthRef:         "searxng-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
 	secrets: {
 		"searxng-secret": purpose: "Custody secret slot searxng-secret for searxng"
 	}
@@ -115,7 +124,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/healthz", port: 8080}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

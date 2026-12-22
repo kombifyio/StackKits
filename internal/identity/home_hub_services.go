@@ -20,19 +20,63 @@ type homeHubService struct {
 	Configured bool      `json:"configured"`
 }
 
+// homeHubReach is the Owner's view of the ways to each service address: what the route
+// table allows and when the Gate last let a request through that way. It never
+// sends a probe. A VPN device arrives on the home listener, so the add-on is
+// one state for the homelab and no per-service evidence.
+type homeHubReach struct {
+	Since    time.Time            `json:"since"`
+	VPN      string               `json:"vpn"`
+	Services []homeHubServiceWays `json:"services"`
+}
+
+type homeHubServiceWays struct {
+	Host string     `json:"host"`
+	Path string     `json:"path"`
+	Home homeHubWay `json:"home"`
+	Away homeHubWay `json:"away"`
+}
+
+type homeHubWay struct {
+	Allowed bool       `json:"allowed"`
+	LastAt  *time.Time `json:"lastAt,omitempty"`
+}
+
+func homeHubServiceReach(table accessgatetable.Table, arrivals *accessgatetable.Arrivals) []homeHubServiceWays {
+	way := func(route accessgatetable.Route, listener string) homeHubWay {
+		result := homeHubWay{Allowed: table.OpensOn(route, listener)}
+		// A way that is closed now shows no earlier request.
+		if at, ok := arrivals.Last(route, listener); ok && result.Allowed {
+			result.LastAt = &at
+		}
+		return result
+	}
+	result := []homeHubServiceWays{}
+	for _, route := range table.ServiceEntries() {
+		result = append(result, homeHubServiceWays{
+			Host: route.Host, Path: route.Path,
+			Home: way(route, accessgatetable.ListenerLAN), Away: way(route, accessgatetable.ListenerRemote),
+		})
+	}
+	return result
+}
+
 // Only the Gate classifies a request. Unstamped, conflicting and unsupported
-// listeners cannot establish LAN or offsite access.
-func homeHubListener(r *http.Request, table accessgatetable.Table) string {
+// listeners cannot establish LAN or offsite access, and a LAN claim counts
+// only with the router's Hub LAN credential (homeHubLANGated).
+func homeHubListener(r *http.Request, table accessgatetable.Table, credential []byte) string {
 	values := r.Header.Values(homeAccessListenerHeader)
-	if len(values) == 1 && (values[0] == accessgatetable.ListenerRemote ||
-		(values[0] == accessgatetable.ListenerLAN && table.LANListener)) {
+	switch {
+	case len(values) == 1 && values[0] == accessgatetable.ListenerRemote:
 		return values[0]
+	case table.LANListener && homeHubLANGated(r, credential):
+		return accessgatetable.ListenerLAN
 	}
 	return "unknown"
 }
 
 func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOptions) {
-	mux.Handle("GET "+homeHubServicesPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, caller HomeAuthentication, _ HomeActor) {
+	mux.Handle("GET "+homeHubServicesPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, caller HomeAuthentication, person HomeActor) {
 		if options.ServiceRoutes == nil {
 			// A Hub without a Gate has no native service routes to offer.
 			writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"hubListener": "unknown", "services": []homeHubService{}})
@@ -55,9 +99,15 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 			return
 		}
-		listener := homeHubListener(r, table)
+		listener := homeHubListener(r, table, options.LANCredential)
 		services := homeHubServices(table, listener, caller, passes, sessions, time.Now())
-		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"hubListener": listener, "services": services})
+		answer := map[string]any{"hubListener": listener, "services": services}
+		if person.Owner && options.Arrivals != nil {
+			answer["reach"] = homeHubReach{
+				Since: options.Arrivals.Since(), VPN: homeVPNState(root), Services: homeHubServiceReach(table, options.Arrivals),
+			}
+		}
+		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
 }
 
@@ -86,11 +136,8 @@ func homeHubServices(table accessgatetable.Table, listener string, caller HomeAu
 		if (oidc && !route.AppOIDCSessionAllowed("/")) || (!oidc && !route.AppAccessAway) {
 			return
 		}
-		configured := listener == accessgatetable.ListenerLAN && table.LANListener
-		if listener == accessgatetable.ListenerRemote {
-			configured = (route.Exposure == accessgatetable.ExposureRemotePrivate || route.Exposure == accessgatetable.ExposurePublic) &&
-				(!slices.Contains(accessgatetable.LANBoundPrivileges, route.Privilege) || route.OwnerRemoteOptIn)
-		}
+		known := listener == accessgatetable.ListenerLAN || listener == accessgatetable.ListenerRemote
+		configured := known && table.OpensOn(route, listener)
 		byHost[host] = homeHubService{Host: host, ExpiresAt: expires, Configured: configured}
 	}
 	for _, pass := range passes {

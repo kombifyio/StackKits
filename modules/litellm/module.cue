@@ -92,12 +92,21 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-litellm-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-litellm-runtime"
-	workloadRef:    "ai"
+	workloadRef:    "ai-gateway"
 	alternativeRef: "litellm"
 	release:        "v1.114.1"
 	entryComponent: "litellm"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
+	route: {
+		serviceRef:        "ai-gateway"
+		targetPort:        4000
+		upstreamProtocol:  "http"
+		ingressAuth:       "native"
+		healthRef:         "litellm-http"
+		requiredPrivilege: "user"
+		allowedExposures: ["local", "remote-private"]
+	}
 	secrets: {
 		"master-key": purpose: "Custody secret slot master-key for litellm"
 	}
@@ -123,7 +132,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			health: {kind: "http", path: "/health/liveliness", port: 4000}
 			resources: {memoryLimit: "2g", memoryReservation: "512m"}
 			labels: {}
-			traits: {}
+			traits: {
+				peerNetworks: [{workloadRef: "ai", networkRef: "private-ai-internal"}]
+			}
 		},
 	]
 }

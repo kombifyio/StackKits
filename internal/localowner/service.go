@@ -126,6 +126,7 @@ type pocketIDOwnerClient interface {
 	CreateUser(context.Context, pocketid.CreateUserRequest) (*pocketid.User, error)
 	GetUser(context.Context, string) (*pocketid.User, error)
 	DeleteUser(context.Context, string) error
+	EnableUser(context.Context, string) (*pocketid.User, error)
 	UpdateUserGroups(context.Context, string, []string) (*pocketid.User, error)
 	ConfigureEmailVerificationSMTP(context.Context, pocketid.SMTPConfiguration) error
 	CreateOneTimeAccessToken(context.Context, string, time.Duration) (string, error)

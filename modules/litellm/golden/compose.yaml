@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-gateway-main
 services:
     litellm:
         image: ghcr.io/berriai/litellm:v1.114.1@sha256:978a6546f3789c5632eed2416c3fd9e908632d7ce330ab9ba3d48fe1022029d6
@@ -26,13 +26,47 @@ services:
             LITELLM_MASTER_KEY: ${STACKKIT_SECRET_LITELLM_LITELLM_MASTER_KEY:?required}
         networks:
             - litellm-internal
-            - stackkit-workload-health
+            - peer-ai-private-ai-internal
+            - stackkit-routing
         ports:
             - 127.0.0.1::4000
         labels:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: ai-gateway-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-ai-gateway
+            io.stackkit.route.id: ai-gateway-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "4000"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-ai-gateway-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-gateway-remote.rule: Host(`ai-gateway.home.example`)
+            traefik.http.routers.stackkit-ai-gateway-remote.service: stackkit-ai-gateway
+            traefik.http.routers.stackkit-ai-gateway.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-gateway.rule: Host(`ai-gateway.home.example`)
+            traefik.http.routers.stackkit-ai-gateway.tls: "true"
+            traefik.http.routers.stackkit-ai-gateway.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-gateway.loadbalancer.server.port: "4000"
+            traefik.http.services.stackkit-ai-gateway.loadbalancer.server.scheme: http
 networks:
     litellm-internal:
         internal: true
-    stackkit-workload-health: {}
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true

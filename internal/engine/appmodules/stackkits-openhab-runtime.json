@@ -1,0 +1,111 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-openhab-runtime",
+  "workloadRef": "smart-home",
+  "alternativeRef": "openhab",
+  "release": "5.2.5",
+  "entryComponent": "openhab",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": []
+  },
+  "route": {
+    "serviceRef": "smart-home",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "openhab-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "openhab",
+        "volumeRef": "conf"
+      },
+      {
+        "componentRef": "openhab",
+        "volumeRef": "userdata"
+      },
+      {
+        "componentRef": "openhab",
+        "volumeRef": "addons"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "openhab-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "openhab",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/openhab/openhab:5.2.5",
+        "digest": "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81"
+      },
+      "dependsOn": [],
+      "environment": {
+        "OPENHAB_HTTP_PORT": "8080"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "conf",
+          "target": "/openhab/conf",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "userdata",
+          "target": "/openhab/userdata",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        },
+        {
+          "id": "addons",
+          "target": "/openhab/addons",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "openhab-internal"
+      ],
+      "egress": true,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

@@ -28,7 +28,11 @@ const (
 	timerUnitSuffix      = ".timer"
 	backupUnitPrefix     = "stackkit-local-backup-"
 	serviceTimeoutSec    = 14 * 60
-	unitOwnershipVersion = "stackkit-local-backup-schedule/v1"
+	// timerFirstRunDelaySec is the one extra run after the timer starts. It
+	// takes the first snapshot of a new server and repairs a schedule that did
+	// not follow an Apply; without either it finds nothing due and ends.
+	timerFirstRunDelaySec = 10 * 60
+	unitOwnershipVersion  = "stackkit-local-backup-schedule/v1"
 )
 
 var (
@@ -272,7 +276,7 @@ func renderTimer(names UnitNames, workspace string, schedule localbackuppolicy.S
 	if err != nil {
 		return nil, err
 	}
-	timer := fmt.Sprintf("%s[Unit]\nDescription=StackKits local backup schedule\n\n[Timer]\nOnCalendar=%s\nPersistent=true\nRandomizedDelaySec=%ds\nUnit=%s\n\n[Install]\nWantedBy=timers.target\n", marker, calendar, schedule.JitterSeconds, names.Service)
+	timer := fmt.Sprintf("%s[Unit]\nDescription=StackKits local backup schedule\n\n[Timer]\nOnCalendar=%s\nOnActiveSec=%ds\nPersistent=true\nRandomizedDelaySec=%ds\nUnit=%s\n\n[Install]\nWantedBy=timers.target\n", marker, calendar, timerFirstRunDelaySec, schedule.JitterSeconds, names.Service)
 	return []byte(timer), nil
 }
 
@@ -352,6 +356,10 @@ func (s *Scheduler) requireSystemd(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Available reports whether this host can run the timer at all, without
+// writing or enabling anything.
+func (s *Scheduler) Available(ctx context.Context) error { return s.requireSystemd(ctx) }
 
 func (s *Scheduler) run(ctx context.Context, args ...string) ([]byte, error) {
 	if len(args) == 0 {

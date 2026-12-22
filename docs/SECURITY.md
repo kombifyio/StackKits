@@ -7,9 +7,9 @@ StackKits is designed around safe defaults and release evidence:
 - local-only services stay local-only,
 - `stackkit-server` requires an API key outside local development and production profiles reject unauthenticated mode and wildcard CORS,
 - examples use placeholders such as `<token>` or `secret://path`,
-- release artifacts publish checksums, SBOMs, and `release-evidence.json` when the Enterprise evidence contract is active,
+- release artifacts publish checksums, an SBOM for every kit archive, and GitHub Artifact Attestations,
 - the public installers (`install.stackkit.cc`, `base.stackkit.cc`, `cloud.stackkit.cc`) download `checksums.txt` from the same release and refuse to unpack an archive whose SHA-256 does not match,
-- GitHub Artifact Attestations must verify before release evidence marks attestation status as passed,
+- GitHub Artifact Attestations of the published assets must verify before a draft release is published,
 - at least one trusted-root document must match the reviewed digest allowlist embedded in the public binary before the release index is parsed; unknown documents are not used for verification and the release asset is an offline cache, not its own trust source.
 
 ## Security Scope
@@ -29,7 +29,6 @@ Enterprise reviewers should inspect:
 
 - `checksums.txt`,
 - SBOM files ending in `.spdx.json` or `.cdx.json`,
-- `release-evidence.json`,
 - GitHub Artifact Attestation verification output,
 - live installer and fresh Ubuntu Basement Kit evidence referenced from the release notes.
 

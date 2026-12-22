@@ -37,10 +37,10 @@ func nextcloudOIDCCustody(workspace string, bundle []byte) (*nextcloudOIDCCustod
 		if component.HomeIdentityAccess == nil {
 			return nil, errors.New("Nextcloud Pocket ID sign-in requires its mounted home CA bundle")
 		}
-		if _, err := localevidence.LoadOwnerRuntimeBinding(workspace); err != nil {
+		if _, err := localevidence.CurrentOwnerRuntimeBinding(workspace); err != nil {
 			return nil, err
 		}
-		address, err := localevidence.LocalIdentityRuntimeAddress(workspace)
+		signIn, err := localowner.ResolveApplicationSignIn(workspace, "files")
 		if err != nil {
 			return nil, err
 		}
@@ -54,8 +54,8 @@ func nextcloudOIDCCustody(workspace string, bundle []byte) (*nextcloudOIDCCustod
 		}
 		return &nextcloudOIDCCustodyConfig{
 			NextcloudOrigin: origin,
-			Issuer:          address.PocketIDOrigin(),
-			ClientID:        localowner.ApplicationOIDCClientID("files"),
+			Issuer:          signIn.Issuer,
+			ClientID:        signIn.ClientID,
 			ClientSecret:    secret,
 			CABundlePath:    component.HomeIdentityAccess.CABundleTarget,
 		}, nil

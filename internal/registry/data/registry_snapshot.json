@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-19T08:05:47Z",
+  "generated_at": "2026-12-22T06:35:38Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -415,7 +415,7 @@
     {
       "key": "dokploy",
       "display_name": "Dokploy",
-      "description": "Self-hosted PaaS with PostgreSQL and Redis for deploying applications",
+      "description": "Self-hosted PaaS for deploying applications.",
       "tool_name": "dokploy",
       "module_slug": "dokploy",
       "local_slug": "dokploy",
@@ -1094,13 +1094,6 @@
       "display_name": "StackKits Node Hub",
       "service_key": "base",
       "guide_url": "https://docs.kombify.io/guides/stackkits/node-hub"
-    },
-    {
-      "tool_name": "dokploy",
-      "module_slug": "dokploy",
-      "display_name": "Dokploy",
-      "service_key": "dokploy",
-      "guide_url": "https://docs.kombify.io/stackkits/apps/overview"
     },
     {
       "tool_name": "emby",
@@ -1853,20 +1846,6 @@
         "cloud",
         "pi"
       ]
-    },
-    {
-      "slug": "dokploy",
-      "display_name": "Dokploy",
-      "version": "1.0.0",
-      "layer": "L2-platform-paas",
-      "description": "Self-hosted PaaS with PostgreSQL and Redis for deploying applications",
-      "contract_hash": "24fd82cbe80064977dc8344b789f521bbb2d592da760425104493ec632a80e58",
-      "supported_contexts": [
-        "local",
-        "cloud",
-        "pi"
-      ],
-      "core": true
     },
     {
       "slug": "dokuwiki",
@@ -2899,7 +2878,7 @@
           "kind": "default",
           "is_default": true,
           "spec_hash": "23424987f6fd7dc188d7f5e8e834b4ffe3c8d05751b72b8fecd4ee2cce1a79c6",
-          "kit_definition_hash": "d1ae334839c428144580b9d9f8dfc427caff1e1a2d94e5d890a0d9f7e8bf91e2",
+          "kit_definition_hash": "6042b2e15a6a1125e62e81979745037f97a065e3b28ea0a322e14844df780e28",
           "module_contract_hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
         }
       ]
@@ -2916,7 +2895,7 @@
           "slug": "default",
           "kind": "default",
           "is_default": true,
-          "kit_definition_hash": "85057d2a595054c59bdf6f3f6347fa219c8acc7129ddd718769c3646b7eda28c"
+          "kit_definition_hash": "3989b60ba485ce53b930cee7a8714cec2c63638068685e1940788f252d538867"
         }
       ]
     },

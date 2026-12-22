@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:6ac728db07a662951cdc319a241725d7a09051fd0c71ca4cfdeb764034d69a04",
+  "contentDigest": "sha256:b7d1defdf29f4b80d914dacff1fb41da088b127df87e60ea4f6815437ce269e8",
   "operations": [
     {
       "command": [
@@ -710,7 +710,7 @@
         "run",
         "--json"
       ],
-      "description": "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody; the running services keep running.",
+      "description": "Use when the user wants a snapshot now, outside the schedule. Creates one local backup snapshot in owner custody, then updates the copy of the photos, the copy on a connected backup drive and, where the plan includes it, the copy in another location. Applications pause briefly so their data is consistent.",
       "destructive": false,
       "id": "stackkit.backup",
       "idempotent": true,
@@ -840,6 +840,84 @@
       "toolName": "stackkit_backup_emergency_restore"
     },
     {
+      "command": [
+        "backup",
+        "ensure",
+        "--json"
+      ],
+      "description": "Use when status reports that this server is not backed up. Every apply sets the local backup up by itself; this repeats that setup, starts its schedule and changes nothing that already works. A schedule the owner stopped stays stopped.",
+      "destructive": false,
+      "id": "stackkit.backup.ensure",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Repair the local backup",
+      "toolName": "stackkit_backup_ensure"
+    },
+    {
+      "command": [
+        "backup",
+        "photos",
+        "copy",
+        "--json",
+        "--background"
+      ],
+      "description": "Use when new photos should not wait for the next backup run. Starts copying them in the background while the applications keep running; read stackkit_backup_photos_status for the result.",
+      "destructive": false,
+      "id": "stackkit.backup.photos.copy",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Update the photo backup",
+      "toolName": "stackkit_backup_photos_copy"
+    },
+    {
+      "arguments": [
+        {
+          "description": "Empty folder on this server the photos are written to.",
+          "flag": "--to",
+          "kind": "string",
+          "name": "to",
+          "required": true
+        }
+      ],
+      "command": [
+        "backup",
+        "photos",
+        "restore",
+        "--json",
+        "--owner-approve"
+      ],
+      "description": "Use when the user needs photos from the backup. Writes the newest copy of every photo library into an empty folder; the applications and their photos stay as they are.",
+      "destructive": false,
+      "id": "stackkit.backup.photos.restore",
+      "idempotent": false,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Read photos back",
+      "toolName": "stackkit_backup_photos_restore"
+    },
+    {
+      "command": [
+        "backup",
+        "photos",
+        "status",
+        "--json"
+      ],
+      "description": "Use when the user asks whether their photos are in the backup. Shows for every photo library where its copy is, how old it is and what is missing; changes nothing.",
+      "destructive": false,
+      "id": "stackkit.backup.photos.status",
+      "idempotent": true,
+      "mutation": false,
+      "openWorld": false,
+      "ownerApproval": false,
+      "title": "Photo backup status",
+      "toolName": "stackkit_backup_photos_status"
+    },
+    {
       "arguments": [
         {
           "description": "exact staged restore result ID",
@@ -960,7 +1038,7 @@
         "--json",
         "--owner-approve"
       ],
-      "description": "Use to turn scheduled backups on. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.",
+      "description": "Use to turn scheduled backups on again after the owner stopped them. Enables the backup timer at the cadence the spec declares; the next run happens on that timer.",
       "destructive": false,
       "id": "stackkit.backup.schedule.enable",
       "idempotent": true,
@@ -1235,6 +1313,131 @@
       "ownerApproval": true,
       "title": "Reconcile drift",
       "toolName": "stackkit_drift_reconcile"
+    },
+    {
+      "command": [
+        "drive",
+        "list",
+        "--json"
+      ],
+      "description": "Use when the user connected a drive or asks where a second backup copy could go. Lists the drives besides the disk of this server and whether each can be used; changes nothing.",
+      "destructive": false,
+      "id": "stackkit.drive.list",
+      "idempotent": true,
+      "mutation": false,
+      "openWorld": false,
+      "ownerApproval": false,
+      "title": "Connected drives",
+      "toolName": "stackkit_drive_list"
+    },
+    {
+      "command": [
+        "drive",
+        "status",
+        "--json"
+      ],
+      "description": "Use to check whether the second backup copy on a drive is up to date and readable with the recovery key. Changes nothing.",
+      "destructive": false,
+      "id": "stackkit.drive.status",
+      "idempotent": true,
+      "mutation": false,
+      "openWorld": false,
+      "ownerApproval": false,
+      "title": "Backup copy status",
+      "toolName": "stackkit_drive_status"
+    },
+    {
+      "arguments": [
+        {
+          "description": "Drive ID; required for a media drive.",
+          "kind": "string",
+          "name": "drive"
+        },
+        {
+          "description": "Which use ends; backup when omitted.",
+          "enum": [
+            "backup",
+            "media"
+          ],
+          "flag": "--for",
+          "kind": "string",
+          "name": "purpose"
+        }
+      ],
+      "command": [
+        "drive",
+        "stop",
+        "--json",
+        "--owner-approve"
+      ],
+      "description": "Use when the user wants to stop copying the backup to a drive, or to release a media drive. Everything on the drive stays.",
+      "destructive": false,
+      "id": "stackkit.drive.stop",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Stop using a drive",
+      "toolName": "stackkit_drive_stop"
+    },
+    {
+      "command": [
+        "drive",
+        "sync",
+        "--json",
+        "--background"
+      ],
+      "description": "Use after a backup drive was connected again and the copy should not wait for the next backup run. Starts updating the copy in the background; read stackkit_drive_status for the result.",
+      "destructive": false,
+      "id": "stackkit.drive.sync",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Update the backup copy",
+      "toolName": "stackkit_drive_sync"
+    },
+    {
+      "arguments": [
+        {
+          "description": "Drive ID from stackkit_drive_list.",
+          "kind": "string",
+          "name": "drive",
+          "required": true
+        },
+        {
+          "description": "What the drive is used for; backup when omitted.",
+          "enum": [
+            "backup",
+            "media"
+          ],
+          "flag": "--for",
+          "kind": "string",
+          "name": "purpose"
+        },
+        {
+          "description": "Format an empty drive first. A drive that already holds files is refused.",
+          "flag": "--erase",
+          "kind": "boolean",
+          "name": "erase"
+        }
+      ],
+      "command": [
+        "drive",
+        "use",
+        "--json",
+        "--owner-approve",
+        "--background"
+      ],
+      "description": "Use after stackkit_drive_list to keep a second copy of the backup on a drive, or to mount a drive for media applications. Files on the drive stay; only an empty drive is formatted, and only with erase.",
+      "destructive": true,
+      "id": "stackkit.drive.use",
+      "idempotent": true,
+      "mutation": true,
+      "openWorld": false,
+      "ownerApproval": true,
+      "title": "Use a drive",
+      "toolName": "stackkit_drive_use"
     },
     {
       "arguments": [
@@ -2530,8 +2733,7 @@
     {
       "command": [
         "prepare",
-        "--json",
-        "--non-interactive"
+        "--json"
       ],
       "description": "Use before init or apply to see whether this machine is ready. Runs the read-only host checks that apply also runs; installs nothing.",
       "destructive": false,

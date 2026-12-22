@@ -226,9 +226,8 @@ freshness. Arbitrary cron, provider/repository/endpoint/credential selection,
 paths, commands, lifecycle handles, and secret material are outside the
 contract. The policy participates in spec and plan hashing and is available
 only through the finite `backupPolicy` module-plan input. Defaults are resolved
-before modules consume that input. The standalone core and the explicitly
-selected Coolify core project the retention
-counts into the same local Kopia source policy. The native runtime sets and
+before modules consume that input. The core projects the retention
+counts into the local Kopia source policy. The native runtime sets and
 reads back all Kopia retention buckets explicitly, including zero hourly/latest
 buckets and the `keepYearly` to `keepAnnual` mapping. Kopia stays manual-only:
 retention runs when the authorized snapshot operation runs, after its existing
@@ -501,7 +500,15 @@ a member verifies its own scoped result and reports the member evidence key.
 A single-host StackInstance and a Foundation Node without certified members
 are unchanged.
 
-Not covered yet: member change sets (Advanced admission needs Owner custody
+A member runs only the `compose` generation target. With `opentofu` or
+`terramate` its Apply stops before any change on the host, and a live Verify
+stops too, before it looks for an Apply result, with
+`member_opentofu_custody_missing`: the key of the encrypted OpenTofu
+state is derived from the Owner key, and every new root needs an Owner-signed
+preparation receipt. A member never holds Owner custody, and its six signing
+domains contain none for executor state.
+
+Not covered yet: OpenTofu and Terramate on a member, member change sets (Advanced admission needs Owner custody
 and the Owner-approved local trust bundle on the member, and change-set
 records are Owner-signed), cross-host ordering of the two hosts' Apply runs
 (Homelab), key rotation or revocation before expiry, and runtime evidence.
@@ -513,7 +520,7 @@ an engine or makes Basement, Cloud, and Modern Homelab share one executor.
 
 | Kit | Explicit runtime composition | Current executable truth |
 | --- | --- | --- |
-| Basement Kit | Concrete workload/runtime modules on Home Sites; optional explicit `basement-compose-runtime` pilot | The Kit identity does not select a generic Compose owner. Explicit pilot intent may generate the handoff; the socket-proxy Product factory remains a separate daemon-bound helper and requires an authenticated Docker Operations owner before it can enter a runtime composition. |
+| Basement Kit | Concrete workload/runtime modules on Home Sites | The Kit identity does not select a generic Compose owner. |
 | Cloud Kit | Dedicated host-security, public-edge, offsite-backup, and optional private-admin-mesh runtimes on Cloud Sites | Each runtime has a distinct exact unbound owner. Public DNS, topology, and placement are declarative provider-neutral authorities. No generic Cloud runtime remains. |
 | Modern Homelab | Concrete workload modules on Home Sites + explicit Cloud host-security/public-edge authorities + separate federation modules | There is no generic Modern Home executor: it could not safely apply a workload without that workload's exact artifacts. Modern reuses the shared non-executable `runtime-paas` interface; its kit-specific architecture is the explicit Home+Cloud composition and bounded federation graph. |
 
@@ -560,8 +567,8 @@ attaches the application to the StackKits routing network and emits the exact
 Traefik host/TLS labels; an unrouted workload receives neither. It then
 verifies the Compose service/image set, live route-label and network readback,
 and an HTTP loopback probe. It does not install Docker, create a server, or own
-provider lifecycle. Coolify and Komodo keep endpoint and credential custody in
-their authenticated external owners. The CUE catalog is also the source for
+provider lifecycle. Coolify keeps endpoint and credential custody in its
+authenticated external owner. The CUE catalog is also the source for
 the read-only per-service compatibility matrix exposed by
 `stackkit app compatibility` and MCP.
 
@@ -584,8 +591,8 @@ allocations become exact Compose-qualified volume names; their private
 quiesces Applications before Basement, prepares deterministic per-volume
 rollback copies, activates staged content, starts Basement before Applications,
 and records success only after the normal host runtime verification readback.
-That readback does not establish client access or application-data recovery. Coolify- and
-Komodo-managed applications are outside this node-wide authority: they
+That readback does not establish client access or application-data recovery.
+Coolify-managed applications are outside this node-wide authority: they
 activate one at a time through `backup restore activate --workload`, under
 their retained manager. Unknown adapters,
 missing capability rows, substituted files, and foreign volumes remain
@@ -608,17 +615,6 @@ Each new snapshot attempt renews that settlement requirement on failure.
 This is Docker-level crash-consistency evidence; it does
 not establish native database consistency, application recovery, or client/live
 reachability.
-
-Komodo is intentionally two contracts. `stackkits-komodo-core-runtime` is the
-only workload adapter and API authority. It targets Control Plane members at
-the Control Authority Site. Its `agentRefs` closes onto the separately typed
-`stackkits-komodo-periphery-runtime`, which targets worker nodes at that same
-Site. This permits supplemental Basement and Modern Home workers without
-installing Periphery on Modern's unrelated Cloud edge. Every Core and
-Periphery handoff is an exact node-local instance. The contract requires
-outbound TLS 1.3, mutual-key authentication, external credential custody, and
-runtime/registration readback, but carries no endpoint, key material, Docker
-socket, provider lifecycle, host lifecycle, discovery, or LAN authority.
 
 Modern's `Definition` in `modern-homelab/stackfile.cue` is its sole technical
 architecture authority. The adjacent `stackkit.yaml` is metadata-only for the
@@ -734,10 +730,14 @@ Product-owned `stackkits-federation-link-executor` receives one exact artifact
 per compiler-selected Home or Cloud node. It verifies the sealed request,
 artifact digest, Site, node, execution channel and requirement/binding hashes
 immediately before calling the injected local operations, which also require
-a link lease Home signed (at most 24 hours) to be installed. Success requires `establish -> remove obsolete -> verify` readback
-that proves authenticated peers, declared flows only, default deny, no default
-route, no broad/private-subnet advertisement, no general LAN access, and no
-Cloud-to-Home inbound authority. StackKits still does not own the fabric,
+a link lease Home signed (at most 24 hours) to be installed. Apply runs only the link
+owner's `EstablishInterSiteLink`. It also takes down the node's links of
+earlier bindings, and its readback proves the local half: accepted peer key,
+declared flows only, default deny, no default route, no broad/private-subnet
+advertisement, no general LAN access, and no Cloud-to-Home inbound authority.
+Its result is `configured` and claims nothing about the peer. `stackkit verify`
+runs `VerifyInterSiteLink` on each node, which requires the WireGuard handshake
+and then the relay path. StackKits still does not own the fabric,
 transport implementation, endpoints, credentials, provider control plane,
 lease, or lifecycle behind the opaque binding.
 
@@ -1532,8 +1532,8 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
 - **Offline providers.** Release archives ship a filesystem mirror in
   `providers/` beside `tofu` (`scripts/release/fetch-opentofu-providers.sh`;
   the Debian package installs it at `/usr/local/lib/stackkit/providers`). Its
-  canonical manifest pins `hashicorp/local` 2.5.3, `sebastianfs82/komodo`
-  0.12.0 and `kreuzwerker/docker` 4.6.0 (used only by roots of modules opted
+  canonical manifest pins `hashicorp/local` 2.5.3, `coolify-terraform/coolify`
+  0.1.27 and `kreuzwerker/docker` 4.6.0 (used only by roots of modules opted
   in to ADR-0045 Stage 2 native rendering through `STACKKIT_OPENTOFU_NATIVE_MODULES`)
   for the five release platforms, verifies each upstream archive `zh:` against the published
   SHA256SUMS, and verifies the unpacked package's whole-directory `h1:`. The
@@ -1606,10 +1606,8 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
   (`statePath`, `stateDigest`); activation verifies the state beside the data
   and the checkpoint `Recover` restores it. Compose graphs stay byte-identical.
   The beta.4 bridge checkpoint still accepts only the `compose` target.
-- **Not yet wrapped.** The Kopia runtime and the runtime adapter projects, and
-  the Basement `socket-proxy` helper, which has a native executor and Product
-  factory but no CLI registration and is not a Terramate stack, still run on
-  the native executor under every target.
+- **Not yet wrapped.** The Kopia runtime and the runtime adapter projects still
+  run on the native executor under every target.
 
 ### Execution folders (ADR-0045 structure rule)
 
@@ -1625,7 +1623,7 @@ the retained fallbacks read apart:
 | --- | --- |
 | `internal/runtimeexecutor/opentofu` | Standard executor (ADR-0045): the `opentofu` and `terramate` units, workload roots and contract roots. |
 | `internal/runtimeexecutor/nativehost` | Native host executors: the S-F Compose fallback behind `compose` (native `up` for the Core and standalone workloads), plus the shared halves the standard executor calls (Compose prepare and complete, native Verify, project naming, generation-target reading) and the native host owners that have no OpenTofu counterpart. |
-| `internal/runtimeexecutor/fallback/platformdeploy` | Legacy compatibility adapter package scheduled for sequenced retirement by `ADR-0054` after the `rack-kvm` proof; it stays live for the StackAction supplemental-node and platform-app paths, `servicecontrol` and executor callers until each is replaced (shared deployment custody contracts live in `internal/deploymentcontract`). It uses only inline SSH keys from the resolved access profile and never reads a key file. Curated workloads run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`); Coolify `4.7.5+` is solely an optional Layer-3 Marketplace / Custom-Apps extension. |
+| `internal/extensions/coolify/platformdeploy` | Coolify API client of the optional Layer-3 extension (`ADR-0054`), used for the Marketplace, `servicecontrol` and the StackAction supplemental-node and platform-app paths. Shared deployment contracts live in `internal/deploymentcontract`. It uses only inline SSH keys from the resolved access profile and never reads a key file. Curated workloads never pass through it: they run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`). |
 
 `nativehost` is not under `fallback/` because the standard executor imports
 its shared halves. Its fallback-only `up` paths are methods on the same OS
@@ -2244,9 +2242,9 @@ Paths: `nh` is `internal/runtimeexecutor/nativehost`, `ot` is
   label cannot create execution access: the adapter must also register an
   executable setup transport. The standalone Compose implementation
   re-renders the bundle and requires the persisted `compose.yaml`, `.env`
-  and configuration files to match. The Komodo and Coolify adapters register
-  the same loopback transport after verifying their signed manager custody;
-  Coolify supplies only its service UUID as the physical Compose project.
+  and configuration files to match. The Coolify adapter registers
+  the same loopback transport after verifying its signed manager custody;
+  it supplies only its service UUID as the physical Compose project.
   Unknown platform adapters fail closed until they supply a transport. The OpenTofu root writes the identical
   Compose bytes (`local_file`, mode 0600), so the same admission holds after
   every path. `TestOwnerSetupAdmitsTheWorkloadOnEveryExecutionPath` creates
@@ -2368,8 +2366,7 @@ created atomically with no-replace semantics; replacement requires the exact
 current normalized `spec_hash`; stale writers, v1 targets, links, traversal,
 and lock contention fail before target mutation. CLI init and MCP config
 authoring share this implementation, including idempotent already-applied
-retries. `--force` remains an exact-v0.6 compatibility flag and cannot reopen a
-blind writer on development or v0.7+ builds. If only the accepted
+retries. There is no `--force`. If only the accepted
 `kombination.yaml` alias exists, native authoring updates that same authority
 instead of creating a competing `stack-spec.yaml`.
 
@@ -2388,8 +2385,7 @@ the generation execution gate, then returns a deterministic read-only
 inspection. The inspection includes the exact authority binding, renderer,
 output root, generation and Apply readiness, Apply blockers, manifest hash, and
 artifact hashes. It always reports that no executor was invoked and that an
-infrastructure diff is unavailable; v0.6-only `--out` and `--destroy` semantics
-fail closed on v2. Verify retains its separate typed verifier boundary. A kit's
+infrastructure diff is unavailable; `--out` and `--destroy` fail closed. Verify retains its separate typed verifier boundary. A kit's
 generation readiness remains derived solely from its concrete catalog-owned
 module and renderer contracts; the inspection cannot promote readiness or
 remove blockers.
@@ -2517,13 +2513,11 @@ The v0.8 single-node Basement plan has a complete local Product Apply compositio
 | `stackkits-access-policy-contract` | Shared declarative access-policy prerequisite; enforces nothing | Bind kit-specific enforcers to the exact policy with their own Health/evidence |
 | `stackkits-storage-data-policy`, `stackkits-storage-allocation`, `stackkits-workload-data-binding` | Plan-only storage authority: every Application Kit names its persistent/cache allocation and data binding in ResolvedPlan; render nothing, mount/migrate/back up nothing | Keep allocation and placement facts in CUE/ResolvedPlan; workload and lifecycle owners consume them without product-specific compiler or renderer branches |
 | `stackkits-workload-runtime-contract` | Shared delivery interface for workloads; selects no engine | Each workload binds its artifacts to an explicitly registered adapter; no kit-level runtime umbrella |
-| `stackkits-basement-core-runtime` | Required Basement-only generation and Apply owner. The CUE catalog fixes the legacy Full single-node graph (Traefik, socket proxy, PocketID, TinyAuth, step-ca, Coolify/PostgreSQL/Redis/realtime, Hub); the native default is standalone Compose and the retained legacy graph neither makes Coolify the default core nor establishes Marketplace support. Hash-bound Compose/OpenTofu artifacts carry pinned images, backup-marked persistent volumes, custody references, Healthchecks and probes. Local Product Apply binds the graph to Site/node/channel custody, realizes the PocketID/TinyAuth Owner binding, records signed evidence; empty workload sets and unregistered or tampered renderers are rejected | Keep the v0.8 graph single-node and local-authority bound; graduate HA and optional workloads independently (v0.9) |
+| `stackkits-basement-core-lite-runtime` | Required Basement-only generation and Apply owner. The CUE catalog fixes the single-node graph (Traefik, socket proxy, PocketID, TinyAuth, step-ca, LAN DNS, Kopia, Hub, StackKits server). The core that also ran Coolify 4.1.2 was removed; Coolify is available only through the Marketplace use case. Hash-bound Compose/OpenTofu artifacts carry pinned images, backup-marked persistent volumes, custody references, Healthchecks and probes. Local Product Apply binds the graph to Site/node/channel custody, realizes the PocketID/TinyAuth Owner binding, records signed evidence; empty workload sets and unregistered or tampered renderers are rejected | Keep the v0.8 graph single-node and local-authority bound; graduate HA and optional workloads independently (v0.9) |
 | `stackkits-immich-runtime` | Apply-ready owner for the full Immich v3.3.4 server, machine-learning, PostgreSQL, database-init and Valkey graph. Provider-neutral, target-bound bundle with image digests, dependencies, internal network, opaque secret slots, volumes, backup intent, Health and the compiler-selected route/TLS descriptor; the executor SPI accepts only this closed bundle and requires apply receipt plus component/route readback. Product Runtime factories bind the full selector for Coolify, Komodo or standalone Compose plus Site, node, channel, catalog hashes, agent authority and Health | Provider/PaaS lifecycle stays external for Coolify/Komodo; standalone uses only local Owner custody and the fixed Docker Compose capability |
 | `stackkits-cloudreve-runtime`, `stackkits-vaultwarden-runtime` | Apply-ready Files and Vault owners using the CUE catalog's image ref/digest pairs; each has its own closed adapter bundle, parser, executor, Product factory and three adapter registrations, and selects the common Application Lifecycle and shared storage/data/backup/recovery modules | Keep workload-specific validation at the artifact/adapter edge; reuse the common compiler, lifecycle, state and State Console |
-| `stackkits-coolify-runtime` | Workload-scoped handoff distinct from the legacy Full core's Coolify. Native defaults install no Coolify; Marketplace is its optional owner. Accepts workload-bundle v2 with `apply`/`observe`, external credential/provider-lifecycle custody, mandatory digest, runtime, route and Health readback | Connect authenticated Coolify operations through the shared executor boundary; keep provider/server lifecycle outside |
+| `stackkits-coolify-runtime` | Workload-scoped handoff. Native defaults install no Coolify; Marketplace is its optional owner. Accepts workload-bundle v2 with `apply`/`observe`, external credential/provider-lifecycle custody, mandatory digest, runtime, route and Health readback | Connect authenticated Coolify operations through the shared executor boundary; keep provider/server lifecycle outside |
 | `stackkits-standalone-compose-runtime` | StackKits-owned no-PaaS adapter: owner-only digest-pinned Compose and env files, signed local secret custody only, attaches the entry service to `stackkit-basement-core`, emits Traefik host/TLS labels, proves service/image plus loopback HTTP readback | Keep Docker/server lifecycle outside the adapter; never promote the fixed Compose capability into generic command, path, socket or host authority |
-| `stackkits-komodo-core-runtime`, `stackkits-komodo-periphery-runtime` | Explicit Komodo alternative: a workload adapter/API authority on Control Plane members and a typed Periphery node-agent on Control Authority Site workers. Node-bound contracts require external mutual-key custody, outbound TLS 1.3, executor-mediated host execution and digest/Health/runtime/route/agent-registration readback, with no endpoints, credentials, sockets, provider lifecycle or general host/LAN authority | Implement authenticated Core operations and Periphery onboarding in the external adapter owner; prove every registered worker and artifact before Apply registration |
-| `stackkits-basement-compose-runtime` | Optional Basement-only generation contract selected by explicit capability intent; its Product factory is restricted to the pinned socket-proxy unit on one exact Home Site/node/channel and cannot discover Docker | Supply an authenticated finite Compose Operations owner only for an exact observed Docker daemon; real projects stay under their workload owners |
 | `stackkits-backup-core-contract`, `-backup-source`, `-snapshot`, `-restore`, `-recovery` | Plan-only backup lifecycle authority: backup-enabled persistent allocations flow through `backupSource`; snapshot, staged restore with safety snapshot and recovery bind to the common Application Lifecycle operations, phases, durable state, Owner approval and evidence. Render nothing, own no credential, target, provider lifecycle or multi-server orchestration; Photos/Immich, Files/Cloudreve, Vault/Vaultwarden consume the same chain | Keep the v0.12 Application Lifecycle the only execution/state owner; add target-specific backup implementations only behind its bounded operations |
 | `stackkits-secrets-recovery-contract`, `-observability-evidence-contract`, `-lifecycle-update-contract` | Three non-executable shared contracts: no runtime target, artifact, Health or evidence claim, no host operation. Drift intent is the closed provider-free `driftPolicy` in every ResolvedPlan | Bind kit-specific secret recovery, drift, telemetry and update owners independently; no Core executor umbrella |
 | `stackkits-home-backup-target` | Node-local Home Control Plane adapter observes the CUE-declared prepared backup root | Stay observation-only; backup jobs, repository lifecycle, retention and restore are separate typed owners |
@@ -2655,45 +2649,18 @@ by StackKits are projected from the exact pinned module during OSS export.
 | --- | --- | --- |
 | CLI | `cmd/stackkit`, `internal/*` | Standalone operator workflow: init, validate, generate, plan, apply, verify, upgrade, drift, registry inspection, logs, and recovery commands. |
 | Catalog CLI | `cmd/stackkit/internal/catalogcmd` | Module authoring and embedded registry inspection; registered by the CLI with its existing output policy. Publisher-only operations keep their build tags. |
-| API server | `cmd/stackkit-server`, `internal/api` | HTTP surface for catalog, canonical `stackfile.cue` schemas, versioned validation, logs, capabilities, and OpenAPI, plus the StackKits MCP at `POST /mcp`. Every v2 Core runs it as a component and routes only `/mcp` (see [StackKits MCP on every Core](#stackkits-mcp-on-every-core)). Legacy generation/setup/registry operations are exact-v0.6 compatibility surfaces and are absent from native-v0.7 capability discovery. |
+| API server | `cmd/stackkit-server`, `internal/api` | HTTP surface for catalog, canonical `stackfile.cue` schemas, versioned validation, logs, capabilities, and OpenAPI, plus the StackKits MCP at `POST /mcp`. Every v2 Core runs it as a component and routes only `/mcp` (see [StackKits MCP on every Core](#stackkits-mcp-on-every-core)). |
 | Content Bridge | `cmd/stackkit-content-bridge`, `internal/contentbridge`, `modules/content-bridge` | Opt-in, read-only node component that answers consented `homelab-content/v1` counts (Photos from Immich first) to the Gateway. Separate from kombify Guard; no internet egress; answers only the granted consent tier (decision record: [ADR-0050](ADR/ADR-0050-content-bridge-node.md)). |
 | CUE contracts | `foundation/`, `basement-kit/`, `cloud-kit/`, `modern-homelab/`, `modules/`, `use-cases/` | Schemas, defaults, constraints, module and use-case contracts, and deployment shape. |
-| Composition/generation | `internal/cue`, `internal/composition`, `internal/iac`, `internal/tofu`, `internal/terramate` | Bind CUE/spec data into generated deployment artifacts and execution adapters. |
+| Composition/generation | `internal/cue`, `internal/iac`, `internal/tofu`, `internal/terramate` | Bind CUE/spec data into generated deployment artifacts and execution adapters. |
 | Public docs | `README.md`, `docs/` | Homelab/BaseKit OSS documentation and CLI install contract. |
 | Release automation | `.github/workflows`, `.goreleaser.yaml`, `scripts/public/` | CI, release, server image, private website validation, and curated Homelab/Basement Kit OSS mirror sync. The old `scripts/sync-public.sh` path is intentionally deprecated. |
 
 ## Homepage Start Page
 
-The Homepage dashboard is generated from the same CUE service catalog as the
-Node Hub: `foundation/templates/simple/main.tf` builds `settings.yaml`,
-`services.yaml`, `widgets.yaml`, `bookmarks.yaml` and `docker.yaml` and
-delivers them into the container through the Docker API. Because the generated
-files are rewritten on every apply, the customizations a person or an agent
-owns live in a separate overlay layer:
-
-- The overlay lives in `/etc/stackkit/homepage/custom/`. The StackKit creates
-  the empty directory and never writes into it, so every file there survives
-  an apply, a rollout and a template regeneration.
-- The merge happens at apply time, in the same template, and is deterministic:
-  the overlay wins per key, the generated configuration keeps every key the
-  overlay does not name, and the generated service order stays intact.
-- The merge contract — overlay paths, file shapes and merge rules — is declared
-  in `modules/homepage/module.cue` under `services.homepage.config`, so
-  downstream Homelab and agent tooling reads one declaration instead of
-  parsing the template.
-
-Live application widgets follow the custody boundary: Homepage never receives
-application API keys through OpenTofu variables or plaintext container
-environment variables (`HOMEPAGE_VAR_*`), so secrets never enter OpenTofu
-state. Only unauthenticated internal widgets (Traefik) are rendered by default,
-while all other catalog services show their curated Use-Case tile with its
-Docker Socket Proxy health badge; authenticated per-app widgets require
-node-local `HOMEPAGE_FILE_*` secret files provisioned outside OpenTofu state.
-
-`mise run check:homepage-overlay` evaluates the merge block against fixtures
-and proves that a simulated re-apply keeps the curated Use-Case grouping,
-custom tiles, bookmarks and Traefik live widget intact while asserting zero
-plaintext `HOMEPAGE_VAR_*` credentials in the templates or emitted YAML. See
+No current kit deploys Homepage. The contract for its generated files and for
+the overlay a person or an agent owns (`/etc/stackkit/homepage/custom/`) is
+declared in `modules/homepage/module.cue` and described in
 [Homepage Start Page](HOMEPAGE_STARTPAGE.md).
 
 ## Core Data Flow
@@ -2720,9 +2687,7 @@ plaintext `HOMEPAGE_VAR_*` credentials in the templates or emitted YAML. See
    host lifecycle are external handoff concerns. They are not StackSpec intent
    and do not enter the standalone lifecycle.
 9. `stackkit-server` exposes catalog, canonical schema, versioned validation,
-   logs, and capability discovery over HTTP. Its Direct Connect map and
-   Verify/Doctor/Plan operations are exact-v0.6 compatibility state; native
-   v0.7+ rejects those legacy endpoints before decode or mutation.
+   logs, and capability discovery over HTTP.
 
 ## Routing Ownership
 
@@ -2738,8 +2703,6 @@ and 443 unconditionally, including when the optional Coolify `4.7.5+` Layer-3
 Marketplace extension is enabled (`coolify-proxy` never claims public ports,
 and traffic traverses the zero-custody `coolify-cookie-scrubber`). Dokploy,
 Komodo, and Runtipi are retired as Layer-2 PaaS runtime targets.
-
-Komodo is the first explicit exception: the initial `paas: komodo` contract uses exactly one StackKit-owned Traefik while Komodo owns Compose Stack deployment. The generated dashboard/status output and release evidence must label that routing ownership as StackKit-owned, not Komodo-owned.
 
 StackKit must not add a second Traefik instance, an Nginx bridge container, a host-side proxy, or a browser/test-only forwarding workaround to make service URLs appear reachable. Such a path is a routing bypass, not production evidence. If StackKit later supports another PaaS without an integrated router, that adapter contract must explicitly include one StackKit-owned router and the generated dashboard/status output must label it as such.
 
@@ -2872,20 +2835,19 @@ Protected endpoints cover:
 - full and partial validation
 - tfvars and preview generation
 - deploy log list/get/stream
-- exact-v0.6-only Node Hub setup and in-process Direct Connect registry operations; native v0.7 does not advertise them and returns a typed unavailable response
 
 ## CLI Surface
 
 The implemented top-level command groups are documented in [CLI.md](CLI.md):
 
-`init`, `prepare`, `generate`, `plan`, `apply`, `verify`, `remove`, `status`, `validate`, `app`, `break-glass`, `backup`, `cluster`, `compat`, `agent`, `kit`, `logs`, `registry`, `completion`, and `version`.
+`init`, `prepare`, `generate`, `plan`, `apply`, `verify`, `remove`, `status`, `validate`, `app`, `break-glass`, `backup`, `compat`, `agent`, `kit`, `logs`, `registry`, `completion`, and `version`.
 
 ## Source Of Truth Boundaries
 
 | Concern | Source |
 | --- | --- |
 | Technical deployment contract | CUE files in this repo |
-| Workload Compose rendering (migrated modules) | `AppModuleV3` in `modules/<module>/module.cue`, rendered by `internal/engine`; Core rendering through `internal/engine/core` |
+| Workload Compose rendering | `AppModuleV3` in `modules/<module>/module.cue`, rendered by `internal/engine`; an own application by `internal/runtimeexecutor/nativehost`; Core rendering through `internal/engine/core` |
 | Registry and catalog | Embedded CUE-derived public registry snapshot |
 | Installed release and lifecycle state | Verified GitHub Release Index cache plus local `.stackkit/` state and evidence |
 | API wire shape | `api/openapi/stackkits-v1.yaml` plus server tests |

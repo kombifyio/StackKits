@@ -12,7 +12,7 @@ Choose Nextcloud with Euro-Office for collaborative editing. Keep Cloudreve for 
 For a new archive with collaborative storage and editing, start in an empty workspace.
 
 ```sh
-stackkit init basement-kit --catalog-defaults --use-case files \
+stackkit init basement-kit --catalog-defaults --owner-source=local --owner-email you@example.com --use-case files \
   --use-case-capability files.archive=paperless-ngx \
   --use-case-capability files.storage=nextcloud \
   --use-case-capability files.office=euro-office
@@ -23,7 +23,7 @@ This selects Paperless-ngx for OCR and search. Replace the archive flag with `--
 For collaboration without an archive, use a separate new workspace.
 
 ```sh
-stackkit init basement-kit --catalog-defaults --use-case files \
+stackkit init basement-kit --catalog-defaults --owner-source=local --owner-email you@example.com --use-case files \
   --use-case-capability files.storage=nextcloud \
   --use-case-capability files.office=euro-office
 ```

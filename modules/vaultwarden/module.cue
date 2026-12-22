@@ -206,7 +206,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-vaultwarden-runtime"
 	workloadRef:    "vault"
 	alternativeRef: "vaultwarden"
-	release:        "1.37.2"
+	release:        foundation.ArchitectureV2ModuleImages[moduleRef][entryComponent].release
 	entryComponent: "vaultwarden"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
@@ -216,7 +216,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
 		healthRef:         "vaultwarden-http"
-		requiredPrivilege: "user"
+		requiredPrivilege: "vault"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
 	secrets: {

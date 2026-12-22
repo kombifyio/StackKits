@@ -108,7 +108,7 @@ func (r *CloudSessionRuntime) Activate(ctx context.Context, state localevidence.
 	}
 	args := []string{"compose", "--project-name", "stackkit-cloud-core-standalone", "-f", filepath.Join(r.workspace, filepath.FromSlash(localevidence.CloudSessionSourcePath)),
 		"-f", filepath.Join(r.workspace, filepath.FromSlash(localevidence.CloudSessionOverlayPath)), "up", "-d", "--wait", "--wait-timeout", "60", "--no-build", "--pull", "never", "--no-deps", "tinyauth", "hub"}
-	operations, err := newOSCloudCoreOperations(r.workspace, "cloud-core-standalone")
+	operations, err := newOSCloudCoreOperations(r.workspace, cloudStandaloneCoreRuntimeName)
 	if err != nil {
 		return state, err
 	}

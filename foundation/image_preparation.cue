@@ -42,7 +42,8 @@ package foundation
 	release?: close({kit: string, version: string, archiveSha256: #NeutralImageDigest, indexSha256: #NeutralImageDigest})
 	candidate?: close({
 		kit: "basement-kit"
-		version: "0.54.8"
+		// The signed preview index binds the exact declared version.
+		version: string & =~"^(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"
 		platform: close({os: "linux", arch: "amd64" | "arm64"})
 		cliSha256: #NeutralImageDigest
 		identity: close({
@@ -100,7 +101,6 @@ NeutralImageProfiles: {
 	}
 	for selection in [
 		{id: "cloud-core-compose", kit: "cloud-kit", module: "stackkits-cloud-core-standalone-runtime"},
-		{id: "basement-core-compose", kit: "basement-kit", module: "stackkits-basement-core-runtime"},
 		{id: "basement-core-lite-compose", kit: "basement-kit", module: "stackkits-basement-core-lite-runtime"},
 	] {
 		(selection.id): #NeutralImageProfile & {

@@ -51,12 +51,28 @@ func prepareCoreIdentityCustody(workspaceRoot string) error {
 	if _, err := localevidence.WriteHomeAuthorityPublic(workspaceRoot, time.Now()); err != nil {
 		if errors.Is(err, localevidence.ErrOwnerCustodyMissing) {
 			// A Fleet member is no Authority: no signer, no Authority record.
-			return nil
+			return handCoreCustodyToWorkspaceOwner(workspaceRoot)
 		}
 		return fmt.Errorf("write the public Authority record the core verifies against: %w", err)
 	}
+	if err := handCoreCustodyToWorkspaceOwner(workspaceRoot); err != nil {
+		return err
+	}
 	if err := ensureCoreIdentitySigner(workspaceRoot); err != nil {
 		return fmt.Errorf("start the host-side identity signer (stackkit-identity-signer.service), which holds the Authority's Owner custody for the Basement core: %w; run stackkit apply as root on a systemd host", err)
+	}
+	return nil
+}
+
+// handCoreCustodyToWorkspaceOwner runs before the signer starts and before
+// Compose resolves the server account (StackKitServerOwner): everything the
+// signer and the core's stackkit-server read belongs to the workspace owner,
+// the account the installer hands the workspace back to after a sudo Apply.
+func handCoreCustodyToWorkspaceOwner(workspaceRoot string) error {
+	if err := localevidence.HandCoreCustodyToWorkspaceOwner(workspaceRoot,
+		".stackkit/custody", CoreIdentitySignerSocketDir, ".stackkit/own-applications", ".stackkit/evidence",
+		".stackkit/runtime/basement-core/router-tls", "deploy/.stackkit"); err != nil {
+		return fmt.Errorf("give the Basement core custody to the workspace owner: %w", err)
 	}
 	return nil
 }

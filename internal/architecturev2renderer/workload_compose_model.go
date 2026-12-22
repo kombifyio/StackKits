@@ -8,14 +8,12 @@ import "github.com/kombifyio/stackkits/internal/engine"
 // types until Phase 2 deletes the legacy bundle renderers.
 type (
 	WorkloadComposeDocument       = engine.WorkloadComposeDocument
-	WorkloadComposeSecret         = engine.WorkloadComposeSecret
 	WorkloadComposeServiceSecret  = engine.WorkloadComposeServiceSecret
 	WorkloadComposeService        = engine.WorkloadComposeService
 	WorkloadComposeDependency     = engine.WorkloadComposeDependency
 	WorkloadComposeDeploy         = engine.WorkloadComposeDeploy
 	WorkloadComposeResources      = engine.WorkloadComposeResources
 	WorkloadComposeResourceBounds = engine.WorkloadComposeResourceBounds
-	WorkloadComposeDeviceRequest  = engine.WorkloadComposeDeviceRequest
 	WorkloadComposeLogging        = engine.WorkloadComposeLogging
 	WorkloadComposeNetwork        = engine.WorkloadComposeNetwork
 	WorkloadComposeHealthcheck    = engine.WorkloadComposeHealthcheck

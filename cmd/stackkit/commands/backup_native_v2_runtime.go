@@ -28,6 +28,18 @@ type nativeV2BackupAbandonService interface {
 }
 
 var newNativeV2BackupService = func(authority nativeV2BackupAuthority) (nativeV2BackupService, error) {
+	runtime, err := newNativeV2BackupRuntime(authority)
+	if err != nil {
+		return nil, err
+	}
+	service, err := backuplifecycle.NewCreator().Create(authority.WorkspaceRoot, runtime)
+	if err != nil {
+		return nil, fmt.Errorf("initialize native v2 backup lifecycle: %w", err)
+	}
+	return service, nil
+}
+
+func newNativeV2BackupRuntime(authority nativeV2BackupAuthority) (*localbackupruntime.Runtime, error) {
 	custody, err := nativeBackupApplicationCustody(authority)
 	if err != nil {
 		return nil, err
@@ -65,11 +77,7 @@ var newNativeV2BackupService = func(authority nativeV2BackupAuthority) (nativeV2
 			return nil, err
 		}
 	}
-	service, err := backuplifecycle.NewCreator().Create(authority.WorkspaceRoot, runtime)
-	if err != nil {
-		return nil, fmt.Errorf("initialize native v2 backup lifecycle: %w", err)
-	}
-	return service, nil
+	return runtime, nil
 }
 
 func continueNativeV2BackupProduction(

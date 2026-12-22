@@ -34,12 +34,12 @@ home kits (`basement-kit`, `modern-homelab`) and `cloud-kit` (`standard` and
 
 1. Initialize with the Activepieces alternative:
    ```bash
-   stackkit init basement-kit --non-interactive --catalog-defaults \
+   stackkit init basement-kit --non-interactive --catalog-defaults --owner-source=local --owner-email you@example.com \
      --name <stack-name> --domain <domain> \
      --use-case automation-workflows \
      --use-case-alternative automation-workflows=activepieces
    ```
-   (On `cloud-kit`, use `stackkit init cloud-kit ... --use-case automation-workflows --use-case-alternative automation-workflows=activepieces` and attach a `remote-private` route.)
+   (On `cloud-kit`, use `stackkit init cloud-kit --owner-source=local --owner-email you@example.com ... --use-case automation-workflows --use-case-alternative automation-workflows=activepieces` and attach a `remote-private` route.)
 2. Validate and generate:
    ```bash
    stackkit validate

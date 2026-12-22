@@ -17,7 +17,9 @@
 #   L3 Application - Vaultwarden, Immich, Files/Cloudreve
 #
 # Domain Access Modes:
-#   1. Local server (default): omit domain or use lab.home -> enrolled-device HTTPS names
+#   (Native v2 installs default to remote access at <base>.kombify.me; local-only
+#   lab.home is an explicit choice, --local-only / STACKKIT_LOCAL_ONLY=1.)
+#   1. Local server (v1 shape: omitted domain meant lab.home): enrolled-device HTTPS names
 #      - network.mode: local
 #      - enrollment installs scoped DNS and Owner-CA trust with OS approval
 #      - no router, DHCP, hosts-file, mDNS alias, or port suffix is required
@@ -95,11 +97,11 @@ services:
 #
 #   Optional:
 #     context          - local | cloud | pi. Default shown here: local
-#     domain           - Access mode (see above). Default: lab.home
+#     domain           - Access mode (see above). v1 shape when omitted: lab.home
 #     email            - Admin email / ACME email for Let's Encrypt
 #
 # Local access rule:
-#   Default *.lab.home names use the StackKit LAN resolver and Owner CA. Device
+#   Local-only *.lab.home names use the StackKit LAN resolver and Owner CA. Device
 #   enrollment installs their scoped resolver and trust configuration; the
 #   router and DHCP settings are never a user prerequisite.
 #

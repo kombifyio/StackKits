@@ -96,9 +96,7 @@ Released archives can materialize a fresh native-v2 input with:
 ```bash
 stackkit init modern-homelab --non-interactive --name my-modern-homelab \
   --domain home.example.com --platform standalone-compose \
-  --use-case-alternative basement-core=standalone \
-  --use-case-alternative photos=immich \
-  --module-compute-profile stackkits-basement-core-runtime=standard \
+  --use-case-alternative photos=immich --catalog-defaults \
   --module-compute-profile stackkits-immich-runtime=standard \
   --owner-source=local --owner-email you@example.com
 stackkit validate stack-spec.yaml
@@ -123,8 +121,7 @@ cue vet -c=false ./foundation/...
 cue vet ./modern-homelab/...
 ```
 
-Do not run raw `tofu` from `templates/simple`: that directory intentionally has
-no deployment template. Generated artifacts must eventually come from the
+There is no hand-written deployment template. Generated artifacts come from the
 governed Architecture v2 plan and concrete renderers.
 
 ## Related architecture

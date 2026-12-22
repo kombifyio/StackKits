@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "esphome"
 		type:     "application"
 		image:    "ghcr.io/esphome/esphome"
-		tag:      "2026.11.2@sha256:1898bdecfa289519a5a345178f33a10b9d90fee0600d85349660733098bd1e70"
+		tag:      "2026.12.1@sha256:9eaa10a0d3995ed5b2d5e019118e2ad6628d3c4e433c827092a3133ccfc8c2ea"
 		required: false
 		status:   "implemented"
 
@@ -101,14 +101,14 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-esphome-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-esphome-runtime"
-	workloadRef:    "smart-home"
+	workloadRef:    "smart-home-esphome"
 	alternativeRef: "esphome"
 	release:        "2026.9.0"
 	entryComponent: "esphome"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "esphome"
+		serviceRef:        "smart-home-esphome"
 		targetPort:        6052
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"

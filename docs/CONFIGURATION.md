@@ -158,21 +158,13 @@ prints the message without sending it.
 | Command | Important flags/env | Purpose |
 | --- | --- | --- |
 | `stackkit init` (native v2: v0.8+) | `--name`, `--domain`, `--hardware-profile`, `--notify-ntfy-topic`, `--notify-ntfy-server`, `--owner-source=local`, `--expected-spec-hash`, `--non-interactive`; explicit module profile flags for v2alpha2 | Materialize the selected product's embedded CUE authoring seed as canonical StackSpec v2. Native v2alpha2 selects module-local compute, storage, and accelerator profiles; it does not infer a global `install.computeTier`. The explicit v2alpha1 compatibility adapter alone accepts `--compute-tier` and its kit-declared graph. `--hardware-profile` writes `nodes[0].hardware.profile` (`standard` \| `pi` \| `gpu` \| `storage`); `pi` is a constrained homelab device class, not Raspberry-only, and is not auto-detected. `--notify-ntfy-topic` declares an ntfy owner channel in `spec.notifications` (interactive init asks once; Enter skips and status then reports owner notifications as not configured). Basement includes concrete absolute local storage roots; `--owner-source=local` establishes standalone owner custody. Create is atomic no-replace; an existing CUE-valid v2 spec changes only when its exact normalized hash is supplied. `--force` is rejected. Cloud Kit and Modern Home Lab require `--domain`. No empty deployment directory is created and no readiness claim is made. |
-| Exact-v0.6 `stackkit init` compatibility | `--compute-tier`, `--domain`, `--local-dns`, `--local-name`, `--mode`, `--output`, `--force`, `--non-interactive`, `--admin-email`, `--service-profile` | Historical authoring compatibility only. On that binary `--compute-tier` still fills legacy `ComputeSpec.Tier`. It cannot restore the current-source v1 generator, which is retired across build identities. |
-| `stackkit init` owner bootstrap | `--owner-source=local`, `--owner-email`, `--owner-username`, `--owner-display-name`; legacy v1 flags remain migration-only (`--local-site`, `--local-node` and `--local-execution-channel` belong to `generate`, `apply` and `remove`, not `init`) | Native v2 creates local ownerRef/Ed25519/step-ca custody and desired PocketID projection outside StackSpec. |
+| `stackkit init` owner bootstrap | `--owner-source=local`, `--owner-email`, `--owner-username`, `--owner-display-name`. (`--local-site`, `--local-node` and `--local-execution-channel` belong to `generate`, `apply` and `remove`, not `init`) | Native v2 creates local ownerRef/Ed25519/step-ca custody and desired PocketID projection outside StackSpec. |
 | `stackkit secrets materialize` | global `--spec` / `--chdir` | Explicitly create or reuse owner-bound local custody for every `secret://` reference after a canonical workload change. The command validates intent first, emits no locator/material, and leaves deterministic generation plus Apply free of secret-minting side effects. |
 | `stackkit prepare` (native v2) | `--json`; `STACKKIT_PREFLIGHT` (`strict`, `warn`, or `skip`) | Read-only local host validation through the shared preflight boundary: Docker binary, daemon/user access, Compose, kernel/runtime facts, v2alpha1 kit floor when declared, storage, and required ports. Native v2alpha2 module-local capacity is outside this report and remains unverified here; canonical module admission must use an attested Inventory before Apply. It never installs or configures packages, prepares a remote host, persists inventory, or requires a hosted account. |
-| Exact-v0.6 `stackkit prepare` compatibility | `--host`, `--user`, `--key`, `--port`, `--dry-run`, `--skip-docker`, `--skip-tofu`, `--auto-fix`, `--force`, `--non-interactive` | Historical preparation adapter only; these flags retain their v0.6 behavior on exact-v0.6 artifacts. |
-| `stackkit init` cloud owner handoff (v0.6 compatibility) | `--cloud-oidc-issuer`, `--cloud-oidc-client-id`, `--cloud-oidc-client-secret-ref`, `--cloud-oidc-foreign-subject` | Optional legacy metadata for orchestrator-managed auto owner bootstrap. |
-| `stackkit app add` (v0.6 compatibility) | `<name>`, `--image`, `--kind`, `--port`, `--host`, `--auth`, `--health-path`, repeated `--env`, repeated `--secret` | Add legacy PaaS handoff metadata. Native v2 fails closed: catalog apps remain StackKit-owned, and no Homelab customer-workload desired-state contract exists yet. |
 | `stackkit generate` | `--output`, `--inventory`, `--resolved-plan`, `--local-site`, `--local-node`; deprecated rejection-only `--force`, `--fragments` | Resolve StackSpec v2 and atomically persist the current canonical ResolvedPlan, then render only its governed output. `--local-site`/`--local-node` name the local inventory node on multi-node specs (same binding as Apply). StackSpec v1 returns `migration_required` before output or lifecycle state is written. |
 | `stackkit apply` | `--auto-approve`, `--verify`, `--verify-http`, `--verify-strict` | Apply only local generated infrastructure and optionally verify results. The public command has no Admin or tenant-deployment path. |
 | `stackkit apply` env | local execution, renderer, and optional observability variables only | Public Apply does not consume Admin endpoints/tokens, Kombify credentials, or a managed bootstrap envelope. |
-| `stackkit verify` | `--json`, `--http`, `--strict`, `--host`, `--user`, `--key`, `--port`, `--remote-dir`, `--inventory`, `--resolved-plan`, `--artifact-manifest`, `--generation-receipt` | Verify deployment state. Architecture v2 verifies the governed artifact closure before its typed verifier boundary; raw SSH remains an explicit v1-only compatibility transport. |
-
-On the v0.6 compatibility line, `stackkit app add --host` accepts a DNS hostname only. Do not include `http://`, `https://`, paths, or ports; TLS and routing are derived from the legacy StackKit domain/platform contract.
-
-The v0.6 compatibility Basement Kit supports `--service-profile admin-only` for managed first rollouts. Native v2 init rejects this flag because application selection is not part of its initial authoring seed. On v0.6 the profile keeps L1/L2 services and admin access enabled while disabling L3 application modules such as Vaultwarden, Jellyfin, and Immich. The one-line installer exposes the same switch through `STACKKIT_SERVICE_PROFILE=admin-only`.
+| `stackkit verify` | `--json`, `--http`, `--inventory`, `--resolved-plan`, `--artifact-manifest`, `--generation-receipt` | Verify deployment state. Architecture v2 verifies the governed artifact closure before its typed verifier boundary. |
 
 The public Basement installer installs the released artifacts, initializes local
 Owner custody, and validates StackSpec v2. Native-v2 `stackkit prepare` then
@@ -180,46 +172,7 @@ checks the supplied local host read-only; it does not install or configure host
 packages, prepare a remote host, build a server image, or silently apply
 workloads. Generation and Apply remain explicit standalone lifecycle commands.
 
-## Platform App Deployment Env
-
-Generated v0.6 platform app manifests use `stackkit.platform-apps/v2`. The manifest separates StackKit-owned `systemApps` such as the Node Hub and `stackkit-server` from L3 `apps`. Product-bundled L3 apps carry `ownership: "stackkit"` and are PaaS-intended through the selected adapter. Customer-owned apps created with the v0.6-only `stackkit app add` carry `ownership: "customer"` or omit ownership; StackKit records those handoffs but does not manage their lifecycle. Native Architecture v2 does not import arbitrary customer apps into StackSpec.
-
-Each platform app may also carry first-run setup metadata:
-
-- `setupPolicy: "manual"` leaves setup in the app UI and records no setup run by default.
-- `setupPolicy: "on_demand"` generates a setup drop and exposes it as a Base Hub one-click action.
-- `setupPolicy: "automatic"` runs during rollout when the drop is a compose provisioner, or through the node-local setup endpoint with persistent, idempotent `SetupRun` state.
-
-Any other setup policy is rejected during spec validation.
-
-Layer rules are part of the public service contract:
-
-- The Base Node Hub is the bootstrap entrypoint. Local `.localhost` and managed LAN-DNS Base routes are open by default so first setup is reachable before a PocketID user exists. They must show `This page is currently unprotected.` while bootstrap-open; after owner setup, use the `Protect Base Hub` button in the Hub to persist the protection setting and move local Base behind TinyAuth. Public/non-local Base routes remain protected when TinyAuth is enabled. The onboarding panel is hidden on later page loads once the one-time technical bootstrap credentials have been revealed.
-- Other L1/L2 platform services must be complete after rollout. The user must not land in a required upstream setup wizard for the identity layer, reverse proxy, selected PaaS, Uptime Kuma, or routing diagnostics.
-- Uptime Kuma and Whoami are L2 platform services, not L3 apps. Uptime Kuma is bootstrapped automatically and registers monitors for enabled L1/L2/L3 services. Kuma v2 bootstraps use SQLite explicitly, create the local `admin` app account only for setup, disable app auth behind TinyAuth/PocketID, and upsert monitors by name instead of duplicating them. In the Coolify router path, Kuma checks the router-internal endpoint (`coolify-proxy`) with the service `Host` header instead of relying on client-side DNS for `*.home`.
-- On the exact-v0.6 compatibility line, StackKit-owned L3 application tools are
-  PaaS-intended and may expose legacy `on_demand` setup actions. Native v0.8
-  does not select, render, or expose Photos, Vault, or Files by default; these
-  application slices are v0.9 opt-ins. User-installed applications outside a
-  governed StackKit manifest remain unmanaged state.
-
-On the exact-v0.6 compatibility line, `application.files.enabled` controls the
-legacy Files use case and `application.files.tool` selects `cloudreve` or
-`nextcloud`. That compatibility behavior does not make Files part of the v0.8
-Basement core or readiness claim.
-
-The exact-v0.6 compatibility line may record Immich, Vaultwarden, and Files
-provider setup drops. Those legacy setup-drop and demo-data behaviors are not
-part of the native v0.8 core lifecycle.
-
-`stackkit-server` reads the generated platform-app manifest from `<base-dir>/.platform-apps-manifest.json` or `<base-dir>/platform-apps/manifest.json`. In Basement Kit deployments it is mounted at `/workspace` so the Dashboard action and the generated manifest share one rollout source of truth.
-
-| Variable | Purpose |
-| --- | --- |
-| `STACKKITS_SETUP_ACTION_MODE` | `dry-run` validates the setup drop; `apply` executes implemented node-local drops. |
-| `STACKKIT_ADMIN_EMAIL` | Technical bootstrap admin email used by supported setup drops. This is not the PocketID Owner login. |
-| `STACKKIT_ADMIN_PASSWORD` | Technical bootstrap admin password used by supported setup drops. This is not a PocketID password. |
-| `STACKKIT_SETUP_IMMICH_URL` | Internal Immich URL for `immich-owner-bootstrap`; defaults to `http://immich:2283`. |
+## Catalog Read Model
 
 The CUE service and module contracts define tool roles, selection, delivery,
 and setup metadata. The release pipeline derives the embedded registry snapshot
@@ -238,7 +191,7 @@ no Admin endpoint or private credential participates in public validation.
 - `bare` deploys infrastructure and selected StackKit tools without Base Hub, `stackkit-server`, SetupRuns, or demo data. Setup policy is forced to `manual`.
 - `bootstrapped` is the default. Base Hub, owner/identity, monitoring baseline,
   and L1/L2 platform setup are automatic. Native v0.8 leaves L3 application
-  slices unselected; exact-v0.6 compatibility may retain `on_demand` defaults.
+  slices unselected.
 - `advanced` is the capability-gated Terramate lifecycle mode: bootstrapped
   baseline, StackKit-packaged Terramate orchestration,
   drift/change/rollback/restore-drill surfaces, and Runtime Intelligence Layer

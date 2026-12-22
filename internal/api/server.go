@@ -20,7 +20,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/mcpagents"
 	"github.com/kombifyio/stackkits/internal/stackaction"
 	"github.com/kombifyio/stackkits/internal/stackkitmcp"
-	"github.com/kombifyio/stackkits/internal/stackspecadmission"
 	"github.com/kombifyio/stackkits/pkg/models"
 )
 
@@ -41,15 +40,6 @@ type ServerConfig struct {
 	ServiceAuthRequireEd25519         bool                            // SERVICE_AUTH_REQUIRE_ED25519
 	StackActionMode                   string
 	StackActionRestoreVerifierCommand string
-	SetupActionMode                   string
-	SetupAdminEmail                   string
-	SetupAdminPassword                string
-	SetupImmichURL                    string
-	SetupHomeAssistantURL             string
-	SetupPocketIDURL                  string
-	SetupVaultwardenURL               string
-	SetupCloudreveURL                 string
-	FilesSessionBridgeToken           string
 	MCPToken                          string
 	MCPAllowWrite                     bool
 	// MCPPinBaseDir rejects MCP tool calls that name a workspace other
@@ -158,9 +148,6 @@ func (s *Server) routes() {
 
 	// Node-local management
 	s.mux.HandleFunc("GET /api/v1/status", s.handleManagementStatus)
-	s.mux.HandleFunc("POST /api/v1/verify", s.handleManagementVerify)
-	s.mux.HandleFunc("POST /api/v1/doctor", s.handleManagementDoctor)
-	s.mux.HandleFunc("POST /api/v1/plan", s.handleManagementPlan)
 	s.mux.HandleFunc("GET /api/v1/runs/{runID}/evidence", s.handleRunEvidence)
 
 	// StackKit catalog
@@ -178,33 +165,6 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/logs/latest", s.handleGetLatestLog)
 	s.mux.HandleFunc("GET /api/v1/logs/{runID}", s.handleGetLog)
 	s.mux.HandleFunc("GET /api/v1/logs/{runID}/stream", s.handleStreamLog)
-
-	// Node-local setup actions
-	s.mux.HandleFunc("GET /api/v1/setup/base-hub/protection", s.exactV06OperationalSurface("Base Hub protection status", s.handleGetBaseHubProtection))
-	s.mux.HandleFunc("POST /api/v1/setup/base-hub/protection", s.exactV06OperationalSurface("Base Hub protection mutation", s.handleProtectBaseHub))
-	s.mux.HandleFunc("GET /api/v1/setup/initial-access", s.exactV06OperationalSurface("initial-access bootstrap state", s.handleGetInitialAccess))
-	s.mux.HandleFunc("POST /api/v1/setup/initial-access/reveal", s.exactV06OperationalSurface("initial-access credential reveal", s.handleRevealInitialAccess))
-	s.mux.HandleFunc("POST /api/v1/setup/services/{service}/run", s.exactV06OperationalSurface("legacy service setup runner", s.handleRunServiceSetup))
-	s.mux.HandleFunc("GET /stackkit/files/session", s.exactV06OperationalSurface("legacy Files session bridge", s.handleFilesSessionBridge))
-
-	// Direct Connect registry
-	s.mux.HandleFunc("POST /api/v1/registry/instances", s.exactV06OperationalSurface("in-memory Direct Connect registration", s.handleRegisterInstance))
-	s.mux.HandleFunc("DELETE /api/v1/registry/instances/{instanceId}", s.exactV06OperationalSurface("in-memory Direct Connect deregistration", s.handleDeregisterInstance))
-	s.mux.HandleFunc("PUT /api/v1/registry/instances/{instanceId}/heartbeat", s.exactV06OperationalSurface("in-memory Direct Connect heartbeat", s.handleRegistryHeartbeat))
-}
-
-func (s *Server) exactV06OperationalSurface(surface string, next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if stackspecadmission.RejectOperationalV1(s.config.Version) {
-			writeStructuredError(w, r, http.StatusNotImplemented, skerrors.NewValidationError(
-				"operational_surface_unavailable",
-				fmt.Sprintf("%s is an exact-v0.6 compatibility surface and has no native Architecture v2 contract", strings.TrimSpace(surface)),
-				skerrors.WithSuggestion("Use a governed native v2 intent, plan, and executor contract instead of legacy Node Hub artifacts or in-memory registry state"),
-			))
-			return
-		}
-		next(w, r)
-	}
 }
 
 func (s *Server) registerMCPRoutes() {

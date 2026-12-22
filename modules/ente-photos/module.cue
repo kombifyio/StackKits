@@ -343,6 +343,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		"s3-access-key":     purpose: "Custody secret slot s3-access-key for ente-photos"
 		"s3-secret-key":     purpose: "Custody secret slot s3-secret-key for ente-photos"
 	}
+	configFiles: [
+		{componentRef: "ente-gateway", target: "/etc/nginx/conf.d/default.conf", configRendererRef: "config/ente-photos-gateway-conf"},
+	]
 	backup: {
 		volumes: [
 			{componentRef: "ente-museum", volumeRef: "data"},
@@ -379,6 +382,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["ente-web"]
 			dependsOn: ["ente-museum"]
+			environmentFromRoute: {
+				ENTE_API_ORIGIN: "https-companion-origin/api"
+			}
 			environment: {}
 			secretEnvironment: {}
 			networks: ["ente-internal"]
@@ -395,6 +401,12 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			entrypoint: ["/bin/sh", "-ec"]
 			command: ["export ENTE_DB_PASSWORD=\"$(cat \"$STACKKIT_DB_PASSWORD_FILE\")\"; export ENTE_KEY_ENCRYPTION=\"$(cat \"$STACKKIT_ENCRYPTION_KEY_FILE\")\"; export ENTE_KEY_HASH=\"$(cat \"$STACKKIT_HASH_KEY_FILE\")\"; export ENTE_JWT_SECRET=\"$(cat \"$STACKKIT_JWT_SECRET_FILE\")\"; export ENTE_S3_B2_EU_CEN_KEY=\"$(cat \"$STACKKIT_S3_ACCESS_KEY_FILE\")\"; export ENTE_S3_B2_EU_CEN_SECRET=\"$(cat \"$STACKKIT_S3_SECRET_KEY_FILE\")\"; exec ./museum"]
 			dependsOn: ["ente-postgres", "ente-s3"]
+			environmentFromRoute: {
+				ENTE_S3_B2_EU_CEN_ENDPOINT: "https-companion-origin/s3"
+				ENTE_APPS_ACCOUNTS: "https-companion-origin/accounts"
+				ENTE_WEBAUTHN_RPORIGINS: "https-companion-origin/accounts"
+				ENTE_WEBAUTHN_RPID: "companion-host/accounts"
+			}
 			environment: {
 				ENTE_DB_HOST:                       "ente-postgres"
 				ENTE_DB_NAME:                       "ente_db"

@@ -75,6 +75,7 @@ func main() {
 	homeEnrollListen := flag.String("home-enroll-listen", "", "Optional Home LAN device enrollment listener (TLS 1.3, step-ca server certificate); enrolls a person's device at once only for a direct peer on the site network; disabled by default")
 	accessGateListen := flag.String("access-gate-listen", "", "Optional Access Gate forward-auth listener for the core routers (route table from STACKKIT_ACCESS_GATE_ROUTES); disabled by default")
 	hubListen := flag.String("hub-listen", "", "Optional Homelab Hub listener for the core routers: the Hub PWA and the device-facing identity routes; disabled by default")
+	hubLANCredentialFile := flag.String("hub-lan-credential-file", "", "Per-install Hub LAN credential file (minted by stackkit apply); the core router presents it only on its LAN-gated Hub router, and the Hub's LAN-only routes refuse a request without it; required with --hub-listen")
 	identityBaseDir := flag.String("identity-base-dir", "", "Workspace that holds the Authority's verification custody, device registry and applied plan for the enrollment listener, the Access Gate verifier and the Hub (default: --base-dir)")
 	identitySignerSocket := flag.String("identity-signer-socket", "", "Unix socket of the host-side identity signer (stackkit device signer), which holds the Owner custody: the enrollment listener's certificate and the Owner recovery routes; without it both fail closed")
 	mode := flag.String("mode", "", "Server mode: api (default) or cookie-scrubber (isolated zero-custody reverse proxy; or set STACKKIT_SERVER_MODE)")
@@ -92,7 +93,7 @@ func main() {
 		// ZERO custody/identity verifier initialization, ZERO signer socket,
 		// ZERO MCP token, ZERO workspace or Docker access.
 		if *identitySignerSocket != "" || *identityBaseDir != "" || *mcpToken != "" || *mcpAllowWrite ||
-			*apiKey != "" || *baseDir != "" || *accessGateListen != "" || *hubListen != "" ||
+			*apiKey != "" || *baseDir != "" || *accessGateListen != "" || *hubListen != "" || *hubLANCredentialFile != "" ||
 			*homeEnrollListen != "" || *originListen != "" || *controlListen != "" || *edgeListen != "" {
 			slog.Error("cookie-scrubber mode forbids custody, API, identity, signer, MCP, and workspace flags")
 			os.Exit(1)
@@ -209,6 +210,7 @@ func main() {
 	var additionalLaunchHosts func() ([]string, error)
 	var additionalKombifyLaunchHosts func() ([]string, error)
 	var serviceRoutes func() (accessgatetable.Table, error)
+	arrivals := accessgatetable.NewArrivals(time.Now())
 	if *accessGateListen != "" {
 		table, tableErr := loadAccessGateTable()
 		if tableErr != nil {
@@ -237,7 +239,7 @@ func main() {
 		if err := identity.RecordHomeAuthorityHosts(identityRoot, accessGateHosts(table)); err != nil {
 			slog.Warn("the Access Gate hosts were not recorded for joins", "error", err)
 		}
-		gateServer, gateErr := gateserver.New(identityRoot, *accessGateListen, table)
+		gateServer, gateErr := gateserver.New(identityRoot, *accessGateListen, table, arrivals)
 		if gateErr != nil {
 			slog.Error("access gate configuration rejected", "error", gateErr)
 			os.Exit(1)
@@ -245,11 +247,16 @@ func main() {
 		serveAccessGate(gateServer)
 	}
 	if *hubListen != "" {
+		hubLANCredential, credentialErr := identity.LoadHomeHubLANCredential(*hubLANCredentialFile)
+		if credentialErr != nil {
+			slog.Error("hub listener configuration rejected", "error", credentialErr)
+			os.Exit(1)
+		}
 		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{
 			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts,
 			LaunchHosts: launchHosts, KombifyLaunchHosts: kombifyLaunchHosts,
 			AdditionalLaunchHosts: additionalLaunchHosts, AdditionalKombifyLaunchHosts: additionalKombifyLaunchHosts,
-			ServiceRoutes: serviceRoutes,
+			ServiceRoutes: serviceRoutes, Arrivals: arrivals, LANCredential: hubLANCredential,
 		})
 		if hubErr != nil {
 			slog.Error("hub listener configuration rejected", "error", hubErr)
@@ -380,15 +387,6 @@ func resolveConfig(port int, baseDir, apiKey, corsOrigins string, rateLimit int,
 		ServiceAuthRequireEd25519:         serviceAuthRequireEd25519,
 		StackActionMode:                   resolveStackActionMode(),
 		StackActionRestoreVerifierCommand: strings.TrimSpace(os.Getenv("STACKKITS_RESTORE_DRILL_COMMAND")),
-		SetupActionMode:                   resolveSetupActionMode(),
-		SetupAdminEmail:                   strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_EMAIL")),
-		SetupAdminPassword:                strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_PASSWORD")),
-		SetupImmichURL:                    strings.TrimSpace(os.Getenv("STACKKIT_SETUP_IMMICH_URL")),
-		SetupHomeAssistantURL:             strings.TrimSpace(os.Getenv("STACKKIT_SETUP_HA_URL")),
-		SetupPocketIDURL:                  strings.TrimSpace(os.Getenv("STACKKIT_SETUP_POCKETID_URL")),
-		SetupVaultwardenURL:               strings.TrimSpace(os.Getenv("STACKKIT_SETUP_VAULTWARDEN_URL")),
-		SetupCloudreveURL:                 strings.TrimSpace(os.Getenv("STACKKIT_SETUP_CLOUDREVE_URL")),
-		FilesSessionBridgeToken:           strings.TrimSpace(os.Getenv("STACKKIT_FILES_SESSION_BRIDGE_TOKEN")),
 		MCPToken:                          mcpTok,
 		MCPAllowWrite:                     mcpWrite,
 		MCPPinBaseDir:                     envBool("STACKKIT_MCP_PIN_BASE_DIR"),
@@ -425,20 +423,6 @@ func resolveStackActionMode() string {
 		return "dry-run"
 	default:
 		slog.Warn("unknown STACKKITS_STACK_ACTION_MODE; falling back to dry-run", "mode", mode)
-		return "dry-run"
-	}
-}
-
-func resolveSetupActionMode() string {
-	mode := strings.ToLower(strings.TrimSpace(os.Getenv("STACKKITS_SETUP_ACTION_MODE")))
-	switch mode {
-	case "apply":
-		slog.Warn("StackKits setup actions will execute node-local setup drops")
-		return "apply"
-	case "", "dry-run":
-		return "dry-run"
-	default:
-		slog.Warn("unknown STACKKITS_SETUP_ACTION_MODE; falling back to dry-run", "mode", mode)
 		return "dry-run"
 	}
 }

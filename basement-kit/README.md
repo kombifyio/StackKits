@@ -3,8 +3,7 @@
 > Local single-environment homelab (1..N nodes, exactly one `main`) for Docker-based home/LAN deployments. Installer: `https://base.stackkit.cc` (`base` = home base). CUE is the source of truth; OpenTofu output is generated.
 
 > **Taxonomy (ADR-0026):** Basement Kit is the
-> **local** product profile derived from the shared `base.#StackBase`
-> library. **Cloud Kit** (`cloud-kit`, installer `cloud.stackkit.cc`) is the sibling cloud
+> **local** product profile over the shared contracts in `foundation/`. **Cloud Kit** (`cloud-kit`, installer `cloud.stackkit.cc`) is the sibling cloud
 > profile over the same core. The retired `base-kit` slug is no longer installable;
 > `stackkit init base-kit` is refused (`unsupported stackkit product`), so use `basement-kit`. A hybrid
 > local+cloud deployment is **Modern Homelab**; redundant control planes are selected through
@@ -80,6 +79,51 @@ floors combine by maximum and reservations add up; the total is computed at
 admission against the attested host inventory (see the
 [profile table](../docs/ARCHITECTURE.md#catalog-owned-module-placement-and-hardware-eligibility)).
 These values are declared policy and upstream minima, not measurements.
+
+### Core Trio (Files, Photos, Vault)
+
+The Core Trio is Files (Cloudreve), Photos (Immich) and Vault (Vaultwarden) on
+the standalone Basement core, the combination the release lifecycle qualifies.
+Its figures below combine the module profiles in
+`foundation/architecture_v2_module_profiles.cue` by the admission rule above:
+host floors take the maximum, measured reservations add up.
+
+| | Standard profiles (full Photos with ML) | Low profiles (Photos as Immich Lite, no ML) |
+|--|--|--|
+| Host floor CPU | 2 cores | 2 cores |
+| Host floor RAM | 6 GB (Immich upstream minimum) | 4 GB |
+| Host floor disk | 20 GB, platform only | 10 GB, platform only |
+| Measured RAM reservation, sum | 2.5625 GB (Immich 2.375, Cloudreve 0.125, Vaultwarden 0.0625) | 1.375 GB (Immich Lite 1.125, Cloudreve 0.1875, Vaultwarden 0.0625) |
+| Measured RAM recommendation, sum | 4 GB (Immich 3.625, Cloudreve 0.25, Vaultwarden 0.125) | 1.75 GB (Immich Lite 1.375, Cloudreve 0.25, Vaultwarden 0.125) |
+| Further admission facts | x86-64-v2 CPU on amd64; local POSIX filesystem for the Immich data path | local POSIX filesystem for the Immich data path |
+
+What is and is not measured:
+
+- The host floors are support policy, and the 2-core / 6 GB Photos floor is
+  Immich's published requirement. No install has been recorded at exactly these
+  floors.
+- Reservations and recommendations are measured footprints from
+  `docs/data/resource-evidence/` for the three workload apps (for Immich: idle
+  p95 after Apply and after a photo seed, with the recommendation adding 25% to
+  the observed seed peak). Standalone Basement core services (PocketID,
+  TinyAuth, Traefik, Node Hub) have no measured reservation yet and are not
+  included in the 2.5625 GB / 1.375 GB sums. These figures describe resident
+  memory, not a user count or ingest rate.
+- The lifecycle receipts behind the current `v0.62.16` (Ubuntu 24.04, amd64)
+  grades ran on 8 vCPU, 24 GiB RAM and 100 GiB disk for Photos and Vault, and
+  on 2 vCPU, 4 GiB RAM and 100 GiB disk for Files, as recorded in
+  `docs/data/os-compat/latest.json`.
+- Photo, file and vault data need their own disk on top of the platform floor.
+
+Architecture:
+
+- **amd64 is the Beta-qualified architecture.** Every Core Trio lifecycle
+  receipt and every release-matrix cell recorded so far ran on amd64.
+- **arm64 (including Raspberry Pi) is not Beta-qualified.** Release archives
+  exist for arm64 and the catalog does not exclude it, but no arm64 Core Trio
+  runtime receipt exists. arm64 is outside the current Beta qualification scope;
+  until an arm64 runtime receipt is recorded, treat arm64 installs as
+  unverified.
 
 OpenTofu is invoked by the `stackkit` CLI. Users should not edit generated `.tf` files.
 
@@ -197,15 +241,12 @@ TinyAuth receives a generated local break-glass password from the composition en
 The bootstrap details below describe the existing explicit v1 platform
 compatibility adapters. They are not the native default, the Marketplace
 package or proof of support at the current pin. The legacy omitted-`paas`
-Coolify default and Full core alternatives have separate retirement work
-under ADR-0049. Marketplace identity instead requires the owner e-mail as the
+Coolify default has separate retirement work under ADR-0049. Marketplace identity instead requires the owner e-mail as the
 Coolify root identity and PocketID login for the owner and household members.
 
 Coolify receives a generated policy-compliant root password through its official `ROOT_USERNAME`, `ROOT_USER_EMAIL`, and `ROOT_USER_PASSWORD` installer variables. The root email is the same technical admin email rendered into the StackSpec; local-only rollouts synthesize the reserved `admin@example.com` address when no admin email is supplied. After Coolify is installed, the generated bootstrap disables public registration, clears Coolify onboarding, enables Coolify's API, creates a root-scoped StackKit platform token inside Coolify, resolves the StackKit project/environment/server/destination placement IDs, starts/reconciles the Coolify proxy, and writes `.stackkit/platform.json` for the app-deployment phase. That file includes `bootstrapEvidence` for API access, team management, proxy routing, secrets, backup volume labels plus restore-drill handoff, health checks, and service handoff. The user must never be expected to discover or create a Coolify root account or API token manually after opening the generated links.
 
-Komodo is selected explicitly through `paas: komodo` on this compatibility path. Its operations-platform implementation remains draft until a current-pin receipt covers bootstrap, deployment identity, routing, status and data operations. The paragraph above describes the explicit legacy `paas: coolify` path. The generated rollout installs Komodo Core, Periphery, and MongoDB, creates the initial local admin from generated technical bootstrap credentials, disables further registration, creates a Komodo API key through the HTTP API, and writes `.stackkit/platform.json` with `apiKey`/`apiSecret` plus the same bootstrap-evidence shape. Initial Komodo routing is StackKit-owned Traefik, not a Komodo-owned router; the Core API host port is loopback-bound in bridge mode for node-local bootstrap.
-
-Dokploy is a Layer-2 PaaS engine retired from 1.0 core execution by ADR-0054. Its remaining legacy adapter code does not establish a supported selection; support requires a current-pin receipt.
+Komodo, Dokploy and Runtipi are removed as application platforms (ADR-0054).
 
 ## Current Gaps
 
@@ -242,7 +283,7 @@ StackKits router :443           (native standalone default)
       |
       +--> socket-proxy   internal Docker API, never public
 
-Explicit Komodo retains StackKits routing. Marketplace proxy coexistence is
+Marketplace proxy coexistence is
 separate planned work; it must preserve one routing owner per workload.
 ```
 

@@ -1,0 +1,564 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-private-ai-runtime",
+  "workloadRef": "ai",
+  "alternativeRef": "private-ai",
+  "release": "v0.11.3",
+  "entryComponent": "open-webui",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": true,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [
+      "ollama-model-general",
+      "ollama-model-coding",
+      "ollama-model-vision"
+    ]
+  },
+  "route": {
+    "serviceRef": "ai",
+    "targetPort": 8080,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "private-ai-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {
+    "external-provider-api-key": {
+      "purpose": "API key of the owner's external provider"
+    },
+    "kombify-ai-connector-token": {
+      "purpose": "Tunnel token of the kombify connector"
+    },
+    "owner-password": {
+      "purpose": "Password of the Open WebUI administrator"
+    },
+    "session-key": {
+      "purpose": "Session signing key of Open WebUI"
+    }
+  },
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "open-webui",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "private-ai-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "open-webui",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "ghcr.io/open-webui/open-webui:v0.11.3",
+        "digest": "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"
+      },
+      "settingVariants": [
+        {
+          "settingRef": "external-provider",
+          "environment": {
+            "ENABLE_OPENAI_API": "true"
+          },
+          "valueEnvironment": "OPENAI_API_BASE_URL",
+          "secretEnvironment": {
+            "OPENAI_API_KEY": "external-provider-api-key"
+          },
+          "egress": true
+        }
+      ],
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {
+        "ENABLE_OPENAI_API": "false",
+        "ENABLE_PERSISTENT_CONFIG": "false",
+        "ENABLE_SIGNUP": "false",
+        "HF_HUB_OFFLINE": "1",
+        "OFFLINE_MODE": "true",
+        "OLLAMA_BASE_URL": "http://ollama:11434",
+        "RAG_EMBEDDING_MODEL_AUTO_UPDATE": "false",
+        "WHISPER_MODEL_AUTO_UPDATE": "false"
+      },
+      "secretEnvironment": {
+        "WEBUI_ADMIN_PASSWORD": "owner-password",
+        "WEBUI_SECRET_KEY": "session-key"
+      },
+      "ownerEnvironment": {
+        "WEBUI_ADMIN_EMAIL": "email"
+      },
+      "companions": [
+        {
+          "workloadRef": "ai-documents",
+          "alternativeRef": "docling",
+          "environment": {
+            "CONTENT_EXTRACTION_ENGINE": "docling",
+            "DOCLING_SERVER_URL": "http://docling:5001"
+          },
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-documents",
+          "alternativeRef": "tika",
+          "environment": {
+            "CONTENT_EXTRACTION_ENGINE": "tika",
+            "TIKA_SERVER_URL": "http://tika:9998",
+            "TIKA_SERVER_VERSION": "4"
+          },
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-search",
+          "alternativeRef": "searxng",
+          "environment": {
+            "ENABLE_WEB_SEARCH": "true",
+            "WEB_SEARCH_ENGINE": "searxng",
+            "SEARXNG_QUERY_URL": "http://searxng:8080/search"
+          },
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-assistant",
+          "alternativeRef": "hermes",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-image-video",
+          "alternativeRef": "comfyui",
+          "environment": {
+            "ENABLE_IMAGE_GENERATION": "true",
+            "IMAGE_GENERATION_ENGINE": "comfyui",
+            "COMFYUI_BASE_URL": "http://comfyui:8188",
+            "IMAGE_GENERATION_MODEL": "flux1-schnell-fp8.safetensors",
+            "IMAGE_SIZE": "1024x1024",
+            "IMAGE_STEPS": "4",
+            "COMFYUI_WORKFLOW": "{\"3\":{\"class_type\":\"KSampler\",\"inputs\":{\"cfg\":1,\"denoise\":1,\"latent_image\":[\"5\",0],\"model\":[\"4\",0],\"negative\":[\"7\",0],\"positive\":[\"6\",0],\"sampler_name\":\"euler\",\"scheduler\":\"simple\",\"seed\":0,\"steps\":4}},\"4\":{\"class_type\":\"CheckpointLoaderSimple\",\"inputs\":{\"ckpt_name\":\"flux1-schnell-fp8.safetensors\"}},\"5\":{\"class_type\":\"EmptySD3LatentImage\",\"inputs\":{\"batch_size\":1,\"height\":1024,\"width\":1024}},\"6\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"clip\":[\"4\",1],\"text\":\"\"}},\"7\":{\"class_type\":\"CLIPTextEncode\",\"inputs\":{\"clip\":[\"4\",1],\"text\":\"\"}},\"8\":{\"class_type\":\"VAEDecode\",\"inputs\":{\"samples\":[\"3\",0],\"vae\":[\"4\",2]}},\"9\":{\"class_type\":\"SaveImage\",\"inputs\":{\"filename_prefix\":\"open-webui/image\",\"images\":[\"8\",0]}}}",
+            "COMFYUI_WORKFLOW_NODES": "[{\"type\":\"model\",\"key\":\"ckpt_name\",\"node_ids\":[\"4\"]},{\"type\":\"prompt\",\"key\":\"text\",\"node_ids\":[\"6\"]},{\"type\":\"width\",\"key\":\"width\",\"node_ids\":[\"5\"]},{\"type\":\"height\",\"key\":\"height\",\"node_ids\":[\"5\"]},{\"type\":\"n\",\"key\":\"batch_size\",\"node_ids\":[\"5\"]},{\"type\":\"steps\",\"key\":\"steps\",\"node_ids\":[\"3\"]},{\"type\":\"seed\",\"key\":\"seed\",\"node_ids\":[\"3\"]}]"
+          },
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-harness",
+          "alternativeRef": "openhands",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-control-plane",
+          "alternativeRef": "paperclip",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-gateway",
+          "alternativeRef": "litellm",
+          "environment": {},
+          "secretEnvironment": {},
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-vectors",
+          "alternativeRef": "qdrant",
+          "environment": {
+            "VECTOR_DB": "qdrant",
+            "QDRANT_URI": "http://qdrant:6333",
+            "RAG_EMBEDDING_ENGINE": "ollama",
+            "RAG_EMBEDDING_MODEL": "bge-m3"
+          },
+          "secretEnvironment": {
+            "QDRANT_API_KEY": "api-key"
+          },
+          "trustedAuthorities": []
+        },
+        {
+          "workloadRef": "ai-speech",
+          "alternativeRef": "speechkit",
+          "environment": {
+            "AUDIO_STT_ENGINE": "openai",
+            "AUDIO_STT_OPENAI_API_BASE_URL": "http://speechkit:18080/v1",
+            "AUDIO_STT_MODEL": "whisper-1",
+            "AUDIO_TTS_ENGINE": "openai",
+            "AUDIO_TTS_OPENAI_API_BASE_URL": "http://speechkit:18080/v1",
+            "AUDIO_TTS_MODEL": "tts-1",
+            "AUDIO_TTS_VOICE": "af_bella"
+          },
+          "secretEnvironment": {
+            "AUDIO_STT_OPENAI_API_KEY": "server-token",
+            "AUDIO_TTS_OPENAI_API_KEY": "server-token"
+          },
+          "trustedAuthorities": []
+        }
+      ],
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/app/backend/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/health",
+        "port": 8080
+      },
+      "resources": {
+        "memoryLimit": "2g",
+        "memoryReservation": "512m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "ollama",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/ollama/ollama:0.34.0",
+        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+      },
+      "dependsOn": [],
+      "environment": {
+        "OLLAMA_CONTEXT_LENGTH": "8192",
+        "OLLAMA_KEEP_ALIVE": "5m"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "models",
+          "target": "/root/.ollama",
+          "class": "persistent",
+          "backup": false,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "ollama",
+          "list"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "10g",
+        "memoryReservation": "1g"
+      },
+      "labels": {},
+      "traits": {
+        "acceleratorProfiles": {
+          "nvidia": {
+            "access": "cdi"
+          },
+          "amd": {
+            "access": "rocm-device-nodes",
+            "image": {
+              "ref": "docker.io/ollama/ollama:0.34.0-rocm",
+              "digest": "sha256:36a99c0aaa4d28d0fc84969124bcf2f3d1ba8ab89181e2bd33bbc12f6ac2c4ce"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "kombify-ai-connector",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "degraded",
+      "enabledBySetting": "kombify-connector",
+      "image": {
+        "ref": "docker.io/cloudflare/cloudflared:2026.9.3",
+        "digest": "sha256:072c067d25ccbe61d46e18f0d0723255f2bb5304f7317caa95b27031520ff92c"
+      },
+      "command": [
+        "tunnel",
+        "--no-autoupdate",
+        "--metrics",
+        "127.0.0.1:20241",
+        "run",
+        "--token-file",
+        "/run/secrets/kombify-ai-connector-token"
+      ],
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [
+        {
+          "slot": "kombify-ai-connector-token",
+          "target": "/run/secrets/kombify-ai-connector-token",
+          "pathEnvironment": "TUNNEL_TOKEN_FILE",
+          "uid": 65532,
+          "gid": 65532
+        }
+      ],
+      "volumes": [],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": true,
+      "health": {
+        "command": [
+          "cloudflared",
+          "tunnel",
+          "--metrics",
+          "127.0.0.1:20241",
+          "ready"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s"
+      },
+      "resources": {
+        "memoryLimit": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "ollama-model-general",
+      "role": "application",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "enabledBySetting": "model-pack-general",
+      "image": {
+        "ref": "docker.io/ollama/ollama:0.34.0",
+        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+      },
+      "command": [
+        "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",
+        "ollama-model-pull"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-c"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "model-size",
+          "value": "small",
+          "default": true,
+          "arguments": [
+            "qwen3.5:4b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "medium",
+          "arguments": [
+            "qwen3.5:9b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "large",
+          "arguments": [
+            "qwen3.5:27b"
+          ]
+        }
+      ],
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {
+        "OLLAMA_HOST": "http://ollama:11434"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "resources": {
+        "memoryLimit": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "ollama-model-coding",
+      "role": "application",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "enabledBySetting": "model-pack-coding",
+      "image": {
+        "ref": "docker.io/ollama/ollama:0.34.0",
+        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+      },
+      "command": [
+        "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",
+        "ollama-model-pull"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-c"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "model-size",
+          "value": "small",
+          "default": true,
+          "arguments": [
+            "qwen2.5-coder:1.5b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "medium",
+          "arguments": [
+            "qwen2.5-coder:7b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "large",
+          "arguments": [
+            "qwen3-coder:30b"
+          ]
+        }
+      ],
+      "offlineModel": {
+        "command": [
+          "set -eu; model=\"$1\"; expected=\"$2\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Local Ollama is unavailable\" >&2; exit 1; fi; sleep 1; done; ollama create \"$model\" -f /run/stackkit/offline-model/Modelfile; ollama show --modelfile \"$model\" | grep -qF \"$expected\" || { echo \"Local model weights differ from the admitted bundle\" >&2; exit 1; }; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\"",
+          "ollama-model-import",
+          "qwen2.5-coder:1.5b",
+          "sha256-7628c5cfd1a3f958ebcd9d96293acc725acbe5e74c9cba2c2d4b421cfde7e0d6"
+        ],
+        "target": "/run/stackkit/offline-model"
+      },
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {
+        "OLLAMA_HOST": "http://ollama:11434"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "resources": {
+        "memoryLimit": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    },
+    {
+      "id": "ollama-model-vision",
+      "role": "application",
+      "lifecycle": "one-shot",
+      "healthFailure": "blocking",
+      "enabledBySetting": "model-pack-vision",
+      "image": {
+        "ref": "docker.io/ollama/ollama:0.34.0",
+        "digest": "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
+      },
+      "command": [
+        "set -u; model=\"$1\"; i=0; until ollama list >/dev/null 2>&1; do i=$((i+1)); if [ \"$i\" -ge 120 ]; then echo \"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\" >&2; exit 1; fi; sleep 1; done; if ollama show \"$model\" >/dev/null 2>&1; then echo \"$model is already present\"; else ollama pull \"$model\" || { echo \"Pulling $model into Ollama failed\" >&2; exit 1; }; fi; ollama list | awk 'NR > 1 {print $1}' | grep -qxF \"$model\" || { echo \"$model is not in the Ollama model list (/api/tags) after the pull\" >&2; exit 1; }; echo \"$model is installed\"",
+        "ollama-model-pull"
+      ],
+      "entrypoint": [
+        "/bin/sh",
+        "-c"
+      ],
+      "settingVariants": [
+        {
+          "settingRef": "model-size",
+          "value": "small",
+          "default": true,
+          "arguments": [
+            "qwen3-vl:4b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "medium",
+          "arguments": [
+            "qwen3-vl:8b"
+          ]
+        },
+        {
+          "settingRef": "model-size",
+          "value": "large",
+          "arguments": [
+            "qwen3-vl:32b"
+          ]
+        }
+      ],
+      "dependsOn": [
+        "ollama"
+      ],
+      "environment": {
+        "OLLAMA_HOST": "http://ollama:11434"
+      },
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [],
+      "networks": [
+        "private-ai-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "completion"
+      },
+      "resources": {
+        "memoryLimit": "256m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

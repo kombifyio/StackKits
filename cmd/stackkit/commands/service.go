@@ -107,7 +107,6 @@ func newServiceCommand() *cobra.Command {
 	pilotClear.Flags().BoolVar(&clearJSON, "json", false, "Write the versioned pilot log result as JSON")
 	command.AddCommand(pilotClear)
 
-	command.AddCommand(newServiceManagerCommand())
 	return command
 }
 

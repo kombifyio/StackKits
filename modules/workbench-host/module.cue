@@ -88,22 +88,24 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	let _images = foundation.AppModuleV3CatalogImages["stackkits-workbench-host-runtime"]
 	apiVersion:     "stackkit.app-module/v3"
 	moduleRef:      "stackkits-workbench-host-runtime"
-	workloadRef:    "dev"
+	workloadRef:    "dev-workbench"
 	alternativeRef: "workbench-host"
 	release:        "3.14.10-trixie"
 	entryComponent: "workbench-host"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "workbench"
+		serviceRef:        "dev-workbench"
 		targetPort:        3773
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
 		healthRef:         "workbench-host-http"
-		requiredPrivilege: "user"
-		allowedExposures: ["local", "remote-private", "public"]
+		requiredPrivilege: "admin"
+		allowedExposures: ["local", "remote-private"]
 	}
-	secrets: {}
+	secrets: {
+		"release-token": purpose: "Custody secret slot release-token for workbench-host"
+	}
 	backup: {
 		volumes: [
 			{componentRef: "workbench-host", volumeRef: "state"},
@@ -127,6 +129,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "state", target: "/var/lib/workbench-host", class: "persistent", backup: true},
 				{id: "archive-cache", target: "/var/cache/workbench-host", class: "cache"},
 			]
+			secretFiles: [
+				{slot: "release-token", target: "/run/secrets/release-token", pathEnvironment: "STACKKIT_RELEASE_TOKEN_FILE", uid: 0, gid: 0},
+			]
+			init: true
 			networks: ["workbench-host-internal"]
 			egress: true
 			health: {kind: "http", path: "/.well-known/kombify-workbench-host", port: 3773}

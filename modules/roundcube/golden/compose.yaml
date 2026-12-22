@@ -29,6 +29,11 @@ services:
             ROUNDCUBEMAIL_SKIN: elastic
             ROUNDCUBEMAIL_TEMP_DIR: /tmp/roundcube-temp
         volumes:
+            - ./files/var_roundcube_config_stackkit_config.php:/var/roundcube/config/stackkit/config.php:ro
+            - ./files/var_roundcube_config_stackkit_devices.conf:/var/roundcube/config/stackkit/devices.conf:ro
+            - ./files/var_roundcube_config_stackkit_devices.php:/var/roundcube/config/stackkit/devices.php:ro
+            - ./files/var_roundcube_config_stackkit_init.sh:/var/roundcube/config/stackkit/init.sh:ro
+            - ./files/var_roundcube_config_stackkit_mailbox.sh:/var/roundcube/config/stackkit/mailbox.sh:ro
             - roundcube-config:/var/roundcube/config
             - roundcube-database:/var/roundcube/db
             - roundcube-mailbox:/var/roundcube/mailbox
@@ -41,11 +46,12 @@ services:
             - 127.0.0.1::80
         stop_signal: SIGTERM
         labels:
+            io.stackkit.config-digest: sha256:2b5a5baa018acdc238a1a1a771ddc93838706d34b20f0b3420741912f567b6d6
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
             io.stackkit.route.backend-pool-ref: mail-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
             io.stackkit.route.health-gate-ref: route-mail
             io.stackkit.route.id: mail-remote-private
@@ -62,18 +68,10 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-mail-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-mail-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-mail-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-mail-kombify-session.rule: Host(`mail.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-mail-kombify-session.service: stackkit-mail
-            traefik.http.routers.stackkit-mail-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-mail-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-mail-remote.entrypoints: remote
             traefik.http.routers.stackkit-mail-remote.rule: Host(`mail.home.example`)
             traefik.http.routers.stackkit-mail-remote.service: stackkit-mail
             traefik.http.routers.stackkit-mail.entrypoints: websecure
-            traefik.http.routers.stackkit-mail.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
             traefik.http.routers.stackkit-mail.rule: Host(`mail.home.example`)
             traefik.http.routers.stackkit-mail.tls: "true"
             traefik.http.routers.stackkit-mail.tls.certresolver: stackkits

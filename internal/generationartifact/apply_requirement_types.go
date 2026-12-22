@@ -114,7 +114,7 @@ func (r *ApplyRuntimeAdapterRequirement) HasCapability(capability string) bool {
 // ApplicationSetupLocalAPICapability is the catalog capability that admits
 // native `stackkit setup` (application owner bootstrap and household user
 // actions) for a runtime adapter. Declared today only for standalone-compose;
-// platform adapters (coolify, komodo, dokploy) do not carry it yet.
+// platform adapters (coolify) do not carry it yet.
 const ApplicationSetupLocalAPICapability = "application-setup-local-api"
 
 // ApplyAccessBindingRequirement is the exact provider-free projection of one

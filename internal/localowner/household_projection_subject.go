@@ -134,6 +134,7 @@ func (s *Service) replaceUnusedLegacySubject(ctx context.Context, client pocketI
 	if _, err := client.GetUser(ctx, legacyID); !errors.Is(err, pocketid.ErrNotFound) {
 		return errors.New("localowner: legacy household account deletion is not confirmed")
 	}
+	s.forgetHouseholdActivation(legacyID)
 	remaining, err := client.FindUsersByUsername(ctx, username)
 	if err != nil || len(remaining) != 0 {
 		return errors.New("localowner: projected household username already exists or cannot be checked")
@@ -230,9 +231,9 @@ func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketI
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := client.CreateOneTimeAccessToken(ctx, user.ID, ownerEnrollmentTTL)
-	if err != nil || strings.TrimSpace(token) == "" {
-		return HouseholdUser{}, errors.New("localowner: projected household enrollment creation failed")
+	token, err := s.issueHouseholdActivation(ctx, client, user.ID)
+	if err != nil {
+		return HouseholdUser{}, err
 	}
 	member.Status, member.SetupURL = "pending", pocketid.ActivationURL(address.PocketIDOrigin(), token)
 	member.ExpiresAt = s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)

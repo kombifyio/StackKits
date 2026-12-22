@@ -1,4 +1,4 @@
-name: stackkit-photos-main
+name: stackkit-photos-tools-main
 services:
     immich-power-tools:
         image: ghcr.io/immich-power-tools/immich-power-tools:0.24.0@sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4
@@ -27,6 +27,7 @@ services:
             - immich-power-tools-data:/app/data
         networks:
             - immich-power-tools-internal
+            - peer-photos-immich-internal
             - stackkit-routing
         ports:
             - 127.0.0.1::3000
@@ -34,11 +35,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: immich-tools-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: photos-tools-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-immich-tools
-            io.stackkit.route.id: immich-tools-remote-private
+            io.stackkit.route.health-gate-ref: route-photos-tools
+            io.stackkit.route.id: photos-tools-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -52,26 +53,29 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-immich-tools-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-immich-tools-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-immich-tools-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-immich-tools-kombify-session.rule: Host(`immich-tools.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-immich-tools-kombify-session.service: stackkit-immich-tools
-            traefik.http.routers.stackkit-immich-tools-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-immich-tools-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-immich-tools-remote.entrypoints: remote
-            traefik.http.routers.stackkit-immich-tools-remote.rule: Host(`immich-tools.home.example`)
-            traefik.http.routers.stackkit-immich-tools-remote.service: stackkit-immich-tools
-            traefik.http.routers.stackkit-immich-tools.entrypoints: websecure
-            traefik.http.routers.stackkit-immich-tools.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-immich-tools.rule: Host(`immich-tools.home.example`)
-            traefik.http.routers.stackkit-immich-tools.tls: "true"
-            traefik.http.routers.stackkit-immich-tools.tls.certresolver: stackkits
-            traefik.http.services.stackkit-immich-tools.loadbalancer.server.port: "3000"
-            traefik.http.services.stackkit-immich-tools.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-photos-tools-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-photos-tools-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-photos-tools-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-photos-tools-kombify-session.rule: Host(`photos-tools.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-photos-tools-kombify-session.service: stackkit-photos-tools
+            traefik.http.routers.stackkit-photos-tools-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-photos-tools-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-photos-tools-remote.entrypoints: remote
+            traefik.http.routers.stackkit-photos-tools-remote.rule: Host(`photos-tools.home.example`)
+            traefik.http.routers.stackkit-photos-tools-remote.service: stackkit-photos-tools
+            traefik.http.routers.stackkit-photos-tools.entrypoints: websecure
+            traefik.http.routers.stackkit-photos-tools.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-photos-tools.rule: Host(`photos-tools.home.example`)
+            traefik.http.routers.stackkit-photos-tools.tls: "true"
+            traefik.http.routers.stackkit-photos-tools.tls.certresolver: stackkits
+            traefik.http.services.stackkit-photos-tools.loadbalancer.server.port: "3000"
+            traefik.http.services.stackkit-photos-tools.loadbalancer.server.scheme: http
 networks:
     immich-power-tools-internal:
         internal: true
+    peer-photos-immich-internal:
+        name: stackkit-photos-main_immich-internal
+        external: true
     stackkit-routing:
         name: stackkit-basement-core
         external: true

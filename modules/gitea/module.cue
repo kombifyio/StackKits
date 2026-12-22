@@ -132,7 +132,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}
 	route: {
-		serviceRef:        "git"
+		serviceRef:        "dev"
 		targetPort:        3000
 		upstreamProtocol:  "http"
 		ingressAuth:       "forward-auth"
@@ -140,7 +140,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		requiredPrivilege: "user"
 		allowedExposures: ["local", "remote-private", "public"]
 	}
-	secrets: {}
+	secrets: {
+		"owner-password": purpose: "Custody secret slot owner-password for gitea"
+	}
 	backup: {
 		volumes: [
 			{componentRef: "gitea", volumeRef: "data"},
@@ -159,6 +161,9 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			lifecycle: "daemon"
 			image:     _images["gitea"]
 			command: ["/bin/sh", "-ec", "gitea -c \"$GITEA_APP_INI\" migrate && users=$(gitea -c \"$GITEA_APP_INI\" admin user list) && owner=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ && $2 == \"owner\" {print $3 \" \" $4 \" \" $5}') && if [ -n \"$owner\" ]; then [ \"$owner\" = \"$STACKKITS_OWNER_EMAIL true true\" ] || { echo 'Existing Gitea owner does not match local custody' >&2; exit 1; }; else count=$(printf '%s\\n' \"$users\" | awk '$1 ~ /^[0-9]+$/ {n++} END {print n+0}'); [ \"$count\" = 0 ] || { echo 'Existing Gitea users require explicit owner reconciliation' >&2; exit 1; }; password=$(cat \"$STACKKITS_OWNER_PASSWORD_FILE\"); gitea -c \"$GITEA_APP_INI\" admin user create --username owner --email \"$STACKKITS_OWNER_EMAIL\" --password \"$password\" --admin --must-change-password=false; fi && exec gitea -c \"$GITEA_APP_INI\" web"]
+			environmentFromRoute: {
+				GITEA__server__ROOT_URL: "https-root-url"
+			}
 			environment: {
 				GITEA__actions__ENABLED: "false"
 				GITEA__database__DB_TYPE: "sqlite3"
@@ -176,6 +181,10 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "data", target: "/var/lib/gitea", class: "persistent", backup: true},
 				{id: "config", target: "/etc/gitea", class: "persistent", backup: true},
 			]
+			secretFiles: [
+				{slot: "owner-password", target: "/run/secrets/owner-password", pathEnvironment: "STACKKITS_OWNER_PASSWORD_FILE", uid: 1000, gid: 1000},
+			]
+			ownerEnvironment: STACKKITS_OWNER_EMAIL: "email"
 			networks: ["gitea-internal"]
 			health: {kind: "http", path: "/api/healthz", port: 3000}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}

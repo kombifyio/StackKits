@@ -332,20 +332,10 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 			return architecturev2.NewProductInternalPKIRegistration(runtimeVersion, operations, operations, operations, operations)
 		},
 		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductBasementCoreRegistration(runtimeVersion, basementCoreOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
 			return architecturev2.NewProductBasementCoreLiteRegistration(runtimeVersion, basementCoreOperations)
 		},
 		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
 			operations, err := nativehost.NewOSCloudCoreOperations(workspaceRoot)
-			if err != nil {
-				return architecturev2.ProductRuntimeOwnerRegistration{}, err
-			}
-			return architecturev2.NewProductCloudCoreRegistration(runtimeVersion, operations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			operations, err := nativehost.NewOSCloudStandaloneCoreOperations(workspaceRoot)
 			if err != nil {
 				return architecturev2.ProductRuntimeOwnerRegistration{}, err
 			}
@@ -465,6 +455,14 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		}
 		registrations = append(registrations, registration)
 	}
+	// Each Modern node checks its own federation policy, cross-Site backup
+	// and bridge observability contract. They change nothing on the host and
+	// have no OpenTofu or Terramate root.
+	federationContracts, err := architecturev2.NewProductModernFederationContractRegistrations(runtimeVersion)
+	if err != nil {
+		return nil, fmt.Errorf("register Modern federation contract owners: %w", err)
+	}
+	registrations = append(registrations, federationContracts...)
 	// The standard OpenTofu executor owns the opentofu and terramate units of
 	// the same Core modules whose compose unit stays on the native executor
 	// above (S-F).
@@ -691,30 +689,24 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 			return nil, fmt.Errorf("register Modern process runtime owners: %w", err)
 		}
 		registrations = append(registrations, remote...)
-		for _, adapter := range []struct {
-			ref, moduleRef string
-		}{
-			{ref: "coolify", moduleRef: "stackkits-coolify-runtime"},
-			{ref: "komodo", moduleRef: "stackkits-komodo-core-runtime"},
-		} {
-			applications := []func() (architecturev2.ProductRuntimeOwnerRegistration, error){
-				func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-					return architecturev2.NewProductRemoteImmichSelectedPaaSRegistration(adapter.ref, adapter.moduleRef)
-				},
-				func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-					return architecturev2.NewProductRemoteCloudreveSelectedPaaSRegistration(adapter.ref, adapter.moduleRef)
-				},
-				func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-					return architecturev2.NewProductRemoteVaultwardenSelectedPaaSRegistration(adapter.ref, adapter.moduleRef)
-				},
+		const adapterRef, adapterModuleRef = "coolify", "stackkits-coolify-runtime"
+		applications := []func() (architecturev2.ProductRuntimeOwnerRegistration, error){
+			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
+				return architecturev2.NewProductRemoteImmichSelectedPaaSRegistration(adapterRef, adapterModuleRef)
+			},
+			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
+				return architecturev2.NewProductRemoteCloudreveSelectedPaaSRegistration(adapterRef, adapterModuleRef)
+			},
+			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
+				return architecturev2.NewProductRemoteVaultwardenSelectedPaaSRegistration(adapterRef, adapterModuleRef)
+			},
+		}
+		for _, application := range applications {
+			registration, err := application()
+			if err != nil {
+				return nil, fmt.Errorf("register %s application-adapter runtime owner: %w", adapterRef, err)
 			}
-			for _, application := range applications {
-				registration, err := application()
-				if err != nil {
-					return nil, fmt.Errorf("register %s application-adapter runtime owner: %w", adapter.ref, err)
-				}
-				registrations = append(registrations, registration)
-			}
+			registrations = append(registrations, registration)
 		}
 	} else {
 		// A standalone Home core realizes private-remote-access through the
@@ -725,26 +717,11 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 			return nil, fmt.Errorf("register the local private-remote-access owner: %w", err)
 		}
 		registrations = append(registrations, remoteAccess)
-		komodo, err := architectureV2LocalKomodoRegistrations(workspaceRoot, runtimeVersion)
-		if err != nil {
-			return nil, fmt.Errorf("register local Komodo application owners: %w", err)
-		}
-		registrations = append(registrations, komodo...)
 		coolify, err := architectureV2LocalCoolifyRegistrations(workspaceRoot, runtimeVersion)
 		if err != nil {
 			return nil, fmt.Errorf("register local Coolify application owners: %w", err)
 		}
 		registrations = append(registrations, coolify...)
-		dokploy, err := architectureV2LocalDokployRegistrations(workspaceRoot, runtimeVersion)
-		if err != nil {
-			return nil, fmt.Errorf("register local Dokploy application owners: %w", err)
-		}
-		registrations = append(registrations, dokploy...)
-		runtipiFiles, err := architectureV2LocalRuntipiRegistrations(workspaceRoot, runtimeVersion)
-		if err != nil {
-			return nil, fmt.Errorf("register local Runtipi application owners: %w", err)
-		}
-		registrations = append(registrations, runtipiFiles...)
 	}
 	marketplaceOperations, err := nativehost.NewOSMarketplaceOperations(workspaceRoot, publicMarketplaceUpgradeAuthority(workspaceRoot))
 	if err != nil {
@@ -755,15 +732,6 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		return nil, err
 	}
 	registrations = append(registrations, marketplaceRegistration)
-	runtipiOperations, err := nativehost.NewOSRuntipiMarketplaceOperations(workspaceRoot)
-	if err != nil {
-		return nil, err
-	}
-	runtipiRegistration, err := architecturev2.NewProductRuntipiMarketplaceRegistration(runtimeVersion, runtipiOperations)
-	if err != nil {
-		return nil, err
-	}
-	registrations = append(registrations, runtipiRegistration)
 	return registrations, nil
 }
 

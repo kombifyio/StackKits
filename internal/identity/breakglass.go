@@ -28,6 +28,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -102,6 +103,15 @@ var (
 	ErrRecoveryDenied  = errors.New("identity: recovery code or Owner device proof refused")
 	ErrRecoveryNotYet  = errors.New("identity: a device recovery becomes eligible 24 hours after it was requested")
 	ErrRecoveryPending = errors.New("identity: another Owner device recovery is pending; cancel it first")
+	// ErrRecoverySetupReplaced refuses a confirmation of a key and code that a
+	// later setup replaced: whoever confirms holds secrets that recover nothing.
+	ErrRecoverySetupReplaced = errors.New("identity: this recovery key and code were replaced by a later setup")
+
+	// ErrRecoveryConfirmationRequired refuses to confirm a setup made for a
+	// browser without the token only that browser could read.
+	ErrRecoveryConfirmationRequired = errors.New("identity: this recovery was set up in the Homelab app and is confirmed there; to use the terminal instead, run `stackkit break-glass setup --owner-approve`")
+	// ErrRecoveryAttemptUsed refuses a sealed setup request that arrived again.
+	ErrRecoveryAttemptUsed = errors.New("identity: this setup request was used before; start a new one")
 
 	recoveryCodeEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 )
@@ -157,6 +167,24 @@ type RecoveryStatus struct {
 	// so after a domain move only a set of the new origin restores it.
 	SetWrittenAt      time.Time `json:"setWrittenAt,omitzero"`
 	SetIdentityOrigin string    `json:"setIdentityOrigin,omitempty"`
+	// SetVerification says what was proven about that set after it was written
+	// (RecoverySetReadBack or RecoverySetOpened); a set written by an earlier
+	// StackKits has none. SetOffServerCopy is true once the bound backup target
+	// accepted a copy of exactly that set.
+	SetVerification  string `json:"setVerification,omitempty"`
+	SetOffServerCopy bool   `json:"setOffServerCopy"`
+	// SetupID names the current key and code without revealing them.
+	SetupID string `json:"setupId,omitempty"`
+	// AcknowledgementRequired is false only for a recovery set up before
+	// StackKits asked the Owner to confirm the offline custody.
+	AcknowledgementRequired bool      `json:"acknowledgementRequired"`
+	AcknowledgedAt          time.Time `json:"acknowledgedAt,omitzero"`
+	// AwaitsBrowser is true while a setup made for the Homelab app is not
+	// confirmed: only the browser that opened it can confirm it.
+	AwaitsBrowser bool `json:"awaitsBrowser,omitempty"`
+	// NoticesUnpublished is true while the Owner devices do not see the latest
+	// recovery notices; StackKits publishes them again on its own.
+	NoticesUnpublished bool `json:"noticesUnpublished,omitempty"`
 }
 
 // RecoveryPasskeyLink is the Pocket ID one-time link a redeemed code yields.
@@ -201,27 +229,55 @@ type recoveryState struct {
 	// LastSet records the last recovery set written (its time and identity
 	// origin); it holds no secret.
 	LastSet *recoverySetRecord `json:"lastSet,omitempty"`
+	// AcknowledgementRequired marks a recovery whose Owner has to confirm that
+	// key and code are stored offline; AcknowledgedAt is that confirmation. A
+	// state without the mark predates the confirmation.
+	AcknowledgementRequired bool       `json:"acknowledgementRequired,omitempty"`
+	AcknowledgedAt          *time.Time `json:"acknowledgedAt,omitempty"`
+	// ConfirmationDigest is set by a sealed setup: the digest of the token
+	// inside its envelope.
+	ConfirmationDigest string `json:"confirmationDigest,omitempty"`
+}
+
+// awaitsBrowser: a sealed setup the Owner has not confirmed.
+func (s *recoveryState) awaitsBrowser() bool {
+	return s.ConfirmationDigest != "" && s.AcknowledgedAt == nil
 }
 
 type recoverySetRecord struct {
 	WrittenAt      time.Time `json:"writtenAt"`
 	IdentityOrigin string    `json:"identityOrigin"`
+	Verification   string    `json:"verification,omitempty"`
+	OffServerCopy  bool      `json:"offServerCopy,omitempty"`
 }
 
 // SetupRecovery creates the recovery key and code once and returns both for a
 // single display; only the public recipient and a slow verifier of the code
 // are stored. With rotate it replaces an existing key and code (the Owner
 // lost one of them but still runs the Authority): every pending device
-// recovery ends and sets written before stay readable only with the old key.
+// recovery ends and sets written before stay readable only with the old key. A
+// setup that waits for a browser's confirmation is replaced without rotate, as
+// the browser itself may.
 func SetupRecovery(root string, rotate bool, now time.Time) (RecoverySecrets, error) {
+	return setupRecovery(root, now, "", func(state *recoveryState, exists bool) error {
+		if exists && !rotate && !state.awaitsBrowser() {
+			return ErrRecoveryConfigured
+		}
+		return nil
+	})
+}
+
+// setupRecovery replaces the recovery key and code when admit allows it.
+// confirmationDigest binds the confirmation of a sealed setup to its envelope.
+func setupRecovery(root string, now time.Time, confirmationDigest string, admit func(state *recoveryState, exists bool) error) (RecoverySecrets, error) {
 	now = now.UTC()
 	if _, err := localevidence.LoadOwnerCustody(root); err != nil {
 		return RecoverySecrets{}, err
 	}
 	var secrets RecoverySecrets
 	err := updateRecoveryState(root, true, func(state *recoveryState, exists bool) error {
-		if exists && !rotate {
-			return ErrRecoveryConfigured
+		if err := admit(state, exists); err != nil {
+			return err
 		}
 		identity, err := age.GenerateHybridIdentity()
 		if err != nil {
@@ -241,6 +297,7 @@ func SetupRecovery(root string, rotate bool, now time.Time) (RecoverySecrets, er
 		// A set written under the replaced key no longer restores with the
 		// new one: recovery is not ready again until the next written set.
 		state.LastSet = nil
+		state.AcknowledgementRequired, state.AcknowledgedAt, state.ConfirmationDigest = true, nil, confirmationDigest
 		if exists {
 			ended := state.Pending
 			state.Pending = nil
@@ -287,8 +344,15 @@ func LoadRecoveryStatus(root string) (RecoveryStatus, error) {
 		Configured: true, Recipient: state.Recipient, ConfiguredAt: state.ConfiguredAt,
 		CodeIssuedAt: state.Code.IssuedAt, CodeConsumed: state.Code.ConsumedAt != nil, Pending: state.Pending,
 	}
+	status.SetupID, status.AcknowledgementRequired = RecoverySetupID(state.Recipient), state.AcknowledgementRequired
+	status.AwaitsBrowser = state.awaitsBrowser()
+	status.NoticesUnpublished = !recoveryNoticesPublished(root, state.Notices)
+	if state.AcknowledgedAt != nil {
+		status.AcknowledgedAt = *state.AcknowledgedAt
+	}
 	if state.LastSet != nil {
 		status.SetWrittenAt, status.SetIdentityOrigin = state.LastSet.WrittenAt, state.LastSet.IdentityOrigin
+		status.SetVerification, status.SetOffServerCopy = state.LastSet.Verification, state.LastSet.OffServerCopy
 	}
 	return status, nil
 }
@@ -298,7 +362,7 @@ func LoadRecoveryStatus(root string) (RecoveryStatus, error) {
 //
 // The recovery state stays in the host's custody; its notices, which hold no
 // secret, are projected into the verification custody
-// (recoveryNoticesProjectionPath) on every write, so the core's Hub delivers
+// (recoveryNoticesProjectionPath) after every write, so the core's Hub delivers
 // them by Web Push and lists them to Owner devices without reading the state.
 func ListRecoveryNotices(root string) ([]RecoveryNotice, error) {
 	raw, err := readHomePrivate(root, recoveryNoticesProjectionPath, recoveryStateMaxBytes)
@@ -319,17 +383,57 @@ func ListRecoveryNotices(root string) ([]RecoveryNotice, error) {
 	return notices, nil
 }
 
-// SyncRecoveryNoticeProjection rewrites the notice projection from the
-// recovery state (host only); without a state there is nothing to project.
+// SyncRecoveryNoticeProjection publishes the notices of the recovery state when
+// the projection does not hold exactly them (host only); without a state there
+// is nothing to project.
 func SyncRecoveryNoticeProjection(root string) error {
+	if _, err := loadRecoveryState(root); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	release, err := localevidence.AcquireCustodyLock(root, recoveryStatePath, 201)
+	if err != nil {
+		return err
+	}
+	defer release()
 	state, err := loadRecoveryState(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || recoveryNoticesPublished(root, state.Notices) {
 		return err
 	}
 	return writeRecoveryNoticeProjection(root, state.Notices)
+}
+
+// recoveryNoticesPublished reports whether the projection holds exactly notices.
+func recoveryNoticesPublished(root string, notices []RecoveryNotice) bool {
+	want, err := encodeRecoveryNoticeProjection(notices)
+	if err != nil {
+		return false
+	}
+	published, err := readHomePrivate(root, recoveryNoticesProjectionPath, recoveryStateMaxBytes)
+	return err == nil && bytes.Equal(published, want)
+}
+
+// keepRecoveryNoticesPublished repairs a projection that a committed recovery
+// change could not write. The signer runs it beside its other duties.
+func keepRecoveryNoticesPublished(ctx context.Context, root string) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for failing := false; ; {
+		err := SyncRecoveryNoticeProjection(root)
+		if err != nil && !failing {
+			slog.Warn("recovery notices are not published to the Owner devices yet; retried every minute", "error", err)
+		} else if err == nil && failing {
+			slog.Info("recovery notices are published again")
+		}
+		failing = err != nil
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
 }
 
 type recoveryNoticeProjection struct {
@@ -337,11 +441,15 @@ type recoveryNoticeProjection struct {
 	Notices []RecoveryNotice `json:"notices"`
 }
 
-func writeRecoveryNoticeProjection(root string, notices []RecoveryNotice) error {
+func encodeRecoveryNoticeProjection(notices []RecoveryNotice) ([]byte, error) {
 	if notices == nil {
 		notices = []RecoveryNotice{}
 	}
-	raw, err := json.Marshal(recoveryNoticeProjection{Schema: recoveryNoticesProjectionSchema, Notices: notices})
+	return json.Marshal(recoveryNoticeProjection{Schema: recoveryNoticesProjectionSchema, Notices: notices})
+}
+
+func writeRecoveryNoticeProjection(root string, notices []RecoveryNotice) error {
+	raw, err := encodeRecoveryNoticeProjection(notices)
 	if err != nil {
 		return err
 	}
@@ -501,6 +609,12 @@ func ResetRecoveryAfterRestore(root string, now time.Time) error {
 		if state.Code.ConsumedAt == nil {
 			consumed := now
 			state.Code.ConsumedAt = &consumed
+		}
+		if state.AcknowledgedAt == nil {
+			// The restore opened the set with the Owner's key, which proves
+			// its offline custody.
+			acknowledged := now
+			state.AcknowledgedAt = &acknowledged
 		}
 		addRecoveryNotice(root, state, RecoveryNoticeRestored, "console", ended, now)
 		return nil
@@ -888,8 +1002,20 @@ func writeRecoveryState(root string, state recoveryState) error {
 	if err != nil {
 		return err
 	}
+	// The state file is the only commit. A write that reports an error after it
+	// replaced the file did commit, so what is on disk decides: callers undo
+	// their part exactly when the old state is still in force.
 	if err := writeHomePrivate(root, recoveryStatePath, raw, false); err != nil {
-		return err
+		if stored, readErr := readHomePrivate(root, recoveryStatePath, recoveryStateMaxBytes); readErr != nil || !bytes.Equal(stored, raw) {
+			return err
+		}
+		slog.Warn("the recovery state was committed, but the disk did not confirm the write", "error", err)
 	}
-	return writeRecoveryNoticeProjection(root, state.Notices)
+	// The notices are a copy for the Hub. Failing to publish them undoes
+	// nothing: the status reports it (NoticesUnpublished), and the next recovery
+	// change or the identity signer publishes them (keepRecoveryNoticesPublished).
+	if err := writeRecoveryNoticeProjection(root, state.Notices); err != nil {
+		slog.Warn("the recovery change is committed, but its notices are not published yet", "error", err)
+	}
+	return nil
 }

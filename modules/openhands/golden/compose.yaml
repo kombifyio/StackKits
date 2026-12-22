@@ -1,4 +1,4 @@
-name: stackkit-ai-main
+name: stackkit-ai-harness-main
 services:
     openhands:
         image: ghcr.io/openhands/agent-canvas:1.24.0@sha256:ad0829a7082a71ddfd2d16c1fae5a2172e4ca5a34eba7f03b69bd5b9b1bc54d7
@@ -30,6 +30,7 @@ services:
             - openhands-workspace:/projects
         networks:
             - openhands-internal
+            - peer-ai-private-ai-internal
             - stackkit-routing
             - stackkit-workload-egress
         ports:
@@ -38,11 +39,11 @@ services:
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
-            io.stackkit.route.backend-pool-ref: openhands-pool-aaaaaaaaaaaa
-            io.stackkit.route.core-module-ref: stackkits-basement-core-runtime
+            io.stackkit.route.backend-pool-ref: ai-harness-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
             io.stackkit.route.exposure: remote-private
-            io.stackkit.route.health-gate-ref: route-openhands
-            io.stackkit.route.id: openhands-remote-private
+            io.stackkit.route.health-gate-ref: route-ai-harness
+            io.stackkit.route.id: ai-harness-remote-private
             io.stackkit.route.path: /
             io.stackkit.route.port: "443"
             io.stackkit.route.protocol: https
@@ -56,26 +57,29 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-openhands-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-openhands-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-openhands-kombify-session.priority: "1400"
-            traefik.http.routers.stackkit-openhands-kombify-session.rule: Host(`openhands.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
-            traefik.http.routers.stackkit-openhands-kombify-session.service: stackkit-openhands
-            traefik.http.routers.stackkit-openhands-kombify-session.tls: "true"
-            traefik.http.routers.stackkit-openhands-kombify-session.tls.certresolver: stackkits
-            traefik.http.routers.stackkit-openhands-remote.entrypoints: remote
-            traefik.http.routers.stackkit-openhands-remote.rule: Host(`openhands.home.example`)
-            traefik.http.routers.stackkit-openhands-remote.service: stackkit-openhands
-            traefik.http.routers.stackkit-openhands.entrypoints: websecure
-            traefik.http.routers.stackkit-openhands.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
-            traefik.http.routers.stackkit-openhands.rule: Host(`openhands.home.example`)
-            traefik.http.routers.stackkit-openhands.tls: "true"
-            traefik.http.routers.stackkit-openhands.tls.certresolver: stackkits
-            traefik.http.services.stackkit-openhands.loadbalancer.server.port: "8000"
-            traefik.http.services.stackkit-openhands.loadbalancer.server.scheme: http
+            traefik.http.routers.stackkit-ai-harness-kombify-session.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-harness-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-ai-harness-kombify-session.priority: "1400"
+            traefik.http.routers.stackkit-ai-harness-kombify-session.rule: Host(`ai-harness.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
+            traefik.http.routers.stackkit-ai-harness-kombify-session.service: stackkit-ai-harness
+            traefik.http.routers.stackkit-ai-harness-kombify-session.tls: "true"
+            traefik.http.routers.stackkit-ai-harness-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-ai-harness-remote.entrypoints: remote
+            traefik.http.routers.stackkit-ai-harness-remote.rule: Host(`ai-harness.home.example`)
+            traefik.http.routers.stackkit-ai-harness-remote.service: stackkit-ai-harness
+            traefik.http.routers.stackkit-ai-harness.entrypoints: websecure
+            traefik.http.routers.stackkit-ai-harness.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-ai-harness.rule: Host(`ai-harness.home.example`)
+            traefik.http.routers.stackkit-ai-harness.tls: "true"
+            traefik.http.routers.stackkit-ai-harness.tls.certresolver: stackkits
+            traefik.http.services.stackkit-ai-harness.loadbalancer.server.port: "8000"
+            traefik.http.services.stackkit-ai-harness.loadbalancer.server.scheme: http
 networks:
     openhands-internal:
         internal: true
+    peer-ai-private-ai-internal:
+        name: stackkit-ai-main_private-ai-internal
+        external: true
     stackkit-routing:
         name: stackkit-basement-core
         external: true

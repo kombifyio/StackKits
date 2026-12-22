@@ -8,14 +8,16 @@
 | Operation | Implemented behavior | Evidence still needed |
 | --- | --- | --- |
 | Native v2 Kopia backup | Owner-authorized configure, journaled writer stop/resume, crash-consistent snapshot with CUE retention, signed snapshot anchor and staged restore; Full and Lite Core include selected `backup: true` standalone-Compose volumes | Database-specific application consistency, functional data/client restore checks and final live target evidence |
-| Local backup schedule | Explicit Owner approval binds a systemd trigger to the exact CLI, Plan, Apply and CUE UTC schedule; ordinary backup journals own execution and retries | Final candidate timer, missed-run and restart evidence on a real systemd host |
+| Local backup schedule | Every converged Apply configures the repository and starts a systemd trigger bound to the exact CLI, Plan, Apply and CUE UTC schedule; only the Owner stops it; ordinary backup journals own execution and retries | Final candidate timer, missed-run and restart evidence on a real systemd host |
+| Copy on a connected drive | `stackkit drive use` mirrors the encrypted repository after every backup run and seals its passphrase to the Owner's recovery key; `stackkit drive restore` reads it back without the original server | The copy, an interrupted copy and the restore ran against real Kopia 0.18.2 and simulated disks on Ubuntu 24.04 (2026-12-21); a complete homelab with a real USB disk is still to run |
+| Photo libraries | Copied separately after every backup run while the applications keep running, to the backup drive or, while there is room, to the server's own disk; `stackkit backup photos restore` and `stackkit drive restore` write them back into an empty folder | The copy, an interrupted copy, the change to a drive, missing space and both restores ran against real Kopia 0.18.2 on Debian/Ubuntu (2026-12-21); a complete homelab with a large real library is still to run |
 | Emergency export | Generated v2 backup contract or explicit local sources streamed into an age-encrypted tar/gzip archive with manifest, SHA-256 checksums and restore runbook | Live application restore drill and complete per-application source selection |
 | Emergency restore | Authenticates the full encrypted archive, validates every listed file, and publishes a new private staging directory | Database import, service activation, login and real client access |
 | Off-host recovery | An owner-held archive can be decrypted on a replacement machine without the original host, Kopia or a Kombify account | Independent storage and separately retained age identity |
 
 CUE owns backup policy. A schedule or restore interval is intent, not evidence
 that a scheduler ran. The current local Kopia runtime is explicitly
-`idle-until-owner-command`. Its exact source policy proves only the Core and
+`idle-until-owner-command`; the schedule issues that command under the Owner's signed authority. Its exact source policy proves only the Core and
 selected `backup: true` standalone-Compose volume set bound to the selected Full
 or Lite Core Plan and node. External application storage, database-consistent
 dumps, actual scheduled execution and functional application recovery each require
@@ -162,14 +164,16 @@ without the files it indexes has an index of nothing. `telemetry-timeseries` is
 content because it restores through the same database hook as `database` and
 grows unattended, so it cannot ride along with a configuration set.
 
-An unset `coverage` resolves to `content`. Media is opted into, never defaulted
-into — photo and video libraries are what fill a repository, and an operator who
-did not ask for them should not discover them in a first seed. A policy may name
+An unset `coverage` resolves to `content`. The group decides what a node
+snapshot holds, not whether photos are backed up: outside media coverage they
+are copied on their own. Film and music
+libraries are backed up only when the owner asks for them. A policy may name
 fewer classes than its group admits; it may not name one outside it.
 
-`grant` is `#BackupGrantV1`, the envelope a subscription hands to one stack: a
-coverage ceiling, an allowed cadence set, and a retention ceiling. It is a
-ceiling and never a value, and it carries no quota, price, plan or tier. Every
+`grant` is `#BackupGrantV1`, the envelope a subscription hands to one stack for
+its copy in another location: a coverage ceiling, an allowed cadence set, and a
+retention ceiling. No plan lowers the local backup with it (D-2026-12-21-17). It
+is a ceiling and never a value, and it carries no quota, price, plan or tier. Every
 field defaults to the contract's own maximum, so a standalone stack with no
 subscription behind it is bounded by `#BackupRetentionV1` and by nothing else —
 exactly as before the field existed.

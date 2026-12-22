@@ -3,8 +3,6 @@ package nativehost
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,8 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
-	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/engine"
@@ -501,6 +499,11 @@ func (o *osStandaloneComposeWorkloadOperations) observeReadyWorkload(
 		if err := o.verifyPersisted(project); err != nil {
 			return false, err
 		}
+		if o.classifiesStandaloneComposeDrift() {
+			if err := classifyStandaloneComposeStatus(project, statuses, o.originServes(project.bundle.Route)); err != nil {
+				return false, err
+			}
+		}
 		if err := validateStandaloneComposeRouteReadback(statuses[project.bundle.EntryComponent], project.bundle.Route, o.originServes(project.bundle.Route)); err != nil {
 			return false, err
 		}
@@ -536,13 +539,28 @@ func (o *osStandaloneComposeWorkloadOperations) ObserveWorkload(
 }
 
 func (o *osStandaloneComposeWorkloadOperations) observePreparedWorkload(ctx context.Context, deployment SelectedPaaSWorkloadDeployment, project standaloneComposeProject) (SelectedPaaSWorkloadObservation, error) {
-	raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
-	if err != nil {
-		return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone Docker Compose status observation failed: %w", err)
-	}
-	statuses, err := parseStandaloneComposeStatuses(raw)
-	if err != nil {
-		return SelectedPaaSWorkloadObservation{}, err
+	var statuses map[string]standaloneComposePS
+	if o.classifiesStandaloneComposeDrift() {
+		// Classify the readback first: only a complete status that proves a
+		// difference becomes drift; everything the strict checks below would
+		// reject without proof stays an unavailable observation.
+		read, err := o.readStandaloneComposeVerifyStatus(ctx, project)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, err
+		}
+		if err := classifyStandaloneComposeStatus(project, read, o.originServes(project.bundle.Route)); err != nil {
+			return SelectedPaaSWorkloadObservation{}, err
+		}
+		statuses = read
+	} else {
+		raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone Docker Compose status observation failed: %w", err)
+		}
+		statuses, err = parseStandaloneComposeStatuses(raw)
+		if err != nil {
+			return SelectedPaaSWorkloadObservation{}, err
+		}
 	}
 	if err := validateStandaloneComposeRouteReadback(
 		statuses[project.bundle.EntryComponent],
@@ -803,50 +821,14 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 // emits.
 type (
 	standaloneComposeDocument       = architecturev2renderer.WorkloadComposeDocument
-	standaloneComposeSecret         = architecturev2renderer.WorkloadComposeSecret
-	standaloneComposeServiceSecret  = architecturev2renderer.WorkloadComposeServiceSecret
 	standaloneComposeService        = architecturev2renderer.WorkloadComposeService
 	standaloneComposeDependency     = architecturev2renderer.WorkloadComposeDependency
 	standaloneComposeDeploy         = architecturev2renderer.WorkloadComposeDeploy
 	standaloneComposeResources      = architecturev2renderer.WorkloadComposeResources
 	standaloneComposeResourceBounds = architecturev2renderer.WorkloadComposeResourceBounds
-	standaloneComposeDeviceRequest  = architecturev2renderer.WorkloadComposeDeviceRequest
 	standaloneComposeLogging        = architecturev2renderer.WorkloadComposeLogging
 	standaloneComposeNetwork        = architecturev2renderer.WorkloadComposeNetwork
-	standaloneComposeHealthcheck    = architecturev2renderer.WorkloadComposeHealthcheck
 )
-
-// NVIDIACDIAllGPUs is the CDI device the NVIDIA Container Toolkit spec
-// (nvidia-ctk cdi generate) declares for every GPU of the node.
-const NVIDIACDIAllGPUs = "nvidia.com/gpu=all"
-
-// applyComponentAccelerator renders the GPU grant of a selected accelerator
-// profile. NVIDIA: a CDI device reservation for nvidia.com/gpu=all, which
-// needs Docker Engine 25+ with CDI enabled and the CDI spec on the host.
-// AMD ROCm: the /dev/kfd compute node and the /dev/dri render nodes. Nothing
-// else reaches a container as a GPU.
-func applyComponentAccelerator(accelerator *architecturev2renderer.ApplicationDeliveryAccelerator, service *standaloneComposeService) error {
-	if accelerator == nil {
-		return nil
-	}
-	switch accelerator.Access {
-	case "cdi":
-		if service.Deploy == nil {
-			service.Deploy = &standaloneComposeDeploy{}
-		}
-		if service.Deploy.Resources.Reservations == nil {
-			service.Deploy.Resources.Reservations = &standaloneComposeResourceBounds{}
-		}
-		service.Deploy.Resources.Reservations.Devices = append(service.Deploy.Resources.Reservations.Devices, standaloneComposeDeviceRequest{
-			Driver: "cdi", DeviceIDs: []string{NVIDIACDIAllGPUs}, Capabilities: []string{"gpu"},
-		})
-	case "rocm-device-nodes":
-		service.Devices = append(service.Devices, "/dev/kfd:/dev/kfd", "/dev/dri:/dev/dri")
-	default:
-		return fmt.Errorf("accelerator access %q is not governed", accelerator.Access)
-	}
-	return nil
-}
 
 // componentDeploy renders only what the component actually declared. A
 // component without declared resources gets no deploy block at all: a ceiling
@@ -1006,455 +988,92 @@ func (o *osStandaloneComposeWorkloadOperations) renderWithDockerRoot(
 	return o.renderWithHostFacts(bundle, standaloneComposeHostFacts{dockerRoot: dockerRoot})
 }
 
-//nolint:gocyclo // One renderer keeps every admitted mount and exception visible together.
+// renderWithHostFacts renders a curated workload from its embedded module
+// declaration and an own application from its reviewed definition. Nothing else
+// has a Compose project.
 func (o *osStandaloneComposeWorkloadOperations) renderWithHostFacts(
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
 	facts standaloneComposeHostFacts,
 ) ([]byte, []byte, map[string][]byte, error) {
-	dockerRoot := facts.dockerRoot
-	routingNetwork := ""
-	if bundle.Route.ID != "" {
-		var err error
-		routingNetwork, err = standaloneComposeCoreNetwork(bundle.Route.CoreModuleRef)
-		if err != nil {
-			return nil, nil, nil, err
-		}
+	if bundle.OwnApplication {
+		return o.renderOwnApplication(bundle)
 	}
-	document := standaloneComposeDocument{
-		Name:     "stackkit-" + bundle.WorkloadRef + "-" + bundle.NodeRef,
-		Services: map[string]standaloneComposeService{},
-		Networks: map[string]standaloneComposeNetwork{},
-		Volumes:  map[string]map[string]any{},
+	module, declared, err := engine.EmbeddedAppModuleV3(bundle.ModuleRef)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("load embedded workload module: %w", err)
 	}
-	lifecycle := make(map[string]string, len(bundle.Components))
-	for _, component := range bundle.Components {
-		lifecycle[component.ID] = component.Lifecycle
-		for _, networkRef := range component.NetworkRefs {
-			document.Networks[networkRef] = standaloneComposeNetwork{Internal: true}
-		}
+	if !declared {
+		return nil, nil, nil, errors.New("workload has no embedded module declaration")
 	}
-	// Only the admitted Game platform modules receive the ADR-0043 game-node
-	// mounts: Wings' Docker socket, its self-path data volume, the shared
-	// configuration volume and a Panel's loopback route host (ADR-0048).
-	gameNodeShape, gameNode := architecturev2renderer.GameNodeModuleFor(bundle.ModuleRef)
-	selfPaths := map[string]string{}
-	for _, component := range bundle.Components {
-		for _, volume := range component.Volumes {
-			if !volume.SelfPath {
-				continue
-			}
-			if !gameNode || component.ID != gameNodeShape.WingsComponent || volume.ID != "data" || dockerRoot == "" {
-				return nil, nil, nil, errors.New("a self-path volume is admitted only for the game node's Wings data")
-			}
-			ref := component.ID + "-" + volume.ID
-			selfPaths[ref] = filepath.Join(dockerRoot, "volumes", document.Name+"_"+ref, "_data")
-		}
-	}
-	secretValues := map[string]string{}
-	configFiles := map[string][]byte{}
-	assignedConfig := map[string]struct{}{}
-	for _, component := range bundle.Components {
-		service := standaloneComposeService{
-			Image:       composeComponentImage(component),
-			Command:     standaloneComposeLiteralArguments(component.Command),
-			Entrypoint:  standaloneComposeLiteralArguments(component.Entrypoint),
-			DependsOn:   map[string]standaloneComposeDependency{},
-			Environment: map[string]string{}, Networks: append([]string(nil), component.NetworkRefs...),
-			Labels: map[string]string{
-				"io.stackkit.health-failure": component.HealthFailure,
-				"io.stackkit.lifecycle":      component.Lifecycle,
-			},
-		}
-		service.Deploy = componentDeploy(component.Resources)
-		if component.Egress && !bundle.OwnApplication {
-			// The component remains un-published. This bridge supplies outbound
-			// access independently of the application's ingress route.
-			document.Networks["stackkit-workload-egress"] = standaloneComposeNetwork{}
-			service.Networks = append(service.Networks, "stackkit-workload-egress")
-		}
-		if component.Lifecycle == "daemon" {
-			service.Restart = "unless-stopped"
-			service.Logging = workloadLogging()
-			service.OOMScoreAdj = oomScoreAdjForRole(component.Role)
-		}
-		if bundle.OwnApplication {
-			service.PullPolicy = "never"
-			if bundle.OwnApplicationFirewalled {
-				network := ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
-				service.Restart = "no"
-				service.MACAddress = ownappfirewall.MAC(network)
-				service.Sysctls = map[string]string{"net.ipv6.conf.all.disable_ipv6": "1", "net.ipv6.conf.default.disable_ipv6": "1"}
-				// Public resolvers keep Docker's embedded DNS forwarding inside
-				// the container namespace, through the bridge firewall: with a
-				// host-loopback resolver Docker would forward from the host
-				// namespace, around it. Ingress-only drops those queries too.
-				service.DNS = []string{"1.1.1.1", "9.9.9.9"}
-				service.Labels[ownEgressLabel] = "v1"
-			}
-			service.CapDrop = []string{"ALL"}
-			service.CapAdd = []string{"CHOWN", "SETUID", "SETGID", "NET_BIND_SERVICE"}
-			service.SecurityOpt = []string{"no-new-privileges:true"}
-			service.PidsLimit = 256
-			service.MemLimit = component.Resources.MemoryLimit
-			service.MemSwapLimit = component.Resources.MemoryLimit
-			service.CPUs = strconv.FormatFloat(component.Resources.CPUs, 'f', -1, 64)
-		}
-		for _, dependency := range component.DependsOn {
-			condition := "service_started"
-			switch {
-			case lifecycle[dependency] == "one-shot":
-				condition = "service_completed_successfully"
-			case bundle.ModuleRef == "stackkits-nextcloud-runtime" && component.ID == bundle.EntryComponent:
-				// Nextcloud installs its schema on first boot. Wait for the
-				// final PostgreSQL TCP listener and the Valkey ping first.
-				condition = "service_healthy"
-			}
-			service.DependsOn[dependency] = standaloneComposeDependency{Condition: condition}
-		}
-		for key, value := range component.Environment {
-			service.Environment[key] = strings.ReplaceAll(value, "$", "$$")
-		}
-		if len(component.OwnerEnvironment) > 0 {
-			owner, err := localevidence.LoadOwnerCustody(o.workspaceRoot)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("resolve workload owner identity: %w", err)
-			}
-			for key, field := range component.OwnerEnvironment {
-				_, hasPublic := component.Environment[key]
-				_, hasSecret := component.SecretEnvironment[key]
-				if key == "" || field != "email" || strings.TrimSpace(owner.PocketID.Email) == "" || hasPublic || hasSecret {
-					return nil, nil, nil, errors.New("workload owner identity binding is invalid or ambiguous")
-				}
-				service.Environment[key] = strings.ReplaceAll(owner.PocketID.Email, "$", "$$")
-			}
-		}
-		for environmentName, slot := range component.SecretEnvironment {
-			secretRef, exists := bundle.SecretRefs[slot]
-			if !exists {
-				return nil, nil, nil, errors.New("standalone component references an absent secret slot")
-			}
-			material, err := o.workloadSecretMaterial(secretRef)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("resolve owner-only material for secret slot %q: %w", slot, err)
-			}
-			if file, governed := architecturev2renderer.GovernedWorkloadSecretReferenceFile(bundle.ModuleRef, component.ID, environmentName); governed {
-				// The variable carries only the reference; the value reaches
-				// the container as a 0400 file outside every data volume.
-				if standaloneComposeVolumeOwnsPath(component.Volumes, file.Target) {
-					return nil, nil, nil, errors.New("a secret reference file must stay outside the workload volumes")
-				}
-				variable := standaloneComposeSecretVariable(component.ID, "FILE_"+slot)
-				content, err := o.secretReferenceFileContent(file, string(material), document.Name, variable)
-				if err != nil {
-					return nil, nil, nil, fmt.Errorf("secret slot %q: %w", slot, err)
-				}
-				secretValues[variable] = content
-				if document.Secrets == nil {
-					document.Secrets = map[string]standaloneComposeSecret{}
-				}
-				name := component.ID + "-" + slot
-				document.Secrets[name] = standaloneComposeSecret{Environment: variable}
-				service.Secrets = append(service.Secrets, standaloneComposeServiceSecret{
-					Source: name, Target: file.Target, UID: strconv.Itoa(file.UID), GID: strconv.Itoa(file.GID), Mode: 0o400,
-				})
-				service.Environment[environmentName] = strings.ReplaceAll(file.Reference, "$", "$$")
-				continue
-			}
-			if bundle.OwnApplication {
-				if strings.ContainsAny(string(material), "\x00\r\n") {
-					return nil, nil, nil, errors.New("own application secrets must be single-line environment values")
-				}
-				service.Environment[environmentName] = strings.ReplaceAll(string(material), "$", "$$")
-				clear(material)
-				continue
-			}
-			variable := standaloneComposeSecretVariable(component.ID, environmentName)
-			secretValues[variable] = string(material)
-			service.Environment[environmentName] = "${" + variable + ":?required}"
-		}
-		for _, file := range component.SecretFiles {
-			secretRef, exists := bundle.SecretRefs[file.Slot]
-			if !exists {
-				return nil, nil, nil, errors.New("standalone component references an absent secret file slot")
-			}
-			material, err := o.workloadSecretMaterial(secretRef)
-			if err != nil {
-				return nil, nil, nil, fmt.Errorf("resolve owner-only material for secret file slot %q: %w", file.Slot, err)
-			}
-			// The value reaches the container only as a 0400 file; it never
-			// enters the container environment.
-			variable := standaloneComposeSecretVariable(component.ID, "FILE_"+file.Slot)
-			secretValues[variable] = string(material)
-			if document.Secrets == nil {
-				document.Secrets = map[string]standaloneComposeSecret{}
-			}
-			name := component.ID + "-" + file.Slot
-			document.Secrets[name] = standaloneComposeSecret{Environment: variable}
-			service.Secrets = append(service.Secrets, standaloneComposeServiceSecret{
-				Source: name, Target: file.Target, UID: strconv.Itoa(file.UID), GID: strconv.Itoa(file.GID), Mode: 0o400,
-			})
-			if _, conflict := service.Environment[file.PathEnvironment]; conflict || file.PathEnvironment == "" {
-				return nil, nil, nil, errors.New("secret file path binding is missing or conflicts with a declared variable")
-			}
-			service.Environment[file.PathEnvironment] = file.Target
-		}
-		for _, name := range component.RestoreActivationEnvironment {
-			if _, conflict := service.Environment[name]; conflict {
-				return nil, nil, nil, errors.New("restore activation binding conflicts with a declared variable")
-			}
-			service.Environment[name] = "${" + architecturev2renderer.RestoreActivationComposeVariable + ":-false}"
-		}
-		for _, volume := range component.Volumes {
-			if volume.HostPath != "" {
-				media := architecturev2renderer.GovernedMediaLibraryMount(bundle.ModuleRef, component.ID, volume.ID, volume.Target)
-				offline := architecturev2renderer.GovernedOfflineModelMount(bundle.ModuleRef, component.ID, volume.ID, volume.Target, volume.HostPath, bundle.OfflineBundle)
-				if (!media && !offline) || !volume.ReadOnly || volume.Backup {
-					return nil, nil, nil, errors.New("host source is only permitted for the read-only owner-custodied media library")
-				}
-				service.Volumes = append(service.Volumes, map[string]any{
-					"type": "bind", "source": volume.HostPath, "target": volume.Target,
-					"read_only": true, "bind": map[string]any{"create_host_path": false},
-				})
-				continue
-			}
-			ref := component.ID + "-" + volume.ID
-			if volume.SharedFromComponent != "" {
-				matterSocketShare := architecturev2renderer.GovernedHomeAssistantMatterSocketShare(bundle.ModuleRef, component.ID, volume)
-				homeKitSocketShare := architecturev2renderer.GovernedHomeAssistantHomeKitSocketShare(bundle.ModuleRef, component.ID, volume)
-				gameNodeShare := gameNode && component.ID == gameNodeShape.ConfigWriter && slices.Contains(gameNodeShape.ConfigWriterShares, volume.SharedFromComponent+"/"+volume.SharedFromVolume)
-				if !matterSocketShare && !homeKitSocketShare && !gameNodeShare {
-					return nil, nil, nil, errors.New("a shared volume is admitted only for governed inter-component mounts")
-				}
-				ref = volume.SharedFromComponent + "-" + volume.SharedFromVolume
-			}
-			document.Volumes[ref] = map[string]any{}
-			mount := ref + ":" + volume.Target
-			if volume.ReadOnly {
-				mount += ":ro"
-			}
-			service.Volumes = append(service.Volumes, mount)
-			if hostPath, ok := selfPaths[ref]; ok {
-				// Wings hands this path to the daemon for game containers, so
-				// the same volume is also visible at its own host path.
-				service.Volumes = append(service.Volumes, ref+":"+hostPath)
-				service.Environment[architecturev2renderer.GameDataHostPathEnv] = hostPath
-			}
-		}
-		configDigest, mountedConfig := sha256.New(), 0
-		for _, file := range bundle.ConfigFiles {
-			if !standaloneComposeVolumeOwnsPath(component.Volumes, file.Path) {
-				continue
-			}
-			rel := architecturev2renderer.StandaloneComposeConfigRelPath(file.Path)
-			service.Volumes = append(service.Volumes, "./"+rel+":"+file.Path+":ro")
-			configFiles[rel] = []byte(file.Body)
-			assignedConfig[file.Path] = struct{}{}
-			fmt.Fprintf(configDigest, "%s\x00%d\x00%s", file.Path, len(file.Body), file.Body)
-			mountedConfig++
-		}
-		if mountedConfig > 0 {
-			// A changed config file keeps the Compose file identical and the
-			// running container keeps the replaced file's old inode; the
-			// digest label makes Compose recreate exactly the affected service.
-			service.Labels["io.stackkit.config-digest"] = "sha256:" + hex.EncodeToString(configDigest.Sum(nil))
-		}
-		if component.DockerLifecycleOwner {
-			if !gameNode || component.ID != gameNodeShape.WingsComponent || bundle.DaemonSocketPath == "" || dockerRoot == "" {
-				return nil, nil, nil, errors.New("Docker lifecycle ownership is admitted only for the game node's Wings")
-			}
-			service.Volumes = append(service.Volumes,
-				map[string]any{"type": "bind", "source": bundle.DaemonSocketPath, "target": "/var/run/docker.sock", "bind": map[string]any{"create_host_path": false}},
-				map[string]any{"type": "bind", "source": filepath.Join(dockerRoot, "containers"), "target": filepath.Join(dockerRoot, "containers"), "read_only": true, "bind": map[string]any{"create_host_path": false}},
-			)
-		}
-		if component.StopSignal != "" {
-			// The bundle parser admits only the governed declaration; the
-			// quiesce owner must be able to stop the container with it.
-			if !backupexec.SupportedStopSignal(component.StopSignal) {
-				return nil, nil, nil, fmt.Errorf("component %s declares stop signal %q, which the backup quiesce owner does not admit", component.ID, component.StopSignal)
-			}
-			service.StopSignal = component.StopSignal
-		}
-		if component.Init {
-			enabled := true
-			service.Init = &enabled
-		}
-		if bundle.ModuleRef == "stackkits-roundcube-runtime" && component.ID == "roundcube" {
-			// The Apache image declares SIGWINCH (graceful drain), which the
-			// backup quiesce owner does not admit; SIGTERM stops Apache at once
-			// and Roundcube keeps no in-flight state worth draining.
-			service.StopSignal = "SIGTERM"
-		}
-		if gameNode && slices.Contains(gameNodeShape.SIGTERMComponents, component.ID) {
-			// The Pterodactyl and Pelican Panel images declare SIGQUIT;
-			// supervisord stops cleanly on SIGTERM, which the backup quiesce
-			// owner admits.
-			service.StopSignal = "SIGTERM"
-		}
-		if gameNode && component.ID == gameNodeShape.RootComponent {
-			// The Pelican bootstrap writes Wings' configuration into the
-			// root-owned Wings data volume; its image declares www-data.
-			service.User = "0:0"
-		}
-		if bundle.ModuleRef == "stackkits-forgejo-runner-runtime" && component.ID == "forgejo-runner" {
-			// The pinned Forgejo Runner image runs as UID 1000:1000 over
-			// alpine:3.23 without pre-creating /data or /data/cache, so fresh
-			// Docker named volumes start root-owned (0755). Start as root only
-			// to chown /data and /data/cache to 1000:1000, then immediately
-			// drop to UID/GID 1000:1000 via su before registration and daemon
-			// startup (all inside gVisor runsc).
-			service.User = "0:0"
-		}
-		if bundle.ModuleRef == homeAssistantWorkloadModuleRef && component.ID == engine.HomeAssistantHomeKitComponentID {
-			// The opt-in private HomeKit Bridge announcer runs unprivileged
-			// with all capabilities dropped, no-new-privileges and a read-only
-			// root filesystem.
-			service.User = "1000:1000"
-			service.CapDrop = []string{"ALL"}
-			service.SecurityOpt = []string{"no-new-privileges:true"}
-			service.ReadOnly = true
-		}
-		if component.RouteHostLoopback {
-			if !gameNode || component.ID != gameNodeShape.LoopbackComponent || bundle.Route.Host == "" {
-				return nil, nil, nil, errors.New("a loopback route host is admitted only for the game node Panel")
-			}
-			service.ExtraHosts = []string{bundle.Route.Host + ":127.0.0.1"}
-		}
-		if len(component.HealthCommand) > 0 {
-			service.Healthcheck = &standaloneComposeHealthcheck{
-				Test:     append([]string{"CMD"}, standaloneComposeLiteralArguments(component.HealthCommand)...),
-				Interval: "10s", Timeout: "5s", Retries: 12, StartPeriod: "10s",
-				StartInterval: architecturev2renderer.WorkloadImageHealthcheckStartInterval(component.ImageDigest),
-			}
-		}
-		if component.ID == bundle.EntryComponent {
-			unroutedCommandTCP := !bundle.OwnApplication && bundle.Route.ID == "" && component.HealthKind == "command" && bundle.ServicePort > 0
-			if !bundle.OwnApplication && component.HealthKind == "http" && component.HealthPort > 0 {
-				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", component.HealthPort)}
-			} else if unroutedCommandTCP {
-				service.Ports = []string{fmt.Sprintf("127.0.0.1::%d", bundle.ServicePort)}
-			}
-			if bundle.Route.ID != "" {
-				if bundle.OwnApplication {
-					network := ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
-					document.Networks["own-private"] = standaloneComposeNetwork{Name: network, Internal: true, Labels: map[string]string{ownNetworkLabel: "v1"}}
-					if bundle.OwnApplicationFirewalled {
-						ipv6 := false
-						document.Networks["own-private"] = standaloneComposeNetwork{Name: network, EnableIPv6: &ipv6, DriverOpts: map[string]string{"com.docker.network.bridge.name": ownappfirewall.Bridge(network)}, Labels: map[string]string{ownNetworkLabel: "v1", ownEgressLabel: "v1"}}
-					}
-					service.Networks = []string{"own-private"}
-					// An adopted application keeps the host ports its original
-					// published. Docker publishes only on the firewalled bridge
-					// (with or without outbound Internet), never on the internal one.
-					if len(bundle.OwnApplicationPorts) != 0 && !bundle.OwnApplicationFirewalled {
-						return nil, nil, nil, errors.New("own application published ports require the reviewed firewalled bridge")
-					}
-					for _, port := range bundle.OwnApplicationPorts {
-						binding := fmt.Sprintf("%d:%d/%s", port.HostPort, port.ContainerPort, port.Protocol)
-						if port.HostIP != "" {
-							binding = port.HostIP + ":" + binding
-						}
-						service.Ports = append(service.Ports, binding)
-					}
-				} else {
-					document.Networks["stackkit-routing"] = standaloneComposeNetwork{Name: routingNetwork, External: true}
-					service.Networks = append(service.Networks, "stackkit-routing")
-				}
-				for key, value := range standaloneComposeRouteLabels(bundle.Route, o.originServes(bundle.Route)) {
-					service.Labels[key] = value
-				}
-				if bundle.OwnApplication {
-					service.Labels["traefik.docker.network"] = ownApplicationNetworkName(bundle.WorkloadRef, bundle.NodeRef)
-				}
+	return o.renderAppModule(module, bundle, facts)
+}
 
-			} else if (component.HealthKind == "http" && component.HealthPort > 0) || unroutedCommandTCP {
-				// Docker cannot bind a published port for a container attached
-				// only to internal networks, so the loopback health port the
-				// observation contract requires would never materialize. Give
-				// the entry component one workload-local, non-internal bridge;
-				// every other component stays internal-only.
-				document.Networks[standaloneComposeHealthNetwork] = standaloneComposeNetwork{}
-				service.Networks = append(service.Networks, standaloneComposeHealthNetwork)
-			}
-		}
-		if err := standaloneComposeHostBindings(bundle, component, &service); err != nil {
-			return nil, nil, nil, err
-		}
-		// Every service of an own application project stays on the project's
-		// private network: the private services reach the routed one, and
-		// nothing reaches the host or the Internet.
-		if bundle.OwnApplication && component.ID != bundle.EntryComponent && bundle.Route.ID != "" {
-			service.Networks = append(service.Networks, "own-private")
-		}
-		// Owner-enabled LAN rights, already validated against the governed
-		// component declaration by the bundle parser.
-		for _, listener := range component.LANListeners {
-			service.Ports = append(service.Ports, fmt.Sprintf("%d:%d/%s", listener.Port, listener.Port, listener.Protocol))
-		}
-		for _, device := range component.Devices {
-			service.Devices = append(service.Devices, device.HostPath+":"+device.Target)
-		}
-		for _, capName := range component.HostKernelCapabilities {
-			switch capName {
-			case architecturev2renderer.HostKernelCapabilityKVM:
-				service.Devices = append(service.Devices, "/dev/kvm:/dev/kvm")
-			case architecturev2renderer.HostKernelCapabilityTun:
-				service.Devices = append(service.Devices, "/dev/net/tun:/dev/net/tun")
-				service.CapAdd = append(service.CapAdd, "NET_ADMIN")
-			case architecturev2renderer.HostKernelCapabilityAndroidBinder:
-				// Redroid Android 16 init mounts binderfs (/dev/binderfs),
-				// allocates binder/hwbinder/vndbinder via binder-control, and
-				// mounts fusectl; upstream requires a privileged container.
-				service.Devices = append(service.Devices, "/dev/binder:/dev/binder")
-				service.Privileged = true
-			}
-		}
-		if err := applyComponentAccelerator(component.Accelerator, &service); err != nil {
-			return nil, nil, nil, err
-		}
-		// The bundle parser admits the sandbox runtime only for its governed
-		// component; Compose fails closed when the host has not registered it.
-		service.Runtime = component.SandboxRuntime
-		// A governed add-on joins its primary workload's internal network on
-		// this node; Compose fails closed when that workload is not applied.
-		if err := applyJellyfinSSOPlugin(component.JellyfinSSOPlugin, &service, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		if err := applyHomeAssistantOIDC(o.workspaceRoot, bundle.Route.CoreModuleRef, component.HomeAssistantOIDC, &service, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, &service, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		if err := applyDevCIFabricTrust(o.workspaceRoot, bundle, component, &service, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		if err := applyHomeAssistantNotify(component.HomeAssistantNotify, facts.notify, &service, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		if err := applyPocketIDClientEnvironment(o.workspaceRoot, bundle, component, &service, secretValues, configFiles); err != nil {
-			return nil, nil, nil, err
-		}
-		for _, peer := range component.PeerNetworks {
-			key := "peer-" + peer.WorkloadRef + "-" + peer.NetworkRef
-			document.Networks[key] = standaloneComposeNetwork{Name: "stackkit-" + peer.WorkloadRef + "-" + bundle.NodeRef + "_" + peer.NetworkRef, External: true}
-			service.Networks = append(service.Networks, key)
-		}
-		// The governed LAN announcer runs in the host's network namespace so
-		// its mDNS multicast reaches the household; it joins no network.
-		if component.HostNetwork {
-			service.NetworkMode = "host"
-			service.Networks = nil
-		}
-		sort.Strings(service.Networks)
-		sort.SliceStable(service.Volumes, func(i, j int) bool {
-			return fmt.Sprint(service.Volumes[i]) < fmt.Sprint(service.Volumes[j])
-		})
-		document.Services[component.ID] = service
+// bindOwnerEnvironment binds the variables that receive the owner's identity
+// from this node's custody.
+func (o *osStandaloneComposeWorkloadOperations) bindOwnerEnvironment(
+	component architecturev2renderer.ApplicationDeliveryComponentDescriptor,
+	service *standaloneComposeService,
+) error {
+	if len(component.OwnerEnvironment) == 0 {
+		return nil
 	}
-	if len(assignedConfig) != len(bundle.ConfigFiles) {
-		return nil, nil, nil, errors.New("standalone config file is not bound to a workload volume")
+	owner, err := localevidence.LoadOwnerCustody(o.workspaceRoot)
+	if err != nil {
+		return fmt.Errorf("resolve workload owner identity: %w", err)
 	}
+	for key, field := range component.OwnerEnvironment {
+		_, hasPublic := component.Environment[key]
+		_, hasSecret := component.SecretEnvironment[key]
+		if key == "" || field != "email" || strings.TrimSpace(owner.PocketID.Email) == "" || hasPublic || hasSecret {
+			return errors.New("workload owner identity binding is invalid or ambiguous")
+		}
+		service.Environment[key] = strings.ReplaceAll(owner.PocketID.Email, "$", "$$")
+	}
+	return nil
+}
+
+// bindComponentHostTraits binds the rights a component resolves on this node:
+// identity, CI trust and the owner-enabled notify gateway. The document holds
+// the routing network the identity binding requires.
+func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+	component architecturev2renderer.ApplicationDeliveryComponentDescriptor,
+	facts standaloneComposeHostFacts,
+	document standaloneComposeDocument,
+	service *standaloneComposeService,
+	secretValues map[string]string,
+	configFiles map[string][]byte,
+) error {
+	if err := applyJellyfinSSOPlugin(component.JellyfinSSOPlugin, service, configFiles); err != nil {
+		return err
+	}
+	if err := applyHomeAssistantOIDC(o.workspaceRoot, bundle.Route.CoreModuleRef, component.HomeAssistantOIDC, service, configFiles); err != nil {
+		return err
+	}
+	if err := applyHomeIdentityAccess(o.workspaceRoot, bundle.Route.CoreModuleRef, document.Networks["stackkit-routing"], component.HomeIdentityAccess, service, configFiles); err != nil {
+		return err
+	}
+	if err := applyDevCIFabricTrust(o.workspaceRoot, bundle, component, service, configFiles); err != nil {
+		return err
+	}
+	if err := applyHomeAssistantNotify(component.HomeAssistantNotify, facts.notify, service, configFiles); err != nil {
+		return err
+	}
+	if err := applyPocketIDClientEnvironment(o.workspaceRoot, bundle, component, service, secretValues, configFiles); err != nil {
+		return err
+	}
+	return nil
+}
+
+// finishStandaloneComposeProject validates the host-bound companions, applies
+// the Full Local network and writes the Compose definition and its private
+// .env. Every render path ends here.
+func finishStandaloneComposeProject(
+	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
+	document standaloneComposeDocument,
+	secretValues map[string]string,
+	configFiles map[string][]byte,
+) ([]byte, []byte, map[string][]byte, error) {
 	if err := validateHomeAssistantMatterRuntime(bundle, &document, configFiles); err != nil {
 		return nil, nil, nil, err
 	}
@@ -1532,9 +1151,6 @@ func standaloneComposeKombifySessionEligible(moduleRef string) bool {
 		"stackkits-vaultwarden-runtime",
 		"stackkits-passbolt-runtime",
 		"stackkits-coolify-runtime",
-		"stackkits-runtipi-runtime",
-		"stackkits-dokploy-runtime",
-		"stackkits-komodo-runtime",
 		"stackkits-redroid-runtime",
 		"stackkits-ntfy-live-runtime":
 		return false
@@ -1644,6 +1260,25 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
 					if route.TLSIssuerRef != "" && !originServed {
 						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
+					}
+				}
+			}
+			// The Immich app sends a Hub-issued app credential in a custom
+			// header and has no TinyAuth cookie. Its requests go to the
+			// fail-closed lan-session middleware, which verifies the
+			// credential, its device and the route's groups; a stackkit-server
+			// that does not know app credentials there refuses them.
+			if route.Host != "" && accessgatetable.AppCredentialRouter(route.ModuleRef) {
+				appRouter := router + "-app-credential"
+				labels["traefik.http.routers."+appRouter+".entrypoints"] = entrypoint
+				labels["traefik.http.routers."+appRouter+".rule"] = accessgatetable.AppCredentialRule(rule)
+				labels["traefik.http.routers."+appRouter+".priority"] = "1500"
+				labels["traefik.http.routers."+appRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
+				labels["traefik.http.routers."+appRouter+".service"] = router
+				if route.TLSRequired {
+					labels["traefik.http.routers."+appRouter+".tls"] = "true"
+					if route.TLSIssuerRef != "" && !originServed {
+						labels["traefik.http.routers."+appRouter+".tls.certresolver"] = "stackkits"
 					}
 				}
 			}
@@ -1895,17 +1530,31 @@ func standaloneComposeReadableConfigFiles(bundle architecturev2renderer.Applicat
 	return readable
 }
 
-// StandaloneComposeDriftError reports that a persisted project file differs
-// from the authorized rendering. It is drift, not a failed observation: the
-// caller reports it as a typed difference, and an Advanced reconcile restores
-// the authorized files by re-applying the workload.
-type StandaloneComposeDriftError struct{ projectRef string }
+// StandaloneComposeDriftError reports an observed difference between the
+// running workload and the authorized rendering: a persisted project file, or
+// a complete Compose status readback that proves a changed service set, image
+// pin, container health or route. It is drift, not a failed observation: the
+// caller reports it as a typed difference, and a reconcile restores the
+// authorized workload by re-applying it. An unreadable status is never drift.
+type StandaloneComposeDriftError struct {
+	projectRef string
+	// code is empty for a changed project file.
+	code string
+	// detail names only authorized component IDs and is already bounded.
+	detail string
+}
 
 func (err *StandaloneComposeDriftError) Error() string {
+	if err.detail != "" {
+		return "standalone Compose runtime differs from the authorized workload: " + err.detail
+	}
 	return "standalone Compose runtime differs from the authorized workload"
 }
 func (err *StandaloneComposeDriftError) DriftSubject() string { return "runtime-configuration" }
 func (err *StandaloneComposeDriftError) DriftCode() string {
+	if err.code != "" {
+		return err.code
+	}
 	return "standalone-compose-runtime-changed"
 }
 func (err *StandaloneComposeDriftError) DriftProjectRef() string { return err.projectRef }

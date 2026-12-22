@@ -1,0 +1,92 @@
+{
+  "apiVersion": "stackkit.app-module/v3",
+  "moduleRef": "stackkits-cloudreve-runtime",
+  "workloadRef": "files",
+  "alternativeRef": "cloudreve",
+  "release": "4.18.0",
+  "entryComponent": "cloudreve",
+  "delivery": {
+    "contract": "opentofu-stage1",
+    "managedBy": "opentofu-stage1",
+    "resourcePrefix": "workload",
+    "noWait": false,
+    "adoptNoRecreate": false
+  },
+  "lifecycle": {
+    "requiredSafetyInit": [],
+    "optionalAppsetupRef": "setup/cloudreve-owner-bootstrap"
+  },
+  "route": {
+    "serviceRef": "files",
+    "targetPort": 5212,
+    "upstreamProtocol": "http",
+    "ingressAuth": "forward-auth",
+    "healthRef": "cloudreve-http",
+    "requiredPrivilege": "user",
+    "allowedExposures": [
+      "local",
+      "remote-private",
+      "public"
+    ]
+  },
+  "secrets": {},
+  "configFiles": [],
+  "backup": {
+    "volumes": [
+      {
+        "componentRef": "cloudreve",
+        "volumeRef": "data"
+      }
+    ],
+    "hookRef": "hook/quiesce-stop",
+    "probeRef": "probe/http-status"
+  },
+  "networks": {
+    "cloudreve-internal": {
+      "internal": true
+    }
+  },
+  "components": [
+    {
+      "id": "cloudreve",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "image": {
+        "ref": "docker.io/cloudreve/cloudreve:4.18.0",
+        "digest": "sha256:f7a464100bf6325e9ba58cb2b0ee60f9a24c58fc2eb90647720bc4b8f3cddd9a"
+      },
+      "dependsOn": [],
+      "environment": {},
+      "secretEnvironment": {},
+      "environmentFromRoute": {
+        "CR_SETTING_siteURL": "https-root-url"
+      },
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "data",
+          "target": "/cloudreve/data",
+          "class": "persistent",
+          "backup": true,
+          "readOnly": false
+        }
+      ],
+      "networks": [
+        "cloudreve-internal"
+      ],
+      "egress": false,
+      "health": {
+        "kind": "http",
+        "path": "/",
+        "port": 5212
+      },
+      "resources": {
+        "memoryLimit": "1g",
+        "memoryReservation": "128m"
+      },
+      "labels": {},
+      "traits": {}
+    }
+  ]
+}

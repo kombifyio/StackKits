@@ -32,7 +32,7 @@ import (
 	"golang.org/x/crypto/acme"
 )
 
-// BaseTLSOptions is the router's TLS policy (the Komodo control listener's
+// BaseTLSOptions is the router's TLS policy (the control listener's
 // minimum version); the public certificate is added to it.
 const BaseTLSOptions = "tls:\n  options:\n    stackkit-komodo:\n      minVersion: VersionTLS13\n      sniStrict: true\n"
 
@@ -384,9 +384,10 @@ func WriteRouterPolicy(workspace string, create bool) error {
 // partial policy. The router mounts the directory, not the file, and so sees
 // each replacement. The directory and the file belong to the identity signer,
 // which rewrites the policy after a renewal; the write is confined to the
-// directory, whose entry stays in the root-owned runtime directory. With
-// create the directory and file are created when missing (Apply); otherwise a
-// missing policy is left to the next Apply.
+// directory, whose entry stays in the core's runtime directory: root's, or the
+// workspace owner's where a normal account installed with sudo. With create the
+// directory and file are created when missing (Apply); otherwise a missing
+// policy is left to the next Apply.
 func writeRouterPolicy(workspace string, create bool, content []byte) error {
 	dir := filepath.Join(workspace, filepath.FromSlash(routerPolicyRelDir))
 	current, err := readRouterPolicy(dir)

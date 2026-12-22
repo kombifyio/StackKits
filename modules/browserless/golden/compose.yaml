@@ -1,0 +1,68 @@
+name: stackkit-dev-browser-testing-main
+services:
+    browserless:
+        image: ghcr.io/browserless/chromium:v2.66.0@sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429
+        restart: unless-stopped
+        logging:
+            driver: json-file
+            options:
+                max-file: "3"
+                max-size: 10m
+        oom_score_adj: -100
+        deploy:
+            resources:
+                limits:
+                    memory: 2g
+                    cpus: "2"
+                reservations:
+                    memory: 1g
+        environment:
+            CONCURRENT: "4"
+            HOST: 0.0.0.0
+            PORT: "3000"
+            TIMEOUT: "60000"
+            TOKEN: ${STACKKIT_SECRET_BROWSERLESS_TOKEN:?required}
+        networks:
+            - browserless-internal
+            - stackkit-routing
+            - stackkit-workload-egress
+        ports:
+            - 127.0.0.1::3000
+        labels:
+            io.stackkit.health-failure: blocking
+            io.stackkit.lifecycle: daemon
+            io.stackkit.remote-listener: "true"
+            io.stackkit.route.backend-pool-ref: dev-browser-testing-pool-aaaaaaaaaaaa
+            io.stackkit.route.core-module-ref: stackkits-basement-core-lite-runtime
+            io.stackkit.route.exposure: remote-private
+            io.stackkit.route.health-gate-ref: route-dev-browser-testing
+            io.stackkit.route.id: dev-browser-testing-remote-private
+            io.stackkit.route.path: /
+            io.stackkit.route.port: "443"
+            io.stackkit.route.protocol: https
+            io.stackkit.route.target-port: "3000"
+            io.stackkit.route.tls.issuer-ref: home-ca
+            io.stackkit.route.tls.min-version: "1.2"
+            io.stackkit.route.tls.mode: terminate-at-edge
+            io.stackkit.route.tls.owner-capability-ref: home-tls-owner
+            io.stackkit.route.tls.profile-ref: home-tls
+            io.stackkit.route.tls.required: "true"
+            io.stackkit.route.upstream-protocol: http
+            traefik.docker.network: stackkit-basement-core
+            traefik.enable: "true"
+            traefik.http.routers.stackkit-dev-browser-testing-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-browser-testing-remote.rule: Host(`dev-browser-testing.home.example`)
+            traefik.http.routers.stackkit-dev-browser-testing-remote.service: stackkit-dev-browser-testing
+            traefik.http.routers.stackkit-dev-browser-testing.entrypoints: websecure
+            traefik.http.routers.stackkit-dev-browser-testing.rule: Host(`dev-browser-testing.home.example`)
+            traefik.http.routers.stackkit-dev-browser-testing.tls: "true"
+            traefik.http.routers.stackkit-dev-browser-testing.tls.certresolver: stackkits
+            traefik.http.services.stackkit-dev-browser-testing.loadbalancer.server.port: "3000"
+            traefik.http.services.stackkit-dev-browser-testing.loadbalancer.server.scheme: http
+networks:
+    browserless-internal:
+        internal: true
+    stackkit-routing:
+        name: stackkit-basement-core
+        external: true
+    stackkit-workload-egress: {}

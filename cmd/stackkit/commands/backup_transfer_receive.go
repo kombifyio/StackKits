@@ -315,6 +315,23 @@ func readApplicationTransferAdmittedIntent(workspace, nonce string) (application
 // credential adoption (transfer-prepare). The grant binds the exact candidate
 // bytes and the source Owner; the candidate must keep this node's stack.
 func admitManagedApplicationTransferCandidate(cmd *cobra.Command, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonce string) (string, error) {
+	return admitManagedReceivingCandidate(cmd, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonce, func(baseline, candidate []byte, _ string) ([]string, error) {
+		return addedTransferWorkloads(baseline, candidate)
+	})
+}
+
+// admitManagedApplicationRelocationCandidate is the same admission for a
+// candidate that rewrites placement inside this StackSpec. It refuses an
+// addition or a removal.
+func admitManagedApplicationRelocationCandidate(cmd *cobra.Command, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonce string) (string, error) {
+	return admitManagedReceivingCandidate(cmd, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonce, proveApplicationRelocation)
+}
+
+// admitManagedReceivingCandidate persists one checked receiving candidate.
+// selectWorkloads runs before any intent is replaced: a transfer must only
+// add applications, and a relocation must be exactly the placement rewrite
+// onto this node.
+func admitManagedReceivingCandidate(cmd *cobra.Command, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonce string, selectWorkloads func(baseline, candidate []byte, localNode string) ([]string, error)) (string, error) {
 	candidateRaw, err := readAdvancedRegular(resolvePathFromWorkDir(workspace, candidatePath), maxAdvancedCandidateBytes, "receiving candidate StackSpec")
 	if err != nil {
 		return "", err
@@ -334,13 +351,17 @@ func admitManagedApplicationTransferCandidate(cmd *cobra.Command, workspace, can
 	// The candidate replaces exactly the intent it was authored from; a
 	// change since then is never overwritten.
 	if baseline.SpecHash != expectedSpec || baseline.SpecHash == candidate.SpecHash {
-		return "", errors.New("receiving intent changed since the candidate was authored, or the candidate adds nothing; nothing was received")
+		return "", errors.New("receiving intent changed since the candidate was authored, or the candidate is identical to it; nothing was received")
 	}
 	current, err := inspectNativeV2GeneratedAuthority(cmd.Context(), workspace, specFile)
 	if err != nil {
 		return "", err
 	}
 	stackID, err := applicationTransferPlanStackID(current.Plan.Canonical())
+	if err != nil {
+		return "", err
+	}
+	selected, err := selectWorkloads(baseline.Canonical, candidate.CanonicalStackSpec, current.Owner.Binding.NodeRef)
 	if err != nil {
 		return "", err
 	}
@@ -376,11 +397,7 @@ func admitManagedApplicationTransferCandidate(cmd *cobra.Command, workspace, can
 	// configuration the candidate was authored from; a candidate whose settings
 	// or profiles the compiler resolved differently is refused before the
 	// source is held.
-	added, err := addedTransferWorkloads(baseline.Canonical, candidate.CanonicalStackSpec)
-	if err != nil {
-		return "", restore(err)
-	}
-	configuration, err := restoreactivation.ApplicationTransferConfiguration(generated.Plan, added)
+	configuration, err := restoreactivation.ApplicationTransferConfiguration(generated.Plan, selected)
 	if err != nil {
 		return "", restore(err)
 	}
@@ -401,7 +418,6 @@ func generateApplicationTransferIntent(ctx context.Context, workspace string) er
 	machineOutputCommandActive = true
 	defer func() { machineOutputCommandActive = previous }()
 	gate := newArchitectureV2ExecutionGate()
-	gate.rejectV1 = true
 	handled, err := gate.preflight(workspace, specFile, architectureV2Generate, architectureV2ExecutionCLIOptions{context: ctx})
 	if err != nil {
 		return err

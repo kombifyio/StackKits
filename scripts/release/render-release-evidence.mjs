@@ -70,7 +70,7 @@ const REQUIRED_BROWSER_CHECK_ROUTES = {
   'pocketid-owner-passkey': { host: 'id.lab.home', paths: ['/setup', '/settings/account'] },
   'tinyauth-owner-session': { host: 'auth.lab.home', paths: ['/', '/logout'] },
   'photos-demo-content': { host: 'photos.lab.home', paths: ['/photos'] },
-  'files-demo-content': { host: 'files.lab.home', paths: ['/stackkit/files/session', '/home'] },
+  'files-demo-content': { host: 'files.lab.home', paths: ['/', '/home'] },
   'vault-auth-boundary': { host: 'vault.lab.home', paths: ['/'] },
 };
 

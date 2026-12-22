@@ -133,17 +133,6 @@ func RegisterHomeJoinedClient(ctx context.Context, root string, raw []byte, appr
 		return HomeJoinClient{}, err
 	}
 	now = now.UTC().Truncate(time.Second)
-	servers, err := loadHomeJoinedServers(root)
-	if err != nil {
-		return HomeJoinClient{}, errors.New("identity: this Authority has no joined servers")
-	}
-	index := slices.IndexFunc(servers.Servers, func(server homeJoinedServer) bool {
-		return server.Server.OwnerRef == request.ServerRef && !server.Removed && now.Before(server.ExpiresAt)
-	})
-	if index < 0 {
-		return HomeJoinClient{}, errors.New("identity: " + request.ServerRef + " is not a current joined server of this Authority")
-	}
-	server := servers.Servers[index].Server
 	address, err := homeIdentityAddress(root)
 	if err != nil {
 		return HomeJoinClient{}, err
@@ -152,14 +141,28 @@ func RegisterHomeJoinedClient(ctx context.Context, root string, raw []byte, appr
 	if err != nil {
 		return HomeJoinClient{}, err
 	}
-	inside := func(name, tree string) bool { return name == tree || strings.HasSuffix(name, "."+tree) }
-	if !slices.ContainsFunc(server.Hostnames, func(tree string) bool { return inside(request.TinyAuthHost, tree) }) {
-		return HomeJoinClient{}, errors.New("identity: the TinyAuth host lies outside the names the Owner approved for " + server.NodeRef)
-	}
-	for _, name := range append(homeJoinIdentityNames(address), loadHomeAuthorityHosts(root)...) {
-		if inside(request.TinyAuthHost, name) || inside(name, request.TinyAuthHost) {
-			return HomeJoinClient{}, errors.New("identity: the TinyAuth host cannot cover the Authority's name " + name)
+	// current runs before the step-up and again under the registry lock: the
+	// approval takes up to minutes.
+	current := func(now time.Time) (HomeJoinServer, error) {
+		servers, err := loadHomeJoinedServers(root)
+		if err != nil {
+			return HomeJoinServer{}, errors.New("identity: this Authority has no joined servers")
 		}
+		index := slices.IndexFunc(servers.Servers, func(server homeJoinedServer) bool {
+			return server.Server.OwnerRef == request.ServerRef && !server.Removed && now.Before(server.ExpiresAt)
+		})
+		if index < 0 {
+			return HomeJoinServer{}, errors.New("identity: " + request.ServerRef + " is not a current joined server of this Authority")
+		}
+		server := servers.Servers[index].Server
+		if refusal := homeJoinedHostRefusal(server, append(homeJoinIdentityNames(address), loadHomeAuthorityHosts(root)...), request.TinyAuthHost); refusal != "" {
+			return HomeJoinServer{}, errors.New("identity: the TinyAuth host " + refusal)
+		}
+		return server, nil
+	}
+	server, err := current(now)
+	if err != nil {
+		return HomeJoinClient{}, err
 	}
 	authorityBinding, err := localevidence.LoadBasementTinyAuthPocketIDBinding(root)
 	if err != nil {
@@ -182,6 +185,16 @@ func RegisterHomeJoinedClient(ctx context.Context, root string, raw []byte, appr
 		return HomeJoinClient{}, ErrHomeStepUpDenied
 	}
 	if err := approve(ctx, action, summary); err != nil {
+		return HomeJoinClient{}, err
+	}
+	// The approval took up to minutes: a server removed meanwhile gets no
+	// client, and a removal waits until this registration is complete.
+	release, err := localevidence.AcquireCustodyLock(root, homeJoinedServersPath, homeJoinedServersLockAttempts)
+	if err != nil {
+		return HomeJoinClient{}, err
+	}
+	defer release()
+	if server, err = current(time.Now().UTC()); err != nil {
 		return HomeJoinClient{}, err
 	}
 	client := HomeJoinClient{
