@@ -100,7 +100,7 @@ func RebindS3Target(workspace string, authority S3TargetAuthority, material S3Ta
 	record.Authority = authority
 	record.Signature = localevidence.OwnerPolicyStateSignature{}
 	payload, _ := json.Marshal(record)
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspace, payload)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspace, payload)
 	if err != nil {
 		return err
 	}

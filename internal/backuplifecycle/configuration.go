@@ -71,7 +71,7 @@ func (s *Service) Configure(ctx context.Context, input ConfigureInput) (Configur
 	if err := RequireSettledRuntimeControls(s.workspaceRoot, ""); err != nil {
 		return Configuration{}, err
 	}
-	owner, err := s.validateBinding(input.OwnerRef, input.AuthorityRef)
+	owner, err := s.validateBinding(input.OwnerRef, input.AuthorityRef, input.Lineage.Member)
 	if err != nil {
 		return Configuration{}, err
 	}
@@ -99,7 +99,7 @@ func (s *Service) Rebind(ctx context.Context, input ConfigureInput) (Configurati
 	if err := RequireSettledRuntimeControls(s.workspaceRoot, ""); err != nil {
 		return Configuration{}, false, err
 	}
-	owner, err := s.validateBinding(input.OwnerRef, input.AuthorityRef)
+	owner, err := s.validateBinding(input.OwnerRef, input.AuthorityRef, input.Lineage.Member)
 	if err != nil {
 		return Configuration{}, false, err
 	}
@@ -123,7 +123,7 @@ func (s *Service) Rebind(ctx context.Context, input ConfigureInput) (Configurati
 
 func (s *Service) configure(
 	ctx context.Context,
-	owner localevidence.OwnerCustody,
+	owner localevidence.LocalSigner,
 	input ConfigureInput,
 	binding normalizedBinding,
 	expectedRepository *RepositoryReceipt,
@@ -214,7 +214,7 @@ func (s *Service) repositoryStatus(ctx context.Context, configuration Configurat
 }
 
 func (s *Service) boundConfiguration(input StatusInput) (Configuration, error) {
-	if _, err := s.validateBinding(input.OwnerRef, input.AuthorityRef); err != nil {
+	if _, err := s.validateBinding(input.OwnerRef, input.AuthorityRef, input.Lineage.Member); err != nil {
 		return Configuration{}, err
 	}
 	binding, err := normalizeBinding(input.OwnerRef, input.AuthorityRef, input.Lineage, input.PolicyArtifact)
@@ -243,7 +243,7 @@ func InspectConfigurationBinding(workspaceRoot string, input StatusInput) (Confi
 		return Configuration{}, err
 	}
 	service := &Service{workspaceRoot: absolute}
-	if _, err := service.validateBinding(input.OwnerRef, input.AuthorityRef); err != nil {
+	if _, err := service.validateBinding(input.OwnerRef, input.AuthorityRef, input.Lineage.Member); err != nil {
 		return Configuration{}, err
 	}
 	binding, err := normalizeBinding(input.OwnerRef, input.AuthorityRef, input.Lineage, input.PolicyArtifact)

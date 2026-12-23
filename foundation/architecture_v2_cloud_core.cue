@@ -105,13 +105,14 @@ _architectureV2CloudStandaloneServiceControls: [
 ]
 
 // The joined Cloud core of a Modern Homelab runs on the Cloud member only:
-// Traefik, the socket proxy and stackkit-server with the remote Access Gate.
-// Identity, the hub, PaaS management and Kopia stay with Home, so none of
-// their components, endpoints, listeners or controls exist here.
+// Traefik, the socket proxy, stackkit-server with the remote Access Gate and,
+// since B1, the Cloud server's own Kopia for the applications placed on it.
+// Identity, the hub and PaaS management stay with Home, so none of their
+// components, endpoints, listeners or controls exist here.
 _architectureV2CloudCoreJoinedComponents: list.Concat([[
 	for component in _architectureV2CloudCoreBaseComponents
 	if component.id == "router" || component.id == "socket-proxy" {component},
-], [_architectureV2StackKitServerComponent]])
+], [_architectureV2StackKitServerComponent, _architectureV2LocalKopiaComponent & {_networkRef: "cloud-backup"}]])
 
 // #WorkloadAlternativeV2 requires a route endpoint. The gate endpoint names the
 // Access Gate listener, admits only remote-private, which a Modern Homelab
@@ -153,6 +154,7 @@ _architectureV2CloudJoinedServiceControls: [
 	},
 ]
 
-// The joined core reads only the compiler-owned route list (the input keeps
-// its catalog name); it has no Kopia source and no TinyAuth.
-_architectureV2CloudJoinedCoreRenderInputs: _architectureV2TinyAuthRouteACLInputs
+// The joined core reads the compiler-owned route list (the input keeps its
+// catalog name) and the compiler-owned Kopia source of its own node; it has
+// no TinyAuth.
+_architectureV2CloudJoinedCoreRenderInputs: _architectureV2CoreComposeRenderInputs

@@ -64,11 +64,11 @@ _architectureV2CloudStandaloneCoreComputeProfiles: {
 // any Basement core profile may run beside it. It is experimental until a
 // Modern lane run applies it, like the federation agent profile.
 _architectureV2CloudJoinedCoreComputeProfile: #ModuleComputeProfileV2 & {
-	description: "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home."
+	description: "Cloud member routing, the remote Access Gate and the local backup agent of a Modern Homelab: Traefik, the socket proxy, the StackKits server and Kopia for this server's application volumes. Identity, the hub and PaaS management stay on Home."
 	maturity:    "experimental", executable: true, realization: "apply-ready"
 	hostFloor: {minCpuCores: 1, minRamGB: 1, minStorageGB: 10}
 	recommended: {cpuCores: 1, ramGB: 1, storageGB: 10}
-	components: ["router", "socket-proxy", "stackkit-server"]
+	components: ["router", "socket-proxy", "stackkit-server", "kopia-agent"]
 	degradations: ["paas-management-omitted"]
 	provenance: {
 		hostFloor:   _architectureV2PolicyFloorProvenance

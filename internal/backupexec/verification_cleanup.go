@@ -27,7 +27,7 @@ func cleanupCloudVerificationRestore(ctx context.Context, policy localbackuppoli
 	if _, err := localbackuppolicy.ArtifactBytes(policy); err != nil {
 		return err
 	}
-	if policy.Source.CoreModuleRef != localbackuppolicy.CloudCoreModuleRef {
+	if !localbackuppolicy.IsCloudCore(policy.Source.CoreModuleRef) {
 		return errors.New("cleanup requires the exact Cloud backup source")
 	}
 	client, container, err := inspectDockerV2SourceRuntime(ctx, newClient, policy.SourceProjection())

@@ -18,6 +18,7 @@ func RefusedStackSpecFields(err error) []string {
 		for _, ref := range decision.SettlementPolicyRefs() {
 			fields = append(fields, "access."+ref+".exposure")
 		}
+		fields = append(fields, decision.retiredFields...)
 	}
 	var refusal cueerrors.Error
 	if errors.As(err, &refusal) {

@@ -74,16 +74,19 @@ func (s *Service) ready(ctx context.Context) error {
 	return nil
 }
 
-func (s *Service) validateBinding(ownerRef, authorityRef string) (localevidence.OwnerCustody, error) {
-	owner, err := localevidence.LoadOwnerCustody(s.workspaceRoot)
+func (s *Service) validateBinding(ownerRef, authorityRef string, member bool) (localevidence.LocalSigner, error) {
+	owner, err := localevidence.LoadLocalSigner(s.workspaceRoot)
 	if err != nil {
-		return localevidence.OwnerCustody{}, err
+		return localevidence.LocalSigner{}, err
 	}
 	if ownerRef != owner.OwnerRef {
-		return localevidence.OwnerCustody{}, errors.New("backuplifecycle: owner reference differs from local custody")
+		return localevidence.LocalSigner{}, errors.New("backuplifecycle: owner reference differs from local custody")
 	}
-	if authorityRef == "" || authorityRef != owner.Trust.HumanAuthorityRef {
-		return localevidence.OwnerCustody{}, errors.New("backuplifecycle: authority reference differs from local owner trust")
+	if authorityRef == "" || authorityRef != owner.AuthorityRef {
+		return localevidence.LocalSigner{}, errors.New("backuplifecycle: authority reference differs from local owner trust")
+	}
+	if member != owner.Member {
+		return localevidence.LocalSigner{}, errors.New("backuplifecycle: member lineage differs from local custody")
 	}
 	return owner, nil
 }

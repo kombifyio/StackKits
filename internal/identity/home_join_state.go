@@ -24,6 +24,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
 // The verification state of a joined server (homelab identity target §4,
@@ -96,6 +97,10 @@ type homeJoinedStateClaims struct {
 	// and the names the Owner approved for each: a joined server admits
 	// another server's names into its LAN resolver only as listed here.
 	Servers map[string]homeJoinedStateServer `json:"servers"`
+	// RecoveryRecipient is the Owner-signed public recovery key of the
+	// homelab, as the host wrote it. Its reader checks the Owner's signature:
+	// the issuer key of this state is not enough to redirect a backup.
+	RecoveryRecipient json.RawMessage `json:"recoveryRecipient,omitempty"`
 }
 
 // homeJoinedStateServer is one current joined server in the state: its
@@ -303,6 +308,11 @@ func signHomeJoinedState(root string, server homeJoinedServer, now time.Time) (s
 	}
 	if groups, groupsErr := loadHomeAccountGroups(root); groupsErr == nil && now.Sub(groups.RefreshedAt) <= homeAccountGroupsMaxAge {
 		claims.Groups, claims.GroupsRefreshedAt = groups.Accounts, groups.RefreshedAt.Unix()
+	}
+	if raw, readErr := localevidence.ReadHomeRecoveryRecipient(root); readErr == nil {
+		if _, parseErr := localevidence.ParseHomeRecoveryRecipient(raw); parseErr == nil {
+			claims.RecoveryRecipient = raw
+		}
 	}
 	slices.Sort(claims.RevokedDevices)
 	slices.Sort(claims.RevokedAccounts)

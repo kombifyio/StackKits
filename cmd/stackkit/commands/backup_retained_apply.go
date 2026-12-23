@@ -264,6 +264,17 @@ func (r *nativeV2RetainedApply) onOwnerNode(siteRefs, nodeRefs []string) bool {
 		len(nodeRefs) == 1 && nodeRefs[0] == r.owner.Binding.NodeRef
 }
 
+// plan is the resolved plan of the retained Apply. LoadRetainedApply refuses an
+// Apply that keeps none.
+func (r *nativeV2RetainedApply) plan() []byte {
+	for _, artifact := range r.artifacts {
+		if artifact.OwnerKind == "plan" {
+			return artifact.Content
+		}
+	}
+	return nil
+}
+
 // backupPolicy reads the one source policy the applied kit core owns on this
 // node, under the same selection rule as nativeV2BackupPolicyRequirement.
 func (r *nativeV2RetainedApply) backupPolicy() (localbackuppolicy.Policy, error) {

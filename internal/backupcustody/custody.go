@@ -56,7 +56,7 @@ type Custody struct {
 // returned bytes are a short-lived copy owned by the caller; call Clear as
 // soon as the Kopia invocation has consumed them.
 func Establish(workspaceRoot string) (Custody, []byte, error) {
-	owner, err := localevidence.LoadOwnerCustody(workspaceRoot)
+	owner, err := localevidence.LoadLocalSigner(workspaceRoot)
 	if err != nil {
 		return Custody{}, nil, err
 	}
@@ -130,7 +130,7 @@ func Establish(workspaceRoot string) (Custody, []byte, error) {
 	if err != nil {
 		return Custody{}, nil, errors.New("backupcustody: encode owner-bound metadata")
 	}
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspaceRoot, signingBytes)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspaceRoot, signingBytes)
 	if err != nil {
 		return Custody{}, nil, fmt.Errorf("backupcustody: sign owner-bound metadata: %w", err)
 	}
@@ -170,7 +170,7 @@ func Establish(workspaceRoot string) (Custody, []byte, error) {
 // Load verifies the current owner binding, owner signature, private-file mode,
 // and passphrase digest before returning a fresh caller-owned byte slice.
 func Load(workspaceRoot string) (Custody, []byte, error) {
-	owner, err := localevidence.LoadOwnerCustody(workspaceRoot)
+	owner, err := localevidence.LoadLocalSigner(workspaceRoot)
 	if err != nil {
 		return Custody{}, nil, err
 	}
@@ -254,7 +254,7 @@ func Load(workspaceRoot string) (Custody, []byte, error) {
 	if err != nil {
 		return Custody{}, nil, errors.New("backupcustody: encode metadata for verification")
 	}
-	if err := localevidence.VerifyOwnerPolicyState(workspaceRoot, signingBytes, record.Signature); err != nil {
+	if err := localevidence.VerifyLocalPolicyState(workspaceRoot, signingBytes, record.Signature); err != nil {
 		return Custody{}, nil, errors.New("backupcustody: owner signature does not verify")
 	}
 	actualDigest := secretDigest(secret)

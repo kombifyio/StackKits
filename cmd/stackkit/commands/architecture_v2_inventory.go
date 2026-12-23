@@ -98,10 +98,11 @@ func readArchitectureV2Inventory(wd, explicit string) ([]byte, error) {
 	return data, err
 }
 
-// measuredCapacityFacts are the host size facts a workload removal reads from
-// the generated plan instead of the host: a removal only takes capacity back,
-// so more or less RAM, CPU or disk since the last generate cannot make it
-// unsafe. Every other fact is still compared.
+// measuredCapacityFacts are the host size facts a workload removal and a
+// verify read from the generated plan instead of the host. A removal only
+// takes capacity back, and verify changes nothing, so more or less RAM, CPU
+// or disk since the last generate cannot make either unsafe. Apply still
+// measures these facts fresh. Every other fact is still compared.
 var measuredCapacityFacts = []string{"cpuCores", "ramGB", "storageGB"}
 
 // inventoryForGeneratedPlan retains the generated local free-space sample for

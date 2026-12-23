@@ -60,7 +60,7 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	}
 	defer func() { _ = heldRoot.Close() }()
 	workspace = heldRoot.Name()
-	if options.readOnly {
+	if options.readOnly && !(options.backup && isModernCloudMember(workspace)) {
 		if err := localevidence.RequireCurrentOwnerKey(workspace); err != nil {
 			return nativeV2AppliedAuthority{}, err
 		}
@@ -144,7 +144,7 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 		return nativeV2AppliedAuthority{}, err
 	}
 
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	owner, member, err := nativeV2LocalOwner(workspace, options)
 	if err != nil {
 		return nativeV2AppliedAuthority{}, fmt.Errorf("verify local owner custody: %w", err)
 	}
@@ -178,7 +178,13 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
 	}
-	if ownerSummary.OwnerRef != owner.OwnerRef {
+	if member {
+		// The member summary names the Home owner it verifies under and the
+		// member's own binding; the local records are the member's.
+		if ownerSummary.Member == nil || ownerSummary.Member.Binding != owner.Binding {
+			return nativeV2AppliedAuthority{}, errors.New("offline member verification differs from local custody")
+		}
+	} else if ownerSummary.OwnerRef != owner.OwnerRef {
 		return nativeV2AppliedAuthority{}, errors.New("offline owner verification differs from local custody")
 	}
 	applyReceiptHash, err := currentApplyReceiptHash(workspace, transaction, verifiedApply)
@@ -194,9 +200,31 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 			ApplyResultHash:       verifiedApply.ResultHash(), ApplyReceiptHash: applyReceiptHash,
 			OwnerBindingDigest: ownerSummary.OwnerBindingDigest,
 			PocketIDSubject:    ownerSummary.PocketIDSubject,
+			Member:             member,
 		},
 		Manifest: manifest, Receipt: receipt, Owner: owner,
 		AppliedWorkloads:     verifiedApply.Summary().AppliedWorkloads,
 		AppliedRequestDigest: verifiedApply.Summary().AppliedRequestDigest,
 	}, nil
+}
+
+// nativeV2LocalOwner is the custody the local lifecycle records of this
+// server are bound to. It is the Owner custody, except for the backup
+// commands on the Cloud member of a Modern Homelab (brief B1), which bind to
+// the member's own local signer: its member key signs the backup records and
+// no Owner authority is granted. Every other command on a member fails as
+// before.
+func nativeV2LocalOwner(workspace string, options nativeV2InspectionOptions) (localevidence.OwnerCustody, bool, error) {
+	owner, err := localevidence.LoadOwnerCustody(workspace)
+	if err == nil || !options.backup || !isModernCloudMember(workspace) {
+		return owner, false, err
+	}
+	signer, signerErr := localevidence.LoadLocalSigner(workspace)
+	if signerErr != nil {
+		return localevidence.OwnerCustody{}, false, signerErr
+	}
+	return localevidence.OwnerCustody{
+		OwnerRef: signer.OwnerRef, KeyID: signer.KeyID, Binding: signer.Binding,
+		Trust: localevidence.TrustProfile{HumanAuthorityRef: signer.AuthorityRef},
+	}, true, nil
 }

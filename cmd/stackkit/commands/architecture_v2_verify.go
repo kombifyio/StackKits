@@ -682,8 +682,15 @@ func verifyArchitectureV2OwnerCustody(workspaceRoot string) (architectureV2Owner
 		if evidenceErr != nil {
 			return architectureV2OwnerVerifySummary{}, localevidence.LocalBinding{}, fmt.Errorf("verify member evidence custody: %w", evidenceErr)
 		}
+		digest, digestOK := localevidence.MemberEvidenceDigest(evidence.Key.KeyID)
+		if !digestOK {
+			return architectureV2OwnerVerifySummary{}, localevidence.LocalBinding{}, errors.New("verify member evidence custody: the member key is not a sha256 fingerprint")
+		}
 		return architectureV2OwnerVerifySummary{
 			OwnerRef: evidence.Custody.Verifier.OwnerRef, KeyID: evidence.Custody.Verifier.KeyID,
+			// The backup of this server is bound to its member key. It has no
+			// sign-in account of its own.
+			OwnerBindingDigest: digest,
 			Member: &architectureV2MemberVerifySummary{
 				Binding: evidence.Custody.Binding, EvidenceKeyID: evidence.Key.KeyID,
 				CertificateValidUntil: evidence.Certificate.ValidUntil.Format(time.RFC3339),

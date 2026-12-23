@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 )
 
 const privilegedRouteOwnerDecisionReason = "privileged_route_owner_decision_required"
@@ -17,6 +18,10 @@ type PrivilegedRouteOwnerDecision struct {
 	// settlementRefs are every refused policy, uncapped and unfiltered: the
 	// settlement of the stored intent must cover each of them at once.
 	settlementRefs []string
+
+	// retiredFields are the settings of the stored intent that a later release
+	// retired, sorted. The settlement replaces them as well.
+	retiredFields []string
 }
 
 // SettlementPolicyRefs returns every access policy the refusal names, sorted.
@@ -36,17 +41,30 @@ func (e *PrivilegedRouteOwnerDecision) ActionableError() actionableerror.Contrac
 	if len(e.accessPolicyRefs) > 0 {
 		message = "Privileged access policies without owner opt-in: " + strings.Join(e.accessPolicyRefs, ", ") + "."
 	}
-	detail := actionableerror.New("stackkit_command_failed", privilegedRouteOwnerDecisionReason, message, []string{
+	guidance := []string{
 		"The owner can choose local-only administration, without opting in to remote access.",
 		"Keeping public administration requires an explicit owner decision and a policy that enforces enrolled-device authentication and owner step-up for human access.",
 		"Until the owner decides, the saved intent accepts only the settlement of these policies; every other change is refused.",
-	}, false)
+	}
+	if len(e.retiredFields) > 0 {
+		guidance = append(guidance, "The saved intent also holds settings this release has retired. The settlement replaces them too: remove lanStepDown from every access policy, then let `stackkit migrate --bootstrap-level` complete the settled StackSpec.")
+	}
+	detail := actionableerror.New("stackkit_command_failed", privilegedRouteOwnerDecisionReason, message, guidance, false)
 	detail.AccessPolicyRefs = slices.Clone(e.accessPolicyRefs)
 	return detail
 }
 
+// privilegedRouteOwnerDecision reports that privileged policies without the
+// owner opt-in are what keeps spec from being accepted: with the opt-in alone
+// it is CUE-valid. Settings a later release retired (lanStepDown and
+// applicationDefault) hold no decision and do not hide that one; any other
+// defect of the stored intent does.
 func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byte, spec StackSpecV2) *PrivilegedRouteOwnerDecision {
-	access, _ := spec["access"].(map[string]any)
+	current, retiredFields, err := stackspecmigration.WithoutRetiredSettings(spec)
+	if err != nil {
+		return nil
+	}
+	access, _ := current["access"].(map[string]any)
 	if len(access) == 0 {
 		return nil
 	}
@@ -80,7 +98,7 @@ func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byt
 	if diagnosticAccess == nil {
 		return nil
 	}
-	diagnosticSpec := maps.Clone(spec)
+	diagnosticSpec := StackSpecV2(maps.Clone(current))
 	diagnosticSpec["access"] = diagnosticAccess
 	diagnosticJSON, err := json.Marshal(diagnosticSpec)
 	if err != nil || requireSessionScopableDomain(diagnosticSpec) != nil {
@@ -94,5 +112,6 @@ func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byt
 	return &PrivilegedRouteOwnerDecision{
 		accessPolicyRefs: refs[:min(actionableerror.MaxAccessPolicyRefs, len(refs))],
 		settlementRefs:   settlementRefs,
+		retiredFields:    retiredFields,
 	}
 }

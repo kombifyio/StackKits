@@ -168,7 +168,7 @@ func readSignedRecord(workspace, relative string, maxBytes int64, record any, si
 	signed := *signature
 	*signature = localevidence.OwnerPolicyStateSignature{}
 	payload, _ := json.Marshal(record)
-	if err := localevidence.VerifyOwnerPolicyState(workspace, payload, signed); err != nil {
+	if err := localevidence.VerifyLocalPolicyState(workspace, payload, signed); err != nil {
 		return err
 	}
 	*signature = signed
@@ -190,7 +190,7 @@ func decodeStrictRecord(raw []byte, record any) error {
 func writeSignedRecord(workspace, relative string, record any, signature *localevidence.OwnerPolicyStateSignature, create bool) error {
 	*signature = localevidence.OwnerPolicyStateSignature{}
 	payload, _ := json.Marshal(record)
-	signed, err := localevidence.SignOwnerPolicyState(workspace, payload)
+	signed, err := localevidence.SignLocalPolicyState(workspace, payload)
 	if err != nil {
 		return err
 	}

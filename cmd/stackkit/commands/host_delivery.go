@@ -82,7 +82,7 @@ key still opens deliveries issued before the rotation for at most their
 						return err
 					}
 				}
-				statement, err := hostcustody.RecipientStatement(store, challenge, now)
+				statement, err := nodeRecipientStatement(workspace, challenge, now)
 				if err != nil {
 					return err
 				}

@@ -21,9 +21,10 @@ import (
 )
 
 // A Modern Homelab backs up its Home server locally like a Basement Kit
-// (brief B1a). Its Cloud server holds no Owner custody, and every local backup
-// record is signed with the Owner key, so the Cloud is not backed up until B1
-// gives it member-signed records and a backup runtime in the joined core.
+// (brief B1a). Its Cloud server holds no Owner custody: since brief B1 it
+// backs up the applications placed on it with the Kopia of its joined core,
+// and signs its local backup records with its own member key. A Cloud member
+// without a member key (not yet certified by Home) is not backed up.
 const (
 	reasonModernCloudBackupNotAvailable = "modern_cloud_backup_not_available"
 	reasonModernLifecycleUnsupported    = "modern_lifecycle_unsupported"
@@ -63,7 +64,7 @@ func isModernCloudBackupError(err error) bool {
 // names another kit keeps its existing behaviour; a member whose kit cannot be
 // read is refused, because nothing proves it is not a Modern Cloud server.
 func requireModernBackupSource(workspace, requestedSpec string) error {
-	if !architectureV2WorkspaceIsMember(workspace) {
+	if !architectureV2WorkspaceIsMember(workspace) || isModernCloudMember(workspace) {
 		return nil
 	}
 	if kit, err := workspaceKitForSpec(workspace, requestedSpec); err == nil && kit != productkits.Modern {
@@ -91,13 +92,14 @@ func workspaceKitForSpec(workspace, requestedSpec string) (string, error) {
 	return "", fmt.Errorf("%s has no StackKit identity", loaded.DisplayPath)
 }
 
-// modernHomeBackupAdmission marks the backup commands that run on the Home
-// node of a Modern Homelab: ensure, configure, run, status, schedule, staged
-// restore and its abandonment, the photo copy that belongs to every backup run,
-// and the reading callers (stackkit status, Verify, the backup digest). Every
-// other caller of the backup authority, for example transfers, drives, attached
-// targets, restore drills or restore activation, keeps the refusal there
-// (closed by default).
+// modernHomeBackupAdmission marks a backup caller that a Modern Homelab admits
+// explicitly. On Home those are ensure, configure, run, status, schedule,
+// staged restore and its abandonment, the photo copy that belongs to every
+// backup run, the reading callers (stackkit status, Verify, the backup
+// digest), and attaching Home's own off-site store, copying to it and reading
+// that store. On the Cloud member they are the local backup, its schedule and
+// status, a staged restore, the attached store and the copy. Every other
+// caller stays refused (closed by default), restore activation on both.
 type modernHomeBackupAdmission struct{}
 
 func admitModernHomeBackup(ctx context.Context) context.Context {
@@ -133,17 +135,77 @@ func nativeV2BackupWorkloadsOnNode(plan generationartifact.VerifiedPlan, siteRef
 
 // guardModernCloudBackupCommand refuses every backup subcommand on the Cloud
 // member of a Modern Homelab before it reaches Owner custody or systemd,
-// except the ones that need no workspace. B1 opens what the member may run.
+// except the ones that need no workspace. A certified member may run only the
+// backup commands B1 admits; every other backup command keeps the closed
+// refusal. A member without a certified key stays modern_cloud_backup_not_available,
+// except backup target restore, which runs before the first Apply.
 func guardModernCloudBackupCommand(cmd *cobra.Command) error {
 	if cmd == backupCmd {
 		return nil
+	}
+	if openingSealedRepositoryKey(cmd) && architectureV2WorkspaceIsMember(getWorkDir()) {
+		return errors.New("the Owner's recovery key does not go to the Cloud server; open this copy on Home")
 	}
 	for current := cmd; current != nil && current != backupCmd; current = current.Parent() {
 		if current.Parent() == backupCmd && (current.Name() == "init" || current.Name() == "emergency-restore") {
 			return nil
 		}
 	}
-	return requireModernBackupSource(getWorkDir(), specFile)
+	if err := requireModernBackupSource(getWorkDir(), specFile); err != nil {
+		// A Cloud member brings its application volumes back before the first
+		// Apply, including one whose member key is not certified yet.
+		if restoringCloudMemberVolumes(cmd) && architectureV2WorkspaceIsMember(getWorkDir()) {
+			return nil
+		}
+		return err
+	}
+	if isModernCloudMember(getWorkDir()) && !modernCloudMemberBackupAllowed(cmd) {
+		return errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")
+	}
+	return nil
+}
+
+// openingSealedRepositoryKey is backup target open-key. It runs on Home only.
+func openingSealedRepositoryKey(cmd *cobra.Command) bool {
+	parent := cmd.Parent()
+	return cmd.Name() == "open-key" && parent != nil && parent.Name() == "target" && parent.Parent() == backupCmd
+}
+
+// restoringCloudMemberVolumes is backup target restore, which a Cloud member
+// runs before its first Apply.
+func restoringCloudMemberVolumes(cmd *cobra.Command) bool {
+	parent := cmd.Parent()
+	return cmd.Name() == "restore" && parent != nil && parent.Name() == "target" && parent.Parent() == backupCmd
+}
+
+// modernCloudMemberBackupAllowed is the backup surface B1 admits on a
+// certified Cloud member: local backup, its schedule, status, the attached
+// store and the copy to it, a staged restore, and
+// bringing the application volumes back from the remote copy.
+func modernCloudMemberBackupAllowed(cmd *cobra.Command) bool {
+	for current := cmd; current != nil; current = current.Parent() {
+		parent := current.Parent()
+		if parent == nil {
+			return false
+		}
+		if parent == backupCmd {
+			switch current.Name() {
+			case "configure", "status", "run", "ensure", "schedule", "restore":
+				return true
+			default:
+				return false
+			}
+		}
+		if parent.Parent() == backupCmd && parent.Name() == "target" {
+			switch current.Name() {
+			case "import", "recipient", "status", "copy", "restore":
+				return true
+			default:
+				return false
+			}
+		}
+	}
+	return false
 }
 
 func init() {
@@ -186,7 +248,18 @@ func verifyArchitectureV2LocalBackupState(
 		return architectureV2OwnerVerifySummary{}, nil, localApplyCustodyError(err)
 	}
 	if local.member != nil {
-		return architectureV2OwnerVerifySummary{}, nil, newModernCloudBackupError()
+		// The Cloud member backs up its own applications with the Kopia of
+		// its joined core (brief B1): verify its member custody and, when
+		// live, the joined core it runs.
+		if !isModernCloudMember(workspaceRoot) {
+			return architectureV2OwnerVerifySummary{}, nil, newModernCloudBackupError()
+		}
+		ownerSummary, localBinding, err := verifyArchitectureV2OwnerCustody(workspaceRoot)
+		if err != nil || offline {
+			return ownerSummary, nil, err
+		}
+		runtime, err := verifyArchitectureV2JoinedCloudState(ctx, workspaceRoot, appliedRequest, localBinding)
+		return ownerSummary, runtime, err
 	}
 	ownerSummary, localBinding, err := verifyArchitectureV2OwnerCustody(workspaceRoot)
 	if err != nil {
@@ -220,7 +293,7 @@ func architectureV2ModernLocalBackup(ctx context.Context, workspaceRoot string, 
 		Owner: architectureV2ModernOwnerLocalBackup, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef,
 		Status: architectureV2ModernOwnerNotBackedUp,
 	}
-	if architectureV2WorkspaceIsMember(workspaceRoot) {
+	if architectureV2WorkspaceIsMember(workspaceRoot) && !isModernCloudMember(workspaceRoot) {
 		summary.Message = modernCloudBackupMessage
 		return summary
 	}
@@ -263,10 +336,11 @@ func architectureV2ModernLocalBackup(ctx context.Context, workspaceRoot string, 
 }
 
 // refuseModernRestoreActivation refuses the live activation of a staged
-// restore, and its recovery, on a Modern Homelab before any snapshot or lock.
-// Its restore authority knows the Basement and Cloud Kit cores only and reads
-// the whole plan, not the node's part; a staged restore still runs, and the
-// staged data can be abandoned. Activation checks the loaded plan again.
+// restore, and its recovery, on both servers of a Modern Homelab before any
+// snapshot or lock. Its restore authority knows the Basement and Cloud Kit
+// cores only and reads the whole plan, not the node's part; a staged restore
+// still runs, and the staged data can be abandoned. Activation checks the
+// loaded plan again.
 func refuseModernRestoreActivation(workspace string) error {
 	if err := requireModernBackupSource(workspace, specFile); err != nil {
 		return err

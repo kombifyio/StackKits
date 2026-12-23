@@ -27,6 +27,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeobservation"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/spf13/cobra"
@@ -429,7 +430,7 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	}
 	// Deny unsupported application data operations from the verified current
 	// delivery contract before opening Kopia or reading a historical checkpoint.
-	generated, err := inspectNativeV2GeneratedAuthority(ctx, workspace, requestedSpec)
+	generated, err := inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{backup: true})
 	if err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
@@ -563,9 +564,19 @@ func verifyNativeV2CurrentRuntime(
 	if err != nil {
 		return backuplifecycle.RestoreVerification{}, err
 	}
+	// A member backup is bound to member:<site>/<node>. Verify still names
+	// the Home owner; the member binding is what has to match the record.
+	boundOwner := owner.OwnerRef
+	if current.Lineage.Member {
+		if owner.Member == nil {
+			boundOwner = ""
+		} else {
+			boundOwner = localevidence.MemberLocalOwnerRef(owner.Member.Binding)
+		}
+	}
 	if runtime == nil || runtime.Status != "ready" ||
 		runtime.ServiceCount == 0 || runtime.ProbeCount == 0 ||
-		owner.OwnerRef != current.OwnerRef ||
+		boundOwner != current.OwnerRef ||
 		owner.OwnerBindingDigest != current.Lineage.OwnerBindingDigest ||
 		owner.PocketIDSubject != current.Lineage.PocketIDSubject {
 		return backuplifecycle.RestoreVerification{}, errors.New("native v2 restore post-verifier did not prove the current local service and Owner closure")
@@ -577,7 +588,7 @@ func verifyNativeV2CurrentRuntime(
 	}
 	return backuplifecycle.RestoreVerification{
 		APIVersion:         "stackkit.local-backup-restore-verification/v1",
-		OwnerRef:           owner.OwnerRef,
+		OwnerRef:           boundOwner,
 		OwnerBindingDigest: owner.OwnerBindingDigest,
 		PocketIDSubject:    owner.PocketIDSubject,
 		PlanHash:           current.Lineage.Binding.PlanHash,
@@ -591,7 +602,8 @@ var loadNativeV2RestoreAppliedRequest = loadArchitectureV2AppliedRuntimeRequest
 // nativeV2RestoreAppliedRequests supplies the live Cloud core post-verifier
 // with the sealed request of the verified Apply, exactly as `stackkit verify`
 // does; a zero-value request fails its own validation (kombify-StackKits-v6jg).
-// The Basement live verifier reads its runtime custody instead.
+// That core is Cloud Kit, and the Cloud server of a Modern Homelab. The
+// Basement live verifier, including Home, reads its runtime custody instead.
 func nativeV2RestoreAppliedRequests(
 	ctx context.Context,
 	workspace string,
@@ -602,7 +614,7 @@ func nativeV2RestoreAppliedRequests(
 	if err != nil {
 		return nil, err
 	}
-	if kitSlug != "cloud-kit" {
+	if kitSlug != "cloud-kit" && !(architectureV2ModernPlan(plan) && architectureV2WorkspaceIsMember(workspace)) {
 		return nil, nil
 	}
 	request, err := loadNativeV2RestoreAppliedRequest(ctx, workspace, plan, manifest)
@@ -781,7 +793,7 @@ func nativeV2BackupPolicyRequirement(
 			candidate.ExecutionClass != generationartifact.ApplyExecutionClassArtifactOnly {
 			continue
 		}
-		if candidate.ModuleRef != localbackuppolicy.CoreModuleRef && candidate.ModuleRef != localbackuppolicy.CloudCoreModuleRef {
+		if candidate.ModuleRef != localbackuppolicy.CoreModuleRef && !localbackuppolicy.IsCloudCore(candidate.ModuleRef) {
 			continue
 		}
 		if len(candidate.SiteRefs) != 1 || candidate.SiteRefs[0] != siteRef ||

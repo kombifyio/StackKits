@@ -105,7 +105,7 @@ func NewV2OffsiteEngineForPolicy(exec SecretExecutor, policy localbackuppolicy.P
 	if err != nil {
 		return V2Engine{}, err
 	}
-	if policy.Source.CoreModuleRef != localbackuppolicy.CloudCoreModuleRef || policy.Runtime.NetworkMode != "outbound-no-peer" {
+	if !localbackuppolicy.IsCloudCore(policy.Source.CoreModuleRef) || policy.Runtime.NetworkMode != "outbound-no-peer" {
 		return V2Engine{}, fmt.Errorf("offsite Kopia requires the governed Cloud outbound profile")
 	}
 	engine, err := newV2EngineForHeldPolicy(exec, policy)

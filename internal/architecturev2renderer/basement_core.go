@@ -593,7 +593,7 @@ func validateClosedLocalCoreUnitOutputs(unit RenderUnit, contract RendererContra
 		!containsExact(unit.LogicalNodeRefs(), nodeRef) {
 		return nil, fail(ErrInvalidPlan, path+".instances", "%s requires one exact node-local target", profile.displayName)
 	}
-	if err := validateClosedLocalCoreInputs(unit, path, profile.displayName, profile.moduleID, true); err != nil {
+	if err := validateClosedLocalCoreInputs(unit, path, profile.displayName, profile.moduleID, true, true); err != nil {
 		return nil, err
 	}
 	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||

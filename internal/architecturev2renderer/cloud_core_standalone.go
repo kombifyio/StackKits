@@ -104,7 +104,7 @@ func renderCloudCoreUnit(ctx context.Context, unit RenderUnit, contract Renderer
 		return nil, fail(ErrInvalidPlan, path+".instances", "%s requires one exact node-local target", profile.displayName)
 	}
 	includeBackup := profile.moduleID == cloudStandaloneCoreModuleID
-	if err := validateClosedLocalCoreInputs(unit, path, profile.displayName, profile.moduleID, includeBackup); err != nil {
+	if err := validateClosedLocalCoreInputs(unit, path, profile.displayName, profile.moduleID, includeBackup, true); err != nil {
 		return nil, err
 	}
 	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||

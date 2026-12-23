@@ -1184,7 +1184,14 @@ catalog mode is a module capability fact, the bootstrap level the execution
 gate. A spec written before this cutover carries the retired
 `install.platform.setupPolicy.applicationDefault` and fails validation until
 `stackkit migrate --bootstrap-level` maps it (`bare`/`manual` to `clean`,
-anything else to `identity`, source `upgrade_migrated`). Legacy `full_auto`, `guided`, and `minimal` selectors, arbitrary
+anything else to `identity`, source `upgrade_migrated`). A Cloud Kit spec of
+that age also names the access policy of its Pocket ID and TinyAuth routes
+privilege `identity`; once the Owner has set `ownerRemoteOptIn` on it, the same
+command moves it to `sign-in`. When such a spec still waits for the Owner's
+decision on a privileged route, `stackkit init <kit> --candidate-spec` accepts
+exactly one replacement per choice: the settled policies, no
+`access.<policy>.lanStepDown` and the result of that migration. Every other
+difference is refused. Legacy `full_auto`, `guided`, and `minimal` selectors, arbitrary
 commands, credential envelopes, and provider bootstrap lifecycle are not
 native-v2 authority.
 

@@ -27,6 +27,12 @@ var localKopiaRuntimePlanInputRefs = []string{
 	"backupPolicy", "kit", "moduleCapabilities", "moduleTargets", "sites", "stackId",
 }
 
+// The joined Cloud core provides no capability. Requesting moduleCapabilities
+// would project an empty list, which is not a valid plan input.
+var localKopiaRuntimeJoinedPlanInputRefs = []string{
+	"backupPolicy", "kit", "moduleTargets", "sites", "stackId",
+}
+
 var localKopiaRuntimePublicInputRefs = []string{"backup-source"}
 
 // LocalKopiaRuntimeRendererContract identifies the secret-free projection
@@ -91,6 +97,8 @@ func localKopiaCoreProfile(moduleID string) (closedLocalCoreProfile, bool) {
 	case cloudStandaloneCoreModuleID:
 		p := cloudStandaloneCoreRenderProfile()
 		return closedLocalCoreProfile{displayName: p.displayName, moduleID: p.moduleID, runtimeEngine: p.runtimeEngine, imageRef: p.imageRef, imageDigest: p.imageDigest, entryComponent: p.entryComponent, componentsJSON: p.componentsJSON()}, true
+	case cloudJoinedCoreModuleID:
+		return closedLocalCoreProfile{displayName: cloudJoinedCoreDisplayName, moduleID: cloudJoinedCoreModuleID, runtimeEngine: "docker", imageRef: cloudJoinedCoreImageRef, imageDigest: cloudJoinedCoreImageDigest, entryComponent: StackKitServerComponentRef, componentsJSON: cloudJoinedCoreComponentsJSON()}, true
 	default:
 		return closedLocalCoreProfile{}, false
 	}
@@ -102,6 +110,8 @@ func localKopiaRuntimeOutputRefForModule(moduleID string) (string, bool) {
 		return localKopiaRuntimeLiteOutputRef, true
 	case cloudStandaloneCoreModuleID:
 		return "cloud/backup/kopia-source-policy.json", true
+	case cloudJoinedCoreModuleID:
+		return "cloud/backup/kopia-source-policy-joined.json", true
 	default:
 		return "", false
 	}
@@ -139,9 +149,13 @@ func validateLocalKopiaRuntimeUnit(unit RenderUnit, contract RendererContract) (
 	if err := validateClosedLocalCoreComponents(unit.RuntimeComponentsJSON(), profile.componentsJSON, path+".runtime.components", profile.displayName); err != nil {
 		return localbackuppolicy.Policy{}, err
 	}
+	planInputRefs := localKopiaRuntimePlanInputRefs
+	if profile.moduleID == cloudJoinedCoreModuleID {
+		planInputRefs = localKopiaRuntimeJoinedPlanInputRefs
+	}
 	if !exactStringList(unit.PublicInputRefs(), localKopiaRuntimePublicInputRefs) ||
 		len(unit.SecretInputRefs()) != 0 || !emptyJSONObject(unit.SecretRefsJSON()) ||
-		!exactStringList(unit.PlanInputRefs(), localKopiaRuntimePlanInputRefs) {
+		!exactStringList(unit.PlanInputRefs(), planInputRefs) {
 		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path+".inputs", "accepts only the typed compiler-owned backup source and no credentials")
 	}
 	if err := validateLocalKopiaRuntimeBinding(unit.InputBindingsJSON(), path+".inputBindings"); err != nil {
@@ -187,7 +201,13 @@ func validateLocalKopiaRuntimeUnit(unit RenderUnit, contract RendererContract) (
 	if profile.moduleID == cloudStandaloneCoreModuleID {
 		capabilityRef = "cloud-core-runtime"
 	}
-	if len(inputs.ModuleCapabilities) != 1 || inputs.ModuleCapabilities[0].ID != capabilityRef || !validSHA256(inputs.ModuleCapabilities[0].ContractHash) {
+	// The joined Cloud core provides no capability, and its source policy does
+	// not request moduleCapabilities. A list here is still refused.
+	joined := profile.moduleID == cloudJoinedCoreModuleID
+	if joined && (inputs.Kit.Slug != "modern-homelab" || len(inputs.ModuleCapabilities) != 0) {
+		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path+".planInputs.moduleCapabilities", "the joined Cloud core owns no capability and runs only in a Modern Homelab")
+	}
+	if !joined && (len(inputs.ModuleCapabilities) != 1 || inputs.ModuleCapabilities[0].ID != capabilityRef || !validSHA256(inputs.ModuleCapabilities[0].ContractHash)) {
 		return localbackuppolicy.Policy{}, fail(ErrInvalidPlan, path+".planInputs.moduleCapabilities", "module must own only local-backup-runtime")
 	}
 	if err := validateCoreHostBootstrapTarget(inputs.Sites, inputs.ModuleTargets, siteRef, nodeRef, path+".planInputs"); err != nil {

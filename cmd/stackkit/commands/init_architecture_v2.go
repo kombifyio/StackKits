@@ -396,7 +396,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 				err, storeErr.CurrentSpecHash, storeErr.CurrentSpecHash)
 		}
 		if errors.As(err, &storeErr) && storeErr.Code == stackspecintent.ErrSettlementOnly {
-			return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w; stored intent revision: %s. Settle each named policy as local-only, or keep it remote with ownerRemoteOptIn, human+device authentication and owner step-up, and change nothing else",
+			return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w; stored intent revision: %s. Settle each named policy as local-only, or keep it remote with ownerRemoteOptIn, human+device authentication and owner step-up. Remove lanStepDown and let `stackkit migrate --bootstrap-level` replace the other settings this release has retired. Change nothing else",
 				err, storeErr.CurrentSpecHash)
 		}
 		return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w", err)

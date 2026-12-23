@@ -410,7 +410,7 @@ func (r *RecoverySetRestore) InstallCustody() error {
 		return err
 	}
 	invalidateHomeVerifier(r.root)
-	return ResetRecoveryAfterRestore(r.root, time.Now())
+	return ResetRecoveryAfterRestore(r.root, true, time.Now())
 }
 
 // EndDevices revokes every device of the installed set. The set cannot know a

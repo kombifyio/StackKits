@@ -115,7 +115,7 @@ func NewDockerV2EngineForPolicy(policy localbackuppolicy.Policy) (V2Engine, erro
 // NewDockerV2OffsiteEngineForPolicy admits only the finite Cloud outbound
 // profile and retains the same source mounts, image and single-peer checks.
 func NewDockerV2OffsiteEngineForPolicy(policy localbackuppolicy.Policy) (V2Engine, error) {
-	if policy.Source.CoreModuleRef != localbackuppolicy.CloudCoreModuleRef || policy.Runtime.NetworkMode != "outbound-no-peer" {
+	if !localbackuppolicy.IsCloudCore(policy.Source.CoreModuleRef) || policy.Runtime.NetworkMode != "outbound-no-peer" {
 		return V2Engine{}, fmt.Errorf("offsite Kopia requires the governed Cloud outbound profile")
 	}
 	engine, err := NewDockerV2EngineForPolicy(policy)

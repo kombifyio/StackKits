@@ -20,6 +20,13 @@ const (
 	// names its objects in lower case, so neither repository sees the other.
 	offsitePhotosPrefix = "Photos/"
 	offsiteIdentity     = "--override-hostname=kombify --override-username=backup"
+	// offsiteEmptyPlace is how Kopia names a place without a repository.
+	offsiteEmptyPlace = "repository not initialized in the provided storage"
+	// The home record lies in the same repository as the data it belongs to, so
+	// it has the same key, the same readers and the same retention.
+	offsiteRecordSource = "/home-record"
+	offsiteRecordUser   = "home"
+	offsiteRecordFile   = "home-record.tar"
 )
 
 // OffsiteKeep says how long copies stay in the off-site store. It belongs to
@@ -56,25 +63,28 @@ type OffsiteCopy struct {
 	Warning string
 }
 
-// offsiteConnect opens the repository in the store and creates it only when
-// Kopia reports an empty place. Every other answer, such as a refused key or a
-// foreign repository, ends the copy. The shared cache variable is dropped:
-// Kopia would mix the caches of both repositories.
-const offsiteConnect = `IFS= read -r AWS_ACCESS_KEY_ID; IFS= read -r AWS_SECRET_ACCESS_KEY
+// offsiteAccess prepares the access to the repository in the store. The shared
+// cache variable is dropped: Kopia would mix the caches of both repositories.
+const offsiteAccess = `IFS= read -r AWS_ACCESS_KEY_ID; IFS= read -r AWS_SECRET_ACCESS_KEY
 export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; unset AWS_SESSION_TOKEN KOPIA_CACHE_DIRECTORY
 endpoint="$1"; bucket="$2"; prefix="$3"; region="$4"; daily="$5"; weekly="$6"; monthly="$7"; yearly="$8"; shift 8
 offsite() { KOPIA_PASSWORD="$OFFSITE_PASSWORD" kopia --config-file=` + keysFolder + `/offsite.config "$@"; }
 attach() {
   offsite repository "$1" s3 --endpoint "$endpoint" --bucket "$bucket" --prefix "$prefix" --region "$region" \
-    $identity --no-persist-credentials --cache-directory /work/offsite-cache --content-cache-size-mb 200 --metadata-cache-size-mb 500
+    $identity --no-persist-credentials --cache-directory /work/offsite-cache --content-cache-size-mb 200 --metadata-cache-size-mb 500 </dev/null
 }
-if ! answer=$(attach connect 2>&1); then
+keep="--keep-latest 0 --keep-hourly 0 --keep-daily $daily --keep-weekly $weekly --keep-monthly $monthly --keep-annual $yearly"
+`
+
+// offsiteConnect opens the repository in the store and creates it only when
+// Kopia reports an empty place. Every other answer, such as a refused key or a
+// foreign repository, ends the copy.
+const offsiteConnect = offsiteAccess + `if ! answer=$(attach connect 2>&1); then
   case "$answer" in
-  *"repository not initialized in the provided storage"*) attach create >&2 ;;
+  *"` + offsiteEmptyPlace + `"*) attach create >&2 ;;
   *) printf '%s\n' "$answer" >&2; exit 1 ;;
   esac
 fi
-keep="--keep-latest 0 --keep-hourly 0 --keep-daily $daily --keep-weekly $weekly --keep-monthly $monthly --keep-annual $yearly"
 `
 
 func (s OffsiteStore) args(prefix string) []string {
@@ -115,6 +125,38 @@ echo "$clean"`
 	return compareOffsite(out)
 }
 
+// StoreHomeRecord puts the settings and keys of this server next to the copy
+// they belong to. The record goes from memory straight into the encrypted
+// repository and names the copy in a tag. Kopia keeps the newest snapshot of a
+// day, week and so on, so the record keeps its own time within the day of the
+// copy: both are kept equally long, and a later record of the same copy wins.
+func StoreHomeRecord(ctx context.Context, store OffsiteStore, copied OffsiteCopy, record []byte, at time.Time, image string, log io.Writer) error {
+	day := copied.SnapshotAt.UTC()
+	if lastOfDay := day.Truncate(24 * time.Hour).Add(24*time.Hour - time.Second); at.After(lastOfDay) {
+		at = lastOfDay
+	} else if at.Before(day) {
+		at = day
+	}
+	kopia := kopiaRun{image: image, passphrase: store.Passphrase, log: log, online: true, secrets: store.secrets(), content: record}
+	const script = `OFFSITE_PASSWORD="$KOPIA_PASSWORD"
+identity="--override-hostname=kombify --override-username=` + offsiteRecordUser + `"
+` + offsiteAccess + `attach connect >&2
+offsite snapshot create ` + offsiteRecordSource + ` --stdin-file=` + offsiteRecordFile + ` --start-time="$1" --tags="copy:$2" --json`
+	out, err := kopia.run(ctx, script, append(store.args(store.Prefix), at.UTC().Format("2006-01-02 15:04:05 MST"), copied.SnapshotID)...)
+	if err != nil {
+		return err
+	}
+	if err := completeSnapshot(out); err != nil {
+		return err
+	}
+	// Kopia takes an input that was cut off for a complete one.
+	var stored offsiteSnapshot
+	if err := json.Unmarshal(out, &stored); err != nil || stored.RootEntry.Summary.Size != int64(len(record)) {
+		return errors.New("the settings and keys arrived incomplete")
+	}
+	return nil
+}
+
 type offsiteSnapshot struct {
 	ID     string `json:"id"`
 	Source struct {
@@ -122,11 +164,14 @@ type offsiteSnapshot struct {
 		User string `json:"userName"`
 		Path string `json:"path"`
 	} `json:"source"`
-	StartTime  time.Time `json:"startTime"`
-	Incomplete string    `json:"incomplete"`
+	StartTime  time.Time         `json:"startTime"`
+	Incomplete string            `json:"incomplete"`
+	Tags       map[string]string `json:"tags"`
 	RootEntry  struct {
+		Object  string `json:"obj"`
 		Summary struct {
-			Size int64 `json:"size"`
+			Size   int64 `json:"size"`
+			Failed int   `json:"numFailed"`
 		} `json:"summ"`
 	} `json:"rootEntry"`
 }

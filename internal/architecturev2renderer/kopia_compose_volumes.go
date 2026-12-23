@@ -188,7 +188,7 @@ func leadingSpaces(text string) string {
 	return text[:len(text)-len(strings.TrimLeft(text, " \t"))]
 }
 
-func validateClosedLocalCoreInputs(unit RenderUnit, path, displayName, moduleID string, includeBackup bool) error {
+func validateClosedLocalCoreInputs(unit RenderUnit, path, displayName, moduleID string, includeBackup, requireForwardAuthRoute bool) error {
 	if len(unit.SecretInputRefs()) != 0 || !emptyJSONObject(unit.SecretRefsJSON()) {
 		return fail(ErrInvalidPlan, path+".inputs", "%s consumes no secret material; Apply supplies local custody out of band", displayName)
 	}
@@ -218,8 +218,13 @@ func validateClosedLocalCoreInputs(unit RenderUnit, path, displayName, moduleID 
 			return fail(ErrInvalidPlan, path+".values.backup-source.coreModuleRef", "must bind the selected %s runtime", displayName)
 		}
 	}
-	if _, err := tinyAuthRouteACLs(unit); err != nil {
-		return err
+	// The joined Cloud core has no TinyAuth. An empty route table is a Cloud
+	// server with no application yet, and routes it refuses are judged by the
+	// access gate, not by a TinyAuth ACL that requires one forward-auth route.
+	if requireForwardAuthRoute {
+		if _, err := tinyAuthRouteACLs(unit); err != nil {
+			return err
+		}
 	}
 	return nil
 }

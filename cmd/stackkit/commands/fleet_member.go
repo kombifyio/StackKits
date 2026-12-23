@@ -279,7 +279,7 @@ member evidence key request for the Foundation Node to certify.`,
 			return writeFleetFailure(cmd, runFleetImportMemberKey(cmd, deps, args[0]))
 		},
 	}
-	command.AddCommand(admit, join, certify, importKey, revoke, updatePlan, newFleetAuthorizeMemberRemovalCommand(deps))
+	command.AddCommand(admit, join, certify, importKey, revoke, updatePlan, newFleetAuthorizeMemberRemovalCommand(deps), newFleetSignMemberRecipientCommand(deps))
 	return command
 }
 

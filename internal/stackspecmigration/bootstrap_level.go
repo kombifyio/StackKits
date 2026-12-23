@@ -23,12 +23,15 @@ const (
 // migrated (not yet CUE-normalized) v2 document; callers validate it with the
 // embedded authority before persisting it.
 type BootstrapLevelMigration struct {
-	Status                     string         `json:"status"`
-	InstallMode                string         `json:"installMode"`
-	PreviousApplicationDefault string         `json:"previousApplicationDefault,omitempty"`
-	BootstrapLevel             string         `json:"bootstrapLevel"`
-	BootstrapLevelSource       string         `json:"bootstrapLevelSource"`
-	Spec                       map[string]any `json:"-"`
+	Status                     string `json:"status"`
+	InstallMode                string `json:"installMode"`
+	PreviousApplicationDefault string `json:"previousApplicationDefault,omitempty"`
+	BootstrapLevel             string `json:"bootstrapLevel"`
+	BootstrapLevelSource       string `json:"bootstrapLevelSource"`
+	// SignInPolicies are the access policies moved from privilege identity to
+	// sign-in, sorted.
+	SignInPolicies []string       `json:"signInPolicies,omitempty"`
+	Spec           map[string]any `json:"-"`
 }
 
 // MigrateBootstrapLevel maps a pre-cutover StackSpec v2 onto the required
@@ -41,6 +44,10 @@ type BootstrapLevelMigration struct {
 // install.platform.setupPolicy.applicationDefault. A spec that already carries
 // install.bootstrapLevel is returned unchanged (already-current) as long as it
 // carries no applicationDefault next to it.
+//
+// A spec of that age can also still name the Cloud Kit's sign-in routes
+// identity administration; the migrated spec carries the owner's opt-in for
+// them over to privilege sign-in (MigrateSignInPolicies).
 func MigrateBootstrapLevel(raw []byte) (BootstrapLevelMigration, error) {
 	document, err := Read(raw)
 	if err != nil {
@@ -57,6 +64,15 @@ func MigrateBootstrapLevel(raw []byte) (BootstrapLevelMigration, error) {
 	if err != nil {
 		return BootstrapLevelMigration{}, err
 	}
+	migration, err := migrateBootstrapLevel(spec)
+	if err == nil && migration.Status == BootstrapLevelMigrationStatusMigrated {
+		migration.SignInPolicies = MigrateSignInPolicies(migration.Spec)
+	}
+	return migration, err
+}
+
+// migrateBootstrapLevel applies the level mapping to spec in place.
+func migrateBootstrapLevel(spec map[string]any) (BootstrapLevelMigration, error) {
 	install, _ := spec["install"].(map[string]any)
 	if install == nil {
 		return BootstrapLevelMigration{}, fmt.Errorf("StackSpec v2 has no install intent")
@@ -77,7 +93,12 @@ func MigrateBootstrapLevel(raw []byte) (BootstrapLevelMigration, error) {
 			if !ok {
 				return BootstrapLevelMigration{}, fmt.Errorf("install.platform.setupPolicy.applicationDefault must be a string")
 			}
-			previous = strings.TrimSpace(value)
+			// Only the values the retired contract allowed, exactly as stored,
+			// under every install.mode.
+			if value != "manual" && value != "on-demand" && value != "automatic" {
+				return BootstrapLevelMigration{}, fmt.Errorf("install.platform.setupPolicy.applicationDefault %q is not manual, on-demand or automatic; refusing to guess a bootstrap level", value)
+			}
+			previous = value
 		}
 	}
 	if current, exists := install["bootstrapLevel"]; exists {
@@ -91,16 +112,14 @@ func MigrateBootstrapLevel(raw []byte) (BootstrapLevelMigration, error) {
 		}
 		return BootstrapLevelMigration{Status: BootstrapLevelMigrationStatusAlreadyCurrent, InstallMode: mode, BootstrapLevel: level, BootstrapLevelSource: source, Spec: spec}, nil
 	}
-	level := ""
-	switch {
-	case mode == "bare":
+	// The migration writes the source itself. A stored source without a level
+	// is a defect of the document, not something to overwrite.
+	if _, hasSource := install["bootstrapLevelSource"]; hasSource {
+		return BootstrapLevelMigration{}, fmt.Errorf("StackSpec carries install.bootstrapLevelSource without install.bootstrapLevel; remove the source")
+	}
+	level := "identity"
+	if mode == "bare" || previous == "manual" {
 		level = "clean"
-	case previous == "manual":
-		level = "clean"
-	case previous == "", previous == "on-demand", previous == "automatic":
-		level = "identity"
-	default:
-		return BootstrapLevelMigration{}, fmt.Errorf("install.platform.setupPolicy.applicationDefault %q is not manual, on-demand or automatic; refusing to guess a bootstrap level", previous)
 	}
 	if hasPrevious {
 		delete(setupPolicy, "applicationDefault")

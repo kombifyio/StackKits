@@ -6034,7 +6034,7 @@ _architectureV2LocalKopiaComponent: {
 	resources: {memoryLimit: "1g"}
 }
 
-_architectureV2LocalKopiaSourceRenderUnit: {
+_architectureV2LocalKopiaSourceRenderFields: {
 	_outputRef:   string
 	id:           "source-policy"
 	kind:         "native-config"
@@ -6045,7 +6045,6 @@ _architectureV2LocalKopiaSourceRenderUnit: {
 	contractHash: "sha256:7edfa9c808cedb14d3f58a7101f7a31f597fa09ea1488002587225a4ee43bee3"
 	compatibleTargets: ["compose", "opentofu", "terramate"]
 	publicInputRefs: ["backup-source"], secretInputRefs: []
-	planInputRefs: ["stackId", "kit", "sites", "moduleTargets", "moduleCapabilities", "backupPolicy"]
 	inputBindings: [{
 		targetRef:   "backup-source"
 		sourceRef:   "backup.localKopiaSource"
@@ -6055,6 +6054,16 @@ _architectureV2LocalKopiaSourceRenderUnit: {
 	}]
 	outputs: [_outputRef]
 	placement: {scope: "node-local", cardinality: "one-per-node"}
+}
+
+_architectureV2LocalKopiaPlanInputRefs: ["stackId", "kit", "sites", "moduleTargets", "moduleCapabilities", "backupPolicy"]
+
+// The joined Cloud core provides no capability. An empty moduleCapabilities
+// list is not a plan input, so its source policy does not request one.
+_architectureV2CloudJoinedKopiaPlanInputRefs: ["stackId", "kit", "sites", "moduleTargets", "backupPolicy"]
+
+_architectureV2LocalKopiaSourceRenderUnit: _architectureV2LocalKopiaSourceRenderFields & {
+	planInputRefs: _architectureV2LocalKopiaPlanInputRefs
 }
 
 // Compiler-owned backup source on Core Compose units so kopia-agent mounts
@@ -7202,7 +7211,7 @@ _architectureV2Modules: list.Concat([[
 		metadata: {
 			id:          "stackkits-cloud-core-joined-runtime"
 			version:     "1.0.0"
-			description: "Cloud member core of a Modern Homelab on standalone Compose: routing and the remote Access Gate only; identity, the hub, PaaS management and backup stay on Home."
+			description: "Cloud member core of a Modern Homelab on standalone Compose: routing, the remote Access Gate and the Cloud server's own Kopia; identity, the hub and PaaS management stay on Home."
 		}
 		role:        "workload"
 		providerRef: "stackkits-cloud-core"
@@ -7238,7 +7247,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind: "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e"
+			contractHash:    "sha256:c680a99741b8e316bd730d287e79c045d4ce5d2e54dfcdfe0044e0d6bad8cff6"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7250,7 +7259,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind: "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910"
+			contractHash:    "sha256:4d462b443a7007b96e78f11751ce0c44d963c5d13e3225be14fe71dd26f643ac"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7262,7 +7271,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind: "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-joined/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d"
+			contractHash:    "sha256:fba48c5534e6727199ad7a82b3c9d93fb6de23d062ccc40276837f40ec412bee"
 			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs
 			secretInputRefs: []
 			planInputRefs:   _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
@@ -7271,35 +7280,39 @@ _architectureV2Modules: list.Concat([[
 			placement: {scope: "node-local", cardinality: "one-per-node"}
 			serviceEndpoints: _architectureV2CloudJoinedServiceEndpoints
 			runtimeListeners: _architectureV2CloudJoinedRuntimeListeners
+		}, _architectureV2LocalKopiaSourceRenderFields & {
+			_outputRef:    "cloud/backup/kopia-source-policy-joined.json"
+			planInputRefs: _architectureV2CloudJoinedKopiaPlanInputRefs
 		}]
 		renderVariants: [{
 			id:           "compose", target: "compose", rendererRef: "stackkit"
-			contractHash: "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e"
-			unitRefs: ["compose"], artifactRefs: ["cloud-core-joined-compose"]
-			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			contractHash: "sha256:84a504735321868cf781815b618127337160c41e56253a8ecfce8c0937248f28"
+			unitRefs: ["compose", "source-policy"], artifactRefs: ["cloud-core-joined-compose", "cloud-joined-kopia-backup-source-policy"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedKopiaPlanInputRefs
 		}, {
 			id:           "opentofu", target: "opentofu", rendererRef: "stackkit"
-			contractHash: "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910"
-			unitRefs: ["opentofu"], artifactRefs: ["cloud-core-joined-opentofu"]
-			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			contractHash: "sha256:2c29b06fe93203c09360a6074c97ef33b0a4e46a2bca6c6e038ddb623bb7ff8b"
+			unitRefs: ["opentofu", "source-policy"], artifactRefs: ["cloud-core-joined-opentofu", "cloud-joined-kopia-backup-source-policy"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedKopiaPlanInputRefs
 		}, {
 			id:           "terramate", target: "terramate", rendererRef: "stackkit"
-			contractHash: "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d"
-			unitRefs: ["terramate"], artifactRefs: ["cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack"]
-			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs
+			contractHash: "sha256:67bab0bc0e003927ceb6fcd63b4dafdfbe6fe990136f051ced5ccb76de1214a3"
+			unitRefs: ["terramate", "source-policy"], artifactRefs: ["cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack", "cloud-joined-kopia-backup-source-policy"]
+			publicInputRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs, secretInputRefs: [], planInputRefs: _architectureV2CloudJoinedKopiaPlanInputRefs
 		}]
 		realizationSupport: {
 			contractVersion: "1.0.0", scope: "concrete", level: "apply-ready"
 			compatibleRendererRefs: ["stackkit"]
 			inputs: {contractComplete: true, requiredRefs: _architectureV2CloudJoinedCoreRenderInputs.publicInputRefs}
-			planInputs: {contractComplete: true, requiredRefs: _architectureV2CloudJoinedCoreRenderInputs.planInputRefs}
+			planInputs: {contractComplete: true, requiredRefs: _architectureV2CloudJoinedKopiaPlanInputRefs}
 			artifacts: {
-				requiredRefs: ["cloud-core-joined-compose", "cloud-core-joined-opentofu", "cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack"]
+				requiredRefs: ["cloud-core-joined-compose", "cloud-core-joined-opentofu", "cloud-core-joined-terramate-opentofu", "cloud-core-joined-terramate-stack", "cloud-joined-kopia-backup-source-policy"]
 				outputBindings: [
 					{artifactRef: "cloud-core-joined-compose", unitRef: "compose", outputRef: "platform/cloud-core-joined/compose.yaml"},
 					{artifactRef: "cloud-core-joined-opentofu", unitRef: "opentofu", outputRef: "platform/cloud-core-joined/main.tf"},
 					{artifactRef: "cloud-core-joined-terramate-opentofu", unitRef: "terramate", outputRef: "platform/cloud-core-joined/main.tf"},
 					{artifactRef: "cloud-core-joined-terramate-stack", unitRef: "terramate", outputRef: "platform/cloud-core-joined/stack.tm.hcl"},
+					{artifactRef: "cloud-joined-kopia-backup-source-policy", unitRef: "source-policy", outputRef: "cloud/backup/kopia-source-policy-joined.json"},
 				]
 				contracts: [{
 					id: "cloud-core-joined-compose", kind: "compose", format: "yaml", mode: "0640", required: true
@@ -7313,7 +7326,7 @@ _architectureV2Modules: list.Concat([[
 				}, {
 					id: "cloud-core-joined-terramate-stack", kind: "terramate", format: "hcl", mode: "0640", required: true
 					compatibleTargets: ["terramate"], unitRef: "terramate", outputRef: "platform/cloud-core-joined/stack.tm.hcl"
-				}]
+				}, {id: "cloud-joined-kopia-backup-source-policy", kind: "native-config", format: "json", mode: "0600", required: true, compatibleTargets: ["compose", "opentofu", "terramate"], unitRef: "source-policy", outputRef: "cloud/backup/kopia-source-policy-joined.json"}]
 			}
 			evidence: requiredRefs: ["cloud-core-runtime-evidence"]
 		}

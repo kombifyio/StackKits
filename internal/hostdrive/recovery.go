@@ -26,11 +26,16 @@ type sealedKey struct {
 	Passphrase []byte `json:"passphrase"`
 }
 
-// SealKey encrypts the repository passphrase to the owner's recovery key, so
-// the drive alone is worthless to a finder and enough for the owner.
+// SealKey encrypts the repository passphrase to one recovery key, so the
+// drive alone is worthless to a finder and enough for the owner. A joined
+// server seals to Home's recovery key, which identity.RecoveryRecipient
+// returns from the Owner-signed statement.
 func SealKey(recipient age.Recipient, passphrase []byte) ([]byte, error) {
 	if len(passphrase) == 0 {
 		return nil, errors.New("the backup has no passphrase to seal")
+	}
+	if recipient == nil {
+		return nil, errors.New("the backup has no recovery key to seal to")
 	}
 	plain, err := json.Marshal(sealedKey{APIVersion: sealedKeyAPIVersion, Passphrase: passphrase})
 	if err != nil {
@@ -54,16 +59,16 @@ func SealKey(recipient age.Recipient, passphrase []byte) ([]byte, error) {
 func openKey(sealed []byte, recovery age.Identity) ([]byte, error) {
 	reader, err := age.Decrypt(bytes.NewReader(sealed), recovery)
 	if err != nil {
-		return nil, errors.New("this recovery key does not open the copy on the drive")
+		return nil, errors.New("this recovery key does not open these copies")
 	}
-	plain, err := io.ReadAll(io.LimitReader(reader, 64<<10))
+	plain, err := io.ReadAll(io.LimitReader(reader, (4<<10)+1))
 	defer clear(plain)
-	if err != nil {
-		return nil, errors.New("the key file on the drive is damaged")
+	if err != nil || len(plain) > 4<<10 {
+		return nil, errors.New("the key file next to the copies is damaged")
 	}
 	var key sealedKey
 	if json.Unmarshal(plain, &key) != nil || key.APIVersion != sealedKeyAPIVersion || len(key.Passphrase) == 0 || bytes.ContainsAny(key.Passphrase, "\r\n") {
-		return nil, errors.New("the key file on the drive is damaged")
+		return nil, errors.New("the key file next to the copies is damaged")
 	}
 	return key.Passphrase, nil
 }

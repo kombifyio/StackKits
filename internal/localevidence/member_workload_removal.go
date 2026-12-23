@@ -93,4 +93,4 @@ func localMemberSigner(workspaceRoot string) (MemberEvidenceKey, bool, error) {
 	return key, err == nil, err
 }
 
-func memberSignerRef(key MemberEvidenceKey) string { return "member:" + key.Binding.NodeRef }
+func memberSignerRef(key MemberEvidenceKey) string { return MemberLocalOwnerRef(key.Binding) }

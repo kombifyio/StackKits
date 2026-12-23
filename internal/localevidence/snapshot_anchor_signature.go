@@ -26,6 +26,9 @@ func SignOwnerSnapshotAnchor(
 	if len(canonicalAnchor) == 0 {
 		return OwnerSnapshotAnchorSignature{}, errors.New("localevidence: owner snapshot anchor is empty")
 	}
+	if value, ownerRef, keyID, handled, err := signMemberLocalRecord(workspaceRoot, ownerSnapshotAnchorDomain, canonicalAnchor); handled || err != nil {
+		return OwnerSnapshotAnchorSignature{OwnerRef: ownerRef, KeyID: keyID, Value: value}, err
+	}
 	owner, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {
 		return OwnerSnapshotAnchorSignature{}, err
@@ -55,6 +58,9 @@ func VerifyOwnerSnapshotAnchor(
 ) error {
 	if len(canonicalAnchor) == 0 || signature.OwnerRef == "" || signature.KeyID == "" {
 		return errors.New("localevidence: owner snapshot anchor signature is incomplete")
+	}
+	if handled, err := verifyMemberLocalRecord(workspaceRoot, ownerSnapshotAnchorDomain, canonicalAnchor, signature.OwnerRef, signature.KeyID, signature.Value); handled || err != nil {
+		return err
 	}
 	owner, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {

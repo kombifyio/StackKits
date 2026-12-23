@@ -26958,12 +26958,13 @@
           "components": [
             "router",
             "socket-proxy",
-            "stackkit-server"
+            "stackkit-server",
+            "kopia-agent"
           ],
           "degradations": [
             "paas-management-omitted"
           ],
-          "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+          "description": "Cloud member routing, the remote Access Gate and the local backup agent of a Modern Homelab: Traefik, the socket proxy, the StackKits server and Kopia for this server's application volumes. Identity, the hub and PaaS management stay on Home.",
           "executable": true,
           "hostFloor": {
             "minCpuCores": 1,
@@ -27018,7 +27019,7 @@
         }
       ],
       "metadata": {
-        "description": "Cloud member core of a Modern Homelab on standalone Compose: routing and the remote Access Gate only; identity, the hub, PaaS management and backup stay on Home.",
+        "description": "Cloud member core of a Modern Homelab on standalone Compose: routing, the remote Access Gate and the Cloud server's own Kopia; identity, the hub and PaaS management stay on Home.",
         "id": "stackkits-cloud-core-joined-runtime",
         "version": "1.0.0"
       },
@@ -27082,6 +27083,20 @@
               "outputRef": "platform/cloud-core-joined/stack.tm.hcl",
               "required": true,
               "unitRef": "terramate"
+            },
+            {
+              "compatibleTargets": [
+                "compose",
+                "opentofu",
+                "terramate"
+              ],
+              "format": "json",
+              "id": "cloud-joined-kopia-backup-source-policy",
+              "kind": "native-config",
+              "mode": "0600",
+              "outputRef": "cloud/backup/kopia-source-policy-joined.json",
+              "required": true,
+              "unitRef": "source-policy"
             }
           ],
           "outputBindings": [
@@ -27104,13 +27119,19 @@
               "artifactRef": "cloud-core-joined-terramate-stack",
               "outputRef": "platform/cloud-core-joined/stack.tm.hcl",
               "unitRef": "terramate"
+            },
+            {
+              "artifactRef": "cloud-joined-kopia-backup-source-policy",
+              "outputRef": "cloud/backup/kopia-source-policy-joined.json",
+              "unitRef": "source-policy"
             }
           ],
           "requiredRefs": [
             "cloud-core-joined-compose",
             "cloud-core-joined-opentofu",
             "cloud-core-joined-terramate-opentofu",
-            "cloud-core-joined-terramate-stack"
+            "cloud-core-joined-terramate-stack",
+            "cloud-joined-kopia-backup-source-policy"
           ]
         },
         "compatibleRendererRefs": [
@@ -27125,13 +27146,20 @@
         "inputs": {
           "contractComplete": true,
           "requiredRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ]
         },
         "level": "apply-ready",
         "planInputs": {
           "contractComplete": true,
-          "requiredRefs": []
+          "requiredRefs": [
+            "stackId",
+            "kit",
+            "sites",
+            "moduleTargets",
+            "backupPolicy"
+          ]
         },
         "scope": "concrete"
       },
@@ -27141,9 +27169,16 @@
           "compatibleTargets": [
             "compose"
           ],
-          "contractHash": "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e",
+          "contractHash": "sha256:c680a99741b8e316bd730d287e79c045d4ce5d2e54dfcdfe0044e0d6bad8cff6",
           "id": "compose",
           "inputBindings": [
+            {
+              "cardinality": "single",
+              "required": true,
+              "sourceRef": "backup.localKopiaSource",
+              "targetRef": "backup-source",
+              "valueType": "local-kopia-backup-source-v1"
+            },
             {
               "cardinality": "list",
               "required": true,
@@ -27163,6 +27198,7 @@
           "planInputRefs": [],
           "providesInterfaces": [],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
@@ -27242,9 +27278,16 @@
           "compatibleTargets": [
             "opentofu"
           ],
-          "contractHash": "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910",
+          "contractHash": "sha256:4d462b443a7007b96e78f11751ce0c44d963c5d13e3225be14fe71dd26f643ac",
           "id": "opentofu",
           "inputBindings": [
+            {
+              "cardinality": "single",
+              "required": true,
+              "sourceRef": "backup.localKopiaSource",
+              "targetRef": "backup-source",
+              "valueType": "local-kopia-backup-source-v1"
+            },
             {
               "cardinality": "list",
               "required": true,
@@ -27264,6 +27307,7 @@
           "planInputRefs": [],
           "providesInterfaces": [],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
@@ -27343,9 +27387,16 @@
           "compatibleTargets": [
             "terramate"
           ],
-          "contractHash": "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d",
+          "contractHash": "sha256:fba48c5534e6727199ad7a82b3c9d93fb6de23d062ccc40276837f40ec412bee",
           "id": "terramate",
           "inputBindings": [
+            {
+              "cardinality": "single",
+              "required": true,
+              "sourceRef": "backup.localKopiaSource",
+              "targetRef": "backup-source",
+              "valueType": "local-kopia-backup-source-v1"
+            },
             {
               "cardinality": "list",
               "required": true,
@@ -27366,6 +27417,7 @@
           "planInputRefs": [],
           "providesInterfaces": [],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
@@ -27439,59 +27491,132 @@
           ],
           "templateRef": "builtin://cloud/core-joined/terramate/v1",
           "version": "1.0.0"
+        },
+        {
+          "applyMode": "artifact-only",
+          "compatibleTargets": [
+            "compose",
+            "opentofu",
+            "terramate"
+          ],
+          "contractHash": "sha256:7edfa9c808cedb14d3f58a7101f7a31f597fa09ea1488002587225a4ee43bee3",
+          "id": "source-policy",
+          "inputBindings": [
+            {
+              "cardinality": "single",
+              "required": true,
+              "sourceRef": "backup.localKopiaSource",
+              "targetRef": "backup-source",
+              "valueType": "local-kopia-backup-source-v1"
+            }
+          ],
+          "kind": "native-config",
+          "outputs": [
+            "cloud/backup/kopia-source-policy-joined.json"
+          ],
+          "placement": {
+            "cardinality": "one-per-node",
+            "scope": "node-local"
+          },
+          "planInputRefs": [
+            "stackId",
+            "kit",
+            "sites",
+            "moduleTargets",
+            "backupPolicy"
+          ],
+          "providesInterfaces": [],
+          "publicInputRefs": [
+            "backup-source"
+          ],
+          "rendererRef": "stackkit",
+          "requiresInterfaces": [],
+          "runtimeListeners": [],
+          "secretInputBindings": {},
+          "secretInputRefs": [],
+          "serviceEndpoints": [],
+          "templateRef": "builtin://home/backup/kopia-source/v1.json",
+          "version": "1.0.0"
         }
       ],
       "renderVariants": [
         {
           "artifactRefs": [
-            "cloud-core-joined-compose"
+            "cloud-core-joined-compose",
+            "cloud-joined-kopia-backup-source-policy"
           ],
-          "contractHash": "sha256:aa6c7cedb566bb00c39d4b69dd316bada161dd52d3d962c6f09076ee200ff60e",
+          "contractHash": "sha256:84a504735321868cf781815b618127337160c41e56253a8ecfce8c0937248f28",
           "id": "compose",
-          "planInputRefs": [],
+          "planInputRefs": [
+            "stackId",
+            "kit",
+            "sites",
+            "moduleTargets",
+            "backupPolicy"
+          ],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
           "secretInputRefs": [],
           "target": "compose",
           "unitRefs": [
-            "compose"
+            "compose",
+            "source-policy"
           ]
         },
         {
           "artifactRefs": [
-            "cloud-core-joined-opentofu"
+            "cloud-core-joined-opentofu",
+            "cloud-joined-kopia-backup-source-policy"
           ],
-          "contractHash": "sha256:cf966e6a43de6616a5a985de6b13cf9eb0a014acacc62b160050044d9c9f9910",
+          "contractHash": "sha256:2c29b06fe93203c09360a6074c97ef33b0a4e46a2bca6c6e038ddb623bb7ff8b",
           "id": "opentofu",
-          "planInputRefs": [],
+          "planInputRefs": [
+            "stackId",
+            "kit",
+            "sites",
+            "moduleTargets",
+            "backupPolicy"
+          ],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
           "secretInputRefs": [],
           "target": "opentofu",
           "unitRefs": [
-            "opentofu"
+            "opentofu",
+            "source-policy"
           ]
         },
         {
           "artifactRefs": [
             "cloud-core-joined-terramate-opentofu",
-            "cloud-core-joined-terramate-stack"
+            "cloud-core-joined-terramate-stack",
+            "cloud-joined-kopia-backup-source-policy"
           ],
-          "contractHash": "sha256:2109b4f8c75359d137deb7776a1d77a5739dd3ce317a7ec09967f409dd9ec90d",
+          "contractHash": "sha256:67bab0bc0e003927ceb6fcd63b4dafdfbe6fe990136f051ced5ccb76de1214a3",
           "id": "terramate",
-          "planInputRefs": [],
+          "planInputRefs": [
+            "stackId",
+            "kit",
+            "sites",
+            "moduleTargets",
+            "backupPolicy"
+          ],
           "publicInputRefs": [
+            "backup-source",
             "tinyauth-route-acls"
           ],
           "rendererRef": "stackkit",
           "secretInputRefs": [],
           "target": "terramate",
           "unitRefs": [
-            "terramate"
+            "terramate",
+            "source-policy"
           ]
         }
       ],
@@ -27565,6 +27690,55 @@
               "memoryLimit": "256m"
             },
             "role": "application"
+          },
+          {
+            "dependsOn": [],
+            "health": {
+              "command": [
+                "kopia",
+                "--version"
+              ],
+              "kind": "command"
+            },
+            "id": "kopia-agent",
+            "image": {
+              "digest": "sha256:b6cb1f09a5fa832a320ee06d7803e82cdd7f69ac6f61d76a0d55fbbf1495c043",
+              "ref": "docker.io/kopia/kopia:0.18.2"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [
+              "cloud-backup"
+            ],
+            "resources": {
+              "memoryLimit": "1g"
+            },
+            "role": "application",
+            "volumes": [
+              {
+                "backup": false,
+                "class": "persistent",
+                "id": "kopia-repository",
+                "target": "/app/repository"
+              },
+              {
+                "backup": false,
+                "class": "persistent",
+                "id": "kopia-config",
+                "target": "/app/config"
+              },
+              {
+                "backup": false,
+                "class": "cache",
+                "id": "kopia-cache",
+                "target": "/app/cache"
+              },
+              {
+                "backup": false,
+                "class": "persistent",
+                "id": "kopia-restore-staging",
+                "target": "/restore-staging"
+              }
+            ]
           }
         ],
         "delivery": "stackkit",

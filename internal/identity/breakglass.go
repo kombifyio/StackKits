@@ -385,8 +385,8 @@ func ListRecoveryNotices(root string) ([]RecoveryNotice, error) {
 }
 
 // SyncRecoveryNoticeProjection publishes the notices of the recovery state when
-// the projection does not hold exactly them (host only); without a state there
-// is nothing to project.
+// the projection does not hold exactly them, and the public recovery key for
+// joined servers (host only); without a state there is nothing to project.
 func SyncRecoveryNoticeProjection(root string) error {
 	if _, err := loadRecoveryState(root); errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -400,10 +400,13 @@ func SyncRecoveryNoticeProjection(root string) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if err != nil || recoveryNoticesPublished(root, state.Notices) {
+	if err != nil {
 		return err
 	}
-	return writeRecoveryNoticeProjection(root, state.Notices)
+	if !recoveryNoticesPublished(root, state.Notices) {
+		err = writeRecoveryNoticeProjection(root, state.Notices)
+	}
+	return errors.Join(err, publishRecoveryRecipient(root, state))
 }
 
 // recoveryNoticesPublished reports whether the projection holds exactly notices.
@@ -601,8 +604,9 @@ func DeviceRecoveryNotices(root string, request RecoveryDeviceRequest, now time.
 // device revocation, so it must not revive a pending device recovery, the
 // failure count, or a code the Owner may since have replaced: the pending
 // recovery ends and the restored code counts as used until the Owner issues a
-// new one (stackkit break-glass code).
-func ResetRecoveryAfterRestore(root string, now time.Time) error {
+// new one (stackkit break-glass code). ownerKey says that the Owner's recovery
+// key opened the set, which proves its offline custody.
+func ResetRecoveryAfterRestore(root string, ownerKey bool, now time.Time) error {
 	now = now.UTC()
 	return updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
 		ended := state.Pending
@@ -611,9 +615,7 @@ func ResetRecoveryAfterRestore(root string, now time.Time) error {
 			consumed := now
 			state.Code.ConsumedAt = &consumed
 		}
-		if state.AcknowledgedAt == nil {
-			// The restore opened the set with the Owner's key, which proves
-			// its offline custody.
+		if state.AcknowledgedAt == nil && ownerKey {
 			acknowledged := now
 			state.AcknowledgedAt = &acknowledged
 		}
@@ -747,6 +749,14 @@ func RecoveryNoticesHandler(root string) http.Handler {
 // RecoveryRecipient is the public recipient every recovery set is encrypted
 // to. The Authority holds nothing that decrypts a set.
 func RecoveryRecipient(root string) (*age.HybridRecipient, error) {
+	// A joined server has no recovery of its own: the key of the homelab counts.
+	if recipient, joined, err := joinedRecoveryRecipient(root); err != nil {
+		return nil, err
+	} else if joined && recipient == "" {
+		return nil, ErrRecoveryNotConfigured
+	} else if joined {
+		return age.ParseHybridRecipient(recipient)
+	}
 	state, err := loadRecoveryState(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, ErrRecoveryNotConfigured
@@ -1017,6 +1027,9 @@ func writeRecoveryState(root string, state recoveryState) error {
 	// change or the identity signer publishes them (keepRecoveryNoticesPublished).
 	if err := writeRecoveryNoticeProjection(root, state.Notices); err != nil {
 		slog.Warn("the recovery change is committed, but its notices are not published yet", "error", err)
+	}
+	if err := publishRecoveryRecipient(root, state); err != nil {
+		slog.Warn("the recovery change is committed, but joined servers do not learn the key yet", "error", err)
 	}
 	return nil
 }

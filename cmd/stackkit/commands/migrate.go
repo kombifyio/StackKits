@@ -183,7 +183,7 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
 	cmd.Flags().StringVar(&options.specOutput, "spec-output", "", "Write the completed canonical StackSpec v2 as deterministic JSON beneath the working directory (requires --complete-with)")
 	cmd.Flags().StringVar(&options.format, "format", "json", "Machine-readable output format: json or yaml")
 	cmd.Flags().BoolVar(&options.force, "force", false, "Atomically replace an existing migration result output; canonical StackSpec output requires a new path")
-	cmd.Flags().BoolVar(&options.bootstrapLevel, "bootstrap-level", false, "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated)")
+	cmd.Flags().BoolVar(&options.bootstrapLevel, "bootstrap-level", false, "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated). Access policies of Cloud Kit sign-in routes that the owner opted in move from privilege identity to sign-in")
 	cmd.Flags().BoolVar(&options.adminConsolePolicies, "admin-console-policies", false, "Move pre-change Marketplace (Coolify), Runtipi and Dokploy initial access policies from privilege user to admin")
 	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level or --admin-console-policies: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
 	return cmd

@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "eacbe71d8556e93c70cb4f4a7b9273b275ae3461",
-  "authority_bundle_sha256": "7f5d00f3a8485ba5a3c978c5aad47f55c4ec88852021d904e6800d8075a64a15",
+  "source_sha": "b81ec61074432fe7ade0bea450e103d4a891546f",
+  "authority_bundle_sha256": "1bc28f37722aa2ed5c0176713e7ebfe6ecb65035de085674411f67a81686d5ba",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -7223,7 +7223,7 @@
               "maturity": "experimental",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+              "description": "Cloud member routing, the remote Access Gate and the local backup agent of a Modern Homelab: Traefik, the socket proxy, the StackKits server and Kopia for this server's application volumes. Identity, the hub and PaaS management stay on Home.",
               "host_floor": {
                 "cpu_cores": 1,
                 "ram_gb": 1,
@@ -7237,6 +7237,7 @@
               "architectures": [],
               "virtualization": [],
               "components": [
+                "kopia-agent",
                 "router",
                 "socket-proxy",
                 "stackkit-server"
@@ -7255,7 +7256,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "113ae96d78a16c604c81a2879afc67008c7389873e88fa61b268fa11a000e5d7"
+              "profile_sha256": "9700ead53ea01f1b9dcb3bce7c9df19667b39e91dbbf65095ff309a22af8c69a"
             }
           ],
           "storage_profiles": [],
@@ -13641,7 +13642,7 @@
               "maturity": "experimental",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Cloud member routing and the remote Access Gate of a Modern Homelab: Traefik, the socket proxy and the StackKits server. Identity, the hub, PaaS management and backup stay on Home.",
+              "description": "Cloud member routing, the remote Access Gate and the local backup agent of a Modern Homelab: Traefik, the socket proxy, the StackKits server and Kopia for this server's application volumes. Identity, the hub and PaaS management stay on Home.",
               "host_floor": {
                 "cpu_cores": 1,
                 "ram_gb": 1,
@@ -13655,6 +13656,7 @@
               "architectures": [],
               "virtualization": [],
               "components": [
+                "kopia-agent",
                 "router",
                 "socket-proxy",
                 "stackkit-server"
@@ -13673,7 +13675,7 @@
                   "ref": "Kombify recommended sizing policy"
                 }
               },
-              "profile_sha256": "113ae96d78a16c604c81a2879afc67008c7389873e88fa61b268fa11a000e5d7"
+              "profile_sha256": "9700ead53ea01f1b9dcb3bce7c9df19667b39e91dbbf65095ff309a22af8c69a"
             }
           ],
           "storage_profiles": [],
@@ -21316,5 +21318,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "50b6bfc63077b0292fc54fec8fb36c3bdc475600b1e1c91570f823ffcc081435"
+  "catalog_sha256": "e318b943b6ecb4cc0996453627f5cd38ce407482717af84cb1e3b4b089d1337b"
 }

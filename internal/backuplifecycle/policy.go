@@ -24,6 +24,9 @@ type AuthorityLineage struct {
 	ApplyReceiptHash      string                         `json:"applyReceiptHash"`
 	OwnerBindingDigest    string                         `json:"ownerBindingDigest"`
 	PocketIDSubject       string                         `json:"pocketIdSubject"`
+	// Member is the Cloud server of a Modern Homelab. Its backup is bound to
+	// the member key. It has no sign-in account, so PocketIDSubject stays empty.
+	Member bool `json:"member,omitempty"`
 }
 
 // Policy is the shared strict renderer-to-lifecycle contract.
@@ -57,10 +60,19 @@ func validateLineage(lineage AuthorityLineage) error {
 		!validDigest(binding.Authority.CatalogHash) ||
 		!validDigest(lineage.ManifestHash) || !validDigest(lineage.GenerationReceiptHash) ||
 		!validDigest(lineage.ApplyResultHash) || !validDigest(lineage.ApplyReceiptHash) ||
-		!validDigest(lineage.OwnerBindingDigest) || strings.TrimSpace(lineage.PocketIDSubject) == "" {
+		!validDigest(lineage.OwnerBindingDigest) || !lineageSubjectAccepted(lineage) {
 		return errors.New("backuplifecycle: complete plan/generation/apply authority lineage is required")
 	}
 	return nil
+}
+
+// lineageSubjectAccepted requires the sign-in account on a home. A Cloud
+// member has none, and naming one would put an account into its backup.
+func lineageSubjectAccepted(lineage AuthorityLineage) bool {
+	if lineage.Member {
+		return lineage.PocketIDSubject == ""
+	}
+	return strings.TrimSpace(lineage.PocketIDSubject) != ""
 }
 
 func clonePolicy(policy Policy) Policy {

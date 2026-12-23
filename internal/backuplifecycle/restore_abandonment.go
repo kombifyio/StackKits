@@ -59,7 +59,7 @@ func (s *Service) AbandonRestore(ctx context.Context, input RestoreAbandonInput)
 	if !validOperationID(input.OperationID) {
 		return RestoreAbandonment{}, errors.New("backuplifecycle: restore operation ID must match [A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 	}
-	if _, err := s.validateBinding(input.OwnerRef, input.AuthorityRef); err != nil {
+	if _, err := s.validateBinding(input.OwnerRef, input.AuthorityRef, input.Lineage.Member); err != nil {
 		return RestoreAbandonment{}, err
 	}
 	currentBinding, err := normalizeBinding(input.OwnerRef, input.AuthorityRef, input.Lineage, input.PolicyArtifact)

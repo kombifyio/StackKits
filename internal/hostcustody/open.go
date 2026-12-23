@@ -74,13 +74,21 @@ func openDelivery(store Store, raw []byte, expect Expectation, now time.Time, co
 	if !known || !slices.Contains(expect.Operations, envelope.Context.Operation) {
 		return Delivery{}, errors.New("hostcustody: sealed delivery is for an operation this command does not carry out")
 	}
-	owner, err := localevidence.LoadOwnerCustody(store.Workspace())
+	// The node accepts a delivery addressed to itself: its plain node
+	// reference, or on an Owner node the identity reference its statements
+	// report. A Fleet member (Modern Cloud) has no Owner key; Home
+	// countersigns its statements with its plain node reference.
+	signer, err := localevidence.LoadLocalSigner(store.Workspace())
 	if err != nil {
 		return Delivery{}, err
 	}
-	ownerKey, err := localevidence.LoadOwnerKey(store.Workspace())
-	if err != nil {
-		return Delivery{}, err
+	identityRef := signer.Binding.NodeRef
+	if !signer.Member {
+		ownerKey, keyErr := localevidence.LoadOwnerKey(store.Workspace())
+		if keyErr != nil {
+			return Delivery{}, keyErr
+		}
+		identityRef = hostdelivery.NodeIdentityRef(signer.Binding.NodeRef, ownerKey.Public())
 	}
 	current, err := readRecipient(store)
 	if err != nil {
@@ -133,8 +141,8 @@ func openDelivery(store Store, raw []byte, expect Expectation, now time.Time, co
 	// sealed to its plain StackSpec reference (statements before the identity
 	// reference) still names this node, whose recipient key alone opens it.
 	if context.Operation != envelope.Context.Operation || context.TenantRef != expect.TenantRef ||
-		context.SiteRef != owner.Binding.SiteRef ||
-		(context.NodeRef != owner.Binding.NodeRef && context.NodeRef != hostdelivery.NodeIdentityRef(owner.Binding.NodeRef, ownerKey.Public())) {
+		context.SiteRef != signer.Binding.SiteRef ||
+		(context.NodeRef != signer.Binding.NodeRef && context.NodeRef != identityRef) {
 		clearBytes(plaintext)
 		return Delivery{}, errors.New("hostcustody: sealed delivery is not addressed to this node, tenant and operation")
 	}

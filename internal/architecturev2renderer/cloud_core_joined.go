@@ -10,15 +10,17 @@ import (
 	"sync"
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
+	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
 
 // The joined Cloud core of a Modern Homelab (brief M2b): on the Cloud member
-// only Traefik, the socket proxy and stackkit-server with the remote Access
-// Gate run. Home is the identity authority, so the core has no Pocket ID,
-// TinyAuth, hub, MCP router, PaaS or Kopia, claims none of Home's names and
-// serves no route of its own: every Cloud application route reaches its
-// application only through the remote gate. The artifact names no domain;
-// the plan's hosts appear only in the gate's route table and launch routers.
+// only Traefik, the socket proxy, stackkit-server with the remote Access
+// Gate and, since brief B1, this server's own Kopia run. Home is the identity
+// authority, so the core has no Pocket ID, TinyAuth, hub, MCP router or PaaS,
+// claims none of Home's names and serves no route of its own: every Cloud
+// application route reaches its application only through the remote gate.
+// The artifact names no domain; the plan's hosts appear only in the gate's
+// route table and launch routers.
 const (
 	cloudJoinedCoreModuleID               = accessgatetable.JoinedCloudCoreModuleID
 	cloudJoinedCoreDisplayName            = "Cloud joined core"
@@ -33,7 +35,7 @@ const (
 	cloudJoinedCoreOpenTofuResourcePrefix = "cloud_core_joined"
 	cloudJoinedCoreImageRef               = "docker.io/library/alpine:3.24"
 	cloudJoinedCoreImageDigest            = "sha256:294b683cb724975bec92580e1e685676bd4b50bda910ddb8c51d4cabeaec77e6"
-	cloudJoinedCoreComposeSchema          = `stackkit.cloud-core-joined-compose/v1|artifact-revision:1|resolved-network-domain:not-rendered|resolved-subdomain-prefix:refused|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,stackkit-server|networks:cloud-core-joined-host-reachable,cloud-control-joined-internal|volumes:public-tls-acme|public-routes:declared-default-closed|access-gate:remote-only,joined-trust,no-core-routes,browser-session-user-routes-only,no-lan-listener|joined-state:link-relay-only,host-gateway-18087|tls:acme-http01-only|launch-routers:websecure-remote-gate,container-read-only-with-routes,closed-reconstruction|mcp:none|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped`
+	cloudJoinedCoreComposeSchema          = `stackkit.cloud-core-joined-compose/v1|artifact-revision:2|resolved-network-domain:not-rendered|resolved-subdomain-prefix:refused|runtime-listeners:catalog-bound,direct-loopback-only|services:router,socket-proxy,stackkit-server,kopia-agent|networks:cloud-core-joined-host-reachable,cloud-control-joined-internal,cloud-backup-outbound-no-peer|volumes:public-tls-acme,kopia-repository,kopia-config,kopia-cache,kopia-restore-staging|kopia:member-local-source-policy,node-application-volumes|public-routes:declared-default-closed|access-gate:remote-only,joined-trust,no-core-routes,browser-session-user-routes-only,no-lan-listener|joined-state:link-relay-only,host-gateway-18087|tls:acme-http01-only|launch-routers:websecure-remote-gate,container-read-only-with-routes,closed-reconstruction|mcp:none|service-lifecycle:stackkits-local|server-provider-lifecycle:not-owned|mem-limit:catalog-resources|access-gate-headers:app-oidc-stripped`
 	cloudJoinedCoreOpenTofuSchema         = `stackkit.cloud-core-joined-opentofu/v1|artifact-revision:1|compose-payload:byte-identical,runtime-dir-root,up-replace-without-down,down-on-destroy-only,project-stackkit-cloud-core-joined,local-provider-2.5.3,opentofu-1.12|payload:` + cloudJoinedCoreComposeSchema
 	cloudJoinedCoreTerramateSchema        = `stackkit.cloud-core-joined-terramate/v1|artifact-revision:1|engine:terramate|underlay:opentofu|outputs:main.tf,stack.tm.hcl|stack:terramatestackgraph-core,project-root-per-host|tls:acme-http01-only,no-origin-ca|root:` + cloudJoinedCoreOpenTofuSchema
 )
@@ -63,12 +65,43 @@ func CloudJoinedCoreTerramateRendererContract() RendererContract {
 }
 
 var cloudJoinedCoreComponentsJSON = sync.OnceValue(func() string {
-	return filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
+	return withCloudKopiaComponent(filterCloudCoreComponentsJSON(cloudCoreComponentsJSON, map[string]struct{}{
 		"pocketid": {},
 		"tinyauth": {},
 		"hub":      {},
-	})
+	}))
 })
+
+// cloudJoinedKopiaComposeService is the Cloud server's own Kopia (brief B1):
+// idle until a backup command, on the outbound backup network only, with the
+// volumes of the applications placed on this server mounted read-only by
+// renderKopiaSourceVolumeBinds before its repository line.
+const cloudJoinedKopiaComposeService = `  kopia-agent:
+    image: ` + localbackuppolicy.ImageRef + `@` + localbackuppolicy.ImageDigest + `
+    hostname: stackkit-cloud-backup
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    oom_score_adj: 300
+    mem_limit: 1g
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["trap : TERM INT; sleep infinity & wait"]
+    volumes:
+      - kopia-repository:/app/repository
+      - kopia-config:/app/config
+      - kopia-cache:/app/cache
+      - kopia-restore-staging:/restore-staging
+    healthcheck:
+      test: ["CMD", "kopia", "--version"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks: [cloud-backup]
+`
 
 var cloudJoinedCoreCompose = sync.OnceValue(buildCloudJoinedCoreCompose)
 
@@ -95,7 +128,10 @@ func buildCloudJoinedCoreCompose() string {
 		{"      - --api.insecure=true\n", ""},
 		{"    networks:\n      cloud-core:\n        aliases: [\"id.{{STACKKIT_DOMAIN}}\"]\n      cloud-control: {}\n", "    networks: [cloud-core, cloud-control]\n"},
 		{"networks:\n  cloud-core: {name: stackkit-cloud-core}\n", cloudJoinedStackKitServerComposeService + "networks:\n  cloud-core: {name: stackkit-cloud-core-joined}\n"},
-		{"  cloud-control: {name: stackkit-cloud-control, internal: true}\n", "  cloud-control: {name: stackkit-cloud-control-joined, internal: true}\n"},
+		{"  cloud-control: {name: stackkit-cloud-control, internal: true}\n", "  cloud-control: {name: stackkit-cloud-control-joined, internal: true}\n" +
+			"  cloud-backup: {name: stackkit-cloud-backup}\n"},
+		{"\nnetworks:\n  cloud-core: {name: stackkit-cloud-core-joined}\n", "\n" + cloudJoinedKopiaComposeService + "networks:\n  cloud-core: {name: stackkit-cloud-core-joined}\n"},
+		{"  public-tls-acme: {}\n", "  public-tls-acme: {}\n  kopia-repository: {}\n  kopia-config: {}\n  kopia-cache: {}\n  kopia-restore-staging: {}\n"},
 	} {
 		if strings.Count(compose, replacement.old) != 1 {
 			panic("architecturev2renderer: the joined Cloud core cannot be derived from the Cloud core template: " + strings.TrimSpace(replacement.old))
@@ -137,7 +173,14 @@ func ExpectedCloudJoinedCoreComposeArtifact() []byte {
 // (the table line, every launch router with its full tuple and host, and the
 // Traefik switch) and compared byte for byte.
 func ValidateCloudJoinedCoreComposeArtifact(content []byte) bool {
-	base := RenderCloudJoinedCoreCompose()
+	core, err := localbackuppolicy.GovernedSourceForCoreModule(cloudJoinedCoreModuleID)
+	if err != nil {
+		return false
+	}
+	base := alignKopiaSourceVolumeBinds(content, RenderCloudJoinedCoreCompose(), core)
+	if base == nil {
+		return false
+	}
 	table, _, found, ok := accessGateRoutesFromArtifact(content)
 	if !ok {
 		return false
@@ -217,7 +260,8 @@ func CloudJoinedCoreRuntimeImage() (ref, digest string) {
 
 // renderCloudJoinedCoreUnit is the one joined Compose pipeline behind the
 // Compose unit and its OpenTofu and Terramate twins. It never runs the Cloud
-// session topology, Kopia or TinyAuth projections.
+// session topology or TinyAuth projections; it mounts the volumes of this
+// server's applications into its Kopia.
 //
 //nolint:gocyclo // One closed check per field of the governed unit.
 func renderCloudJoinedCoreUnit(ctx context.Context, unit RenderUnit, contract RendererContract, unitID, outputRef string) ([]byte, error) {
@@ -250,14 +294,9 @@ func renderCloudJoinedCoreUnit(ctx context.Context, unit RenderUnit, contract Re
 	if prefix, _ := unit.NetworkSubdomainPrefix(); prefix != "" {
 		return nil, fail(ErrInvalidPlan, path+".network.subdomainPrefix", "%s serves no core host, so it admits no subdomain prefix", cloudJoinedCoreDisplayName)
 	}
-	if len(unit.SecretInputRefs()) != 0 || !emptyJSONObject(unit.SecretRefsJSON()) ||
-		len(unit.PlanInputRefs()) != 0 || !emptyJSONObject(unit.PlanInputsJSON()) {
-		return nil, fail(ErrInvalidPlan, path+".inputs", "%s consumes no secret or caller plan material", cloudJoinedCoreDisplayName)
-	}
-	if !exactStringList(unit.PublicInputRefs(), []string{tinyAuthRouteACLInputRef}) {
-		return nil, fail(ErrInvalidPlan, path+".inputs", "%s requires exactly the compiler-owned route list", cloudJoinedCoreDisplayName)
-	}
-	if err := validateTinyAuthRouteACLBinding(unit.InputBindingsJSON(), false, path+".inputBindings"); err != nil {
+	// The compiler-owned route list and, since B1, the compiler-owned backup
+	// source of this server's Kopia; no secret and no caller plan material.
+	if err := validateClosedLocalCoreInputs(unit, path, cloudJoinedCoreDisplayName, cloudJoinedCoreModuleID, true, false); err != nil {
 		return nil, err
 	}
 	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
@@ -282,6 +321,7 @@ func renderCloudJoinedCoreUnit(ctx context.Context, unit RenderUnit, contract Re
 	if err := validateRuntimeListenerComposeParity(unit.RuntimeListenersJSON(), output, path+".runtimeListeners"); err != nil {
 		return nil, err
 	}
+	output = renderKopiaSourceVolumeBinds(unit, output)
 	table, err := accessGateRoutes(unit)
 	if err != nil {
 		return nil, err

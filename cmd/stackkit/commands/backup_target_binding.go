@@ -32,6 +32,9 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	if sealed.enabled && sealed.tenantRef == "" {
 		return errors.New("sealed backup target import requires --tenant-ref")
 	}
+	if err := requireCurrentMemberCertificate(getWorkDir()); err != nil {
+		return err
+	}
 	raw, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), (32<<10)+1))
 	if err != nil || len(raw) > 32<<10 {
 		return errors.New("backup target input exceeds its bounded JSON contract")
@@ -53,27 +56,16 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 		defer backupcustody.Clear(plaintext)
 		raw = plaintext
 	}
-	var input struct {
-		backupcustody.S3TargetMaterial
-		Passphrase string                    `json:"passphrase"`
-		CopyPolicy *backupcustody.CopyPolicy `json:"copyPolicy"`
+	material, copyPolicy, err := decodeBackupTargetMaterial(raw)
+	if err != nil {
+		return err
 	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&input); err != nil {
-		return errors.New("backup target input is invalid JSON")
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return errors.New("backup target input contains trailing content")
-	}
-	material := input.S3TargetMaterial
-	material.Passphrase = []byte(input.Passphrase)
 	defer backupcustody.Clear(material.Passphrase)
-	if input.CopyPolicy != nil {
+	if copyPolicy != nil {
 		if rebind {
 			return errors.New("an attached backup target is replaced by a new import, not by --rebind")
 		}
-		return attachBackupTarget(cmd, material, *input.CopyPolicy)
+		return attachBackupTarget(cmd, material, *copyPolicy)
 	}
 	if rebind {
 		if !nativeV2BackupDigestPattern.MatchString(candidateDigest) {
@@ -175,6 +167,28 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 			return writeCommandResult(cmd, cmd.CommandPath(), map[string]string{"state": "custodied", "backupTargetRef": authority.Binding.BackupTargetRef, "custodyAttestationRef": authority.Binding.CustodyAttestationRef, "nextAction": "stackkit generate"})
 		})
 	})
+}
+
+// decodeBackupTargetMaterial reads the access to a store as `backup target
+// import` and `backup target restore` receive it. The caller clears the
+// passphrase.
+func decodeBackupTargetMaterial(raw []byte) (backupcustody.S3TargetMaterial, *backupcustody.CopyPolicy, error) {
+	var input struct {
+		backupcustody.S3TargetMaterial
+		Passphrase string                    `json:"passphrase"`
+		CopyPolicy *backupcustody.CopyPolicy `json:"copyPolicy"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return backupcustody.S3TargetMaterial{}, nil, errors.New("backup target input is invalid JSON")
+	}
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return backupcustody.S3TargetMaterial{}, nil, errors.New("backup target input contains trailing content")
+	}
+	material := input.S3TargetMaterial
+	material.Passphrase = []byte(input.Passphrase)
+	return material, input.CopyPolicy, nil
 }
 
 func backupTargetRequirement(generated nativeV2AppliedAuthority) (resolvedplan.BackupTargetRequirement, error) {

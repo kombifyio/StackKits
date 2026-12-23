@@ -16,6 +16,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kombifyio/stackkits/internal/backupcustody"
+	"github.com/kombifyio/stackkits/internal/config"
+	"github.com/kombifyio/stackkits/internal/hostcustody"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/identity"
 )
@@ -49,7 +51,10 @@ type offsitePhotoOutcome struct {
 }
 
 func attachBackupTarget(cmd *cobra.Command, material backupcustody.S3TargetMaterial, policy backupcustody.CopyPolicy) error {
-	current, err := inspectHomeBackupAuthority(commandContext(cmd), getWorkDir(), specFile)
+	// Home and the Cloud member of a Modern Homelab each attach their own
+	// store. Home signs with its Owner key; the member signs with its own.
+	ctx := admitModernHomeBackup(commandContext(cmd))
+	current, err := inspectHomeBackupAuthority(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return err
 	}
@@ -79,9 +84,10 @@ func newBackupTargetCopyCommand() *cobra.Command {
 		Long: `Copy the newest local backup to the off-site store attached with
 'stackkit backup target import' and a copyPolicy.
 
-The copied backup is already consistent, so no application is stopped. Every
-'stackkit backup run' starts this copy by itself. An interrupted copy
-continues with the next run.`,
+The copied backup is already consistent, so no application is stopped. The
+settings and keys of this server go along, encrypted with the same key, because
+the data opens on no other server without them. Every 'stackkit backup run'
+starts this copy by itself. An interrupted copy continues with the next run.`,
 		Example: `  # Copy the newest backup now instead of after the next backup run
   stackkit backup target copy`,
 		RunE: func(cmd *cobra.Command, _ []string) error { return runBackupTargetCopy(cmd, operationID) }}
@@ -93,7 +99,7 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 	if err := requireDriveAccess(); err != nil {
 		return err
 	}
-	ctx := commandContext(cmd)
+	ctx := admitModernHomeBackup(commandContext(cmd))
 	current, err := inspectHomeBackupAuthority(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return err
@@ -117,19 +123,21 @@ func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 		if err := writeOffsiteFile(current.WorkspaceRoot, offsiteStatePath, record); err != nil {
 			return err
 		}
+		var failure error
 		if outcome.State != offsiteCopySucceeded {
-			return fmt.Errorf("the off-site copy failed: %s", outcome.Reason)
+			failure = fmt.Errorf("the off-site copy failed: %s", outcome.Reason)
 		}
+		// The photos do not wait for a problem beside the data.
 		libraries := separatePhotoLibraries(current.Policy)
-		if !attached.Policy.Photos || len(libraries) == 0 {
-			return nil
+		if outcome.SnapshotID == "" || !attached.Policy.Photos || len(libraries) == 0 {
+			return failure
 		}
 		store, clean, err := attachedStore(current.WorkspaceRoot, attached)
 		if err != nil {
-			return err
+			return errors.Join(failure, err)
 		}
 		defer clean()
-		return hostdrive.CopyLibrariesOffsite(ctx, current.WorkspaceRoot, store, libraries, kopiaImage(), cmd.ErrOrStderr())
+		return errors.Join(failure, hostdrive.CopyLibrariesOffsite(ctx, current.WorkspaceRoot, store, libraries, kopiaImage(), cmd.ErrOrStderr()))
 	})
 	if err != nil {
 		return err
@@ -172,6 +180,11 @@ func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativ
 		return fail(errors.New("this server has no local backup to copy yet"))
 	}
 	defer backupcustody.Clear(local)
+	// Read before the upload, which can take hours: the record belongs to the
+	// backup that is copied and not to what the home became meanwhile.
+	recordedAt := time.Now().UTC().Truncate(time.Second)
+	record, recordErr := homeRecord(current, recordedAt)
+	defer clear(record)
 	copied, err := hostdrive.CopyRepositoryOffsite(ctx, localRepositoryFolder(current.Policy), local, store, kopiaImage(), cmd.ErrOrStderr())
 	if err != nil {
 		return fail(err)
@@ -188,12 +201,65 @@ func copyToAttachedTarget(ctx context.Context, cmd *cobra.Command, current nativ
 			outcome.Warning = "the sealed key was not stored next to the copies; the next run tries again"
 		}
 	}
+	if err = recordErr; err == nil {
+		err = hostdrive.StoreHomeRecord(ctx, store, copied, record, recordedAt, kopiaImage(), cmd.ErrOrStderr())
+	}
+	if err != nil {
+		outcome.State, outcome.Time = offsiteCopyFailed, time.Now().UTC()
+		if isModernCloudMember(current.WorkspaceRoot) {
+			outcome.Reason = "the data arrived, but this Cloud server's copy could not record what it leaves out: " + err.Error()
+		} else {
+			outcome.Reason = "the data arrived, but not the settings and keys of this server, without which it opens on no other server: " + err.Error()
+		}
+		return outcome
+	}
+	outcome.HomeRecordAt = recordedAt
+	if isModernCloudMember(current.WorkspaceRoot) {
+		outcome.DoesNotHold = append([]string(nil), identity.MemberCopyOmissions...)
+	}
 	return outcome
 }
 
+// homeRecord reads what this server knows beside the data of its applications.
+// On a home, only with it can a new server become this home again. On the
+// Cloud server of a Modern Homelab the record holds no workspace file, and
+// says what it does not hold.
+func homeRecord(current nativeV2BackupAuthority, now time.Time) ([]byte, error) {
+	specPath, displayPath, _, err := config.NewLoader(current.WorkspaceRoot).ResolveStackSpecPathForRead(specFile)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := os.Stat(specPath); err != nil || !info.Mode().IsRegular() {
+		return nil, errors.Join(errors.New("the StackSpec of this server is not a file"), err)
+	}
+	spec, err := os.ReadFile(specPath) // #nosec G304 -- the StackSpec this command runs with.
+	if err != nil {
+		return nil, err
+	}
+	plan := current.Plan.Canonical()
+	if len(plan) == 0 {
+		plan = current.HistoricalPlan.Canonical()
+	}
+	if len(plan) == 0 && current.Retained != nil {
+		plan = current.Retained.plan()
+	}
+	delivered, err := hostcustody.ListWalletItems(backupcustody.HostStore(current.WorkspaceRoot))
+	if err != nil {
+		return nil, err
+	}
+	walletItems := make([]string, 0, len(delivered))
+	for _, item := range delivered {
+		walletItems = append(walletItems, item.ItemRef)
+	}
+	return identity.HomeRecord{StackKitsVersion: version, Spec: spec, SpecPath: displayPath, Plan: plan, BackupPolicy: current.PolicyArtifact, WalletItems: walletItems,
+		MemberCopy: isModernCloudMember(current.WorkspaceRoot)}.
+		Archive(current.WorkspaceRoot, now)
+}
+
 // storeSealedRepositoryKey puts this server's own repository key, sealed to
-// the Owner's recovery key, next to the copies. Without it nobody, not even the
-// Owner, could open them once the server is gone.
+// the recovery key identity.RecoveryRecipient returns, next to the copies.
+// On a joined server that key is Home's, from the Owner-signed statement.
+// Without it nobody could open the copies once the server is gone.
 func storeSealedRepositoryKey(ctx context.Context, workspace string, passphrase []byte) error {
 	recipient, err := identity.RecoveryRecipient(workspace)
 	if err != nil {

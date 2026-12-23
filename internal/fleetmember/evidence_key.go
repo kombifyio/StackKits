@@ -220,6 +220,10 @@ type EvidenceKeyExpectation struct {
 // it for the exact StackInstance, plan, admission, and member tuple, with only
 // the evidence-attestation capability, and when at lies inside its validity.
 func VerifyEvidenceKeyCertificate(raw []byte, expect EvidenceKeyExpectation, at time.Time) (EvidenceKeyCertificate, ed25519.PublicKey, error) {
+	return verifyEvidenceKeyCertificate(raw, expect, at, true)
+}
+
+func verifyEvidenceKeyCertificate(raw []byte, expect EvidenceKeyExpectation, at time.Time, checkWindow bool) (EvidenceKeyCertificate, ed25519.PublicKey, error) {
 	certificate, public, err := verifyEvidenceKeyCertificateIntegrity(raw, expect.Issuer)
 	if err != nil {
 		return EvidenceKeyCertificate{}, nil, err
@@ -228,9 +232,11 @@ func VerifyEvidenceKeyCertificate(raw []byte, expect EvidenceKeyExpectation, at 
 		certificate.AdmissionDigest != expect.AdmissionDigest || certificate.Member.LocalBinding() != expect.Member {
 		return EvidenceKeyCertificate{}, nil, errors.New("member evidence key certificate is bound to another StackInstance, plan, or member tuple")
 	}
-	at = at.UTC()
-	if at.IsZero() || at.Add(admissionClockSkew).Before(certificate.IssuedAt) || !at.Before(certificate.ValidUntil) {
-		return EvidenceKeyCertificate{}, nil, errors.New("member evidence key certificate is expired or not yet valid")
+	if checkWindow {
+		at = at.UTC()
+		if at.IsZero() || at.Add(admissionClockSkew).Before(certificate.IssuedAt) || !at.Before(certificate.ValidUntil) {
+			return EvidenceKeyCertificate{}, nil, errors.New("member evidence key certificate is expired or not yet valid")
+		}
 	}
 	return certificate, public, nil
 }
@@ -282,7 +288,7 @@ type MemberEvidence struct {
 // ImportEvidenceKeyCertificate verifies a Home-issued certificate against the
 // member custody and the member's own key and stores it.
 func ImportEvidenceKeyCertificate(workspaceRoot string, raw []byte, now time.Time) (MemberEvidence, error) {
-	evidence, err := verifyMemberEvidence(workspaceRoot, raw, now)
+	evidence, err := verifyMemberEvidence(workspaceRoot, raw, now, true)
 	if err != nil {
 		return MemberEvidence{}, err
 	}
@@ -296,6 +302,18 @@ func ImportEvidenceKeyCertificate(workspaceRoot string, raw []byte, now time.Tim
 // now. It fails closed when the certificate is missing, expired, or bound to
 // another tuple or plan.
 func LoadMemberEvidence(workspaceRoot string, now time.Time) (MemberEvidence, error) {
+	return loadMemberEvidence(workspaceRoot, now, true)
+}
+
+// LoadIssuedMemberEvidence is LoadMemberEvidence without the validity window.
+// The certificate must still be the one Home issued for exactly this key. An
+// expired certificate still names this member, so a backup that already runs
+// keeps running when Home is unreachable. A missing or foreign certificate fails.
+func LoadIssuedMemberEvidence(workspaceRoot string) (MemberEvidence, error) {
+	return loadMemberEvidence(workspaceRoot, time.Time{}, false)
+}
+
+func loadMemberEvidence(workspaceRoot string, now time.Time, checkWindow bool) (MemberEvidence, error) {
 	raw, err := localevidence.ReadMemberEvidenceCertificate(workspaceRoot)
 	if errors.Is(err, os.ErrNotExist) {
 		return MemberEvidence{}, errors.New(
@@ -305,10 +323,10 @@ func LoadMemberEvidence(workspaceRoot string, now time.Time) (MemberEvidence, er
 	if err != nil {
 		return MemberEvidence{}, fmt.Errorf("read member evidence key certificate: %w", err)
 	}
-	return verifyMemberEvidence(workspaceRoot, raw, now)
+	return verifyMemberEvidence(workspaceRoot, raw, now, checkWindow)
 }
 
-func verifyMemberEvidence(workspaceRoot string, raw []byte, now time.Time) (MemberEvidence, error) {
+func verifyMemberEvidence(workspaceRoot string, raw []byte, now time.Time, checkWindow bool) (MemberEvidence, error) {
 	custody, err := LoadCustody(workspaceRoot)
 	if err != nil {
 		return MemberEvidence{}, err
@@ -317,10 +335,10 @@ func verifyMemberEvidence(workspaceRoot string, raw []byte, now time.Time) (Memb
 	if err != nil {
 		return MemberEvidence{}, err
 	}
-	certificate, public, err := VerifyEvidenceKeyCertificate(raw, EvidenceKeyExpectation{
+	certificate, public, err := verifyEvidenceKeyCertificate(raw, EvidenceKeyExpectation{
 		StackID: custody.StackID, PlanHash: custody.PlanHash, AdmissionDigest: custody.AdmissionDigest,
 		Member: custody.Binding, Issuer: custody.Verifier,
-	}, now)
+	}, now, checkWindow)
 	if err != nil {
 		return MemberEvidence{}, err
 	}

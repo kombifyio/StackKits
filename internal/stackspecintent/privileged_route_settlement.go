@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"gopkg.in/yaml.v3"
 )
 
@@ -81,6 +82,13 @@ func settlementChoiceOf(stored, candidate map[string]any) (SettlementChoice, boo
 	if candidate["exposure"] == "local-only" && (!hasOptIn || !optIn) {
 		return SettlementLocalOnly, true
 	}
+	// The Cloud Kit's sign-in routes changed their privilege from identity to
+	// sign-in. Which policies may follow is decided by the settled intent the
+	// candidate is compared with, not here.
+	if hasOptIn && optIn && candidate["exposure"] == stored["exposure"] &&
+		stored["privilege"] == "identity" && candidate["privilege"] == "sign-in" {
+		return SettlementKeepRemote, true
+	}
 	if hasOptIn && optIn && candidate["exposure"] == stored["exposure"] &&
 		candidate["authentication"] == "human+device" &&
 		candidate["enrolledDeviceRequired"] == true && candidate["ownerStepUpRequired"] == true {
@@ -95,8 +103,12 @@ func settlementChoiceOf(stored, candidate map[string]any) (SettlementChoice, boo
 // settle every refused policy, each to local-only or to remote reach with the
 // opt-in and its proofs, and must equal the stored intent with exactly those
 // settlements applied: the stored intent, settled by this function, must
-// normalize to the candidate's own spec hash. Any other difference is refused,
-// so no other change passes before the route is settled.
+// normalize to the candidate's own spec hash. The settled intent also has the
+// settings replaced that a later release retired (stackspecmigration
+// WithoutRetiredSettings) and the Cloud Kit's kept sign-in policies moved to
+// privilege sign-in, because no release plans it otherwise. Each of these has
+// exactly one admitted result. Any other difference is refused, so no other
+// change passes before the route is settled.
 func admitPrivilegedRouteSettlement(
 	authority *architecturev2.Service,
 	currentRaw []byte,
@@ -109,6 +121,10 @@ func admitPrivilegedRouteSettlement(
 	var stored map[string]any
 	if err := yaml.Unmarshal(currentRaw, &stored); err != nil || stored == nil {
 		return Settlement{}, errors.New("the stored intent is not one StackSpec object")
+	}
+	stored, _, err := stackspecmigration.WithoutRetiredSettings(stored)
+	if err != nil {
+		return Settlement{}, fmt.Errorf("replace the retired settings of the stored intent: %w", err)
 	}
 	var proposed map[string]any
 	if err := json.Unmarshal(candidate.CanonicalStackSpec, &proposed); err != nil {
@@ -137,6 +153,7 @@ func admitPrivilegedRouteSettlement(
 	}
 	settled := maps.Clone(stored)
 	settled["access"] = settledAccess
+	signInPolicies := stackspecmigration.MigrateSignInPolicies(settled)
 	settledRaw, err := json.Marshal(settled)
 	if err != nil {
 		return Settlement{}, fmt.Errorf("encode the settled intent: %w", err)
@@ -146,6 +163,11 @@ func admitPrivilegedRouteSettlement(
 		return Settlement{}, fmt.Errorf("the stored intent with only the settlement applied is not CUE-valid: %w", err)
 	}
 	if normalized.SpecHash != candidate.SpecHash {
+		for _, ref := range signInPolicies {
+			if policy, _ := proposedAccess[ref].(map[string]any); policy["privilege"] != "sign-in" {
+				return Settlement{}, fmt.Errorf("access policy %q guards only sign-in routes and must move from privilege identity to sign-in, with human authentication and no owner step-up", ref)
+			}
+		}
 		return Settlement{}, errors.New("the candidate changes more than the refused access policies")
 	}
 	return settlement, nil

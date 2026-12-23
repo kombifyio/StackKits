@@ -107,7 +107,7 @@ func (r *Runtime) repositoryID() string {
 // core owning the source policy writes: the Cloud standalone core its own
 // Cloud repository, every Basement core the Basement repository.
 func RepositoryIDForCoreModule(coreModuleRef string) string {
-	if coreModuleRef == localbackuppolicy.CloudCoreModuleRef {
+	if localbackuppolicy.IsCloudCore(coreModuleRef) {
 		return CloudRepositoryID
 	}
 	return RepositoryID
@@ -253,7 +253,7 @@ func (r *Runtime) LookupSnapshot(ctx context.Context, request backuplifecycle.Re
 	snapshot, found, engineErr := r.newEngine().FindSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, errors.New("localbackupruntime: snapshot lookup failed")
+		return backuplifecycle.RepositorySnapshotReceipt{}, false, snapshotFailure("localbackupruntime: snapshot lookup failed", engineErr)
 	}
 	if !found {
 		return backuplifecycle.RepositorySnapshotReceipt{}, false, nil
@@ -287,7 +287,7 @@ func (r *Runtime) CreateSnapshot(ctx context.Context, request backuplifecycle.Re
 	snapshot, engineErr := r.newEngine().CreateSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, errors.New("localbackupruntime: snapshot creation failed")
+		return backuplifecycle.RepositorySnapshotReceipt{}, snapshotFailure("localbackupruntime: snapshot creation failed", engineErr)
 	}
 	return snapshotReceipt(request, engineRequest, snapshot)
 }
@@ -430,7 +430,7 @@ func (r *Runtime) CreateSnapshotWithQuiescence(
 	existing, found, engineErr := r.newEngine().FindSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, errors.New("localbackupruntime: snapshot lookup failed")
+		return backuplifecycle.RepositorySnapshotReceipt{}, snapshotFailure("localbackupruntime: snapshot lookup failed", engineErr)
 	}
 	if found && hasJournal {
 		// Only the journal proves that the copy was on the disk when it ended: a
@@ -491,7 +491,7 @@ func (r *Runtime) CreateSnapshotWithQuiescence(
 	snapshot, engineErr := r.newEngine().CreateSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, errors.New("localbackupruntime: snapshot creation failed")
+		return backuplifecycle.RepositorySnapshotReceipt{}, snapshotFailure("localbackupruntime: snapshot creation failed", engineErr)
 	}
 
 	stage = backuplifecycle.RunStageSnapshotFinalize
@@ -1158,6 +1158,16 @@ func (r *Runtime) validateAuthority(
 	authorityRef string,
 	lineage backuplifecycle.AuthorityLineage,
 ) error {
+	signer, err := localevidence.LoadLocalSigner(r.workspaceRoot)
+	if err != nil {
+		return err
+	}
+	// A Cloud member of a Modern Homelab has no Owner custody and no sign-in
+	// account. Its backup is already bound to its member key; the repository
+	// check has to accept that same key and nothing else.
+	if signer.Member {
+		return validateMemberBackupAuthority(signer, ownerRef, authorityRef, lineage)
+	}
 	owner, err := localevidence.LoadOwnerCustody(r.workspaceRoot)
 	if err != nil {
 		return err
@@ -1173,6 +1183,88 @@ func (r *Runtime) validateAuthority(
 		binding.PocketIDSubject != lineage.PocketIDSubject ||
 		localevidence.OwnerRuntimeBindingDigest(binding) != lineage.OwnerBindingDigest {
 		return errors.New("localbackupruntime: request differs from the signed PocketID owner binding")
+	}
+	return nil
+}
+
+// snapshotFailure keeps the existing prefix and, when the engine error can be
+// named without a path or a secret, appends one closed reason.
+func snapshotFailure(prefix string, err error) error {
+	reason := closedSnapshotReason(err)
+	if reason == "" {
+		return errors.New(prefix)
+	}
+	return errors.New(prefix + ": " + reason)
+}
+
+// closedSnapshotReason classifies an engine error. SafeDiagnostic text is used
+// only to choose a phrase; kopia output is never returned.
+func closedSnapshotReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	text := err.Error()
+	if diagnostic, ok := backupexec.SafeDiagnostic(err); ok {
+		text = diagnostic
+	}
+	lower := strings.ToLower(text)
+	switch {
+	case strings.Contains(lower, "is not running") || strings.Contains(lower, "no such container"):
+		return "the container is not running"
+	case strings.Contains(lower, "unable to create format manager") ||
+		strings.Contains(lower, "unable to open repository") ||
+		strings.Contains(lower, "error connecting to repository") ||
+		strings.Contains(lower, "invalid repository password") ||
+		strings.Contains(lower, "not connected to a repository"):
+		return "the repository could not be opened"
+	case strings.Contains(lower, "does not match the governed local backup runtime") ||
+		strings.Contains(lower, "deterministic kopia source identity"):
+		return "the snapshot host does not match this server"
+	case strings.Contains(lower, "no such file") ||
+		strings.Contains(lower, "source volume") ||
+		strings.Contains(lower, "snapshot source") ||
+		strings.Contains(lower, "invalid snapshot source") ||
+		strings.Contains(lower, "does not match requested source"):
+		return "a source volume is missing"
+	}
+	if code := snapshotExitCode(text); code != "" {
+		return "exit code " + code
+	}
+	return ""
+}
+
+func snapshotExitCode(text string) string {
+	const marker = "exit status "
+	index := strings.Index(text, marker)
+	if index < 0 {
+		return ""
+	}
+	rest := text[index+len(marker):]
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	if end == 0 || end > 3 {
+		return ""
+	}
+	if end < len(rest) {
+		switch rest[end] {
+		case ' ', ':', '\n', '\r', '\t':
+		default:
+			return ""
+		}
+	}
+	return rest[:end]
+}
+
+// validateMemberBackupAuthority admits only a request bound to this member's
+// evidence key. An owner binding, a sign-in account, or another key is refused.
+func validateMemberBackupAuthority(signer localevidence.LocalSigner, ownerRef, authorityRef string, lineage backuplifecycle.AuthorityLineage) error {
+	digest, ok := localevidence.MemberEvidenceDigest(signer.KeyID)
+	if !lineage.Member || lineage.PocketIDSubject != "" ||
+		ownerRef != signer.OwnerRef || authorityRef != signer.AuthorityRef ||
+		!ok || lineage.OwnerBindingDigest != digest {
+		return errors.New("localbackupruntime: request differs from this Cloud server's member key")
 	}
 	return nil
 }

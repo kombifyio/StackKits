@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -50,21 +51,62 @@ func PutAttachedTargetObject(ctx context.Context, workspace, name string, body [
 	return putS3Object(ctx, attached.Material, name, body)
 }
 
-func putS3Object(ctx context.Context, material S3TargetMaterial, name string, body []byte) (string, error) {
+// GetTargetObject reads one object that PutS3TargetObject or
+// PutAttachedTargetObject stored, or returns ErrMissing. The material needs no
+// passphrase: the object is what a reader without one starts with.
+func GetTargetObject(ctx context.Context, material S3TargetMaterial, name string, maxBytes int64) ([]byte, error) {
+	if len(material.Passphrase) == 0 {
+		material.Passphrase = []byte("none") // only its form is checked
+	}
+	repository, key, err := targetObject(material, name)
+	if err != nil {
+		return nil, err
+	}
+	request, err := signedS3Request(ctx, http.MethodGet, repository, key, nil, time.Now().UTC())
+	if err != nil {
+		return nil, err
+	}
+	response, err := s3ObjectClient().Do(request)
+	if err != nil {
+		return nil, errors.New("backupcustody: the backup target did not answer")
+	}
+	defer func() { _ = response.Body.Close() }()
+	switch response.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound:
+		return nil, ErrMissing
+	default:
+		return nil, fmt.Errorf("backupcustody: the backup target refused to read the object (HTTP %d)", response.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBytes+1))
+	if err != nil || int64(len(body)) > maxBytes {
+		return nil, errors.New("backupcustody: the object could not be read completely")
+	}
+	return body, nil
+}
+
+func s3ObjectClient() *http.Client {
+	return &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+}
+
+func targetObject(material S3TargetMaterial, name string) (backupexec.S3Repository, string, error) {
 	if name == "" || name[0] < 'A' || name[0] > 'Z' || strings.Contains(name, "..") || strings.ContainsAny(name, "\\\r\n\x00") {
-		return "", errors.New("backupcustody: invalid object name")
+		return backupexec.S3Repository{}, "", errors.New("backupcustody: invalid object name")
 	}
 	repository, err := backupexec.CanonicalS3Repository(material.repository(), material.Passphrase)
+	return repository, material.Prefix + name, err
+}
+
+func putS3Object(ctx context.Context, material S3TargetMaterial, name string, body []byte) (string, error) {
+	repository, key, err := targetObject(material, name)
 	if err != nil {
 		return "", err
 	}
-	key := material.Prefix + name
-	request, err := signedS3Put(ctx, repository, key, body, time.Now().UTC())
+	request, err := signedS3Request(ctx, http.MethodPut, repository, key, body, time.Now().UTC())
 	if err != nil {
 		return "", err
 	}
-	client := &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request)
+	response, err := s3ObjectClient().Do(request)
 	if err != nil {
 		return "", errors.New("backupcustody: the backup target did not accept the object")
 	}
@@ -75,11 +117,11 @@ func putS3Object(ctx context.Context, material S3TargetMaterial, name string, bo
 	return "s3://" + repository.Bucket + "/" + key, nil
 }
 
-// signedS3Put builds an AWS Signature Version 4 PUT. Amazon endpoints use
+// signedS3Request builds an AWS Signature Version 4 request. Amazon endpoints use
 // virtual-hosted addressing (path style for bucket names with dots, which a
 // wildcard certificate cannot cover), every other S3-compatible endpoint path
 // style, as Kopia's client does by default.
-func signedS3Put(ctx context.Context, repository backupexec.S3Repository, key string, body []byte, now time.Time) (*http.Request, error) {
+func signedS3Request(ctx context.Context, method string, repository backupexec.S3Repository, key string, body []byte, now time.Time) (*http.Request, error) {
 	host, objectPath := repository.Endpoint, "/"+repository.Bucket+"/"+s3EscapePath(key)
 	if hostname := strings.Split(repository.Endpoint, ":")[0]; strings.HasSuffix(hostname, ".amazonaws.com") && !strings.Contains(repository.Bucket, ".") {
 		host, objectPath = repository.Bucket+"."+repository.Endpoint, "/"+s3EscapePath(key)
@@ -88,7 +130,7 @@ func signedS3Put(ctx context.Context, repository backupexec.S3Repository, key st
 	if region == "" {
 		region = "us-east-1"
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodPut, "https://"+host+objectPath, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, method, "https://"+host+objectPath, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +144,7 @@ func signedS3Put(ctx context.Context, repository backupexec.S3Repository, key st
 	request.Header.Set("X-Amz-Date", stamp)
 	signedHeaders := "content-type;host;x-amz-content-sha256;x-amz-date"
 	canonical := strings.Join([]string{
-		http.MethodPut, objectPath, "",
+		method, objectPath, "",
 		"content-type:application/octet-stream\nhost:" + host + "\nx-amz-content-sha256:" + payloadHash + "\nx-amz-date:" + stamp + "\n",
 		signedHeaders, payloadHash,
 	}, "\n")

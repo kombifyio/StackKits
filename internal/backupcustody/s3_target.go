@@ -49,7 +49,7 @@ func (m S3TargetMaterial) repository() backupexec.S3Repository {
 }
 
 func validateS3TargetAuthority(workspace string, authority S3TargetAuthority) error {
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	owner, err := localevidence.LoadLocalSigner(workspace)
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func EstablishS3Target(workspace string, authority S3TargetAuthority, material S
 	}
 	record := s3TargetRecord{APIVersion: "stackkit.owner-s3-target-custody/v1", Authority: authority, Ciphertext: ciphertext}
 	payload, _ := json.Marshal(record)
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspace, payload)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspace, payload)
 	if err != nil {
 		return err
 	}
@@ -220,7 +220,7 @@ func readS3TargetRecord(workspace string) (s3TargetRecord, error) {
 	signature := record.Signature
 	record.Signature = localevidence.OwnerPolicyStateSignature{}
 	payload, _ := json.Marshal(record)
-	if err := localevidence.VerifyOwnerPolicyState(workspace, payload, signature); err != nil {
+	if err := localevidence.VerifyLocalPolicyState(workspace, payload, signature); err != nil {
 		return s3TargetRecord{}, err
 	}
 	record.Signature = signature

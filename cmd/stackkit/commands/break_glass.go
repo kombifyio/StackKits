@@ -817,7 +817,8 @@ func suspendRestoredAccounts(ctx context.Context, root, pocketIDData string) err
 	if err != nil {
 		return fmt.Errorf("read the restored Owner account: %w", err)
 	}
-	return pocketidruntime.SuspendRestoredAccounts(ctx, pocketIDData, binding.PocketIDSubject)
+	_, err = pocketidruntime.SuspendRestoredAccounts(ctx, pocketIDData, binding.PocketIDSubject)
+	return err
 }
 
 func newBreakGlassRedeemCommand() *cobra.Command {
@@ -1214,15 +1215,8 @@ func requireFreshRecoveryVolume(ctx context.Context, volume identity.RecoverySet
 	if err != nil {
 		return nil
 	}
-	if info.Driver != "local" || info.Mountpoint == "" {
-		return fmt.Errorf("the volume %s is not a local Docker volume", volume.DockerVolume)
-	}
-	users, err := recoveryDocker(ctx, "ps", "-a", "-q", "--filter", "volume="+volume.DockerVolume)
-	if err != nil {
+	if err := requireUnusedRecoveryVolume(ctx, info, volume.DockerVolume); err != nil {
 		return err
-	}
-	if len(strings.TrimSpace(string(users))) != 0 {
-		return fmt.Errorf("the volume %s is mounted by a container; restore onto a fresh Authority", volume.DockerVolume)
 	}
 	entries, err := os.ReadDir(info.Mountpoint)
 	if err != nil {
@@ -1230,6 +1224,21 @@ func requireFreshRecoveryVolume(ctx context.Context, volume identity.RecoverySet
 	}
 	if len(entries) != 0 {
 		return fmt.Errorf("the volume %s already holds data; remove it (docker volume rm %s) and retry", volume.DockerVolume, volume.DockerVolume)
+	}
+	return nil
+}
+
+// requireUnusedRecoveryVolume accepts a local volume that no container mounts.
+func requireUnusedRecoveryVolume(ctx context.Context, info docker.VolumeInfo, name string) error {
+	if info.Driver != "local" || info.Mountpoint == "" {
+		return fmt.Errorf("the volume %s is not a local Docker volume", name)
+	}
+	users, err := recoveryDocker(ctx, "ps", "-a", "--format", "{{.Names}}", "--filter", "volume="+name)
+	if err != nil {
+		return err
+	}
+	if names := strings.Fields(string(users)); len(names) != 0 {
+		return fmt.Errorf("the volume %s is mounted by the container %s; restore onto a server without a home, or remove that container", name, strings.Join(names, ", "))
 	}
 	return nil
 }

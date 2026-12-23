@@ -29,6 +29,9 @@ type kopiaRun struct {
 	online     bool
 	// secrets are further lines on standard input, which the script reads.
 	secrets [][]byte
+	// content follows the secrets on standard input, for a snapshot of data
+	// that is in no file.
+	content []byte
 }
 
 func bindMount(source, target string, readOnly bool) (string, error) {
@@ -85,14 +88,20 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 	// Docker passes the signal on, so a stopped copy also stops its container.
 	process.Cancel = func() error { return process.Process.Signal(syscall.SIGTERM) }
 	process.WaitDelay = 30 * time.Second
-	var input []byte
-	for _, line := range append([][]byte{k.passphrase}, k.secrets...) {
+	lines, size := append([][]byte{k.passphrase}, k.secrets...), len(k.content)
+	for _, line := range lines {
+		size += len(line) + 1
+	}
+	// One allocation, so that no copy of a secret stays behind.
+	input := make([]byte, 0, size)
+	defer func() { clear(input) }()
+	for _, line := range lines {
 		if len(line) == 0 || bytes.ContainsAny(line, "\r\n\x00") {
 			return nil, errors.New("a repository key is not a single line")
 		}
 		input = append(append(input, line...), '\n')
 	}
-	defer clear(input)
+	input = append(input, k.content...)
 	var stderr tail
 	progress := &quietWriter{to: k.log, clean: func(line string) string { return withoutSecrets(line, k.passphrase, k.secrets) }}
 	process.Stdin, process.Stderr = bytes.NewReader(input), io.MultiWriter(&stderr, progress)

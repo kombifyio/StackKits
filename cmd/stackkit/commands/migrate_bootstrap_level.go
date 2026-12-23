@@ -137,6 +137,9 @@ func runMigrateBootstrapLevelLocked(cmd *cobra.Command, args []string, options *
 	if err := json.Unmarshal(validation.CanonicalStackSpec, &canonical); err != nil {
 		return fmt.Errorf("decode canonical migrated StackSpec: %w", err)
 	}
+	if len(migrated.SignInPolicies) > 0 {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Access policies moved from privilege identity to sign-in: %s\n", strings.Join(migrated.SignInPolicies, ", "))
+	}
 	sourceDigest := sha256.Sum256(raw)
 	result := bootstrapLevelMigrationResult{
 		APIVersion: bootstrapLevelMigrationAPIVersion,

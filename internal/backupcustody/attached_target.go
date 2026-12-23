@@ -86,6 +86,11 @@ func AttachS3Target(workspace string, material S3TargetMaterial, policy CopyPoli
 	create := errors.Is(err, ErrMissing)
 	switch {
 	case err == nil:
+		// A copy the server encrypted with its own key is closed to whoever
+		// provides the store. A later delivery must not open the next one.
+		if len(existing.Material.Passphrase) == 0 && len(material.Passphrase) != 0 {
+			return AttachedS3Target{}, errors.New("backupcustody: this server encrypts its off-site copies with its own key and accepts no key of a provider")
+		}
 		attached.AttachedAt = existing.AttachedAt
 		if reflect.DeepEqual(existing, attached) {
 			return attached, nil
@@ -135,13 +140,14 @@ func LoadAttachedS3Target(workspace string) (AttachedS3Target, error) {
 }
 
 // attachedTargetServer names this server by its own verified custody: a store
-// attached to another server is never used here.
+// attached to another server is never used here. A Cloud member of a Modern
+// Homelab holds no Owner key; its member custody names the server instead.
 func attachedTargetServer(workspace string) (site, node string, err error) {
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	signer, err := localevidence.LoadLocalSigner(workspace)
 	if err != nil {
 		return "", "", err
 	}
-	return owner.Binding.SiteRef, owner.Binding.NodeRef, nil
+	return signer.Binding.SiteRef, signer.Binding.NodeRef, nil
 }
 
 // Digest identifies the store and the way copies are kept in it, so a result
@@ -150,4 +156,20 @@ func (t AttachedS3Target) Digest() string {
 	raw, _ := json.Marshal([]any{t.CustodyAttestationRef, t.Policy})
 	sum := sha256.Sum256(raw)
 	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// CanonicalS3Target checks the material a reader of a store received and writes
+// its endpoint the way Kopia does. An empty passphrase stays empty: the reader
+// then finds the key next to the copies, sealed to the owner's recovery key.
+func CanonicalS3Target(material S3TargetMaterial) (S3TargetMaterial, error) {
+	checked := material
+	if len(checked.Passphrase) == 0 {
+		checked.Passphrase = []byte("none") // only its form is checked
+	}
+	checked, err := canonicalS3Material(checked)
+	if err != nil {
+		return S3TargetMaterial{}, err
+	}
+	material.Endpoint = checked.Endpoint
+	return material, nil
 }

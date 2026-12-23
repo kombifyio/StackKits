@@ -15,7 +15,7 @@ func init() { backupCmd.AddCommand(newBackupTargetCommand()) }
 
 func newBackupTargetCommand() *cobra.Command {
 	target := &cobra.Command{Use: "target", Short: "Bind an owner-supplied S3 target to the generated backup policy", Args: cobra.NoArgs}
-	importCommand := &cobra.Command{Use: "import", Short: "Import encrypted S3 custody from JSON on stdin", Long: "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key. A later import replaces the store or its policy.", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+	importCommand := &cobra.Command{Use: "import", Short: "Import encrypted S3 custody from JSON on stdin", Long: "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key; from then on the server refuses a passphrase of a provider. A joined server, including the Cloud server of a Modern Homelab, seals that key to Home's recovery key from the Owner-signed statement. A later import replaces the store or its policy.", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		Example: `  # Import the S3 target from a private JSON file with the fields listed above
   stackkit backup target import --owner-approve < s3-target.json`}
 	approved := false
@@ -43,6 +43,21 @@ func newBackupTargetCommand() *cobra.Command {
 		if !recipientApproved {
 			return errors.New("backup target recipient requires --owner-approve")
 		}
+		if cloudMemberSigner(getWorkDir()) {
+			// The Cloud member of a Modern Homelab: its statement is signed
+			// by its member key and countersigned by Home. A missing, expired
+			// or foreign certificate is refused before any statement is made.
+			if err := requireCurrentMemberCertificate(getWorkDir()); err != nil {
+				return err
+			}
+			return withLifecycleMutation(getWorkDir(), "backup target recipient", func() error {
+				statement, err := nodeRecipientStatement(getWorkDir(), challenge, time.Now().UTC())
+				if err != nil {
+					return err
+				}
+				return writeCommandResult(cmd, cmd.CommandPath(), statement)
+			})
+		}
 		if recipientSourceGeneration {
 			return withLifecycleMutation(getWorkDir(), "backup target recipient", func() error {
 				_, historical, err := inspectSourceGeneration(cmd.Context(), getWorkDir(), specFile)
@@ -61,7 +76,7 @@ func newBackupTargetCommand() *cobra.Command {
 				return writeCommandResult(cmd, cmd.CommandPath(), statement)
 			})
 		}
-		generated, err := inspectNativeV2GeneratedAuthority(cmd.Context(), getWorkDir(), specFile)
+		generated, err := inspectNativeV2GeneratedAuthority(admitModernHomeBackup(cmd.Context()), getWorkDir(), specFile)
 		if err != nil {
 			return err
 		}
@@ -75,7 +90,10 @@ func newBackupTargetCommand() *cobra.Command {
 	}
 	status := &cobra.Command{Use: "status", Short: "Verify local target custody without contacting S3", Args: cobra.NoArgs, Annotations: map[string]string{noDeployObservabilityAnnotation: "true"}, Example: `  # Confirm the imported target custody is intact
   stackkit backup target status`, RunE: func(cmd *cobra.Command, _ []string) error {
-		authority, root, _, err := inspectBackupTargetAuthority(cmd.Context())
+		if err := requireCurrentMemberCertificate(getWorkDir()); err != nil {
+			return err
+		}
+		authority, root, _, err := inspectBackupTargetAuthority(admitModernHomeBackup(cmd.Context()))
 		if err != nil {
 			attached, attachedErr := backupcustody.LoadAttachedS3Target(getWorkDir())
 			backupcustody.Clear(attached.Material.Passphrase)
@@ -94,7 +112,7 @@ func newBackupTargetCommand() *cobra.Command {
 		}
 		return writeBackupTargetSummary(cmd, authority)
 	}}
-	target.AddCommand(importCommand, recipient, status, newBackupTargetCopyCommand())
+	target.AddCommand(importCommand, recipient, status, newBackupTargetCopyCommand(), newBackupTargetRestoreCommand(), newBackupTargetOpenKeyCommand())
 	cleanUpOnInterrupt(target)
 	return target
 }

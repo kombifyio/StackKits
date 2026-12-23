@@ -3,7 +3,9 @@ package localevidence
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +39,20 @@ const (
 
 // ErrMemberEvidenceKeyMissing reports that this member has no evidence key.
 var ErrMemberEvidenceKeyMissing = errors.New("localevidence: no member evidence key")
+
+// MemberEvidenceDigest is the sha256 fingerprint a member evidence key id
+// already carries (ed25519://sha256/<hex>).
+func MemberEvidenceDigest(keyID string) (string, bool) {
+	const prefix = "ed25519://sha256/"
+	raw, ok := strings.CutPrefix(keyID, prefix)
+	if !ok || len(raw) != sha256.Size*2 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(raw); err != nil {
+		return "", false
+	}
+	return "sha256:" + raw, true
+}
 
 type memberEvidenceKeyFile struct {
 	APIVersion string       `json:"apiVersion"`

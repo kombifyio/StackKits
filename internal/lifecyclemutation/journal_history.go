@@ -103,7 +103,7 @@ func decodeRecord(workspace string, raw []byte) (Record, string, error) {
 	if err != nil {
 		return Record{}, "", err
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(
+	if err := localevidence.VerifyLocalLifecycleMutation(
 		workspace, canonical, record.Signature,
 	); err != nil {
 		return Record{}, "", fmt.Errorf(
@@ -393,7 +393,7 @@ func persistRecord(
 	if err != nil {
 		return "", err
 	}
-	record.Signature, err = localevidence.SignOwnerLifecycleMutation(workspace, canonical)
+	record.Signature, err = localevidence.SignLocalLifecycleMutation(workspace, canonical)
 	if err != nil {
 		return "", err
 	}

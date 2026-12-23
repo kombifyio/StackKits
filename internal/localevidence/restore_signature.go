@@ -162,6 +162,9 @@ func signOwnerRestore(
 	if len(canonical) == 0 {
 		return "", "", "", errors.New("localevidence: owner " + label + " is empty")
 	}
+	if value, ownerRef, keyID, handled, err := signMemberLocalRecord(workspaceRoot, domain, canonical); handled || err != nil {
+		return value, ownerRef, keyID, err
+	}
 	owner, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {
 		return "", "", "", err
@@ -189,6 +192,9 @@ func verifyOwnerRestore(
 ) error {
 	if len(canonical) == 0 || signatureOwnerRef == "" || signatureKeyID == "" {
 		return errors.New("localevidence: owner " + label + " signature is incomplete")
+	}
+	if handled, err := verifyMemberLocalRecord(workspaceRoot, domain, canonical, signatureOwnerRef, signatureKeyID, signatureValue); handled || err != nil {
+		return err
 	}
 	owner, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {

@@ -175,7 +175,7 @@ func signSnapshotOperation(workspaceRoot string, operation snapshotOperation) (s
 	if err != nil {
 		return snapshotOperation{}, err
 	}
-	signature, err := localevidence.SignOwnerLifecycleMutation(workspaceRoot, canonical)
+	signature, err := localevidence.SignLocalLifecycleMutation(workspaceRoot, canonical)
 	if err != nil {
 		return snapshotOperation{}, fmt.Errorf("backuplifecycle: sign snapshot operation: %w", err)
 	}
@@ -197,7 +197,7 @@ func verifySnapshotOperation(workspaceRoot string, operation snapshotOperation) 
 	if err != nil {
 		return err
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(workspaceRoot, canonical, *operation.Signature); err != nil {
+	if err := localevidence.VerifyLocalLifecycleMutation(workspaceRoot, canonical, *operation.Signature); err != nil {
 		return fmt.Errorf("backuplifecycle: verify snapshot operation Owner signature: %w", err)
 	}
 	return nil

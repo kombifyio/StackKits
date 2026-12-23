@@ -2907,7 +2907,9 @@
       "subcommands": [
         "stackkit backup target copy",
         "stackkit backup target import",
+        "stackkit backup target open-key",
         "stackkit backup target recipient",
+        "stackkit backup target restore",
         "stackkit backup target status"
       ]
     },
@@ -2919,7 +2921,7 @@
       "group": "care",
       "usage": "stackkit backup target copy [flags]",
       "short": "Copy the newest local backup to the attached off-site store now",
-      "description": "Copy the newest local backup to the off-site store attached with\n'stackkit backup target import' and a copyPolicy.\n\nThe copied backup is already consistent, so no application is stopped. Every\n'stackkit backup run' starts this copy by itself. An interrupted copy\ncontinues with the next run.",
+      "description": "Copy the newest local backup to the off-site store attached with\n'stackkit backup target import' and a copyPolicy.\n\nThe copied backup is already consistent, so no application is stopped. The\nsettings and keys of this server go along, encrypted with the same key, because\nthe data opens on no other server without them. Every 'stackkit backup run'\nstarts this copy by itself. An interrupted copy continues with the next run.",
       "runnable": true,
       "examples": [
         {
@@ -2945,7 +2947,7 @@
       "group": "care",
       "usage": "stackkit backup target import [flags]",
       "short": "Import encrypted S3 custody from JSON on stdin",
-      "description": "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key. A later import replaces the store or its policy.",
+      "description": "Import JSON fields endpoint, bucket, prefix, region, accessKeyId, secretAccessKey and passphrase from stdin. The passphrase is a string for an existing Kopia repository. Only opaque target references are printed. This imports custody; it does not create a bucket or verify offsite readiness.\n\nWith the field copyPolicy ({\"retention\":{\"keepDaily\":7,\"keepWeekly\":4,\"keepMonthly\":0,\"keepYearly\":0},\"photos\":false}) the store is attached to the running server without a StackSpec capability: every backup run then copies there and keeps that many copies. An empty passphrase uses the server's own key; from then on the server refuses a passphrase of a provider. A joined server, including the Cloud server of a Modern Homelab, seals that key to Home's recovery key from the Owner-signed statement. A later import replaces the store or its policy.",
       "runnable": true,
       "examples": [
         {
@@ -2988,6 +2990,37 @@
       "subcommands": []
     },
     {
+      "path": "stackkit backup target open-key",
+      "name": "open-key",
+      "parent": "stackkit backup target",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup target open-key [flags]",
+      "short": "Print the passphrase of a Cloud copy sealed with that server's own key",
+      "description": "Print the repository passphrase of a Cloud copy sealed with that server's own key.\n\nRun it on Home. Standard input takes the same JSON fields as 'stackkit backup target import', so the sealed key next to the copies (StackKitsRepositoryKey.age) can be read. --key-file is the Owner's recovery key, and it stays on Home. The passphrase is printed on standard output and is not written to a log, a receipt or observability. Pass it to 'stackkit backup target restore' on the new Cloud server. A Cloud server refuses this command.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup target open-key --key-file recovery.txt --owner-approve < s3-target.json"
+        }
+      ],
+      "flags": [
+        {
+          "name": "key-file",
+          "type": "string",
+          "description": "Read the owner's recovery key from this file",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Authorize opening the sealed repository key",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit backup target recipient",
       "name": "recipient",
       "parent": "stackkit backup target",
@@ -3019,6 +3052,60 @@
           "name": "source-generation",
           "type": "bool",
           "description": "Verify the retained generation with its installed attested source before same-custody renewal",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit backup target restore",
+      "name": "restore",
+      "parent": "stackkit backup target",
+      "aliases": [],
+      "group": "care",
+      "usage": "stackkit backup target restore [flags]",
+      "short": "Build a lost home again on an empty server from its off-site copy",
+      "description": "Build a lost home again on an empty server from its off-site copy.\n\nRun it in an empty workspace directory of the new server. Standard input takes\nthe same JSON fields as 'stackkit backup target import'; a key that may only\nread is enough, because nothing in the store changes. When the copies are\nencrypted with the lost server's own key, leave the passphrase empty and pass\nthe recovery key with --key-file.\n\n--preview shows the date of the copy and what it brings back, and changes\nnothing. The restore fills fresh Docker volumes and installs the settings and\nkeys of the lost server. 'stackkit generate' and 'stackkit apply' then start the\nhome under the same addresses, and the Owner's passkey keeps working.\n\nOn the Cloud server of a Modern Homelab the same command brings back only the\npersistent volumes of the applications that ran there, into fresh Docker\nvolumes, before the first Apply. It installs no accounts, no settings and no\nkeys, and the copy holds no workspace file. A copy of a Home is refused on\nthat server, a copy of another homelab is refused, and a copy of the Cloud\nserver is refused on a server that is not the member. --key-file is refused\nthere: the Owner's recovery key stays at home. A copy sealed with the Cloud\nserver's own key is opened on Home with 'stackkit backup target open-key', and\nthat passphrase comes here on standard input. 'stackkit generate' and\n'stackkit apply' then start the applications with their data.\n\nRun it only when the old server is gone or switched off for good: both would be\nthe same home. The copy cannot know a device or a person removed after it was\nwritten. Every device therefore connects again with its owner's passkey, and\nevery other person stays suspended until the Owner admits them again.\n--nothing-removed-since keeps devices and people as they were in the copy. An\ninterrupted restore starts again with the same command.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit backup target restore --preview < s3-target.json",
+          "description": "See what the newest copy brings back"
+        },
+        {
+          "command": "stackkit backup target restore --owner-approve < s3-target.json\nstackkit generate && stackkit apply",
+          "description": "Restore it and start the home"
+        }
+      ],
+      "flags": [
+        {
+          "name": "copy",
+          "type": "string",
+          "description": "Restore this copy of --preview instead of the newest one",
+          "required": false
+        },
+        {
+          "name": "key-file",
+          "type": "string",
+          "description": "Read the owner's recovery key from this file",
+          "required": false
+        },
+        {
+          "name": "nothing-removed-since",
+          "type": "bool",
+          "description": "Confirm that no device and no person was removed after the copy was written, and keep all of them",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Authorize building the home on this server",
+          "required": false
+        },
+        {
+          "name": "preview",
+          "type": "bool",
+          "description": "Show what the copy brings back and change nothing",
           "required": false
         }
       ],
@@ -6544,6 +6631,7 @@
         "stackkit fleet import-member-key",
         "stackkit fleet join",
         "stackkit fleet revoke-member-key",
+        "stackkit fleet sign-member-recipient",
         "stackkit fleet update-plan"
       ]
     },
@@ -6741,6 +6829,32 @@
           "name": "node",
           "type": "string",
           "description": "Member node ID whose key pin is revoked",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit fleet sign-member-recipient",
+      "name": "sign-member-recipient",
+      "parent": "stackkit fleet",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit fleet sign-member-recipient <statement-file|-> [flags]",
+      "short": "Countersign a Cloud member's recipient key on Home",
+      "description": "Countersign the recipient statement of the Cloud server of a Modern Homelab.\n\nThe Cloud server holds no Owner key. It prints a statement of its recipient key\nsigned by its own member key ('stackkit backup target recipient' on the Cloud\nserver). On Home this command checks that statement against the member key Home\npinned and certified for that server, and only when the person confirmed the\nCloud server at home (pin state pinned-owner-confirmed). It then prints the\nordinary host recipient statement for that server, signed by Home's Owner key,\nto which a delivering authority seals the off-site store. No secret passes\nthrough Home.\n\nRefusals: member_not_confirmed (not confirmed at home yet), member_revoked,\nmember_key_pinned, member_recipient_other_node, member_recipient_invalid.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit fleet sign-member-recipient cloud-recipient.json --challenge \"$CHALLENGE\"",
+          "description": "On Home, with the statement the Cloud server printed"
+        }
+      ],
+      "flags": [
+        {
+          "name": "challenge",
+          "type": "string",
+          "description": "The delivering authority's challenge the member statement answers",
           "required": false
         }
       ],
@@ -10060,7 +10174,7 @@
         {
           "name": "bootstrap-level",
           "type": "bool",
-          "description": "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated)",
+          "description": "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated). Access policies of Cloud Kit sign-in routes that the owner opted in move from privilege identity to sign-in",
           "required": false
         },
         {

@@ -58,7 +58,7 @@ func readArchitectureV2BackupStatus(ctx context.Context, workspace string) *arch
 	result := buildArchitectureV2BackupStatus(ctx, workspace, authority, authorityErr, schedule, scheduleErr)
 	if result != nil && authorityErr == nil {
 		copied := readDriveCopyStatus(workspace, scheduleMaximumCopyAge(authority.Policy.Schedule))
-		if copied.State != driveCopyNotSelected || authority.Policy.SourceProjection().CoreModuleRef != localbackuppolicy.CloudCoreModuleRef {
+		if copied.State != driveCopyNotSelected || !localbackuppolicy.IsCloudCore(authority.Policy.SourceProjection().CoreModuleRef) {
 			// A rented server has no drive the owner could connect.
 			result.DriveCopy = &copied
 		}

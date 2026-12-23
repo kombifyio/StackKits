@@ -65,7 +65,14 @@ type offsiteCopyOutcome struct {
 	Bytes int64 `json:"bytes,omitempty"`
 	// RecoveryKey is set when the copies are encrypted with this server's own
 	// key: without the Owner's recovery key nobody can open them after a loss.
-	RecoveryKey string                `json:"recoveryKey,omitempty"`
+	RecoveryKey string `json:"recoveryKey,omitempty"`
+	// HomeRecordAt is when the settings and keys of this server were stored
+	// next to the data. Without them the data of a home opens on no other
+	// server. On a Cloud member it is when the copy recorded what it leaves out.
+	HomeRecordAt time.Time `json:"homeRecordAt,omitzero"`
+	// DoesNotHold names what a Cloud member's copy leaves out. A home's copy
+	// leaves this empty.
+	DoesNotHold []string              `json:"doesNotHold,omitempty"`
 	Photos      []offsitePhotoOutcome `json:"photos,omitempty"`
 }
 

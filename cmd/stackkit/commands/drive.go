@@ -596,7 +596,11 @@ func readDriveCopyStatus(workspace string, maximumAge time.Duration) driveCopySt
 		status.Attention = append(status.Attention, "The copy on "+selection.Name+" is out of date; run `stackkit drive sync`.")
 	}
 	if selection.LastCopy != nil && !selection.LastCopy.Recoverable {
-		status.Attention = append(status.Attention, "Without a recovery key the copy cannot be read after a loss of this server; run `stackkit break-glass setup --owner-approve`, then `stackkit drive sync`.")
+		setup := "run `stackkit break-glass setup --owner-approve`, then `stackkit drive sync`."
+		if identity.UsesHomelabRecoveryKey(workspace) {
+			setup = "run `stackkit break-glass setup --owner-approve` on the server that holds the homelab's sign-in, then `stackkit drive sync` on this one."
+		}
+		status.Attention = append(status.Attention, "Without a recovery key the copy cannot be read after a loss of this server; "+setup)
 	}
 	return status
 }

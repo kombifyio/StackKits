@@ -403,7 +403,7 @@ func LoadAuthorization(workspace string) (Authorization, error) {
 	if err != nil {
 		return Authorization{}, err
 	}
-	if err := localevidence.VerifyOwnerPolicyState(workspace, payload, record.Signature); err != nil {
+	if err := localevidence.VerifyLocalPolicyState(workspace, payload, record.Signature); err != nil {
 		return Authorization{}, err
 	}
 	return record, nil
@@ -420,7 +420,7 @@ func validateAuthorizationBinding(workspace string, binding AuthorizationBinding
 	if err := binding.Schedule.Validate(); err != nil {
 		return err
 	}
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	owner, err := localevidence.LoadLocalSigner(workspace)
 	if err != nil {
 		return err
 	}
@@ -459,7 +459,7 @@ func persistAuthorization(workspace string, record Authorization) (Authorization
 	if err != nil {
 		return Authorization{}, err
 	}
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspace, payload)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspace, payload)
 	if err != nil {
 		return Authorization{}, err
 	}

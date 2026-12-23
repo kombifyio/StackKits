@@ -81,8 +81,9 @@ type architectureV2ExecutionCLIOptions struct {
 	planOut           string
 	planDestroy       bool
 	inventoryReadOnly bool
-	// retainMeasuredCapacity reads a removal's RAM, CPU and disk facts from the
-	// generated plan (see measuredCapacityFacts).
+	// retainMeasuredCapacity reads a removal's or a verify's RAM, CPU and disk
+	// facts from the generated plan (see measuredCapacityFacts). Apply measures
+	// them fresh.
 	retainMeasuredCapacity bool
 	inspectionSink         func(generationartifact.PlanInspection) error
 	verifiedPlanSink       func(generationartifact.VerifiedPlan) error
@@ -507,7 +508,7 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		if mode != architectureV2Generate {
 			// Disk usage can change merely from writing generated artifacts. Keep
 			// fresh admission separate from the exact generated input identity.
-			options.retainMeasuredCapacity = mode == architectureV2Remove
+			options.retainMeasuredCapacity = mode == architectureV2Remove || mode == architectureV2Verify
 			stableInventory, changed, err := inventoryForGeneratedPlan(wd, rawSpec, inventory, options, persisted)
 			if err != nil {
 				return err

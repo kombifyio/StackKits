@@ -1,7 +1,12 @@
 # Changelog
 
+- Added: the Cloud server of a Modern Homelab (not released) backs up the applications placed on it and keeps a copy with their data and no workspace file. The copy says it does not hold the Owner key, the sign-in accounts, a key of Home, or any workspace file, and a volume is restored only when its name is the one this release gives that application. Home certifies the Cloud server's key; until that certificate is current, the server does not print a recipient statement or import a store, while a backup that already runs keeps running after the certificate expires. On Home, `stackkit backup target open-key` prints the passphrase of a copy sealed with the Cloud server's own key, and the new Cloud server restores with that passphrase. A copy of another homelab is refused, and a second restore of the same copy is refused once the first one finished. Making a staged restore live stays refused on both servers with `modern_restore_activation_unsupported`. When a snapshot fails, the error names the reason on every kit, for example that a source volume is missing. Basement Kit and Cloud Kit otherwise do not change (platform-zfxjx0.7).
+- Added: the off-site copy of an attached store now also holds what a new server needs to become the same home: the StackSpec, the settings, the Owner key, the sign-in keys and the passwords of the applications. Until now it held the data only, which opens on no other server. The keys are encrypted like the data: on hardware of the owner only this server and the holder of the recovery key can open them, on a server that a provider operates also that provider. A server that once used its own key refuses the key of a provider afterwards. `offsite.homeRecordAt` says when they were stored, and a copy without them counts as failed. A command that restores a home from this copy follows (platform-7rni.10.67).
+- Added: `stackkit backup target restore` builds a lost home again on an empty server from its off-site copy: the applications with their data and photos, the settings, the addresses and the sign-in with the passkeys people already have. `--preview` first shows the date of the copy and what it brings back. Copies encrypted with the server's own key open with the owner's recovery key. Devices connect again with a passkey, and people other than the Owner stay suspended until the Owner admits them, because a copy cannot know who was removed after it was written. An interrupted restore is repeated with the same command. Homelab and the apps do not offer it yet (platform-7rni.10.67).
+- Fixed: the backup copies of a further server of a homelab can be opened after that server is lost. They are now sealed to the owner's recovery key like those of the first server; before, no key of the owner opened them. This holds for a copy on a connected drive and in an attached off-site store. The next copy after the update repairs an existing one (kombify-StackKits-3n4g).
 - Fixed: the program that publishes the daily list of newer application versions builds again. Since the clean-up of 22 December it did not compile, so the next daily run would have failed, and servers stop offering application updates and security fixes when the list is older than 48 hours.
 - Fixed: `stackkit remove --workload` no longer refuses when the server now has more or less RAM, CPU cores or disk than at the last `stackkit generate`, for every kit. A removal only gives capacity back, so it reads these three facts from the generated plan; every other fact of the server is still compared, and without such a change the result is the same as before (platform-zfxjx0.7).
+- Fixed: `stackkit verify` no longer refuses with `binding_mismatch` when the measured RAM, CPU or disk has moved by a whole step since the last `stackkit generate` and nothing else changed. It reads those three facts from the generated plan, as a removal does. `stackkit apply` still measures them fresh.
 - Fixed: a computer on the home network can sign in to a homelab without remote access. The page that connects a second device sent only the names of the homelab, such as `lab.home`, to its DNS server, not the address where people sign in (`h….kombifyid.com`), so on Linux the owner's passkey link did not open; the steps for Windows and macOS had the same gap. All three now cover that one address too. A home that is reachable from outside is not affected, nor are iPhone and Android. A computer that is already set up needs the step once more after the upgrade: open `http://<server address>/device/setup` on it and follow the part for its system again. The Linux script is a new one, so compare its SHA-256 with `clientTrust.linuxProfileSha256` in `.stackkit/access.json` on the server, not with the value printed at the first installation (kombify-StackKits-qa4u).
 - Fixed: the owner of a home that runs on one Cloud server can get a new recovery code. `stackkit break-glass code` and `break-glass setup --rotate` wait for the owner's passkey in the Homelab Hub, but the Hub showed that approval on the home network only, which such a home does not have. After a restore, or once the code was used, no valid code was left and no way to a new one. The Hub now shows the approval there on every connected device of the owner, in seven languages. A device that came back with the passkey alone waits 24 hours first. A home with its own network stays as it was (platform-7rni.10.67).
 - Changed: on a Modern Homelab, which is not released yet, an application that needs a secret no longer goes on the Cloud server, because that server holds no secrets. Forgejo now runs at home there; DokuWiki can still run on the Cloud server. A setup that names Forgejo on the Cloud site is refused when it is written or generated, with the reason and that it can run at home, instead of failing at the Cloud server's Apply. The standalone Cloud Kit and Basement Kit keep Forgejo as before (platform-zfxjx0.7).
@@ -578,6 +583,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `plan --json` reports the local Owner's verified public identity and host binding for the exact inspected StackInstance and plan. Missing or member-only custody is explicitly unavailable; invalid custody fails inspection. No signing key is exposed and no executor is invoked.
 
 ### Security
+- Fixed: a Cloud Kit set up around v0.39 takes the owner's decision on its public administration again. Its saved StackSpec also holds settings that later releases retired (`lanStepDown`, `applicationDefault`) and the old privilege `identity` for the sign-in pages, so StackKits refused every correction and `stackkit generate` never ran. The refusal now names the decision and all retired settings, `stackkit init --candidate-spec` accepts the correction, and `stackkit migrate --bootstrap-level` moves the sign-in pages to privilege `sign-in` once the owner has kept them reachable. A correction that changes anything else is still refused (platform-7rni.10.75).
 - Changed: `stackkit backup status` on a server without a completed Apply and without any backup custody answers with the actionable reason `stack_not_applied` and the next step instead of a generic failure. Apply evidence or backup custody that exists but cannot be verified keeps its original failure.
 
 * **StackActions accept per-caller Ed25519 service tokens:** the internal StackAction routes verify EdDSA tokens against `SERVICE_AUTH_ED25519_PUBLIC_KEYS` (each key bound to one caller service) and reject HS256 tokens once `SERVICE_AUTH_REQUIRE_ED25519=true`, so the shared `SERVICE_AUTH_SECRET` no longer lets its holder speak as Techstack. Without keys the HS256 path is unchanged; a malformed key set stops `stackkit-server` at startup.
@@ -727,6 +733,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.69.16 (2026-12-23)
+
+### Added
+
+* **modern-homelab:** back up the Cloud server and bring a lost one back from its own copy
+
+## 0.69.15 (2026-12-23)
+
+### Added
+
+* **backup:** a lost home comes back on an empty server from its remote copy
+* **backup:** the remote copy carries the settings and keys of its server
+* **homelab:** change the applications of a Modern Homelab after its setup
+* **stackkit:** settle retired settings and cloud sign-in policy on legacy StackSpecs
+
+### Fixed
+
+* **backup:** a further server seals its copies to the homelab's recovery key
 
 ## 0.69.14 (2026-12-22)
 

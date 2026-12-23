@@ -23,6 +23,11 @@ const (
 	// may own the local Kopia source. Every source names its profile.
 	CoreModuleRef      = "stackkits-basement-core-lite-runtime"
 	CloudCoreModuleRef = "stackkits-cloud-core-standalone-runtime"
+	// JoinedCloudCoreModuleRef is the joined Cloud core of a Modern Homelab
+	// (brief B1). It owns no Core volume of its own: identity and the hub
+	// stay on Home, so its source holds only the volumes of the applications
+	// placed on the Cloud server.
+	JoinedCloudCoreModuleRef = "stackkits-cloud-core-joined-runtime"
 
 	ServiceRef          = "kopia-agent"
 	Hostname            = "stackkit-basement-backup"
@@ -70,9 +75,18 @@ func coreProfile(coreModuleRef string) (coreSourceProfile, error) {
 		return coreSourceProfile{managedVolumeNames: managedVolumeNames}, nil
 	case CloudCoreModuleRef:
 		return coreSourceProfile{managedVolumeNames: []string{"stackkit-cloud-core-standalone_pocketid-data", "stackkit-cloud-core-standalone_tinyauth-data"}}, nil
+	case JoinedCloudCoreModuleRef:
+		return coreSourceProfile{managedVolumeNames: []string{}}, nil
 	default:
 		return coreSourceProfile{}, fmt.Errorf("local Kopia source coreModuleRef %q is not a supported Core profile", coreModuleRef)
 	}
+}
+
+// IsCloudCore reports a Cloud core profile: the Cloud Kit's standalone core
+// or the joined Cloud core of a Modern Homelab. Both run Kopia on the
+// outbound backup network of a Cloud server.
+func IsCloudCore(coreModuleRef string) bool {
+	return coreModuleRef == CloudCoreModuleRef || coreModuleRef == JoinedCloudCoreModuleRef
 }
 
 // Document is the versioned on-disk local Kopia runtime policy artifact.
@@ -311,15 +325,18 @@ func GovernedRuntime() Runtime {
 // ComposeProject returns the finite runtime identity carried by an admitted
 // source profile. Unknown profiles are rejected by ValidateSourceProjection.
 func (source Source) ComposeProject() string {
-	if source.CoreModuleRef == CloudCoreModuleRef {
+	switch source.CoreModuleRef {
+	case CloudCoreModuleRef:
 		return "stackkit-cloud-core-standalone"
+	case JoinedCloudCoreModuleRef:
+		return "stackkit-cloud-core-joined"
 	}
 	return "stackkit-basement-core"
 }
 
 func (source Source) RuntimeProfile() Runtime {
 	runtime := GovernedRuntime()
-	if source.CoreModuleRef == CloudCoreModuleRef {
+	if IsCloudCore(source.CoreModuleRef) {
 		runtime.Hostname, runtime.NetworkRef = "stackkit-cloud-backup", "cloud-backup"
 		runtime.NetworkMode = "outbound-no-peer"
 		runtime.RequiredEvidenceRef = "cloud-core-runtime-evidence"
@@ -364,7 +381,7 @@ func governedSource(coreModuleRef string) Source {
 		Custody:         Custody,
 		RuntimeMaterial: RuntimeMaterial,
 	}
-	if coreModuleRef == CloudCoreModuleRef {
+	if IsCloudCore(coreModuleRef) {
 		for index := range source.ExcludePaths {
 			source.ExcludePaths[index] = strings.ReplaceAll(source.ExcludePaths[index], "stackkit-basement-core", source.ComposeProject())
 		}
@@ -495,7 +512,7 @@ func recognizedSnapshotSource(coreModuleRef, containerPath string, excludes []st
 		return current, true
 	}
 	legacy := current.ExcludePaths[:len(current.ExcludePaths)-1]
-	if coreModuleRef != CloudCoreModuleRef && reflect.DeepEqual(excludes, legacy) {
+	if !IsCloudCore(coreModuleRef) && reflect.DeepEqual(excludes, legacy) {
 		return current, true
 	}
 	return Source{}, false
