@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
-	"github.com/kombifyio/stackkits/internal/stackspecmigration"
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 )
 
 const privilegedRouteOwnerDecisionReason = "privileged_route_owner_decision_required"
@@ -60,7 +60,7 @@ func (e *PrivilegedRouteOwnerDecision) ActionableError() actionableerror.Contrac
 // applicationDefault) hold no decision and do not hide that one; any other
 // defect of the stored intent does.
 func (v *CUEContractValidator) privilegedRouteOwnerDecision(definitionJSON []byte, spec StackSpecV2) *PrivilegedRouteOwnerDecision {
-	current, retiredFields, err := stackspecmigration.WithoutRetiredSettings(spec)
+	current, retiredFields, err := stackspecretired.WithoutRetiredSettings(spec)
 	if err != nil {
 		return nil
 	}

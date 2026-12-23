@@ -15,6 +15,7 @@ import (
 
 	"filippo.io/age"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
+	"github.com/kombifyio/stackkits/internal/backupexec"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/identity"
@@ -79,7 +80,8 @@ type driveRestoreResult struct {
 
 type driveOptions struct {
 	json, erase, approved, background bool
-	purpose, target, keyFile          string
+	preview, nothingRemoved           bool
+	purpose, target, keyFile, copyID  string
 }
 
 func newDriveCommand() *cobra.Command {
@@ -90,8 +92,9 @@ func newDriveCommand() *cobra.Command {
 		Short: "Use a connected drive for the backup or for media",
 		Long: `Use a drive connected to this server.
 
-A backup drive holds a second, encrypted copy of the local backup and is
-updated after every backup run. A media drive stays mounted for the media
+A backup drive holds a second, encrypted copy of the local backup, with the
+settings and keys of this server, and is updated after every backup run.
+A media drive stays mounted for the media
 applications. Files that are already on a drive are never changed; only an
 empty drive is formatted, and only with --erase.`,
 		Args: cobra.NoArgs,
@@ -161,22 +164,50 @@ the command prints the folder for storage.mediaRoot in the StackSpec.`,
 	stop.Flags().StringVar(&options.purpose, "for", driveUseBackup, "Which use ends: backup or media")
 	stop.Flags().BoolVar(&options.approved, "owner-approve", false, "Approve no longer using this drive")
 	restore := &cobra.Command{
-		Use: "restore <drive>", Short: "Read the backup back from a drive, without the old server", Args: cobra.ExactArgs(1), Annotations: noObservation,
-		Long: `Write the newest backup on a drive into an empty folder.
+		Use: "restore <drive>", Short: "Bring a lost home or its files back from a drive", Args: cobra.ExactArgs(1), Annotations: noObservation,
+		Long: `Bring a lost home, or only its files, back from a backup drive.
 
-It works on any Linux computer with Docker, also after the server is gone. The
-recovery key from 'stackkit break-glass setup' opens the copy; it is read from
---key-file or standard input, never from an argument. Running applications are
-not touched.`,
-		Example: `  # Read everything back from the backup drive
+The recovery key from 'stackkit break-glass setup' opens the copy; it is read
+from --key-file or standard input, never from an argument. The drive is only
+read.
+
+The whole home comes back on a new, empty server with Docker. Run the command
+in an empty workspace directory there. --preview shows the date of the copy and
+what it brings back, and changes nothing. --owner-approve fills fresh Docker
+volumes and installs the settings and keys of the lost server. 'stackkit
+generate' and 'stackkit apply' then start the home under the same addresses,
+and the Owner's passkey keeps working.
+
+Restore it only when the old server is gone or switched off for good: both
+would be the same home. The copy cannot know a device or a person removed after
+it was written. Every device therefore connects again with its owner's passkey,
+and every other person stays suspended until the Owner admits them again.
+--nothing-removed-since keeps devices and people as they were in the copy. An
+interrupted restore starts again with the same command.
+
+With --to only the newest backup of every folder is written into an empty
+folder, on any Linux computer with Docker. Running applications are not
+touched. A copy that an older release wrote holds no settings and keys, so only
+its files come back.`,
+		Example: `  # See what home the drive brings back
+  stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --preview --key-file recovery-key.txt
+
+  # Restore it on an empty server and start it
+  stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --owner-approve --key-file recovery-key.txt
+  stackkit generate && stackkit apply
+
+  # Only read the files back into a folder
   stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --to /srv/restored --key-file recovery-key.txt`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return driveCommandError(cmd, options.json, runDriveRestore(cmd, args[0], options))
 		},
 	}
-	restore.Flags().StringVar(&options.target, "to", "", "Empty folder the files are written to")
+	restore.Flags().StringVar(&options.target, "to", "", "Only write the files into this empty folder")
+	restore.Flags().BoolVar(&options.preview, "preview", false, "Show what home the drive brings back and change nothing")
+	restore.Flags().BoolVar(&options.approved, "owner-approve", false, "Authorize building the home on this server")
+	restore.Flags().StringVar(&options.copyID, "copy", "", "Restore this copy of --preview instead of the newest one")
+	restore.Flags().BoolVar(&options.nothingRemoved, "nothing-removed-since", false, "Confirm that no device and no person was removed after the copy was written, and keep all of them")
 	restore.Flags().StringVar(&options.keyFile, "key-file", "", "File with the recovery key (default: standard input)")
-	_ = restore.MarkFlagRequired("to")
 	group.AddCommand(list, use, sync, status, stop, restore)
 	cleanUpOnInterrupt(group)
 	return group
@@ -442,10 +473,20 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 }
 
 func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error {
+	files, home := options.target != "", options.preview || options.approved
+	switch {
+	case files == home || options.preview && options.approved:
+		return errors.New("drive restore needs exactly one of --preview or --owner-approve for the whole home, or --to <folder> for the files only")
+	case files && (options.copyID != "" || options.nothingRemoved):
+		return errors.New("--copy and --nothing-removed-since belong to the restore of a whole home, not to --to")
+	case home && architectureV2WorkspaceIsMember(getWorkDir()):
+		// The Owner's recovery key, which opens every drive, stays at home.
+		return errors.New("a Cloud server does not restore a home from a drive; run this on the server that replaces the one at home")
+	}
 	if err := requireDriveAccess(); err != nil {
 		return err
 	}
-	ctx := cmd.Context()
+	ctx := commandContext(cmd)
 	drives, err := connectedDrives(ctx)
 	if err != nil {
 		return err
@@ -458,9 +499,12 @@ func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error 
 	if err != nil {
 		return err
 	}
-	recovery, err := age.ParseHybridIdentity(secret)
+	recovery, err := parseRecoveryIdentity(secret)
 	if err != nil {
-		return errors.New("this is not a recovery key from `stackkit break-glass setup`")
+		return err
+	}
+	if home {
+		return runDriveHomeRestore(cmd, drive, recovery, options)
 	}
 	result := driveRestoreResult{APIVersion: driveRestoreVersion, Folder: options.target}
 	err = hostdrive.WithMounted(ctx, drive, true, func(root string) error {
@@ -488,6 +532,95 @@ func runDriveRestore(cmd *cobra.Command, id string, options driveOptions) error 
 		_, _ = fmt.Fprintf(out, "  %s (backup of %s)\n", item.Path, item.SnapshotAt.Local().Format("2006-01-02 15:04"))
 	}
 	return err // what could not be read, next to what was
+}
+
+// runDriveHomeRestore builds the lost home again from the drive, the same way
+// as from an off-site copy.
+func runDriveHomeRestore(cmd *cobra.Command, drive hostdrive.Drive, recovery age.Identity, options driveOptions) error {
+	var result homeRestoreResult
+	err := hostdrive.WithMounted(commandContext(cmd), drive, true, func(root string) error {
+		store, err := hostdrive.OpenDrive(root, recovery)
+		if err != nil {
+			return err
+		}
+		defer store.Close()
+		place := homeRestorePlace{source: store, command: "drive restore", name: "the drive " + drive.Name, filesOnly: fmt.Sprintf(
+			"this copy on %s holds the files only, without the settings and keys of its server, so no home can be built from it; "+
+				"its files can still be restored with `stackkit drive restore %s --to <empty folder>`", drive.Name, drive.ID)}
+		result, err = restoreHomeFrom(cmd, place, homeRestoreOptions{approved: options.approved, preview: options.preview,
+			nothingRemoved: options.nothingRemoved, copyID: options.copyID, openedWithRecoveryKey: true})
+		for _, reason := range store.Unreadable {
+			result.Missing = append(result.Missing, homeRestoreMissing{App: "another copy on the drive", Reason: reason})
+		}
+		if err != nil && len(store.Unreadable) != 0 {
+			err = fmt.Errorf("%w; a part of the drive cannot be read: %s", err, strings.Join(store.Unreadable, "; "))
+		}
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if !options.preview {
+		// The new server does not know the drive yet.
+		at := min(2, len(result.NextSteps))
+		result.NextSteps = slices.Insert(result.NextSteps, at, "stackkit backup run", "stackkit drive use "+drive.ID+" --owner-approve, to keep the copy on this drive")
+	}
+	if options.json {
+		return writeCommandResult(cmd, cmd.CommandPath(), result)
+	}
+	writeDriveHomeRestore(cmd.OutOrStdout(), drive, result)
+	return nil
+}
+
+func writeDriveHomeRestore(out io.Writer, drive hostdrive.Drive, result homeRestoreResult) {
+	const layout = "2006-01-02 15:04"
+	what := "Restored from"
+	if result.State == homeRestoreFound {
+		what = "The home on"
+	}
+	_, _ = fmt.Fprintf(out, "%s %s: copy of %s, written by StackKits %s\n", what, drive.Name, result.Copy.At.Local().Format(layout), result.Copy.StackKitsVersion)
+	for _, group := range []struct {
+		title string
+		items []homeRestoreItem
+	}{{"Applications", result.Data}, {"Photos", result.Photos}} {
+		if len(group.items) != 0 {
+			_, _ = fmt.Fprintf(out, "%s:\n", group.title)
+		}
+		for _, item := range group.items {
+			_, _ = fmt.Fprintf(out, "  %-20s %10s  as of %s\n", item.App, hostdrive.FormatBytes(item.Bytes), item.At.Local().Format(layout))
+		}
+	}
+	if len(result.Missing) != 0 {
+		_, _ = fmt.Fprintln(out, "Missing:")
+		for _, missing := range result.Missing {
+			_, _ = fmt.Fprintf(out, "  %s: %s\n", missing.App, missing.Reason)
+		}
+	}
+	if len(result.DeliverAgain) != 0 {
+		_, _ = fmt.Fprintf(out, "Never part of a copy, the Wallet has to deliver again: %s\n", strings.Join(result.DeliverAgain, ", "))
+	}
+	if result.State == homeRestoreFound {
+		if len(result.Copies) > 1 {
+			_, _ = fmt.Fprintln(out, "Copies on the drive (choose with --copy):")
+			for _, stored := range result.Copies {
+				kind := "whole home"
+				if !stored.Restorable {
+					kind = "files only"
+				}
+				_, _ = fmt.Fprintf(out, "  %s  %s  %s\n", stored.ID, stored.At.Local().Format(layout), kind)
+			}
+		}
+		_, _ = fmt.Fprintln(out, "Nothing was changed. Run the command again with --owner-approve instead of --preview.")
+		return
+	}
+	_, _ = fmt.Fprintf(out, "Devices signed out: %d\n", result.DevicesEnded)
+	if len(result.PeopleSuspended) != 0 {
+		_, _ = fmt.Fprintf(out, "Suspended until the Owner admits them: %s\n", strings.Join(result.PeopleSuspended, ", "))
+	}
+	_, _ = fmt.Fprintln(out, "Next:")
+	for _, step := range result.NextSteps {
+		_, _ = fmt.Fprintf(out, "  %s\n", step)
+	}
 }
 
 // copyBackupToDrive updates the second copy and then the photos on the drive.
@@ -540,30 +673,113 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 				if err != nil {
 					return err
 				}
-				written, err := hostdrive.CopyRepository(ctx, root, input)
+				// After a failure, or on a drive this server has no record of, the owner
+				// or a repair may have changed files without changing their size.
+				input.Recheck = selection.LastError != "" || selection.LastCopy == nil
+				written, copyErr := copyHomeToDrive(ctx, root, workspace, authority, input, log)
 				var recordErr error
-				selection, recordErr = hostdrive.RecordCopy(workspace, drive.UUID, written, err)
+				selection, recordErr = hostdrive.RecordCopy(workspace, drive.UUID, written, copyErr)
 				recorded = true
-				if err := errors.Join(err, recordErr); err != nil {
-					return err
+				// Without the files there is nothing the photos belong to.
+				if written.RepositoryID == "" || recordErr != nil {
+					return errors.Join(copyErr, recordErr)
 				}
-				recorded = false
+				recorded = copyErr != nil
+				// A backup that ended during a long copy is not in it yet. It comes
+				// before the photos, which can take hours or fail.
+				if requested, _ := hostdrive.CopyRequestedAt(workspace); copyErr == nil && requested.After(started) {
+					if authority, err = inspectHomeBackupAuthority(ctx, workspace, specFile); err != nil {
+						return err
+					}
+					continue
+				}
 				store, err := hostdrive.DriveLibraryStore(root, drive.UUID, written.RepositoryID)
 				if err != nil {
-					return err
+					return errors.Join(copyErr, err)
 				}
+				// The photos do not wait for a problem beside the data.
 				if err := copyPhotoLibraries(ctx, workspace, authority.Policy, store, log); err != nil {
 					recorded = true
-					return err
+					return errors.Join(copyErr, err)
 				}
-				// A backup that ended during a long copy is not in it yet.
+				if copyErr != nil {
+					return copyErr
+				}
 				if requested, _ := hostdrive.CopyRequestedAt(workspace); !requested.After(started) {
 					return nil
+				}
+				if authority, err = inspectHomeBackupAuthority(ctx, workspace, specFile); err != nil {
+					return err
 				}
 			}
 		})
 	})
 	return selection, err
+}
+
+// copyHomeToDrive stores the settings and keys of this server on the drive,
+// without which the copy opens on no other server, and then updates the copy of
+// the backup. The returned copy names a repository once the files arrived, also
+// when the rest failed.
+func copyHomeToDrive(ctx context.Context, root, workspace string, authority nativeV2BackupAuthority, input hostdrive.CopyInput, log io.Writer) (hostdrive.Copy, error) {
+	recordedAt, recordErr := storeHomeRecordOnDrive(ctx, root, localRepositoryFolder(authority.Policy), workspace, authority, log)
+	if err := ctx.Err(); err != nil {
+		return hostdrive.Copy{}, err
+	}
+	// A problem with the record does not hold back the files. It often passes,
+	// as when the settings change just then, so the record gets a second try.
+	if recordErr == nil {
+		input.HomeRecordAt = recordedAt
+	}
+	written, err := hostdrive.CopyRepository(ctx, root, input)
+	if err != nil {
+		return hostdrive.Copy{}, err
+	}
+	if recordErr != nil {
+		// The home may have changed since, and only a run that arrived counts now.
+		if authority, recordErr = inspectHomeBackupAuthority(ctx, workspace, specFile); recordErr == nil {
+			recordedAt, recordErr = storeHomeRecordOnDrive(ctx, root, written.CopiedRepository(root), workspace, authority, log)
+		}
+		if recordErr == nil && !recordedAt.IsZero() {
+			written, recordErr = hostdrive.RecordHomeStored(root, written, recordedAt)
+		}
+	}
+	if !written.HomeRecordAt.IsZero() {
+		if _, passphrase, err := backupcustody.Load(workspace); err == nil {
+			// Too many records harm nothing; the next copy tries again.
+			if err := hostdrive.RemoveOutdatedHomeRecords(ctx, root, written, passphrase, kopiaImage(), log); err != nil {
+				_, _ = fmt.Fprintf(log, "older settings and keys on the drive were not cleaned up: %v\n", err)
+			}
+			backupcustody.Clear(passphrase)
+		}
+	}
+	if recordErr != nil {
+		return written, fmt.Errorf("the files arrived, but not the settings and keys of this server, without which the copy opens on no other server: %w", recordErr)
+	}
+	return written, nil
+}
+
+// storeHomeRecordOnDrive stores the record of the newest finished run that
+// repository holds.
+func storeHomeRecordOnDrive(ctx context.Context, root, repository, workspace string, authority nativeV2BackupAuthority, log io.Writer) (time.Time, error) {
+	runs, err := backuplifecycle.FinishedRuns(ctx, workspace)
+	if err != nil || len(runs) == 0 {
+		return time.Time{}, err
+	}
+	operations := make([][]string, 0, len(runs))
+	for _, run := range runs {
+		operations = append(operations, backupexec.SnapshotOperationIDs(run.OperationID, run.Sources))
+	}
+	_, passphrase, err := backupcustody.Load(workspace)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer backupcustody.Clear(passphrase)
+	return hostdrive.StoreDriveHomeRecord(ctx, root, hostdrive.DriveHomeRecord{
+		Repository: repository, Passphrase: passphrase,
+		Runs: operations,
+		Read: func(now time.Time) ([]byte, error) { return homeRecord(authority, now) },
+	}, kopiaImage(), log)
 }
 
 func driveCopyInput(workspace string, authority nativeV2BackupAuthority) (hostdrive.CopyInput, error) {
@@ -653,6 +869,9 @@ func readDriveCopyStatus(workspace string, maximumAge time.Duration) driveCopySt
 			last.Recoverable = false
 		}
 	}
+	if selection.LastCopy != nil && selection.LastError == "" && selection.LastCopy.HomeRecordAt.IsZero() {
+		status.Attention = append(status.Attention, "The copy on "+selection.Name+" brings back files only: it holds no settings and keys of this server yet. Run `stackkit drive sync`.")
+	}
 	if selection.LastCopy != nil && !selection.LastCopy.Recoverable {
 		setup := "run `stackkit break-glass setup --owner-approve`, then `stackkit drive sync`."
 		if identity.UsesHomelabRecoveryKey(workspace) {
@@ -671,6 +890,9 @@ func writeDriveCopyStatus(out io.Writer, status driveCopyStatus) {
 		if last := status.Drive.LastCopy; last != nil {
 			_, _ = fmt.Fprintf(out, "  Last copy: %s, %s in %d files, %s free\n",
 				last.CompletedAt.Local().Format("2006-01-02 15:04"), hostdrive.FormatBytes(last.Bytes), last.Files, hostdrive.FormatBytes(last.FreeBytes))
+			if !last.HomeRecordAt.IsZero() {
+				_, _ = fmt.Fprintf(out, "  Settings and keys of this server: stored %s\n", last.HomeRecordAt.Local().Format("2006-01-02 15:04"))
+			}
 		}
 	}
 	for _, attention := range status.Attention {

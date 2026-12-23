@@ -121,7 +121,7 @@ var nativeDockerSecretReaders = map[string]map[string]nativeDockerSecretReader{
 		Target: "/var/www/euro-office/Data/.private/jwt_secret", Format: NativeDockerSecretFormatValue,
 		Variables: []string{"JWT_SECRET"}, UID: "0", GID: "0", Mode: 0o600,
 	}}}},
-	// Open WebUI v0.11.3: start.sh (root) reads WEBUI_SECRET_KEY_FILE when
+	// Open WebUI v0.14.3: start.sh (root) reads WEBUI_SECRET_KEY_FILE when
 	// the variable is unset; open_webui/env.py loads /app/.env without
 	// overriding the environment. The speech keys exist only with the
 	// SpeechKit companion.

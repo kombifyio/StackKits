@@ -1,6 +1,7 @@
 package upgradelifecycle
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,6 +24,12 @@ func copyWorkspace(source, target string, maxFiles int, maxBytes int64) error {
 	count := 0
 	var total int64
 	return filepath.Walk(source, func(current string, info os.FileInfo, walkErr error) error {
+		// The network watcher and the backup schedule keep running and remove
+		// their lock and temporary files while the copy walks past them. Such a
+		// file is simply no longer part of the workspace.
+		if errors.Is(walkErr, os.ErrNotExist) && current != source {
+			return nil
+		}
 		if walkErr != nil {
 			return walkErr
 		}
@@ -71,14 +78,18 @@ func copyWorkspace(source, target string, maxFiles int, maxBytes int64) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("workspace path %q is not a regular file", portable)
 		}
+		input, err := os.Open(current) // #nosec G122 -- the opened file is compared with the Lstat result of this walk entry (os.SameFile) before any byte is copied
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
 		count++
 		total += info.Size()
 		if count > maxFiles || info.Size() < 0 || total > maxBytes {
+			_ = input.Close()
 			return fmt.Errorf("workspace exceeds inspection limits (%d files, %d bytes)", maxFiles, maxBytes)
-		}
-		input, err := os.Open(current) // #nosec G122 -- the opened file is compared with the Lstat result of this walk entry (os.SameFile) before any byte is copied
-		if err != nil {
-			return err
 		}
 		if opened, statErr := input.Stat(); statErr != nil || !os.SameFile(info, opened) {
 			_ = input.Close()

@@ -35,7 +35,7 @@ const (
 var traitAdmission = map[string]map[string][]string{
 	TraitHostNetwork: {
 		"stackkits-speechkit-runtime":      {"speechkit-discovery"},
-		"stackkits-home-assistant-runtime": {HomeAssistantMatterComponentID, HomeAssistantHomeKitComponentID},
+		"stackkits-home-assistant-runtime": {HomeAssistantMatterComponentID, HomeAssistantHomeKitComponentID, HomeAssistantLANDiscoveryComponentID},
 	},
 	TraitLANListeners: {
 		"stackkits-pihole-runtime":       {"pihole"},

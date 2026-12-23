@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
 )
@@ -240,6 +241,9 @@ func federationLinkBinding(workspace string) (*nativehost.LinkBinding, error) {
 	}
 	var binding nativehost.LinkBinding
 	if err := json.Unmarshal(raw, &binding); err != nil {
+		return nil, errors.Join(nativehost.ErrLinkBindingMissing, err)
+	}
+	if binding.LinkContractHash, err = resolvedplan.ComputeFederationLinkContractHash(projection); err != nil {
 		return nil, errors.Join(nativehost.ErrLinkBindingMissing, err)
 	}
 	return &binding, nil

@@ -1,0 +1,25 @@
+"""Constants of the kombify integration."""
+
+from typing import Final
+
+DOMAIN: Final = "kombify"
+
+AUTH_ORIGIN: Final = "https://login.kombify.io"
+API_ORIGIN: Final = "https://api.kombify.io"
+# A public OAuth client of the device grant (RFC 8628). It is an identifier, not a secret.
+AUTH_CLIENT_ID: Final = "hnovzaA6thagsgOYb5P2HdJp3mzg6iNg"
+AUTH_SCOPE: Final = "openid profile email offline_access"
+
+CONF_REFRESH_TOKEN: Final = "refresh_token"
+CONF_ASSISTANT: Final = "assistant"
+CONF_CONNECTION_ID: Final = "connection_id"
+CONF_PIPELINE_ID: Final = "pipeline_id"
+CONF_PREVIOUS_PIPELINE_ID: Final = "previous_pipeline_id"
+
+ASSISTANT_EVERYWHERE: Final = "everywhere"
+ASSISTANT_SELECTABLE: Final = "selectable"
+
+# Languages kombify listens and speaks in. The conversation itself takes any language.
+VOICE_LANGUAGES: Final = ["ar", "de", "en", "es", "fr", "hi", "zh-Hans"]
+
+LAN_DISCOVERY_SOCKET: Final = "/run/kombify-lan-discovery/discovery.sock"

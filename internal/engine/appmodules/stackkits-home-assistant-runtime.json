@@ -302,6 +302,69 @@
       "traits": {
         "hostNetwork": true
       }
+    },
+    {
+      "id": "lan-discovery",
+      "role": "application",
+      "lifecycle": "daemon",
+      "healthFailure": "blocking",
+      "enabledBySetting": "lan-discovery",
+      "image": {
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
+        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+      },
+      "dependsOn": [
+        "home-assistant"
+      ],
+      "environment": {},
+      "secretEnvironment": {},
+      "secretFiles": [],
+      "volumes": [
+        {
+          "id": "lan-discovery-socket",
+          "target": "/run/kombify-lan-discovery",
+          "class": "cache",
+          "backup": false,
+          "readOnly": false,
+          "sharedFrom": {
+            "componentRef": "home-assistant",
+            "volumeRef": "lan-discovery-socket"
+          }
+        }
+      ],
+      "networks": [],
+      "egress": false,
+      "health": {
+        "command": [
+          "/bin/sh",
+          "-ec",
+          "kill -0 1 && test -S /run/kombify-lan-discovery/discovery.sock"
+        ],
+        "interval": "10s",
+        "kind": "command",
+        "timeout": "5s",
+        "retries": 12,
+        "startPeriod": "10s",
+        "startInterval": "5s"
+      },
+      "resources": {
+        "memoryLimit": "128m",
+        "memoryReservation": "32m"
+      },
+      "security": {
+        "capDrop": [
+          "ALL"
+        ],
+        "securityOpt": [
+          "no-new-privileges:true"
+        ],
+        "user": "1000:1000",
+        "readOnly": true
+      },
+      "labels": {},
+      "traits": {
+        "hostNetwork": true
+      }
     }
   ]
 }

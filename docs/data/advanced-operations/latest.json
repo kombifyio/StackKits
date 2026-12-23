@@ -331,9 +331,25 @@
       "pattern": "^sha256:[0-9a-f]{64}$"
     },
     {
+      "name": "inventoryFile",
+      "description": "Path to a stackkit.inventory/v1 document."
+    },
+    {
+      "name": "memberAdmissionFile",
+      "description": "Path to Home's signed admission of the joined Cloud server."
+    },
+    {
+      "name": "memberKeyRequestFile",
+      "description": "Path to the member evidence key request the joined Cloud server wrote."
+    },
+    {
+      "name": "memberRemovalGrantFile",
+      "description": "Path to Home's removal grant for one application on the joined Cloud server."
+    },
+    {
       "name": "sourceOwnerRef",
-      "description": "Local Owner reference of the source node.",
-      "pattern": "^owner/local/[0-9a-f]{32}$"
+      "description": "Signer reference of the source node: its local Owner reference, or member:<site>/<node> of the joined Cloud server.",
+      "pattern": "^(owner/local/[0-9a-f]{32}|member:[a-z0-9][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62})$"
     },
     {
       "name": "sourceReceiptFile",
@@ -435,6 +451,66 @@
       "modes": {
         "standard": "allowed",
         "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-release.database-move",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "Move one companion database or cache of the application a catalog use case selects to a newer version of the same official image (PostgreSQL, MariaDB, Valkey, Redis): stop the application, retain and read back its data, export a new PostgreSQL major or MariaDB series read-only from the old version, import it into a new volume, compare every database and table, then generate, apply and live verify. A failure returns the application to the old version and its untouched data. The retained data stays until application-release.finalize or application-release.rollback. The result (stackkit.application-update-result/v1) names update_outcome, reason_code, component_ref, database_product and, after an import, database_verification. The capability's applicationRelease scope names componentRef and the release kind untested. Never automatic: --automatic is refused with --component.",
+      "command": "stackkit use-cases upgrade",
+      "argv": [
+        "use-cases",
+        "upgrade",
+        "{useCase}",
+        "--component",
+        "{componentRef}",
+        "--to",
+        "{releaseTag}",
+        "--digest",
+        "{imageDigest}",
+        "--capability",
+        "{capabilityFile}",
+        "--apply",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-release.update",
+        "trustImported": true,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "Command-result data: update_outcome updated, the operation ID, component_ref, database_product, the prior and target version of the component and the target StackSpec hash now in effect."
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.application-update-result/v1",
+          "schema": "cmd/stackkit/commands/use_cases_upgrade_apply.go",
+          "description": "update_outcome refused (nothing stopped; reason_code names the refusal, an advanced_capability_* code when the capability does not admit the move), rolled_back (reason_code database_export_failed, database_import_failed or database_verify_mismatch when the guided move itself failed) or rollback_failed."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "capability"
       }
     },
     {
@@ -791,7 +867,7 @@
       "operation": "application-relocation.admit",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "On the destination node, persist and generate a relocation candidate that rewrites placement inside this StackSpec, then issue the destination admission. The encrypted archive, Owner-signed receipts and destination readback are the existing transfer-export, transport, transfer-prepare and transfer-import steps. This command does not add or delete an application.",
+      "summary": "On the destination node, persist and generate a relocation candidate that rewrites placement inside this StackSpec, then issue the destination admission. The encrypted archive, Owner-signed receipts and destination readback are the existing transfer-export, transport, transfer-prepare and transfer-import steps. This command does not add or delete an application. When Home receives from its joined Cloud server, --source-owner is that server's member reference and the capability names Home's own Owner as the source.",
       "command": "stackkit backup relocate-target",
       "argv": [
         "backup",
@@ -814,6 +890,13 @@
             "{planHash}"
           ],
           "description": "Exact plan hash the destination must generate; omit to accept the plan this admission generates."
+        },
+        {
+          "argv": [
+            "--inventory",
+            "{inventoryFile}"
+          ],
+          "description": "Only when Home receives a published application from its joined Cloud server: the Inventory whose inter-site link binding was issued for the candidate."
         }
       ],
       "mutates": true,
@@ -845,6 +928,74 @@
           "schemaVersion": "stackkit.application-transfer-destination/v1",
           "schema": "internal/backuplifecycle/application_transfer.go",
           "description": "Signed destination admission. There is no command-result envelope."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "application-relocation.admit-member",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On Home, sign the admission of the joined Cloud server under a relocation candidate that moves applications onto it, while Home still runs the current StackSpec. The Cloud server takes it with fleet update-plan. The capability is an application-transfer.receive grant with step admit that names the candidate and Home's own Owner as the source.",
+      "command": "stackkit fleet admit-member",
+      "argv": [
+        "fleet",
+        "admit-member",
+        "--node",
+        "{nodeRef}",
+        "--candidate-spec",
+        "{candidateSpecFile}",
+        "--capability",
+        "{capabilityFile}"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--inventory",
+            "{inventoryFile}"
+          ],
+          "description": "Only when the application is published: the Inventory whose inter-site link binding was issued for the candidate."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "application-transfer.receive",
+        "trustImported": true,
+        "ownerApproval": false,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        },
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.fleet-member-admission-result/v1",
+          "schema": "cmd/stackkit/commands/fleet_member.go",
+          "description": "Command-result data with the admission path to relay and the plan hash both servers end in."
         },
         {
           "status": "denied",
@@ -904,6 +1055,369 @@
           "schemaVersion": "stackkit.application-relocation-candidate/v1",
           "schema": "cmd/stackkit/commands/backup_relocate.go",
           "description": "Command-result data naming the candidate path, its spec hash, the destination node and the workloads whose placement changed. The active StackSpec is untouched."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.certify-member",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On Home, certify the Cloud server's pinned key for the plan of the relocation candidate Home admitted it under, while Home still runs the current StackSpec. The Cloud server takes the certificate with fleet import-member-key.",
+      "command": "stackkit fleet certify-member-key",
+      "argv": [
+        "fleet",
+        "certify-member-key",
+        "{memberKeyRequestFile}",
+        "--candidate-spec",
+        "{candidateSpecFile}"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        },
+        {
+          "placeholder": "memberKeyRequestFile",
+          "schemaVersion": "stackkit.member-evidence-key-request/v1",
+          "schema": "internal/fleetmember/evidence_key.go",
+          "description": "Request the Cloud server wrote when it took the admission."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.fleet-member-key-certify-result/v1",
+          "schema": "cmd/stackkit/commands/fleet_member.go",
+          "description": "Command-result data with the certificate path to relay."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.member-abort",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the Cloud server that was to receive an application: hold the received runtime stopped, sign the stopped outcome with the member key and return to the StackSpec and plan of Home's admission of the prior placement. It also unwinds an admission that never received anything. Home resumes with transfer-resume, then certifies the member key again.",
+      "command": "stackkit backup relocate-abort",
+      "argv": [
+        "backup",
+        "relocate-abort",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--source-fingerprint",
+        "{sourceFingerprint}",
+        "--transfer-id",
+        "{transferId}",
+        "--archive-sha256",
+        "{archiveSha256}",
+        "--expected-plan-hash",
+        "{planHash}",
+        "--owner-approve",
+        "--member-admission",
+        "{memberAdmissionFile}"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt."
+        },
+        {
+          "placeholder": "memberAdmissionFile",
+          "schemaVersion": "stackkit.member-admission/v1",
+          "schema": "internal/fleetmember/admission.go",
+          "description": "Home's signed admission from fleet admit-member for exactly the StackSpec this step ends in, signed after the admission the member holds."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-outcome/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Signed stopped outcome. The prior placement is restored."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.member-admit",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the Cloud server that receives an application from Home, after fleet update-plan and fleet import-member-key installed Home's admission of the candidate: prove the candidate is exactly that relocation of the StackSpec Home admitted before, generate the admitted plan and issue the destination admission signed with the member key.",
+      "command": "stackkit backup relocate-target",
+      "argv": [
+        "backup",
+        "relocate-target",
+        "--candidate-spec",
+        "{candidateSpecFile}",
+        "--expected-spec-hash",
+        "{specHash}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--portable-configuration-digest",
+        "{portableConfigurationDigest}"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--expected-plan-hash",
+            "{planHash}"
+          ],
+          "description": "Exact plan hash the destination must generate; omit to accept the plan this admission generates."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": false,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-destination/v1",
+          "schema": "internal/backuplifecycle/application_transfer.go",
+          "description": "Signed destination admission. There is no command-result envelope."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.member-import",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the receiving Cloud server, import the archive Home signed into the applied application and sign the activated outcome with the member key only after the data readback.",
+      "command": "stackkit backup transfer-import",
+      "argv": [
+        "backup",
+        "transfer-import",
+        "--archive-sha256",
+        "{archiveSha256}",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--source-fingerprint",
+        "{sourceFingerprint}",
+        "--transfer-id",
+        "{transferId}",
+        "--expected-plan-hash",
+        "{planHash}",
+        "--owner-approve"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt that binds the archive digest, the selected applications and the destination admission."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-outcome/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Raw signed activated outcome with the destination data readback digest and the verified portable application configuration digest (no command-result envelope)."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.member-prepare",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the receiving Cloud server, authenticate and stage the archive Home signed before the first Apply. Only an application without credentials of its own moves to the Cloud server, so nothing is adopted.",
+      "command": "stackkit backup transfer-prepare",
+      "argv": [
+        "backup",
+        "transfer-prepare",
+        "--archive-sha256",
+        "{archiveSha256}",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--source-owner",
+        "{sourceOwnerRef}",
+        "--source-fingerprint",
+        "{sourceFingerprint}",
+        "--transfer-id",
+        "{transferId}",
+        "--expected-plan-hash",
+        "{planHash}",
+        "--owner-approve"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt that binds the archive digest, the selected applications and the destination admission."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-transfer-preparation/v1",
+          "schema": "cmd/stackkit/commands/backup_transfer_prepare.go",
+          "description": "Raw preparation receipt signed with the member key (no command-result envelope)."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
+      "operation": "application-relocation.member-retire-runtime",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the Cloud server an application leaves for Home: after Home's activated outcome is verified against the pinned Home key, remove only this server's runtime under one Home grant per application, adopt the authored placement and install Home's admission of it. Data stays. Afterwards Home certifies the member key for the new plan (fleet certify-member-key, fleet import-member-key) and this server applies.",
+      "command": "stackkit backup relocate-finish",
+      "argv": [
+        "backup",
+        "relocate-finish",
+        "--source-receipt",
+        "{sourceReceiptFile}",
+        "--target-outcome",
+        "{targetOutcomeFile}",
+        "--target-fingerprint",
+        "{targetFingerprint}",
+        "--candidate-spec",
+        "{candidateSpecFile}",
+        "--owner-approve",
+        "--member-admission",
+        "{memberAdmissionFile}",
+        "--home-authorization",
+        "{memberRemovalGrantFile}"
+      ],
+      "optionalArgs": [
+        {
+          "argv": [
+            "--home-authorization",
+            "{memberRemovalGrantFile}"
+          ],
+          "description": "Grant of one further leaving application; repeat, one per application."
+        }
+      ],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": true,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "candidateSpecFile",
+          "schemaVersion": "stackkit/v2alpha2",
+          "schema": "docs/stack-spec-reference.md",
+          "description": "Candidate StackSpec (apiVersion stackkit/v2alpha2) with generation.target terramate; the reference document is the authority."
+        },
+        {
+          "placeholder": "sourceReceiptFile",
+          "schemaVersion": "stackkit.application-transfer-export-receipt/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Source Owner-signed export receipt."
+        },
+        {
+          "placeholder": "targetOutcomeFile",
+          "schemaVersion": "stackkit.application-transfer-outcome/v1",
+          "schema": "internal/backuplifecycle/application_transfer_receipt.go",
+          "description": "Destination Owner-signed activated outcome."
+        },
+        {
+          "placeholder": "memberAdmissionFile",
+          "schemaVersion": "stackkit.member-admission/v1",
+          "schema": "internal/fleetmember/admission.go",
+          "description": "Home's signed admission from fleet admit-member for exactly the StackSpec this step ends in, signed after the admission the member holds."
+        },
+        {
+          "placeholder": "memberRemovalGrantFile",
+          "schemaVersion": "stackkit.member-workload-removal/v1",
+          "schema": "internal/fleetmember/workload_removal.go",
+          "description": "Home's grant from fleet authorize-member-removal for one leaving application; valid for 15 minutes."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.application-relocation-source-finish/v1",
+          "schema": "cmd/stackkit/commands/backup_relocate.go",
+          "description": "Raw result with sourceState relocated-runtime-retired and intentRetained true. There is no command-result envelope."
         }
       ],
       "events": [],

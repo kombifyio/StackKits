@@ -63,7 +63,7 @@ func StaticOwnerCatalog() []OwnerDescriptor {
 // explicitly selected adapter identity. It grants no Operations or transport
 // authority and does not register or execute the owner.
 func ImmichSelectedPaaSOwner(runtimeAdapterRef, runtimeAdapterModuleRef string) (OwnerDescriptor, error) {
-	registration, err := architecturev2.NewProductRemoteImmichSelectedPaaSRegistration(runtimeAdapterRef, runtimeAdapterModuleRef)
+	registration, err := architecturev2.NewProductRemoteApplicationRegistration("immich", runtimeAdapterRef, runtimeAdapterModuleRef)
 	if err != nil {
 		return OwnerDescriptor{}, err
 	}

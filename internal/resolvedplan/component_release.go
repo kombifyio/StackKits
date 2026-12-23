@@ -19,7 +19,8 @@ import (
 // and the same minor for a "patch" track), accepted explicitly by the owner.
 // The track is the module's `upstream.track` (modules/<slug>/module.cue),
 // projected by bundlegen into componentReleaseTracks. Companion images
-// (databases, caches) stay with the kit. The selection is projected into the
+// (databases, caches) stay with the kit unless `componentReleases` moves one
+// (companion_release.go). The selection is projected into the
 // canonical module runtime before it is fingerprinted, so generation, Apply
 // and Verify consume one exact image; the plan verifier rebuilds the same
 // runtime from the bound workload settings. An override at or below the
@@ -35,14 +36,17 @@ func ComponentReleaseTrack(moduleID string) string {
 }
 
 // withoutComponentRelease returns workload settings without the generic
-// `release` override, which every workload admits beside its declared inputs.
+// `release` and `componentReleases` overrides, which every workload admits
+// beside its declared inputs.
 func withoutComponentRelease(settings map[string]any) map[string]any {
-	if _, selected := settings[componentReleaseSetting]; !selected {
+	_, release := settings[componentReleaseSetting]
+	_, companions := settings[ComponentReleasesSetting]
+	if !release && !companions {
 		return settings
 	}
-	declared := make(map[string]any, len(settings)-1)
+	declared := make(map[string]any, len(settings))
 	for key, value := range settings {
-		if key != componentReleaseSetting {
+		if key != componentReleaseSetting && key != ComponentReleasesSetting {
 			declared[key] = value
 		}
 	}
@@ -255,6 +259,10 @@ func normalizedTrack(track string) string {
 }
 
 func requireComponentReleaseAdapter(workloadID string, workload *resolvedWorkloadSelection) error {
+	if _, selected := workload.settings[ComponentReleasesSetting]; selected && workload.runtimeAdapterID != componentReleaseAdapter {
+		return fail(ErrInvalidInput, "spec.workloads."+workloadID+".settings."+ComponentReleasesSetting,
+			"a companion release requires the %s runtime adapter", componentReleaseAdapter)
+	}
 	if _, selected := workload.settings[componentReleaseSetting]; !selected {
 		return nil
 	}
@@ -270,7 +278,14 @@ func projectComponentRelease(moduleID string, rawIntent any, runtime map[string]
 	if err != nil {
 		return err
 	}
-	return applyComponentRelease(moduleID, selected, runtime)
+	companions, err := intentComponentReleases(moduleID, rawIntent)
+	if err != nil {
+		return err
+	}
+	if err := applyComponentRelease(moduleID, selected, runtime); err != nil {
+		return err
+	}
+	return applyComponentReleases(moduleID, companions, runtime)
 }
 
 func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, runtime map[string]any) error {
@@ -295,7 +310,18 @@ func projectBoundComponentRelease(plan ResolvedPlan, moduleID string, runtime ma
 			return fail(ErrInvalidInput, "resolvedPlan.workloads."+fmt.Sprint(workload["id"])+".settings."+componentReleaseSetting,
 				"release selection requires the %s runtime adapter", componentReleaseAdapter)
 		}
-		return applyComponentRelease(moduleID, selected, runtime)
+		companions, err := intentComponentReleases(moduleID, map[string]any{"settings": settings})
+		if err != nil {
+			return err
+		}
+		if len(companions) > 0 && adapterID != componentReleaseAdapter {
+			return fail(ErrInvalidInput, "resolvedPlan.workloads."+fmt.Sprint(workload["id"])+".settings."+ComponentReleasesSetting,
+				"a companion release requires the %s runtime adapter", componentReleaseAdapter)
+		}
+		if err := applyComponentRelease(moduleID, selected, runtime); err != nil {
+			return err
+		}
+		return applyComponentReleases(moduleID, companions, runtime)
 	}
 	return applyComponentRelease(moduleID, nil, runtime)
 }

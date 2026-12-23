@@ -31,6 +31,12 @@ func inspectAttestedCurrentGeneration(
 		target.Asset.Platform != currentReleasePlatform() {
 		return publicUpgradeBridge{}, nil
 	}
+	// A home already on the target has no older source. Asking the release it
+	// came from would bind its OpenTofu roots to that release's providers, and
+	// verify refuses such a root afterwards.
+	if tag, err := currentGenerationSourceHint(workspace, requestedSpec); err == nil && tag == target.Asset.Version {
+		return publicUpgradeBridge{}, nil
+	}
 	if allowSourceInstall {
 		if err := installAttestedSourceForCurrentGeneration(
 			ctx, workspace, requestedSpec, kit, target,

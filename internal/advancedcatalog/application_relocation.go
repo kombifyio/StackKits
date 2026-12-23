@@ -31,12 +31,13 @@ func applicationRelocationCandidateEntry() Operation {
 func applicationRelocationAdmitEntry() Operation {
 	return Operation{
 		Operation: "application-relocation.admit", Status: StatusAvailable, SinceRelease: SincePending,
-		Summary: "On the destination node, persist and generate a relocation candidate that rewrites placement inside this StackSpec, then issue the destination admission. The encrypted archive, Owner-signed receipts and destination readback are the existing transfer-export, transport, transfer-prepare and transfer-import steps. This command does not add or delete an application.",
+		Summary: "On the destination node, persist and generate a relocation candidate that rewrites placement inside this StackSpec, then issue the destination admission. The encrypted archive, Owner-signed receipts and destination readback are the existing transfer-export, transport, transfer-prepare and transfer-import steps. This command does not add or delete an application. When Home receives from its joined Cloud server, --source-owner is that server's member reference and the capability names Home's own Owner as the source.",
 		Command: "stackkit backup relocate-target",
 		Argv: []string{"backup", "relocate-target", "--candidate-spec", "{candidateSpecFile}", "--expected-spec-hash", "{specHash}",
 			"--source-owner", "{sourceOwnerRef}", "--portable-configuration-digest", "{portableConfigurationDigest}", "--capability", "{capabilityFile}"},
 		OptionalArgs: []OptionalArgs{
 			{Argv: []string{"--expected-plan-hash", "{planHash}"}, Description: "Exact plan hash the destination must generate; omit to accept the plan this admission generates."},
+			{Argv: []string{"--inventory", "{inventoryFile}"}, Description: "Only when Home receives a published application from its joined Cloud server: the Inventory whose inter-site link binding was issued for the candidate."},
 		},
 		Mutates: true,
 		Requires: Requirements{

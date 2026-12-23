@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 )
 
@@ -15,6 +18,17 @@ import (
 func SuspendRestoredAccounts(ctx context.Context, directory, ownerSubject string) (suspended []string, returnErr error) {
 	if ownerSubject == "" {
 		return nil, errors.New("suspend restored accounts: the Owner's Pocket ID subject is unknown")
+	}
+	// SQLite writes beside the database. A restored copy comes from a place that
+	// nobody has to trust, so none of those files may be a link out of the volume.
+	for _, suffix := range []string{"-journal", "-wal", "-shm"} {
+		info, err := os.Lstat(filepath.Join(directory, databaseFile+suffix))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, errors.Join(errors.New("the restored Pocket ID database has a side file that is not a plain file"), err)
+		}
 	}
 	db, err := openDatabase(directory)
 	if err != nil {

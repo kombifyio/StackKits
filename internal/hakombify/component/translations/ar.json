@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify مرتبط بالفعل.",
+      "kombify_unreachable": "لا يمكن الوصول إلى kombify الآن. حاول مرة أخرى بعد قليل.",
+      "reauth_successful": "تم ربط kombify من جديد.",
+      "version_unknown": "لم تُراجَع kombify بعد مع Home Assistant {version}. حدِّث kombify أو انتظر إصدارها التالي.",
+      "wrong_account": "هذا حساب kombify مختلف. سجِّل الدخول بالحساب المرتبط بهذا المنزل."
+    },
+    "progress": {
+      "approve": "افتح [هذا الرابط]({link}) أو امسح رمز QR ضوئيًا، وتأكد من ظهور هذا الرمز:\n\n**{code}**\n\n{qr_code}\n\nتتابع هذه الصفحة من تلقاء نفسها."
+    },
+    "step": {
+      "confirm": {
+        "title": "ربط kombify",
+        "description": "يصبح Companion من kombify المساعد في منزلك. كل ما عليك هو تأكيد رمز.",
+        "submit": "متابعة"
+      },
+      "not_approved": {
+        "title": "لم يُؤكَّد الرمز",
+        "description": "انتهت صلاحيته أو رُفض. تابع للحصول على رمز جديد.",
+        "submit": "متابعة"
+      },
+      "reauth_confirm": {
+        "title": "إعادة ربط kombify",
+        "description": "انتهى تسجيل الدخول أو أُزيل هذا المنزل من kombify. أكِّد رمزًا جديدًا للمتابعة.",
+        "submit": "متابعة"
+      },
+      "sign_in": {
+        "title": "أكِّد الرمز"
+      },
+      "signed_in": {
+        "title": "أين يجيب Companion؟",
+        "description": "يمكنك تغيير ذلك في أي وقت من الإعدادات > المساعدات الصوتية.",
+        "menu_option_descriptions": {
+          "everywhere": "يصبح Companion المساعد في هذا المنزل.",
+          "selectable": "يبقى مساعدك الحالي. تختار Companion لكل جهاز."
+        },
+        "menu_options": {
+          "everywhere": "على جميع الأجهزة الصوتية",
+          "selectable": "فقط حيث أختاره"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "التعرف على الكلام"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "الصوت"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "لا يستطيع Companion الإجابة الآن."
+    },
+    "kombify_unreachable": {
+      "message": "لا يمكن الوصول إلى kombify الآن. حاول مرة أخرى بعد قليل."
+    },
+    "sign_in_needed": {
+      "message": "سجِّل الدخول إلى kombify من جديد."
+    },
+    "version_unknown": {
+      "message": "لم تُراجَع kombify بعد مع Home Assistant {version}. حدِّث kombify أو انتظر إصدارها التالي."
+    },
+    "voice_unavailable": {
+      "message": "الصوت غير متاح الآن."
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "لا يستطيع Companion التحكم في هذا المنزل",
+      "description": "لا تتضمن خطتك في kombify ربط منزل. يواصل Companion الإجابة، لكنه لا يستطيع قراءة أي شيء هنا أو تشغيله. اختر في kombify خطة تتضمن هذه الميزة."
+    },
+    "home_refused": {
+      "title": "لا يستطيع Companion التحكم في هذا المنزل",
+      "description": "تعذَّر على kombify ربط هذا المنزل. لا يستطيع Companion قراءة أي شيء هنا أو تشغيله. تواصل kombify المحاولة تلقائيًا. إذا بقي هذا التنبيه، فأزِل kombify من «إعدادات > الأجهزة والخدمات» ثم أضِفها من جديد."
+    },
+    "home_unreachable": {
+      "title": "هذا المنزل غير متصل بـ kombify حاليًا",
+      "description": "لا يستطيع Companion قراءة أي شيء هنا أو تشغيله حتى يعود الاتصال. تحقَّق من اتصالك بالإنترنت. بعد ذلك تتصل kombify تلقائيًا."
+    },
+    "version_unknown": {
+      "title": "لا تعرف kombify هذا الإصدار من Home Assistant",
+      "description": "لم تُراجَع kombify بعد مع Home Assistant {version}. حدِّث kombify أو انتظر إصدارها التالي."
+    },
+    "version_states_only": {
+      "title": "kombify متوقفة جزئيًا على هذا الإصدار من Home Assistant",
+      "description": "لم تُراجَع kombify بعد مع Home Assistant {version}. ما زالت تعرض حالات أجهزتك. المتوقف حتى ذلك الحين: التحكم في الأجهزة، وصفحات الكاميرات، ومساعد kombify بصوته، والبحث عن أجهزة جديدة. حدِّث kombify أو انتظر إصدارها التالي. ويمكنك في هذه الأثناء اختيار مساعد آخر لأجهزتك الصوتية."
+    }
+  }
+}

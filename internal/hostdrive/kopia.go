@@ -27,6 +27,8 @@ type kopiaRun struct {
 	mounts     []string
 	log        io.Writer
 	online     bool
+	// limited bounds the memory for a repository nobody has to trust.
+	limited bool
 	// secrets are further lines on standard input, which the script reads.
 	secrets [][]byte
 	// content follows the secrets on standard input, for a snapshot of data
@@ -73,6 +75,9 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 		command = append(command, "--memory", "1g", "--tmpfs", keysFolder+":mode=0700")
 	} else {
 		command = append(command, "--network", "none")
+		if k.limited {
+			command = append(command, "--memory", "1g")
+		}
 	}
 	for _, mount := range k.mounts {
 		command = append(command, "--mount", mount)
@@ -104,9 +109,14 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 	input = append(input, k.content...)
 	var stderr tail
 	progress := &quietWriter{to: k.log, clean: func(line string) string { return withoutSecrets(line, k.passphrase, k.secrets) }}
-	process.Stdin, process.Stderr = bytes.NewReader(input), io.MultiWriter(&stderr, progress)
-	out, err := process.Output()
+	out := &boundedOutput{limit: outputLimit}
+	process.Stdin, process.Stdout, process.Stderr = bytes.NewReader(input), out, io.MultiWriter(&stderr, progress)
+	err := process.Run()
 	progress.flush()
+	if out.exceeded {
+		clear(out.kept)
+		return nil, errors.New("the copy answers with more than any home has; it is damaged")
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -116,7 +126,25 @@ func (k kopiaRun) run(ctx context.Context, script string, args ...string) ([]byt
 		}
 		return nil, fmt.Errorf("%s: %w", withoutSecrets(stderr.lastLine(), k.passphrase, k.secrets), err)
 	}
-	return out, nil
+	return out.kept, nil
+}
+
+// outputLimit bounds what a repository nobody has to trust brings into memory.
+const outputLimit = homeRecordLimit + 1<<20
+
+type boundedOutput struct {
+	kept     []byte
+	limit    int
+	exceeded bool
+}
+
+func (o *boundedOutput) Write(content []byte) (int, error) {
+	if len(o.kept)+len(content) > o.limit {
+		o.exceeded = true
+		return 0, io.ErrShortWrite
+	}
+	o.kept = append(o.kept, content...)
+	return len(content), nil
 }
 
 // quietWriter passes the progress on line by line without the secrets. The log

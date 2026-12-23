@@ -140,6 +140,11 @@
         "useCaseRef"
       ],
       "properties": {
+        "componentRef": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "description": "ComponentRef is present only on a capability that moves one companion database or cache of the application instead of its entry image: it names that component of the application's catalog module."
+        },
         "executeBefore": {
           "type": "string",
           "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",

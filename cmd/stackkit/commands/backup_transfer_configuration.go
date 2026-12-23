@@ -36,7 +36,7 @@ func runApplicationTransferConfiguration(cmd *cobra.Command, _ []string) error {
 	if (len(workloads) == 0) == (useCase == "") {
 		return errors.New("transfer configuration requires either --use-case or --workload")
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
+	ctx, cancel := context.WithTimeout(admitModernHomeBackup(cmd.Context()), backupLongOperationTimeout)
 	defer cancel()
 	authority, err := inspectNativeV2BackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {

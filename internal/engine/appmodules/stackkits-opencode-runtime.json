@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-opencode-runtime",
   "workloadRef": "dev-workbench",
   "alternativeRef": "opencode",
-  "release": "2.5.1",
+  "release": "2.6.7",
   "entryComponent": "opencode",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -55,8 +55,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/anomalyco/opencode:2.5.1",
-        "digest": "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e"
+        "ref": "ghcr.io/anomalyco/opencode:2.6.7",
+        "digest": "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"
       },
       "command": [
         "serve",

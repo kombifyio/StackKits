@@ -142,6 +142,26 @@ func ResumeApplicationProject(ctx context.Context, workspace, project string) er
 	return wrapDocker("start application project "+project, err)
 }
 
+// RemoveApplicationComponent removes the stopped container of one component of
+// a held Compose project together with its anonymous volumes. Named volumes
+// stay, and the next Apply creates the container again.
+func RemoveApplicationComponent(ctx context.Context, workspace, project, component string) error {
+	runtime, err := newReleaseDockerRuntime(workspace)
+	if err != nil {
+		return err
+	}
+	if !portableNamePattern.MatchString(component) {
+		return errors.New("restoreactivation: invalid application component")
+	}
+	ids, err := runtime.projectContainers(ctx, project, true, "label=com.docker.compose.service="+component)
+	if err != nil || len(ids) == 0 {
+		return err
+	}
+	// Without --force a container that runs again is never removed.
+	_, err = runtime.docker(ctx, append([]string{"rm", "--volumes"}, ids...)...)
+	return wrapDocker("remove application component "+component, err)
+}
+
 func newReleaseDockerRuntime(workspace string) (*dockerRuntime, error) {
 	runtime, err := NewDockerRuntime(workspace)
 	if err != nil {
@@ -150,11 +170,14 @@ func newReleaseDockerRuntime(workspace string) (*dockerRuntime, error) {
 	return runtime.(*dockerRuntime), nil
 }
 
-func (runtime *dockerRuntime) projectContainers(ctx context.Context, project string, all bool) ([]string, error) {
+func (runtime *dockerRuntime) projectContainers(ctx context.Context, project string, all bool, filters ...string) ([]string, error) {
 	if !portableNamePattern.MatchString(strings.TrimPrefix(project, "stackkit-")) || !strings.HasPrefix(project, "stackkit-") {
 		return nil, errors.New("restoreactivation: invalid application project")
 	}
 	args := []string{"ps", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=" + project}
+	for _, filter := range filters {
+		args = append(args, "--filter", filter)
+	}
 	if all {
 		args = append(args, "--all")
 	}

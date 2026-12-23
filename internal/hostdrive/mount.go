@@ -19,6 +19,8 @@ import (
 const (
 	// privateMountRoot holds a drive only while a copy is written or read.
 	privateMountRoot = "/run/stackkit/drives"
+	// privateMountPrefix is followed by the process that uses the drive.
+	privateMountPrefix = "mount-"
 	// mediaMountRoot holds drives that stay mounted for media applications.
 	mediaMountRoot = "/srv/kombify/drives"
 	fstabPath      = "/etc/fstab"
@@ -146,6 +148,9 @@ func WithMounted(ctx context.Context, drive Drive, readOnly bool, use func(root 
 			if err := refuseSleepingWindows(drive, drive.MountPoint); err != nil {
 				return err
 			}
+			if err := checkMountedFAT(ctx, drive.MountPoint); err != nil {
+				return fmt.Errorf("%s: %w", drive.Name, err)
+			}
 		}
 		return use(drive.MountPoint)
 	}
@@ -155,7 +160,7 @@ func WithMounted(ctx context.Context, drive Drive, readOnly bool, use func(root 
 	if err := os.MkdirAll(privateMountRoot, 0o700); err != nil {
 		return err
 	}
-	point, err := os.MkdirTemp(privateMountRoot, "mount-")
+	point, err := os.MkdirTemp(privateMountRoot, fmt.Sprintf("%s%d-", privateMountPrefix, os.Getpid()))
 	if err != nil {
 		return err
 	}
@@ -180,8 +185,63 @@ func WithMounted(ctx context.Context, drive Drive, readOnly bool, use func(root 
 func unmount(ctx context.Context, point string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 	defer cancel()
-	_, err := run(ctx, "umount", point)
+	_, err := runAtServer(ctx, "umount", point)
 	return err
+}
+
+// serverMounts are the mounts the server and its Docker see.
+const serverMounts = "/proc/1/ns/mnt"
+
+// runAtServer runs mount and umount where the server and its Docker see the
+// result. A service such as the Homelab's executor has mounts of its own
+// (systemd's PrivateTmp and ProtectKernelModules): what it mounted there stayed
+// unknown to Docker, which then found no folder to give to Kopia.
+func runAtServer(ctx context.Context, name string, args ...string) (string, error) {
+	own, ownErr := os.Readlink("/proc/self/ns/mnt")
+	server, serverErr := os.Readlink(serverMounts)
+	if ownErr != nil || serverErr != nil || own == server {
+		return run(ctx, name, args...)
+	}
+	return run(ctx, "nsenter", append([]string{"--mount=" + serverMounts, "--", name}, args...)...)
+}
+
+// attach mounts a drive where the server and its Docker see it and checks that
+// this command sees it too: systemd shows its services what the server mounts.
+func attach(ctx context.Context, driver, options, device, point string) error {
+	if _, err := runAtServer(ctx, "mount", "-t", driver, "-o", options, device, point); err != nil {
+		return err
+	}
+	own, err := os.ReadFile("/proc/self/mountinfo")
+	if err == nil && !slices.ContainsFunc(parseMountInfo(string(own)), func(m mount) bool { return m.point == point }) {
+		err = errors.New("the server mounted the drive, but the service this command runs in is not shown it")
+	}
+	if err != nil {
+		// Without this check the empty folder below would pass for the drive.
+		return errors.Join(err, unmount(ctx, point))
+	}
+	return nil
+}
+
+// releaseAbandoned unmounts drives whose command was killed before it could.
+// The mount belongs to the server, so it does not end with the command, and a
+// drive left mounted could neither be unplugged nor, when it was only read,
+// written again.
+func releaseAbandoned(ctx context.Context, mounts []mount) (released bool) {
+	for _, mounted := range mounts {
+		name, private := strings.CutPrefix(mounted.point, privateMountRoot+"/"+privateMountPrefix)
+		owner, _, named := strings.Cut(name, "-")
+		if process, err := strconv.Atoi(owner); !private || !named || err != nil || process <= 0 {
+			continue
+		}
+		if _, err := os.Stat("/proc/" + owner); !errors.Is(err, os.ErrNotExist) {
+			continue // its command still runs
+		}
+		if unmount(ctx, mounted.point) == nil {
+			_ = os.Remove(mounted.point) // removes only the empty mount point
+			released = true
+		}
+	}
+	return released
 }
 
 func mountDevice(ctx context.Context, drive Drive, point, options, umask string) error {
@@ -190,15 +250,13 @@ func mountDevice(ctx context.Context, drive Drive, point, options, umask string)
 		return fmt.Errorf("filesystem %s is not supported", drive.FSType)
 	}
 	writing := !slices.Contains(strings.Split(options, ","), "ro")
-	// A command that only reads, as a restore preview, changes nothing here.
-	if !writing && !driverAvailable(driver) {
-		if pkg, ok := driverPackage(); ok {
-			return fmt.Errorf("%s uses %s, and this server has no driver for it yet; run `sudo apt-get install %s` and repeat", drive.Name, filesystemName(drive.FSType), pkg)
-		}
-		return fmt.Errorf("%s %s", drive.Name, missingDriver(drive.FSType))
+	// Also for reading: a restore starts on a new server that never had a drive.
+	if err := ensureDriver(ctx, drive); err != nil {
+		return err
 	}
-	if writing {
-		if err := ensureDriver(ctx, drive); err != nil {
+	if drive.FSType == "vfat" && writing {
+		// Reads every folder of the drive, so it has no time limit of its own.
+		if err := repairOrRefuseFAT(ctx, drive, point); err != nil {
 			return err
 		}
 	}
@@ -209,10 +267,10 @@ func mountDevice(ctx context.Context, drive Drive, point, options, umask string)
 			return err
 		}
 	}
-	if _, err := run(ctx, "mount", "-t", driver, "-o", options+ownershipOptions(drive.FSType, umask), drive.Path, point); err != nil {
+	if err := attach(ctx, driver, options+ownershipOptions(drive.FSType, umask), drive.Path, point); err != nil {
 		// A volume Windows did not close can only be read.
 		if drive.FSType == "ntfs" && writing {
-			if _, readErr := run(ctx, "mount", "-t", driver, "-o", options+",ro", drive.Path, point); readErr == nil {
+			if attach(ctx, driver, options+",ro", drive.Path, point) == nil {
 				_ = unmount(ctx, point)
 				return fmt.Errorf("%s: %w", drive.Name, errWindowsUnfinished)
 			}
@@ -227,7 +285,7 @@ var errWindowsUnfinished = errors.New("this drive was not closed properly, so no
 // refuseHibernated looks, without writing, for a Windows that was put to sleep
 // with this volume open. Writing to it would damage it at the next start.
 func refuseHibernated(ctx context.Context, drive Drive, point string) error {
-	if _, err := run(ctx, "mount", "-t", supportedFilesystems[drive.FSType], "-o", "ro,nosuid,nodev,noexec", drive.Path, point); err != nil {
+	if err := attach(ctx, supportedFilesystems[drive.FSType], "ro,nosuid,nodev,noexec", drive.Path, point); err != nil {
 		return fmt.Errorf("open %s: %w", drive.Name, err)
 	}
 	err := refuseSleepingWindows(drive, point)

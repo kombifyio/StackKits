@@ -3,7 +3,7 @@
   "layer": "L3-application",
   "slug": "n8n",
   "displayName": "n8n",
-  "description": "Self-hosted visual workflow editor (n8n 3.6.4 with PostgreSQL 18) on owner-operated home hardware. Sustainable Use License (owner hardware only, not a kombify-managed offering); private editor route, custody encryption key and telemetry disabled by default.",
+  "description": "Self-hosted visual workflow editor (n8n with PostgreSQL 18) on owner-operated home hardware. Sustainable Use License (owner hardware only, not a kombify-managed offering); private editor route, custody encryption key and telemetry disabled by default.",
   "rationale": "Owner-operated visual workflow default for Automation on home hardware (owner decision 2026-09-26).",
   "requires": {
     "infrastructure": {

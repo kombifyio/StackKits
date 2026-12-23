@@ -37,6 +37,7 @@ import (
 	"syscall"
 	"time"
 
+	"filippo.io/age"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -1081,6 +1082,22 @@ func readRecoverySecret(cmd *cobra.Command, path, prompt string) (string, error)
 		return "", errors.New("no recovery input was given")
 	}
 	return secret, nil
+}
+
+// parseRecoveryIdentity finds the owner's recovery key in what was read. The
+// file the Homelab app hands out also holds the recovery code and words.
+func parseRecoveryIdentity(secret string) (age.Identity, error) {
+	for _, field := range strings.Fields(secret) {
+		if strings.HasPrefix(field, "AGE-SECRET-KEY-") {
+			secret = field
+			break
+		}
+	}
+	recovery, err := age.ParseHybridIdentity(secret)
+	if err != nil {
+		return nil, errors.New("this is not a recovery key from `stackkit break-glass setup`")
+	}
+	return recovery, nil
 }
 
 // recoveryRuntimeVolumes finds the identity runtime's Docker volumes: the

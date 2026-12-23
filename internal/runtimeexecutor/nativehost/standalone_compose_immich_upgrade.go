@@ -76,7 +76,8 @@ func isImmichWorkloadModule(moduleRef string) bool {
 
 // requireImmichApplySafety admits a fresh install or a same-major reapply of
 // either Photos variant (standard and lite share the project and its data).
-// Existing data with missing custody and every major transition fail closed.
+// Existing data with missing custody and every major transition fail closed. A
+// restored home brings the Compose file and so the version of its data.
 func (o *osStandaloneComposeWorkloadOperations) requireImmichApplySafety(
 	ctx context.Context,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
@@ -102,7 +103,11 @@ func (o *osStandaloneComposeWorkloadOperations) requireImmichApplySafety(
 		return immichSafetyError(immichExistingDataVersionUnknown)
 	}
 	if persisted {
-		if err := o.verifyPersistedImmichRuntime(ctx, directory, project, currentImage); err != nil {
+		verify := o.verifyPersistedImmichRuntime
+		if standaloneComposeRuntimeRestored(directory) {
+			verify = o.verifyRestoredImmichRuntime
+		}
+		if err := verify(ctx, directory, project, currentImage); err != nil {
 			return immichSafetyError(immichExistingDataVersionUnknown)
 		}
 		currentMajor, err := immichImageMajor(currentImage)
@@ -147,9 +152,11 @@ func readPersistedImmichRuntime(directory, project string) (string, bool, error)
 	if err != nil || composeInfo == nil || !composeInfo.Mode().IsRegular() || composeInfo.Mode()&os.ModeSymlink != 0 {
 		return "", false, errors.New("Immich Compose custody is unavailable")
 	}
-	_, envInfo, err := tx.ReadStableBounded(standaloneComposeEnvFile, standaloneComposeOutputMax)
-	if err != nil || envInfo == nil || !envInfo.Mode().IsRegular() || envInfo.Mode()&os.ModeSymlink != 0 {
-		return "", false, errors.New("Immich environment custody is unavailable")
+	if !standaloneComposeRuntimeRestored(directory) {
+		_, envInfo, err := tx.ReadStableBounded(standaloneComposeEnvFile, standaloneComposeOutputMax)
+		if err != nil || envInfo == nil || !envInfo.Mode().IsRegular() || envInfo.Mode()&os.ModeSymlink != 0 {
+			return "", false, errors.New("the Immich environment custody is unavailable")
+		}
 	}
 	var document standaloneComposeDocument
 	decoder := yaml.NewDecoder(bytes.NewReader(compose))
@@ -188,6 +195,19 @@ func standaloneComposeRuntimeCustodyAbsent(directory string) bool {
 		}
 	}
 	return true
+}
+
+// standaloneComposeRuntimeRestored reports a project whose Compose file came
+// back with a home record. The record leaves the private environment behind,
+// because it can hold values the Wallet delivered; Apply writes it again before
+// the first start. Compose cannot be asked about such a project, so its caller
+// proves with Docker itself that it never ran on this server.
+func standaloneComposeRuntimeRestored(directory string) bool {
+	if info, err := os.Lstat(filepath.Join(directory, "compose.yaml")); err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	_, err := os.Lstat(filepath.Join(directory, standaloneComposeEnvFile))
+	return os.IsNotExist(err)
 }
 
 func composeServiceMountsVolume(volumes []any, source, target string) bool {
@@ -232,6 +252,20 @@ func (o *osStandaloneComposeWorkloadOperations) verifyPersistedImmichRuntime(
 	labels := standaloneComposeCSVMap(status.Labels)
 	if labels["com.docker.compose.project"] != project || labels["com.docker.compose.service"] != immichWorkloadUnitRef {
 		return errors.New("Immich server container labels differ from persisted runtime custody")
+	}
+	return nil
+}
+
+// verifyRestoredImmichRuntime admits the restored Compose file as the version
+// of the data only while no Immich server of the project exists here: a
+// container could have moved the data on since.
+func (o *osStandaloneComposeWorkloadOperations) verifyRestoredImmichRuntime(ctx context.Context, _, project, _ string) error {
+	raw, err := o.runner.Run(ctx, immichContainerDiscoveryArgs(project), o.workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		return errors.New("an Immich server ran here without its environment custody")
 	}
 	return nil
 }

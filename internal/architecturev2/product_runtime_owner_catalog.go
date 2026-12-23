@@ -3,6 +3,8 @@ package architecturev2
 import (
 	"fmt"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 )
 
 // ProductRuntimeOwnerID is a stable service-construction identifier for one
@@ -131,34 +133,18 @@ func NewProductRemoteStaticRuntimeOwnerRegistrations(ids ...ProductRuntimeOwnerI
 	return registrations, nil
 }
 
-// NewProductRemoteImmichSelectedPaaSRegistration binds the governed Immich
-// selector to one exact service-owned PaaS adapter identity without requiring
-// that service to possess a local PaaS Operations implementation.
-func NewProductRemoteImmichSelectedPaaSRegistration(runtimeAdapterRef, runtimeAdapterModuleRef string) (ProductRuntimeOwnerRegistration, error) {
+// NewProductRemoteApplicationRegistration binds the selector of one admitted
+// application to one exact service-owned PaaS adapter identity, without
+// requiring that service to possess a local PaaS Operations implementation or
+// granting it credential or provider lifecycle authority.
+func NewProductRemoteApplicationRegistration(slug, runtimeAdapterRef, runtimeAdapterModuleRef string) (ProductRuntimeOwnerRegistration, error) {
+	application, known := architecturev2renderer.ApplicationBySlug(slug)
+	if !known {
+		return ProductRuntimeOwnerRegistration{}, fmt.Errorf("remote selected-PaaS application %q is not a closed StackKits workload", slug)
+	}
 	if runtimeAdapterRef == "" || runtimeAdapterRef != strings.TrimSpace(runtimeAdapterRef) ||
 		runtimeAdapterModuleRef == "" || runtimeAdapterModuleRef != strings.TrimSpace(runtimeAdapterModuleRef) {
-		return ProductRuntimeOwnerRegistration{}, fmt.Errorf("remote Immich selected-PaaS registration requires an exact normalized adapter ref and module ref")
+		return ProductRuntimeOwnerRegistration{}, fmt.Errorf("remote %s selected-PaaS registration requires an exact normalized adapter ref and module ref", application.Name)
 	}
-	return NewProductRemoteRuntimeOwnerRegistration(productImmichSelectedPaaSSelector(runtimeAdapterRef, runtimeAdapterModuleRef))
-}
-
-// NewProductRemoteCloudreveSelectedPaaSRegistration binds the Files vertical
-// to one exact service-owned PaaS adapter without granting provider lifecycle.
-func NewProductRemoteCloudreveSelectedPaaSRegistration(runtimeAdapterRef, runtimeAdapterModuleRef string) (ProductRuntimeOwnerRegistration, error) {
-	if runtimeAdapterRef == "" || runtimeAdapterRef != strings.TrimSpace(runtimeAdapterRef) ||
-		runtimeAdapterModuleRef == "" || runtimeAdapterModuleRef != strings.TrimSpace(runtimeAdapterModuleRef) {
-		return ProductRuntimeOwnerRegistration{}, fmt.Errorf("remote Cloudreve selected-PaaS registration requires an exact normalized adapter ref and module ref")
-	}
-	return NewProductRemoteRuntimeOwnerRegistration(productCloudreveSelectedPaaSSelector(runtimeAdapterRef, runtimeAdapterModuleRef))
-}
-
-// NewProductRemoteVaultwardenSelectedPaaSRegistration binds the Vault
-// vertical to one exact service-owned PaaS adapter without granting credential
-// or provider lifecycle authority.
-func NewProductRemoteVaultwardenSelectedPaaSRegistration(runtimeAdapterRef, runtimeAdapterModuleRef string) (ProductRuntimeOwnerRegistration, error) {
-	if runtimeAdapterRef == "" || runtimeAdapterRef != strings.TrimSpace(runtimeAdapterRef) ||
-		runtimeAdapterModuleRef == "" || runtimeAdapterModuleRef != strings.TrimSpace(runtimeAdapterModuleRef) {
-		return ProductRuntimeOwnerRegistration{}, fmt.Errorf("remote Vaultwarden selected-PaaS registration requires an exact normalized adapter ref and module ref")
-	}
-	return NewProductRemoteRuntimeOwnerRegistration(productVaultwardenSelectedPaaSSelector(runtimeAdapterRef, runtimeAdapterModuleRef))
+	return NewProductRemoteRuntimeOwnerRegistration(productApplicationSelector(application, runtimeAdapterRef, runtimeAdapterModuleRef))
 }

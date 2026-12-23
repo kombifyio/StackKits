@@ -45,7 +45,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "open-webui"
 		type:     "application"
 		image:    "ghcr.io/open-webui/open-webui"
-		tag:      "v0.11.3@sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"
+		tag:      "v0.14.3@sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
 		required: false
 		status:   "implemented"
 

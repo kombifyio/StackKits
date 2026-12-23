@@ -30,13 +30,10 @@ func normalizeStackActionPlatformNodes(nodes []stackaction.PlatformNode) []stack
 		node.Platform.EnvironmentID = strings.TrimSpace(node.Platform.EnvironmentID)
 		node.Platform.ProjectUUID = strings.TrimSpace(node.Platform.ProjectUUID)
 		node.Platform.EnvironmentUUID = strings.TrimSpace(node.Platform.EnvironmentUUID)
-		if node.Bootstrap != nil {
-			node.Bootstrap.KomodoCoreAddress = strings.TrimSpace(node.Bootstrap.KomodoCoreAddress)
-			if node.Bootstrap.SSH != nil {
-				node.Bootstrap.SSH.Host = strings.TrimSpace(node.Bootstrap.SSH.Host)
-				node.Bootstrap.SSH.User = strings.TrimSpace(node.Bootstrap.SSH.User)
-				node.Bootstrap.SSH.ProxyJump = strings.TrimSpace(node.Bootstrap.SSH.ProxyJump)
-			}
+		if node.Bootstrap != nil && node.Bootstrap.SSH != nil {
+			node.Bootstrap.SSH.Host = strings.TrimSpace(node.Bootstrap.SSH.Host)
+			node.Bootstrap.SSH.User = strings.TrimSpace(node.Bootstrap.SSH.User)
+			node.Bootstrap.SSH.ProxyJump = strings.TrimSpace(node.Bootstrap.SSH.ProxyJump)
 		}
 		if node.Name == "" {
 			node.Name = runtimeFirstNonEmptyStackAction(node.Host, node.IP, node.Role)

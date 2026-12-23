@@ -43,17 +43,7 @@ var (
 
 // PrivateAIWorkloadBundleDescriptor is the closed, credential-free runtime
 // artifact accepted by the selected-PaaS executor. OwnerPasswordRef is opaque.
-type PrivateAIWorkloadBundleDescriptor struct {
-	WorkloadRef      string
-	ModuleRef        string
-	Release          string
-	SiteRef          string
-	NodeRef          string
-	InstanceRef      string
-	OwnerPasswordRef string
-	Components       []SelectedPaaSWorkloadComponentDescriptor
-	Route            ApplicationDeliveryRouteDescriptor
-}
+type PrivateAIWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func PrivateAIWorkloadBundleRendererContract() RendererContract {
 	return workloadBundleContract(privateAIWorkloadTemplateRef, privateAIWorkloadVersion, privateAIWorkloadRendererSchema+fullLocalNetworkContractSalt)
@@ -536,4 +526,15 @@ func validPrivateAIOllamaImage(c selectedPaaSRuntimeComponent) bool {
 		return c.Image.Ref == privateAIOllamaROCmImageRef && acceleratorImageDigestPattern.MatchString(c.Image.Digest)
 	}
 	return c.Image.Ref == ollamaImageRef && c.Image.Digest == ollamaImageDigest
+}
+
+func init() {
+	registerApplication(func() Application {
+		renderer := newPrivateAIWorkloadBundleRenderer()
+		return Application{
+			Slug: "private-ai", Name: "Private AI", WorkloadRef: "ai",
+			EntryComponent: "open-webui", AdmitsEarlierContract: true,
+			contract: renderer.contract, renderer: renderer, parse: ParsePrivateAIWorkloadBundle,
+		}
+	})
 }

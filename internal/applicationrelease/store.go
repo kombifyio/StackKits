@@ -39,7 +39,7 @@ func Persist(workspace string, record Record) (Record, error) {
 	if !found && record.State != StateCheckpointStarted {
 		return Record{}, errors.New("applicationrelease: a release operation starts at its checkpoint")
 	}
-	if found && (!CanAdvance(previous.State, record.State) || !sameIdentity(previous, record)) {
+	if found && (!previous.CanAdvanceTo(record.State) || !sameIdentity(previous, record)) {
 		return Record{}, fmt.Errorf("applicationrelease: operation %s cannot move from %s to %s", record.OperationID, previous.State, record.State)
 	}
 	if err := record.validate(); err != nil {
@@ -189,6 +189,8 @@ func read(workspace, operation string) (Record, bool, error) {
 func sameIdentity(previous, next Record) bool {
 	if previous.OperationID != next.OperationID || previous.UseCaseRef != next.UseCaseRef || previous.WorkloadRef != next.WorkloadRef || previous.ModuleRef != next.ModuleRef ||
 		previous.NodeRef != next.NodeRef || previous.ComposeProject != next.ComposeProject || previous.EntryComponent != next.EntryComponent ||
+		previous.ComponentRef != next.ComponentRef || previous.DatabaseProduct != next.DatabaseProduct || previous.LiveDataChanging && !next.LiveDataChanging ||
+		previous.DatabaseVerification != nil && (next.DatabaseVerification == nil || *previous.DatabaseVerification != *next.DatabaseVerification) ||
 		previous.PriorRelease != next.PriorRelease || previous.PriorImage != next.PriorImage ||
 		previous.TargetRelease != next.TargetRelease || previous.TargetImage != next.TargetImage || previous.TargetUntested != next.TargetUntested ||
 		(previous.Managed == nil) != (next.Managed == nil) || previous.Managed != nil && *previous.Managed != *next.Managed ||

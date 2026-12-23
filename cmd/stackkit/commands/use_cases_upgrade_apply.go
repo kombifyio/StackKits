@@ -49,6 +49,13 @@ type applicationUpdateResult struct {
 	// (reason_code release_operation_open).
 	OpenOperationID    string                   `json:"open_operation_id,omitempty"`
 	OpenOperationState applicationrelease.State `json:"open_operation_state,omitempty"`
+	// ComponentRef and DatabaseProduct name the companion database or cache
+	// the operation moves; prior and target are then its versions.
+	// DatabaseVerification counts what was compared when its data was
+	// imported into the new version.
+	ComponentRef         string                                   `json:"component_ref,omitempty"`
+	DatabaseProduct      string                                   `json:"database_product,omitempty"`
+	DatabaseVerification *applicationrelease.DatabaseVerification `json:"database_verification,omitempty"`
 }
 
 func applicationUpdateResultFor(record applicationrelease.Record, outcome, reason, message string) applicationUpdateResult {
@@ -58,6 +65,7 @@ func applicationUpdateResultFor(record applicationrelease.Record, outcome, reaso
 		capabilityID = record.Managed.CapabilityID
 	}
 	return applicationUpdateResult{
+		ComponentRef: record.ComponentRef, DatabaseProduct: record.DatabaseProduct, DatabaseVerification: record.DatabaseVerification,
 		PriorSpecHash: record.PriorSpecHash, TargetSpecHash: record.TargetSpecHash, CapabilityID: capabilityID,
 		Outcome: outcome, Reason: reason, Message: message,
 		OperationID: record.OperationID, WorkloadRef: record.WorkloadRef, State: record.State, Tested: &tested,
@@ -111,6 +119,9 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 		return writeApplicationRollbackFailure(cmd, o, record, updateFailedRollback, err)
 	}
 	reason := updateFailedCheckpoint
+	if failure != nil {
+		reason = databaseMoveReason(failure)
+	}
 	if failure == nil && record.State == applicationrelease.StateCheckpointed {
 		reason, failure = applicationReleaseConverge(ctx, executable)
 		if failure == nil && applicationReleaseTestFault(record) != "" {
@@ -128,9 +139,13 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 			}
 			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
 			result.VerifiedRuntime = proof
+			accepts := "; the next update of " + record.WorkloadRef + " accepts it too"
+			if record.ComponentRef != "" {
+				accepts = "; an update of " + record.WorkloadRef + " waits for it"
+			}
 			result.NextSteps = []string{
 				"stackkit use-cases upgrade " + record.UseCaseRef + " --rollback " + record.OperationID + " --apply --owner-approve (return to " + record.PriorRelease + " with its checkpoint data)",
-				"stackkit use-cases upgrade --finalize " + record.OperationID + " --owner-approve (accept and remove the retained data; the next update of " + record.WorkloadRef + " accepts it too)",
+				"stackkit use-cases upgrade --finalize " + record.OperationID + " --owner-approve (accept and remove the retained data" + accepts + ")",
 			}
 			return writeApplicationUpdateResult(cmd, o, result, nil)
 		}
@@ -140,7 +155,12 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 	}
 	var child *exec.ExitError
 	interrupted := errors.As(failure, &child) && !child.Exited()
-	if ctx.Err() != nil || command.Err() != nil || (interrupted && (!o.automatic || reason != updateFailedApply || record.RunningIntent == nil)) {
+	// The checkpoint of a companion move runs only in containers this command
+	// names, and the rollback removes them before it touches a volume. Its
+	// deadline therefore leaves nothing running on the node.
+	if record.ComponentRef != "" && record.State == applicationrelease.StateCheckpointStarted && command.Err() == nil {
+		interrupted = false
+	} else if ctx.Err() != nil || command.Err() != nil || (interrupted && (!o.automatic || reason != updateFailedApply || record.RunningIntent == nil)) {
 		return writeApplicationRollbackFailure(cmd, o, record, reason, fmt.Errorf("update interrupted, automatic rollback not started: %w", failure))
 	}
 	rolled, proof, err := completeApplicationRollback(command, record, executable, reason, interrupted)
@@ -316,6 +336,7 @@ func runApplicationReleaseOverrides(cmd *cobra.Command, o useCaseUpgradeOptions)
 	}
 	overrides := []map[string]any{}
 	for _, workload := range document.Workloads {
+		overrides = append(overrides, databaseReleaseOverrides(workload.ID, workload.Alternative.ModuleRef, workload.Settings)...)
 		raw, present := workload.Settings[resolvedplan.ComponentReleaseSetting]
 		if !present {
 			continue
@@ -348,7 +369,11 @@ func runApplicationReleaseOverrides(cmd *cobra.Command, o useCaseUpgradeOptions)
 		printInfo("No application release overrides")
 	}
 	for _, entry := range overrides {
-		printInfo("%s: %v %v (default %v)", entry["workloadRef"], entry["version"], entry["state"], entry["defaultRelease"])
+		name := entry["workloadRef"]
+		if component, ok := entry["componentRef"]; ok {
+			name = fmt.Sprintf("%v %v", name, component)
+		}
+		printInfo("%v: %v %v (default %v)", name, entry["version"], entry["state"], entry["defaultRelease"])
 	}
 	return nil
 }

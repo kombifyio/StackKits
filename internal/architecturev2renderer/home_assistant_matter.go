@@ -286,7 +286,9 @@ func materializeHomeAssistantLANDiscoveryAndMatter(
 	components []selectedPaaSRuntimeComponent,
 	settings map[string]json.RawMessage,
 	route *applicationDeliveryRoute,
-	siteRef, path string,
+	siteRef string,
+	fullLocal bool,
+	path string,
 ) ([]selectedPaaSRuntimeComponent, error) {
 	lanDiscovery, err := parseOptionalBoolSetting(settings, HomeAssistantLANDiscoverySettingRef, path)
 	if err != nil {
@@ -326,6 +328,12 @@ func materializeHomeAssistantLANDiscoveryAndMatter(
 				"Home Assistant LAN discovery and Matter Server are admitted on Home sites with a Home core only")
 		}
 	}
+	// The discovery helper is on for a Home node unless the owner turns it off.
+	// Full Local admits no host-network companion.
+	_, lanDiscoverySet := settings[HomeAssistantLANDiscoverySettingRef]
+	lanHelper := (!lanDiscoverySet || lanDiscovery) && !fullLocal &&
+		route != nil && engine.HomeCore(route.CoreModuleRef) && siteRef != "cloud" &&
+		homeAssistantLANDiscoveryEnabled(components)
 	result := make([]selectedPaaSRuntimeComponent, 0, len(components))
 	matterInitDeclared := false
 	matterServerDeclared := false
@@ -343,6 +351,22 @@ func materializeHomeAssistantLANDiscoveryAndMatter(
 			if homeKitEnabled {
 				component.Volumes = append(slices.Clone(component.Volumes), homeAssistantHomeKitSocketVolume())
 			}
+			if lanHelper {
+				component.Volumes = append(slices.Clone(component.Volumes), homeAssistantLANDiscoverySocketVolume())
+			}
+			result = append(result, component)
+		case homeAssistantLANDiscoveryComponentID:
+			if component.EnabledBySetting != HomeAssistantLANDiscoverySettingRef {
+				return nil, fail(ErrInvalidPlan, path+".components", "the LAN discovery helper must be gated by %q", HomeAssistantLANDiscoverySettingRef)
+			}
+			if !lanHelper {
+				continue
+			}
+			if len(component.Entrypoint) != 0 || len(component.Command) != 0 || len(component.Environment) != 0 {
+				return nil, fail(ErrInvalidPlan, path+".components", "the LAN discovery catalog component must not declare entrypoint, command or environment")
+			}
+			component.EnabledBySetting = ""
+			component.Entrypoint = engine.HomeAssistantLANDiscoveryEntrypoint()
 			result = append(result, component)
 		case homeAssistantMatterSocketInitComponentID:
 			if component.EnabledBySetting != HomeAssistantMatterServerSettingRef {

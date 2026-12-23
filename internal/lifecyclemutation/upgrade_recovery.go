@@ -205,6 +205,31 @@ func (record Record) RepeatableUpgrade() bool {
 	return record.Kind == KindUpgrade && record.Target.Authority == "" && record.Target.Version != record.Prior.Version
 }
 
+// CompletedUpgrade returns the latest lifecycle mutation of the workspace when
+// it is an upgrade to another release that succeeded. It only inspects.
+func CompletedUpgrade(workspace string) (record Record, found bool, returnErr error) {
+	if _, err := os.Lstat(filepath.Join(workspace, filepath.FromSlash(journalRoot))); os.IsNotExist(err) {
+		return Record{}, false, nil
+	} else if err != nil {
+		return Record{}, false, fmt.Errorf("inspect lifecycle mutation root: %w", err)
+	}
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return Record{}, false, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return Record{}, false, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
+	record, _, exists, err := loadRecord(workspace, transaction)
+	if err != nil || !exists || record.Status != StatusSucceeded || !record.RepeatableUpgrade() {
+		return Record{}, false, err
+	}
+	return record, true, nil
+}
+
 // InterruptedUpgrade returns the upgrade a repeated upgrade has to settle
 // first: one whose signed history has not ended, or whose end was signed while
 // the current pointer still names an earlier phase. It reads the history

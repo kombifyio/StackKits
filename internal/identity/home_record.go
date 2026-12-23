@@ -39,6 +39,8 @@ const (
 	homeRecordFilesPrefix   = "workspace/"
 	homeRecordCustody       = ".stackkit/custody"
 	homeRecordBackupCustody = ".stackkit/custody/backup"
+	homeRecordApplications  = ".stackkit/runtime/applications"
+	homeRecordComposeFile   = "compose.yaml"
 	// The record is settings and keys, usually well below one megabyte.
 	homeRecordMaxBytes = 64 << 20
 	homeRecordAttempts = 10
@@ -57,6 +59,9 @@ var homeRecordState = []string{
 	".stackkit/lifecycle", ".stackkit/service-control/desired-state.json", ".stackkit/network-watch.disabled",
 	".stackkit/fleet", ".stackkit/evidence/owner-runtime-binding.json", ".stackkit/evidence/federation-binding",
 	".stackkit/offline-recovery/revocations.json", ".stackkit/mcp/repair-policy.json",
+	// Which release of an application its data belongs to. Without it Apply
+	// refuses the data of Photos and Media: a wrong release would damage them.
+	homeRecordApplications,
 }
 
 // homeRecordLeftOut is what stays behind of the custody. New custody goes along
@@ -290,5 +295,20 @@ func leftOutOfHomeRecord(name string) bool {
 	if base == ".stackkits-control" || strings.HasPrefix(base, ".stackkit-tmp-") || slices.Contains(homeRecordLeftOut, name) {
 		return true
 	}
-	return path.Dir(name) == homeRecordBackupCustody && !slices.Contains(homeRecordBackupFiles, base)
+	if path.Dir(name) == homeRecordBackupCustody {
+		return !slices.Contains(homeRecordBackupFiles, base)
+	}
+	return leftOutOfApplicationRuntime(name)
+}
+
+// leftOutOfApplicationRuntime keeps only the Compose file of an application.
+// Its private environment can hold values the Wallet delivered, and everything
+// else there is rendered again, a lock or the state of this one server.
+func leftOutOfApplicationRuntime(name string) bool {
+	rest, below := strings.CutPrefix(name, homeRecordApplications+"/")
+	if !below {
+		return false
+	}
+	project, file, inside := strings.Cut(rest, "/")
+	return !strings.HasPrefix(project, "stackkit-") || inside && file != homeRecordComposeFile
 }

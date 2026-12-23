@@ -33593,7 +33593,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:4080f37c76ff7495451e2461088164ec99cc5bd88bf460b722a2208e950e7777",
+          "contractHash": "sha256:3fe19baedf435896a8dd88218cfb956fed37c52fb7763508a4a0853319a75ee4",
           "id": "private-ai",
           "inputBindings": [
             {
@@ -33912,8 +33912,8 @@
             },
             "id": "open-webui",
             "image": {
-              "digest": "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933",
-              "ref": "ghcr.io/open-webui/open-webui:v0.11.3"
+              "digest": "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076",
+              "ref": "ghcr.io/open-webui/open-webui:v0.14.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -34131,8 +34131,8 @@
         "entryComponentRef": "open-webui",
         "execution": "executable",
         "image": {
-          "digest": "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933",
-          "ref": "ghcr.io/open-webui/open-webui:v0.11.3"
+          "digest": "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076",
+          "ref": "ghcr.io/open-webui/open-webui:v0.14.3"
         },
         "kind": "container"
       },
@@ -40619,7 +40619,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6dcabfec2518b0b1df5db0bdbf280ffa8185348b68cc6d714ca3a2dfd7f7d868",
+          "contractHash": "sha256:1c36abc7d690642ab6995a16cba216bb10884a3fa9d6110942e298f41be629ad",
           "id": "stalwart",
           "inputBindings": [
             {
@@ -40739,8 +40739,8 @@
             },
             "id": "stalwart",
             "image": {
-              "digest": "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592",
-              "ref": "docker.io/stalwartlabs/stalwart:v0.16.23"
+              "digest": "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c",
+              "ref": "docker.io/stalwartlabs/stalwart:v0.16.27"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -40806,8 +40806,8 @@
         "entryComponentRef": "stalwart",
         "execution": "executable",
         "image": {
-          "digest": "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592",
-          "ref": "docker.io/stalwartlabs/stalwart:v0.16.23"
+          "digest": "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c",
+          "ref": "docker.io/stalwartlabs/stalwart:v0.16.27"
         },
         "kind": "container"
       },
@@ -40994,7 +40994,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:a4eeeece20a25a8a41e3bacc209b4dbbe1d3ff6e6bfd56c9326ac057a4463769",
+          "contractHash": "sha256:1a3a6d0bc2b566159b27eceb2230420451630fed52232d5013c41f6834561447",
           "id": "pterodactyl",
           "inputBindings": [
             {
@@ -41232,8 +41232,8 @@
             },
             "id": "panel",
             "image": {
-              "digest": "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2",
-              "ref": "ghcr.io/pterodactyl/panel:v1.15.1"
+              "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
+              "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -41400,8 +41400,8 @@
             },
             "id": "panel-bootstrap",
             "image": {
-              "digest": "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2",
-              "ref": "ghcr.io/pterodactyl/panel:v1.15.1"
+              "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
+              "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
             },
             "lifecycle": "one-shot",
             "networkRefs": [
@@ -41531,8 +41531,8 @@
         "entryComponentRef": "panel",
         "execution": "executable",
         "image": {
-          "digest": "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2",
-          "ref": "ghcr.io/pterodactyl/panel:v1.15.1"
+          "digest": "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa",
+          "ref": "ghcr.io/pterodactyl/panel:v1.15.3"
         },
         "kind": "container"
       },
@@ -47220,9 +47220,10 @@
             "home-assistant",
             "matter-socket-init",
             "matter-server",
-            "homekit-bridge-lan"
+            "homekit-bridge-lan",
+            "lan-discovery"
           ],
-          "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+          "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
           "executable": true,
           "hostFloor": {
             "minCpuCores": 2,
@@ -47259,9 +47260,10 @@
             "home-assistant",
             "matter-socket-init",
             "matter-server",
-            "homekit-bridge-lan"
+            "homekit-bridge-lan",
+            "lan-discovery"
           ],
-          "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+          "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
           "executable": true,
           "hostFloor": {
             "minCpuCores": 2,
@@ -47298,9 +47300,10 @@
             "home-assistant",
             "matter-socket-init",
             "matter-server",
-            "homekit-bridge-lan"
+            "homekit-bridge-lan",
+            "lan-discovery"
           ],
-          "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+          "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
           "executable": true,
           "hostFloor": {
             "minCpuCores": 2,
@@ -47438,7 +47441,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:85be8df2aa557985d08768758c912d0696f863166b8c77f88988596ed3b9221b",
+          "contractHash": "sha256:4c2c3214ebcf039a745dcfe72ba2a714315b65a770feb85e362b9b7b2305cedf",
           "id": "home-assistant",
           "inputBindings": [
             {
@@ -47783,6 +47786,45 @@
                   "volumeRef": "homekit-socket"
                 },
                 "target": "/run/stackkit-homekit"
+              }
+            ]
+          },
+          {
+            "dependsOn": [
+              "home-assistant"
+            ],
+            "enabledBySetting": "lan-discovery",
+            "health": {
+              "command": [
+                "/bin/sh",
+                "-ec",
+                "kill -0 1 \u0026\u0026 test -S /run/kombify-lan-discovery/discovery.sock"
+              ],
+              "kind": "command"
+            },
+            "hostNetwork": true,
+            "id": "lan-discovery",
+            "image": {
+              "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76",
+              "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4"
+            },
+            "lifecycle": "daemon",
+            "networkRefs": [],
+            "resources": {
+              "memoryLimit": "128m",
+              "memoryReservation": "32m"
+            },
+            "role": "application",
+            "volumes": [
+              {
+                "backup": false,
+                "class": "cache",
+                "id": "lan-discovery-socket",
+                "sharedFrom": {
+                  "componentRef": "home-assistant",
+                  "volumeRef": "lan-discovery-socket"
+                },
+                "target": "/run/kombify-lan-discovery"
               }
             ]
           }
@@ -51763,7 +51805,7 @@
         }
       ],
       "metadata": {
-        "description": "Digest-pinned n8n 3.6.4 visual workflow editor with PostgreSQL 18 on one owner-operated node (home hardware or owner's own VPS; never kombify-managed); private route only, custody encryption key via _FILE secret and telemetry disabled by default.",
+        "description": "Digest-pinned n8n visual workflow editor with PostgreSQL 18 on one owner-operated node (home hardware or owner's own VPS; never kombify-managed); private route only, custody encryption key via _FILE secret and telemetry disabled by default.",
         "id": "stackkits-n8n-runtime",
         "version": "1.0.0"
       },
@@ -51852,7 +51894,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:f2139e8e6778a7c0c6ca8525e91d1baf1acb689a56b0c8a62fab0050e23d4c24",
+          "contractHash": "sha256:f4bdb2c1989fcdb7082b36f79c5e7fb610660fddba69babcdc9660117fa5a297",
           "id": "n8n",
           "inputBindings": [
             {
@@ -52038,8 +52080,8 @@
             },
             "id": "n8n",
             "image": {
-              "digest": "sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0",
-              "ref": "ghcr.io/n8n-io/n8n:3.6.4"
+              "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67",
+              "ref": "ghcr.io/n8n-io/n8n:3.7.5"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -52111,8 +52153,8 @@
         "entryComponentRef": "n8n",
         "execution": "executable",
         "image": {
-          "digest": "sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0",
-          "ref": "ghcr.io/n8n-io/n8n:3.6.4"
+          "digest": "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67",
+          "ref": "ghcr.io/n8n-io/n8n:3.7.5"
         },
         "kind": "container"
       },
@@ -53163,7 +53205,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:6d729ae11f75041e5d16e51da1a5c2ab6dc3d56cd2f9b8826b26313b0674e70a",
+          "contractHash": "sha256:bc52554e53b5da0c476119f3b5337cdf5b48a004c27f6af144bb4cbbe2b53fb0",
           "id": "opencode",
           "inputBindings": [
             {
@@ -53332,8 +53374,8 @@
             },
             "id": "opencode",
             "image": {
-              "digest": "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e",
-              "ref": "ghcr.io/anomalyco/opencode:2.5.1"
+              "digest": "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0",
+              "ref": "ghcr.io/anomalyco/opencode:2.6.7"
             },
             "init": true,
             "lifecycle": "daemon",
@@ -53374,8 +53416,8 @@
         "entryComponentRef": "opencode",
         "execution": "executable",
         "image": {
-          "digest": "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e",
-          "ref": "ghcr.io/anomalyco/opencode:2.5.1"
+          "digest": "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0",
+          "ref": "ghcr.io/anomalyco/opencode:2.6.7"
         },
         "kind": "container"
       },

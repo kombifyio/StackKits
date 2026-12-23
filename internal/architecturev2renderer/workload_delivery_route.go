@@ -442,7 +442,7 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 			if volume.SelfPath && !gameNode {
 				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "self-path volumes are admitted only for the governed game node")
 			}
-			if volume.SharedFrom != nil && !gameNode && !governedHomeAssistantMatterSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) && !governedHomeAssistantHomeKitSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) {
+			if volume.SharedFrom != nil && !gameNode && !governedHomeAssistantMatterSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) && !governedHomeAssistantLANDiscoverySocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) && !governedHomeAssistantHomeKitSocketShareRaw(bundle.Workload.ModuleRef, component.ID, volume) {
 				return ApplicationDeliveryBundleDescriptor{}, fail(ErrInvalidPlan, componentPath+".volumes", "shared volumes are admitted only for governed inter-component mounts")
 			}
 			volumes[volumeIndex] = ApplicationDeliveryVolumeDescriptor{
@@ -587,6 +587,9 @@ func ParseApplicationDeliveryWorkloadBundle(data []byte) (ApplicationDeliveryBun
 		descriptor.Route = bundle.DeliveryRoute.descriptor()
 	}
 	if err := applyWorkloadReleaseOverride(&descriptor, bundle.Workload.ReleaseOverride, path+".workload.releaseOverride"); err != nil {
+		return ApplicationDeliveryBundleDescriptor{}, err
+	}
+	if err := applyWorkloadCompanionOverrides(&descriptor, bundle.Workload.ComponentReleaseOverrides, path+".workload.componentReleaseOverrides"); err != nil {
 		return ApplicationDeliveryBundleDescriptor{}, err
 	}
 	if bundle.DaemonSocketPath != "" {

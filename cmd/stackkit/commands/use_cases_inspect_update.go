@@ -158,7 +158,7 @@ func readApplicationUpdateSample(ctx context.Context, wd, slug string) (applicat
 	if intent.State == servicecontrol.DesiredStopped {
 		return zero, servicecontrol.ReasonServiceStopped
 	}
-	checkpoint, err := replaceableApplicationRelease(wd, selected.workload)
+	checkpoint, err := replaceableApplicationRelease(wd, selected.workload, "")
 	if err != nil {
 		return zero, "release_in_progress"
 	}

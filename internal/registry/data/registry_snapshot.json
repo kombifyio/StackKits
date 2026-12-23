@@ -1,7 +1,7 @@
 {
   "schema_version": 4,
   "source": "cue",
-  "generated_at": "2026-12-23T12:51:20Z",
+  "generated_at": "2026-12-23T20:14:35Z",
   "tools": [
     {
       "slug": "adguard-home",
@@ -2199,8 +2199,8 @@
       "display_name": "n8n",
       "version": "0.1.0",
       "layer": "L3-application",
-      "description": "Self-hosted visual workflow editor (n8n 3.6.4 with PostgreSQL 18) on owner-operated home hardware. Sustainable Use License (owner hardware only, not a kombify-managed offering); private editor route, custody encryption key and telemetry disabled by default.",
-      "contract_hash": "12cbb7f49cd9396762eba66ed490823f607d291c57ada5787b2e2cd2f533cc3b",
+      "description": "Self-hosted visual workflow editor (n8n with PostgreSQL 18) on owner-operated home hardware. Sustainable Use License (owner hardware only, not a kombify-managed offering); private editor route, custody encryption key and telemetry disabled by default.",
+      "contract_hash": "113b86911d3b63fd351919d0e1fb89f0b5619d35ef24687b55940130eb9a9abc",
       "supported_contexts": [
         "local",
         "cloud",

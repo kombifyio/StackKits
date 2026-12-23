@@ -88,6 +88,26 @@ func readApplicationTransferHold(workspace, operation, transferID string, allowR
 	return append([]string(nil), op.Input.Workloads...), nil
 }
 
+// HeldApplicationTransferSource names the export operation whose application
+// this server holds stopped until the destination answers. Home issues its
+// member documents under exactly that lease: they change no runtime, and the
+// destination needs them to settle or unwind the move. A stopped receiving
+// side is not a source.
+func HeldApplicationTransferSource(workspace string) (string, bool, error) {
+	held := ""
+	err := eachSnapshotOperation(workspace, func(op snapshotOperation) error {
+		if op.Quiescence == nil || op.Quiescence.TransferHoldID == "" || transferSettled(op) || op.State != "pending" || isApplicationTransferAbortOperation(op.Input.OperationID) {
+			return nil
+		}
+		if held != "" {
+			return errors.New("more than one application transfer holds its source on this server")
+		}
+		held = op.Input.OperationID
+		return nil
+	})
+	return held, err == nil && held != "", err
+}
+
 // CompleteApplicationTransferRetirement is terminal only after the canonical
 // intent writer retired the selected workloads while retaining their data.
 // Its distinct state is never a successful/restored full-node backup anchor.
@@ -113,6 +133,31 @@ func (s *Service) CompleteApplicationTransferRetirement(operation, transferID, r
 	op.Quiescence.Phase = "transfer-retired"
 	op.Quiescence.TransferRetiredSpecHash = retiredSpecHash
 	return s.writeSnapshotOperation(path, op)
+}
+
+// CompletedApplicationMoves names, for every application a completed move took
+// away from this server, the signed Apply results whose runtime those moves
+// retired. Only the signed terminal state after an activated destination counts:
+// a held, resumed or aborted move proves nothing about retained data.
+func CompletedApplicationMoves(workspace string) (map[string][]string, error) {
+	moves := map[string][]string{}
+	err := eachSnapshotOperation(workspace, func(op snapshotOperation) error {
+		q := op.Quiescence
+		if q == nil || op.State != "transferred" || q.Phase != "transfer-retired" || q.TransferOutcomeState != "activated" ||
+			!validDigest(q.TransferHoldID) || !validDigest(q.TransferOutcomeDigest) || !validDigest(q.TransferRetiredSpecHash) ||
+			!validDigest(op.Input.Lineage.ApplyResultHash) || isApplicationTransferAbortOperation(op.Input.OperationID) {
+			return nil
+		}
+		workloads := q.TransferWorkloads
+		if len(workloads) == 0 {
+			workloads = op.Input.Workloads
+		}
+		for _, workload := range workloads {
+			moves[workload] = append(moves[workload], op.Input.Lineage.ApplyResultHash)
+		}
+		return nil
+	})
+	return moves, err
 }
 
 func (s *Service) PrepareApplicationTransferRetirement(operation, transferID, candidateHash string, requireCapability ...bool) error {

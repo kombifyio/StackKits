@@ -154,7 +154,8 @@ func NewComposition(config CompositionConfig) (*Composition, error) {
 		registrations = append(registrations, static...)
 	}
 	if selected := config.ImmichSelectedPaaS; selected != nil {
-		registration, err := architecturev2.NewProductRemoteImmichSelectedPaaSRegistration(
+		registration, err := architecturev2.NewProductRemoteApplicationRegistration(
+			"immich",
 			selected.RuntimeAdapterRef,
 			selected.RuntimeAdapterModuleRef,
 		)

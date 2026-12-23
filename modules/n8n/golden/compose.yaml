@@ -1,7 +1,7 @@
 name: stackkit-automation-workflows-main
 services:
     n8n:
-        image: ghcr.io/n8n-io/n8n:3.6.4@sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0
+        image: ghcr.io/n8n-io/n8n:3.7.5@sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67
         restart: unless-stopped
         logging:
             driver: json-file

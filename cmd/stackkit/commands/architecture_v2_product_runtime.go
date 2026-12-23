@@ -10,7 +10,6 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
-	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/federationcontrol"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
@@ -482,200 +481,11 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 	if err != nil {
 		return nil, fmt.Errorf("configure OpenTofu standalone Compose application roots: %w", err)
 	}
-	standaloneApplications := []func() (architecturev2.ProductRuntimeOwnerRegistration, error){
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductNtfyLiveSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductN8nSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductActivepiecesSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductWorkbenchHostSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductOpenCodeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductWoodpeckerSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductForgejoRunnerSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductRedroidSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductDockurWindowsSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductBrowserlessSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductEmbySelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPassboltSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductOpencloudSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductNextcloudSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductNavidromeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductAudiobookshelfSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductEsphomeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductEuroofficeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductMosquittoSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductZigbee2mqttSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductImmichPublicProxySelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductComfyUISelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductOpenHandsSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPaperclipSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductHermesSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductSpeechKitSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductImmichKioskSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductImmichPowerToolsSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductSearxngSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductTikaSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductDoclingSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductLitellmSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductQdrantSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductGiteaSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductForgejoSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPaperlessSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPterodactylSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductGamePlatformSelectedPaaSRegistration(nativehost.SelectedPaaSApplicationCalagopus, runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductGamePlatformSelectedPaaSRegistration(nativehost.SelectedPaaSApplicationPelican, runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductAdguardHomeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductGuacamoleSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductRoundcubeSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductStalwartSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPrivateAISelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductAnythingLLMSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductImmichSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductImmichLiteSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductEntePhotosSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductCloudreveSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductVaultwardenSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductJellyfinSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductHomeAssistantSelectedPaaSRegistration(
-				runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations,
-			)
-		},
-	}
-	if len(architecturev2renderer.AdmittedWorkloadReleases("stackkits-wiki-runtime")) > 0 {
-		standaloneApplications = append(standaloneApplications, func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductWikiSelectedPaaSRegistration(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		})
-	}
-	for _, app := range architecturev2renderer.PrivateServices() {
-		standaloneApplications = append(standaloneApplications, func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductPrivateServiceRegistration(app, runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
-		})
-	}
-	for _, application := range standaloneApplications {
-		registration, err := application()
-		if err != nil {
-			return nil, fmt.Errorf("register local standalone Compose application owner: %w", err)
-		}
-		registrations = append(registrations, registration)
-	}
-	internalApplications, err := architecturev2.NewProductInternalSelectedPaaSRegistrations(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
+	applications, err := architecturev2.NewProductApplicationRegistrations(runtimeVersion, architectureV2StandaloneApplicationAdapterRef, architectureV2StandaloneApplicationAdapterModuleRef, standaloneOperations)
 	if err != nil {
-		return nil, fmt.Errorf("register local standalone Compose application owner: %w", err)
+		return nil, fmt.Errorf("register local standalone Compose application owners: %w", err)
 	}
-	registrations = append(registrations, internalApplications...)
+	registrations = append(registrations, applications...)
 	_, active, err := architectureV2ConfiguredStandardRuntimeFromInventory(options)
 	if err != nil {
 		return nil, err
@@ -699,19 +509,8 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		}
 		registrations = append(registrations, nodeLocal...)
 		const adapterRef, adapterModuleRef = "coolify", "stackkits-coolify-runtime"
-		applications := []func() (architecturev2.ProductRuntimeOwnerRegistration, error){
-			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-				return architecturev2.NewProductRemoteImmichSelectedPaaSRegistration(adapterRef, adapterModuleRef)
-			},
-			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-				return architecturev2.NewProductRemoteCloudreveSelectedPaaSRegistration(adapterRef, adapterModuleRef)
-			},
-			func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-				return architecturev2.NewProductRemoteVaultwardenSelectedPaaSRegistration(adapterRef, adapterModuleRef)
-			},
-		}
-		for _, application := range applications {
-			registration, err := application()
+		for _, slug := range []string{"immich", "cloudreve", "vaultwarden"} {
+			registration, err := architecturev2.NewProductRemoteApplicationRegistration(slug, adapterRef, adapterModuleRef)
 			if err != nil {
 				return nil, fmt.Errorf("register %s application-adapter runtime owner: %w", adapterRef, err)
 			}

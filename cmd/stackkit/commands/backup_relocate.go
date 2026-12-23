@@ -38,12 +38,15 @@ func configureApplicationRelocationCommands() {
 	target.Flags().String("source-owner", "", "Source Owner the Homelab receive capability names")
 	target.Flags().String("expected-spec-hash", "", "Exact current intent the relocation candidate was authored from")
 	target.Flags().String("portable-configuration-digest", "", "Canonical digest of the portable application configuration")
+	target.Flags().String("inventory", "", "Home receiving from its Cloud server: Inventory whose link binding was issued for the candidate, when the relocation changes the bridge")
 	target.Flags().String("capability", "", "Managed node: Homelab capability for this exact receiving admission")
 	finish := &cobra.Command{Use: "relocate-finish", Short: "After a verified destination, retire only this node's runtime and adopt the relocation", Args: machineAwareNoArgs, RunE: runApplicationRelocationFinish}
 	for _, flag := range []string{"source-receipt", "target-outcome", "target-fingerprint", "candidate-spec", "candidate-output", "inventory"} {
 		finish.Flags().String(flag, "", "Exact relocation source-retirement input")
 	}
 	finish.Flags().String("capability", "", "Homelab capability for this exact runtime retirement")
+	finish.Flags().String("member-admission", "", "Cloud member: Home's signed admission of this member under the adopted relocation (fleet admit-member)")
+	finish.Flags().StringArray("home-authorization", nil, "Cloud member: Home's signed removal grant for one leaving application (fleet authorize-member-removal); repeat per application")
 	finish.Flags().Bool("owner-approve", false, "Approve retiring this node's runtime while the application stays in the shared StackSpec")
 	abort := &cobra.Command{Use: "relocate-abort", Short: "Restore the prior placement and hold the destination runtime stopped", Args: machineAwareNoArgs, RunE: runApplicationRelocationAbort}
 	for _, flag := range []string{"source-receipt", "source-owner", "source-fingerprint", "transfer-id", "archive-sha256", "expected-plan-hash"} {
@@ -52,6 +55,7 @@ func configureApplicationRelocationCommands() {
 	abort.Flags().String("candidate-output", "", "New candidate path for the restored placement")
 	abort.Flags().String("inventory", "", "Existing local inventory for the restored placement")
 	abort.Flags().String("capability", "", "Homelab capability for this exact destination unwind")
+	abort.Flags().String("member-admission", "", "Cloud member: Home's signed admission of this member under the prior placement (fleet admit-member)")
 	abort.Flags().Bool("owner-approve", false, "Restore the prior placement; the application stays in the shared StackSpec")
 	backupCmd.AddCommand(candidate, target, finish, abort)
 }
@@ -259,8 +263,12 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
+	member, err := readRelocationMemberPlan(cmd, workspace, service, candidate.SpecHash)
+	if err != nil {
+		return err
+	}
 	if current.SpecHash == candidate.SpecHash {
-		return completeRelocatedSource(cmd, source.SourceOperationID, transfer.ID, current.SpecHash, outcomeDigest, held)
+		return completeRelocatedSource(cmd, source.SourceOperationID, transfer, current.SpecHash, outcomeDigest, held, service, member)
 	}
 	if current.SpecHash != transfer.Lineage.Binding.SpecHash {
 		return errors.New("held source intent differs from the original transfer and the relocation candidate")
@@ -273,11 +281,15 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 	if !slices.Equal(held, moved) {
 		return errors.New("the held source applications are not the ones this relocation candidate moves")
 	}
+	grants, err := readRelocationRemovalGrants(cmd, workspace, held)
+	if err != nil {
+		return err
+	}
 	placements, err := workloadPlacements(current.CanonicalStackSpec)
 	if err != nil {
 		return err
 	}
-	generated, err := inspectNativeV2GeneratedAuthority(cmd.Context(), workspace, specFile)
+	generated, err := inspectNativeV2TransferGeneratedAuthority(cmd.Context(), workspace, specFile)
 	if err != nil {
 		return err
 	}
@@ -304,7 +316,7 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	if _, err = service.Resolve(architecturev2.ResolveInput{StackSpec: candidate.CanonicalStackSpec, Inventory: inventory}); err != nil {
+	if err = requireAdoptableRelocation(workspace, transfer.Destination.NodeRef, member, service, candidate, inventory); err != nil {
 		return fmt.Errorf("relocation candidate does not resolve: %w", err)
 	}
 	var intent struct {
@@ -315,7 +327,7 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 	if err = json.Unmarshal(current.CanonicalStackSpec, &intent); err != nil {
 		return err
 	}
-	advanced, err := advancedManagedIntent(workspace, intent.Install.Mode)
+	advanced, err := applicationTransferAdvanced(workspace, intent.Install.Mode)
 	if err != nil {
 		return err
 	}
@@ -324,6 +336,7 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	var adopted string
+	var memberPlan relocationMemberResult
 	err = lifecyclemutation.WithSnapshotMutationContext(cmd.Context(), workspace, join, source.SourceOperationID, func(ctx context.Context) error {
 		journal, e := backuplifecycle.NewCreator().OpenTransferJournal(workspace)
 		if e != nil {
@@ -341,7 +354,7 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 				return e
 			}
 		}
-		if e = removeRelocatedLocalRuntimes(ctx, workspace, generated, held, inventory); e != nil {
+		if e = removeRelocatedLocalRuntimes(ctx, workspace, generated, held, current.CanonicalStackSpec, inventory, grants); e != nil {
 			return e
 		}
 		persisted, e := stackspecintent.PersistWithSnapshotLease(ctx, source.SourceOperationID, stackspecintent.Request{WorkspaceRoot: workspace, SpecPath: specPath, Candidate: candidate.CanonicalStackSpec, ExpectedSpecHash: current.SpecHash, BuildVersion: version, Authority: service})
@@ -349,23 +362,35 @@ func runApplicationRelocationFinish(cmd *cobra.Command, _ []string) error {
 			return e
 		}
 		adopted = persisted.SpecHash
-		return journal.CompleteApplicationTransferRetirement(source.SourceOperationID, transfer.ID, adopted)
+		if e = journal.CompleteApplicationTransferRetirement(source.SourceOperationID, transfer.ID, adopted); e != nil {
+			return e
+		}
+		memberPlan, e = member.install(ctx, workspace, source.SourceOperationID, service)
+		return e
 	})
 	if err != nil {
 		return err
 	}
-	if err = generateApplicationTransferIntent(cmd.Context(), workspace); err != nil {
-		return fmt.Errorf("source runtime is retired and the relocation is adopted; regenerate its plan: %w", err)
-	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
-		"apiVersion": "stackkit.application-relocation-source-finish/v1", "transferId": transfer.ID,
-		"sourceState": "relocated-runtime-retired", "intentRetained": true, "adoptedSpecHash": adopted,
-		"destinationOutcomeDigest": outcomeDigest, "workloads": held,
-	})
+	return finishRelocatedSource(cmd, transfer, adopted, outcomeDigest, held, service, memberPlan)
 }
 
-func completeRelocatedSource(cmd *cobra.Command, operationID, transferID, specHash, outcomeDigest string, workloads []string) error {
-	planned, err := backuplifecycle.ReadApplicationTransferRetirementCandidate(getWorkDir(), operationID, transferID)
+// finishRelocatedSource generates the adopted plan and reports it. Home and its
+// Cloud member end in the same plan hash.
+func finishRelocatedSource(cmd *cobra.Command, transfer backuplifecycle.ApplicationTransfer, specHash, outcomeDigest string, workloads []string, service *architecturev2.Service, member relocationMemberResult) error {
+	if err := generateRelocatedIntent(cmd.Context(), getWorkDir(), transfer.Destination.NodeRef, specHash, service); err != nil {
+		return fmt.Errorf("source runtime is retired and the relocation is adopted; regenerate its plan: %w", err)
+	}
+	result := map[string]any{
+		"apiVersion": "stackkit.application-relocation-source-finish/v1", "transferId": transfer.ID,
+		"sourceState": "relocated-runtime-retired", "intentRetained": true, "adoptedSpecHash": specHash,
+		"destinationOutcomeDigest": outcomeDigest, "workloads": workloads,
+	}
+	member.describe(result)
+	return json.NewEncoder(cmd.OutOrStdout()).Encode(result)
+}
+
+func completeRelocatedSource(cmd *cobra.Command, operationID string, transfer backuplifecycle.ApplicationTransfer, specHash, outcomeDigest string, workloads []string, service *architecturev2.Service, member relocationMemberPlan) error {
+	planned, err := backuplifecycle.ReadApplicationTransferRetirementCandidate(getWorkDir(), operationID, transfer.ID)
 	if err != nil || planned != specHash {
 		return errors.New("relocated source intent differs from the planned relocation")
 	}
@@ -373,24 +398,22 @@ func completeRelocatedSource(cmd *cobra.Command, operationID, transferID, specHa
 	if err != nil {
 		return err
 	}
-	err = lifecyclemutation.WithSnapshotMutationContext(cmd.Context(), getWorkDir(), join, operationID, func(context.Context) error {
+	var memberPlan relocationMemberResult
+	err = lifecyclemutation.WithSnapshotMutationContext(cmd.Context(), getWorkDir(), join, operationID, func(ctx context.Context) error {
 		journal, e := backuplifecycle.NewCreator().OpenTransferJournal(getWorkDir())
 		if e != nil {
 			return e
 		}
-		return journal.CompleteApplicationTransferRetirement(operationID, transferID, specHash)
+		if e = journal.CompleteApplicationTransferRetirement(operationID, transfer.ID, specHash); e != nil {
+			return e
+		}
+		memberPlan, e = member.install(ctx, getWorkDir(), operationID, service)
+		return e
 	})
 	if err != nil {
 		return err
 	}
-	if err = generateApplicationTransferIntent(cmd.Context(), getWorkDir()); err != nil {
-		return fmt.Errorf("source runtime is retired and the relocation is adopted; regenerate its plan: %w", err)
-	}
-	return json.NewEncoder(cmd.OutOrStdout()).Encode(map[string]any{
-		"apiVersion": "stackkit.application-relocation-source-finish/v1", "transferId": transferID,
-		"sourceState": "relocated-runtime-retired", "intentRetained": true, "adoptedSpecHash": specHash,
-		"destinationOutcomeDigest": outcomeDigest, "workloads": workloads,
-	})
+	return finishRelocatedSource(cmd, transfer, specHash, outcomeDigest, workloads, service, memberPlan)
 }
 
 // readActivatedTransferProof verifies the source receipt and the activated
@@ -414,11 +437,11 @@ func readActivatedTransferProof(cmd *cobra.Command) (backuplifecycle.Application
 	if source.Export.Manifest.ApplicationTransfer == nil {
 		return source, backuplifecycle.ApplicationTransfer{}, "", nil, errors.New("source receipt contains no transfer")
 	}
-	key, err := localevidence.LoadOwnerKey(getWorkDir())
+	signer, err := localevidence.LoadApplicationTransferSigner(getWorkDir())
 	if err != nil {
 		return source, backuplifecycle.ApplicationTransfer{}, "", nil, err
 	}
-	transfer, err := backuplifecycle.VerifyApplicationTransferExportReceipt(source, key.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), source.Export.Manifest.ApplicationTransfer.ID, source.Export.ArchiveSHA256)
+	transfer, err := backuplifecycle.VerifyApplicationTransferExportReceipt(source, signer.OwnerRef, signer.Fingerprint, source.Export.Manifest.ApplicationTransfer.ID, source.Export.ArchiveSHA256)
 	if err != nil {
 		return source, transfer, "", nil, err
 	}
@@ -434,6 +457,9 @@ func readActivatedTransferProof(cmd *cobra.Command) (backuplifecycle.Application
 		return source, transfer, "", nil, err
 	}
 	if err = backuplifecycle.VerifyApplicationTransferOutcome(outcome, transfer, targetFingerprint); err != nil {
+		return source, transfer, "", nil, err
+	}
+	if err = requireApplicationTransferPeer(getWorkDir(), transfer.Destination.StackID, transfer.Destination.OwnerRef, targetFingerprint); err != nil {
 		return source, transfer, "", nil, err
 	}
 	if outcome.State != "activated" {
@@ -499,7 +525,7 @@ func restoreRelocatedDestinationIntent(ctx context.Context, cmd *cobra.Command, 
 	if err = json.Unmarshal(current.CanonicalStackSpec, &intent); err != nil {
 		return err
 	}
-	advanced, err := advancedManagedIntent(getWorkDir(), intent.Install.Mode)
+	advanced, err := applicationTransferAdvanced(getWorkDir(), intent.Install.Mode)
 	if err != nil {
 		return err
 	}
@@ -543,8 +569,9 @@ func restoreRelocatedDestinationIntent(ctx context.Context, cmd *cobra.Command, 
 
 // removeRelocatedLocalRuntimes stops and removes only this node's runtime for
 // the applications that are leaving. Their data is retained, and the shared
-// StackSpec is adopted by the caller after this returns.
-func removeRelocatedLocalRuntimes(ctx context.Context, workspace string, generated nativeV2AppliedAuthority, workloads []string, inventory []byte) error {
+// StackSpec is adopted by the caller after this returns. A Cloud member removes
+// one application per Home grant.
+func removeRelocatedLocalRuntimes(ctx context.Context, workspace string, generated nativeV2AppliedAuthority, workloads []string, stackSpec, inventory []byte, grants map[string]string) error {
 	if len(workloads) == 0 {
 		return nil
 	}
@@ -558,7 +585,7 @@ func removeRelocatedLocalRuntimes(ctx context.Context, workspace string, generat
 		return err
 	}
 	var removed []workloadremoval.Evidence
-	options := architectureV2ExecutionCLIOptions{context: ctx, inventoryData: inventory,
+	options := architectureV2ExecutionCLIOptions{context: ctx, stackSpecData: stackSpec, inventoryData: inventory,
 		localSiteRef: binding.SiteRef, localNodeRef: binding.NodeRef, localChannelRef: binding.ChannelRef,
 		dataDisposition: workloadremoval.DataDispositionRetain,
 		removalEvidenceSink: func(evidence workloadremoval.Evidence) error {
@@ -587,9 +614,15 @@ func removeRelocatedLocalRuntimes(ctx context.Context, workspace string, generat
 		if err := architecturev2.RequireNoPendingOutputTransaction(transaction, generated.Plan.OutputRoot()); err != nil {
 			return err
 		}
-		options.workloadRef, options.workloadRefs = workloads[0], workloads
-		if err := gate.removeV2Workload(workspace, options, authority, generated.Plan, manifest, receipt, transaction); err != nil {
-			return fmt.Errorf("remove relocated local runtime before adopting the placement: %w", err)
+		batches := [][]string{workloads}
+		if grants != nil {
+			batches = slices.Collect(slices.Chunk(workloads, 1))
+		}
+		for _, batch := range batches {
+			options.workloadRef, options.workloadRefs, options.homeGrantPath = batch[0], batch, grants[batch[0]]
+			if err := gate.removeV2Workload(workspace, options, authority, generated.Plan, manifest, receipt, transaction); err != nil {
+				return fmt.Errorf("remove relocated local runtime before adopting the placement: %w", err)
+			}
 		}
 		if len(removed) != len(workloads) {
 			return errors.New("relocated workloads have no complete terminal removal evidence")

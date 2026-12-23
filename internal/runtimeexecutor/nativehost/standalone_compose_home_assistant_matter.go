@@ -94,8 +94,9 @@ func validateHomeAssistantMatterRuntime(
 		}
 	}
 	_, hasHomeKit := document.Services[homeAssistantHomeKitComponentID]
+	_, hasLANDiscovery := document.Services[engine.HomeAssistantLANDiscoveryComponentID]
 	initRel := architecturev2renderer.StandaloneComposeConfigRelPath("/config/stackkits-init.sh")
-	if string(configFiles[initRel]) != engine.HomeAssistantInitScriptFor(true, hasHomeKit) {
+	if string(configFiles[initRel]) != engine.HomeAssistantInitScriptFor(true, hasHomeKit, hasLANDiscovery) {
 		return errors.New("Home Assistant init script must carry the governed container-loopback Matter proxy")
 	}
 	if _, ok := document.Volumes["matter-server-socket"]; !ok {
@@ -168,8 +169,9 @@ func validateHomeAssistantHomeKitRuntime(
 		return errors.New("Home Assistant is missing the private HomeKit socket volume mount")
 	}
 	_, hasMatter := document.Services[homeAssistantMatterComponentID]
+	_, hasLANDiscovery := document.Services[engine.HomeAssistantLANDiscoveryComponentID]
 	initRel := architecturev2renderer.StandaloneComposeConfigRelPath("/config/stackkits-init.sh")
-	if string(configFiles[initRel]) != engine.HomeAssistantInitScriptFor(hasMatter, true) {
+	if string(configFiles[initRel]) != engine.HomeAssistantInitScriptFor(hasMatter, true, hasLANDiscovery) {
 		return errors.New("Home Assistant init script must carry the governed HomeKit observer")
 	}
 	if _, ok := document.Volumes[homeAssistantHomeKitSocketVolumeName]; !ok {

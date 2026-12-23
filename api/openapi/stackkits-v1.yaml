@@ -8065,13 +8065,9 @@ components:
       description: "Platform-specific supplemental-node bootstrap."
       additionalProperties: false
       required:
-        - komodo_core_address
         - onboarding_ref
         - ssh
       properties:
-        komodo_core_address:
-          type: string
-          format: uri
         onboarding_ref:
           $ref: "#/components/schemas/StackActionScopedReference"
         ssh:

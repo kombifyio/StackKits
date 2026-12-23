@@ -103,11 +103,11 @@ func verifyLocalApplicationTransferExport(target string) (verifiedTransferExport
 	if receipt.Export.Manifest.ApplicationTransfer == nil {
 		return verifiedTransferExport{}, errors.New("export directory holds no application transfer")
 	}
-	key, err := localevidence.LoadOwnerKey(getWorkDir())
+	signer, err := localevidence.LoadApplicationTransferSigner(getWorkDir())
 	if err != nil {
 		return verifiedTransferExport{}, err
 	}
-	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, key.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), receipt.Export.Manifest.ApplicationTransfer.ID, receipt.Export.ArchiveSHA256)
+	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, signer.OwnerRef, signer.Fingerprint, receipt.Export.Manifest.ApplicationTransfer.ID, receipt.Export.ArchiveSHA256)
 	if err != nil {
 		return verifiedTransferExport{}, err
 	}

@@ -63,6 +63,11 @@ var coreBackupSources = []coreBackupSource{{
 	composeOutputRef: "platform/cloud-core-standalone/compose.yaml",
 	policyOutputRef:  "cloud/backup/kopia-source-policy.json",
 	runtimeDir:       ".stackkit/runtime/cloud-core-standalone",
+}, {
+	kitSlug: joinedCloudNodeScope, moduleID: localbackuppolicy.JoinedCloudCoreModuleRef,
+	composeOutputRef: "platform/cloud-core-joined/compose.yaml",
+	policyOutputRef:  "cloud/backup/kopia-source-policy-joined.json",
+	runtimeDir:       ".stackkit/runtime/cloud-core-joined",
 }}
 
 func coreBackupSourceForModule(moduleID string) (coreBackupSource, bool) {
@@ -87,6 +92,12 @@ func coreBackupSourceForProject(project string) (coreBackupSource, bool) {
 
 func (source coreBackupSource) composeProject() string {
 	return localbackuppolicy.Source{CoreModuleRef: source.moduleID}.ComposeProject()
+}
+
+// coreHoldsNoData is the joined Cloud core: it keeps no identity or other
+// persistent state of its own, only the applications placed on its server do.
+func (source coreBackupSource) coreHoldsNoData() bool {
+	return source.moduleID == localbackuppolicy.JoinedCloudCoreModuleRef
 }
 
 var (
@@ -260,7 +271,7 @@ func derivePlanAuthority(
 	if err != nil || len(components) == 0 {
 		return planAuthority{}, errors.New("restoreactivation: the kit core runtime has no governed components")
 	}
-	logicalVolumes, kopiaImage, stagingLogical, stagingRoot, err := deriveVolumes(components)
+	logicalVolumes, kopiaImage, stagingLogical, stagingRoot, err := deriveVolumes(components, source.coreHoldsNoData())
 	if err != nil {
 		return planAuthority{}, err
 	}
@@ -335,7 +346,7 @@ type logicalVolume struct {
 	logicalName  string
 }
 
-func deriveVolumes(components []any) ([]logicalVolume, string, string, string, error) {
+func deriveVolumes(components []any, coreHoldsNoData bool) ([]logicalVolume, string, string, string, error) {
 	seenComponents := make(map[string]struct{}, len(components))
 	seenVolumes := make(map[string]struct{})
 	var managed []logicalVolume
@@ -394,7 +405,7 @@ func deriveVolumes(components []any) ([]logicalVolume, string, string, string, e
 			}
 		}
 	}
-	if len(managed) == 0 || kopiaImage == "" || stagingLogical == "" {
+	if (len(managed) == 0) != coreHoldsNoData || kopiaImage == "" || stagingLogical == "" {
 		return nil, "", "", "", errors.New("restoreactivation: the kit core lacks managed volumes, pinned Kopia helper, or isolated staging")
 	}
 	sort.Slice(managed, func(i, j int) bool { return managed[i].logicalName < managed[j].logicalName })
@@ -507,6 +518,9 @@ func bindManagedVolumes(
 	nameSet := make(map[string]struct{}, len(managedNames))
 	applicationNames := make(map[string]struct{}, len(applicationVolumes))
 	var project string
+	if len(logical) == 0 {
+		project = expectedProject
+	}
 	for _, entry := range managedNames {
 		if !portableNamePattern.MatchString(entry) {
 			return "", nil, nil, errors.New("restoreactivation: managed Docker volume name is invalid")

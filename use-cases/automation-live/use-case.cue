@@ -94,7 +94,7 @@ Package: foundation.#UseCasePackage & {
 			moduleSlug: "n8n"
 			role:       "primary"
 			required:   true
-			rationale:  "Digest-pinned n8n 3.6.4 visual workflow editor with PostgreSQL 18 in one bundle, custody encryption key (owner-only .env in Stage 1 Compose, _FILE reader in native Docker OpenTofu) and private route."
+			rationale:  "Digest-pinned n8n 3.7.5 visual workflow editor with PostgreSQL 18 in one bundle, custody encryption key (owner-only .env in Stage 1 Compose, _FILE reader in native Docker OpenTofu) and private route."
 			capabilities: ["visual-workflows", "workflow-editor", "scheduled-automation", "webhook-automation"]
 		}
 		activepieces: {

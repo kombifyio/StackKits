@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify is already connected.",
+      "kombify_unreachable": "kombify cannot be reached right now. Try again in a moment.",
+      "reauth_successful": "kombify is connected again.",
+      "version_unknown": "kombify has not been reviewed for Home Assistant {version} yet. Update kombify, or wait for its next version.",
+      "wrong_account": "This is a different kombify account. Sign in with the account this home is connected to."
+    },
+    "progress": {
+      "approve": "Open [this link]({link}) or scan the QR code, and check that it shows this code:\n\n**{code}**\n\n{qr_code}\n\nThis page continues by itself."
+    },
+    "step": {
+      "confirm": {
+        "title": "Connect kombify",
+        "description": "The kombify Companion becomes the assistant for your home. You only confirm a code.",
+        "submit": "Continue"
+      },
+      "not_approved": {
+        "title": "The code was not confirmed",
+        "description": "It ran out or was declined. Continue to get a new one.",
+        "submit": "Continue"
+      },
+      "reauth_confirm": {
+        "title": "Connect kombify again",
+        "description": "The sign-in has ended, or this home was removed in kombify. Confirm a new code to continue.",
+        "submit": "Continue"
+      },
+      "sign_in": {
+        "title": "Confirm the code"
+      },
+      "signed_in": {
+        "title": "Where should the Companion answer?",
+        "description": "You can change this at any time under Settings > Voice assistants.",
+        "menu_option_descriptions": {
+          "everywhere": "The Companion becomes the assistant for this home.",
+          "selectable": "Your current assistant stays. You choose the Companion per device."
+        },
+        "menu_options": {
+          "everywhere": "On all voice devices",
+          "selectable": "Only where I choose it"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "Speech recognition"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "Voice"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "The Companion cannot answer right now."
+    },
+    "kombify_unreachable": {
+      "message": "kombify cannot be reached right now. Try again in a moment."
+    },
+    "sign_in_needed": {
+      "message": "Sign in to kombify again."
+    },
+    "version_unknown": {
+      "message": "kombify has not been reviewed for Home Assistant {version} yet. Update kombify, or wait for its next version."
+    },
+    "voice_unavailable": {
+      "message": "The voice is not available right now."
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "The Companion cannot control this home",
+      "description": "Your kombify plan does not include connecting a home. The Companion still answers, but it cannot read or switch anything here. Choose a plan with this feature in kombify."
+    },
+    "home_refused": {
+      "title": "The Companion cannot control this home",
+      "description": "kombify could not connect this home. The Companion cannot read or switch anything here. kombify keeps trying by itself. If this notice stays, remove kombify under Settings > Devices & services, then add it again."
+    },
+    "home_unreachable": {
+      "title": "This home is not connected to kombify right now",
+      "description": "The Companion cannot read or switch anything here until the connection is back. Check your internet connection. kombify then connects by itself."
+    },
+    "version_unknown": {
+      "title": "kombify does not know this Home Assistant version",
+      "description": "kombify has not been reviewed for Home Assistant {version} yet. Update kombify, or wait for its next version."
+    },
+    "version_states_only": {
+      "title": "kombify is partly paused on this Home Assistant version",
+      "description": "kombify has not been reviewed for Home Assistant {version} yet. It still shows the states of your devices. Paused until then: controlling devices, camera pages, the kombify assistant with its voice, and finding new devices. Update kombify, or wait for its next version. Meanwhile you can choose another assistant for your voice devices."
+    }
+  }
+}

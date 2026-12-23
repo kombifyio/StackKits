@@ -3,7 +3,7 @@
   "generatorVersion": "stackactiongen/v1",
   "source": {
     "path": "foundation/stack_action.cue",
-    "sha256": "48c52ecc5dea9b37333f55633072ed59911ea0f68b6454c2ebd828bb7d3cebd2"
+    "sha256": "862b6cc3cfc102d84e985c2cc375aa803589f8b0011ccb1f32ad93155676c25e"
   },
   "contract": {
     "wireVersion": "stackkit.stack-action/v1",
@@ -1153,16 +1153,6 @@
         "openapiName": "StackActionNodeBootstrap",
         "description": "Platform-specific supplemental-node bootstrap.",
         "fields": [
-          {
-            "json": "komodo_core_address",
-            "goName": "KomodoCoreAddress",
-            "goType": "string",
-            "required": true,
-            "openapi": {
-              "kind": "string",
-              "format": "uri"
-            }
-          },
           {
             "json": "onboarding_ref",
             "goName": "OnboardingRef",

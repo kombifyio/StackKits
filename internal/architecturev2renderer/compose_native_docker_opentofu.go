@@ -309,6 +309,14 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 			return err
 		}
 	}
+	lanDiscovery := r.spec.ModuleRef == homeAssistantWorkloadModuleID && name == homeAssistantLANDiscoveryComponentID
+	if lanDiscovery {
+		if err := r.validateLANDiscoveryService(servicePath, service); err != nil {
+			return err
+		}
+	}
+	// Both host-network helpers of Home Assistant run with the same rights.
+	restrictedHelper := homeKitBridge || lanDiscovery
 	oneShot := r.oneShot[name]
 	imageResource := nativeResourceName("image", name)
 	r.body.AppendNewline()
@@ -397,27 +405,27 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 		block.SetAttributeValue("init", cty.BoolVal(*service.Init))
 	}
 	if service.User != "" {
-		if service.User != "0:0" && (!homeKitBridge || service.User != nativeDockerHomeKitBridgeUser) {
+		if service.User != "0:0" && (!restrictedHelper || service.User != nativeDockerHomeKitBridgeUser) {
 			return fail(ErrRendererFailure, servicePath+".user", "only the governed user override is admitted")
 		}
 		block.SetAttributeValue("user", cty.StringVal(service.User))
 	}
 	if service.ReadOnly {
-		if !homeKitBridge {
-			return fail(ErrRendererFailure, servicePath+".read_only", "read_only is admitted only for the governed HomeKit Bridge service")
+		if !restrictedHelper {
+			return fail(ErrRendererFailure, servicePath+".read_only", "read_only is admitted only for the governed Home Assistant helpers")
 		}
 		block.SetAttributeValue("read_only", cty.True)
 	}
 	if len(service.CapDrop) > 0 {
-		if !homeKitBridge || !slices.Equal(service.CapDrop, []string{nativeDockerHomeKitCapDropAll}) {
-			return fail(ErrRendererFailure, servicePath+".cap_drop", "only cap_drop [ALL] on the governed HomeKit Bridge service is admitted")
+		if !restrictedHelper || !slices.Equal(service.CapDrop, []string{nativeDockerHomeKitCapDropAll}) {
+			return fail(ErrRendererFailure, servicePath+".cap_drop", "only cap_drop [ALL] on the governed Home Assistant helpers is admitted")
 		}
 		capabilities := block.AppendNewBlock("capabilities", nil).Body()
 		capabilities.SetAttributeValue("drop", cty.SetVal([]cty.Value{cty.StringVal(nativeDockerHomeKitCapDropAll)}))
 	}
 	if len(service.SecurityOpt) > 0 {
-		if !homeKitBridge || !slices.Equal(service.SecurityOpt, []string{nativeDockerHomeKitSecurityOpt}) {
-			return fail(ErrRendererFailure, servicePath+".security_opt", "only no-new-privileges:true on the governed HomeKit Bridge service is admitted")
+		if !restrictedHelper || !slices.Equal(service.SecurityOpt, []string{nativeDockerHomeKitSecurityOpt}) {
+			return fail(ErrRendererFailure, servicePath+".security_opt", "only no-new-privileges:true on the governed Home Assistant helpers is admitted")
 		}
 		block.SetAttributeValue("security_opts", cty.SetVal([]cty.Value{cty.StringVal(nativeDockerHomeKitSecurityOpt)}))
 	}

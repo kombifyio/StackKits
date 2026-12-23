@@ -143,6 +143,9 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	destination := destinationAdmission.Destination
+	if err = requireApplicationTransferPeer(getWorkDir(), destination.StackID, destinationOwner, destinationFingerprint); err != nil {
+		return err
+	}
 	recipient, err := age.ParseX25519Recipient(destination.Recipient)
 	if err != nil {
 		return err
@@ -152,13 +155,16 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
+	ctx, cancel := context.WithTimeout(admitModernHomeBackup(cmd.Context()), backupLongOperationTimeout)
 	defer cancel()
 	authority, err := inspectNativeV2BackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return err
 	}
 	if err = authority.Plan.RequireExpectedPlanHash(expected); err != nil {
+		return err
+	}
+	if err = requireRelocationInsideModern(authority.WorkspaceRoot, authority.Plan, destinationOwner); err != nil {
 		return err
 	}
 	if useCase != "" {
@@ -170,6 +176,9 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 		if e != nil {
 			return e
 		}
+	}
+	if err = requireSecretFreeGeneratedTransfer(authority.WorkspaceRoot, destinationOwner, authority.Plan, authority.AppliedAuthority.Manifest, workloads); err != nil {
+		return err
 	}
 	closure, err := restoreactivation.ApplicationTransferProjection(authority.WorkspaceRoot, authority.Plan, authority.AppliedAuthority.Manifest, workloads, authority.Policy)
 	if err != nil {
@@ -292,13 +301,16 @@ func runApplicationTransferImport(cmd *cobra.Command, _ []string) error {
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
+	ctx, cancel := context.WithTimeout(admitModernHomeBackup(cmd.Context()), backupLongOperationTimeout)
 	defer cancel()
 	authority, err := inspectNativeV2BackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return err
 	}
 	if err = authority.Plan.RequireExpectedPlanHash(values["expected-plan-hash"]); err != nil {
+		return err
+	}
+	if err = requireRelocationInsideModern(authority.WorkspaceRoot, authority.Plan, values["source-owner"]); err != nil {
 		return err
 	}
 	receivingStackID, err := applicationTransferPlanStackID(authority.Plan.Canonical())
@@ -554,6 +566,9 @@ func readAdmittedApplicationTransferReceipt(values map[string]string, requireFre
 	if err != nil {
 		return receipt, err
 	}
+	if err = requireApplicationTransferPeer(getWorkDir(), t.Destination.StackID, values["source-owner"], values["source-fingerprint"]); err != nil {
+		return receipt, err
+	}
 	if (len(requireFresh) == 0 || requireFresh[0]) && !t.Destination.ExpiresAt.After(time.Now()) {
 		return receipt, errors.New("transfer destination admission expired")
 	}
@@ -632,11 +647,11 @@ func readStoredApplicationTransferOutcome(workspace string, t backuplifecycle.Ap
 	if err = json.Unmarshal(raw, &outcome); err != nil {
 		return outcome, false, err
 	}
-	key, err := localevidence.LoadOwnerKey(workspace)
+	signer, err := localevidence.LoadApplicationTransferSigner(workspace)
 	if err != nil {
 		return outcome, false, err
 	}
-	err = backuplifecycle.VerifyApplicationTransferOutcome(outcome, t, localevidence.ApplicationTransferFingerprint(key.Public()))
+	err = backuplifecycle.VerifyApplicationTransferOutcome(outcome, t, signer.Fingerprint)
 	if err == nil && outcome.State != state {
 		err = errors.New("transfer outcome phase differs from persisted state")
 	}
@@ -661,11 +676,11 @@ func recoverApplicationTransferSourceReceipt(authority nativeV2BackupAuthority, 
 	if exported.Manifest.ApplicationTransfer == nil {
 		return zero, false, errors.New("existing export is not this application transfer")
 	}
-	key, err := localevidence.LoadOwnerKey(authority.WorkspaceRoot)
+	signer, err := localevidence.LoadApplicationTransferSigner(authority.WorkspaceRoot)
 	if err != nil {
 		return zero, false, err
 	}
-	t, err := backuplifecycle.VerifyApplicationTransfer(exported.Manifest, authority.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), exported.Manifest.ApplicationTransfer.ID)
+	t, err := backuplifecycle.VerifyApplicationTransfer(exported.Manifest, authority.OwnerRef, signer.Fingerprint, exported.Manifest.ApplicationTransfer.ID)
 	if err != nil {
 		return zero, false, err
 	}
@@ -723,7 +738,7 @@ func recoverApplicationTransferSourceReceipt(authority nativeV2BackupAuthority, 
 		if err = json.Unmarshal(raw, &receipt); err != nil {
 			return zero, false, err
 		}
-		_, err = backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, authority.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), t.ID, exported.ArchiveSHA256)
+		_, err = backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, authority.OwnerRef, signer.Fingerprint, t.ID, exported.ArchiveSHA256)
 		return receipt, err == nil, err
 	}
 	if !errors.Is(err, os.ErrNotExist) {

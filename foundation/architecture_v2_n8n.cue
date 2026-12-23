@@ -5,7 +5,7 @@
 // other Automation workloads; shares no workflow state with them.
 package foundation
 
-_architectureV2N8nImage: {ref: "ghcr.io/n8n-io/n8n:3.6.4", digest: "sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0"}
+_architectureV2N8nImage: {ref: "ghcr.io/n8n-io/n8n:3.7.5", digest: "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"}
 
 _architectureV2N8nComputeProfile: #ModuleComputeProfileV2 & {
 	description: "Self-hosted n8n visual workflow editor with its PostgreSQL 18 database on one owner-operated node (home hardware or owner's own VPS; never kombify-managed). Telemetry and version checks stay off by default; the editor is private."
@@ -135,7 +135,7 @@ _architectureV2N8nModules: [
 		metadata: {
 			id:          "stackkits-n8n-runtime"
 			version:     "1.0.0"
-			description: "Digest-pinned n8n 3.6.4 visual workflow editor with PostgreSQL 18 on one owner-operated node (home hardware or owner's own VPS; never kombify-managed); private route only, custody encryption key via _FILE secret and telemetry disabled by default."
+			description: "Digest-pinned n8n visual workflow editor with PostgreSQL 18 on one owner-operated node (home hardware or owner's own VPS; never kombify-managed); private route only, custody encryption key via _FILE secret and telemetry disabled by default."
 		}
 		role:        "workload"
 		providerRef: "stackkits-n8n"
@@ -199,7 +199,7 @@ _architectureV2N8nModules: [
 			id: "n8n", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/n8n/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:f2139e8e6778a7c0c6ca8525e91d1baf1acb689a56b0c8a62fab0050e23d4c24"
+			contractHash: "sha256:f4bdb2c1989fcdb7082b36f79c5e7fb610660fddba69babcdc9660117fa5a297"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["database-password", "encryption-key"]

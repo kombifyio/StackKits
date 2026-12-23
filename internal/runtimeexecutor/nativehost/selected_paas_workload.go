@@ -163,10 +163,11 @@ type SelectedPaaSWorkloadObservationValidator interface {
 
 const (
 	jellyfinWorkloadModuleRef      = "stackkits-jellyfin-runtime"
-	pterodactylWorkloadModuleRef   = "stackkits-pterodactyl-runtime"
-	paperlessWorkloadModuleRef     = "stackkits-paperless-runtime"
+	immichWorkloadModuleRef        = "stackkits-immich-runtime"
+	immichLiteWorkloadModuleRef    = "stackkits-immich-lite-runtime"
+	immichWorkloadUnitRef          = "immich-server"
+	privateAIModuleRef             = "stackkits-private-ai-runtime"
 	roundcubeWorkloadModuleRef     = "stackkits-roundcube-runtime"
-	stalwartWorkloadModuleRef      = "stackkits-stalwart-runtime"
 	homeAssistantWorkloadModuleRef = "stackkits-home-assistant-runtime"
 )
 
@@ -180,203 +181,19 @@ func ValidateSelectedPaaSWorkloadObservation(
 	deployment SelectedPaaSWorkloadDeployment,
 	observation SelectedPaaSWorkloadObservation,
 ) error {
-	switch deployment.ModuleRef {
-	case immichWorkloadModuleRef, immichLiteWorkloadModuleRef:
-		descriptor, err := architecturev2renderer.ParseImmichWorkloadBundle(deployment.Bundle)
-		if err != nil {
-			return fmt.Errorf("validate Immich workload observation contract: %w", err)
-		}
-		return validateImmichSelectedPaaSObservation(observation, deployment, descriptor)
-	case cloudreveModuleRef:
-		descriptor, err := architecturev2renderer.ParseCloudreveWorkloadBundle(deployment.Bundle)
-		if err != nil {
-			return fmt.Errorf("validate Cloudreve workload observation contract: %w", err)
-		}
-		return validateCloudreveObservation(observation, deployment, descriptor)
-	case vaultwardenModuleRef:
-		descriptor, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
-		if err != nil {
-			return fmt.Errorf("validate Vaultwarden workload observation contract: %w", err)
-		}
-		return validateVaultwardenObservation(observation, deployment, descriptor)
-	case jellyfinWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationJellyfin, deployment, observation)
-	case pterodactylWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationPterodactyl, deployment, observation)
-	case "stackkits-calagopus-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationCalagopus, deployment, observation)
-	case "stackkits-pelican-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationPelican, deployment, observation)
-	case paperlessWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationPaperless, deployment, observation)
-	case roundcubeWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationRoundcube, deployment, observation)
-	case stalwartWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationStalwart, deployment, observation)
-	case "stackkits-private-ai-runtime":
-		if _, err := architecturev2renderer.ParsePrivateAIWorkloadBundle(deployment.Bundle); err != nil {
-			return err
-		}
-		bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
-		if err != nil {
-			return err
-		}
-		return validateStandaloneApplicationObservation(observation, deployment, bundle, []int{200})
-	case "stackkits-anythingllm-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationAnythingLLM, deployment, observation)
-	case "stackkits-emby-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationEmby, deployment, observation)
-	case "stackkits-forgejo-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationForgejo, deployment, observation)
-	case "stackkits-gitea-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationGitea, deployment, observation)
-	case "stackkits-passbolt-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationPassbolt, deployment, observation)
-	case "stackkits-nextcloud-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationNextcloud, deployment, observation)
-	case "stackkits-ente-photos-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationEntePhotos, deployment, observation)
-	case "stackkits-navidrome-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationNavidrome, deployment, observation)
-	case "stackkits-audiobookshelf-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationAudiobookshelf, deployment, observation)
-	case "stackkits-esphome-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationEsphome, deployment, observation)
-	case "stackkits-euro-office-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationEurooffice, deployment, observation)
-	case "stackkits-mosquitto-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationMosquitto, deployment, observation)
-	case "stackkits-zigbee2mqtt-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationZigbee2mqtt, deployment, observation)
-	case "stackkits-immich-public-proxy-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationImmichPublicProxy, deployment, observation)
-	case "stackkits-comfyui-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationComfyUI, deployment, observation)
-	case "stackkits-openhands-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationOpenHands, deployment, observation)
-	case "stackkits-paperclip-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationPaperclip, deployment, observation)
-	case "stackkits-hermes-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationHermes, deployment, observation)
-	case "stackkits-speechkit-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationSpeechKit, deployment, observation)
-	case "stackkits-immich-kiosk-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationImmichKiosk, deployment, observation)
-	case "stackkits-searxng-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationSearxng, deployment, observation)
-	case "stackkits-tika-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationTika, deployment, observation)
-	case "stackkits-docling-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationDocling, deployment, observation)
-	case "stackkits-litellm-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationLitellm, deployment, observation)
-	case "stackkits-qdrant-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationQdrant, deployment, observation)
-	case "stackkits-immich-power-tools-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationImmichPowerTools, deployment, observation)
-	case homeAssistantWorkloadModuleRef:
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationHomeAssistant, deployment, observation)
-	case "stackkits-adguard-home-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationAdguardHome, deployment, observation)
-	case "stackkits-workbench-host-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationWorkbenchHost, deployment, observation)
-	case "stackkits-opencode-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationOpenCode, deployment, observation)
-	case "stackkits-woodpecker-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationWoodpecker, deployment, observation)
-	case "stackkits-forgejo-runner-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationForgejoRunner, deployment, observation)
-	case "stackkits-redroid-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationRedroid, deployment, observation)
-	case "stackkits-dockur-windows-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationDockurWindows, deployment, observation)
-	case "stackkits-browserless-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationBrowserless, deployment, observation)
-	case "stackkits-ntfy-live-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationNtfyLive, deployment, observation)
-	case "stackkits-n8n-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationN8n, deployment, observation)
-	case "stackkits-activepieces-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationActivepieces, deployment, observation)
-	case "stackkits-opencloud-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationOpencloud, deployment, observation)
-	case "stackkits-guacamole-runtime":
-		return validateSelectedPaaSApplicationObservation(SelectedPaaSApplicationGuacamole, deployment, observation)
-	default:
-		for _, app := range architecturev2renderer.PrivateServices() {
-			if deployment.ModuleRef == app.ModuleID() {
-				return validateSelectedPaaSApplicationObservation(SelectedPaaSApplication(app.Slug), deployment, observation)
-			}
-		}
-		if application, internal := internalSelectedPaaSModules[deployment.ModuleRef]; internal {
-			return validateSelectedPaaSApplicationObservation(application, deployment, observation)
-		}
+	application, known := architecturev2renderer.ApplicationByModule(deployment.ModuleRef)
+	if !known {
 		return errors.New("selected-PaaS workload has no product-owned observation validator")
 	}
+	return validateSelectedPaaSApplicationObservation(application, deployment, observation)
 }
 
 // selectedPaaSExpectedHTTPStatusesForModule returns the governed HTTP readiness
 // status codes accepted during standalone Compose Apply for moduleRef, keeping
 // Apply readiness aligned with each module's declared health contract.
 func selectedPaaSExpectedHTTPStatusesForModule(moduleRef string) []int {
-	moduleToApp := map[string]SelectedPaaSApplication{
-		jellyfinWorkloadModuleRef:               SelectedPaaSApplicationJellyfin,
-		pterodactylWorkloadModuleRef:            SelectedPaaSApplicationPterodactyl,
-		"stackkits-calagopus-runtime":           SelectedPaaSApplicationCalagopus,
-		"stackkits-pelican-runtime":             SelectedPaaSApplicationPelican,
-		paperlessWorkloadModuleRef:              SelectedPaaSApplicationPaperless,
-		roundcubeWorkloadModuleRef:              SelectedPaaSApplicationRoundcube,
-		stalwartWorkloadModuleRef:               SelectedPaaSApplicationStalwart,
-		"stackkits-anythingllm-runtime":         SelectedPaaSApplicationAnythingLLM,
-		"stackkits-emby-runtime":                SelectedPaaSApplicationEmby,
-		"stackkits-forgejo-runtime":             SelectedPaaSApplicationForgejo,
-		"stackkits-gitea-runtime":               SelectedPaaSApplicationGitea,
-		"stackkits-passbolt-runtime":            SelectedPaaSApplicationPassbolt,
-		"stackkits-nextcloud-runtime":           SelectedPaaSApplicationNextcloud,
-		"stackkits-ente-photos-runtime":         SelectedPaaSApplicationEntePhotos,
-		"stackkits-navidrome-runtime":           SelectedPaaSApplicationNavidrome,
-		"stackkits-audiobookshelf-runtime":      SelectedPaaSApplicationAudiobookshelf,
-		"stackkits-esphome-runtime":             SelectedPaaSApplicationEsphome,
-		"stackkits-euro-office-runtime":         SelectedPaaSApplicationEurooffice,
-		"stackkits-mosquitto-runtime":           SelectedPaaSApplicationMosquitto,
-		"stackkits-zigbee2mqtt-runtime":         SelectedPaaSApplicationZigbee2mqtt,
-		"stackkits-immich-public-proxy-runtime": SelectedPaaSApplicationImmichPublicProxy,
-		"stackkits-comfyui-runtime":             SelectedPaaSApplicationComfyUI,
-		"stackkits-openhands-runtime":           SelectedPaaSApplicationOpenHands,
-		"stackkits-paperclip-runtime":           SelectedPaaSApplicationPaperclip,
-		"stackkits-hermes-runtime":              SelectedPaaSApplicationHermes,
-		"stackkits-speechkit-runtime":           SelectedPaaSApplicationSpeechKit,
-		"stackkits-immich-kiosk-runtime":        SelectedPaaSApplicationImmichKiosk,
-		"stackkits-searxng-runtime":             SelectedPaaSApplicationSearxng,
-		"stackkits-tika-runtime":                SelectedPaaSApplicationTika,
-		"stackkits-docling-runtime":             SelectedPaaSApplicationDocling,
-		"stackkits-litellm-runtime":             SelectedPaaSApplicationLitellm,
-		"stackkits-qdrant-runtime":              SelectedPaaSApplicationQdrant,
-		"stackkits-immich-power-tools-runtime":  SelectedPaaSApplicationImmichPowerTools,
-		homeAssistantWorkloadModuleRef:          SelectedPaaSApplicationHomeAssistant,
-		"stackkits-adguard-home-runtime":        SelectedPaaSApplicationAdguardHome,
-		"stackkits-workbench-host-runtime":      SelectedPaaSApplicationWorkbenchHost,
-		"stackkits-opencode-runtime":            SelectedPaaSApplicationOpenCode,
-		"stackkits-woodpecker-runtime":          SelectedPaaSApplicationWoodpecker,
-		"stackkits-forgejo-runner-runtime":      SelectedPaaSApplicationForgejoRunner,
-		"stackkits-redroid-runtime":             SelectedPaaSApplicationRedroid,
-		"stackkits-dockur-windows-runtime":      SelectedPaaSApplicationDockurWindows,
-		"stackkits-browserless-runtime":         SelectedPaaSApplicationBrowserless,
-		"stackkits-ntfy-live-runtime":           SelectedPaaSApplicationNtfyLive,
-		"stackkits-n8n-runtime":                 SelectedPaaSApplicationN8n,
-		"stackkits-activepieces-runtime":        SelectedPaaSApplicationActivepieces,
-		"stackkits-opencloud-runtime":           SelectedPaaSApplicationOpencloud,
-		"stackkits-guacamole-runtime":           SelectedPaaSApplicationGuacamole,
-	}
-	if app, ok := moduleToApp[moduleRef]; ok {
-		if spec, known := selectedPaaSApplicationSpecFor(app); known && len(spec.expectedStatuses) > 0 {
-			return spec.expectedStatuses
-		}
-	}
-	if app, internal := internalSelectedPaaSModules[moduleRef]; internal {
-		if spec, known := selectedPaaSApplicationSpecFor(app); known && len(spec.expectedStatuses) > 0 {
-			return spec.expectedStatuses
-		}
+	if application, known := architecturev2renderer.ApplicationByModule(moduleRef); known && len(application.ExpectedStatuses) > 0 {
+		return application.ExpectedStatuses
 	}
 	return []int{http.StatusOK, http.StatusFound}
 }

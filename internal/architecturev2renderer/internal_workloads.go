@@ -12,11 +12,6 @@ import (
 // so every other start leaves it false.
 const RestoreActivationComposeVariable = engine.RestoreActivationComposeVariable
 
-// internalWorkloadBundleRenderers registers the renderers of internal-only
-// workloads (authority manifest internalSources). The private build adds them
-// from files the public export removes with their authority source.
-var internalWorkloadBundleRenderers []func() (RendererContract, UnitRenderer)
-
 // governedCustodyNodeRights admits custody files and restore-activation
 // variables per workload module; a module without an entry receives neither.
 var governedCustodyNodeRights = map[string]func(component selectedPaaSRuntimeComponent, secretRefs map[string]string, path string) ([]ApplicationDeliverySecretFile, []string, error){}

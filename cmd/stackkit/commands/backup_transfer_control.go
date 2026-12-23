@@ -54,7 +54,10 @@ func readApplicationTransferControlSource(cmd *cobra.Command) (backuplifecycle.A
 		return receipt, backuplifecycle.ApplicationTransfer{}, err
 	}
 	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, values["source-owner"], values["source-fingerprint"], values["transfer-id"], values["archive-sha256"])
-	return receipt, t, err
+	if err != nil {
+		return receipt, t, err
+	}
+	return receipt, t, requireApplicationTransferPeer(getWorkDir(), t.Destination.StackID, values["source-owner"], values["source-fingerprint"])
 }
 
 func runApplicationTransferAbort(cmd *cobra.Command, _ []string) error {
@@ -74,7 +77,7 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
+	ctx, cancel := context.WithTimeout(admitModernHomeBackup(cmd.Context()), backupLongOperationTimeout)
 	defer cancel()
 	if err = verifyApplicationTransferIssuedAdmission(getWorkDir(), t, false); err != nil {
 		return err
@@ -84,13 +87,17 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 		verb = "relocate-abort"
 	}
 	operation := verb + "." + strings.TrimPrefix(t.ID, "sha256:")
+	author, member, err := readAbortMemberPlan(cmd, getWorkDir(), t.Destination.Nonce)
+	if err != nil {
+		return err
+	}
 	join, err := currentLifecycleMutationJoin("backup " + verb)
 	if err != nil {
 		return err
 	}
 	var outcome backuplifecycle.ApplicationTransferOutcome
 	targetAbsent, rerun, retired := false, false, false
-	err = lifecyclemutation.WithSnapshotMutationContext(ctx, getWorkDir(), join, operation, func(lease context.Context) error {
+	stop := func(lease context.Context) error {
 		if _, exists, e := readStoredApplicationTransferOutcome(getWorkDir(), t, "activated"); e != nil {
 			return e
 		} else if exists {
@@ -161,7 +168,7 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 				return persistApplicationTransferOutcome(getWorkDir(), outcome)
 			}
 		}
-		generated, e := inspectNativeV2GeneratedAuthority(lease, getWorkDir(), specFile)
+		generated, e := inspectNativeV2TransferGeneratedAuthority(lease, getWorkDir(), specFile)
 		if e != nil {
 			return e
 		}
@@ -222,6 +229,9 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 			if e != nil {
 				return e
 			}
+			if e = requireRelocationInsideModern(current.WorkspaceRoot, current.Plan, t.SourceOwner); e != nil {
+				return e
+			}
 			backup, e := newNativeV2ApplicationBackupService(current, workloads, nil, func() string { return t.ID })
 			if e != nil {
 				return e
@@ -268,6 +278,17 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 			}
 		}
 		return persistApplicationTransferOutcome(getWorkDir(), outcome)
+	}
+	var restored relocationMemberResult
+	err = lifecyclemutation.WithSnapshotMutationContext(ctx, getWorkDir(), join, operation, func(lease context.Context) error {
+		if e := stop(lease); e != nil {
+			return e
+		}
+		// The stopped outcome is durable. Only now does a Cloud member return
+		// to the StackSpec and plan of Home's admission.
+		var e error
+		restored, e = member.install(lease, getWorkDir(), operation, author)
+		return e
 	})
 	if err != nil {
 		return err
@@ -279,12 +300,20 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 			return e
 		}
 	}
-	if retired {
+	if retired || member.member {
 		// The retired receiving intent gets its own generated plan; the held
 		// receiving runtime and its data stay.
-		if e := generateApplicationTransferIntent(ctx, getWorkDir()); e != nil {
+		current, e := currentApplicationTransferIntent(getWorkDir())
+		if e == nil {
+			e = generateRestoredSourcePlan(ctx, getWorkDir(), t.SourceOwner, current.SpecHash, author)
+		}
+		if e != nil {
 			return fmt.Errorf("receiving intent is retired and held stopped; regenerate its plan: %w", e)
 		}
+	}
+	if restored.EvidenceKeyRequestPath != "" {
+		// Stdout carries exactly the signed outcome the source verifies.
+		fmt.Fprintf(cmd.ErrOrStderr(), "This Cloud server holds the prior plan %s again. Relay %s to Home for fleet certify-member-key, import the certificate, then apply.\n", restored.PlanHash, restored.EvidenceKeyRequestPath)
 	}
 	archiveDigest, _ := cmd.Flags().GetString("archive-sha256")
 	cleanupApplicationTransferCustody(cmd, getWorkDir(), t.Destination.Nonce, archiveDigest)
@@ -326,7 +355,7 @@ func retireAbortedApplicationTransferTarget(ctx context.Context, cmd *cobra.Comm
 	if err = json.Unmarshal(current.CanonicalStackSpec, &intent); err != nil {
 		return err
 	}
-	advanced, err := advancedManagedIntent(getWorkDir(), intent.Install.Mode)
+	advanced, err := applicationTransferAdvanced(getWorkDir(), intent.Install.Mode)
 	if err != nil {
 		return err
 	}
@@ -402,11 +431,11 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	if receipt.Export.Manifest.ApplicationTransfer == nil {
 		return errors.New("no source transfer")
 	}
-	key, err := localevidence.LoadOwnerKey(getWorkDir())
+	signer, err := localevidence.LoadApplicationTransferSigner(getWorkDir())
 	if err != nil {
 		return err
 	}
-	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, key.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), receipt.Export.Manifest.ApplicationTransfer.ID, receipt.Export.ArchiveSHA256)
+	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(receipt, signer.OwnerRef, signer.Fingerprint, receipt.Export.Manifest.ApplicationTransfer.ID, receipt.Export.ArchiveSHA256)
 	if err != nil {
 		return err
 	}
@@ -421,6 +450,9 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	if err = backuplifecycle.VerifyApplicationTransferOutcome(outcome, t, fingerprint); err != nil {
 		return err
 	}
+	if err = requireApplicationTransferPeer(getWorkDir(), t.Destination.StackID, t.Destination.OwnerRef, fingerprint); err != nil {
+		return err
+	}
 	if outcome.State != "stopped" {
 		return errors.New("source cannot resume while receiving operation may be active or unknown")
 	}
@@ -428,7 +460,7 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
+	ctx, cancel := context.WithTimeout(admitModernHomeBackup(cmd.Context()), backupLongOperationTimeout)
 	defer cancel()
 	current, err := inspectNativeV2BackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {
@@ -436,6 +468,9 @@ func runApplicationTransferResume(cmd *cobra.Command, _ []string) error {
 	}
 	if current.Lineage != t.Lineage {
 		return errors.New("source lineage changed while transfer was held")
+	}
+	if err = requireRelocationInsideModern(current.WorkspaceRoot, current.Plan, t.Destination.OwnerRef); err != nil {
+		return err
 	}
 	closure, err := restoreactivation.ApplicationTransferProjection(current.WorkspaceRoot, current.Plan, current.AppliedAuthority.Manifest, workloads, current.Policy)
 	if err != nil {
@@ -561,6 +596,13 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 	// that record. A plain transfer on a standalone node still arrives already
 	// generated and does not take a candidate here.
 	relocate := strings.Contains(cmd.CommandPath(), "relocate-target")
+	member, err := localevidence.IsFleetMember(workspace)
+	if err != nil {
+		return err
+	}
+	if member && !relocate {
+		return errors.New("a Cloud member receives an application only from its own Home, with stackkit backup relocate-target")
+	}
 	if managed || relocate {
 		if candidatePath == "" || sourceOwner == "" || expectedSpec == "" || portableDigest == "" {
 			if managed {
@@ -572,11 +614,16 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 		if relocate {
 			admit = admitManagedApplicationRelocationCandidate
 		}
+		if member {
+			admit = admitMemberRelocationCandidate
+		}
 		planHash, e := admit(cmd, workspace, candidatePath, sourceOwner, expectedSpec, portableDigest, nonceHex)
 		if e != nil {
 			return e
 		}
-		admitted = true
+		// A member's StackSpec came with Home's signed admission; a later
+		// failure here changed nothing that would have to be restored.
+		admitted = !member
 		if expected != "" && expected != planHash {
 			return fail(errors.New("generated receiving plan differs from --expected-plan-hash"))
 		}
@@ -604,7 +651,7 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 	} else if identity, err = newApplicationTransferIdentity(); err != nil {
 		return fail(err)
 	}
-	current, err := inspectNativeV2GeneratedAuthority(cmd.Context(), workspace, specFile)
+	current, err := inspectNativeV2TransferGeneratedAuthority(cmd.Context(), workspace, specFile)
 	if err != nil {
 		return fail(err)
 	}
@@ -620,11 +667,11 @@ func runApplicationTransferTarget(cmd *cobra.Command, _ []string) error {
 	if err = json.Unmarshal(current.Plan.Canonical(), &plan); err != nil {
 		return fail(err)
 	}
-	key, err := localevidence.LoadOwnerKey(current.WorkspaceRoot)
+	signer, err := localevidence.LoadApplicationTransferSigner(current.WorkspaceRoot)
 	if err != nil {
 		return fail(err)
 	}
-	admission := applicationTransferDestinationAdmission{APIVersion: "stackkit.application-transfer-destination/v1", Destination: backuplifecycle.ApplicationTransferDestination{OwnerRef: current.OwnerRef, SigningFingerprint: localevidence.ApplicationTransferFingerprint(key.Public()), StackID: plan.StackID, SiteRef: current.Owner.Binding.SiteRef, NodeRef: current.Owner.Binding.NodeRef, PlanHash: expected, Recipient: identity.Recipient().String(), Nonce: nonceHex, PortableConfigurationDigest: portableDigest, ExpiresAt: time.Now().UTC().Add(12 * time.Hour)}}
+	admission := applicationTransferDestinationAdmission{APIVersion: "stackkit.application-transfer-destination/v1", Destination: backuplifecycle.ApplicationTransferDestination{OwnerRef: current.OwnerRef, SigningFingerprint: signer.Fingerprint, StackID: plan.StackID, SiteRef: current.Owner.Binding.SiteRef, NodeRef: current.Owner.Binding.NodeRef, PlanHash: expected, Recipient: identity.Recipient().String(), Nonce: nonceHex, PortableConfigurationDigest: portableDigest, ExpiresAt: time.Now().UTC().Add(12 * time.Hour)}}
 	canonical, err := json.Marshal(admission)
 	if err != nil {
 		return fail(err)
@@ -676,11 +723,11 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	if source.Export.Manifest.ApplicationTransfer == nil {
 		return errors.New("source receipt contains no transfer")
 	}
-	key, err := localevidence.LoadOwnerKey(getWorkDir())
+	signer, err := localevidence.LoadApplicationTransferSigner(getWorkDir())
 	if err != nil {
 		return err
 	}
-	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(source, key.OwnerRef, localevidence.ApplicationTransferFingerprint(key.Public()), source.Export.Manifest.ApplicationTransfer.ID, source.Export.ArchiveSHA256)
+	t, err := backuplifecycle.VerifyApplicationTransferExportReceipt(source, signer.OwnerRef, signer.Fingerprint, source.Export.Manifest.ApplicationTransfer.ID, source.Export.ArchiveSHA256)
 	if err != nil {
 		return err
 	}
@@ -696,6 +743,9 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 	if err = backuplifecycle.VerifyApplicationTransferOutcome(outcome, t, targetFingerprint); err != nil {
+		return err
+	}
+	if err = requireApplicationTransferPeer(getWorkDir(), t.Destination.StackID, t.Destination.OwnerRef, targetFingerprint); err != nil {
 		return err
 	}
 	if outcome.State != "activated" {
@@ -759,7 +809,7 @@ func runApplicationTransferFinish(cmd *cobra.Command, _ []string) error {
 	if err = json.Unmarshal(current.CanonicalStackSpec, &intent); err != nil {
 		return err
 	}
-	advanced, err := advancedManagedIntent(getWorkDir(), intent.Install.Mode)
+	advanced, err := applicationTransferAdvanced(getWorkDir(), intent.Install.Mode)
 	if err != nil {
 		return err
 	}
@@ -887,12 +937,12 @@ func verifyApplicationTransferIssuedAdmission(workspace string, t backuplifecycl
 	if a.Destination != t.Destination || a.APIVersion != "stackkit.application-transfer-destination/v1" {
 		return errors.New("transfer differs from exact destination-issued admission")
 	}
-	key, err := localevidence.LoadOwnerKey(workspace)
+	signer, err := localevidence.LoadApplicationTransferSigner(workspace)
 	if err != nil {
 		return err
 	}
-	fingerprint := localevidence.ApplicationTransferFingerprint(key.Public())
-	if fingerprint != a.Destination.SigningFingerprint || key.OwnerRef != a.Destination.OwnerRef {
+	fingerprint := signer.Fingerprint
+	if fingerprint != a.Destination.SigningFingerprint || signer.OwnerRef != a.Destination.OwnerRef {
 		return errors.New("destination key/owner changed since issued admission")
 	}
 	signature := a.Signature
@@ -901,7 +951,7 @@ func verifyApplicationTransferIssuedAdmission(workspace string, t backuplifecycl
 	if err != nil {
 		return err
 	}
-	if err = localevidence.VerifyApplicationTransfer(canonical, signature, key.OwnerRef, fingerprint); err != nil {
+	if err = localevidence.VerifyApplicationTransfer(canonical, signature, signer.OwnerRef, fingerprint); err != nil {
 		return err
 	}
 	if fresh && !a.Destination.ExpiresAt.After(time.Now()) {
@@ -953,7 +1003,7 @@ func consumeApplicationTransferAdmission(workspace string, t backuplifecycle.App
 		if e != nil {
 			return e
 		}
-		if e = localevidence.VerifyOwnerPolicyState(workspace, signed, signature); e != nil {
+		if e = localevidence.VerifyLocalPolicyState(workspace, signed, signature); e != nil {
 			return e
 		}
 		if string(signed) != string(canonical) {
@@ -964,7 +1014,7 @@ func consumeApplicationTransferAdmission(workspace string, t backuplifecycle.App
 	if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspace, canonical)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspace, canonical)
 	if err != nil {
 		return err
 	}

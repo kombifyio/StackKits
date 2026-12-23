@@ -23,6 +23,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localorigin"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/kombifyio/stackkits/pkg/workloadremoval"
 )
 
@@ -818,7 +819,23 @@ func (r standaloneComposeRemover) loadVolumeCustody(
 	request workloadremoval.Request,
 	project standaloneComposeProject,
 ) (standaloneComposeVolumeCustody, error) {
-	root, err := confinedfs.Open(r.ops.workspaceRoot)
+	custody, err := readVolumeCustody(r.ops.workspaceRoot, request.AppliedRequestDigest, request.WorkloadRef)
+	if err != nil {
+		return standaloneComposeVolumeCustody{}, err
+	}
+	target := request.Applied.RuntimeTargets[0]
+	if custody.InstanceRef != target.InstanceRef ||
+		custody.Project != project.name ||
+		filepath.Clean(custody.WorkingDir) != filepath.Clean(project.directory) {
+		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: record does not bind this applied workload", errVolumeCustodyInvalid)
+	}
+	return custody, nil
+}
+
+// readVolumeCustody returns the record this server signed when it removed the
+// workload of one applied request.
+func readVolumeCustody(workspaceRoot, appliedRequestDigest, workloadRef string) (standaloneComposeVolumeCustody, error) {
+	root, err := confinedfs.Open(workspaceRoot)
 	if err != nil {
 		return standaloneComposeVolumeCustody{}, err
 	}
@@ -828,7 +845,7 @@ func (r standaloneComposeRemover) loadVolumeCustody(
 		return standaloneComposeVolumeCustody{}, err
 	}
 	defer func() { _ = tx.Close() }()
-	rel := volumeCustodyPath(request.AppliedRequestDigest, request.WorkloadRef)
+	rel := volumeCustodyPath(appliedRequestDigest, workloadRef)
 	raw, info, err := tx.ReadStableBounded(rel, 1<<20)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -847,20 +864,38 @@ func (r standaloneComposeRemover) loadVolumeCustody(
 	if err != nil {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: %v", errVolumeCustodyInvalid, err)
 	}
-	if err := localevidence.VerifyLocalLifecycleMutation(r.ops.workspaceRoot, canonical, record.Signature); err != nil {
+	if err := localevidence.VerifyLocalLifecycleMutation(workspaceRoot, canonical, record.Signature); err != nil {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: %v", errVolumeCustodyInvalid, err)
 	}
-	target := request.Applied.RuntimeTargets[0]
 	if record.Custody.APIVersion != volumeCustodyAPIVersion ||
 		!validStandaloneComposeContainerID(record.Custody.EntryContainerID) ||
-		record.Custody.AppliedRequestDigest != request.AppliedRequestDigest ||
-		record.Custody.WorkloadRef != request.WorkloadRef ||
-		record.Custody.InstanceRef != target.InstanceRef ||
-		record.Custody.Project != project.name ||
-		filepath.Clean(record.Custody.WorkingDir) != filepath.Clean(project.directory) {
+		record.Custody.AppliedRequestDigest != appliedRequestDigest ||
+		record.Custody.WorkloadRef != workloadRef {
 		return standaloneComposeVolumeCustody{}, fmt.Errorf("%w: record does not bind this applied workload", errVolumeCustodyInvalid)
 	}
 	return record.Custody, nil
+}
+
+// ReadRetiredApplicationRuntime returns what the removal of one applied
+// workload left on this server: its Compose project and the exact identity of
+// the data volumes it kept. It reports false when this server signed no such
+// removal. The caller decides whether that removal belongs to a completed move.
+func ReadRetiredApplicationRuntime(workspace, appliedRequestDigest, workloadRef string) (restoreactivation.RetiredApplicationRuntime, bool, error) {
+	custody, err := readVolumeCustody(workspace, appliedRequestDigest, workloadRef)
+	if errors.Is(err, errVolumeCustodyAbsent) {
+		return restoreactivation.RetiredApplicationRuntime{}, false, nil
+	}
+	if err != nil {
+		return restoreactivation.RetiredApplicationRuntime{}, false, err
+	}
+	retired := restoreactivation.RetiredApplicationRuntime{ComposeProject: custody.Project, WorkingDir: custody.WorkingDir}
+	for _, volume := range custody.Volumes {
+		retired.Volumes = append(retired.Volumes, restoreactivation.RetiredApplicationVolume{
+			Name: volume.Name, LogicalName: volume.Key, Driver: volume.Driver, CreatedAt: volume.CreatedAt,
+			Mountpoint: volume.Mountpoint, Scope: volume.Scope, Options: volume.Options,
+		})
+	}
+	return retired, true, nil
 }
 
 func volumeCustodyPath(appliedDigest, workloadRef string) string {

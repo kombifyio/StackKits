@@ -866,9 +866,11 @@ func signResult(
 	if err != nil {
 		return Result{}, err
 	}
-	result.Signature, err = localevidence.SignOwnerRestoreActivation(
-		workspace, canonical,
-	)
+	sign := localevidence.SignOwnerRestoreActivation
+	if lifecyclemutation.IsTransferActivationOperation(result.OperationID) {
+		sign = localevidence.SignTransferActivation
+	}
+	result.Signature, err = sign(workspace, canonical)
 	if err != nil {
 		return Result{}, err
 	}
@@ -896,6 +898,9 @@ func VerifyResult(workspace string, result Result) error {
 	canonical, err := canonicalUnsignedResult(result)
 	if err != nil {
 		return err
+	}
+	if lifecyclemutation.IsTransferActivationOperation(result.OperationID) {
+		return localevidence.VerifyTransferActivation(workspace, canonical, result.Signature)
 	}
 	return localevidence.VerifyOwnerRestoreActivation(
 		workspace, canonical, result.Signature,

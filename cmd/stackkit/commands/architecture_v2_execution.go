@@ -75,11 +75,7 @@ type architectureV2ExecutionCLIOptions struct {
 	localNodeRef      string
 	localChannelRef   string
 	outputRoot        string
-	fragments         bool
-	force             bool
 	context           context.Context
-	planOut           string
-	planDestroy       bool
 	inventoryReadOnly bool
 	// retainMeasuredCapacity reads a removal's or a verify's RAM, CPU and disk
 	// facts from the generated plan (see measuredCapacityFacts). Apply measures
@@ -585,11 +581,6 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 				return fmt.Errorf("verify expected plan: %w", err)
 			}
 		}
-		if mode == architectureV2Plan {
-			if err := validateArchitectureV2PlanOptions(options); err != nil {
-				return err
-			}
-		}
 		if mode == architectureV2Apply || mode == architectureV2Remove {
 			if err := validateArchitectureV2ApplyOptions(options); err != nil {
 				return err
@@ -823,12 +814,6 @@ func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context
 }
 
 func validateArchitectureV2GenerateOptions(wd string, options architectureV2ExecutionCLIOptions, governedOutputRoot string) error {
-	if options.fragments {
-		return fmt.Errorf("architecture v2 generation strategy is owned by ResolvedPlan; --fragments is not accepted")
-	}
-	if options.force {
-		return fmt.Errorf("architecture v2 generation replaces its governed output root transactionally; --force is not accepted")
-	}
 	if strings.TrimSpace(options.outputRoot) == "" {
 		return nil
 	}
@@ -1956,16 +1941,6 @@ func persistArchitectureV2ApplyResult(
 		ResultPath: resultPath, OwnerReceiptPath: receiptPath,
 		OwnerReceiptDigest: architectureV2ApplicationLifecycleDigest(canonicalReceipt),
 	}, nil
-}
-
-func validateArchitectureV2PlanOptions(options architectureV2ExecutionCLIOptions) error {
-	if strings.TrimSpace(options.planOut) != "" {
-		return &architectureV2PlanOptionError{Flag: "--out", Message: "native v2 plan inspection does not create an OpenTofu plan file"}
-	}
-	if options.planDestroy {
-		return &architectureV2PlanOptionError{Flag: "--destroy", Message: "native v2 plan inspection cannot claim a destroy diff without a governed executor"}
-	}
-	return nil
 }
 
 func validateArchitectureV2ApplyOptions(options architectureV2ExecutionCLIOptions) error {

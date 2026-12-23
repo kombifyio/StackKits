@@ -29,13 +29,16 @@ const (
 // `fleet join` or `fleet update-plan`. A node never takes these values from
 // its peer.
 type LinkBinding struct {
-	StackID               string           `json:"stackId"`
-	FabricRef             string           `json:"fabricRef"`
-	BindingHash           string           `json:"bindingHash"`
-	CustodyAttestationRef string           `json:"custodyAttestationRef"`
-	HomeSiteRefs          []string         `json:"homeSiteRefs"`
-	CloudSiteRefs         []string         `json:"cloudSiteRefs"`
-	TargetNodes           []LinkTargetNode `json:"targetNodes"`
+	StackID               string `json:"stackId"`
+	FabricRef             string `json:"fabricRef"`
+	BindingHash           string `json:"bindingHash"`
+	CustodyAttestationRef string `json:"custodyAttestationRef"`
+	// LinkContractHash is computed from the binding, never read from it
+	// (resolvedplan.ComputeFederationLinkContractHash).
+	LinkContractHash string           `json:"-"`
+	HomeSiteRefs     []string         `json:"homeSiteRefs"`
+	CloudSiteRefs    []string         `json:"cloudSiteRefs"`
+	TargetNodes      []LinkTargetNode `json:"targetNodes"`
 }
 
 // LinkTargetNode is one of the binding's two target nodes.
@@ -452,7 +455,7 @@ func newFederationLinkCustody(id linkLocalIdentity, binding *LinkBinding, own Fe
 	}
 	record := federationLinkCustody{
 		Schema: federationLinkCustodySchema, Binding: id.binding, StackID: binding.StackID, FabricRef: binding.FabricRef,
-		BindingHash: binding.BindingHash, CustodyAttestationRef: binding.CustodyAttestationRef, SiteKind: id.siteKind,
+		BindingHash: binding.BindingHash, CustodyAttestationRef: binding.CustodyAttestationRef, LinkContractHash: binding.LinkContractHash, SiteKind: id.siteKind,
 		Local: federationLinkLocal{SiteRef: own.SiteRef, NodeRef: own.NodeRef, PublicKey: own.PublicKey, Address: home.HomeAddress, KeyGeneration: own.KeyGeneration},
 		Peer: federationLinkPeer{
 			SiteRef: peer.statement.SiteRef, NodeRef: peer.statement.NodeRef, PublicKey: peer.statement.PublicKey, Address: home.CloudAddress,

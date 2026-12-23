@@ -125,9 +125,9 @@ var fileFocusedTests = map[string][]string{
 	// These seams authenticate immutable source data; full upgrade execution
 	// remains in its own owners. Keep the shared bridge type's additive source
 	// context on the same cache/Owner/Inventory/signature regression boundary.
-	"cmd/stackkit/commands/cloud_session_source.go":     historicalSourceInspectionTests,
-	"cmd/stackkit/commands/upgrade_attested_current.go": historicalSourceInspectionTests,
-	"cmd/stackkit/commands/upgrade_beta4_bridge.go":     historicalSourceInspectionTests,
+	"cmd/stackkit/commands/cloud_session_source.go":      historicalSourceInspectionTests,
+	"cmd/stackkit/commands/upgrade_attested_current.go":  historicalSourceInspectionTests,
+	"cmd/stackkit/commands/upgrade_historical_bridge.go": historicalSourceInspectionTests,
 	// These reviewed setup consumers exercise the shared native admission and
 	// Files/automatic callers plus the complete HA custody journey. They do not
 	// qualify other native application branches or cover unrelated CLI sources.

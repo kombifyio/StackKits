@@ -429,7 +429,7 @@ func New() Catalog {
 			applicationRelocationCandidateEntry(), applicationRelocationAdmitEntry(), applicationRelocationRetireEntry(), applicationRelocationAbortEntry(),
 			applicationUpdateInspectionEntry(), applicationReleaseObservationEntry(),
 			applicationReleaseUpdateEntry(advancedcapability.OperationApplicationReleaseUpdate),
-			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic)), append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...)...)...),
+			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic), applicationReleaseDatabaseMoveEntry()), append(append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...), applicationRelocationMemberOperations()...)...)...),
 	}
 	slices.SortFunc(catalog.Operations, func(a, b Operation) int { return cmp.Compare(a.Operation, b.Operation) })
 	return catalog
@@ -518,7 +518,11 @@ func placeholders() []Placeholder {
 		{Name: "targetOutcomeFile", Description: "Path to the destination Owner-signed transfer outcome."},
 		{Name: "progressFile", Description: "Path the rollout event JSONL is written to; never `-` together with --json."},
 		{Name: "sourceFingerprint", Description: "Full SHA-256 of the source node's transfer signing key.", Pattern: sha},
-		{Name: "sourceOwnerRef", Description: "Local Owner reference of the source node.", Pattern: `^owner/local/[0-9a-f]{32}$`},
+		{Name: "inventoryFile", Description: "Path to a stackkit.inventory/v1 document."},
+		{Name: "memberAdmissionFile", Description: "Path to Home's signed admission of the joined Cloud server."},
+		{Name: "memberKeyRequestFile", Description: "Path to the member evidence key request the joined Cloud server wrote."},
+		{Name: "memberRemovalGrantFile", Description: "Path to Home's removal grant for one application on the joined Cloud server."},
+		{Name: "sourceOwnerRef", Description: "Signer reference of the source node: its local Owner reference, or member:<site>/<node> of the joined Cloud server.", Pattern: `^(owner/local/[0-9a-f]{32}|member:[a-z0-9][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62})$`},
 		{Name: "sourceReceiptFile", Description: "Path to the source Owner-signed transfer export receipt."},
 		{Name: "transferId", Description: "Content address of the signed application transfer.", Pattern: sha},
 		{Name: "targetRef", Description: "Rollback target: an executor-state snapshot ID, or the change-set ID whose pre-apply checkpoint is the target.", Pattern: sha},

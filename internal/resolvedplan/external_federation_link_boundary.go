@@ -1,6 +1,7 @@
 package resolvedplan
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -34,6 +35,30 @@ func ComputeExternalFederationLinkBindingHash(binding ExternalFederationLinkBind
 		return "", fmt.Errorf("clone external federation link binding: %w", err)
 	}
 	delete(clone, "bindingHash")
+	return canonicalHash(clone, false)
+}
+
+// ComputeFederationLinkContractHash is the canonical hash of everything one
+// issued binding says about the link itself. It leaves out exactly the fields
+// ReissueExternalFederationLinkBinding derives anew for a successor StackSpec:
+// a carried-over binding keeps this hash, while another stack, fabric, custody
+// attestation, Site, target node, capability, bridge contract, release or
+// issue time changes it. The declared binding hash must verify first.
+func ComputeFederationLinkContractHash(binding ExternalFederationLinkBinding) (string, error) {
+	hash, err := ComputeExternalFederationLinkBindingHash(binding)
+	if err != nil {
+		return "", err
+	}
+	if binding["bindingHash"] != hash {
+		return "", errors.New("federation link binding hash does not verify")
+	}
+	clone, err := cloneObject(map[string]any(binding), false)
+	if err != nil {
+		return "", fmt.Errorf("clone external federation link binding: %w", err)
+	}
+	for _, field := range append([]string{"bindingRef", "bindingHash"}, reissuedSpecFields...) {
+		delete(clone, field)
+	}
 	return canonicalHash(clone, false)
 }
 

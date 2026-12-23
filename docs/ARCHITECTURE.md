@@ -505,6 +505,16 @@ custody last, and writes a new key request for the same member key. The old
 certificate names the old plan and is refused until the Foundation Node
 certifies the key again. `fleet join` still refuses a changed plan.
 
+Application relocation. An application without secrets moves between Home and
+its member inside one StackSpec. `admit-member` and `certify-member-key` take
+the relocation as `--candidate-spec`, so the member runs the relocated plan
+while Home still runs the current one. Documents of the transfer that the member
+signs use `stackkit.member-application-transfer/v1`; Home verifies them against
+the confirmed, unrevoked key pin, and the member verifies Home's documents
+against the key pinned at `fleet join`. The member leaves or enters a placement
+only with Home's admission of exactly that StackSpec, and removes its runtime
+only with one Home grant per application.
+
 Host-scoped Apply. `generationartifact.VerifiedPlan.WithExecutionScope`
 projects the Apply requirements of a multi-host plan onto one host: its
 runtime targets, the health gates the runtime registry assigns to them, the
@@ -1647,7 +1657,8 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
   root writes and binds that root's `terraform.tfstate` digest
   (`statePath`, `stateDigest`); activation verifies the state beside the data
   and the checkpoint `Recover` restores it. Compose graphs stay byte-identical.
-  The beta.4 bridge checkpoint still accepts only the `compose` target.
+  A historical generation without its attested plan checkpoints only the
+  `compose` target.
 - **Not yet wrapped.** The Kopia runtime and the runtime adapter projects still
   run on the native executor under every target.
 
@@ -2420,14 +2431,13 @@ product renderer registry, and holds the
 authorization plus workspace handle across `RenderAndInstall`. Renderer output,
 manifest, receipt, and closed-tree replacement commit as one managed
 transaction; cancellation reaches the renderer, and close failures remain
-visible. Architecture v2 rejects legacy `--force` and `--fragments` semantics
-and exact-binds an explicit `--output`. Native-v2 Plan performs the same current
+visible. Architecture v2 exact-binds an explicit `--output`. Native-v2 Plan performs the same current
 resolution, plan authorization, manifest, receipt, and generated-byte checks as
 the generation execution gate, then returns a deterministic read-only
 inspection. The inspection includes the exact authority binding, renderer,
 output root, generation and Apply readiness, Apply blockers, manifest hash, and
 artifact hashes. It always reports that no executor was invoked and that an
-infrastructure diff is unavailable; `--out` and `--destroy` fail closed. Verify retains its separate typed verifier boundary. A kit's
+infrastructure diff is unavailable. Verify retains its separate typed verifier boundary. A kit's
 generation readiness remains derived solely from its concrete catalog-owned
 module and renderer contracts; the inspection cannot promote readiness or
 remove blockers.

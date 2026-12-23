@@ -123,13 +123,25 @@ func Restore(ctx context.Context, root string, stored StoredCopy, recovery age.I
 		return nil, err
 	}
 	defer clear(passphrase)
+	drive, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = drive.Close() }()
+	if err := onlyFiles(root, stored.Repository); err != nil {
+		return nil, err
+	}
 	sources := []restoreSource{{repository: filepath.Join(root, filepath.FromSlash(stored.Repository))}}
-	libraries := filepath.Join(filepath.Dir(sources[0].repository), librariesDirectory)
+	libraries := path.Join(path.Dir(stored.Repository), librariesDirectory)
 	// Anything in the folder counts: a photo copy that lost its first file has
 	// to be reported, not skipped.
-	switch entries, err := os.ReadDir(libraries); {
+	entries, err := readFolder(drive, libraries)
+	if err == nil {
+		err = onlyFiles(root, libraries)
+	}
+	switch {
 	case err == nil && len(entries) != 0:
-		sources = append(sources, restoreSource{repository: libraries, libraries: true})
+		sources = append(sources, restoreSource{repository: filepath.Join(root, filepath.FromSlash(libraries)), libraries: true})
 	case err != nil && !errors.Is(err, os.ErrNotExist):
 		return nil, fmt.Errorf("read the photos on the drive: %w", err)
 	}

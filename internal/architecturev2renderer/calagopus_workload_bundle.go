@@ -191,3 +191,7 @@ func gameOrigin(origin string) string {
 	}
 	return origin
 }
+
+func init() {
+	registerGamePlatformApplication("calagopus", "Calagopus", calagopusPlatform, ParseCalagopusWorkloadBundle)
+}

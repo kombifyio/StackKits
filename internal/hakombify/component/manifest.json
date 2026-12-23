@@ -1,0 +1,24 @@
+{
+  "domain": "kombify",
+  "name": "kombify",
+  "codeowners": [],
+  "config_flow": true,
+  "dependencies": [
+    "assist_pipeline",
+    "conversation",
+    "stt",
+    "tts"
+  ],
+  "documentation": "https://docs.kombify.io",
+  "integration_type": "service",
+  "iot_class": "cloud_push",
+  "issue_tracker": "https://kombify.io/support",
+  "loggers": [
+    "custom_components.kombify"
+  ],
+  "requirements": [
+    "PyQRCode==1.2.1"
+  ],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}

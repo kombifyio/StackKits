@@ -50,7 +50,8 @@ installations retain their selected pin until an admitted transition.
 
 The VPN add-on runs these images unmodified, each with its base image's own
 notices inside it. Its WireGuard tool runs the host distribution's own
-`wireguard-tools` (GPL-2.0-only) and bundles nothing. The coordination servers
+`wireguard-tools` (GPL-2.0-only) and bundles nothing; the link between the two
+servers of a Modern Homelab installs and runs the same package. The coordination servers
 of the Tailscale and Pangolin tools are the Owner's own account or server
 (Tailscale's terms; Pangolin community edition, AGPL-3.0, with files under the
 Fossorial Commercial License where their header says so); device clients
@@ -202,12 +203,12 @@ by StackKits; the upstream image retains its bundled dependency notices.
 ## n8n visual workflow editor (owner hardware)
 
 The optional explicitly selected `automation-workflows` (`n8n`) workload uses the
-unmodified upstream n8n `3.6.4` container image (`ghcr.io/n8n-io/n8n:3.6.4`),
+unmodified upstream n8n `3.7.5` container image (`ghcr.io/n8n-io/n8n:3.7.5`),
 pinned to multi-platform digest
-`sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0`,
+`sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67`,
 paired with the pinned PostgreSQL 18 image.
-Source: [n8n 3.6.4](https://github.com/n8n-io/n8n/tree/n8n%403.6.4).
-The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.6.4/LICENSE.md)
+Source: [n8n 3.7.5](https://github.com/n8n-io/n8n/tree/n8n%403.7.5).
+The upstream [LICENSE.md](https://github.com/n8n-io/n8n/blob/n8n%403.7.5/LICENSE.md)
 is the n8n Sustainable Use License (personal, non-commercial and internal
 business use on owner-operated hardware; enterprise files carry separate terms).
 StackKits generates self-hosted configuration for the owner's own node only,

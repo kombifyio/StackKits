@@ -123,11 +123,11 @@ func (o *OSFederationLinkOperations) custodyRecord(p FederationLinkApplyPolicy) 
 }
 
 // custodyBoundToTarget reports whether the custody matches the policy's site,
-// node, channel, site kind, stack, binding and attestation.
+// node, channel, site kind, stack, link and attestation.
 func custodyBoundToTarget(record federationLinkCustody, p FederationLinkApplyPolicy) bool {
 	return p.SiteRef == record.Binding.SiteRef && p.NodeRef == record.Binding.NodeRef &&
 		p.ExecutionChannelRef == record.Binding.ChannelRef && p.SiteKind == record.SiteKind && p.StackID == record.StackID &&
-		p.Binding.BindingHash == record.BindingHash && p.Binding.CustodyAttestationRef == record.CustodyAttestationRef
+		record.holdsBinding(p.Binding.BindingHash, p.Binding.LinkContractHash) && p.Binding.CustodyAttestationRef == record.CustodyAttestationRef
 }
 
 // overlayPolicyScoped reports a WireGuard overlay initiated outbound, scoped
@@ -154,6 +154,9 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	// so an ending lease never downs a running link. The guard checks again
 	// under the locks.
 	if _, err := leaseGuardTimeout(record, time.Now()); err != nil {
+		return result, err
+	}
+	if err := o.ensureLinkTools(ctx); err != nil {
 		return result, err
 	}
 	name := WireGuardFabricInterface(record.FabricRef)
@@ -209,7 +212,59 @@ func (o *OSFederationLinkOperations) EstablishInterSiteLink(ctx context.Context,
 	if err = o.installDataplane(ctx, record); err != nil {
 		return result, err
 	}
-	return o.observe(ctx, p, FederationLinkConfigured)
+	if result, err = o.observe(ctx, p, FederationLinkConfigured); err != nil {
+		return result, err
+	}
+	return result, o.adoptAppliedBinding(record, p)
+}
+
+// ensureLinkTools installs the distribution's wireguard-tools when the wg
+// command is absent: a stock server image has the kernel's WireGuard but not
+// the command that configures it.
+func (o *OSFederationLinkOperations) ensureLinkTools(ctx context.Context) error {
+	if o.runner != nil || runtime.GOOS != "linux" {
+		return nil
+	}
+	if _, err := linkSystemCommand("wg"); err == nil {
+		return nil
+	}
+	apt, err := linkSystemCommand("apt-get")
+	if err != nil {
+		return errors.New("federation: the wg command is missing on this server; install wireguard-tools and repeat")
+	}
+	// A new server often still installs its first updates and holds the lock.
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+	defer cancel()
+	var problems string
+	for _, step := range [][]string{{"update"}, {"install", "-y", "--no-install-recommends", "wireguard-tools"}} {
+		command := exec.CommandContext(ctx, apt, append([]string{"-q", "-o", "DPkg::Lock::Timeout=240"}, step...)...) // #nosec G204 -- fixed apt-get arguments.
+		command.Env = []string{"PATH=" + strings.Join(linkSystemPath, ":"), "LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_SUSPEND=1"}
+		output, stepErr := command.CombinedOutput()
+		if err = stepErr; err != nil {
+			problems = strings.TrimSpace(string(output))
+			problems = problems[max(0, len(problems)-400):]
+		}
+	}
+	// The package lists can be current without an update, so only the
+	// installation decides.
+	if err != nil {
+		return fmt.Errorf("federation: wireguard-tools could not be installed; check that this server is online and repeat: %w (%s)", err, problems)
+	}
+	return nil
+}
+
+// adoptAppliedBinding makes the custody name the binding this Apply proved,
+// when it held the same link under another StackSpec, and keeps the contract
+// hash a record written before it was kept lacks. Peer, addresses, lease and
+// activation stay as they are.
+func (o *OSFederationLinkOperations) adoptAppliedBinding(record federationLinkCustody, p FederationLinkApplyPolicy) error {
+	if record.BindingHash == p.Binding.BindingHash && record.LinkContractHash == p.Binding.LinkContractHash {
+		return nil
+	}
+	return o.withAdmittedCustody(record, func(id linkLocalIdentity, current federationLinkCustody) error {
+		current.BindingHash, current.LinkContractHash = p.Binding.BindingHash, p.Binding.LinkContractHash
+		return writeFederationLinkCustody(o.root, id, current)
+	})
 }
 
 // raiseLink takes the configured link up: first the guard, then the interface
@@ -273,6 +328,21 @@ func (o *OSFederationLinkOperations) installGuardAndActivate(ctx context.Context
 // installLinkGuard is installGuardAndActivate, or for a restore the same guard
 // for a link that must still be active: a restore never activates.
 func (o *OSFederationLinkOperations) installLinkGuard(ctx context.Context, record federationLinkCustody, restoring bool) error {
+	return o.withAdmittedCustody(record, func(_ linkLocalIdentity, current federationLinkCustody) error {
+		if restoring && !current.Activated {
+			return fmt.Errorf("%w: the link was stopped meanwhile", ErrLinkNotRestored)
+		}
+		if err := o.installGuard(ctx, current, time.Now()); err != nil || restoring {
+			return err
+		}
+		return setFederationLinkActivationLocked(o.root, record.FabricRef, true)
+	})
+}
+
+// withAdmittedCustody runs step on the custody read again under the pin lock
+// (on Home) and the link lock: a link rebound since record was read, and on
+// Home a member whose pin no longer carries the bound key, are refused.
+func (o *OSFederationLinkOperations) withAdmittedCustody(record federationLinkCustody, step func(id linkLocalIdentity, current federationLinkCustody) error) error {
 	if record.SiteKind == "home" {
 		releasePins, err := lockLinkMemberPins(o.root)
 		if err != nil {
@@ -301,13 +371,7 @@ func (o *OSFederationLinkOperations) installLinkGuard(ctx context.Context, recor
 			return err
 		}
 	}
-	if restoring && !current.Activated {
-		return fmt.Errorf("%w: the link was stopped meanwhile", ErrLinkNotRestored)
-	}
-	if err := o.installGuard(ctx, current, time.Now()); err != nil || restoring {
-		return err
-	}
-	return setFederationLinkActivationLocked(o.root, record.FabricRef, true)
+	return step(id, current)
 }
 
 func (o *OSFederationLinkOperations) reconcileObsolete(ctx context.Context, p FederationLinkExpectation) error {

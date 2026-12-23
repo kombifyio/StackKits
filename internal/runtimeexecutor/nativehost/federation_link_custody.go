@@ -107,7 +107,9 @@ type LinkSignature struct {
 // federationLinkCustody is the link custody record v2: private, 0600, signed
 // by the Home Owner key on Home and by the member evidence key on the Cloud.
 // It holds public keys and addresses only; the private key stays in its own
-// 0600 file.
+// 0600 file. BindingHash names the binding of one StackSpec, LinkContractHash
+// the link that binding describes under any StackSpec; a record written before
+// it was kept has none and holds for its exact binding only.
 type federationLinkCustody struct {
 	Schema                     string                     `json:"schema"`
 	Binding                    localevidence.LocalBinding `json:"binding"`
@@ -115,6 +117,7 @@ type federationLinkCustody struct {
 	FabricRef                  string                     `json:"fabricRef"`
 	BindingHash                string                     `json:"bindingHash"`
 	CustodyAttestationRef      string                     `json:"custodyAttestationRef"`
+	LinkContractHash           string                     `json:"linkContractHash,omitempty"`
 	SiteKind                   string                     `json:"siteKind"`
 	Local                      federationLinkLocal        `json:"local"`
 	Peer                       federationLinkPeer         `json:"peer"`
@@ -326,7 +329,7 @@ func validateFederationLinkCustody(c federationLinkCustody) error {
 		return invalid("not a link custody v2 record")
 	}
 	if strings.TrimSpace(c.StackID) == "" || !validFederationFabricRef(c.FabricRef) || !validCoreHostBootstrapDigest(c.BindingHash) ||
-		!validCustodyAttestationRef(c.CustodyAttestationRef) {
+		!validCustodyAttestationRef(c.CustodyAttestationRef) || (c.LinkContractHash != "" && !validCoreHostBootstrapDigest(c.LinkContractHash)) {
 		return invalid("binding references")
 	}
 	if c.Local.SiteRef != c.Binding.SiteRef || c.Local.NodeRef != c.Binding.NodeRef || c.Peer.SiteRef == "" || c.Peer.NodeRef == "" ||

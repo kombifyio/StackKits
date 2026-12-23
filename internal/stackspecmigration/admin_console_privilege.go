@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,7 +79,7 @@ func MigrateAdminConsolePolicies(raw []byte) (AdminConsolePolicyMigration, error
 	if err := yaml.Unmarshal(document.Raw, &spec); err != nil {
 		return AdminConsolePolicyMigration{}, fmt.Errorf("decode StackSpec v2: %w", err)
 	}
-	spec, err = jsonObject(spec)
+	spec, err = stackspecretired.JSONObject(spec)
 	if err != nil {
 		return AdminConsolePolicyMigration{}, err
 	}

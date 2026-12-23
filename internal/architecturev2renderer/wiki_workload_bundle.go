@@ -40,7 +40,15 @@ func wikiWorkload() singleContainerWorkload {
 	}
 }
 
-func WikiWorkloadBundleRendererContract() RendererContract { return wikiWorkload().contract() }
 func ParseWikiWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return wikiWorkload().parse(data)
+}
+
+func init() {
+	applicationSources = append(applicationSources, func() []Application {
+		if len(AdmittedWorkloadReleases(wikiWorkloadModuleID)) == 0 {
+			return nil
+		}
+		return []Application{singleContainerApplication("Wiki", wikiWorkload())}
+	})
 }

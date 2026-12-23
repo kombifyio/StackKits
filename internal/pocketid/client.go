@@ -691,10 +691,34 @@ func (c *Client) RetireOneTimeAccessToken(ctx context.Context, token string) err
 	if err != nil {
 		return errors.New("retire one-time-access-token: build request failed")
 	}
+	// Pocket ID records the exchange in its audit log and answers 500 when its
+	// database stays busy for a few seconds, which happens on a loaded server.
+	// Asking again is safe: a token Pocket ID did consume answers 401.
+	for attempt := 1; ; attempt++ {
+		retry, err := c.retireOneTimeAccessToken(ctx, body)
+		if err == nil || !retry || attempt == retireAttempts {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(retirePause):
+		}
+	}
+}
+
+const (
+	retireAttempts = 4
+	retirePause    = 3 * time.Second
+)
+
+// retireOneTimeAccessToken asks once; retry reports whether asking again may
+// help.
+func (c *Client) retireOneTimeAccessToken(ctx context.Context, body []byte) (retry bool, _ error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		c.BaseURL+"/api/one-time-access-token", bytes.NewReader(body))
 	if err != nil {
-		return errors.New("retire one-time-access-token: build request failed")
+		return false, errors.New("retire one-time-access-token: build request failed")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -702,15 +726,15 @@ func (c *Client) RetireOneTimeAccessToken(ctx context.Context, token string) err
 	httpClient.Jar = nil
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return errors.New("retire one-time-access-token: PocketID is unreachable")
+		return true, errors.New("retire one-time-access-token: PocketID is unreachable")
 	}
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxResponseSize))
 	_ = resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK, http.StatusUnauthorized:
-		return nil
+		return false, nil
 	default:
-		return fmt.Errorf("retire one-time-access-token: PocketID answered HTTP %d", resp.StatusCode)
+		return resp.StatusCode >= http.StatusInternalServerError, fmt.Errorf("retire one-time-access-token: PocketID answered HTTP %d", resp.StatusCode)
 	}
 }
 

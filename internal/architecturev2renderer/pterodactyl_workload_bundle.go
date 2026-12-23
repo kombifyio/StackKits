@@ -48,15 +48,7 @@ const pterodactylWorkloadRendererSchema = `stackkit.workload-bundle/v2|Pterodact
 
 // PterodactylWorkloadBundleDescriptor is the closed runtime artifact accepted
 // by the standalone application adapter for the Game workload (ADR-0043).
-type PterodactylWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Route       ApplicationDeliveryRouteDescriptor
-}
+type PterodactylWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func PterodactylWorkloadBundleRendererContract() RendererContract {
 	return workloadBundleContract(pterodactylWorkloadTemplateRef, pterodactylWorkloadVersion, pterodactylWorkloadRendererSchema)
@@ -450,4 +442,15 @@ func pterodactylConfigFiles() []selectedPaaSConfigFile {
 		files = append(files, selectedPaaSConfigFile{Path: egg.Path, Body: egg.Body})
 	}
 	return files
+}
+
+func init() {
+	registerApplication(func() Application {
+		renderer := newPterodactylWorkloadBundleRenderer()
+		return Application{
+			Slug: "pterodactyl", Name: "Pterodactyl", WorkloadRef: "game",
+			HealthRef: "pterodactyl-panel-http", EntryComponent: "panel", DockerLifecycleOwner: true,
+			contract: renderer.contract, renderer: renderer, parse: ParsePterodactylWorkloadBundle,
+		}
+	})
 }

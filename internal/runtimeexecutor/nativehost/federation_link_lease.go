@@ -84,6 +84,16 @@ type LinkLeaseInstallResult struct {
 	TimeoutSeconds int64  `json:"timeoutSeconds"`
 }
 
+// holdsBinding reports whether the custody was bound for exactly this binding,
+// or for the same link under another StackSpec. A StackSpec change that leaves
+// the link alone (an application that moves to the other server) carries its
+// binding over: the binding hash changes and the link contract hash does not.
+// Both servers cannot take such a change at one moment, so neither can bind
+// again in between.
+func (c federationLinkCustody) holdsBinding(bindingHash, linkContractHash string) bool {
+	return c.BindingHash == bindingHash || (c.LinkContractHash != "" && c.LinkContractHash == linkContractHash)
+}
+
 // boundLinkCustody is this node's custody of the binding in its Inventory.
 func boundLinkCustody(root string, id linkLocalIdentity, binding *LinkBinding) (federationLinkCustody, error) {
 	record, err := loadFederationLinkCustody(root, id, binding.FabricRef)
@@ -93,7 +103,7 @@ func boundLinkCustody(root string, id linkLocalIdentity, binding *LinkBinding) (
 	if err != nil {
 		return federationLinkCustody{}, err
 	}
-	if record.StackID != binding.StackID || record.BindingHash != binding.BindingHash || record.CustodyAttestationRef != binding.CustodyAttestationRef {
+	if record.StackID != binding.StackID || !record.holdsBinding(binding.BindingHash, binding.LinkContractHash) || record.CustodyAttestationRef != binding.CustodyAttestationRef {
 		return federationLinkCustody{}, fmt.Errorf("%w: the custody belongs to another binding", ErrLinkNotBound)
 	}
 	return record, nil
@@ -264,7 +274,7 @@ func (o *OSFederationLinkOperations) storeLease(ctx context.Context, binding *Li
 	if err != nil {
 		return refuse(err)
 	}
-	lease, issued, notAfter, err := o.admitLease(id, record, raw, now)
+	lease, issued, notAfter, err := o.admitLease(id, record, binding, raw, now)
 	if err != nil {
 		return refuse(err)
 	}
@@ -291,8 +301,10 @@ func (o *OSFederationLinkOperations) storeLease(ctx context.Context, binding *Li
 
 // admitLease runs the install checks in order: shape, signature by the
 // pinned Home key, binding, window, (Home) the member pin, future, replay,
-// time left.
-func (o *OSFederationLinkOperations) admitLease(id linkLocalIdentity, record federationLinkCustody, raw []byte, now time.Time) (FederationLinkLease, time.Time, time.Time, error) {
+// time left. binding is the one of this node's Inventory that the custody was
+// already proven to hold: while a carried-over binding waits for this node's
+// Apply, Home may name it or the one the custody still names.
+func (o *OSFederationLinkOperations) admitLease(id linkLocalIdentity, record federationLinkCustody, binding *LinkBinding, raw []byte, now time.Time) (FederationLinkLease, time.Time, time.Time, error) {
 	fail := func(err error) (FederationLinkLease, time.Time, time.Time, error) {
 		return FederationLinkLease{}, time.Time{}, time.Time{}, err
 	}
@@ -303,7 +315,8 @@ func (o *OSFederationLinkOperations) admitLease(id linkLocalIdentity, record fed
 	if err := o.verifyLeaseSignature(id, signing, lease.Signature); err != nil {
 		return fail(fmt.Errorf("%w: %v", ErrLinkLeaseSignature, err))
 	}
-	if lease.StackID != record.StackID || lease.FabricRef != record.FabricRef || lease.BindingHash != record.BindingHash {
+	if lease.StackID != record.StackID || lease.FabricRef != record.FabricRef ||
+		(lease.BindingHash != record.BindingHash && lease.BindingHash != binding.BindingHash) {
 		return fail(ErrLinkLeaseBinding)
 	}
 	if window := notAfter.Sub(issued); window < FederationLinkLeaseMin || window > FederationLinkLeaseMax {

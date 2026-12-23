@@ -36,7 +36,7 @@ func (e *MarketplaceExecutor) Execute(ctx context.Context, r runtimeexecutor.Exe
 	}
 	// Reuse the central application module/backend health boundary; the
 	// Marketplace installation does not introduce a second route owner.
-	spec := selectedPaaSApplicationSpec{name: "Marketplace", moduleRef: module, healthRef: "marketplace-bootstrap-ready", expectedStatuses: []int{200}}
+	spec := selectedPaaSApplicationSpec{architecturev2renderer.Application{Name: "Marketplace", ModuleRef: module, HealthRef: "marketplace-bootstrap-ready", HealthKind: "http", ExpectedStatuses: []int{200}}}
 	if err := spec.validateHealth(r.HealthTargets, t, SelectedPaaSWorkloadAuthority{HealthContractHash: e.healthContractHash}, d.Route, architecturev2renderer.ApplicationDeliveryComponentDescriptor{HealthPort: 8080, HealthPath: "/api/health"}); err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}

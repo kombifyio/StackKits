@@ -130,8 +130,8 @@ func (v *flexibleBool) UnmarshalJSON(raw []byte) error {
 var virtualDisk = regexp.MustCompile(`^(zram|nbd)\d+$|^mmcblk\d+(boot\d+|rpmb)$`)
 
 type mount struct {
-	majMin, source, point string
-	readOnly              bool
+	majMin, source, point, fsType string
+	readOnly                      bool
 }
 
 // Detect lists the attached drives that are not the disk this server runs
@@ -145,6 +145,9 @@ func Detect(ctx context.Context, protected ...string) ([]Drive, error) {
 		return nil, fmt.Errorf("list the attached drives: %w", err)
 	}
 	mountInfo, err := mountedFilesystems()
+	if err == nil && releaseAbandoned(ctx, parseMountInfo(mountInfo)) {
+		mountInfo, err = mountedFilesystems()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +398,7 @@ func parseMountInfo(content string) []mount {
 			continue
 		}
 		mounts = append(mounts, mount{
-			majMin: fields[2], point: unescape.Replace(fields[4]), source: unescape.Replace(tail[1]),
+			majMin: fields[2], point: unescape.Replace(fields[4]), source: unescape.Replace(tail[1]), fsType: tail[0],
 			readOnly: slices.Contains(strings.Split(fields[5], ","), "ro") || slices.Contains(strings.Split(tail[2], ","), "ro"),
 		})
 	}

@@ -2,12 +2,14 @@ package commands
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -26,7 +28,19 @@ func validateUseCaseRemovalGraph(service *architecturev2.Service, workspace, inv
 	if err != nil {
 		return err
 	}
-	if _, err := service.Resolve(architecturev2.ResolveInput{StackSpec: candidate.CanonicalStackSpec, Inventory: inventory}); err != nil {
+	_, err = service.Resolve(architecturev2.ResolveInput{StackSpec: candidate.CanonicalStackSpec, Inventory: inventory})
+	var compileErr *resolvedplan.CompileError
+	if errors.As(err, &compileErr) && (compileErr.Code == resolvedplan.ErrExternalHomeBackupTargetBindingMismatch ||
+		compileErr.Code == resolvedplan.ErrExternalFederationLinkBindingMismatch) {
+		// These bindings name the StackSpec they were issued for, so every
+		// candidate misses them; the change issues its own later. What remains
+		// after the removal does not depend on them.
+		if inventory, err = inventoryWithoutHomeBindings(inventory); err != nil {
+			return err
+		}
+		_, err = service.Resolve(architecturev2.ResolveInput{StackSpec: candidate.CanonicalStackSpec, Inventory: inventory})
+	}
+	if err != nil {
 		return fmt.Errorf("remaining workload and Foundation dependency graph refuses removal: %w", err)
 	}
 	return nil

@@ -233,7 +233,6 @@ stackActionContract: {
 			order:       60, goName: "NodeBootstrap", openapiName: "StackActionNodeBootstrap"
 			description: "Platform-specific supplemental-node bootstrap."
 			fields: [
-				(#StackActionField & {json: "komodo_core_address", goName: "KomodoCoreAddress", goType: "string", required: true, value: #NonEmptyString, openapi: {kind: "string", format: "uri"}}),
 				(#StackActionField & {json: "onboarding_ref", goName: "OnboardingRef", goType: "*ScopedReference", required: true, value: types.ScopedReference.schema, openapi: {kind: "ref", ref: "StackActionScopedReference"}}),
 				(#StackActionField & {json: "ssh", goName: "SSH", goType: "*SSHBootstrap", required: true, value: types.SSHBootstrap.schema, openapi: {kind: "ref", ref: "StackActionSSHBootstrap"}}),
 			]
@@ -527,8 +526,6 @@ stackActionContract: {
 }
 
 #ExistingPlatformTarget: stackActionContract.types.NodePlatformTarget.schema
-
-#KomodoPeripheryBootstrap: stackActionContract.types.NodeBootstrap.schema
 
 // stackActionGeneration deliberately contains metadata only, making it a
 // concrete and deterministic generator input while the sibling schemas remain

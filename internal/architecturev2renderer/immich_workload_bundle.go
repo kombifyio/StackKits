@@ -1,9 +1,10 @@
 package architecturev2renderer
 
 import (
-	"context"
+	"cmp"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -11,12 +12,8 @@ import (
 )
 
 const (
-	immichWorkloadModuleID    = "stackkits-immich-runtime"
-	immichWorkloadUnitID      = "immich-server"
-	immichWorkloadRendererRef = "stackkit"
-	immichWorkloadTemplateRef = "builtin://workloads/immich/bundle/v2.json"
-	immichWorkloadVersion     = "3.4.0"
-	immichWorkloadOutputRef   = "workloads/immich/bundle.json"
+	immichWorkloadModuleID = "stackkits-immich-runtime"
+	immichWorkloadVersion  = "3.4.0"
 )
 
 // This fixed schema identity binds the renderer semantics. The rendered
@@ -234,6 +231,9 @@ type selectedPaaSWorkloadBundle struct {
 		// ReleaseOverride is the effective entry pin when the plan selected
 		// another release than the catalog default (workload_release.go).
 		ReleaseOverride *WorkloadReleaseOverride `json:"releaseOverride,omitempty"`
+		// ComponentReleaseOverrides are the effective pins of the companion
+		// databases and caches the plan moved (workload_companion_release.go).
+		ComponentReleaseOverrides map[string]WorkloadReleaseOverride `json:"componentReleaseOverrides,omitempty"`
 	} `json:"workload"`
 	Target struct {
 		SiteRef     string `json:"siteRef"`
@@ -271,209 +271,6 @@ type SelectedPaaSWorkloadComponentDescriptor struct {
 	HealthFailure string
 	ImageRef      string
 	ImageDigest   string
-}
-
-// ImmichWorkloadBundleDescriptor is the safe, credential-free projection of
-// one validated Immich workload artifact. SecretRef is an opaque reference;
-// this package never resolves or accepts secret material.
-type ImmichWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	SecretRef   string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
-}
-
-// ParseImmichWorkloadBundle validates the closed generated artifact before a
-// runtime adapter can consume it. No provider, endpoint, credential, daemon,
-// socket, lease, generation, or lifecycle authority exists in this schema.
-func ParseImmichWorkloadBundle(data []byte) (ImmichWorkloadBundleDescriptor, error) {
-	path := "immichWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return ImmichWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed Immich workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "ImmichWorkloadBundle" ||
-		bundle.Workload.Ref != "photos" || bundle.Workload.AlternativeRef != "immich" || (bundle.Workload.ModuleRef != immichWorkloadModuleID && bundle.Workload.ModuleRef != immichLiteWorkloadModuleID) ||
-		bundle.Workload.Release != immichServerRelease || bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != "immich-server" ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" || bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return ImmichWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the catalog Immich contract")
-	}
-	if len(bundle.SecretRefs) != 1 || !validSecretReference(bundle.SecretRefs["database-password"]) {
-		return ImmichWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires exactly one opaque database-password reference")
-	}
-	componentsJSON, err := json.Marshal(bundle.Components)
-	if err != nil {
-		return ImmichWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path+".components", "canonicalize component graph", err)
-	}
-	components, err := validateImmichRuntimeComponents(componentsJSON, path+".components")
-	if err != nil {
-		return ImmichWorkloadBundleDescriptor{}, err
-	}
-	if bundle.Workload.ModuleRef == immichLiteWorkloadModuleID {
-		if err := validateImmichLiteComponents(components, path+".components"); err != nil {
-			return ImmichWorkloadBundleDescriptor{}, err
-		}
-	}
-	if err := validateImmichNativeOIDC(components, path+".components"); err != nil {
-		return ImmichWorkloadBundleDescriptor{}, err
-	}
-	if len(bundle.ConfigFiles) != 0 {
-		return ImmichWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "Immich runtime configuration belongs to owner-only Pocket ID client custody")
-	}
-	if err := validateImmichServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return ImmichWorkloadBundleDescriptor{}, err
-	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, bundle.Workload.ModuleRef, "photos", 2283, path+".deliveryRoute"); err != nil {
-			return ImmichWorkloadBundleDescriptor{}, err
-		}
-	}
-	descriptor := ImmichWorkloadBundleDescriptor{
-		WorkloadRef: bundle.Workload.Ref, ModuleRef: bundle.Workload.ModuleRef, Release: bundle.Workload.Release,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		SecretRef: bundle.SecretRefs["database-password"], Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{ID: component.ID, Lifecycle: component.Lifecycle, HealthFailure: component.HealthFailure, ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest}
-	}
-	if err := applySelectedPaaSReleaseOverride(descriptor.ModuleRef, bundle.Workload.EntryComponent, &descriptor.Release, descriptor.Components, bundle.Workload.ReleaseOverride, path+".workload.releaseOverride"); err != nil {
-		return ImmichWorkloadBundleDescriptor{}, err
-	}
-	return descriptor, nil
-}
-
-func ImmichWorkloadBundleRendererContract() RendererContract {
-	return RendererContract{
-		Kind: "native-config", RendererRef: immichWorkloadRendererRef,
-		TemplateRef: immichWorkloadTemplateRef, Version: immichWorkloadVersion,
-		ContractHash: hashRendererSchema(immichWorkloadRendererSchema),
-	}
-}
-
-type immichWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newImmichWorkloadBundleRenderer() immichWorkloadBundleRenderer {
-	return immichWorkloadBundleRenderer{contract: ImmichWorkloadBundleRendererContract()}
-}
-
-func (r immichWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateImmichWorkloadUnit(unit, r.contract, immichWorkloadModuleID, false)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.immich-workload", "marshal governed workload bundle", err)
-	}
-	data = append(data, '\n')
-	return []UnitOutput{{Ref: immichWorkloadOutputRef, Bytes: data}}, nil
-}
-
-//nolint:gocyclo // Keep the complete workload authority check at one auditable boundary.
-func validateImmichWorkloadUnit(unit RenderUnit, contract RendererContract, moduleID string, omitML bool) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + moduleID + ".renderUnits." + immichWorkloadUnitID
-	if unit.ModuleID() != moduleID || unit.ID() != immichWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", moduleID, immichWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef || unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version || unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered Immich workload contract")
-	}
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "Immich requires exact container/application-adapter delivery")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entryComponent, hasEntry := unit.RuntimeEntryComponentRef()
-	if !hasEngine || engine != "docker" || !hasImage || imageRef != immichServerImageRef || !hasDigest || imageDigest != immichServerImageDigest || !hasEntry || entryComponent != "immich-server" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact catalog Immich entry component")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Immich requires one exact node-local target")
-	}
-	if !exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) || !exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "logical placement must close over the exact rendered target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workloads do not receive daemon or socket authority")
-	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, moduleID, "photos", 2283, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if !exactStringList(unit.SecretInputRefs(), []string{"database-password"}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretInputRefs", "requires exactly the database-password secret slot")
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil || len(secretRefs) != 1 || !validSecretReference(secretRefs["database-password"]) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires one opaque database-password reference and no secret material")
-	}
-	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) || !emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".interfaces", "selected-PaaS bundle receives no host, socket, or runtime-network authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil || placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	wantOutput := immichWorkloadOutputRef
-	if moduleID == immichLiteWorkloadModuleID {
-		wantOutput = immichLiteWorkloadOutputRef
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != wantOutput {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", wantOutput)
-	}
-	components, err := validateImmichRuntimeComponents(unit.RuntimeComponentsJSON(), path+".runtime.components")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if omitML {
-		if err := validateImmichLiteComponents(components, path+".runtime.components"); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	if err := validateImmichNativeOIDC(components, path+".runtime.components"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact photos endpoint")
-	}
-	endpoint := endpoints[0]
-	if err := validateImmichServiceEndpoint(endpoint, path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{APIVersion: "stackkit.workload-bundle/v2", Kind: "ImmichWorkloadBundle", SecretRefs: secretRefs, Components: components, Route: endpoint, DeliveryRoute: deliveryRoute}
-	bundle.Workload.Ref = "photos"
-	bundle.Workload.AlternativeRef = "immich"
-	bundle.Workload.ModuleRef = moduleID
-	bundle.Workload.Release = immichServerRelease
-	bundle.Workload.Delivery = "application-adapter"
-	bundle.Workload.EntryComponent = entryComponent
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
 }
 
 func validateImmichNativeOIDC(components []selectedPaaSRuntimeComponent, path string) error {
@@ -516,39 +313,6 @@ func validateImmichLiteComponents(components []selectedPaaSRuntimeComponent, pat
 	return nil
 }
 
-func validateImmichServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != "photos" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 2283 || endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" || endpoint.HealthRef != "immich-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) || endpoint.Data.BindingRef != "photos" || endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) || !exactStringList(endpoint.AllowedIngressProtocols, []string{"http", "https"}) || !sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
-		return fail(ErrInvalidPlan, path, "photos route authority differs from the governed Immich endpoint")
-	}
-	return nil
-}
-
-func validateImmichRuntimeComponents(raw []byte, path string) ([]selectedPaaSRuntimeComponent, error) {
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(raw, &components); err != nil {
-		return nil, wrap(ErrInvalidPlan, path, "decode closed component graph", err)
-	}
-	sort.Slice(components, func(i, j int) bool { return components[i].ID < components[j].ID })
-	for index := range components {
-		component := &components[index]
-		if component.HealthFailure == "" {
-			// Bundles generated before the v3.1 component contract are blocking.
-			component.HealthFailure = "blocking"
-		}
-		for key := range component.Environment {
-			lower := strings.ToLower(key)
-			if strings.Contains(lower, "password") || strings.Contains(lower, "secret") || strings.Contains(lower, "token") || strings.Contains(lower, "key") {
-				return nil, fail(ErrInvalidPlan, path+"["+component.ID+"].environment."+key, "credential-like values must use secretEnvironment")
-			}
-		}
-		if !validSHA256(component.Image.Digest) || component.ID == "" ||
-			(component.HealthFailure != "blocking" && component.HealthFailure != "degraded") {
-			return nil, fail(ErrInvalidPlan, path, "components must have exact immutable identities in canonical ID order")
-		}
-	}
-	return components, nil
-}
-
 func expectedImmichRuntimeComponents() []selectedPaaSRuntimeComponent {
 	components := []selectedPaaSRuntimeComponent{
 		{ID: "immich-machine-learning", Role: "machine-learning", Lifecycle: "daemon", HealthFailure: "degraded", Image: selectedPaaSRuntimeImage{Ref: "ghcr.io/immich-app/immich-machine-learning:v3.3.4", Digest: "sha256:1ab8674e7cec41009abb3812de62a16cc1917e73d486233a5471b048d26fc14d"}, DependsOn: []string{}, NetworkRefs: []string{"immich-internal"}, Egress: true, Volumes: []selectedPaaSRuntimeVolume{{ID: "model-cache", Target: "/cache", Class: "cache", Backup: false}}, Health: selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"python3", "healthcheck.py"}}, Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "3g", MemoryReservation: "512m"}},
@@ -576,3 +340,76 @@ func sameStringSet(left, right []string) bool {
 func validBundleApplicationIngressAuth(value string) bool {
 	return value == "" || value == "native" || value == "forward-auth"
 }
+
+func newImmichWorkload(slug, name, schema string, lite bool) governedWorkload {
+	return governedWorkload{
+		kind: "ImmichWorkloadBundle", name: name, slug: slug, alternativeRef: "immich", workloadRef: "photos",
+		release: immichServerRelease, imageRef: immichServerImageRef, imageDigest: immichServerImageDigest, schema: schema,
+		unitID: "immich-server", version: immichWorkloadVersion,
+		endpoint:    governedWorkloadEndpoint{port: 2283, healthRef: "immich-http", dataClasses: []string{"personal"}},
+		secretSlots: []string{"database-password"},
+		components:  immichRuntimeComponents(lite),
+		// Bundles carry the graph in canonical ID order with an explicit
+		// health-failure mode.
+		materialize: func(_ RenderUnit, _ governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, _ string) error {
+			slices.SortStableFunc(bundle.Components, func(a, b selectedPaaSRuntimeComponent) int { return strings.Compare(a.ID, b.ID) })
+			for index := range bundle.Components {
+				bundle.Components[index].HealthFailure = cmp.Or(bundle.Components[index].HealthFailure, "blocking")
+			}
+			return nil
+		},
+		describe: func(bundle selectedPaaSWorkloadBundle, descriptor *WorkloadBundleDescriptor) {
+			descriptor.SecretRef = bundle.SecretRefs["database-password"]
+			// Bundles generated before the v3.1 component contract are blocking.
+			for index := range descriptor.Components {
+				descriptor.Components[index].HealthFailure = cmp.Or(bundle.Components[index].HealthFailure, "blocking")
+			}
+			slices.SortStableFunc(descriptor.Components, func(a, b SelectedPaaSWorkloadComponentDescriptor) int { return strings.Compare(a.ID, b.ID) })
+		},
+		admitsEarlierContract: true,
+		healthPin:             &ApplicationHealthPin{Port: 2283, Path: "/api/server/ping"}, maxBundleBytes: 512 << 10,
+	}.closed()
+}
+
+func immichWorkload() governedWorkload {
+	return newImmichWorkload("immich", "Immich", immichWorkloadRendererSchema, false)
+}
+
+// ParseImmichWorkloadBundle validates a full or lite Immich bundle against the
+// contract of its module.
+func ParseImmichWorkloadBundle(data []byte) (WorkloadBundleDescriptor, error) {
+	var head struct {
+		Workload struct {
+			ModuleRef string `json:"moduleRef"`
+		} `json:"workload"`
+	}
+	if json.Unmarshal(data, &head) == nil && head.Workload.ModuleRef == immichLiteWorkloadModuleID {
+		return immichLiteWorkload().parse(data)
+	}
+	return immichWorkload().parse(data)
+}
+
+func immichRuntimeComponents(lite bool) func([]selectedPaaSRuntimeComponent, string) error {
+	return func(components []selectedPaaSRuntimeComponent, path string) error {
+		for _, component := range components {
+			for key := range component.Environment {
+				lower := strings.ToLower(key)
+				if strings.Contains(lower, "password") || strings.Contains(lower, "secret") || strings.Contains(lower, "token") || strings.Contains(lower, "key") {
+					return fail(ErrInvalidPlan, path+"["+component.ID+"].environment."+key, "credential-like values must use secretEnvironment")
+				}
+			}
+			healthFailure := cmp.Or(component.HealthFailure, "blocking")
+			if !validSHA256(component.Image.Digest) || component.ID == "" || (healthFailure != "blocking" && healthFailure != "degraded") {
+				return fail(ErrInvalidPlan, path, "components must have exact immutable identities")
+			}
+		}
+		if lite {
+			if err := validateImmichLiteComponents(components, path); err != nil {
+				return err
+			}
+		}
+		return validateImmichNativeOIDC(components, path)
+	}
+}
+
+func init() { registerGovernedApplication(immichWorkload) }

@@ -47,6 +47,11 @@ func validatePublicConfigurationSettings(catalog resolvedplan.Catalog, workloadI
 			return resolveError(ErrInvalidStackSpec, fmt.Sprintf("release of %s: %v", workloadID, err), nil)
 		}
 	}
+	if raw, selected := settings[resolvedplan.ComponentReleasesSetting]; selected {
+		if err := resolvedplan.CheckComponentReleases(resolvedplan.CatalogCompanionReleases(catalog, moduleRef), raw); err != nil {
+			return resolveError(ErrInvalidStackSpec, fmt.Sprintf("the %s setting of %s: %v", resolvedplan.ComponentReleasesSetting, workloadID, err), nil)
+		}
+	}
 	for key, value := range settings {
 		for _, raw := range descriptors {
 			descriptor, _ := raw.(map[string]any)

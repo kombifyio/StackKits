@@ -82,7 +82,8 @@ chmod 0700 "$svc/run"
 }
 
 func admittedAppModuleV3ReadOnly(moduleRef, componentID string, readOnly bool) bool {
-	return readOnly && moduleRef == "stackkits-home-assistant-runtime" && componentID == HomeAssistantHomeKitComponentID
+	return readOnly && moduleRef == "stackkits-home-assistant-runtime" &&
+		(componentID == HomeAssistantHomeKitComponentID || componentID == HomeAssistantLANDiscoveryComponentID)
 }
 
 func validateHomeAssistantHomeKitComponent(module AppModuleV3, entry, component AppModuleV3Component, path string) error {

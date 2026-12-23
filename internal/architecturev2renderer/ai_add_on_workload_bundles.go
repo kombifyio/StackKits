@@ -184,23 +184,8 @@ func qdrantWorkload() singleContainerWorkload {
 	}
 }
 
-func SearxngWorkloadBundleRendererContract() RendererContract { return searxngWorkload().contract() }
-func LitellmWorkloadBundleRendererContract() RendererContract { return litellmWorkload().contract() }
-func TikaWorkloadBundleRendererContract() RendererContract    { return tikaWorkload().contract() }
-func DoclingWorkloadBundleRendererContract() RendererContract { return doclingWorkload().contract() }
-func QdrantWorkloadBundleRendererContract() RendererContract  { return qdrantWorkload().contract() }
-
 // SingleContainerWorkloadBundleDescriptor is the credential-free runtime identity of a private service.
-type SingleContainerWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
-}
+type SingleContainerWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func ParseSearxngWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return searxngWorkload().parse(data)
@@ -528,3 +513,13 @@ func (w singleContainerWorkload) validateRoute(route applicationDeliveryRoute, p
 	}
 	return nil
 }
+
+func init() { registerSingleContainerApplication("Searxng", searxngWorkload) }
+
+func init() { registerSingleContainerApplication("Tika", tikaWorkload) }
+
+func init() { registerSingleContainerApplication("Docling", doclingWorkload) }
+
+func init() { registerSingleContainerApplication("Litellm", litellmWorkload) }
+
+func init() { registerSingleContainerApplication("Qdrant", qdrantWorkload) }

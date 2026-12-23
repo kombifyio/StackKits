@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path"
@@ -186,7 +187,36 @@ func ClearApplicationTransferSecrets(materials map[string]map[string][]byte) {
 	}
 }
 
+// RequireSecretFreeMemberTransfer refuses an application with its own
+// credentials on the joined Cloud server: that server holds no application
+// secret custody, so such an application runs at home.
+func RequireSecretFreeMemberTransfer(bindings map[string]map[string]string) error {
+	for _, workload := range slices.Sorted(maps.Keys(bindings)) {
+		if len(bindings[workload]) != 0 {
+			return fmt.Errorf("application %s holds credentials of its own; the joined Cloud server keeps no application secrets, so it stays on Home", workload)
+		}
+	}
+	return nil
+}
+
 func VerifyApplicationTransferSecretCustody(workspace string, t backuplifecycle.ApplicationTransfer, bindings map[string]map[string]string) error {
+	member, err := localevidence.IsFleetMember(workspace)
+	if err != nil {
+		return err
+	}
+	if member {
+		// Nothing was adopted here, so there is nothing to compare; the signed
+		// preparation record still proves transfer-prepare ran before Apply.
+		if len(bindings) != len(t.SecretDigests) {
+			return errors.New("destination secret-slot closure differs from source")
+		}
+		for workload := range bindings {
+			if digests, ok := t.SecretDigests[workload]; !ok || len(digests) != 0 {
+				return errors.New("destination secret-slot closure differs from source")
+			}
+		}
+		return RequireSecretFreeMemberTransfer(bindings)
+	}
 	key, err := localevidence.ResolveLocalSecretMaterial(workspace, backuplifecycle.ApplicationTransferCommitmentKeyRef(t.ID))
 	if err != nil {
 		return err
@@ -216,7 +246,7 @@ func VerifyApplicationTransferSecretCustody(workspace string, t backuplifecycle.
 }
 
 func RequireApplicationTransferTargetAbsent(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workloads []string, closure ...[]localbackuppolicy.ApplicationRuntime) error {
-	return requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, false, closure...)
+	return requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, false, nil, closure...)
 }
 
 // SetAsideApplicationTransferTargetNeverStarted accepts a receiving application
@@ -225,21 +255,31 @@ func RequireApplicationTransferTargetAbsent(ctx context.Context, workspace strin
 // left. It moves to .stackkit/runtime/aborted-transfers, so that the source can
 // resume and a later transfer can prepare this server again.
 func SetAsideApplicationTransferTargetNeverStarted(ctx context.Context, workspace, transferID string, policy localbackuppolicy.Policy, workloads []string, closure ...[]localbackuppolicy.ApplicationRuntime) error {
-	if err := requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, true, closure...); err != nil {
+	if err := requireApplicationTransferTargetAbsent(ctx, workspace, policy, workloads, true, nil, closure...); err != nil {
 		return err
 	}
 	graphs, _, err := backuplifecycle.SelectApplicationTransfer(policy, workloads, closure...)
 	if err != nil {
 		return err
 	}
+	projects := make([]string, len(graphs))
+	for i, g := range graphs {
+		projects[i] = g.ComposeProject
+	}
+	return setAsideRenderedRuntimes(workspace, "aborted-transfers", transferID, projects)
+}
+
+// setAsideRenderedRuntimes moves the rendered runtime directories that exist to
+// .stackkit/runtime/<parent>/<transfer>.
+func setAsideRenderedRuntimes(workspace, parent, transferID string, projects []string) error {
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	aside := path.Join(".stackkit/runtime/aborted-transfers", strings.TrimPrefix(transferID, "sha256:"))
-	for _, g := range graphs {
-		rendered := path.Join(".stackkit/runtime/applications", g.ComposeProject)
+	aside := path.Join(".stackkit/runtime", parent, strings.TrimPrefix(transferID, "sha256:"))
+	for _, project := range projects {
+		rendered := path.Join(".stackkit/runtime/applications", project)
 		if _, err := root.Lstat(rendered); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {
@@ -248,14 +288,14 @@ func SetAsideApplicationTransferTargetNeverStarted(ctx context.Context, workspac
 		if err := root.MkdirAll(aside, 0o700); err != nil {
 			return err
 		}
-		if err := root.Rename(rendered, path.Join(aside, g.ComposeProject)); err != nil {
+		if err := root.Rename(rendered, path.Join(aside, project)); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func requireApplicationTransferTargetAbsent(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workloads []string, allowRendered bool, closure ...[]localbackuppolicy.ApplicationRuntime) error {
+func requireApplicationTransferTargetAbsent(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workloads []string, allowRendered bool, retired map[string]RetiredApplicationRuntime, closure ...[]localbackuppolicy.ApplicationRuntime) error {
 	r, err := NewDockerRuntime(workspace)
 	if err != nil {
 		return err
@@ -265,14 +305,25 @@ func requireApplicationTransferTargetAbsent(ctx context.Context, workspace strin
 	if err != nil {
 		return err
 	}
+	var retained []string
 	for _, g := range graphs {
+		left, moved := retired[g.WorkloadRef]
+		if moved && left.ComposeProject != g.ComposeProject {
+			return errors.New("receiving workload differs from the runtime an earlier move retired here")
+		}
+		for _, v := range left.Volumes {
+			retained = append(retained, v.Name)
+		}
 		dir := filepath.Join(workspace, ".stackkit", "runtime", "applications", g.ComposeProject)
 		if info, e := os.Lstat(dir); e == nil {
-			if !allowRendered || !info.IsDir() {
+			if !allowRendered && !moved || !info.IsDir() {
 				return errors.New("receiving workload already has runtime custody; initial transfer preparation requires an un-applied application")
 			}
-			if e := requireNothingStartedFrom(ctx, runtime, g.ComposeProject, dir); e != nil {
-				return e
+			// What an earlier move left was checked against its signed removal.
+			if !moved {
+				if e := requireNothingStartedFrom(ctx, runtime, g.ComposeProject, dir); e != nil {
+					return e
+				}
 			}
 		} else if !errors.Is(e, os.ErrNotExist) {
 			return e
@@ -298,7 +349,7 @@ func requireApplicationTransferTargetAbsent(ctx context.Context, workspace strin
 	}
 	existing := strings.Fields(string(names))
 	for _, v := range volumes {
-		if slices.Contains(existing, v.VolumeName) {
+		if slices.Contains(existing, v.VolumeName) && !slices.Contains(retained, v.VolumeName) {
 			return errors.New("receiving workload already has a destination data volume")
 		}
 	}

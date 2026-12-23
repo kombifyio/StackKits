@@ -16,6 +16,11 @@ func flushFilesystem(path string) error {
 	return unix.Syncfs(int(folder.Fd())) // #nosec G115 -- a file descriptor fits int.
 }
 
+// dropCached makes the next read of a flushed file come from the disk.
+func dropCached(file *os.File) error {
+	return unix.Fadvise(int(file.Fd()), 0, 0, unix.FADV_DONTNEED) // #nosec G115 -- a file descriptor fits int.
+}
+
 func freeBytes(path string) (int64, error) {
 	var stat unix.Statfs_t
 	if err := unix.Statfs(path, &stat); err != nil {

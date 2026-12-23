@@ -1044,6 +1044,9 @@ func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
 	secretValues map[string]string,
 	configFiles map[string][]byte,
 ) error {
+	if err := applyHomeAssistantKombify(bundle.ModuleRef, component.ID, service, configFiles); err != nil {
+		return err
+	}
 	if err := applyJellyfinSSOPlugin(component.JellyfinSSOPlugin, service, configFiles); err != nil {
 		return err
 	}

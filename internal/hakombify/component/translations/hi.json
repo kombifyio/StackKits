@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify पहले से कनेक्ट है।",
+      "kombify_unreachable": "kombify से अभी संपर्क नहीं हो पा रहा है। थोड़ी देर में फिर कोशिश करें।",
+      "reauth_successful": "kombify फिर से कनेक्ट हो गया है।",
+      "version_unknown": "Home Assistant {version} के लिए kombify की अभी जाँच नहीं हुई है। kombify को अपडेट करें या अगले संस्करण की प्रतीक्षा करें।",
+      "wrong_account": "यह एक अलग kombify खाता है। उस खाते से साइन इन करें जिससे यह घर जुड़ा है।"
+    },
+    "progress": {
+      "approve": "[यह लिंक]({link}) खोलें या QR कोड को स्कैन करें, और देखें कि वहाँ यह कोड दिख रहा है:\n\n**{code}**\n\n{qr_code}\n\nयह पेज अपने आप आगे बढ़ता है।"
+    },
+    "step": {
+      "confirm": {
+        "title": "kombify कनेक्ट करें",
+        "description": "kombify Companion आपके घर का असिस्टेंट बन जाता है। आपको बस एक कोड की पुष्टि करनी है।",
+        "submit": "जारी रखें"
+      },
+      "not_approved": {
+        "title": "कोड की पुष्टि नहीं हुई",
+        "description": "इसका समय समाप्त हो गया या इसे अस्वीकार कर दिया गया। नया कोड पाने के लिए आगे बढ़ें।",
+        "submit": "जारी रखें"
+      },
+      "reauth_confirm": {
+        "title": "kombify को फिर से कनेक्ट करें",
+        "description": "साइन-इन समाप्त हो गया है या यह घर kombify में हटा दिया गया है। जारी रखने के लिए नए कोड की पुष्टि करें।",
+        "submit": "जारी रखें"
+      },
+      "sign_in": {
+        "title": "कोड की पुष्टि करें"
+      },
+      "signed_in": {
+        "title": "Companion को कहाँ जवाब देना चाहिए?",
+        "description": "आप इसे सेटिंग्स > वॉइस असिस्टेंट में कभी भी बदल सकते हैं।",
+        "menu_option_descriptions": {
+          "everywhere": "Companion इस घर का असिस्टेंट बन जाता है।",
+          "selectable": "आपका मौजूदा असिस्टेंट बना रहता है। आप हर डिवाइस के लिए Companion चुनते हैं।"
+        },
+        "menu_options": {
+          "everywhere": "सभी वॉइस डिवाइस पर",
+          "selectable": "केवल जहाँ मैं चुनूँ"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "वाक् पहचान"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "आवाज़"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "Companion अभी जवाब नहीं दे सकता।"
+    },
+    "kombify_unreachable": {
+      "message": "kombify से अभी संपर्क नहीं हो पा रहा है। थोड़ी देर में फिर कोशिश करें।"
+    },
+    "sign_in_needed": {
+      "message": "kombify में फिर से साइन इन करें।"
+    },
+    "version_unknown": {
+      "message": "Home Assistant {version} के लिए kombify की अभी जाँच नहीं हुई है। kombify को अपडेट करें या अगले संस्करण की प्रतीक्षा करें।"
+    },
+    "voice_unavailable": {
+      "message": "आवाज़ अभी उपलब्ध नहीं है।"
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "Companion इस घर को नियंत्रित नहीं कर सकता",
+      "description": "आपके kombify प्लान में घर को कनेक्ट करना शामिल नहीं है। Companion जवाब देता रहेगा, लेकिन यहाँ कुछ भी देख या चालू-बंद नहीं कर सकता। kombify में इस सुविधा वाला प्लान चुनें।"
+    },
+    "home_refused": {
+      "title": "Companion इस घर को नियंत्रित नहीं कर सकता",
+      "description": "kombify इस घर को कनेक्ट नहीं कर सका। Companion यहाँ कुछ भी देख या चालू-बंद नहीं कर सकता। kombify अपने आप कोशिश करता रहता है। अगर यह सूचना बनी रहे, तो Settings > Devices & services में kombify को हटाएँ और फिर से जोड़ें।"
+    },
+    "home_unreachable": {
+      "title": "यह घर अभी kombify से कनेक्ट नहीं है",
+      "description": "कनेक्शन वापस आने तक Companion यहाँ कुछ भी देख या चालू-बंद नहीं कर सकता। अपना इंटरनेट कनेक्शन जाँचें। इसके बाद kombify अपने आप कनेक्ट हो जाता है।"
+    },
+    "version_unknown": {
+      "title": "kombify इस Home Assistant संस्करण को नहीं जानता",
+      "description": "Home Assistant {version} के लिए kombify की अभी जाँच नहीं हुई है। kombify को अपडेट करें या अगले संस्करण की प्रतीक्षा करें।"
+    },
+    "version_states_only": {
+      "title": "इस Home Assistant संस्करण पर kombify आंशिक रूप से रुका हुआ है",
+      "description": "Home Assistant {version} के लिए kombify की अभी जाँच नहीं हुई है। kombify आपके डिवाइस की स्थिति अब भी दिखाता है। तब तक ये रुके हैं: डिवाइस नियंत्रित करना, कैमरा पेज, अपनी आवाज़ के साथ kombify सहायक, और नए डिवाइस खोजना। kombify को अपडेट करें या अगले संस्करण की प्रतीक्षा करें। इस बीच आप अपने वॉइस डिवाइस के लिए कोई दूसरा सहायक चुन सकते हैं।"
+    }
+  }
+}

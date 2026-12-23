@@ -1,7 +1,7 @@
 {
   "schema_version": "stackkits-webmcp/v2alpha1",
-  "source_sha": "52b56357e12049c89390cdb133ac5d6e055bc4fd",
-  "authority_bundle_sha256": "1bc28f37722aa2ed5c0176713e7ebfe6ecb65035de085674411f67a81686d5ba",
+  "source_sha": "ff9a9c1fbd770f8a8c74ad9212bce0e8d9ca3727",
+  "authority_bundle_sha256": "77d968d6baafdf082a8bd2dcdf955ad6ee304b52b38b20c1aa3b08a6329c8d90",
   "kits": [
     {
       "stackkit_id": "basement-kit",
@@ -2170,7 +2170,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 2,
@@ -2189,6 +2189,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -2208,7 +2209,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/low.json"
                 }
               },
-              "profile_sha256": "37704220e9b3b68d3e68453776e6926d2059f4e18b57f288d4af7514c84ece46"
+              "profile_sha256": "b08ade62922cbbb2f47e91afaa00e41e3a4f431099ad567e1e4ee532b4b7a189"
             },
             {
               "id": "standard",
@@ -2216,7 +2217,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -2235,6 +2236,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -2254,7 +2256,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "f88f64abd42cd284fcd1bade58bef55509b83a1b3e3b31d63403a84ef8526b78"
+              "profile_sha256": "eb6bcdfaf22f6d53896d21d209ef539674d2275cca1c37fa26555d8c04f184d8"
             },
             {
               "id": "high",
@@ -2262,7 +2264,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -2281,6 +2283,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -2300,7 +2303,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "5b3694170bcfb92ac0d584f524737ae6ad16605511977ac8b961f5e62bc847de"
+              "profile_sha256": "edbb9ea6c929a2bda9ea09d797c889cede333af26e4a928601ac6603a5b5223e"
             }
           ],
           "storage_profiles": [],
@@ -8588,7 +8591,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 2,
@@ -8607,6 +8610,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -8626,7 +8630,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/low.json"
                 }
               },
-              "profile_sha256": "37704220e9b3b68d3e68453776e6926d2059f4e18b57f288d4af7514c84ece46"
+              "profile_sha256": "b08ade62922cbbb2f47e91afaa00e41e3a4f431099ad567e1e4ee532b4b7a189"
             },
             {
               "id": "standard",
@@ -8634,7 +8638,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -8653,6 +8657,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -8672,7 +8677,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "f88f64abd42cd284fcd1bade58bef55509b83a1b3e3b31d63403a84ef8526b78"
+              "profile_sha256": "eb6bcdfaf22f6d53896d21d209ef539674d2275cca1c37fa26555d8c04f184d8"
             },
             {
               "id": "high",
@@ -8680,7 +8685,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -8699,6 +8704,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -8718,7 +8724,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "5b3694170bcfb92ac0d584f524737ae6ad16605511977ac8b961f5e62bc847de"
+              "profile_sha256": "edbb9ea6c929a2bda9ea09d797c889cede333af26e4a928601ac6603a5b5223e"
             }
           ],
           "storage_profiles": [],
@@ -15178,7 +15184,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 2,
@@ -15197,6 +15203,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -15216,7 +15223,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/low.json"
                 }
               },
-              "profile_sha256": "37704220e9b3b68d3e68453776e6926d2059f4e18b57f288d4af7514c84ece46"
+              "profile_sha256": "b08ade62922cbbb2f47e91afaa00e41e3a4f431099ad567e1e4ee532b4b7a189"
             },
             {
               "id": "standard",
@@ -15224,7 +15231,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -15243,6 +15250,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -15262,7 +15270,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "f88f64abd42cd284fcd1bade58bef55509b83a1b3e3b31d63403a84ef8526b78"
+              "profile_sha256": "eb6bcdfaf22f6d53896d21d209ef539674d2275cca1c37fa26555d8c04f184d8"
             },
             {
               "id": "high",
@@ -15270,7 +15278,7 @@
               "maturity": "supported",
               "executable": true,
               "realization": "apply-ready",
-              "description": "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
+              "description": "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included.",
               "host_floor": {
                 "cpu_cores": 2,
                 "ram_gb": 4,
@@ -15289,6 +15297,7 @@
               "components": [
                 "home-assistant",
                 "homekit-bridge-lan",
+                "lan-discovery",
                 "matter-server",
                 "matter-socket-init"
               ],
@@ -15308,7 +15317,7 @@
                   "ref": "docs/data/resource-evidence/stackkits-home-assistant-runtime/standard.json"
                 }
               },
-              "profile_sha256": "5b3694170bcfb92ac0d584f524737ae6ad16605511977ac8b961f5e62bc847de"
+              "profile_sha256": "edbb9ea6c929a2bda9ea09d797c889cede333af26e4a928601ac6603a5b5223e"
             }
           ],
           "storage_profiles": [],
@@ -21318,5 +21327,5 @@
       "owner_approval": false
     }
   ],
-  "catalog_sha256": "780d481b2da1c595adb9c57aae32cd11c55df0e7a2f25fdbe94e288fa489e077"
+  "catalog_sha256": "96b775dea321a2e3444b8ef4529c830c6cbf283ca70d2c35f7bee512336470a2"
 }

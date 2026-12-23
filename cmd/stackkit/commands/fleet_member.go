@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
@@ -45,6 +47,10 @@ type fleetAdmitMemberOptions struct {
 	inventory string
 	output    string
 	validFor  time.Duration
+	// candidateSpec admits the member under a relocation candidate while Home
+	// still runs the current StackSpec; capability is its Homelab approval.
+	candidateSpec string
+	capability    string
 }
 
 type fleetJoinOptions struct {
@@ -52,9 +58,10 @@ type fleetJoinOptions struct {
 }
 
 type fleetCertifyMemberKeyOptions struct {
-	inventory string
-	output    string
-	validFor  time.Duration
+	inventory     string
+	output        string
+	validFor      time.Duration
+	candidateSpec string
 }
 
 type fleetRevokeMemberKeyOptions struct {
@@ -174,8 +181,18 @@ member moves to a newer admission of its own tuple with update-plan.`,
 	admit := &cobra.Command{
 		Use:   "admit-member",
 		Short: "Owner-sign a member admission for one Cloud edge node",
+		Long: `Owner-sign the admission of one member node under the current StackSpec.
+
+With --candidate-spec the admission carries a relocation candidate instead:
+the exact placement change of this StackSpec that moves applications onto the
+member. Home keeps running the current StackSpec until relocate-finish, so the
+member can receive the application first. Any other difference between the
+candidate and the current StackSpec is refused.`,
 		Example: `  # On the Foundation Node, admit the Cloud edge declared in the plan
-  stackkit fleet admit-member --node cloud-edge`,
+  stackkit fleet admit-member --node cloud-edge
+
+  # Admit the member under a candidate from backup relocate-candidate
+  stackkit fleet admit-member --node cloud-edge --candidate-spec relocated.yaml`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return writeFleetFailure(cmd, runFleetAdmitMember(cmd, deps, admitOptions))
@@ -185,6 +202,8 @@ member moves to a newer admission of its own tuple with update-plan.`,
 	admit.Flags().StringVar(&admitOptions.inventory, "inventory", "", "Inventory declaring both execution channels (otherwise one conventional inventory file is selected)")
 	admit.Flags().StringVar(&admitOptions.output, "output", "", "Workspace-confined admission output (default .stackkit/fleet/member-admissions/<node>.json)")
 	admit.Flags().DurationVar(&admitOptions.validFor, "valid-for", fleetmember.MaxAdmissionValidity, "Join window of the admission (at most 24h)")
+	admit.Flags().StringVar(&admitOptions.candidateSpec, "candidate-spec", "", "Relocation candidate StackSpec that moves applications onto this member")
+	admit.Flags().StringVar(&admitOptions.capability, "capability", "", "Managed node: Homelab receive capability for this exact relocation candidate")
 	joinOptions := fleetJoinOptions{}
 	join := &cobra.Command{
 		Use:   "join <admission-file>",
@@ -222,6 +241,7 @@ the Owner approves "Replace the key of <node>" with a passkey in the Hub
 		},
 	}
 	certify.Flags().StringVar(&certifyOptions.inventory, "inventory", "", "Inventory declaring both execution channels (otherwise one conventional inventory file is selected)")
+	certify.Flags().StringVar(&certifyOptions.candidateSpec, "candidate-spec", "", "Relocation candidate this member was admitted under with admit-member --candidate-spec, while Home still runs the current StackSpec")
 	certify.Flags().StringVar(&certifyOptions.output, "output", "", "Additional workspace-confined certificate output to relay to the member")
 	certify.Flags().DurationVar(&certifyOptions.validFor, "valid-for", fleetmember.DefaultEvidenceKeyValidity, "Certificate validity (at most 2160h)")
 	revokeOptions := fleetRevokeMemberKeyOptions{}
@@ -315,9 +335,32 @@ func runFleetAdmitMember(cmd *cobra.Command, deps fleetMemberCommandDeps, option
 	if err != nil {
 		return err
 	}
+	mutate := deps.mutate
+	if options.candidateSpec == "" {
+		if options.capability != "" {
+			return errors.New("--capability admits a relocation candidate only; pass --candidate-spec")
+		}
+		if mutate, err = fleetMemberDocumentMutation(deps, workspace); err != nil {
+			return err
+		}
+	} else if strings.TrimSpace(options.output) != "" {
+		// certify-member-key and relocate-finish read this admission from
+		// Home's own record, so it must be stored there.
+		return errors.New("an admission of a relocation candidate is kept in Home's member record; omit --output and relay the reported admissionPath")
+	}
 	var result fleetMemberAdmissionResult
-	err = deps.mutate(workspace, "fleet admit-member", func() error {
-		spec, inventory, inventoryPath, resolved, err := compileFleetPlan(workspace, options.inventory, "fleet admit-member")
+	err = mutate(workspace, "fleet admit-member", func() error {
+		var (
+			spec, inventory []byte
+			inventoryPath   string
+			resolved        architecturev2.Result
+			err             error
+		)
+		if options.candidateSpec == "" {
+			spec, inventory, inventoryPath, resolved, err = compileFleetPlan(workspace, options.inventory, "fleet admit-member")
+		} else {
+			spec, inventory, inventoryPath, resolved, err = compileRelocationMemberPlan(cmd, workspace, owner, node, options)
+		}
 		if err != nil {
 			return err
 		}
@@ -485,13 +528,17 @@ func runFleetCertifyMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, r
 			return err
 		}
 	}
+	mutate, err := fleetMemberDocumentMutation(deps, workspace)
+	if err != nil {
+		return err
+	}
 	// The workspace lock is taken for each step and released during the
 	// Owner's step-up wait for a key replacement; the Owner custody, the plan
 	// and the pin are read again after it.
 	commit, err := identity.CertifyHomeMemberKey(commandContext(cmd), workspace, identity.HomeMemberKeyCertification{
 		Request: raw,
 		Locked: func(step func() error) error {
-			return deps.mutate(workspace, "fleet certify-member-key", step)
+			return mutate(workspace, "fleet certify-member-key", step)
 		},
 		Certify: func(now time.Time) (fleetmember.EvidenceKeyCertificate, error) {
 			owner, err := localevidence.LoadOwnerCustody(workspace)
@@ -502,7 +549,12 @@ func runFleetCertifyMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, r
 			if err != nil {
 				return fleetmember.EvidenceKeyCertificate{}, err
 			}
-			_, _, _, resolved, err := compileFleetPlan(workspace, options.inventory, "fleet certify-member-key")
+			var resolved architecturev2.Result
+			if options.candidateSpec == "" {
+				_, _, _, resolved, err = compileFleetPlan(workspace, options.inventory, "fleet certify-member-key")
+			} else {
+				resolved, err = compileAdmittedRelocationPlan(workspace, raw, options)
+			}
 			if err != nil {
 				return fleetmember.EvidenceKeyCertificate{}, err
 			}
@@ -592,39 +644,21 @@ func runFleetUpdatePlan(cmd *cobra.Command, deps fleetMemberCommandDeps, admissi
 	if err != nil {
 		return err
 	}
-	verified, err := fleetmember.VerifyPlanUpdate(custody, raw, deps.now())
-	if err != nil {
-		return err
-	}
 	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
 	if err != nil {
 		return fmt.Errorf("load embedded Architecture v2 authority: %w", err)
 	}
-	resolved, err := service.Resolve(architecturev2.ResolveInput{StackSpec: verified.StackSpec, Inventory: verified.Inventory})
-	if err != nil {
-		return fmt.Errorf("recompile the admitted plan: %w", err)
-	}
-	if err := verified.BindPlan(resolved.Plan); err != nil {
-		return err
-	}
-	// The compare-and-swap expects the CUE-normalized hash of the StackSpec
-	// the held custody admitted, the hash the store compares, so an update
-	// that raced another one never replaces the StackSpec that one stored.
-	heldSpec, err := custody.AdmittedStackSpec()
+	update, err := verifyFleetPlanUpdate(service, custody, raw, deps.now())
 	if err != nil {
 		return err
-	}
-	held, err := service.ValidateStackSpec(heldSpec)
-	if err != nil {
-		return fmt.Errorf("normalize the held admitted StackSpec: %w", err)
 	}
 	specPath, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile)
 	if err != nil {
 		return err
 	}
 	persisted, err := stackspecintent.Persist(stackspecintent.Request{
-		WorkspaceRoot: workspace, SpecPath: specPath, Candidate: verified.StackSpec,
-		ExpectedSpecHash: held.SpecHash, BuildVersion: version, Authority: service,
+		WorkspaceRoot: workspace, SpecPath: specPath, Candidate: update.stackSpec,
+		ExpectedSpecHash: update.heldSpecHash, BuildVersion: version, Authority: service,
 	})
 	if err != nil {
 		return fmt.Errorf("persist the admitted StackSpec: %w", err)
@@ -660,6 +694,53 @@ func runFleetUpdatePlan(cmd *cobra.Command, deps fleetMemberCommandDeps, admissi
 		AdmittedAt:             updated.Admission.IssuedAt.Format(time.RFC3339),
 		EvidenceKeyRequestPath: requestPath, EvidenceKeyID: evidenceKeyID,
 	})
+}
+
+// fleetPlanUpdate is a newer admission of this member whose plan this server
+// recompiled exactly. Nothing is stored yet.
+type fleetPlanUpdate struct {
+	raw       []byte
+	stackSpec []byte
+	specHash  string
+	// heldSpecHash is the CUE-normalized hash of the StackSpec the held
+	// custody admitted, the hash the store compares, so an update that raced
+	// another one never replaces the StackSpec that one stored.
+	heldSpecHash string
+}
+
+func verifyFleetPlanUpdate(service *architecturev2.Service, custody fleetmember.Custody, raw []byte, now time.Time) (fleetPlanUpdate, error) {
+	verified, err := fleetmember.VerifyPlanUpdate(custody, raw, now)
+	if err != nil {
+		return fleetPlanUpdate{}, err
+	}
+	resolved, err := service.Resolve(architecturev2.ResolveInput{StackSpec: verified.StackSpec, Inventory: verified.Inventory})
+	if err != nil {
+		return fleetPlanUpdate{}, fmt.Errorf("recompile the admitted plan: %w", err)
+	}
+	if err := verified.BindPlan(resolved.Plan); err != nil {
+		return fleetPlanUpdate{}, err
+	}
+	admitted, err := service.ValidateStackSpec(verified.StackSpec)
+	if err != nil {
+		return fleetPlanUpdate{}, fmt.Errorf("normalize the admitted StackSpec: %w", err)
+	}
+	held, err := heldFleetSpecHash(service, custody)
+	if err != nil {
+		return fleetPlanUpdate{}, err
+	}
+	return fleetPlanUpdate{raw: raw, stackSpec: verified.StackSpec, specHash: admitted.SpecHash, heldSpecHash: held}, nil
+}
+
+func heldFleetSpecHash(service *architecturev2.Service, custody fleetmember.Custody) (string, error) {
+	spec, err := custody.AdmittedStackSpec()
+	if err != nil {
+		return "", err
+	}
+	held, err := service.ValidateStackSpec(spec)
+	if err != nil {
+		return "", fmt.Errorf("normalize the held admitted StackSpec: %w", err)
+	}
+	return held.SpecHash, nil
 }
 
 func runFleetImportMemberKey(cmd *cobra.Command, deps fleetMemberCommandDeps, certificatePath string) error {
@@ -699,6 +780,166 @@ func compileFleetPlan(workspace, inventoryFlag, operation string) ([]byte, []byt
 	if err != nil {
 		return nil, nil, "", architecturev2.Result{}, err
 	}
+	return compileFleetPlanFor(workspace, spec, inventoryFlag, operation, false)
+}
+
+// fleetMemberDocumentMutation is the lifecycle lock Home issues a member
+// document under. While Home holds the source of a relocation, every ordinary
+// mutation is refused. The destination or its unwind still needs a member
+// admission and certificate then, and issuing one changes no runtime, StackSpec
+// or plan, so it runs under exactly the lease of that held export.
+func fleetMemberDocumentMutation(deps fleetMemberCommandDeps, workspace string) (func(string, string, func() error) error, error) {
+	operation, held, err := backuplifecycle.HeldApplicationTransferSource(workspace)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
+		return deps.mutate, nil
+	}
+	return func(workspace, command string, execute func() error) error {
+		join, err := currentLifecycleMutationJoin(command)
+		if err != nil {
+			return err
+		}
+		return lifecyclemutation.WithSnapshotMutation(workspace, join, operation, execute)
+	}, nil
+}
+
+// compileRelocationMemberPlan compiles the plan a member is admitted under
+// while Home still runs the current StackSpec. The candidate must be exactly
+// the relocation of that StackSpec onto the member; a managed Home needs the
+// Homelab capability that names these candidate bytes.
+func compileRelocationMemberPlan(cmd *cobra.Command, workspace string, owner localevidence.OwnerCustody, node string, options fleetAdmitMemberOptions) ([]byte, []byte, string, architecturev2.Result, error) {
+	fail := func(err error) ([]byte, []byte, string, architecturev2.Result, error) {
+		return nil, nil, "", architecturev2.Result{}, err
+	}
+	raw, err := readAdvancedRegular(resolvePathFromWorkDir(workspace, options.candidateSpec), maxAdvancedCandidateBytes, "relocation candidate StackSpec")
+	if err != nil {
+		return fail(err)
+	}
+	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
+	if err != nil {
+		return fail(fmt.Errorf("load embedded Architecture v2 authority: %w", err))
+	}
+	candidate, err := service.ValidateStackSpec(raw)
+	if err != nil {
+		return fail(err)
+	}
+	current, err := currentApplicationTransferIntent(workspace)
+	if err != nil {
+		return fail(err)
+	}
+	if _, err = proveApplicationRelocation(current.Canonical, candidate.CanonicalStackSpec, node); err != nil {
+		return fail(err)
+	}
+	spec, inventory, inventoryPath, resolved, err := compileFleetPlanFor(workspace, candidate.CanonicalStackSpec, options.inventory, "fleet admit-member", true)
+	if err != nil {
+		return fail(err)
+	}
+	stackID, err := applicationTransferPlanStackID(resolved.CanonicalPlan)
+	if err != nil {
+		return fail(err)
+	}
+	if err = admitApplicationTransferReceive(cmd, workspace, stackID, applicationTransferReceiveAdmit, owner.OwnerRef, candidate.SpecHash); err != nil {
+		return fail(err)
+	}
+	return spec, inventory, inventoryPath, resolved, nil
+}
+
+// compileAdmittedRelocationPlan is the plan certify-member-key binds a
+// certificate to while Home still runs the StackSpec before the relocation: the
+// one of Home's own signed admission of that candidate, never a new one.
+func compileAdmittedRelocationPlan(workspace string, rawRequest []byte, options fleetCertifyMemberKeyOptions) (architecturev2.Result, error) {
+	if options.inventory != "" {
+		return architecturev2.Result{}, errors.New("--candidate-spec certifies the plan of Home's admission; omit --inventory")
+	}
+	request, err := fleetmember.DecodeEvidenceKeyRequest(rawRequest)
+	if err != nil {
+		return architecturev2.Result{}, err
+	}
+	raw, err := readAdvancedRegular(resolvePathFromWorkDir(workspace, options.candidateSpec), maxAdvancedCandidateBytes, "relocation candidate StackSpec")
+	if err != nil {
+		return architecturev2.Result{}, err
+	}
+	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
+	if err != nil {
+		return architecturev2.Result{}, fmt.Errorf("load embedded Architecture v2 authority: %w", err)
+	}
+	candidate, err := service.ValidateStackSpec(raw)
+	if err != nil {
+		return architecturev2.Result{}, err
+	}
+	admitted, found, err := admittedMemberPlan(workspace, request.Member.NodeRef, service)
+	if err != nil {
+		return architecturev2.Result{}, err
+	}
+	if !found || admitted.specHash != candidate.SpecHash {
+		return architecturev2.Result{}, fmt.Errorf("home did not admit node %q under this relocation candidate; run fleet admit-member --candidate-spec first", request.Member.NodeRef)
+	}
+	return admitted.result, nil
+}
+
+// admittedMember is the plan of the admission Home last signed for a member.
+type admittedMember struct {
+	specHash  string
+	stackSpec []byte
+	inventory []byte
+	result    architecturev2.Result
+}
+
+func admittedMemberPlan(workspace, node string, service *architecturev2.Service) (admittedMember, bool, error) {
+	_, keyID, _, err := localevidence.OwnerVerificationKey(workspace)
+	if err != nil {
+		return admittedMember{}, false, err
+	}
+	verified, found, err := readRecordedMemberAdmission(workspace, keyID, node)
+	if err != nil || !found {
+		return admittedMember{}, false, err
+	}
+	spec, err := service.ValidateStackSpec(verified.StackSpec)
+	if err != nil {
+		return admittedMember{}, false, fmt.Errorf("normalize the admitted StackSpec: %w", err)
+	}
+	resolved, err := service.Resolve(architecturev2.ResolveInput{StackSpec: verified.StackSpec, Inventory: verified.Inventory})
+	if err != nil {
+		return admittedMember{}, false, fmt.Errorf("recompile the admitted plan: %w", err)
+	}
+	if err := verified.BindPlan(resolved.Plan); err != nil {
+		return admittedMember{}, false, err
+	}
+	return admittedMember{specHash: spec.SpecHash, stackSpec: verified.StackSpec, inventory: verified.Inventory, result: resolved}, true, nil
+}
+
+// readRecordedMemberAdmission reads the admission Home last signed for node
+// from Home's own record. Its window bounded the member's join; here only its
+// integrity counts.
+func readRecordedMemberAdmission(workspace, homeKeyID, node string) (fleetmember.Verified, bool, error) {
+	if !fleetmember.ValidMemberRef(node) {
+		return fleetmember.Verified{}, false, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(fleetMemberAdmissionRoot), node+".json")) // #nosec G304 -- fixed Home record of a validated node ref
+	if errors.Is(err, os.ErrNotExist) {
+		return fleetmember.Verified{}, false, nil
+	}
+	if err != nil {
+		return fleetmember.Verified{}, false, fmt.Errorf("read the member admission: %w", err)
+	}
+	var head fleetmember.Admission
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return fleetmember.Verified{}, false, fmt.Errorf("decode the member admission: %w", err)
+	}
+	verified, err := fleetmember.Verify(raw, homeKeyID, head.IssuedAt)
+	if err != nil {
+		return fleetmember.Verified{}, false, fmt.Errorf("verify the member admission: %w", err)
+	}
+	return verified, verified.Admission.Member.NodeRef == node, nil
+}
+
+// compileFleetPlanFor compiles spec with the shared Inventory of the persisted
+// generation. For a relocation candidate that is the Inventory Home's current
+// plan was generated from, with the bindings of the StackSpec carried over, so
+// the admitted plan differs only in the placement.
+func compileFleetPlanFor(workspace string, spec []byte, inventoryFlag, operation string, relocation bool) ([]byte, []byte, string, architecturev2.Result, error) {
 	inventory, inventoryPath, err := locateArchitectureV2Inventory(workspace, inventoryFlag)
 	if err != nil {
 		return nil, nil, "", architecturev2.Result{}, err
@@ -709,6 +950,11 @@ func compileFleetPlan(workspace, inventoryFlag, operation string) ([]byte, []byt
 	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
 	if err != nil {
 		return nil, nil, "", architecturev2.Result{}, fmt.Errorf("load embedded Architecture v2 authority: %w", err)
+	}
+	if relocation {
+		if inventory, err = inventoryForRelocation(service, spec, inventory); err != nil {
+			return nil, nil, "", architecturev2.Result{}, err
+		}
 	}
 	if strings.TrimSpace(inventoryFlag) == "" {
 		// A read such as `stackkit plan` records a new free-space sample. The

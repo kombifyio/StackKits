@@ -388,5 +388,40 @@ AppModuleV3: foundation.#AppModuleV3 & {
 		traits: {
 			hostNetwork: true
 		}
+	}, {
+		// On a Home node unless lan-discovery is false: browses mDNS on the
+		// host network and publishes on a socket only Home Assistant mounts.
+		id:               "lan-discovery"
+		role:             "application"
+		lifecycle:        "daemon"
+		enabledBySetting: "lan-discovery"
+		image:            foundation.AppModuleV3CatalogImages["stackkits-home-assistant-runtime"]["home-assistant"]
+		dependsOn: ["home-assistant"]
+		environment: {}
+		secretEnvironment: {}
+		volumes: [{
+			id:         "lan-discovery-socket"
+			target:     "/run/kombify-lan-discovery"
+			class:      "cache"
+			backup:     false
+			sharedFrom: {componentRef: "home-assistant", volumeRef: "lan-discovery-socket"}
+		}]
+		networks: []
+		health: {
+			kind: "command"
+			command: ["/bin/sh", "-ec", "kill -0 1 && test -S /run/kombify-lan-discovery/discovery.sock"]
+			startInterval: "5s"
+		}
+		resources: {memoryLimit: "128m", memoryReservation: "32m"}
+		security: {
+			user:        "1000:1000"
+			capDrop:     ["ALL"]
+			securityOpt: ["no-new-privileges:true"]
+			readOnly:    true
+		}
+		labels: {}
+		traits: {
+			hostNetwork: true
+		}
 	}]
 }

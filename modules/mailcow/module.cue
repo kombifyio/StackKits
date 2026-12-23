@@ -235,7 +235,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "sogo-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/sogo"
-			tag:      "5.12.13-1@sha256:f6b085494f4582ec069f529d9dd367c0d61134576bbf6bfe4103a5f97671901f"
+			tag:      "5.12.14-1@sha256:38a7243e4b2c43fb48c67150cf1458bc7e3038c4135799bff1b857ef9d8ebab9"
 			required: false
 			status:   "implemented"
 
@@ -275,7 +275,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "php-fpm-mailcow"
 			type:     "application"
 			image:    "ghcr.io/mailcow/phpfpm"
-			tag:      "8.5.13-1@sha256:3df21d841215b3f2838ac77534e1f61a2e5eafd3ecf7f2a615cf547ad8228bfc"
+			tag:      "8.5.14-1@sha256:16475490e9539ae9edeb7edbb3cc6d677c33c3e980a8d79ba170c935fa7c6e8c"
 			required: false
 			status:   "implemented"
 

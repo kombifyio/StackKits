@@ -516,6 +516,9 @@ type FederationLinkBindingPolicy struct {
 	RequirementsHash      string
 	BindingHash           string
 	BridgeContractHash    string
+	// LinkContractHash covers the binding without its StackSpec
+	// (resolvedplan.ComputeFederationLinkContractHash).
+	LinkContractHash string
 	// IssuedAt is the binding's provenance; the binding has no validity
 	// window, the link lease bounds the link.
 	IssuedAt string
@@ -582,6 +585,10 @@ func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string,
 	if _, err := time.Parse(time.RFC3339Nano, issuedAt); err != nil || evaluatedAt.IsZero() {
 		return FederationLinkPolicy{}, fail(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings.inter-site-link.issuedAt", "binding issue time or evaluation time is unreadable")
 	}
+	linkContractHash, err := resolvedplan.ComputeFederationLinkContractHash(resolvedplan.ExternalFederationLinkBinding(binding))
+	if err != nil {
+		return FederationLinkPolicy{}, wrap(ErrInvalidPlan, "federationLinkArtifact.planInputs.externalFederationLinkBindings", "hash the exact link contract", err)
+	}
 	get := func(body map[string]any, field string) string {
 		value, _ := body[field].(string)
 		return value
@@ -615,7 +622,7 @@ func ValidateFederationLinkExecutorArtifact(raw []byte, siteRef, nodeRef string,
 			BindingRef: get(binding, "bindingRef"), FabricRef: get(binding, "fabricRef"),
 			CustodyAttestationRef: get(binding, "custodyAttestationRef"), RequirementsHash: get(binding, "requirementsHash"),
 			BindingHash: get(binding, "bindingHash"), BridgeContractHash: get(binding, "bridgeContractHash"),
-			IssuedAt: issuedAt,
+			LinkContractHash: linkContractHash, IssuedAt: issuedAt,
 		},
 	}, nil
 }

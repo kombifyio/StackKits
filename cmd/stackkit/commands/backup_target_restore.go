@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
-	"filippo.io/age"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/docker"
 	"github.com/kombifyio/stackkits/internal/fleetmember"
@@ -20,6 +20,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
+	"github.com/kombifyio/stackkits/internal/siteaddress"
 	"github.com/spf13/cobra"
 )
 
@@ -34,6 +35,17 @@ const (
 type homeRestoreOptions struct {
 	approved, preview, nothingRemoved bool
 	copyID, keyFile                   string
+	// openedWithRecoveryKey spends nothing of that key, but ends a recovery
+	// code that was issued for the lost server.
+	openedWithRecoveryKey bool
+}
+
+// homeRestorePlace is where a lost home is read back from.
+type homeRestorePlace struct {
+	source hostdrive.HomeSource
+	// command names the lifecycle operation; name and filesOnly complete the
+	// messages about this place.
+	command, name, filesOnly string
 }
 
 // homeRestoreResult says before the restore what a copy brings back, and
@@ -141,96 +153,134 @@ func runBackupTargetRestore(cmd *cobra.Command, options homeRestoreOptions) erro
 	if err := requireDriveAccess(); err != nil {
 		return err
 	}
-	ctx := commandContext(cmd)
 	store, clean, err := restoreStore(cmd, options.keyFile)
 	if err != nil {
 		return err
 	}
 	defer clean()
-	homes, err := store.Homes(ctx, kopiaImage())
+	options.openedWithRecoveryKey = options.keyFile != ""
+	result, err := restoreHomeFrom(cmd, homeRestorePlace{source: store, command: "backup target restore", name: "this store",
+		filesOnly: "the copies in this store hold the data only, without the settings and keys of the server; no server can be built from them"}, options)
 	if err != nil {
-		return fmt.Errorf("the copies in this store cannot be read: %w", err)
+		return err
 	}
-	result := homeRestoreResult{State: homeRestoreFound}
+	return writeCommandResult(cmd, cmd.CommandPath(), result)
+}
+
+// restoreHomeFrom shows what a place holds and, when the owner approved it,
+// builds the home on this server.
+func restoreHomeFrom(cmd *cobra.Command, place homeRestorePlace, options homeRestoreOptions) (homeRestoreResult, error) {
+	ctx, result := commandContext(cmd), homeRestoreResult{State: homeRestoreFound}
+	homes, err := place.source.Homes(ctx, kopiaImage())
+	if err != nil {
+		return result, fmt.Errorf("the copies in %s cannot be read: %w", place.name, err)
+	}
 	for _, home := range homes {
 		result.Copies = append(result.Copies, homeRestoreCopy{ID: home.CopyID, At: home.CopiedAt, Restorable: !home.RecordedAt.IsZero()})
 	}
-	index := slices.IndexFunc(result.Copies, func(c homeRestoreCopy) bool {
-		return c.ID == options.copyID || options.copyID == "" && c.Restorable
-	})
-	switch {
-	case len(homes) == 0:
-		return errors.New("this store holds no copy")
-	case index < 0 && options.copyID != "":
-		return errors.New("this store does not hold the copy named with --copy")
-	case index < 0:
-		return errors.New("the copies in this store hold the data only, without the settings and keys of the server; no server can be built from them")
+	index, err := chooseHomeCopy(place, result.Copies, options.copyID)
+	if err != nil {
+		return result, err
 	}
 	home := homes[index]
-	archive, err := home.Record(ctx, store, kopiaImage())
+	archive, err := place.source.Record(ctx, home, kopiaImage())
 	if err != nil {
-		return err
+		return result, err
 	}
 	defer clear(archive)
 	record, err := identity.ReadHomeRecord(archive)
 	if err != nil {
-		return err
+		return result, err
 	}
 	defer record.Clear()
 	root := getWorkDir()
-	memberHere := architectureV2WorkspaceIsMember(root)
-	switch {
-	case memberHere && !record.Manifest.MemberCopy:
-		return errors.New("this copy is of a Home, and a Cloud server does not restore it")
-	case !memberHere && record.Manifest.MemberCopy:
-		return errors.New("this copy is of a Cloud server, and only that Cloud server restores it")
-	}
-	memberNode := ""
-	if record.Manifest.MemberCopy && memberHere {
-		if err := refuseOtherMemberHomelab(root, record.Plan); err != nil {
-			return err
-		}
-		custody, err := fleetmember.LoadCustody(root)
-		if err != nil {
-			return errors.New(otherHomelabRefusal)
-		}
-		memberNode = custody.Binding.NodeRef
-	}
-	volumes, missing, err := homeRestoreVolumes(ctx, store, home, record.Manifest.BackupPolicy, record.Manifest.MemberCopy, memberNode)
+	memberNode, err := admitCopyOnThisServer(root, record)
 	if err != nil {
-		return err
+		return result, err
+	}
+	volumes, missing, err := homeRestoreVolumes(ctx, place, home, record.Manifest.BackupPolicy, record.Manifest.MemberCopy, memberNode)
+	if err != nil {
+		return result, err
 	}
 	if record.Manifest.MemberCopy && len(volumes) == 0 {
-		return errors.New("this copy does not hold the application data of this Cloud server")
+		return result, errors.New("this copy does not hold the application data of this Cloud server")
 	}
-	result.Copy, result.Missing = result.Copies[index], missing
-	result.Copy.StackKitsVersion = record.Manifest.StackKitsVersion
-	if record.Manifest.MemberCopy {
-		result.DoesNotHold = append([]string(nil), record.Manifest.DoesNotHold...)
-	} else {
-		result.DeliverAgain = record.Manifest.WalletItems
-	}
-	for _, volume := range volumes {
-		result.add(volume)
-	}
+	result.describe(index, options.copyID == "", record.Manifest, volumes, missing)
 	if options.preview {
-		return writeCommandResult(cmd, cmd.CommandPath(), result)
+		return result, nil
 	}
 	result.State, result.Copies = homeRestoreRestored, nil
-	err = withLifecycleMutation(root, "backup target restore", func() error {
+	err = withLifecycleMutation(root, place.command, func() error {
 		if record.Manifest.MemberCopy {
-			if err := restoreMemberVolumes(ctx, root, store, home, volumes, cmd.ErrOrStderr()); err != nil {
+			if err := restoreMemberVolumes(ctx, root, place.source, home, volumes, cmd.ErrOrStderr()); err != nil {
 				return err
 			}
 			result.NextSteps = []string{"stackkit generate", "stackkit apply"}
 			return nil
 		}
-		return restoreHome(ctx, root, store, home, record, volumes, options, &result, cmd.ErrOrStderr())
+		return restoreHome(ctx, root, place.source, home, record, volumes, options, &result, cmd.ErrOrStderr())
 	})
-	if err != nil {
-		return err
+	return result, err
+}
+
+// chooseHomeCopy returns the index of the copy named with --copy, or of the
+// newest one that holds a whole home.
+func chooseHomeCopy(place homeRestorePlace, copies []homeRestoreCopy, copyID string) (int, error) {
+	index := slices.IndexFunc(copies, func(c homeRestoreCopy) bool {
+		return c.ID == copyID || copyID == "" && c.Restorable
+	})
+	switch {
+	case len(copies) == 0:
+		return index, fmt.Errorf("%s holds no copy", place.name)
+	case index < 0 && copyID != "":
+		return index, fmt.Errorf("%s does not hold the copy named with --copy", place.name)
+	case copyID != "" && !copies[index].Restorable:
+		return index, errors.New("the copy named with --copy holds the data only, without the settings and keys of the server; --preview without --copy shows a whole home when there is one")
+	case index < 0:
+		return index, errors.New(place.filesOnly)
 	}
-	return writeCommandResult(cmd, cmd.CommandPath(), result)
+	return index, nil
+}
+
+// admitCopyOnThisServer refuses a copy that belongs to another kind of server
+// or, on a Cloud member, to another homelab. It returns the node of the member,
+// which is empty at home.
+func admitCopyOnThisServer(root string, record *identity.HomeRecordContents) (string, error) {
+	memberHere := architectureV2WorkspaceIsMember(root)
+	switch {
+	case memberHere && !record.Manifest.MemberCopy:
+		return "", errors.New("this copy is of a Home, and a Cloud server does not restore it")
+	case !memberHere && record.Manifest.MemberCopy:
+		return "", errors.New("this copy is of a Cloud server, and only that Cloud server restores it")
+	case !memberHere:
+		return "", nil
+	}
+	if err := refuseOtherMemberHomelab(root, record.Plan); err != nil {
+		return "", err
+	}
+	custody, err := fleetmember.LoadCustody(root)
+	if err != nil {
+		return "", errors.New(otherHomelabRefusal)
+	}
+	return custody.Binding.NodeRef, nil
+}
+
+// describe says what the chosen copy brings back and what it does not.
+func (r *homeRestoreResult) describe(index int, newestWanted bool, manifest identity.HomeRecordManifest, volumes []homeRestoreVolume, missing []homeRestoreMissing) {
+	r.Copy, r.Missing = r.Copies[index], missing
+	r.Copy.StackKitsVersion = manifest.StackKitsVersion
+	if manifest.MemberCopy {
+		r.DoesNotHold = append([]string(nil), manifest.DoesNotHold...)
+	} else {
+		r.DeliverAgain = manifest.WalletItems
+	}
+	if index != 0 && newestWanted {
+		newest := r.Copies[0].At.Local().Format("2006-01-02 15:04")
+		r.Missing = append(r.Missing, homeRestoreMissing{App: "everything after this copy", Reason: "the newer copy of " + newest + " holds the data only, so the home comes back as it was in the older one"})
+	}
+	for _, volume := range volumes {
+		r.add(volume)
+	}
 }
 
 // restoreStore reads the access to the store from standard input. Without a
@@ -277,16 +327,9 @@ func openStoredRepositoryKey(cmd *cobra.Command, material backupcustody.S3Target
 	if err != nil {
 		return nil, err
 	}
-	// The file the Homelab app hands out also holds the recovery code and words.
-	for _, field := range strings.Fields(secret) {
-		if strings.HasPrefix(field, "AGE-SECRET-KEY-") {
-			secret = field
-			break
-		}
-	}
-	recovery, err := age.ParseHybridIdentity(secret)
+	recovery, err := parseRecoveryIdentity(secret)
 	if err != nil {
-		return nil, errors.New("this is not a recovery key from `stackkit break-glass setup`")
+		return nil, err
 	}
 	sealed, err := backupcustody.GetTargetObject(commandContext(cmd), material, repositoryKeyObject, 64<<10)
 	if errors.Is(err, backupcustody.ErrMissing) {
@@ -302,7 +345,7 @@ var homeRestoreVolumeName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254
 
 // homeRestoreVolumes finds the folder of every volume the lost server backed up
 // and names what the copy does not hold.
-func homeRestoreVolumes(ctx context.Context, store hostdrive.OffsiteStore, home hostdrive.StoredHome, rawPolicy json.RawMessage, memberCopy bool, memberNode string) ([]homeRestoreVolume, []homeRestoreMissing, error) {
+func homeRestoreVolumes(ctx context.Context, place homeRestorePlace, home hostdrive.StoredHome, rawPolicy json.RawMessage, memberCopy bool, memberNode string) ([]homeRestoreVolume, []homeRestoreMissing, error) {
 	// The policy of another release is read by field: only its names count.
 	var document localbackuppolicy.Document
 	if err := json.Unmarshal(rawPolicy, &document); err != nil || len(document.Policy.Source.ManagedVolumeNames) == 0 {
@@ -320,35 +363,15 @@ func homeRestoreVolumes(ctx context.Context, store hostdrive.OffsiteStore, home 
 	separate := separatePhotoLibraries(document.Policy)
 	if len(separate) != 0 {
 		var err error
-		if libraries, err = store.Photos(ctx, kopiaImage()); err != nil {
-			return nil, nil, fmt.Errorf("the photos in this store cannot be read: %w", err)
+		if libraries, err = place.source.Photos(ctx, home, kopiaImage()); err != nil {
+			return nil, nil, fmt.Errorf("the photos in %s cannot be read: %w", place.name, err)
 		}
 	}
-	names := slices.Clone(source.ManagedVolumeNames)
-	for _, volume := range source.ApplicationVolumes {
-		// A Cloud member's copy restores only the managed names, each of which
-		// admitMemberCopyVolumes has checked.
-		if !memberCopy && !slices.Contains(names, volume.VolumeName) {
-			names = append(names, volume.VolumeName)
-		}
-	}
-	for _, name := range names {
+	for _, name := range homeRestoreVolumeNames(source, memberCopy) {
 		if !homeRestoreVolumeName.MatchString(name) {
 			return nil, nil, errors.New("this copy names a volume no server has")
 		}
-		volume := homeRestoreVolume{app: homeRestoreCore, name: name}
-		volume.project, volume.logicalName, _ = strings.Cut(name, "_")
-		persistent := true
-		if index := slices.IndexFunc(source.ApplicationVolumes, func(v localbackuppolicy.ApplicationVolume) bool { return v.VolumeName == name }); index >= 0 {
-			application := source.ApplicationVolumes[index]
-			project := application.ComposeProject
-			if memberCopy {
-				project = localbackuppolicy.ApplicationComposeProjectName(application.WorkloadRef, memberNode)
-			}
-			volume.app, volume.project, volume.logicalName = application.WorkloadRef, project, application.LogicalName
-			persistent = application.Class == "persistent"
-			volume.photos = application.BackupDataClass == "photos"
-		}
+		volume, persistent := describeHomeRestoreVolume(source, name, memberCopy, memberNode)
 		var found bool
 		if slices.ContainsFunc(separate, func(l hostdrive.Library) bool { return l.Volume == name }) {
 			volume.folder, found = libraries[name]
@@ -361,7 +384,7 @@ func homeRestoreVolumes(ctx context.Context, store hostdrive.OffsiteStore, home 
 		case found:
 			volumes = append(volumes, volume)
 		case volume.photos:
-			missing = append(missing, homeRestoreMissing{App: volume.app, Reason: "the photos are not in this store"})
+			missing = append(missing, homeRestoreMissing{App: volume.app, Reason: "the photos are not in " + place.name})
 		case persistent:
 			missing = append(missing, homeRestoreMissing{App: volume.app, Reason: "the volume " + volume.logicalName + " was not part of the backup"})
 		}
@@ -369,7 +392,45 @@ func homeRestoreVolumes(ctx context.Context, store hostdrive.OffsiteStore, home 
 	if !memberCopy && !slices.ContainsFunc(volumes, homeRestoreVolume.accounts) {
 		return nil, nil, errors.New("this copy does not hold the accounts of the home; nobody could sign in to a server built from it")
 	}
-	// The photos come last, because they can take hours.
+	sortPhotosLast(volumes)
+	return volumes, missing, nil
+}
+
+func homeRestoreVolumeNames(source localbackuppolicy.Source, memberCopy bool) []string {
+	names := slices.Clone(source.ManagedVolumeNames)
+	if memberCopy {
+		// A Cloud member's copy restores only the managed names, each of which
+		// admitMemberCopyVolumes has checked.
+		return names
+	}
+	for _, volume := range source.ApplicationVolumes {
+		if !slices.Contains(names, volume.VolumeName) {
+			names = append(names, volume.VolumeName)
+		}
+	}
+	return names
+}
+
+// describeHomeRestoreVolume says which application a volume belongs to and
+// whether its data had to be in the backup.
+func describeHomeRestoreVolume(source localbackuppolicy.Source, name string, memberCopy bool, memberNode string) (volume homeRestoreVolume, persistent bool) {
+	volume = homeRestoreVolume{app: homeRestoreCore, name: name}
+	volume.project, volume.logicalName, _ = strings.Cut(name, "_")
+	index := slices.IndexFunc(source.ApplicationVolumes, func(v localbackuppolicy.ApplicationVolume) bool { return v.VolumeName == name })
+	if index < 0 {
+		return volume, true
+	}
+	application := source.ApplicationVolumes[index]
+	volume.app, volume.project, volume.logicalName = application.WorkloadRef, application.ComposeProject, application.LogicalName
+	if memberCopy {
+		volume.project = localbackuppolicy.ApplicationComposeProjectName(application.WorkloadRef, memberNode)
+	}
+	volume.photos = application.BackupDataClass == "photos"
+	return volume, application.Class == "persistent"
+}
+
+// sortPhotosLast puts the photos at the end, because they can take hours.
+func sortPhotosLast(volumes []homeRestoreVolume) {
 	slices.SortStableFunc(volumes, func(a, b homeRestoreVolume) int {
 		if a.photos == b.photos {
 			return 0
@@ -379,7 +440,6 @@ func homeRestoreVolumes(ctx context.Context, store hostdrive.OffsiteStore, home 
 		}
 		return 1
 	})
-	return volumes, missing, nil
 }
 
 // admitMemberCopyVolumes admits a member volume only when its name is the one
@@ -443,7 +503,7 @@ func (r *homeRestoreResult) add(volume homeRestoreVolume) {
 // restoreMemberVolumes fills fresh Docker volumes with the applications of a
 // Cloud member. The workspace already holds the join, so nothing of the copy's
 // accounts, settings or keys is installed.
-func restoreMemberVolumes(ctx context.Context, root string, store hostdrive.OffsiteStore, home hostdrive.StoredHome, volumes []homeRestoreVolume, log io.Writer) error {
+func restoreMemberVolumes(ctx context.Context, root string, source hostdrive.HomeSource, home hostdrive.StoredHome, volumes []homeRestoreVolume, log io.Writer) error {
 	if _, err := recoveryDocker(ctx, "volume", "ls", "-q"); err != nil {
 		return fmt.Errorf("the restore needs a running Docker on this server; install Docker and run it again: %w", err)
 	}
@@ -462,16 +522,21 @@ func restoreMemberVolumes(ctx context.Context, root string, store hostdrive.Offs
 		if err != nil {
 			return err
 		}
-		if err := store.RestoreFolder(ctx, volume.folder, folder, kopiaImage(), log); err != nil {
+		if err := source.RestoreFolder(ctx, volume.folder, folder, kopiaImage(), log); err != nil {
 			return fmt.Errorf("the restore did not finish; run the same command again: %w", err)
 		}
 	}
 	return identity.CompleteMemberVolumeRestore(root)
 }
 
-func restoreHome(ctx context.Context, root string, store hostdrive.OffsiteStore, home hostdrive.StoredHome, record *identity.HomeRecordContents, volumes []homeRestoreVolume, options homeRestoreOptions, result *homeRestoreResult, log io.Writer) error {
+func restoreHome(ctx context.Context, root string, source hostdrive.HomeSource, home hostdrive.StoredHome, record *identity.HomeRecordContents, volumes []homeRestoreVolume, options homeRestoreOptions, result *homeRestoreResult, log io.Writer) error {
 	if _, err := recoveryDocker(ctx, "volume", "ls", "-q"); err != nil {
 		return fmt.Errorf("the restore needs a running Docker on this server; install Docker and run it again: %w", err)
+	}
+	// Asked before anything changes: the home cannot start without it.
+	address, err := siteaddress.DiscoverSiteAddress()
+	if err != nil {
+		return fmt.Errorf("this server has no address in its network yet; connect it and run the command again, nothing was changed: %w", err)
 	}
 	names := make([]string, 0, len(volumes))
 	for _, volume := range volumes {
@@ -483,13 +548,13 @@ func restoreHome(ctx context.Context, root string, store hostdrive.OffsiteStore,
 	if err != nil {
 		return err
 	}
-	if err := fillHome(ctx, root, store, home, record, volumes, resumed, options, result, log); err != nil {
+	if err := fillHome(ctx, root, source, home, record, volumes, resumed, address, options, result, log); err != nil {
 		return fmt.Errorf("the restore did not finish; run the same command again: %w", err)
 	}
 	return nil
 }
 
-func fillHome(ctx context.Context, root string, store hostdrive.OffsiteStore, home hostdrive.StoredHome, record *identity.HomeRecordContents, volumes []homeRestoreVolume, resumed string, options homeRestoreOptions, result *homeRestoreResult, log io.Writer) error {
+func fillHome(ctx context.Context, root string, source hostdrive.HomeSource, home hostdrive.StoredHome, record *identity.HomeRecordContents, volumes []homeRestoreVolume, resumed string, address netip.Addr, options homeRestoreOptions, result *homeRestoreResult, log io.Writer) error {
 	accounts := ""
 	for _, volume := range volumes {
 		// Photos already written by an interrupted restore of the same copy stay;
@@ -499,7 +564,7 @@ func fillHome(ctx context.Context, root string, store hostdrive.OffsiteStore, ho
 		if err != nil {
 			return err
 		}
-		if err := store.RestoreFolder(ctx, volume.folder, folder, kopiaImage(), log); err != nil {
+		if err := source.RestoreFolder(ctx, volume.folder, folder, kopiaImage(), log); err != nil {
 			return err
 		}
 		if volume.accounts() {
@@ -512,6 +577,12 @@ func fillHome(ctx context.Context, root string, store hostdrive.OffsiteStore, ho
 	if _, err := localevidence.LoadOwnerCustody(root); err != nil {
 		return fmt.Errorf("the copy does not hold the Owner key of the home: %w", err)
 	}
+	// The names of the home still answer with the address of the lost server.
+	// The certificate authority of the home asks the same resolver before it
+	// issues a certificate, so none would be issued here.
+	if _, _, err := localevidence.RebindBasementLANAddress(root, address); err != nil && !errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing) {
+		return fmt.Errorf("move the names of the home to the address of this server: %w", err)
+	}
 	if !options.nothingRemoved {
 		binding, err := localevidence.LoadOwnerRuntimeBinding(root)
 		if err != nil {
@@ -522,7 +593,7 @@ func fillHome(ctx context.Context, root string, store hostdrive.OffsiteStore, ho
 		}
 	}
 	var err error
-	if result.DevicesEnded, err = identity.EndRestoredAccess(root, options.nothingRemoved, options.keyFile != "", time.Now()); err != nil {
+	if result.DevicesEnded, err = identity.EndRestoredAccess(root, options.nothingRemoved, options.openedWithRecoveryKey, time.Now()); err != nil {
 		return fmt.Errorf("end the restored devices: %w", err)
 	}
 	if err := record.Finish(root, time.Now()); err != nil {

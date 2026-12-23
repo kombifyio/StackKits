@@ -36,7 +36,7 @@ func TransferOperationID(id string) (string, error) {
 	if !digestPattern.MatchString(id) {
 		return "", errors.New("invalid transfer ID")
 	}
-	return "transfer-import." + strings.TrimPrefix(id, "sha256:"), nil
+	return lifecyclemutation.TransferActivationOperationPrefix + strings.TrimPrefix(id, "sha256:"), nil
 }
 
 func DeriveTransferAuthority(workspace string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest, lineage backuplifecycle.AuthorityLineage, operation string, admission TransferAdmission) (Authority, error) {
@@ -48,11 +48,13 @@ func DeriveTransferAuthority(workspace string, plan generationartifact.VerifiedP
 	if err != nil || operation != expectedOperation || !admission.Staged.ContentVerified {
 		return Authority{}, errors.New("transfer requires verified staging and its single-use deterministic operation identity")
 	}
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	// Home is its Owner; the joined Cloud server receives as itself, with the
+	// signer of its own local records.
+	owner, err := localevidence.LoadLocalSigner(workspace)
 	if err != nil {
 		return Authority{}, err
 	}
-	graph, err := DeriveRuntimeRecoveryGraph(workspace, plan, manifest, operation)
+	graph, err := deriveTransferRuntimeGraph(workspace, plan, manifest, operation, owner.Binding.SiteRef, owner.Binding.NodeRef)
 	if err != nil {
 		return Authority{}, err
 	}

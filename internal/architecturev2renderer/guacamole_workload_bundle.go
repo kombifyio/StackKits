@@ -54,17 +54,7 @@ func guacamoleWorkloadRendererSchema() string {
 
 // GuacamoleWorkloadBundleDescriptor is the closed, credential-free runtime
 // artifact accepted by the selected-PaaS executor. OwnerPasswordRef is opaque.
-type GuacamoleWorkloadBundleDescriptor struct {
-	WorkloadRef      string
-	ModuleRef        string
-	Release          string
-	SiteRef          string
-	NodeRef          string
-	InstanceRef      string
-	OwnerPasswordRef string
-	Components       []SelectedPaaSWorkloadComponentDescriptor
-	Route            ApplicationDeliveryRouteDescriptor
-}
+type GuacamoleWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func GuacamoleWorkloadBundleRendererContract() RendererContract {
 	return workloadBundleContract(guacamoleWorkloadTemplateRef, guacamoleWorkloadVersion, guacamoleWorkloadRendererSchema())
@@ -443,4 +433,14 @@ func validateGuacamoleDeliveryInputs(unit RenderUnit, path string) (*application
 		}
 	}
 	return values.Route, connectionXML, nil
+}
+
+func init() {
+	registerApplication(func() Application {
+		renderer := newGuacamoleWorkloadBundleRenderer()
+		return Application{
+			Slug: "guacamole", Name: "Guacamole", WorkloadRef: "remote",
+			contract: renderer.contract, renderer: renderer, parse: ParseGuacamoleWorkloadBundle,
+		}
+	})
 }

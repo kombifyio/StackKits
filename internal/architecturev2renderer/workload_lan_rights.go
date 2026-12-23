@@ -50,10 +50,11 @@ var governedLANRights = map[string]struct {
 // whose IPv6/mDNS discovery requires host interfaces while keeping its control
 // socket strictly bound off LAN/wildcard addresses, or the opt-in private
 // HomeKit Bridge companion whose LAN mDNS and TCP 21064 listener stay bound to
-// one explicit RFC 1918 IPv4 address.
+// one explicit RFC 1918 IPv4 address, or the Home Assistant LAN discovery
+// helper, which only browses mDNS and publishes on a private Unix socket.
 var governedHostNetwork = map[string][]string{
 	speechKitWorkloadModuleID:     {speechKitDiscoveryComponentID},
-	homeAssistantWorkloadModuleID: {homeAssistantMatterServerComponentID, homeAssistantHomeKitComponentID},
+	homeAssistantWorkloadModuleID: {homeAssistantMatterServerComponentID, homeAssistantHomeKitComponentID, homeAssistantLANDiscoveryComponentID},
 }
 
 // validateHostNetwork admits hostNetwork only for its governed components,
@@ -91,6 +92,12 @@ func validateHostNetwork(moduleRef string, component selectedPaaSRuntimeComponen
 		}
 		if len(component.Environment) != 1 || !engine.ValidHomeKitLANIP(component.Environment[homeAssistantHomeKitLANIPEnv]) {
 			return fail(ErrInvalidPlan, path+".hostNetwork", "HomeKit Bridge companion requires only canonical RFC 1918 IPv4 HOMEKIT_LAN_IP")
+		}
+		return nil
+	}
+	if moduleRef == homeAssistantWorkloadModuleID && component.ID == homeAssistantLANDiscoveryComponentID {
+		if !reflect.DeepEqual(component.Volumes, []selectedPaaSRuntimeVolume{homeAssistantLANDiscoverySharedSocketVolume()}) || len(component.Environment) != 0 {
+			return fail(ErrInvalidPlan, path+".hostNetwork", "the LAN discovery helper admits only its shared socket volume and no environment")
 		}
 		return nil
 	}

@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify ya está conectado.",
+      "kombify_unreachable": "No se puede acceder a kombify en este momento. Inténtalo de nuevo en un momento.",
+      "reauth_successful": "kombify vuelve a estar conectado.",
+      "version_unknown": "kombify aún no se ha revisado para Home Assistant {version}. Actualiza kombify o espera a la próxima versión.",
+      "wrong_account": "Esta es otra cuenta de kombify. Inicia sesión con la cuenta a la que está conectada esta casa."
+    },
+    "progress": {
+      "approve": "Abre [este enlace]({link}) o escanea el código QR y comprueba que muestra este código:\n\n**{code}**\n\n{qr_code}\n\nEsta página continúa sola."
+    },
+    "step": {
+      "confirm": {
+        "title": "Conectar kombify",
+        "description": "El Companion de kombify será el asistente de tu casa. Solo tienes que confirmar un código.",
+        "submit": "Continuar"
+      },
+      "not_approved": {
+        "title": "El código no se confirmó",
+        "description": "Caducó o se rechazó. Continúa para obtener uno nuevo.",
+        "submit": "Continuar"
+      },
+      "reauth_confirm": {
+        "title": "Volver a conectar kombify",
+        "description": "La sesión ha terminado o esta casa se quitó en kombify. Confirma un código nuevo para continuar.",
+        "submit": "Continuar"
+      },
+      "sign_in": {
+        "title": "Confirma el código"
+      },
+      "signed_in": {
+        "title": "¿Dónde debe responder el Companion?",
+        "description": "Puedes cambiarlo cuando quieras en Ajustes > Asistentes de voz.",
+        "menu_option_descriptions": {
+          "everywhere": "El Companion será el asistente de esta casa.",
+          "selectable": "Tu asistente actual se mantiene. Eliges el Companion en cada dispositivo."
+        },
+        "menu_options": {
+          "everywhere": "En todos los dispositivos de voz",
+          "selectable": "Solo donde yo lo elija"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "Reconocimiento de voz"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "Voz"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "El Companion no puede responder en este momento."
+    },
+    "kombify_unreachable": {
+      "message": "No se puede acceder a kombify en este momento. Inténtalo de nuevo en un momento."
+    },
+    "sign_in_needed": {
+      "message": "Vuelve a iniciar sesión en kombify."
+    },
+    "version_unknown": {
+      "message": "kombify aún no se ha revisado para Home Assistant {version}. Actualiza kombify o espera a la próxima versión."
+    },
+    "voice_unavailable": {
+      "message": "La voz no está disponible en este momento."
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "El Companion no puede controlar esta casa",
+      "description": "Tu plan de kombify no incluye la conexión de una casa. El Companion sigue respondiendo, pero aquí no puede consultar ni accionar nada. Elige en kombify un plan con esta función."
+    },
+    "home_refused": {
+      "title": "El Companion no puede controlar esta casa",
+      "description": "kombify no ha podido conectar esta casa. El Companion no puede consultar ni accionar nada aquí. kombify lo sigue intentando por su cuenta. Si este aviso no desaparece, elimina kombify en Configuración > Dispositivos y servicios y vuelve a añadirlo."
+    },
+    "home_unreachable": {
+      "title": "Esta casa no está conectada a kombify en este momento",
+      "description": "El Companion no puede consultar ni accionar nada aquí hasta que vuelva la conexión. Comprueba tu conexión a internet. Después, kombify se conecta solo."
+    },
+    "version_unknown": {
+      "title": "kombify no conoce esta versión de Home Assistant",
+      "description": "kombify aún no se ha revisado para Home Assistant {version}. Actualiza kombify o espera a la próxima versión."
+    },
+    "version_states_only": {
+      "title": "kombify está en pausa parcial en esta versión de Home Assistant",
+      "description": "kombify aún no se ha revisado para Home Assistant {version}. Sigue mostrando el estado de tus dispositivos. Hasta entonces quedan en pausa: controlar dispositivos, las páginas de las cámaras, el asistente de kombify con su voz y la búsqueda de dispositivos nuevos. Actualiza kombify o espera a la próxima versión. Mientras tanto, puedes elegir otro asistente para tus dispositivos de voz."
+    }
+  }
+}

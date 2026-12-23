@@ -487,7 +487,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					kind:        "toggle"
 					group:       "access"
 					depth:       "advanced"
-					help:        "Allow local discovery for the selected Matter Server or Apple Home bridge on this home node. Home Assistant stays on its private bridge."
+					help:        "A new Home Assistant on a home node finds devices on the home network unless this setting is explicitly false. Turn it on to add the Matter Server or the Apple Home bridge. Home Assistant stays on its private bridge."
 					default:     false
 					realization: "install"
 				},

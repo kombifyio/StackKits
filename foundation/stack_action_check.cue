@@ -60,14 +60,13 @@ _validServicePlacementWithObservedPlatformID: #ServicePlacementNodeHandoff & {
 	platform: {environment_id: "env-worker-2"}
 }
 
-_validServicePlacementWithKomodoBootstrap: #ServicePlacementNodeHandoff & {
-	name: "komodo-worker"
+_validServicePlacementWithBootstrap: #ServicePlacementNodeHandoff & {
+	name: "worker-3"
 	role: "worker"
 	services: ["whoami"]
 	bootstrap: {
-		komodo_core_address: "https://komodo.example.com"
 		onboarding_ref: {
-			ref:     "platform-onboarding/komodo-worker"
+			ref:     "platform-onboarding/worker-3"
 			version: "v1"
 			scopes: ["platform:node-onboard"]
 			expires_at: "2099-01-01T00:00:00Z"
@@ -76,7 +75,7 @@ _validServicePlacementWithKomodoBootstrap: #ServicePlacementNodeHandoff & {
 			host: "10.0.0.12"
 			user: "root"
 			access_profile_ref: {
-				ref:     "access-profile/komodo-worker"
+				ref:     "access-profile/worker-3"
 				version: "v1"
 				scopes: ["runtime:ssh"]
 				expires_at: "2099-01-01T00:00:00Z"

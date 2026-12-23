@@ -27,7 +27,6 @@ import (
 )
 
 const (
-	upgradeCheckpointComposeArtifactID  = "basement-core-compose-instance-compose-node-main"
 	upgradeCheckpointRuntimeComposePath = ".stackkit/runtime/basement-core/compose.yaml"
 	publicUpgradeAttemptAPIVersion      = "stackkit.upgrade-attempt/v1"
 	publicUpgradeAttemptRoot            = ".stackkit/upgrades/attempts"
@@ -175,16 +174,10 @@ func inspectPublicUpgradeCheckpointAuthority(
 	if stableV08Err == nil {
 		return stableV08, nil
 	}
-	legacy, legacyErr := inspectExactBeta4BackupAuthority(
-		ctx, workspace, specFile, kit, target,
+	return nativeV2BackupAuthority{}, errors.Join(
+		currentErr, attestedErr, stableV012Err, stableV011Err, stableV010Err,
+		stableV09Err, stableV08Err,
 	)
-	if legacyErr != nil {
-		return nativeV2BackupAuthority{}, errors.Join(
-			currentErr, attestedErr, stableV012Err, stableV011Err, stableV010Err,
-			stableV09Err, stableV08Err, legacyErr,
-		)
-	}
-	return legacy, nil
 }
 
 func publicUpgradeOperationID(target releaseindex.Resolution, nonce []byte) string {
@@ -361,11 +354,6 @@ func withPreparedPublicUpgradeCapture(
 ) error {
 	if continuePrepared == nil {
 		return errors.New("prepared public upgrade continuation is required")
-	}
-	if authority.LegacyBeta4 != nil {
-		return withPreparedExactBeta4UpgradeCapture(
-			ctx, workspace, kit, authority, continuePrepared,
-		)
 	}
 	if authority.HistoricalStable != nil {
 		return withPreparedPublishedStableUpgradeCapture(
@@ -928,15 +916,4 @@ func executorRecoveryBinaryPath(platform releaseindex.Platform) string {
 		return "stackkit.exe"
 	}
 	return "stackkit"
-}
-
-// requireBeta4CheckpointGenerationTarget stops a beta.4 bridge upgrade before
-// its checkpoint unless the historical StackSpec uses the compose target.
-// beta.4 generated only Compose; OpenTofu and Terramate installs checkpoint
-// through the current-state path.
-func requireBeta4CheckpointGenerationTarget(target string) error {
-	if target == "compose" {
-		return nil
-	}
-	return fmt.Errorf("upgrade checkpoint: unsupported_state_snapshot: the beta.4 bridge checkpoints only the compose generation target, not %q", target)
 }

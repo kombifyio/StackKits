@@ -27,7 +27,8 @@ type State string
 
 const (
 	// StateCheckpointStarted: the application may be stopped and its
-	// retained copies may be incomplete; live data is unchanged.
+	// retained copies may be incomplete; live data is unchanged unless
+	// LiveDataChanging says otherwise.
 	StateCheckpointStarted State = "checkpoint-started"
 	// StateCheckpointed: retained copies are complete and read back, the
 	// target release is selected, and the application stays stopped until
@@ -108,6 +109,16 @@ type Volume struct {
 	Checkpoint     *Readback `json:"checkpoint,omitempty"`
 }
 
+// DatabaseVerification summarizes the comparison of the exported and the
+// imported database: both sides named exactly these databases and tables with
+// equal rows, objects and accounts.
+type DatabaseVerification struct {
+	Databases int64  `json:"databases"`
+	Tables    int64  `json:"tables"`
+	Rows      int64  `json:"rows"`
+	Summary   string `json:"summary"`
+}
+
 type Record struct {
 	APIVersion     string `json:"apiVersion"`
 	OperationID    string `json:"operationId"`
@@ -118,10 +129,17 @@ type Record struct {
 	NodeRef        string `json:"nodeRef"`
 	ComposeProject string `json:"composeProject"`
 	EntryComponent string `json:"entryComponent"`
-	PriorRelease   string `json:"priorRelease"`
-	PriorImage     Image  `json:"priorImage"`
-	TargetRelease  string `json:"targetRelease"`
-	TargetImage    Image  `json:"targetImage"`
+	// ComponentRef names the companion database or cache a guided move takes
+	// to another version. PriorRelease, PriorImage, TargetRelease and
+	// TargetImage are then that component's; empty for a release of the
+	// application itself.
+	ComponentRef string `json:"componentRef,omitempty"`
+	// DatabaseProduct is the product of that component.
+	DatabaseProduct string `json:"databaseProduct,omitempty"`
+	PriorRelease    string `json:"priorRelease"`
+	PriorImage      Image  `json:"priorImage"`
+	TargetRelease   string `json:"targetRelease"`
+	TargetImage     Image  `json:"targetImage"`
 	// TargetUntested marks a target outside the catalog's tested releases,
 	// accepted explicitly by the owner.
 	TargetUntested bool `json:"targetUntested,omitempty"`
@@ -140,6 +158,14 @@ type Record struct {
 	PlanHash         string   `json:"planHash"`
 	KopiaHelperImage string   `json:"kopiaHelperImage"`
 	Volumes          []Volume `json:"volumes"`
+	// LiveDataChanging is recorded before a guided move writes the new
+	// database into the live volume. From then on an incomplete checkpoint is
+	// never released: only its retained copies hold the prior data, so it is
+	// rolled back.
+	LiveDataChanging bool `json:"liveDataChanging,omitempty"`
+	// DatabaseVerification is what the guided move compared between the prior
+	// and the new database before it replaced the live volume.
+	DatabaseVerification *DatabaseVerification `json:"databaseVerification,omitempty"`
 	// RuntimeFiles are the private runtime files of a native installation
 	// (the Marketplace) retained beside its volumes and restored with them.
 	RuntimeFiles []RuntimeFile `json:"runtimeFiles,omitempty"`
@@ -159,7 +185,7 @@ func (record Record) Open() bool {
 func ValidOperationID(id string) bool { return operationPattern.MatchString(id) }
 
 var transitions = map[State][]State{
-	StateCheckpointStarted: {StateCheckpointStarted, StateCheckpointed, StateAbandoned},
+	StateCheckpointStarted: {StateCheckpointStarted, StateCheckpointed, StateAbandoned, StateRollbackStarted},
 	StateCheckpointed:      {StateRollbackStarted, StateFinalized},
 	StateRollbackStarted:   {StateRollbackStarted, StateRolledBack},
 	StateRolledBack:        {StateFinalized},
@@ -175,7 +201,62 @@ func CanAdvance(from, next State) bool {
 	return false
 }
 
+// CanAdvanceTo reports whether this record may move to next. A checkpoint whose
+// guided move began to replace the live data can only complete or roll back;
+// one that did not has nothing to roll back and is released.
+func (record Record) CanAdvanceTo(next State) bool {
+	if record.State == StateCheckpointStarted {
+		if record.LiveDataChanging && (next == StateAbandoned || next == StateCheckpointStarted) {
+			return false
+		}
+		if !record.LiveDataChanging && next == StateRollbackStarted {
+			return false
+		}
+	}
+	return CanAdvance(record.State, next)
+}
+
+// ReleasedComponent is the component whose image the operation changes.
+func (record Record) ReleasedComponent() string {
+	if record.ComponentRef != "" {
+		return record.ComponentRef
+	}
+	return record.EntryComponent
+}
+
+var componentRefPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+
+func (record Record) validateDatabaseMove() error {
+	if record.ComponentRef == "" {
+		if record.DatabaseProduct != "" || record.LiveDataChanging || record.DatabaseVerification != nil {
+			return errors.New("applicationrelease: only a companion move carries database facts")
+		}
+		return nil
+	}
+	if !componentRefPattern.MatchString(record.ComponentRef) || record.ComponentRef == record.EntryComponent || record.DatabaseProduct == "" ||
+		!record.TargetUntested || len(record.RuntimeFiles) != 0 ||
+		record.PriorImage.PlatformManifestDigest != "" || record.TargetImage.PlatformManifestDigest != "" {
+		return errors.New("applicationrelease: companion move is incomplete")
+	}
+	if record.LiveDataChanging && record.DatabaseVerification == nil {
+		return errors.New("applicationrelease: live data changes only after the new database was compared")
+	}
+	if verified := record.DatabaseVerification; verified != nil && (verified.Databases < 1 || verified.Tables < 0 || verified.Rows < 0 || verified.Summary == "") {
+		return errors.New("applicationrelease: database verification is incomplete")
+	}
+	// Live data may change only while every retained copy is read back.
+	for _, volume := range record.Volumes {
+		if record.LiveDataChanging && volume.Checkpoint == nil {
+			return errors.New("applicationrelease: live data changes only after its checkpoint was read back")
+		}
+	}
+	return nil
+}
+
 func (record Record) validate() error {
+	if err := record.validateDatabaseMove(); err != nil {
+		return err
+	}
 	if record.RunningIntent != nil && (!releaseIntentServicePattern.MatchString(record.RunningIntent.ServiceKey) ||
 		record.RunningIntent.Revision == 0 || !platformManifestPattern.MatchString(record.RunningIntent.Digest)) {
 		return errors.New("applicationrelease: invalid running intent binding")

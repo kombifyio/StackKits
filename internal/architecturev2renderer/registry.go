@@ -571,12 +571,23 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 	if err != nil {
 		return nil, err
 	}
+	unit, companions, err := companionReleaseUnit(unit)
+	if err != nil {
+		return nil, err
+	}
 	outputs, err := renderer.RenderUnit(ctx, unit)
 	if err != nil {
 		return nil, wrap(ErrRendererFailure, unit.moduleID+"/"+unit.id+"/"+unit.instanceID, "renderer returned an error", err)
 	}
+	// The companions come last: the entry override checks a bundle that is
+	// otherwise the renderer's own.
 	if override != nil {
 		if outputs, err = withEntryReleaseOverride(unit, *override, outputs); err != nil {
+			return nil, err
+		}
+	}
+	if len(companions) != 0 {
+		if outputs, err = withCompanionReleaseOverrides(unit, companions, outputs); err != nil {
 			return nil, err
 		}
 	}

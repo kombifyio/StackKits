@@ -29,7 +29,7 @@ _architectureV2EnteMuseumImage: {ref: "ghcr.io/ente/server:163f45c26f130090abed0
 _architectureV2EntePostgresImage: {ref: "docker.io/library/postgres:17.6-alpine", digest: "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"}
 _architectureV2EnteS3Image: {ref: "docker.io/versity/versitygw:v1.0.15", digest: "sha256:19149f23f9ccf8fd37ed65ef9d2279b6e558e5e4cc78049531c3f1848b740d46"}
 
-_architectureV2PrivateAIImage: {ref: "ghcr.io/open-webui/open-webui:v0.11.3", digest: "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"}
+_architectureV2PrivateAIImage: {ref: "ghcr.io/open-webui/open-webui:v0.14.3", digest: "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"}
 
 // AnythingLLM (MIT) is the chat alternative of Private AI (owner decision
 // 2026-09-27). Release 1.16.2, multi-arch index digest (amd64, arm64).
@@ -103,7 +103,7 @@ _architectureV2PaperlessValkeyImage: {ref: "docker.io/valkey/valkey:9-alpine", d
 // Pterodactyl (ADR-0043) is the single Game platform version authority. The
 // Panel and Wings releases are the upstream pair; MariaDB and Valkey follow
 // the upstream Panel Compose example and are pinned independently.
-_architectureV2PterodactylPanelImage: {ref: "ghcr.io/pterodactyl/panel:v1.15.1", digest: "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2"}
+_architectureV2PterodactylPanelImage: {ref: "ghcr.io/pterodactyl/panel:v1.15.3", digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"}
 _architectureV2PterodactylWingsImage: {ref: "ghcr.io/pterodactyl/wings:v1.13.3", digest: "sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c"}
 _architectureV2PterodactylDatabaseImage: {ref: "docker.io/library/mariadb:11.8", digest: "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"}
 _architectureV2PterodactylCacheImage: {ref: "docker.io/valkey/valkey:8.1-alpine", digest: "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"}
@@ -126,7 +126,7 @@ _architectureV2RoundcubeImage: {ref: "docker.io/roundcube/roundcubemail:1.6.19-a
 
 // Stalwart Mail Server is the own-mail-server default (ADR-0046). The pin is
 // the official v0.16 multi-arch index (amd64 and arm64 included).
-_architectureV2StalwartImage: {ref: "docker.io/stalwartlabs/stalwart:v0.16.23", digest: "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592"}
+_architectureV2StalwartImage: {ref: "docker.io/stalwartlabs/stalwart:v0.16.27", digest: "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"}
 
 // The governed Stalwart entrypoint (ADR-0046): it writes the data-store
 // pointer, binds the custody password to the recovery administrator and, on
@@ -8882,7 +8882,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/private-ai/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:4080f37c76ff7495451e2461088164ec99cc5bd88bf460b722a2208e950e7777"
+			contractHash: "sha256:3fe19baedf435896a8dd88218cfb956fed37c52fb7763508a4a0853319a75ee4"
 			publicInputRefs: ["delivery-route", "companions", "kombify-connector", "model-pack-general", "model-pack-coding", "model-pack-vision", "model-size", "external-provider"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -10896,7 +10896,7 @@ _architectureV2Modules: list.Concat([[
 			id: "stalwart", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/stalwart/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:6dcabfec2518b0b1df5db0bdbf280ffa8185348b68cc6d714ca3a2dfd7f7d868"
+			contractHash: "sha256:1c36abc7d690642ab6995a16cba216bb10884a3fa9d6110942e298f41be629ad"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: ["admin-password"]
@@ -11068,7 +11068,7 @@ _architectureV2Modules: list.Concat([[
 			id: "pterodactyl", kind: "native-config", rendererRef: "stackkit"
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/pterodactyl/bundle/v1.json", version: "1.0.0"
-			contractHash: "sha256:a4eeeece20a25a8a41e3bacc209b4dbbe1d3ff6e6bfd56c9326ac057a4463769"
+			contractHash: "sha256:1a3a6d0bc2b566159b27eceb2230420451630fed52232d5013c41f6834561447"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}]
 			secretInputRefs: _architectureV2PterodactylSecretSlots
@@ -12823,6 +12823,29 @@ _architectureV2Modules: list.Concat([[
 					]
 				}
 				resources: {memoryLimit: "128m", memoryReservation: "32m"}
+			}, {
+				// On a Home node unless lan-discovery is false. Browses a
+				// closed list of mDNS service types on the host network and
+				// publishes them on a socket only Home Assistant mounts; the
+				// renderer binds its fixed program.
+				id: "lan-discovery", role: "application", lifecycle: "daemon"
+				enabledBySetting: "lan-discovery"
+				image: {
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
+					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+				}
+				dependsOn: ["home-assistant"]
+				networkRefs: []
+				hostNetwork: true
+				volumes: [{
+					id: "lan-discovery-socket", target: "/run/kombify-lan-discovery", class: "cache", backup: false
+					sharedFrom: {componentRef: "home-assistant", volumeRef: "lan-discovery-socket"}
+				}]
+				health: {
+					kind: "command"
+					command: ["/bin/sh", "-ec", "kill -0 1 && test -S /run/kombify-lan-discovery/discovery.sock"]
+				}
+				resources: {memoryLimit: "128m", memoryReservation: "32m"}
 			}]
 		}
 		renderUnits: [{
@@ -12832,7 +12855,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/home-assistant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:85be8df2aa557985d08768758c912d0696f863166b8c77f88988596ed3b9221b"
+			contractHash: "sha256:4c2c3214ebcf039a745dcfe72ba2a714315b65a770feb85e362b9b7b2305cedf"
 			publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

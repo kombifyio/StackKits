@@ -2,7 +2,6 @@ package commands
 
 import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
-	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 )
 
@@ -11,17 +10,9 @@ func architectureV2LocalCoolifyRegistrations(workspace, version string) ([]archi
 	if err != nil {
 		return nil, err
 	}
-	constructors := []func(string, string, string, nativehost.SelectedPaaSWorkloadOperations) (architecturev2.ProductRuntimeOwnerRegistration, error){
-		architecturev2.NewProductEsphomeSelectedPaaSRegistration,
-		architecturev2.NewProductImmichSelectedPaaSRegistration,
-		architecturev2.NewProductCloudreveSelectedPaaSRegistration,
-		architecturev2.NewProductVaultwardenSelectedPaaSRegistration,
-		architecturev2.NewProductJellyfinSelectedPaaSRegistration,
-		architecturev2.NewProductHomeAssistantSelectedPaaSRegistration,
-	}
 	var registrations []architecturev2.ProductRuntimeOwnerRegistration
-	for _, constructor := range constructors {
-		registration, err := constructor(version, "coolify", "stackkits-coolify-runtime", operations)
+	for _, application := range []string{"esphome", "immich", "cloudreve", "vaultwarden", "jellyfin", "home-assistant"} {
+		registration, err := architecturev2.NewProductApplicationRegistration(application, version, "coolify", "stackkits-coolify-runtime", operations)
 		if err != nil {
 			return nil, err
 		}

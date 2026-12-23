@@ -44,7 +44,24 @@ func resumeInterruptedPublicUpgrade(
 		return false, fmt.Errorf("inspect an interrupted upgrade: %w", err)
 	}
 	if !found {
-		return false, settleInterruptedUpgradeSnapshot(ctx, workspace, kit)
+		completed, reached, err := publicUpgradeAlreadyReached(workspace, requestedSpec, resolution)
+		if err != nil {
+			return false, err
+		}
+		if !reached {
+			return false, settleInterruptedUpgradeSnapshot(ctx, workspace, kit)
+		}
+		printInfo("This homelab already runs StackKits %s.", resolution.Asset.Version)
+		return true, finishResumedPublicUpgrade(ctx, workspace, resolution, completed, publicUpgradeTransaction{
+			APIVersion:  publicUpgradeTransactionAPIVersion,
+			OperationID: completed.OperationID,
+			Status:      "succeeded",
+			Rollback: publicUpgradeRollback{
+				Status:              publicUpgradeRollbackNotRequired,
+				RecoverySnapshotID:  completed.Checkpoint.ExecutorStateSnapshotID,
+				PriorReleaseVersion: completed.Prior.Version,
+			},
+		}, result)
 	}
 	if !record.RepeatableUpgrade() {
 		// Beginning the upgrade refuses and names the command that settles it.
@@ -86,11 +103,51 @@ func resumeInterruptedPublicUpgrade(
 		// The home runs one consistent release again; upgrade it from there.
 		return false, nil
 	}
+	if err := finishResumedPublicUpgrade(ctx, workspace, resolution, record, transaction, result); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// publicUpgradeAlreadyReached reports whether the last lifecycle operation of
+// the home upgraded it to exactly the requested release and its generation is
+// still that release's. Repeating the upgrade, for example because its answer
+// got lost, has nothing to do then.
+func publicUpgradeAlreadyReached(
+	workspace, requestedSpec string,
+	resolution releaseindex.Resolution,
+) (lifecyclemutation.Record, bool, error) {
+	record, found, err := lifecyclemutation.CompletedUpgrade(workspace)
+	if err != nil {
+		return lifecyclemutation.Record{}, false, fmt.Errorf("inspect the last upgrade: %w", err)
+	}
+	if !found || record.Target.Version != architectureV2ComponentVersion(resolution.Asset.Version) ||
+		record.Target.ArchiveSHA256 != "sha256:"+resolution.Asset.Archive.SHA256 {
+		return lifecyclemutation.Record{}, false, nil
+	}
+	tag, err := currentGenerationSourceHint(workspace, requestedSpec)
+	if err != nil {
+		return lifecyclemutation.Record{}, false, err
+	}
+	return record, tag == resolution.Asset.Version, nil
+}
+
+// finishResumedPublicUpgrade reports the operation that brought the home to the
+// requested release.
+func finishResumedPublicUpgrade(
+	ctx context.Context,
+	workspace string,
+	resolution releaseindex.Resolution,
+	record lifecyclemutation.Record,
+	transaction publicUpgradeTransaction,
+	result *releaseCommandResult,
+) error {
 	receipt, err := forwardPublicUpgradeTargetReceipt(ctx, workspace, lifecyclemutation.ReleaseAuthority{
-		Version: requested, ArchiveSHA256: "sha256:" + resolution.Asset.Archive.SHA256,
+		Version:       architectureV2ComponentVersion(resolution.Asset.Version),
+		ArchiveSHA256: "sha256:" + resolution.Asset.Archive.SHA256,
 	})
 	if err != nil {
-		return false, err
+		return err
 	}
 	result.Transaction = &transaction
 	result.ApplyInvoked = transaction.Target.ApplyInvoked
@@ -101,7 +158,7 @@ func resumeInterruptedPublicUpgrade(
 		KopiaAnchorID:           record.Checkpoint.KopiaAnchorID,
 		ExecutorStateSnapshotID: record.Checkpoint.ExecutorStateSnapshotID,
 	}
-	return true, nil
+	return nil
 }
 
 // interruptedUpgradeForward reports whether the signed history of the

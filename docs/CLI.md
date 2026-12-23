@@ -299,8 +299,8 @@ are the catalog default plus any further `releases:` the catalog lists
   an image for this node's platform. Without `--accept-untested` it is refused.
 - The choice is stored as the workload's `release` override
   `{version, ref, digest, tested}`, a setting every workload admits, for the
-  entry component only; companion database and cache images stay with the
-  StackKits release. The renderers never see the override: generation renders
+  entry component only; `--component` below moves a companion database or
+  cache. The renderers never see the override: generation renders
   the module at its catalog default and records the override as
   `workload.releaseOverride` in the workload bundle, and the Compose project
   runs the override pin for the entry service. The Marketplace's native
@@ -432,6 +432,44 @@ are the catalog default plus any further `releases:` the catalog lists
   StackKits release that moves an application past the target of an open
   checkpoint.
 
+- `--component <id>` moves one companion database or cache of a standalone
+  Compose application instead of its entry image: PostgreSQL, MariaDB, Valkey
+  or Redis, when the catalog pins its official image. The target keeps the
+  image variant (`17-alpine` moves to `18.7-alpine`), names an exact stable
+  version later than the running one and the StackKits default, and always
+  needs `--digest`, the multi-platform index digest of that tag. It never runs
+  with `--automatic`. The choice is stored in the workload's
+  `componentReleases` setting as `{<component>: {version, ref, digest}}`; a
+  StackKits release whose default is at or above it supersedes it.
+  - Before the application stops, the node resolves the tag, pulls the image,
+    and reads the version both images report.
+  - A cache, a PostgreSQL minor and a MariaDB patch open the prior data as it
+    is. Another PostgreSQL major or MariaDB release series does not: with the
+    application stopped and every volume retained, the prior image exports a
+    private copy of the data while the live volume is mounted read-only. The
+    new image imports it into a staging volume without network access. Accounts,
+    rows and objects of both must be equal, and the new database must open once
+    more on its own, before it replaces the live volume with an equal
+    file-tree digest. The move needs about three times the size of the
+    database as free disk space.
+  - `database_export_failed`, `database_import_failed` and
+    `database_verify_mismatch` name the step that failed. With `--apply` the
+    prior version and data are back when the command ends, as after every
+    other failure. The command takes at most three hours, 30 minutes of them
+    reserved for that way back.
+  - The result adds `component_ref`, `database_product` and, after an import,
+    `database_verification` (`databases`, `tables`, `rows`, `summary`).
+  - The retained data stays until `--finalize` or `--rollback`. An update of
+    the application itself is refused with `release_operation_open` until
+    then, and so is a move of another component; a further move of the same
+    component accepts it.
+  - On a node Homelab manages the capability also names the component
+    (`componentRef`, Advanced operation `application-release.database-move`).
+  - PostgreSQL tablespaces and prepared transactions, and MariaDB sequences,
+    system-versioned tables, own plugins, functions and linked servers are
+    not carried over: such a database is refused and stays as it is. MySQL
+    and MongoDB move only with a StackKits release.
+
 - The Marketplace Coolify (use case `marketplace`, one per node, also the
   Layer-2 platform) updates the same way, independent of a StackKits release
   (D-2026-11-12-06). Its tested release is the catalog pin (Coolify `4.7.5`);
@@ -456,6 +494,7 @@ are the catalog default plus any further `releases:` the catalog lists
 ```bash
 stackkit use-cases upgrade vault --to 1.37.6 --digest sha256:<digest> --accept-untested --owner-approve --apply --json
 stackkit use-cases upgrade marketplace --to 4.7.6 --digest sha256:<digest> --accept-untested --owner-approve --apply --json
+stackkit use-cases upgrade paperclip --component paperclip-postgres --to 18.7-alpine --digest sha256:<digest> --owner-approve --apply --json
 stackkit use-cases upgrade --overrides --json
 ```
 
@@ -570,16 +609,8 @@ It cannot overwrite a StackSpec or an unrelated file.
 `--output`/`-o` remains a valid native override only when it resolves to the
 exact plan-owned `outputRoot`. `--local-site` and `--local-node` name the
 local inventory node the same way Apply does; multi-node generate without a
-binding still fails closed. The following deprecated flags remain parseable
-only to return a structured denial; they never select a compatibility generator:
-
-- `--force`, `-f`
-- `--fragments`
-
-For Architecture v2, an explicit `--output` is accepted only when it resolves
-to the exact plan-owned `outputRoot`; `--force` and `--fragments` are rejected.
-Managed replacement is already transactional and generation strategy belongs
-to the ResolvedPlan. `stackkit verify` validates the exact generated bytes,
+binding still fails closed. Managed replacement is already transactional and
+generation strategy belongs to the ResolvedPlan. `stackkit verify` validates the exact generated bytes,
 manifest, and receipt before it reaches the still-explicit v2 verifier boundary.
 
 Generated files are disposable outputs and must not be hand-edited.
@@ -685,8 +716,8 @@ and renderer identity; generation and Apply readiness; and every governed Apply
 blocker. It explicitly reports `infrastructureDiff: not-available` and
 `executorInvoked: false`: the command does not initialize OpenTofu, contact a
 host or provider, or mutate files. Use `--json` for the machine-readable
-inspection consumed by the native MCP tool. `--out` and `--destroy` are rejected
-on v0.7 because no governed infrastructure-diff executor exists yet. The native
+inspection consumed by the native MCP tool. No governed infrastructure-diff
+executor exists yet. The native
 MCP inspection remains available with its exact same-build CLI binding when the
 MCP write gate is disabled; a missing workspace is rejected rather than created.
 
@@ -1186,7 +1217,9 @@ Uses a drive connected to this server, as root on the server itself.
 - `stackkit drive use <drive> --owner-approve` keeps a second, encrypted copy of the backup and the photos on it, updated after every backup run. `--erase` first formats a drive on which nothing was found; a drive with anything on it is never formatted. `--for media` mounts it for media applications instead, now and after every restart; Docker waits for it. A media drive that is plugged in again, also after a start without it, is mounted without a command and the applications that read it restart; `drive list` says when it is attached but not open.
 - `stackkit drive sync` updates the copy now and `stackkit drive status [--json]` shows its state.
 - `stackkit drive stop [drive] --owner-approve` ends the use; everything on the drive stays. A media drive is released only after no application reads it any more.
-- `stackkit drive restore <drive> --to <empty folder>` reads the newest backup back with the recovery key, on any Linux computer with Docker.
+- `stackkit drive restore <drive> --preview` shows with the recovery key (`--key-file` or standard input) which home the drive brings back: date, applications, sizes, what is missing and what the Wallet has to deliver again. It changes nothing.
+- `stackkit drive restore <drive> --owner-approve` builds that home again in an empty workspace on a new server, with the rules of `backup target restore`; `--copy` picks an older copy, `--nothing-removed-since` keeps devices and people.
+- `stackkit drive restore <drive> --to <empty folder>` writes only the newest files back, on any Linux computer with Docker.
 
 ### `stackkit backup`
 

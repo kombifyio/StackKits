@@ -438,9 +438,9 @@ _architectureV2EmbyComputeProfiles: {
 }
 
 _architectureV2HomeAssistantComputeProfile: #ModuleComputeProfileV2 & {
-	description: "Home Assistant Container for automation and its native product interfaces, with opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included."
+	description: "Home Assistant Container for automation and its native product interfaces, with a LAN discovery helper and opt-in Matter Server and Apple Home bridge companions on home nodes. The low profile declares a smaller host floor and binds its own measured footprint; the footprint covers Home Assistant without its companions. Standard and high are equivalent. Home Assistant OS, Supervisor, MQTT and radio-device provisioning are not included."
 	maturity:    "supported", executable: true, realization: "apply-ready"
-	components: ["home-assistant", "matter-socket-init", "matter-server", "homekit-bridge-lan"]
+	components: ["home-assistant", "matter-socket-init", "matter-server", "homekit-bridge-lan", "lan-discovery"]
 }
 _architectureV2HomeAssistantLowMeasured: {
 	reservation: {ramGB: 0.4375, cpuCores: 0.05}

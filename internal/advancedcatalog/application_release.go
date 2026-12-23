@@ -39,6 +39,38 @@ func applicationReleaseUpdateEntry(operation string) Operation {
 	}
 }
 
+// OperationApplicationReleaseDatabaseMove moves one companion database or cache
+// of an application. It takes the signed application-release.update operation
+// whose scope names the component; no automatic path admits it.
+const OperationApplicationReleaseDatabaseMove = "application-release.database-move"
+
+func applicationReleaseDatabaseMoveEntry() Operation {
+	result := ref("stackkit.application-update-result/v1", "cmd/stackkit/commands/use_cases_upgrade_apply.go")
+	return Operation{
+		Operation: OperationApplicationReleaseDatabaseMove, Status: StatusAvailable, SinceRelease: SincePending,
+		Summary: "Move one companion database or cache of the application a catalog use case selects to a newer version of the same official image (PostgreSQL, MariaDB, Valkey, Redis): stop the application, retain and read back its data, export a new PostgreSQL major or MariaDB series read-only from the old version, import it into a new volume, compare every database and table, then generate, apply and live verify. " +
+			"A failure returns the application to the old version and its untouched data. The retained data stays until application-release.finalize or application-release.rollback. " +
+			"The result (stackkit.application-update-result/v1) names update_outcome, reason_code, component_ref, database_product and, after an import, database_verification. " +
+			"The capability's applicationRelease scope names componentRef and the release kind untested. Never automatic: --automatic is refused with --component.",
+		Command: "stackkit use-cases upgrade",
+		Argv: []string{"use-cases", "upgrade", "{useCase}", "--component", "{componentRef}", "--to", "{releaseTag}", "--digest", "{imageDigest}",
+			"--capability", "{capabilityFile}", "--apply", "--owner-approve", "--json"},
+		OptionalArgs: []OptionalArgs{},
+		Mutates:      true,
+		Requires: Requirements{
+			Capability: true, CapabilityOperation: advancedcapability.OperationApplicationReleaseUpdate,
+			TrustImported: true, OwnerApproval: true,
+		},
+		Inputs: []Input{capabilityInput},
+		Results: []Outcome{
+			{Status: "success", ContractRef: result, Description: "Command-result data: update_outcome updated, the operation ID, component_ref, database_product, the prior and target version of the component and the target StackSpec hash now in effect."},
+			{Status: "failed", ContractRef: result, Description: "update_outcome refused (nothing stopped; reason_code names the refusal, an advanced_capability_* code when the capability does not admit the move), rolled_back (reason_code database_export_failed, database_import_failed or database_verify_mismatch when the guided move itself failed) or rollback_failed."},
+		},
+		Events: []EventPhase{},
+		Modes:  Modes{Standard: AdmissionAllowed, Advanced: AdmissionCapability},
+	}
+}
+
 // Catalog operations that close one application release operation. Both act
 // only inside the owner-signed record the update left: a rollback returns the
 // application to the release and data of its checkpoint, a finalize removes

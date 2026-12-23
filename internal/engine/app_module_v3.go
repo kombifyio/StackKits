@@ -23,6 +23,7 @@ import (
 	"cuelang.org/go/cue/load"
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"gopkg.in/yaml.v3"
 )
 
@@ -626,6 +627,16 @@ func ValidateAppModuleV3(module AppModuleV3) error {
 				}
 			}
 		}
+		for _, vol := range entry.Volumes {
+			if vol.ID == HomeAssistantLANDiscoverySocketVolumeID || vol.Target == HomeAssistantLANDiscoverySocketDir {
+				return fail(ErrInvalidModule, path+".components."+entry.ID+".volumes", "the LAN discovery socket volume is injected only with its helper")
+			}
+		}
+		if helper, declared := components[HomeAssistantLANDiscoveryComponentID]; declared {
+			if err := validateHomeAssistantLANDiscoveryComponent(module, entry, helper, path+".components."+HomeAssistantLANDiscoveryComponentID); err != nil {
+				return err
+			}
+		}
 		if homeKitComp, hasHomeKit := components[HomeAssistantHomeKitComponentID]; hasHomeKit {
 			if err := validateHomeAssistantHomeKitComponent(module, entry, homeKitComp, path+".components."+HomeAssistantHomeKitComponentID); err != nil {
 				return err
@@ -703,7 +714,7 @@ func validateAppModuleV3Component(module AppModuleV3, component AppModuleV3Compo
 			return fail(ErrInvalidModule, path+".security", "tmpfs, shmSize and ulimits have no workload Compose model key yet")
 		}
 		if security.ReadOnly != nil && !admittedAppModuleV3ReadOnly(module.ModuleRef, component.ID, *security.ReadOnly) {
-			return fail(ErrInvalidModule, path+".security.readOnly", "security.readOnly is admitted only for the governed HomeKit Bridge companion")
+			return fail(ErrInvalidModule, path+".security.readOnly", "security.readOnly is admitted only for the governed Home Assistant companions")
 		}
 	}
 	traits := component.Traits
@@ -878,8 +889,12 @@ type AppModuleRenderContext struct {
 	NodeRef string
 	Route   *AppModuleRoute
 	// EntryImage is the plan's admitted entry release override; nil runs the
-	// declared pin. Every other component keeps its declaration.
+	// declared pin.
 	EntryImage *AppModuleV3Image
+	// CompanionImages are the plan's admitted later versions of companion
+	// databases and caches by component. Every other component keeps its
+	// declaration.
+	CompanionImages map[string]AppModuleV3Image
 	// EnabledSettings are the owner-enabled workload settings (LAN rights,
 	// device passthrough, notify).
 	EnabledSettings map[string]bool
@@ -1032,6 +1047,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	homeAssistantMatterEnabled := false
 	homeAssistantHomeKitEnabled := false
 	homeKitBridgeIP := ""
+	homeAssistantLANHelper := false
 	if module.ModuleRef == "stackkits-home-assistant-runtime" {
 		lanDiscovery := ctx.EnabledSettings[HomeAssistantLANDiscoverySettingRef]
 		matterServer := ctx.EnabledSettings[HomeAssistantMatterServerSettingRef]
@@ -1059,12 +1075,19 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			homeKitBridgeIP = ctx.HomeKitBridgeIP
 		}
 		homeAssistantMatterEnabled = matterServer
+		// Default on for a Home node; only an explicit false turns it off.
+		value, set := ctx.EnabledSettings[HomeAssistantLANDiscoverySettingRef]
+		homeAssistantLANHelper = (!set || value) && ctx.Route != nil && HomeCore(ctx.Route.CoreModuleRef)
 	}
 	activeComponents := make([]AppModuleV3Component, 0, len(module.Components))
 	hasMatterInit, hasMatterServer, hasHomeKit := false, false, false
 	for _, component := range module.Components {
 		if component.EnabledBySetting != "" {
-			if module.ModuleRef == "stackkits-home-assistant-runtime" && component.EnabledBySetting == HomeAssistantHomeKitSettingRef {
+			if module.ModuleRef == "stackkits-home-assistant-runtime" && component.ID == HomeAssistantLANDiscoveryComponentID {
+				if !homeAssistantLANHelper {
+					continue
+				}
+			} else if module.ModuleRef == "stackkits-home-assistant-runtime" && component.EnabledBySetting == HomeAssistantHomeKitSettingRef {
 				if !homeAssistantHomeKitEnabled {
 					continue
 				}
@@ -1096,6 +1119,11 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				hasHomeKit = true
 			}
 		}
+		if homeAssistantLANHelper && component.ID == module.EntryComponent {
+			component.Volumes = append(slices.Clone(component.Volumes), AppModuleV3Volume{
+				ID: HomeAssistantLANDiscoverySocketVolumeID, Target: HomeAssistantLANDiscoverySocketDir, Class: "cache", Backup: false,
+			})
+		}
 		activeComponents = append(activeComponents, component)
 	}
 	if homeAssistantMatterEnabled && (!hasMatterInit || !hasMatterServer) {
@@ -1122,8 +1150,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	if ctx.Route != nil {
 		routeHost = ctx.Route.Host
 	}
-	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings, HomeKitBridgeIP: homeKitBridgeIP}
+	configInput := ConfigRenderInput{RouteHost: routeHost, EnabledSettings: ctx.EnabledSettings, HomeKitBridgeIP: homeKitBridgeIP, LANDiscoveryHelper: homeAssistantLANHelper}
 	profileApplied := ctx.AcceleratorProfile == ""
+	companionsApplied := 0
 	for componentID := range ctx.OfflineModels {
 		if !slices.ContainsFunc(activeComponents, func(active AppModuleV3Component) bool { return active.ID == componentID && active.OfflineModel != nil }) {
 			return AppModuleRender{}, fail(ErrRendererFailure, path+".components."+componentID+".offlineModel", "component imports no offline model")
@@ -1158,6 +1187,17 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		if ctx.EntryImage != nil && component.ID == module.EntryComponent {
 			// A declared start interval belongs to the declared image.
 			component.Image, component.Health.StartInterval = *ctx.EntryImage, ""
+		}
+		if image, moved := ctx.CompanionImages[component.ID]; moved {
+			if component.ID == module.EntryComponent {
+				return AppModuleRender{}, fail(ErrRendererFailure, path+".components."+component.ID, "the entry component takes no companion release")
+			}
+			component.Image, component.Health.StartInterval = image, ""
+			component.Volumes = slices.Clone(component.Volumes)
+			for index := range component.Volumes {
+				component.Volumes[index].Target = resolvedplan.CompanionVolumeTarget(image.Ref, component.Volumes[index].Target)
+			}
+			companionsApplied++
 		}
 		componentPath := path + ".components." + component.ID
 		service := WorkloadComposeService{
@@ -1234,6 +1274,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 			service.Entrypoint = composeLiteralArguments(HomeAssistantHomeKitEntrypoint())
 			service.Command = nil
 			service.Environment[homeAssistantHomeKitEnvLANIP] = composeLiteral(homeKitBridgeIP)
+		}
+		if homeAssistantLANHelper && component.ID == HomeAssistantLANDiscoveryComponentID {
+			service.Entrypoint = composeLiteralArguments(HomeAssistantLANDiscoveryEntrypoint())
 		}
 		for key, source := range component.EnvironmentFromRoute {
 			if _, conflict := service.Environment[key]; conflict {
@@ -1495,6 +1538,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 	}
 	if !profileApplied {
 		return AppModuleRender{}, fail(ErrRendererFailure, path+".acceleratorProfile", "module declares no accelerator profile %q", ctx.AcceleratorProfile)
+	}
+	if companionsApplied != len(ctx.CompanionImages) {
+		return AppModuleRender{}, fail(ErrRendererFailure, path+".components", "a companion release names a component the workload does not run")
 	}
 	compose, err := yaml.Marshal(document)
 	if err != nil {
@@ -2018,6 +2064,17 @@ func governedAppModuleV3SharedVolume(moduleRef, componentID string, volume AppMo
 		!volume.ReadOnly &&
 		volume.SharedFrom.ComponentRef == HomeAssistantMatterComponentID &&
 		volume.SharedFrom.VolumeRef == HomeAssistantMatterSocketVolumeID {
+		return true
+	}
+	if moduleRef == "stackkits-home-assistant-runtime" &&
+		componentID == HomeAssistantLANDiscoveryComponentID &&
+		volume.ID == HomeAssistantLANDiscoverySocketVolumeID &&
+		volume.Target == HomeAssistantLANDiscoverySocketDir &&
+		volume.Class == "cache" &&
+		!volume.Backup &&
+		!volume.ReadOnly &&
+		volume.SharedFrom.ComponentRef == "home-assistant" &&
+		volume.SharedFrom.VolumeRef == HomeAssistantLANDiscoverySocketVolumeID {
 		return true
 	}
 	return moduleRef == "stackkits-home-assistant-runtime" &&

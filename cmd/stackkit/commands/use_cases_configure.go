@@ -129,6 +129,11 @@ func runUseCaseChange(cmd *cobra.Command, slug string, o useCaseChangeOptions, a
 	change := architecturev2.UseCaseChange{Alternative: o.alternative, RuntimeAdapterRef: o.platform, NodeRef: o.node,
 		Profiles: architecturev2.ModuleProfileOverride{ComputeProfile: o.compute, StorageProfile: o.storage, AcceleratorProfile: o.accelerator}, Settings: settings, SecretRefs: refs}
 	return authorRetainedIntent(cmd, o.intentChangeOptions, func(service *architecturev2.Service, raw []byte) (architecturev2.StackSpecValidation, error) {
+		// A database or cache moves only through the guided upgrade, which moves
+		// its data with it; before the first Apply the catalog default runs.
+		if _, companions := settings[resolvedplan.ComponentReleasesSetting]; companions {
+			return architecturev2.StackSpecValidation{}, fmt.Errorf("%s is set by stackkit use-cases upgrade %s --component <component-id> --to <version> --digest <sha256:...> --owner-approve", resolvedplan.ComponentReleasesSetting, strings.TrimSpace(slug))
+		}
 		if _, release := settings[resolvedplan.ComponentReleaseSetting]; release {
 			var current struct {
 				Workloads map[string]json.RawMessage `json:"workloads"`

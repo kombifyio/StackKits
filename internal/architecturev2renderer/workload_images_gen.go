@@ -13,9 +13,9 @@ const (
 	vaultwardenImageRef             = "ghcr.io/dani-garcia/vaultwarden:1.37.5"
 	vaultwardenImageDigest          = "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
 	vaultwardenRelease              = "1.37.5"
-	privateAIImageRef               = "ghcr.io/open-webui/open-webui:v0.11.3"
-	privateAIImageDigest            = "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"
-	privateAIRelease                = "v0.11.3"
+	privateAIImageRef               = "ghcr.io/open-webui/open-webui:v0.14.3"
+	privateAIImageDigest            = "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
+	privateAIRelease                = "v0.14.3"
 	embyImageRef                    = "docker.io/emby/embyserver:4.10.0.40"
 	embyImageDigest                 = "sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6"
 	embyRelease                     = "4.10.0.40"
@@ -122,9 +122,9 @@ const (
 	ntfyLiveImageDigest             = "sha256:8563a39da2f5a47360618b2ab9200239c76b37f4145f6d627d9ab4368abd23f0"
 	ntfyLiveRelease                 = "v2.30.0"
 	ntfyLiveCommandJSON             = "[\"serve\",\"--cache-duration\",\"0\",\"--enable-login=false\",\"--enable-signup=false\",\"--enable-reservations=false\"]"
-	n8nImageRef                     = "ghcr.io/n8n-io/n8n:3.6.4"
-	n8nImageDigest                  = "sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0"
-	n8nRelease                      = "3.6.4"
+	n8nImageRef                     = "ghcr.io/n8n-io/n8n:3.7.5"
+	n8nImageDigest                  = "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"
+	n8nRelease                      = "3.7.5"
 	n8nPostgresImageRef             = "docker.io/library/postgres:18"
 	n8nPostgresImageDigest          = "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"
 	n8nPostgresRelease              = "18"
@@ -143,9 +143,9 @@ const (
 	workbenchHostImageDigest        = "sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff"
 	workbenchHostRelease            = "3.14.10-trixie"
 	workbenchHostCommandJSON        = "[\"python3\",\"-c\",\"exec(\\\"import hashlib, os, pathlib, platform, tarfile, tempfile, urllib.request\\\\nif platform.machine() != \\\\\\\"x86_64\\\\\\\":\\\\n    raise SystemExit(\\\\\\\"Workbench host archive requires linux-x64\\\\\\\")\\\\nclass Redirect(urllib.request.HTTPRedirectHandler):\\\\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\\\\n        if not newurl.startswith(\\\\\\\"https://\\\\\\\"):\\\\n            raise RuntimeError(\\\\\\\"Release redirect must use HTTPS\\\\\\\")\\\\n        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)\\\\n        redirected.remove_header(\\\\\\\"Authorization\\\\\\\")\\\\n        return redirected\\\\ncache = pathlib.Path(\\\\\\\"/var/cache/workbench-host\\\\\\\")\\\\nif cache.is_symlink():\\\\n    raise RuntimeError(\\\\\\\"Archive cache must not be a symlink\\\\\\\")\\\\ncache.mkdir(exist_ok=True, mode=0o700)\\\\nos.chmod(cache, 0o700)\\\\ndigest_pin = \\\\\\\"1737877513d211db6175c0c1e0537888467d371875e433ea6ada0ee3d9db27df\\\\\\\"\\\\narchive_path = cache / (digest_pin + \\\\\\\".tar.gz\\\\\\\")\\\\nif archive_path.is_symlink():\\\\n    raise RuntimeError(\\\\\\\"Archive cache entry must not be a symlink\\\\\\\")\\\\ntoken_path = os.environ.pop(\\\\\\\"STACKKIT_RELEASE_TOKEN_FILE\\\\\\\")\\\\ndef verified(path):\\\\n    if not path.is_file() or path.stat().st_size \\u003e 1073741824:\\\\n        return False\\\\n    with path.open(\\\\\\\"rb\\\\\\\") as cached:\\\\n        return hashlib.file_digest(cached, \\\\\\\"sha256\\\\\\\").hexdigest() == digest_pin\\\\nif not verified(archive_path):\\\\n    for stale in cache.glob(\\\\\\\"tmp*\\\\\\\"):\\\\n        if stale.is_file() and not stale.is_symlink():\\\\n            stale.unlink()\\\\n    opener = urllib.request.build_opener(Redirect())\\\\n    req = urllib.request.Request(\\\\\\\"https://api.github.com/repositories/1347582990/releases/assets/730476591\\\\\\\", headers={\\\\\\\"Accept\\\\\\\": \\\\\\\"application/octet-stream\\\\\\\", \\\\\\\"Authorization\\\\\\\": \\\\\\\"Bearer \\\\\\\" + pathlib.Path(token_path).read_text().strip(), \\\\\\\"User-Agent\\\\\\\": \\\\\\\"stackkits-workbench-host\\\\\\\"})\\\\n    download = tempfile.NamedTemporaryFile(dir=cache, delete=False)\\\\n    try:\\\\n        with download, opener.open(req, timeout=60) as response:\\\\n            size = 0\\\\n            while chunk := response.read(1048576):\\\\n                size += len(chunk)\\\\n                if size \\u003e 1073741824:\\\\n                    raise RuntimeError(\\\\\\\"Archive exceeds 1 GiB\\\\\\\")\\\\n                download.write(chunk)\\\\n        candidate = pathlib.Path(download.name)\\\\n        if not verified(candidate):\\\\n            raise RuntimeError(\\\\\\\"Published Workbench archive digest mismatch\\\\\\\")\\\\n        os.replace(candidate, archive_path)\\\\n    finally:\\\\n        pathlib.Path(download.name).unlink(missing_ok=True)\\\\nwith archive_path.open(\\\\\\\"rb\\\\\\\") as archive:\\\\n    if hashlib.file_digest(archive, \\\\\\\"sha256\\\\\\\").hexdigest() != digest_pin:\\\\n        raise RuntimeError(\\\\\\\"Published Workbench archive digest mismatch\\\\\\\")\\\\n    archive.seek(0)\\\\n    with tarfile.open(fileobj=archive, mode=\\\\\\\"r:gz\\\\\\\") as payload:\\\\n        payload.extractall(\\\\\\\"/opt/workbench-host\\\\\\\", filter=\\\\\\\"data\\\\\\\")\\\\nroot = pathlib.Path(\\\\\\\"/opt/workbench-host/kombify-workbench-host-cloud-0.3.4-linux-x64\\\\\\\")\\\\nstate = pathlib.Path(\\\\\\\"/var/lib/workbench-host\\\\\\\")\\\\nfor name in (\\\\\\\"home\\\\\\\", \\\\\\\"workspace\\\\\\\", \\\\\\\"bin\\\\\\\"):\\\\n    directory = state / name\\\\n    if directory.is_symlink():\\\\n        raise RuntimeError(\\\\\\\"Workbench state directory must not be a symlink\\\\\\\")\\\\n    directory.mkdir(exist_ok=True, mode=0o700)\\\\n    os.chmod(directory, 0o700)\\\\n    os.chown(directory, 10000, 10000)\\\\nos.setgroups([])\\\\nos.setgid(10000)\\\\nos.setuid(10000)\\\\nos.environ.update(HOME=str(state / \\\\\\\"home\\\\\\\"), PATH=str(state / \\\\\\\"bin\\\\\\\") + \\\\\\\":\\\\\\\" + str(root) + \\\\\\\":\\\\\\\" + os.environ[\\\\\\\"PATH\\\\\\\"])\\\\nos.chdir(state / \\\\\\\"workspace\\\\\\\")\\\\nos.execv(str(root / \\\\\\\"t3\\\\\\\"), [str(root / \\\\\\\"t3\\\\\\\"), \\\\\\\"serve\\\\\\\", \\\\\\\"--no-browser\\\\\\\", \\\\\\\"--host\\\\\\\", \\\\\\\"0.0.0.0\\\\\\\", \\\\\\\"--port\\\\\\\", \\\\\\\"3773\\\\\\\"])\\\")\"]"
-	opencodeImageRef                = "ghcr.io/anomalyco/opencode:2.5.1"
-	opencodeImageDigest             = "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e"
-	opencodeRelease                 = "2.5.1"
+	opencodeImageRef                = "ghcr.io/anomalyco/opencode:2.6.7"
+	opencodeImageDigest             = "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"
+	opencodeRelease                 = "2.6.7"
 	opencodeCommandJSON             = "[\"serve\",\"--hostname\",\"0.0.0.0\",\"--port\",\"4096\"]"
 	woodpeckerImageRef              = "docker.io/woodpeckerci/woodpecker-server:v3.21.0"
 	woodpeckerImageDigest           = "sha256:54000bd06b022dcac0b8fd987072c43766ed10b7643cf25ad9ff70af51196f08"
@@ -213,9 +213,9 @@ const (
 	ollamaModelPullImageDigest      = "sha256:684d8674b4315fa18f4f0e973a118ec2652ed96f67563277839985175858e0ba"
 	ollamaModelPullRelease          = "0.34.0"
 	ollamaModelPullCommandJSON      = "[\"set -u; model=\\\"$1\\\"; i=0; until ollama list \\u003e/dev/null 2\\u003e\\u00261; do i=$((i+1)); if [ \\\"$i\\\" -ge 120 ]; then echo \\\"Ollama did not answer at $OLLAMA_HOST, so $model was not pulled\\\" \\u003e\\u00262; exit 1; fi; sleep 1; done; if ollama show \\\"$model\\\" \\u003e/dev/null 2\\u003e\\u00261; then echo \\\"$model is already present\\\"; else ollama pull \\\"$model\\\" || { echo \\\"Pulling $model into Ollama failed\\\" \\u003e\\u00262; exit 1; }; fi; ollama list | awk 'NR \\u003e 1 {print $1}' | grep -qxF \\\"$model\\\" || { echo \\\"$model is not in the Ollama model list (/api/tags) after the pull\\\" \\u003e\\u00262; exit 1; }; echo \\\"$model is installed\\\"\",\"ollama-model-pull\"]"
-	pterodactylPanelImageRef        = "ghcr.io/pterodactyl/panel:v1.15.1"
-	pterodactylPanelImageDigest     = "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2"
-	pterodactylPanelRelease         = "v1.15.1"
+	pterodactylPanelImageRef        = "ghcr.io/pterodactyl/panel:v1.15.3"
+	pterodactylPanelImageDigest     = "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
+	pterodactylPanelRelease         = "v1.15.3"
 	pterodactylPanelCommandJSON     = "[\"supervisord\",\"-n\",\"-c\",\"/etc/supervisord.conf\"]"
 	pterodactylWingsImageRef        = "ghcr.io/pterodactyl/wings:v1.13.3"
 	pterodactylWingsImageDigest     = "sha256:c89b9b9a48a992d8cfd488837bfd76426c2af07579699b4fe41f9e910701405c"
@@ -254,9 +254,9 @@ const (
 	roundcubeImageDigest            = "sha256:f1256d1ce06ca5c52660f67f8511f3971def5d3b80aab3e3809df970489b1c46"
 	roundcubeRelease                = "1.6.19-apache"
 	roundcubeCommandJSON            = "[\"apache2-foreground\"]"
-	stalwartImageRef                = "docker.io/stalwartlabs/stalwart:v0.16.23"
-	stalwartImageDigest             = "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592"
-	stalwartRelease                 = "v0.16.23"
+	stalwartImageRef                = "docker.io/stalwartlabs/stalwart:v0.16.27"
+	stalwartImageDigest             = "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"
+	stalwartRelease                 = "v0.16.27"
 	stalwartEntrypointJSON          = "[\"/bin/sh\",\"-c\",\"set -eu; printf '%s' '{\\\"@type\\\":\\\"RocksDb\\\",\\\"path\\\":\\\"/var/lib/stalwart/\\\"}' \\u003e /etc/stalwart/config.json; secret=$(cat \\\"$STACKKIT_ADMIN_SECRET_FILE\\\"); export STALWART_RECOVERY_ADMIN=\\\"admin:${secret:?}\\\"; unset secret; if [ ! -f /var/lib/stalwart/.stackkit-seed-v1 ]; then /usr/local/bin/stalwart --config /etc/stalwart/config.json \\u0026 pid=$!; i=0; until curl -fs -o /dev/null http://127.0.0.1:8080/healthz/ready; do i=$((i+1)); [ \\\"$i\\\" -lt 90 ] || exit 1; sleep 1; done; printf 'user = \\\"%s\\\"\\\\n' \\\"$STALWART_RECOVERY_ADMIN\\\" | curl -fsS -K - -H 'Content-Type: application/json' -o /tmp/stackkit-seed.json -d '{\\\"using\\\":[\\\"urn:ietf:params:jmap:core\\\",\\\"urn:stalwart:jmap\\\"],\\\"methodCalls\\\":[[\\\"x:Tracer/get\\\",{\\\"properties\\\":[\\\"id\\\"]},\\\"t0\\\"],[\\\"x:Tracer/set\\\",{\\\"#destroy\\\":{\\\"resultOf\\\":\\\"t0\\\",\\\"name\\\":\\\"x:Tracer/get\\\",\\\"path\\\":\\\"/list/*/id\\\"},\\\"create\\\":{\\\"stdout\\\":{\\\"@type\\\":\\\"Stdout\\\",\\\"level\\\":\\\"info\\\",\\\"ansi\\\":false}}},\\\"t1\\\"],[\\\"x:NetworkListener/set\\\",{\\\"create\\\":{\\\"submission\\\":{\\\"name\\\":\\\"submission\\\",\\\"bind\\\":{\\\"[::]:587\\\":true},\\\"protocol\\\":\\\"smtp\\\",\\\"tlsImplicit\\\":false}}},\\\"l1\\\"]]}' http://127.0.0.1:8080/jmap/; grep -q '\\\"submission\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; grep -q '\\\"stdout\\\":{\\\"id\\\"' /tmp/stackkit-seed.json; rm -f /tmp/stackkit-seed.json; kill \\\"$pid\\\"; wait \\\"$pid\\\" || true; touch /var/lib/stalwart/.stackkit-seed-v1; fi; exec /usr/local/bin/stalwart --config /etc/stalwart/config.json\"]"
 )
 
@@ -360,7 +360,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "2.1.2-alpine", Ref: "docker.io/library/eclipse-mosquitto:2.1.2-alpine", Digest: "sha256:38c0da4f2ef84284d47b3b3eeea1cb3bdeabe81ee10caf0cd5c5ff61ee3ea408"},
 	}},
 	"stackkits-n8n-runtime": {Component: "n8n", Images: []workloadReleaseImage{
-		{Release: "3.6.4", Ref: "ghcr.io/n8n-io/n8n:3.6.4", Digest: "sha256:c2539249dee5873adad75a8e4ffb9fbe58e1de9a1ddb92991e50e7fd405c47a0"},
+		{Release: "3.7.5", Ref: "ghcr.io/n8n-io/n8n:3.7.5", Digest: "sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67"},
 	}},
 	"stackkits-navidrome-runtime": {Component: "navidrome", Images: []workloadReleaseImage{
 		{Release: "0.64.2", Ref: "docker.io/deluan/navidrome:0.64.2", Digest: "sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52"},
@@ -375,7 +375,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "8.1.0", Ref: "docker.io/opencloudeu/opencloud-rolling:8.1.0", Digest: "sha256:8fc64ca861739cc62095cd558814f2eba6a90acf5998d884e439b33a47875da8"},
 	}},
 	"stackkits-opencode-runtime": {Component: "opencode", Images: []workloadReleaseImage{
-		{Release: "2.5.1", Ref: "ghcr.io/anomalyco/opencode:2.5.1", Digest: "sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e"},
+		{Release: "2.6.7", Ref: "ghcr.io/anomalyco/opencode:2.6.7", Digest: "sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"},
 	}},
 	"stackkits-openhab-runtime": {Component: "openhab", Images: []workloadReleaseImage{
 		{Release: "5.2.5", Ref: "docker.io/openhab/openhab:5.2.5", Digest: "sha256:78bb11484098841c7a58fe101507b423d007ca0d17623dd2eea8fa26816a0f81"},
@@ -402,10 +402,10 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "2026.11.0", Ref: "docker.io/pihole/pihole:2026.11.0", Digest: "sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778"},
 	}},
 	"stackkits-private-ai-runtime": {Component: "open-webui", Images: []workloadReleaseImage{
-		{Release: "v0.11.3", Ref: "ghcr.io/open-webui/open-webui:v0.11.3", Digest: "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"},
+		{Release: "v0.14.3", Ref: "ghcr.io/open-webui/open-webui:v0.14.3", Digest: "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"},
 	}},
 	"stackkits-pterodactyl-runtime": {Component: "panel", Images: []workloadReleaseImage{
-		{Release: "v1.15.1", Ref: "ghcr.io/pterodactyl/panel:v1.15.1", Digest: "sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2"},
+		{Release: "v1.15.3", Ref: "ghcr.io/pterodactyl/panel:v1.15.3", Digest: "sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"},
 	}},
 	"stackkits-qdrant-runtime": {Component: "qdrant", Images: []workloadReleaseImage{
 		{Release: "v1.20.0", Ref: "docker.io/qdrant/qdrant:v1.20.0", Digest: "sha256:9bfc89f9914fc14876a88c05270685921a55b8877b254a98bcc1cc2f0a424cd2"},
@@ -426,7 +426,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v0.0.0-placeholder", Ref: "ghcr.io/kombifyio/speechkit-server:v0.0.0-placeholder", Digest: "sha256:0000000000000000000000000000000000000000000000000000000000000000"},
 	}},
 	"stackkits-stalwart-runtime": {Component: "stalwart", Images: []workloadReleaseImage{
-		{Release: "v0.16.23", Ref: "docker.io/stalwartlabs/stalwart:v0.16.23", Digest: "sha256:be215678796691bc39bdda918ecc50d14a9032a099a1d1950e51950aec7e2592"},
+		{Release: "v0.16.27", Ref: "docker.io/stalwartlabs/stalwart:v0.16.27", Digest: "sha256:c429b311c93db5606598abc1c68225a85a6953183848ae01bee9c6a98885836c"},
 	}},
 	"stackkits-tika-runtime": {Component: "tika", Images: []workloadReleaseImage{
 		{Release: "4.0.0-1", Ref: "docker.io/apache/tika:4.0.0-1", Digest: "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"},
@@ -446,6 +446,96 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 	"stackkits-zigbee2mqtt-runtime": {Component: "zigbee2mqtt", Images: []workloadReleaseImage{
 		{Release: "2.14.1", Ref: "ghcr.io/koenkk/zigbee2mqtt:2.14.1", Digest: "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"},
 	}},
+}
+
+// workloadCompanionReleases lists, per catalog module, every companion database
+// or cache with an official image: its default image and the declared targets
+// of its volumes.
+var workloadCompanionReleases = map[string]map[string]workloadCompanionRelease{
+	"stackkits-activepieces-runtime": {
+		"activepieces-postgres": {
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
+		},
+		"activepieces-valkey": {
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			VolumeTargets: map[string]string{"cache": "/data"},
+		},
+	},
+	"stackkits-calagopus-runtime": {
+		"panel-database": {
+			Image:         workloadReleaseImage{Release: "18-alpine", Ref: "docker.io/library/postgres:18-alpine", Digest: "sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
+		},
+		"panel-cache": {
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			VolumeTargets: map[string]string{"cache": "/data"},
+		},
+	},
+	"stackkits-ente-photos-runtime": {
+		"ente-postgres": {
+			Image:         workloadReleaseImage{Release: "17.6-alpine", Ref: "docker.io/library/postgres:17.6-alpine", Digest: "sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql/data"},
+		},
+	},
+	"stackkits-immich-lite-runtime": {
+		"immich-valkey": {
+			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"},
+		},
+	},
+	"stackkits-immich-runtime": {
+		"immich-valkey": {
+			Image: workloadReleaseImage{Release: "9", Ref: "docker.io/valkey/valkey:9", Digest: "sha256:3b55fbaa0cd93cf0d9d961f405e4dfcc70efe325e2d84da207a0a8e6d8fde4f9"},
+		},
+	},
+	"stackkits-n8n-runtime": {
+		"n8n-postgres": {
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
+		},
+	},
+	"stackkits-nextcloud-runtime": {
+		"nextcloud-postgres": {
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
+		},
+		"nextcloud-valkey": {
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			VolumeTargets: map[string]string{"cache": "/data"},
+		},
+	},
+	"stackkits-paperclip-runtime": {
+		"paperclip-postgres": {
+			Image:         workloadReleaseImage{Release: "17-alpine", Ref: "docker.io/library/postgres:17-alpine", Digest: "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql/data"},
+		},
+	},
+	"stackkits-paperless-runtime": {
+		"paperless-postgres": {
+			Image:         workloadReleaseImage{Release: "18", Ref: "docker.io/library/postgres:18", Digest: "sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280"},
+			VolumeTargets: map[string]string{"database": "/var/lib/postgresql"},
+		},
+		"paperless-valkey": {
+			Image:         workloadReleaseImage{Release: "9-alpine", Ref: "docker.io/valkey/valkey:9-alpine", Digest: "sha256:a0dbf4c1d5708782907c10e2c72deff317518518b5288a58416981d9db95d30b"},
+			VolumeTargets: map[string]string{"cache": "/data"},
+		},
+	},
+	"stackkits-passbolt-runtime": {
+		"passbolt-mariadb": {
+			Image:         workloadReleaseImage{Release: "11.8.9", Ref: "docker.io/library/mariadb:11.8.9", Digest: "sha256:79d59758afc91b89b120b0a8904d637f5a3b3e1c4900f29b740d6d46c72fef68"},
+			VolumeTargets: map[string]string{"database": "/var/lib/mysql"},
+		},
+	},
+	"stackkits-pterodactyl-runtime": {
+		"panel-database": {
+			Image:         workloadReleaseImage{Release: "11.8", Ref: "docker.io/library/mariadb:11.8", Digest: "sha256:de4cf325ed1fc8a22460b4f285de7b9e06d89edbd593505e678ec480f86e501b"},
+			VolumeTargets: map[string]string{"database": "/var/lib/mysql"},
+		},
+		"panel-cache": {
+			Image:         workloadReleaseImage{Release: "8.1-alpine", Ref: "docker.io/valkey/valkey:8.1-alpine", Digest: "sha256:32627109abf6f741121096b45c732f758876803efd7b2e1018ebc0350d117119"},
+			VolumeTargets: map[string]string{"cache": "/data"},
+		},
+	},
 }
 
 // Single-container choices, projected from the reviewed CUE recipes.

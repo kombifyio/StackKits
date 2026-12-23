@@ -63,7 +63,8 @@ func jellyfinSafetyError(reason string) error {
 }
 
 // requireJellyfinApplySafety admits a fresh install or a same-major reapply.
-// Existing data with missing custody and every major transition fail closed.
+// Existing data with missing custody and every major transition fail closed. A
+// restored home brings the Compose file and so the version of its data.
 func (o *osStandaloneComposeWorkloadOperations) requireJellyfinApplySafety(
 	ctx context.Context,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
@@ -86,7 +87,11 @@ func (o *osStandaloneComposeWorkloadOperations) requireJellyfinApplySafety(
 		return jellyfinSafetyError(jellyfinExistingDataVersionUnknown)
 	}
 	if persisted {
-		if err := o.verifyPersistedJellyfinRuntime(ctx, directory, project, currentImage); err != nil {
+		verify := o.verifyPersistedJellyfinRuntime
+		if standaloneComposeRuntimeRestored(directory) {
+			verify = o.verifyRestoredJellyfinRuntime
+		}
+		if err := verify(ctx, directory, project, currentImage); err != nil {
 			return jellyfinSafetyError(jellyfinExistingDataVersionUnknown)
 		}
 		currentMajor, err := jellyfinImageMajor(currentImage)
@@ -131,9 +136,11 @@ func readPersistedJellyfinRuntime(directory, project string) (string, bool, erro
 	if err != nil || composeInfo == nil || !composeInfo.Mode().IsRegular() || composeInfo.Mode()&os.ModeSymlink != 0 {
 		return "", false, errors.New("Jellyfin Compose custody is unavailable")
 	}
-	_, envInfo, err := tx.ReadStableBounded(standaloneComposeEnvFile, standaloneComposeOutputMax)
-	if err != nil || envInfo == nil || !envInfo.Mode().IsRegular() || envInfo.Mode()&os.ModeSymlink != 0 {
-		return "", false, errors.New("Jellyfin environment custody is unavailable")
+	if !standaloneComposeRuntimeRestored(directory) {
+		_, envInfo, err := tx.ReadStableBounded(standaloneComposeEnvFile, standaloneComposeOutputMax)
+		if err != nil || envInfo == nil || !envInfo.Mode().IsRegular() || envInfo.Mode()&os.ModeSymlink != 0 {
+			return "", false, errors.New("the Jellyfin environment custody is unavailable")
+		}
 	}
 	var document standaloneComposeDocument
 	decoder := yaml.NewDecoder(bytes.NewReader(compose))
@@ -196,6 +203,20 @@ func (o *osStandaloneComposeWorkloadOperations) verifyPersistedJellyfinRuntime(
 	labels := standaloneComposeCSVMap(status.Labels)
 	if labels["com.docker.compose.project"] != project || labels["com.docker.compose.service"] != "jellyfin" {
 		return errors.New("Jellyfin container labels differ from persisted runtime custody")
+	}
+	return nil
+}
+
+// verifyRestoredJellyfinRuntime admits the restored Compose file as the version
+// of the data only while no Jellyfin of the project exists here: a container
+// could have moved the data on since.
+func (o *osStandaloneComposeWorkloadOperations) verifyRestoredJellyfinRuntime(ctx context.Context, _, project, _ string) error {
+	raw, err := o.runner.Run(ctx, jellyfinContainerDiscoveryArgs(project), o.workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		return errors.New("a Jellyfin server ran here without its environment custody")
 	}
 	return nil
 }

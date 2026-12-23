@@ -19,7 +19,7 @@ func materializeRecoveredUpgradeInventory(workspace string, snapshot upgradelife
 		if err != nil {
 			return "", nil, err
 		}
-		if exactBeta4CheckpointDigest(data) != artifact.SHA256 {
+		if historicalCheckpointDigest(data) != artifact.SHA256 {
 			return "", nil, errors.New("recovered canonical plan differs from signed checkpoint bytes")
 		}
 		inspection := generationartifact.PlanInspection{Binding: snapshot.Lineage.Binding, OutputRoot: path.Dir(path.Dir(artifact.Path))}

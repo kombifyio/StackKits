@@ -127,3 +127,7 @@ func pelicanConfigFiles() []selectedPaaSConfigFile {
 		{Path: "/stackkit/bootstrap.php", Body: assets.Read("pelican/bootstrap.php")},
 	}, gameEggFiles()...)
 }
+
+func init() {
+	registerGamePlatformApplication("pelican", "Pelican", pelicanPlatform, ParsePelicanWorkloadBundle)
+}

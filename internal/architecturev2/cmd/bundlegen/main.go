@@ -296,7 +296,13 @@ type catalogRendererComponent struct {
 	Image            catalogImage `json:"image"`
 	Command          []string     `json:"command"`
 	Entrypoint       []string     `json:"entrypoint"`
-	Releases         []struct {
+	Role             string       `json:"role"`
+	Lifecycle        string       `json:"lifecycle"`
+	Volumes          []struct {
+		ID     string `json:"id"`
+		Target string `json:"target"`
+	} `json:"volumes"`
+	Releases []struct {
 		Image catalogImage `json:"image"`
 	} `json:"releases"`
 }
@@ -424,6 +430,9 @@ func writeRendererWorkloadImageConstants(repoRoot, relativeOutput string, images
 		source.WriteString("\n// workloadEntryReleases lists, per catalog module, its entry component and\n// its default entry image first, then every release the catalog has tested.\nvar workloadEntryReleases = map[string]workloadEntryRelease{\n")
 		source.Write(releases.Bytes())
 		source.WriteString("}\n")
+		if err := writeCompanionReleases(&source, modules, include); err != nil {
+			return err
+		}
 		if err := writeServiceComponents(&source, modules, include); err != nil {
 			return err
 		}

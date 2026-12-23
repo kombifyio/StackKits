@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify 已连接。",
+      "kombify_unreachable": "目前无法连接 kombify。请稍后再试。",
+      "reauth_successful": "kombify 已重新连接。",
+      "version_unknown": "kombify 尚未针对 Home Assistant {version} 进行审核。请更新 kombify，或等待其下一个版本。",
+      "wrong_account": "这是另一个 kombify 账户。请使用此家庭所连接的账户登录。"
+    },
+    "progress": {
+      "approve": "打开[此链接]({link})或扫描二维码，并确认显示的是以下代码：\n\n**{code}**\n\n{qr_code}\n\n此页面会自动继续。"
+    },
+    "step": {
+      "confirm": {
+        "title": "连接 kombify",
+        "description": "kombify Companion 将成为您家中的助手。您只需确认一个代码。",
+        "submit": "继续"
+      },
+      "not_approved": {
+        "title": "代码未确认",
+        "description": "代码已过期或被拒绝。继续以获取新代码。",
+        "submit": "继续"
+      },
+      "reauth_confirm": {
+        "title": "重新连接 kombify",
+        "description": "登录已结束，或此家庭已在 kombify 中移除。请确认新代码以继续。",
+        "submit": "继续"
+      },
+      "sign_in": {
+        "title": "确认代码"
+      },
+      "signed_in": {
+        "title": "Companion 应在哪里回答？",
+        "description": "您可以随时在“设置 > 语音助手”中更改。",
+        "menu_option_descriptions": {
+          "everywhere": "Companion 将成为此家庭的助手。",
+          "selectable": "您当前的助手保持不变。您可以为每个设备选择 Companion。"
+        },
+        "menu_options": {
+          "everywhere": "在所有语音设备上",
+          "selectable": "仅在我选择的设备上"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "语音识别"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "语音"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "Companion 目前无法回答。"
+    },
+    "kombify_unreachable": {
+      "message": "目前无法连接 kombify。请稍后再试。"
+    },
+    "sign_in_needed": {
+      "message": "请重新登录 kombify。"
+    },
+    "version_unknown": {
+      "message": "kombify 尚未针对 Home Assistant {version} 进行审核。请更新 kombify，或等待其下一个版本。"
+    },
+    "voice_unavailable": {
+      "message": "语音目前不可用。"
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "Companion 无法控制此家庭",
+      "description": "您的 kombify 套餐不包含连接家庭的功能。Companion 仍会回答，但无法在此读取或控制任何设备。请在 kombify 中选择包含此功能的套餐。"
+    },
+    "home_refused": {
+      "title": "Companion 无法控制此家庭",
+      "description": "kombify 未能连接此家庭。Companion 无法在此读取或控制任何设备。kombify 会自动继续尝试。如果此通知一直存在，请在“设置 > 设备与服务”中移除 kombify，然后重新添加。"
+    },
+    "home_unreachable": {
+      "title": "此家庭目前未连接到 kombify",
+      "description": "在连接恢复之前，Companion 无法在此读取或控制任何设备。请检查您的互联网连接。之后 kombify 会自动重新连接。"
+    },
+    "version_unknown": {
+      "title": "kombify 不认识此 Home Assistant 版本",
+      "description": "kombify 尚未针对 Home Assistant {version} 进行审核。请更新 kombify，或等待其下一个版本。"
+    },
+    "version_states_only": {
+      "title": "kombify 在此 Home Assistant 版本上部分暂停",
+      "description": "kombify 尚未针对 Home Assistant {version} 进行审核。它仍会显示您设备的状态。在此之前暂停：控制设备、摄像头页面、带语音的 kombify 助手，以及查找新设备。请更新 kombify，或等待其下一个版本。在此期间，您可以为语音设备选择其他助手。"
+    }
+  }
+}

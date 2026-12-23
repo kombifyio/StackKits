@@ -199,7 +199,11 @@ func inspectRetainedBackupAuthority(ctx context.Context, workspace string) (nati
 // readNewestSignedApply selects the newest persisted Apply and verifies the
 // owner's signature over it. It never falls back to an older one: that would
 // back up a state the server has already left.
-func readNewestSignedApply(workspace string, root *confinedfs.Root) (record architecturev2.RetainedApplyRecord, signedResult []byte, receiptHash string, returnErr error) {
+func readNewestSignedApply(workspace string, root *confinedfs.Root) (architecturev2.RetainedApplyRecord, []byte, string, error) {
+	return readNewestSignedApplyWhere(workspace, root, func(architecturev2.RetainedApplyRecord) bool { return true })
+}
+
+func readNewestSignedApplyWhere(workspace string, root *confinedfs.Root, accept func(architecturev2.RetainedApplyRecord) bool) (record architecturev2.RetainedApplyRecord, signedResult []byte, receiptHash string, returnErr error) {
 	fail := func(err error) (architecturev2.RetainedApplyRecord, []byte, string, error) {
 		return architecturev2.RetainedApplyRecord{}, nil, "", err
 	}
@@ -236,6 +240,9 @@ func readNewestSignedApply(workspace string, root *confinedfs.Root) (record arch
 		if path.Base(entry.Path) != strings.TrimPrefix(candidate.ResultHash, "sha256:")+".json" {
 			return fail(fmt.Errorf("the Apply result %q is not stored at its content address", entry.Path))
 		}
+		if !accept(candidate) {
+			continue
+		}
 		if signedResult != nil && !candidate.AppliedAt.After(record.AppliedAt) {
 			ambiguous = ambiguous || candidate.AppliedAt.Equal(record.AppliedAt)
 			continue
@@ -256,7 +263,7 @@ func readNewestSignedApply(workspace string, root *confinedfs.Root) (record arch
 	if err := verifyOwnerApplyResultReceipt(workspace, signedResult, receipt, record.ResultHash); err != nil {
 		return fail(fmt.Errorf("verify the owner signature of the last Apply: %w", err))
 	}
-	return record, signedResult, exactBeta4CheckpointDigest(receipt), nil
+	return record, signedResult, historicalCheckpointDigest(receipt), nil
 }
 
 func (r *nativeV2RetainedApply) onOwnerNode(siteRefs, nodeRefs []string) bool {

@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// reissuedSpecFields are the binding fields a re-issue takes from the successor
+// requirement; bindingRef and bindingHash follow from the resulting body.
+var reissuedSpecFields = []string{"requirementsHash", "specHash"}
+
 // ReissueExternalHomeBackupTargetBinding carries a Home backup target binding
 // over to the requirement of a successor StackSpec. Home and federation
 // bindings are issued from admission evidence, not by the node, so a re-issue
@@ -20,7 +24,7 @@ func ReissueExternalHomeBackupTargetBinding(previous ExternalHomeBackupTargetBin
 	}
 	binding, err := reissueBinding(map[string]any(previous), map[string]any(requirement),
 		[]string{"stackId", "siteRef", "capabilityRef", "contractOwnerRef", "capabilityContractHash"},
-		[]string{"requirementsHash", "specHash"}, "home-backup-target-binding://sha256/")
+		reissuedSpecFields, "home-backup-target-binding://sha256/")
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +50,7 @@ func ReissueExternalFederationLinkBinding(previous ExternalFederationLinkBinding
 	}
 	binding, err := reissueBinding(map[string]any(previous), map[string]any(requirement),
 		[]string{"stackId", "capabilityRef", "contractOwnerRef", "capabilityContractHash", "homeSiteRefs", "cloudSiteRefs", "targetNodes", "bridgeContractHash"},
-		[]string{"requirementsHash", "specHash"}, "federation-link-binding://sha256/")
+		reissuedSpecFields, "federation-link-binding://sha256/")
 	if err != nil {
 		return nil, err
 	}

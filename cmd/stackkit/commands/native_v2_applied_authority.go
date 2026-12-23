@@ -74,8 +74,10 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	var inspection generationartifact.PlanInspection
 	gate := newArchitectureV2ExecutionGate()
 	handled, err := gate.preflight(workspace, requestedSpec, architectureV2Plan, architectureV2ExecutionCLIOptions{
-		context:           ctx,
-		inventoryReadOnly: options.readOnly,
+		context: ctx,
+		// An inspection holds no writer lock. Written back, its copy of the
+		// Inventory could replace the one a running generate just received.
+		inventoryReadOnly: true,
 		inspectionSink: func(value generationartifact.PlanInspection) error {
 			inspection = value
 			return nil

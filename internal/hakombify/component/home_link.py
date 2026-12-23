@@ -1,0 +1,391 @@
+"""The home's outbound connection to kombify.
+
+Home Assistant connects out to kombify; nothing connects in. A request that arrives on the connection is only transport:
+before anything is read or switched, kombify is asked again whether exactly this request is still allowed.
+"""
+
+import asyncio
+from collections import OrderedDict
+from collections.abc import Callable, Mapping
+from datetime import datetime
+import hashlib
+import json
+import logging
+import random
+import re
+import time
+from typing import Any
+import uuid
+
+import aiohttp
+
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.util import dt as dt_util
+
+from .api import KombifyClient
+from .auth import KombifyError, KombifySignInNeeded, KombifyUnavailable
+from .const import API_ORIGIN, DOMAIN
+from .home import HomeRefusal, async_home_command, home_camera, home_state
+
+_LOGGER = logging.getLogger(__name__)
+
+_RUNTIME = f"{API_ORIGIN}/v1/connectors/homelab/runtime"
+_APP = "smart_home"
+_PLAN_ISSUE = "plan_without_home"
+_REFUSED_ISSUE = "home_refused"
+_AWAY_ISSUE = "home_unreachable"
+_ISSUES = (_PLAN_ISSUE, _REFUSED_ISSUE, _AWAY_ISSUE)
+_HEARTBEAT = 30
+_RENEW_BEFORE = 7 * 24 * 60 * 60
+_BACKOFF_MAX = 300
+# A short interruption heals by itself; only a longer one is worth a notice.
+_AWAY_NOTICE = 10 * 60
+_REQUEST_TIMEOUT = 20
+_MAX_FRAME = 256 * 1024
+_MAX_PARALLEL = 8
+_REMEMBERED = 1024
+_REQUEST_ID = re.compile(r"^[A-Za-z0-9._:-]{8,160}$")
+_TIMEOUT = aiohttp.ClientTimeout(total=15)
+_STATE = "home.state"
+_CAMERA = "home.camera"
+_COMMAND = "home.command"
+_PARAMS = {
+    _STATE: set(),
+    _CAMERA: {"entityId"},
+    _COMMAND: {"entityId", "actionType", "brightnessPct", "temperature", "volumePct", "muted"},
+}
+
+
+class _Refused(Exception):
+    """kombify no longer accepts this connection's credential."""
+
+
+class _Removed(Exception):
+    """The person removed this home in kombify."""
+
+
+def request_digest(app: str, operation: str, instance_id: str, params: Mapping[str, Any]) -> str:
+    """Digest of one request, byte for byte as the Gateway computes it (JSON.stringify with sorted parameters)."""
+
+    def number(value: Any) -> Any:
+        # JSON has one number type: 21.0 is written as 21.
+        return int(value) if isinstance(value, float) and value.is_integer() else value
+
+    canonical = {"a": app, "o": operation, "i": instance_id, "p": {key: number(params[key]) for key in sorted(params)}}
+    return hashlib.sha256(json.dumps(canonical, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+
+
+@callback
+def async_show_issue(hass: HomeAssistant, name: str | None) -> None:
+    """Show the one notice that is true for this home now, or none."""
+    for other in _ISSUES:
+        if other != name:
+            ir.async_delete_issue(hass, DOMAIN, other)
+    if name:
+        ir.async_create_issue(
+            hass, DOMAIN, name, is_fixable=False, severity=ir.IssueSeverity.WARNING, translation_key=name
+        )
+
+
+class HomeLink:
+    """Keeps the home connected and answers its requests."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session: aiohttp.ClientSession,
+        client: KombifyClient,
+        resource_id: str,
+        connection_id: str | None,
+        on_connected: Callable[[str], None],
+        on_sign_in_needed: Callable[[], None],
+        *,
+        states_only: bool,
+    ) -> None:
+        """Prepare the connection; `async_run` holds it.
+
+        `connection_id` is the one this home had before, if any. `states_only` refuses everything but reading states.
+        """
+        self._hass = hass
+        self._session = session
+        self._client = client
+        self._resource_id = resource_id
+        self._connection_id = connection_id
+        self._on_connected = on_connected
+        self._on_sign_in_needed = on_sign_in_needed
+        self._states_only = states_only
+        self._identity: dict[str, Any] = {}
+        self._credential = ""
+        self._expires_at = 0.0
+        self._refusals = 0
+        self._away_since: float | None = None
+        self._seen: OrderedDict[str, None] = OrderedDict()
+        self._running = asyncio.Semaphore(_MAX_PARALLEL)
+
+    async def _async_pair(self) -> None:
+        """Connect this home to the person's kombify, or renew its credential. The credential is never written to disk."""
+        try:
+            answer = await self._client.async_connect_home(
+                self._resource_id, self._hass.config.location_name, self._connection_id
+            )
+        except KombifyError as err:
+            if err.code == "home_assistant_connection_removed":
+                raise _Removed from err
+            raise
+        try:
+            issued = answer["runtimeCredential"]
+            expires: datetime | None = dt_util.parse_datetime(issued["expiresAt"])
+            identity = {
+                key: str(answer["identity"][key])
+                for key in ("orgId", "ownerId", "connectorId", "connectorInstanceId", "resourceId")
+            }
+            if expires is None or identity["resourceId"] != self._resource_id:
+                raise ValueError
+            self._credential = str(issued["credential"])
+        except (KeyError, TypeError, ValueError) as err:
+            raise KombifyUnavailable("home_connection_invalid") from err
+        self._identity = identity
+        self._expires_at = expires.timestamp()
+        if self._connection_id != identity["connectorInstanceId"]:
+            self._connection_id = identity["connectorInstanceId"]
+            self._on_connected(self._connection_id)
+        ir.async_delete_issue(self._hass, DOMAIN, _PLAN_ISSUE)
+
+    async def async_run(self) -> None:
+        """Stay connected until cancelled."""
+        delay = 0.0
+        while True:
+            started = time.monotonic()
+            try:
+                if not self._credential or self._expires_at - time.time() < _RENEW_BEFORE:
+                    await self._async_pair()
+                await self._async_connected()
+            except KombifySignInNeeded:
+                async_show_issue(self._hass, None)
+                self._on_sign_in_needed()
+                return
+            except _Removed:
+                # The person decides whether this home comes back, never this loop.
+                _LOGGER.warning("This home was removed in kombify")
+                async_show_issue(self._hass, None)
+                self._on_sign_in_needed()
+                return
+            except _Refused:
+                # Asking for a new credential tells whether the home was removed or only the credential has ended.
+                self._credential = ""
+                self._note_refusal()
+            except KombifyUnavailable as err:
+                _LOGGER.debug("kombify is not reachable: %s", err.code)
+                self._note_away()
+            except KombifyError as err:
+                _LOGGER.warning("kombify refused to connect this home: %s", err.code)
+                if err.code == "home_assistant_bridge_entitlement_required":
+                    async_show_issue(self._hass, _PLAN_ISSUE)
+                    delay = _BACKOFF_MAX
+                else:
+                    # Right after signing in, kombify may still be preparing the account: ask once more soon.
+                    delay = _BACKOFF_MAX if self._note_refusal() else 15.0
+            except (aiohttp.ClientError, TimeoutError, OSError) as err:
+                _LOGGER.debug("The connection to kombify ended: %s", type(err).__name__)
+                self._note_away()
+            delay = 1.0 if time.monotonic() - started > 60 else min(max(1.0, delay * 2), _BACKOFF_MAX)
+            await asyncio.sleep(delay * random.uniform(0.7, 1.3))
+
+    def _note_refusal(self) -> bool:
+        """Count a refusal and tell the person from the second one in a row. Answers whether they were told."""
+        self._refusals += 1
+        if self._refusals < 2:
+            return False
+        async_show_issue(self._hass, _REFUSED_ISSUE)
+        return True
+
+    def _note_away(self) -> None:
+        """Tell the person once the connection has been away for a while."""
+        self._refusals = 0
+        now = time.monotonic()
+        if self._away_since is None:
+            self._away_since = now
+        elif now - self._away_since >= _AWAY_NOTICE:
+            async_show_issue(self._hass, _AWAY_ISSUE)
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self._credential}",
+            "X-Kombify-Org-Id": self._identity["orgId"],
+            "X-Kombify-Connector-Instance-Id": self._identity["connectorInstanceId"],
+            "X-Kombify-Resource-Id": self._identity["resourceId"],
+        }
+
+    def _heartbeat(self) -> dict[str, Any]:
+        now = dt_util.utcnow().strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        return {
+            "kind": "heartbeat",
+            "envelope": {
+                "schemaVersion": "kombify.homelab.connectivity.v1",
+                "identity": self._identity,
+                "heartbeatAt": now,
+                "idempotencyKey": f"heartbeat:{uuid.uuid4()}",
+                "health": "ok",
+            },
+        }
+
+    async def _async_beat(self) -> None:
+        async with self._session.post(
+            f"{_RUNTIME}/events",
+            json=self._heartbeat(),
+            headers=self._headers(),
+            timeout=_TIMEOUT,
+            allow_redirects=False,
+        ) as response:
+            if response.status in (401, 403):
+                raise _Refused
+            if response.status >= 400:
+                raise KombifyUnavailable("heartbeat_refused", response.status)
+
+    async def _async_connected(self) -> None:
+        """Hold one connection. The first heartbeat creates the state the connection is attached to."""
+        await self._async_beat()
+        try:
+            socket = await self._session.ws_connect(
+                f"{_RUNTIME.replace('https://', 'wss://')}/socket",
+                headers=self._headers(),
+                timeout=aiohttp.ClientWSTimeout(ws_close=10),
+                heartbeat=_HEARTBEAT,
+                max_msg_size=_MAX_FRAME,
+            )
+        except aiohttp.WSServerHandshakeError as err:
+            if err.status in (401, 403):
+                raise _Refused from err
+            raise
+        _LOGGER.debug("Connected to kombify")
+        self._refusals, self._away_since = 0, None
+        async_show_issue(self._hass, None)
+        async with socket:
+            tasks = [asyncio.create_task(self._async_listen(socket)), asyncio.create_task(self._async_beats())]
+            try:
+                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _async_listen(self, socket: aiohttp.ClientWebSocketResponse) -> None:
+        async for message in socket:
+            if message.type is aiohttp.WSMsgType.TEXT and (command := self._command(message.data)):
+                # On its own, so that a lost connection never stops an action halfway.
+                self._hass.async_create_background_task(self._async_answer(socket, command), "kombify home request")
+
+    async def _async_beats(self) -> None:
+        """Report the home until its credential is due for renewal."""
+        while self._expires_at - time.time() > _RENEW_BEFORE:
+            await asyncio.sleep(_HEARTBEAT)
+            await self._async_beat()
+
+    @staticmethod
+    def _command(raw: str) -> dict[str, Any] | None:
+        try:
+            frame = json.loads(raw)
+        except ValueError:
+            return None
+        return frame if isinstance(frame, dict) and frame.get("kind") == "homelab_app_request" else None
+
+    async def _async_answer(self, socket: aiohttp.ClientWebSocketResponse, command: dict[str, Any]) -> None:
+        authorization = command.get("authorization")
+        authorization = authorization if isinstance(authorization, dict) else {}
+        result: dict[str, Any] = {
+            "kind": "homelab_app_result",
+            "identity": self._identity,
+            "requestId": command.get("requestId"),
+            "requestSha256": authorization.get("requestSha256"),
+        }
+        try:
+            async with self._running:
+                result |= {"status": 200, "body": await self._async_execute(command, authorization)}
+        except HomeRefusal as err:
+            result |= {"status": err.status, "error": {"code": err.code}}
+        except TimeoutError:
+            result |= {"status": 502, "error": {"code": "homelab_app_outcome_uncertain"}}
+        except Exception:
+            _LOGGER.exception("A request from kombify failed")
+            result |= {"status": 502, "error": {"code": "homelab_app_outcome_uncertain"}}
+        try:
+            await socket.send_str(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+        except (aiohttp.ClientError, ConnectionError, RuntimeError):
+            _LOGGER.debug("The connection to kombify ended before an answer was sent")
+
+    async def _async_execute(self, command: dict[str, Any], authorization: dict[str, Any]) -> dict[str, Any]:
+        """Check one request, ask kombify again whether it may run, and run it once."""
+        mismatch = HomeRefusal("homelab_app_authorization_mismatch", 403)
+        request_id, operation = command.get("requestId"), command.get("operation")
+        expires_at, access = authorization.get("expiresAt"), authorization.get("access")
+        if (
+            command.get("identity") != self._identity
+            or not isinstance(request_id, str)
+            or not _REQUEST_ID.fullmatch(request_id)
+        ):
+            raise mismatch
+        if operation not in _PARAMS or command.get("app") != _APP:
+            raise HomeRefusal("homelab_app_operation_unknown", 404)
+        if self._states_only and operation != _STATE:
+            raise HomeRefusal("home_assistant_version_unreviewed", 409)
+        if (
+            not authorization.get("leaseId")
+            or not isinstance(expires_at, int)
+            or expires_at <= time.time()
+            or access != ("write" if operation == _COMMAND else "read")
+        ):
+            raise mismatch
+        params = command.get("params") or {}
+        if not isinstance(params, dict) or not set(params) <= _PARAMS[operation]:
+            raise HomeRefusal("homelab_app_params_invalid", 400)
+        digest = request_digest(_APP, operation, self._identity["connectorInstanceId"], params)
+        if digest != authorization.get("requestSha256"):
+            raise mismatch
+        await self._async_authorize(request_id, digest, expires_at)
+        remaining = expires_at - time.time()
+        if remaining <= 0:
+            raise HomeRefusal("homelab_app_authorization_expired", 403)
+        if request_id in self._seen:
+            # Sent again after a lost answer: whether it ran is known to nobody, so it is never run twice.
+            raise HomeRefusal("homelab_app_outcome_uncertain", 409)
+        self._seen[request_id] = None
+        if len(self._seen) > _REMEMBERED:
+            self._seen.popitem(last=False)
+        async with asyncio.timeout(min(remaining, _REQUEST_TIMEOUT)):
+            if operation == _STATE:
+                return home_state(self._hass, offer_actions=not self._states_only)
+            if operation == _CAMERA:
+                return home_camera(self._hass, params)
+            return await async_home_command(self._hass, params)
+
+    async def _async_authorize(self, request_id: str, digest: str, expires_at: int) -> None:
+        """Ask kombify whether this exact request is still allowed. Any other answer than a clear yes is a no."""
+        denied = HomeRefusal("homelab_app_authorization_denied", 403)
+        body = {"identity": self._identity, "requestId": request_id, "requestSha256": digest}
+        try:
+            async with self._session.post(
+                f"{_RUNTIME}/relay/authorize",
+                json=body,
+                headers={"Authorization": f"Bearer {self._credential}"},
+                timeout=_TIMEOUT,
+                allow_redirects=False,
+            ) as response:
+                proof = await response.json(content_type=None)
+                status = response.status
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise denied from err
+        if status != 200 or not isinstance(proof, dict):
+            raise denied
+        until = proof.get("expiresAt")
+        if (
+            proof.get("ok") is not True
+            or proof.get("identity") != self._identity
+            or proof.get("requestId") != request_id
+            or proof.get("requestSha256") != digest
+            or not isinstance(until, int)
+            or not time.time() < until <= expires_at
+        ):
+            raise denied

@@ -34,8 +34,8 @@ import (
 const applicationReleaseTimeout = 30 * time.Minute
 
 type useCaseUpgradeOptions struct {
-	to, digest, rollback, finalize, status, operationID, expectedHash, capability string
-	ownerApprove, automatic, acceptUntested, apply, overrides, json               bool
+	to, digest, component, rollback, finalize, status, operationID, expectedHash, capability string
+	ownerApprove, automatic, acceptUntested, apply, overrides, json                          bool
 }
 
 func newUseCasesUpgradeCommand() *cobra.Command {
@@ -60,12 +60,23 @@ into a retained volume, reads the copy back as a file-tree digest, records an
 owner-signed checkpoint and selects the target release. The application stays
 stopped until generate and apply start the target release.
 
+--component <id> moves one companion database or cache of the application
+instead of its entry image: PostgreSQL, MariaDB, Valkey or Redis from its
+official image, to a later stable version of the same image variant. It needs
+--digest, is never automatic and is stored in the workload's componentReleases
+setting. The new image is pulled before the application stops. Another
+PostgreSQL major or MariaDB series does not open the prior data, so the command
+exports it read-only with the prior image, imports it with the new one into a
+staging volume and compares every account, row and object before it replaces
+the live volume. A difference or a failure keeps the prior version and data.
+The retained data stays until --finalize or --rollback.
+
 --apply gives checkpoint, generate, apply and live verify 20 of the command's
-30 minutes. On a confirmed failure it rolls back to the prior release and
-data, applies again and finalizes that rollback. On cancellation or timeout,
-check --status and confirm the interrupted work has stopped before choosing
---rollback <operation-id> --apply --owner-approve. With --json the
-result names update_outcome (updated, rolled_back, rollback_failed or
+30 minutes, or 150 of 180 with --component. On a confirmed failure it rolls
+back to the prior release and data, applies again and finalizes that rollback.
+On cancellation or timeout, check --status and confirm the interrupted work has
+stopped before choosing --rollback <operation-id> --apply --owner-approve. With
+--json the result names update_outcome (updated, rolled_back, rollback_failed or
 refused), reason_code and the prior and target version and digest.
 
 --rollback <operation-id> stops the application again, verifies the retained
@@ -103,6 +114,9 @@ standalone node takes no capability.`,
   # Move to an untested in-track release in one step, rolling back on failure
   stackkit use-cases upgrade vault --to 1.37.6 --digest sha256:<manifest digest> --accept-untested --owner-approve --apply --json
 
+  # Move the PostgreSQL of Paperclip to another major, rolling back on failure
+  stackkit use-cases upgrade paperclip --component paperclip-postgres --to 18.7-alpine --digest sha256:<index digest> --owner-approve --apply --json
+
   # Return to the prior release and its data, then apply it
   stackkit use-cases upgrade --rollback release.vault.20261101T120000Z --owner-approve
   stackkit generate && stackkit apply
@@ -127,9 +141,13 @@ standalone node takes no capability.`,
 			switch {
 			case modes != 1:
 				return errors.New("choose exactly one of <slug> --to, --rollback, --finalize, --status or --overrides")
+			case o.component != "" && o.automatic:
+				return errors.New("--component moves a database or cache and is never automatic")
 			case o.automatic && (o.to == "" || !o.apply || o.digest == "" || strings.TrimSpace(o.capability) == "" ||
 				o.ownerApprove || o.acceptUntested || o.operationID != ""):
 				return errors.New("--automatic requires a new tested --to update with --apply, --digest and --capability, without --owner-approve or --accept-untested")
+			case o.component != "" && o.to == "":
+				return errors.New("--component belongs to <slug> --to")
 			case o.to == "" && (o.digest != "" || o.acceptUntested || o.capability != ""):
 				return errors.New("--digest, --accept-untested and --capability belong to <slug> --to")
 			case o.apply && o.to == "" && o.rollback == "":
@@ -156,6 +174,7 @@ standalone node takes no capability.`,
 	}
 	cmd.Flags().StringVar(&o.to, "to", "", "Release (image tag) to move the selected application to")
 	cmd.Flags().StringVar(&o.digest, "digest", "", "Exact sha256 manifest digest of the --to release; required for a release outside the catalog")
+	cmd.Flags().StringVar(&o.component, "component", "", "Move this companion database or cache of the application instead of its entry image; needs --digest")
 	cmd.Flags().BoolVar(&o.acceptUntested, "accept-untested", false, "Accept a release the catalog has not tested (inside the module's release track only)")
 	cmd.Flags().BoolVar(&o.apply, "apply", false, "Run checkpoint, generate, apply and live verify, rolling back automatically on failure; with --rollback, run the rollback to its finalized end")
 	cmd.Flags().StringVar(&o.rollback, "rollback", "", "Return the application of this release operation to its prior release and data")
@@ -351,7 +370,11 @@ func releaseUpdateTarget(selected releaseWorkload, o useCaseUpgradeOptions) (res
 }
 
 func runApplicationReleaseForward(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
-	command, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
+	timeout, recovery := applicationReleaseTimeout, lifecyclemutation.RecoveryBudget
+	if o.component != "" {
+		timeout, recovery = databaseMoveTimeout, databaseMoveRecovery
+	}
+	command, cancel := context.WithTimeout(cmd.Context(), timeout)
 	defer cancel()
 	ctx := command
 	if o.apply {
@@ -359,7 +382,7 @@ func runApplicationReleaseForward(cmd *cobra.Command, slug string, o useCaseUpgr
 		// Reserve recovery time inside the earlier of its deadline and ours.
 		deadline, _ := command.Deadline()
 		var stop context.CancelFunc
-		ctx, stop = context.WithDeadline(command, deadline.Add(-lifecyclemutation.RecoveryBudget))
+		ctx, stop = context.WithDeadline(command, deadline.Add(-recovery))
 		defer stop()
 		if err := ctx.Err(); err != nil {
 			return finishApplicationReleaseForward(ctx, command, cmd, o, applicationrelease.Record{}, fmt.Errorf("cannot start the update with time for rollback: %w", err))
@@ -393,11 +416,19 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if err != nil {
 		return applicationrelease.Record{}, refuseUpdate(updateRefusedNoReleaseChoice, "%v", err)
 	}
-	target, err := releaseUpdateTarget(selected, o)
+	from := selected.current
+	var target resolvedplan.ComponentReleaseOverride
+	var database databaseRelease
+	if o.component == "" {
+		target, err = releaseUpdateTarget(selected, o)
+	} else if database, err = selectDatabaseRelease(applied.Plan, selected, o.component); err == nil {
+		from = database.current
+		target, err = databaseUpdateTarget(selected, database, o)
+	}
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
-	replaced, err := replaceableApplicationRelease(wd, selected.workload)
+	replaced, err := replaceableApplicationRelease(wd, selected.workload, o.component)
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
@@ -443,7 +474,15 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
-	candidate, err := service.MaterializeUseCaseChange(current.CanonicalStackSpec, selected.workload, architecturev2.UseCaseChange{Settings: map[string]any{resolvedplan.ComponentReleaseSetting: target.Setting()}}, false)
+	settings := map[string]any{resolvedplan.ComponentReleaseSetting: target.Setting()}
+	if o.component != "" {
+		releases, err := componentReleasesWith(current.CanonicalStackSpec, selected.workload, o.component, target)
+		if err != nil {
+			return applicationrelease.Record{}, refuseUpdate(updateRefusedIntent, "%v", err)
+		}
+		settings = map[string]any{resolvedplan.ComponentReleasesSetting: releases}
+	}
+	candidate, err := service.MaterializeUseCaseChange(current.CanonicalStackSpec, selected.workload, architecturev2.UseCaseChange{Settings: settings}, false)
 	if err != nil {
 		return applicationrelease.Record{}, refuseUpdate(updateRefusedIntent, "%v", err)
 	}
@@ -457,11 +496,18 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 			return applicationrelease.Record{}, refuseUpdate(updateRefusedRegistry, "%v", err)
 		}
 	}
+	imported := false
+	if o.component != "" {
+		if imported, err = prepareDatabaseRelease(ctx, wd, applied, selected, database, target); err != nil {
+			return applicationrelease.Record{}, err
+		}
+	}
 	record := applicationrelease.Record{
 		OperationID: "release." + selected.workload + "." + time.Now().UTC().Format("20060102T150405Z"),
 		State:       applicationrelease.StateCheckpointStarted, UseCaseRef: slug, WorkloadRef: selected.workload, ModuleRef: selected.module,
 		EntryComponent: selected.entry, NodeRef: applied.Owner.Binding.NodeRef,
-		PriorRelease: selected.current.Release, PriorImage: applicationrelease.Image{Ref: selected.current.Ref, Digest: selected.current.Digest},
+		ComponentRef: o.component, DatabaseProduct: string(database.product),
+		PriorRelease: from.Release, PriorImage: applicationrelease.Image{Ref: from.Ref, Digest: from.Digest},
 		TargetRelease: target.Version, TargetImage: applicationrelease.Image{Ref: target.Ref, Digest: target.Digest}, TargetUntested: !target.Tested, Managed: managed,
 		PriorSpecHash: current.SpecHash, TargetSpecHash: candidate.SpecHash, PriorSpec: current.CanonicalStackSpec, TargetSpec: candidate.CanonicalStackSpec,
 	}
@@ -493,6 +539,11 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 		record.ComposeProject, record.PlanHash, record.KopiaHelperImage = authority.ComposeRuntimes[0].Project, authority.PlanHash, authority.KopiaHelperImage
 		for _, volume := range authority.VolumeDetails {
 			record.Volumes = append(record.Volumes, applicationrelease.Volume{ComponentRef: volume.ComponentRef, LogicalName: volume.LogicalName, ComposeProject: volume.ComposeProject, LiveName: volume.LiveName, RollbackName: volume.RollbackName})
+		}
+		if record.ComponentRef != "" {
+			if record, err = databaseReleaseVolumes(record, database.volumes, imported); err != nil {
+				return record, err
+			}
 		}
 		// The Marketplace Coolify keeps APP_KEY, database credentials, its API
 		// token and server identity in private runtime files beside its
@@ -568,8 +619,11 @@ func requireApplicationReleaseSpecHash(service *architecturev2.Service, specPath
 // replaceableApplicationRelease returns the open release operation of the
 // workload that a new forward change accepts: a completed checkpoint whose
 // target release is applied. Any other open operation refuses the change and
-// is named in the refusal.
-func replaceableApplicationRelease(wd, workload string) (string, error) {
+// is named in the refusal. A moved database is accepted only by its owner or by
+// a further move of that same component: neither an update of the application,
+// which may run on its own, nor a move of another component removes the prior
+// database.
+func replaceableApplicationRelease(wd, workload, component string) (string, error) {
 	open, found, err := applicationrelease.OpenFor(wd, workload)
 	if err != nil || !found {
 		return "", err
@@ -578,7 +632,7 @@ func replaceableApplicationRelease(wd, workload string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !applied {
+	if !applied || open.ComponentRef != "" && component != open.ComponentRef {
 		return "", &applicationUpdateRefusal{reason: updateRefusedOperationOpen, open: &open, err: fmt.Errorf("release operation %s still governs %s (%s); roll it back or finalize it first", open.OperationID, workload, open.State)}
 	}
 	return open.OperationID, nil
@@ -590,7 +644,7 @@ func applicationReleaseTargetApplied(wd string, record applicationrelease.Record
 	if record.State != applicationrelease.StateCheckpointed {
 		return false, nil
 	}
-	image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
+	image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.ReleasedComponent())
 	if err != nil {
 		return false, err
 	}
@@ -625,8 +679,14 @@ func resumeApplicationReleaseCheckpoint(ctx context.Context, slug string, o useC
 	if err != nil {
 		return applicationrelease.Record{}, err
 	}
-	if record.State != applicationrelease.StateCheckpointStarted || record.UseCaseRef != slug || record.TargetRelease != o.to {
+	if record.State != applicationrelease.StateCheckpointStarted || record.UseCaseRef != slug || record.TargetRelease != o.to || record.ComponentRef != o.component {
 		return applicationrelease.Record{}, fmt.Errorf("%s is no interrupted checkpoint of %s to %s", record.OperationID, slug, o.to)
+	}
+	if record.ComponentRef != "" && o.digest != record.TargetImage.Digest {
+		return applicationrelease.Record{}, fmt.Errorf("%s moves %s to %s, not to %s", record.OperationID, record.ComponentRef, record.TargetImage.Digest, o.digest)
+	}
+	if record.LiveDataChanging {
+		return applicationrelease.Record{}, fmt.Errorf("%s stopped while it replaced the live database; roll it back with --rollback %s", record.OperationID, record.OperationID)
 	}
 	// A managed checkpoint resumes only under the authority it started with.
 	if managed, err := applicationReleaseIntentManaged(wd, record.PriorSpec); err != nil {
@@ -738,8 +798,10 @@ func checkpointApplicationRelease(ctx context.Context, service *architecturev2.S
 				return err
 			}
 		}
-		return nil
+		record, err = migrateDatabaseRelease(ctx, wd, record)
+		return err
 	})
+	replacing := record.LiveDataChanging
 	// The intent writer takes the lifecycle lock itself. Until the record
 	// completes, Apply starts nothing of this application.
 	if err == nil {
@@ -755,6 +817,11 @@ func checkpointApplicationRelease(ctx context.Context, service *architecturev2.S
 	if err != nil {
 		if started.OperationID == "" {
 			return applicationrelease.Record{}, err
+		}
+		// Once the live database is being replaced the checkpoint does not
+		// resume. The signed record says so whichever step failed.
+		if signed, readErr := applicationrelease.Read(wd, started.OperationID); replacing || readErr == nil && signed.LiveDataChanging {
+			return started, fmt.Errorf("release checkpoint %s did not complete after it began to replace the live database; return to the prior data with stackkit use-cases upgrade --rollback %s --owner-approve: %w", started.OperationID, started.OperationID, err)
 		}
 		return started, fmt.Errorf("release checkpoint %s did not complete; resume with --operation-id %s or release it with --rollback %s: %w", started.OperationID, started.OperationID, started.OperationID, err)
 	}
@@ -864,7 +931,7 @@ func admitApplicationReleaseIntent(workspace string, canonical []byte, plan gene
 	grant, err := advancedcapability.Verify(raw, advancedcapability.Request{
 		Now: time.Now().UTC(), TrustBundle: &trust, StackID: local.StackID, OwnerRef: owner.OwnerRef,
 		Operation:                              advancedcapability.OperationApplicationReleaseUpdate,
-		ApplicationRelease:                     &advancedcapability.ApplicationRelease{ReleaseKind: kind, TargetDigest: target.Digest, TargetRelease: target.Version, UseCaseRef: slug},
+		ApplicationRelease:                     &advancedcapability.ApplicationRelease{ComponentRef: o.component, ReleaseKind: kind, TargetDigest: target.Digest, TargetRelease: target.Version, UseCaseRef: slug},
 		AutomaticApplicationUpdate:             o.automatic,
 		ResolveInstalledPlatformManifestDigest: resolveInstalled,
 	})

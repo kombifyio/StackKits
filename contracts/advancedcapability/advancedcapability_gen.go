@@ -114,6 +114,7 @@ var (
 	transferRetirementRolePattern           = regexp.MustCompile(`^(source|destination)$`)
 	transferReceiveStepPattern              = regexp.MustCompile(`^(admit|prepare|import)$`)
 	useCaseRefPattern                       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
+	componentRefPattern                     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	releaseTagPattern                       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 	releaseKindPattern                      = regexp.MustCompile(`^(tested|untested)$`)
 	executeBeforePattern                    = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$`)
@@ -174,6 +175,10 @@ type Capability struct {
 // StackKits release change, no data deletion, server or provider authority.
 // The consumer reconstructs every field from its own command and catalog.
 type ApplicationRelease struct {
+	// ComponentRef is present only on a capability that moves one companion
+	// database or cache of the application instead of its entry image: it names
+	// that component of the application's catalog module.
+	ComponentRef string `json:"componentRef,omitempty"`
 	// ExecuteBefore is present only on a capability issued under an automatic
 	// update policy claim: the node refuses the update at or after this UTC
 	// instant.
@@ -369,6 +374,14 @@ func (c Capability) checkFormats() error {
 func (a ApplicationRelease) appendCanonical(out []byte) []byte {
 	out = append(out, '{')
 	comma := false
+	if a.ComponentRef != "" {
+		if comma {
+			out = append(out, ',')
+		}
+		comma = true
+		out = append(out, "\"componentRef\":"...)
+		out = strconv.AppendQuote(out, a.ComponentRef)
+	}
 	if a.ExecuteBefore != "" {
 		if comma {
 			out = append(out, ',')
@@ -421,6 +434,9 @@ func (a ApplicationRelease) appendCanonical(out []byte) []byte {
 
 // checkFormats checks the constant and pattern members of ApplicationRelease.
 func (a ApplicationRelease) checkFormats() error {
+	if a.ComponentRef != "" && !componentRefPattern.MatchString(a.ComponentRef) {
+		return invalid("componentRef", "is not canonical")
+	}
 	if a.ExecuteBefore != "" && !executeBeforePattern.MatchString(a.ExecuteBefore) {
 		return invalid("executeBefore", "is not canonical")
 	}

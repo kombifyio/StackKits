@@ -210,12 +210,25 @@ func appModuleRenderInput(
 		if image == declared.Image {
 			continue
 		}
-		// The bundle parser admitted this entry release override; no other
-		// pin may differ from the declaration.
+		// The bundle parser admitted this companion release and this entry
+		// release override; no other pin may differ from the declaration.
+		if pin, moved := architecturev2renderer.WorkloadCompanionDefaults(bundle.ModuleRef)[component.ID]; moved &&
+			declared.Image == (engine.AppModuleV3Image{Ref: pin.Ref, Digest: pin.Digest}) {
+			if ctx.CompanionImages == nil {
+				ctx.CompanionImages = map[string]engine.AppModuleV3Image{}
+			}
+			ctx.CompanionImages[component.ID] = image
+			continue
+		}
 		if component.ID != bundle.EntryComponent || bundle.Release == module.Release {
 			return ctx, fmt.Errorf("workload bundle component %q image differs from its module declaration", component.ID)
 		}
 		ctx.EntryImage = &image
+	}
+	// The LAN discovery helper is on by default, so a bundle without it says
+	// that the plan turned it off or did not admit it.
+	if module.ModuleRef == homeAssistantWorkloadModuleRef && !ctx.EnabledSettings[engine.HomeAssistantLANDiscoverySettingRef] {
+		ctx.EnabledSettings[engine.HomeAssistantLANDiscoverySettingRef] = false
 	}
 	if route := bundle.Route; route.ID != "" {
 		if declared := module.Route; declared == nil || declared.ServiceRef != route.ServiceRef || declared.TargetPort != route.TargetPort ||

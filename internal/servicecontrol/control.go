@@ -143,6 +143,8 @@ type Error struct {
 	ReasonCode string
 	Retryable  bool
 	Message    string
+	// Stopped names the services a ReasonServiceStopped refusal is about.
+	Stopped []string
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -448,6 +450,7 @@ func requireProjectStartAllowed(workspace string, plan *generationartifact.Verif
 	if len(stopped) == 0 {
 		return nil
 	}
+	sort.Strings(stopped)
 	if plan != nil {
 		authority, err := projectServiceAuthority(plan.Canonical())
 		if err != nil {
@@ -455,8 +458,7 @@ func requireProjectStartAllowed(workspace string, plan *generationartifact.Verif
 		}
 		// Check every selected binding first. A stale binding takes priority
 		// over a normal stop, with stable ordering across repeated requests.
-		sort.Strings(stopped)
-		affected := false
+		var affected []string
 		for _, key := range stopped {
 			if _, selected := authority.Services[key]; !selected {
 				continue
@@ -464,13 +466,17 @@ func requireProjectStartAllowed(workspace string, plan *generationartifact.Verif
 			if err := requireDesiredServiceAuthority(state, state.Services[key], authority); err != nil {
 				return err
 			}
-			affected = true
+			affected = append(affected, key)
 		}
-		if !affected {
+		if len(affected) == 0 {
 			return nil
 		}
+		stopped = affected
 	}
-	return &Error{ReasonCode: ReasonServiceStopped, Message: "this operation could start a service the owner stopped"}
+	return &Error{
+		ReasonCode: ReasonServiceStopped, Stopped: stopped,
+		Message: "this operation could start a service the owner stopped: " + strings.Join(stopped, ", "),
+	}
 }
 
 // StoppedComponents returns the Compose components of every service the owner

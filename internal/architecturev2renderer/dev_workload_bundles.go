@@ -159,28 +159,18 @@ func browserlessWorkload() singleContainerWorkload {
 	}
 }
 
-func OpenCodeWorkloadBundleRendererContract() RendererContract { return opencodeWorkload().contract() }
 func ParseOpenCodeWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return opencodeWorkload().parse(data)
 }
 
-func ForgejoRunnerWorkloadBundleRendererContract() RendererContract {
-	return forgejoRunnerWorkload().contract()
-}
 func ParseForgejoRunnerWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return forgejoRunnerWorkload().parse(data)
 }
 
-func DockurWindowsWorkloadBundleRendererContract() RendererContract {
-	return dockurWindowsWorkload().contract()
-}
 func ParseDockurWindowsWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return dockurWindowsWorkload().parse(data)
 }
 
-func BrowserlessWorkloadBundleRendererContract() RendererContract {
-	return browserlessWorkload().contract()
-}
 func ParseBrowserlessWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return browserlessWorkload().parse(data)
 }
@@ -785,3 +775,39 @@ func validateRedroidServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path s
 	}
 	return nil
 }
+
+func init() { registerSingleContainerApplication("OpenCode", opencodeWorkload) }
+
+func init() {
+	registerApplication(func() Application {
+		renderer := newWoodpeckerWorkloadBundleRenderer()
+		return Application{
+			Slug: "woodpecker", Name: "Woodpecker CI", WorkloadRef: "dev-ci",
+			EntryComponent: "woodpecker-server",
+			contract:       renderer.contract, renderer: renderer, parse: ParseWoodpeckerWorkloadBundle,
+		}
+	})
+}
+
+func init() {
+	registerApplication(func() Application {
+		application := singleContainerApplication("Forgejo Runner", forgejoRunnerWorkload())
+		application.ExpectedStatuses = []int{200, 404}
+		return application
+	})
+}
+
+func init() {
+	registerApplication(func() Application {
+		renderer := newRedroidWorkloadBundleRenderer()
+		return Application{
+			Slug: "redroid", Name: "Redroid", WorkloadRef: "dev-test-devices",
+			HealthRef: "redroid-adb", HealthKind: "tcp",
+			contract: renderer.contract, renderer: renderer, parse: ParseRedroidWorkloadBundle,
+		}
+	})
+}
+
+func init() { registerSingleContainerApplication("dockur/windows", dockurWindowsWorkload) }
+
+func init() { registerSingleContainerApplication("Browserless", browserlessWorkload) }

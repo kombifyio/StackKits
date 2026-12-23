@@ -66,6 +66,19 @@ func (a RetainedApply) Artifacts() []RetainedArtifact {
 	return result
 }
 
+// RequestDigest addresses the applied runtime request, and with it the records
+// a removal of this Apply left.
+func (r RetainedApplyRecord) RequestDigest() string { return r.requestDigest }
+
+// PlacesWorkload reports whether this Apply ran the application on the node.
+func (r RetainedApplyRecord) PlacesWorkload(workloadRef, nodeRef string) bool {
+	return slices.ContainsFunc(r.Workloads, func(workload AppliedWorkloadIdentity) bool {
+		return workload.WorkloadRef == workloadRef && slices.ContainsFunc(workload.Placements, func(placement AppliedWorkloadPlacement) bool {
+			return placement.NodeRef == nodeRef
+		})
+	})
+}
+
 // InspectRetainedApplyRecord reads the identity of one persisted Apply result.
 func InspectRetainedApplyRecord(signedResult []byte) (RetainedApplyRecord, error) {
 	var envelope struct {
@@ -153,25 +166,73 @@ func (j *ProductApplyFileJournal) LoadRetainedApply(ctx context.Context, record 
 // Apply and neither completed nor was rolled back. It reads the records by
 // field, so one written by any release counts.
 func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, applied time.Time) (unfinished bool, returnErr error) {
-	if err := validateProductApplyJournalContext(ctx); err != nil {
+	err := j.eachUnfinishedApplySince(ctx, applied, func(string) (bool, error) {
+		unfinished = true
+		return false, nil
+	})
+	return unfinished, err
+}
+
+// UnfinishedApplyPlacesWorkload reports whether an Apply that wrote its journal
+// after the given one, and neither completed nor was rolled back, was to run
+// the application on the node. An unfinished Apply whose request is unreadable
+// is an error: it cannot be shown to have left the application alone.
+func (j *ProductApplyFileJournal) UnfinishedApplyPlacesWorkload(ctx context.Context, applied time.Time, workloadRef, nodeRef string) (bool, error) {
+	var requests []string
+	if err := j.eachUnfinishedApplySince(ctx, applied, func(requestDigest string) (bool, error) {
+		requests = append(requests, requestDigest)
+		return true, nil
+	}); err != nil {
 		return false, err
+	}
+	for _, digest := range requests {
+		_, data, err := j.readProductApplyRecovery(ctx, digest)
+		if err != nil {
+			return false, fmt.Errorf("read the request of an unfinished Apply: %w", err)
+		}
+		var capsule struct {
+			Shared struct {
+				RequestDigest  string `json:"request_digest"`
+				RuntimeTargets []struct {
+					WorkloadRef string   `json:"workload_ref"`
+					NodeRefs    []string `json:"node_refs"`
+				} `json:"runtime_targets"`
+			} `json:"shared_request"`
+		}
+		if err := json.Unmarshal(data, &capsule); err != nil || capsule.Shared.RequestDigest != digest {
+			return false, errors.Join(errors.New("the request of an unfinished Apply is unreadable"), err)
+		}
+		for _, target := range capsule.Shared.RuntimeTargets {
+			if target.WorkloadRef == workloadRef && slices.Contains(target.NodeRefs, nodeRef) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// eachUnfinishedApplySince visits the request digest of every unfinished Apply
+// until visit returns false.
+func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, applied time.Time, visit func(requestDigest string) (bool, error)) (returnErr error) {
+	if err := validateProductApplyJournalContext(ctx); err != nil {
+		return err
 	}
 	j.mu.RLock()
 	defer j.mu.RUnlock()
 	if j.root == nil {
-		return false, errors.New("Product Apply journal is closed")
+		return errors.New("Product Apply journal is closed")
 	}
 	transaction, err := j.root.BeginTransaction()
 	if err != nil {
-		return false, fmt.Errorf("begin Product Apply journal inspection: %w", err)
+		return fmt.Errorf("begin Product Apply journal inspection: %w", err)
 	}
 	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
 	if exists, _, err := transaction.Exists(productApplyJournalRoot); err != nil || !exists {
-		return false, err
+		return err
 	}
 	entries, err := transaction.Walk(productApplyJournalRoot)
 	if err != nil {
-		return false, fmt.Errorf("read the Product Apply journal: %w", err)
+		return fmt.Errorf("read the Product Apply journal: %w", err)
 	}
 	for _, entry := range entries {
 		if path.Dir(entry.Path) != productApplyJournalRoot || !entry.Info.Mode().IsRegular() || !entry.Info.ModTime().After(applied) ||
@@ -180,21 +241,27 @@ func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, appl
 		}
 		data, _, err := transaction.ReadStable(entry.Path)
 		if err != nil {
-			return false, fmt.Errorf("read Product Apply journal record: %w", err)
+			return fmt.Errorf("read Product Apply journal record: %w", err)
 		}
 		var record struct {
+			Operation struct {
+				ParentRequestDigest string `json:"parent_request_digest"`
+			} `json:"operation"`
 			Snapshot struct {
 				State runtimeapply.OperationState `json:"state"`
 			} `json:"snapshot"`
 		}
 		if err := json.Unmarshal(data, &record); err != nil {
-			return false, fmt.Errorf("decode Product Apply journal record: %w", err)
+			return fmt.Errorf("decode Product Apply journal record: %w", err)
 		}
-		if record.Snapshot.State != runtimeapply.OperationCompleted && record.Snapshot.State != runtimeapply.OperationCompensated {
-			return true, nil
+		if record.Snapshot.State == runtimeapply.OperationCompleted || record.Snapshot.State == runtimeapply.OperationCompensated {
+			continue
+		}
+		if more, err := visit(record.Operation.ParentRequestDigest); err != nil || !more {
+			return err
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // readSignedPlan takes the kit, the output root and the off-site targets from

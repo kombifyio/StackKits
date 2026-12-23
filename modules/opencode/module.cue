@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "opencode"
 		type:     "application"
 		image:    "ghcr.io/anomalyco/opencode"
-		tag:      "2.5.1@sha256:74533198ef795e10c1c9ba5379cf3df6c4ca7368574560c5cddfb0d926803f7e"
+		tag:      "2.6.7@sha256:4904d08514cf5013bff093dbeafdd683bfb0ab32ac491aa68346b27516db2da0"
 		required: false
 		status:   "implemented"
 

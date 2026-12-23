@@ -1,7 +1,6 @@
 package architecturev2renderer
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,14 +20,9 @@ import (
 // behind the kit's login on a private route. Model weights are never part of
 // the bundle: the owner downloads a preset with `stackkit setup`.
 const (
-	comfyUIWorkloadModuleID    = "stackkits-comfyui-runtime"
-	comfyUIWorkloadUnitID      = "comfyui"
-	comfyUIWorkloadRef         = "ai-image-video"
-	comfyUIWorkloadTemplateRef = "builtin://workloads/comfyui/bundle/v2.json"
-	comfyUIWorkloadVersion     = "2.0.0"
-	comfyUIWorkloadOutputRef   = "workloads/comfyui/bundle.json"
-	comfyUIPort                = 8188
-	comfyUICPUFlag             = "--cpu"
+	comfyUIWorkloadModuleID = "stackkits-comfyui-runtime"
+	comfyUIPort             = 8188
+	comfyUICPUFlag          = "--cpu"
 	// ComfyUIAPINodesSetting is the owner opt-in for ComfyUI's built-in API
 	// nodes (external paid providers through the owner's own Comfy.org
 	// account, signed in inside ComfyUI). Off by default; StackKits stores no
@@ -74,200 +68,6 @@ func comfyUIWorkloadRendererSchema() string {
 		comfyUIAssetsDigest() + `|release:` + comfyuiRelease + `|secret-material:not-included|peer:ai/private-ai-internal|stop-signal:SIGINT`
 }
 
-// ComfyUIWorkloadBundleDescriptor is the closed, credential-free runtime
-// artifact accepted by the standalone application adapter.
-type ComfyUIWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
-}
-
-func ComfyUIWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(comfyUIWorkloadTemplateRef, comfyUIWorkloadVersion, comfyUIWorkloadRendererSchema())
-}
-
-type comfyUIWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newComfyUIWorkloadBundleRenderer() comfyUIWorkloadBundleRenderer {
-	return comfyUIWorkloadBundleRenderer{contract: ComfyUIWorkloadBundleRendererContract()}
-}
-
-func (r comfyUIWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateComfyUIWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.comfyui-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: comfyUIWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
-}
-
-// ParseComfyUIWorkloadBundle validates the closed artifact before a runtime
-// owner may consume it.
-func ParseComfyUIWorkloadBundle(data []byte) (ComfyUIWorkloadBundleDescriptor, error) {
-	path := "comfyUIWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return ComfyUIWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed ComfyUI workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "ComfyUIWorkloadBundle" ||
-		bundle.Workload.Ref != comfyUIWorkloadRef || bundle.Workload.AlternativeRef != "comfyui" ||
-		bundle.Workload.ModuleRef != comfyUIWorkloadModuleID || bundle.Workload.Release != comfyuiRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != comfyUIWorkloadUnitID ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return ComfyUIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed ComfyUI "+comfyuiRelease+" contract")
-	}
-	if len(bundle.SecretRefs) != 0 {
-		return ComfyUIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "ComfyUI receives no secret")
-	}
-	if !reflect.DeepEqual(bundle.ConfigFiles, comfyUIConfigFiles()) {
-		return ComfyUIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "ComfyUI templates and download script differ from the governed renderer output")
-	}
-	if err := validateComfyUIRuntimeComponents(bundle.Components, path+".components"); err != nil {
-		return ComfyUIWorkloadBundleDescriptor{}, err
-	}
-	if err := validateComfyUIServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return ComfyUIWorkloadBundleDescriptor{}, err
-	}
-	descriptor := ComfyUIWorkloadBundleDescriptor{
-		WorkloadRef: comfyUIWorkloadRef, ModuleRef: comfyUIWorkloadModuleID, Release: comfyuiRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateComfyUIRoute(*bundle.DeliveryRoute, path+".deliveryRoute"); err != nil {
-			return ComfyUIWorkloadBundleDescriptor{}, err
-		}
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range bundle.Components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
-}
-
-//nolint:gocyclo // One closed-contract check per render-unit field.
-func validateComfyUIWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + comfyUIWorkloadModuleID + ".renderUnits." + comfyUIWorkloadUnitID
-	if unit.ModuleID() != comfyUIWorkloadModuleID || unit.ID() != comfyUIWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", comfyUIWorkloadModuleID, comfyUIWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered ComfyUI workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != comfyuiImageRef ||
-		!hasDigest || imageDigest != comfyuiImageDigest || !hasEntry || entry != comfyUIWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact ComfyUI "+comfyuiRelease+" contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "ComfyUI requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
-	}
-	deliveryRoute, settings, err := validateApplicationDeliveryInputsWithSettings(unit, comfyUIWorkloadModuleID, comfyUIWorkloadRef, comfyUIPort, []string{ComfyUIAPINodesSetting}, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	apiNodes := false
-	if raw, set := settings[ComfyUIAPINodesSetting]; set {
-		if err := json.Unmarshal(raw, &apiNodes); err != nil {
-			return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs."+ComfyUIAPINodesSetting, "must be a boolean")
-		}
-	}
-	if deliveryRoute != nil && deliveryRoute.Exposure == "public" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "ComfyUI has no sign-in of its own and is never published")
-	}
-	if !emptyJSONObject(unit.SecretRefsJSON()) || len(unit.SecretInputRefs()) != 0 ||
-		!emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "ComfyUI bundle accepts no secret, free input or host authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != comfyUIWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", comfyUIWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
-	}
-	// Without a selected accelerator profile ComfyUI runs on the CPU (owner
-	// decision 2026-09-27: the core AI components run on every supported
-	// host). Image work is slow there; the model presets gate what fits.
-	accelerator, selected := unit.ModuleAccelerator()
-	if selected {
-		components, err = applyModuleAccelerator(comfyUIWorkloadModuleID, components, accelerator, path+".acceleratorProfile")
-		if err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	if apiNodes && len(components) == 1 {
-		components[0].Command = slices.DeleteFunc(slices.Clone(components[0].Command), func(arg string) bool { return arg == comfyUIDisableAPINodesFlag })
-	}
-	if !selected && len(components) == 1 {
-		components[0].Command = append(slices.Clone(components[0].Command), comfyUICPUFlag)
-	}
-	if err := validateComfyUIRuntimeComponents(components, path+".runtime.components"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact ComfyUI endpoint")
-	}
-	if err := validateComfyUIServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: "ComfyUIWorkloadBundle",
-		SecretRefs: map[string]string{}, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
-		ConfigFiles: comfyUIConfigFiles(),
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = comfyUIWorkloadRef, "comfyui"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = comfyUIWorkloadModuleID, comfyuiRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
-}
-
 // comfyUIComponent is the one governed ComfyUI component without its GPU
 // grant. Its volumes follow the catalog's storage allocation: workflows,
 // uploads and outputs are backed up; models are re-downloadable.
@@ -297,9 +97,8 @@ func comfyUIComponent() (selectedPaaSRuntimeComponent, error) {
 	}, nil
 }
 
-// validateComfyUIRuntimeComponents admits exactly the governed component,
-// either without a GPU grant (CPU runtime) or with its NVIDIA grant; nothing
-// else reaches the container.
+// validateComfyUIRuntimeComponents admits exactly the governed component as
+// the plan declares it: no GPU grant, API nodes disabled, no CPU flag.
 func validateComfyUIRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
 	expected, err := comfyUIComponent()
 	if err != nil {
@@ -309,23 +108,9 @@ func validateComfyUIRuntimeComponents(components []selectedPaaSRuntimeComponent,
 		return fail(ErrInvalidPlan, path, "ComfyUI runtime graph differs from the closed "+comfyuiRelease+" contract")
 	}
 	actual := components[0]
-	grant := actual.Accelerator
-	if grant != nil && (grant.Vendor != "nvidia" || grant.Access != "cdi" || grant.Profile == "") {
-		return fail(ErrInvalidPlan, path+".accelerator", "ComfyUI admits only its NVIDIA accelerator grant or none (CPU)")
-	}
 	if err := validatePeerNetworks(comfyUIWorkloadModuleID, actual, path); err != nil {
 		return err
 	}
-	// The governed commands: the base command, optionally without
-	// --disable-api-nodes (owner opt-in), plus exactly --cpu on the CPU.
-	apiNodes := !slices.Contains(actual.Command, comfyUIDisableAPINodesFlag)
-	if apiNodes {
-		expected.Command = slices.DeleteFunc(slices.Clone(expected.Command), func(arg string) bool { return arg == comfyUIDisableAPINodesFlag })
-	}
-	if grant == nil {
-		expected.Command = append(slices.Clone(expected.Command), comfyUICPUFlag)
-	}
-	actual.Accelerator = nil
 	// The plan orders volumes by its own rule; the set is what is governed.
 	byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
 	actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
@@ -336,25 +121,81 @@ func validateComfyUIRuntimeComponents(components []selectedPaaSRuntimeComponent,
 	return nil
 }
 
-func validateComfyUIServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != comfyUIWorkloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != comfyUIPort ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "comfyui-http" || endpoint.IngressAuth != "forward-auth" ||
-		endpoint.Data.BindingRef != comfyUIWorkloadRef || endpoint.Data.Locality != "primary-site" ||
-		!exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
-		return fail(ErrInvalidPlan, path, "route authority differs from the governed private ComfyUI endpoint")
+// admitComfyUIRuntime admits either the NVIDIA grant or the CPU runtime and
+// the owner's API-node choice, and returns the component to its plan form.
+func admitComfyUIRuntime(components []selectedPaaSRuntimeComponent, path string) error {
+	if len(components) != 1 {
+		return fail(ErrInvalidPlan, path, "ComfyUI runtime graph differs from the closed "+comfyuiRelease+" contract")
 	}
+	base, err := pinnedStringListClone(comfyuiCommandJSON)
+	if err != nil {
+		return wrap(ErrInvalidPlan, path, "decode governed ComfyUI command", err)
+	}
+	component := &components[0]
+	grant := component.Accelerator
+	if grant != nil && (grant.Vendor != "nvidia" || grant.Access != "cdi" || grant.Profile == "") {
+		return fail(ErrInvalidPlan, path+".accelerator", "ComfyUI admits only its NVIDIA accelerator grant or none (CPU)")
+	}
+	command := base
+	if !slices.Contains(component.Command, comfyUIDisableAPINodesFlag) {
+		command = slices.DeleteFunc(slices.Clone(command), func(arg string) bool { return arg == comfyUIDisableAPINodesFlag })
+	}
+	if grant == nil {
+		command = append(slices.Clone(command), comfyUICPUFlag)
+	}
+	if !slices.Equal(component.Command, command) {
+		return fail(ErrInvalidPlan, path, "ComfyUI runtime graph differs from the closed "+comfyuiRelease+" contract")
+	}
+	component.Command, component.Accelerator = base, nil
 	return nil
 }
 
-func validateComfyUIRoute(route applicationDeliveryRoute, path string) error {
-	if err := validateParsedApplicationDeliveryRoute(route, comfyUIWorkloadModuleID, comfyUIWorkloadRef, comfyUIPort, path); err != nil {
-		return err
-	}
-	if route.Exposure == "public" {
-		return fail(ErrInvalidPlan, path, "ComfyUI has no sign-in of its own and is never published")
-	}
-	return nil
+func comfyUIWorkload() governedWorkload {
+	return governedWorkload{
+		kind: "ComfyUIWorkloadBundle", name: "ComfyUI", slug: "comfyui", workloadRef: "ai-image-video",
+		release: comfyuiRelease, imageRef: comfyuiImageRef, imageDigest: comfyuiImageDigest, schema: comfyUIWorkloadRendererSchema(),
+		endpoint:    governedWorkloadEndpoint{port: comfyUIPort, dataClasses: []string{"personal"}, protocols: []string{"https"}},
+		private:     true,
+		configFiles: comfyUIConfigFiles,
+		inputs:      governedSettingInputs(ComfyUIAPINodesSetting),
+		components:  validateComfyUIRuntimeComponents,
+		materialize: func(unit RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+			apiNodes := false
+			if raw, set := inputs.settings[ComfyUIAPINodesSetting]; set && json.Unmarshal(raw, &apiNodes) != nil {
+				return fail(ErrInvalidPlan, path+".inputs."+ComfyUIAPINodesSetting, "must be a boolean")
+			}
+			// Without a selected accelerator profile ComfyUI runs on the CPU
+			// (owner decision 2026-09-27: the core AI components run on every
+			// supported host).
+			accelerator, selected := unit.ModuleAccelerator()
+			if selected {
+				components, err := applyModuleAccelerator(comfyUIWorkloadModuleID, bundle.Components, accelerator, path+".acceleratorProfile")
+				if err != nil {
+					return err
+				}
+				bundle.Components = components
+			}
+			component := &bundle.Components[0]
+			if apiNodes {
+				component.Command = slices.DeleteFunc(slices.Clone(component.Command), func(arg string) bool { return arg == comfyUIDisableAPINodesFlag })
+			}
+			if !selected {
+				component.Command = append(slices.Clone(component.Command), comfyUICPUFlag)
+			}
+			rendered := cloneWorkloadComponents(bundle.Components)
+			if err := admitComfyUIRuntime(rendered, path+".runtime.components"); err != nil {
+				return err
+			}
+			return validateComfyUIRuntimeComponents(rendered, path+".runtime.components")
+		},
+		rendered: func(_ *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
+			return admitComfyUIRuntime(components, path+".components")
+		},
+	}.closed()
 }
+
+func ParseComfyUIWorkloadBundle(data []byte) (WorkloadBundleDescriptor, error) {
+	return comfyUIWorkload().parse(data)
+}
+
+func init() { registerGovernedApplication(comfyUIWorkload) }

@@ -23,7 +23,8 @@ func ntfyLiveWorkload() singleContainerWorkload {
 	}
 }
 
-func NtfyLiveWorkloadBundleRendererContract() RendererContract { return ntfyLiveWorkload().contract() }
 func ParseNtfyLiveWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return ntfyLiveWorkload().parse(data)
 }
+
+func init() { registerSingleContainerApplication("ntfy live notifications", ntfyLiveWorkload) }

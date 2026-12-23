@@ -1,0 +1,97 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "kombify est déjà connecté.",
+      "kombify_unreachable": "kombify est injoignable pour le moment. Réessayez dans un instant.",
+      "reauth_successful": "kombify est de nouveau connecté.",
+      "version_unknown": "kombify n'a pas encore été vérifié pour Home Assistant {version}. Mettez kombify à jour ou attendez sa prochaine version.",
+      "wrong_account": "Il s'agit d'un autre compte kombify. Connectez-vous avec le compte auquel cette maison est liée."
+    },
+    "progress": {
+      "approve": "Ouvrez [ce lien]({link}) ou scannez le code QR, et vérifiez que ce code s'affiche :\n\n**{code}**\n\n{qr_code}\n\nCette page continue toute seule."
+    },
+    "step": {
+      "confirm": {
+        "title": "Connecter kombify",
+        "description": "Le Companion kombify devient l'assistant de votre maison. Il vous suffit de confirmer un code.",
+        "submit": "Continuer"
+      },
+      "not_approved": {
+        "title": "Le code n'a pas été confirmé",
+        "description": "Il a expiré ou a été refusé. Continuez pour en obtenir un nouveau.",
+        "submit": "Continuer"
+      },
+      "reauth_confirm": {
+        "title": "Reconnecter kombify",
+        "description": "La connexion a pris fin ou cette maison a été retirée dans kombify. Confirmez un nouveau code pour continuer.",
+        "submit": "Continuer"
+      },
+      "sign_in": {
+        "title": "Confirmez le code"
+      },
+      "signed_in": {
+        "title": "Où le Companion doit-il répondre ?",
+        "description": "Vous pouvez le modifier à tout moment dans Paramètres > Assistants vocaux.",
+        "menu_option_descriptions": {
+          "everywhere": "Le Companion devient l'assistant de cette maison.",
+          "selectable": "Votre assistant actuel reste en place. Vous choisissez le Companion pour chaque appareil."
+        },
+        "menu_options": {
+          "everywhere": "Sur tous les appareils vocaux",
+          "selectable": "Seulement là où je le choisis"
+        }
+      }
+    }
+  },
+  "entity": {
+    "stt": {
+      "speech_recognition": {
+        "name": "Reconnaissance vocale"
+      }
+    },
+    "tts": {
+      "voice": {
+        "name": "Voix"
+      }
+    }
+  },
+  "exceptions": {
+    "companion_unavailable": {
+      "message": "Le Companion ne peut pas répondre pour le moment."
+    },
+    "kombify_unreachable": {
+      "message": "kombify est injoignable pour le moment. Réessayez dans un instant."
+    },
+    "sign_in_needed": {
+      "message": "Reconnectez-vous à kombify."
+    },
+    "version_unknown": {
+      "message": "kombify n'a pas encore été vérifié pour Home Assistant {version}. Mettez kombify à jour ou attendez sa prochaine version."
+    },
+    "voice_unavailable": {
+      "message": "La voix n'est pas disponible pour le moment."
+    }
+  },
+  "issues": {
+    "plan_without_home": {
+      "title": "Le Companion ne peut pas piloter cette maison",
+      "description": "Votre offre kombify n'inclut pas la connexion d'une maison. Le Companion répond toujours, mais il ne peut rien consulter ni commander ici. Choisissez dans kombify une offre avec cette fonction."
+    },
+    "home_refused": {
+      "title": "Le Companion ne peut pas piloter cette maison",
+      "description": "kombify n'a pas pu connecter cette maison. Le Companion ne peut rien consulter ni commander ici. kombify continue d'essayer tout seul. Si cet avis persiste, supprimez kombify dans Paramètres > Appareils et services, puis ajoutez-le à nouveau."
+    },
+    "home_unreachable": {
+      "title": "Cette maison n'est pas connectée à kombify pour le moment",
+      "description": "Le Companion ne peut rien consulter ni commander ici tant que la connexion n'est pas rétablie. Vérifiez votre connexion internet. Ensuite, kombify se reconnecte tout seul."
+    },
+    "version_unknown": {
+      "title": "kombify ne connaît pas cette version de Home Assistant",
+      "description": "kombify n'a pas encore été vérifié pour Home Assistant {version}. Mettez kombify à jour ou attendez sa prochaine version."
+    },
+    "version_states_only": {
+      "title": "kombify est en partie en pause sur cette version de Home Assistant",
+      "description": "kombify n'a pas encore été vérifié pour Home Assistant {version}. Il affiche toujours l'état de vos appareils. En pause d'ici là : la commande des appareils, les pages des caméras, l'assistant kombify avec sa voix et la recherche de nouveaux appareils. Mettez kombify à jour ou attendez sa prochaine version. En attendant, vous pouvez choisir un autre assistant pour vos appareils vocaux."
+    }
+  }
+}

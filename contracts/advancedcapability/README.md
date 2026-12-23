@@ -77,6 +77,19 @@ both policy fields to be absent. A partial pair authorizes neither mode.
 Dispatchers must require the automatic entry in the installed catalog before
 using this mode. Support for the two wire fields alone is insufficient.
 
+The optional `componentRef` member turns the same operation into a move of one
+companion database or cache of the application: `targetRelease` and
+`targetDigest` then name that component's image and the entry image stays as it
+is. The value is the component's ID in the application's catalog module. The
+node reconstructs it from `--component`, so a capability with the member never
+authorizes an application update and one without it never moves a database. The
+catalog lists no tested database release, so `releaseKind` is always
+`untested`. The member cannot be combined with the two automatic policy fields.
+The catalog dispatch ID is `application-release.database-move`; dispatchers
+must require that entry in the installed catalog. A consumer that predates the
+member rejects the capability as an unknown member before anything stops.
+Capabilities without it keep their bytes.
+
 The optional `testFault` member (`{"stage": "verify" | "rollback"}`) is for
 fixture journeys only: Homelab adds it only for a test identity in a test
 tenant. It is not part of the locally reconstructed scope; the node reads it

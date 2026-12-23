@@ -98,8 +98,9 @@ func workspaceKitForSpec(workspace, requestedSpec string) (string, error) {
 // backup run, the reading callers (stackkit status, Verify, the backup
 // digest), and attaching Home's own off-site store, copying to it and reading
 // that store. On the Cloud member they are the local backup, its schedule and
-// status, a staged restore, the attached store and the copy. Every other
-// caller stays refused (closed by default), restore activation on both.
+// status, a staged restore, the attached store and the copy. On both it is
+// also the move of an application between them. Every other caller stays
+// refused (closed by default), restore activation on both.
 type modernHomeBackupAdmission struct{}
 
 func admitModernHomeBackup(ctx context.Context) context.Context {
@@ -157,6 +158,9 @@ func guardModernCloudBackupCommand(cmd *cobra.Command) error {
 		if restoringCloudMemberVolumes(cmd) && architectureV2WorkspaceIsMember(getWorkDir()) {
 			return nil
 		}
+		if movingMemberApplication(cmd) && architectureV2WorkspaceIsMember(getWorkDir()) {
+			return errors.New("the key of this Cloud server is not certified for the plan it holds; run fleet certify-member-key on Home with its key request and fleet import-member-key here, then repeat this command")
+		}
 		return err
 	}
 	if isModernCloudMember(getWorkDir()) && !modernCloudMemberBackupAllowed(cmd) {
@@ -178,10 +182,24 @@ func restoringCloudMemberVolumes(cmd *cobra.Command) bool {
 	return cmd.Name() == "restore" && parent != nil && parent.Name() == "target" && parent.Parent() == backupCmd
 }
 
+// movingMemberApplication is the member's part of moving one application between
+// it and its Home. A transfer to or from another deployment stays refused.
+func movingMemberApplication(cmd *cobra.Command) bool {
+	if cmd.Parent() != backupCmd {
+		return false
+	}
+	switch cmd.Name() {
+	case "transfer-configuration", "relocate-target", "transfer-export", "transfer-serve", "transfer-push", "transfer-fetch",
+		"transfer-prepare", "transfer-import", "transfer-recover", "transfer-resume", "transfer-withdraw", "relocate-finish", "relocate-abort":
+		return true
+	}
+	return false
+}
+
 // modernCloudMemberBackupAllowed is the backup surface B1 admits on a
 // certified Cloud member: local backup, its schedule, status, the attached
-// store and the copy to it, a staged restore, and
-// bringing the application volumes back from the remote copy.
+// store and the copy to it, a staged restore, moving an application from or to
+// its Home, and bringing the application volumes back from the remote copy.
 func modernCloudMemberBackupAllowed(cmd *cobra.Command) bool {
 	for current := cmd; current != nil; current = current.Parent() {
 		parent := current.Parent()
@@ -193,7 +211,7 @@ func modernCloudMemberBackupAllowed(cmd *cobra.Command) bool {
 			case "configure", "status", "run", "ensure", "schedule", "restore":
 				return true
 			default:
-				return false
+				return movingMemberApplication(current)
 			}
 		}
 		if parent.Parent() == backupCmd && parent.Name() == "target" {

@@ -15,11 +15,9 @@ import (
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
 	"github.com/kombifyio/stackkits/internal/advancedtrust"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
-	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
-	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
@@ -82,7 +80,7 @@ func applicationTransferManaged(workspace string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return advancedManagedIntent(workspace, intent.Mode)
+	return applicationTransferAdvanced(workspace, intent.Mode)
 }
 
 // admitApplicationTransferReceive verifies the Homelab receive capability
@@ -117,11 +115,19 @@ func admitApplicationTransferReceive(cmd *cobra.Command, workspace, stackID, ste
 	if err != nil {
 		return &advancedcapability.Denial{Code: advancedcapability.ReasonTrustBundleUnavailable, Field: "trustBundle", Detail: "verified Owner-approved local trust is required"}
 	}
+	// A capability names Owners only. An application that Home receives from
+	// its own Cloud member leaves the same Owner's StackSpec, so the grant names
+	// Home's Owner; the member itself is bound by its pinned key and by the
+	// placement the candidate moves away from (requireRelocationSourceMember).
+	grantedSource := sourceOwner
+	if localevidence.IsMemberLocalOwnerRef(sourceOwner) {
+		grantedSource = owner.OwnerRef
+	}
 	trust := trusted.TrustBundle()
 	_, err = advancedcapability.Verify(raw, advancedcapability.Request{
 		Now: time.Now().UTC(), TrustBundle: &trust, StackID: stackID, OwnerRef: owner.OwnerRef,
 		Operation:       advancedcapability.OperationApplicationTransferReceive,
-		TransferReceive: &advancedcapability.TransferReceive{CandidateSpecHash: candidateSpecHash, SourceOwnerRef: sourceOwner, Step: step},
+		TransferReceive: &advancedcapability.TransferReceive{CandidateSpecHash: candidateSpecHash, SourceOwnerRef: grantedSource, Step: step},
 	})
 	return err
 }
@@ -245,7 +251,7 @@ func persistApplicationTransferAdmittedIntent(workspace string, record applicati
 	if err != nil {
 		return err
 	}
-	record.Signature, err = localevidence.SignOwnerPolicyState(workspace, canonical)
+	record.Signature, err = localevidence.SignLocalPolicyState(workspace, canonical)
 	if err != nil {
 		return err
 	}
@@ -300,7 +306,7 @@ func readApplicationTransferAdmittedIntent(workspace, nonce string) (application
 	if err != nil {
 		return record, false, err
 	}
-	if err = localevidence.VerifyOwnerPolicyState(workspace, canonical, signature); err != nil {
+	if err = localevidence.VerifyLocalPolicyState(workspace, canonical, signature); err != nil {
 		return record, false, err
 	}
 	if record.APIVersion != "stackkit.application-transfer-admitted-intent/v1" || record.Nonce != nonce {
@@ -353,7 +359,7 @@ func admitManagedReceivingCandidate(cmd *cobra.Command, workspace, candidatePath
 	if baseline.SpecHash != expectedSpec || baseline.SpecHash == candidate.SpecHash {
 		return "", errors.New("receiving intent changed since the candidate was authored, or the candidate is identical to it; nothing was received")
 	}
-	current, err := inspectNativeV2GeneratedAuthority(cmd.Context(), workspace, specFile)
+	current, err := inspectNativeV2TransferGeneratedAuthority(cmd.Context(), workspace, specFile)
 	if err != nil {
 		return "", err
 	}
@@ -363,6 +369,12 @@ func admitManagedReceivingCandidate(cmd *cobra.Command, workspace, candidatePath
 	}
 	selected, err := selectWorkloads(baseline.Canonical, candidate.CanonicalStackSpec, current.Owner.Binding.NodeRef)
 	if err != nil {
+		return "", err
+	}
+	if err = requireRelocationSourceMember(baseline.Canonical, selected, sourceOwner); err != nil {
+		return "", err
+	}
+	if err = requireRetiredApplicationsAtRest(cmd.Context(), workspace, current.Owner.Binding.NodeRef, selected); err != nil {
 		return "", err
 	}
 	if err = admitApplicationTransferReceive(cmd, workspace, stackID, applicationTransferReceiveAdmit, sourceOwner, candidate.SpecHash); err != nil {
@@ -382,10 +394,10 @@ func admitManagedReceivingCandidate(cmd *cobra.Command, workspace, candidatePath
 		}
 		return cause
 	}
-	if err = generateApplicationTransferIntent(cmd.Context(), workspace); err != nil {
+	if err = generateReceivingIntent(cmd, workspace, sourceOwner, author); err != nil {
 		return "", restore(err)
 	}
-	generated, err := inspectNativeV2GeneratedAuthority(cmd.Context(), workspace, specFile)
+	generated, err := inspectNativeV2TransferGeneratedAuthority(cmd.Context(), workspace, specFile)
 	if err != nil {
 		return "", restore(err)
 	}
@@ -397,28 +409,29 @@ func admitManagedReceivingCandidate(cmd *cobra.Command, workspace, candidatePath
 	// configuration the candidate was authored from; a candidate whose settings
 	// or profiles the compiler resolved differently is refused before the
 	// source is held.
-	configuration, err := restoreactivation.ApplicationTransferConfiguration(generated.Plan, selected)
-	if err != nil {
+	if err = requireRelocationPortableDigest(generated, selected, portableDigest); err != nil {
 		return "", restore(err)
 	}
-	digest, err := backuplifecycle.ApplicationTransferConfigurationDigest(configuration)
-	if err != nil {
+	if err = requireSecretFreeGeneratedTransfer(workspace, sourceOwner, generated.Plan, generated.Manifest, selected); err != nil {
 		return "", restore(err)
-	}
-	if digest != portableDigest {
-		return "", restore(errors.New("the generated receiving plan's portable application configuration differs from the source configuration (a different pinned StackKits release or a source configuration changed since the candidate was authored); nothing was received"))
 	}
 	return generated.Plan.Binding().PlanHash, nil
 }
 
 func generateApplicationTransferIntent(ctx context.Context, workspace string) error {
+	return generateApplicationTransferIntentFrom(ctx, workspace, "")
+}
+
+// generateApplicationTransferIntentFrom generates from an explicit Inventory
+// file; an empty path is the ordinary workspace Inventory.
+func generateApplicationTransferIntentFrom(ctx context.Context, workspace, inventoryPath string) error {
 	// The receiving commands answer with one JSON document on stdout; the
 	// in-process generation must not interleave its human progress lines.
 	previous := machineOutputCommandActive
 	machineOutputCommandActive = true
 	defer func() { machineOutputCommandActive = previous }()
 	gate := newArchitectureV2ExecutionGate()
-	handled, err := gate.preflight(workspace, specFile, architectureV2Generate, architectureV2ExecutionCLIOptions{context: ctx})
+	handled, err := gate.preflight(workspace, specFile, architectureV2Generate, architectureV2ExecutionCLIOptions{context: ctx, inventoryPath: inventoryPath})
 	if err != nil {
 		return err
 	}
@@ -431,7 +444,13 @@ func generateApplicationTransferIntent(ctx context.Context, workspace string) er
 // restoreApplicationTransferAdmittedIntent returns a managed receiving node to
 // the intent its admit replaced, only while no receiving runtime exists and
 // the current intent is still exactly the admitted candidate.
+//
+// A Cloud member never writes a StackSpec here: it returns to the prior one
+// with the admission Home signs for it.
 func restoreApplicationTransferAdmittedIntent(ctx context.Context, workspace, nonce string) (bool, error) {
+	if member, err := localevidence.IsFleetMember(workspace); err != nil || member {
+		return false, err
+	}
 	record, found, err := readApplicationTransferAdmittedIntent(workspace, nonce)
 	if err != nil || !found {
 		return false, err
@@ -453,7 +472,7 @@ func restoreApplicationTransferAdmittedIntent(ctx context.Context, workspace, no
 	if _, err = stackspecintent.Persist(stackspecintent.Request{WorkspaceRoot: workspace, SpecPath: current.SpecPath, Candidate: record.BaselineSpec, ExpectedSpecHash: record.CandidateSpecHash, BuildVersion: version, Authority: author}); err != nil {
 		return false, err
 	}
-	return true, generateApplicationTransferIntent(ctx, workspace)
+	return true, generateRestoredSourcePlan(ctx, workspace, record.SourceOwnerRef, record.BaselineSpecHash, author)
 }
 
 func trimSHA256(value string) string {

@@ -63,11 +63,14 @@ func runApplicationTransferPrepare(cmd *cobra.Command, _ []string) error {
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), backupLongOperationTimeout)
 	defer cancel()
-	generated, err := inspectNativeV2GeneratedAuthority(ctx, getWorkDir(), specFile)
+	generated, err := inspectNativeV2TransferGeneratedAuthority(ctx, getWorkDir(), specFile)
 	if err != nil {
 		return err
 	}
 	if err = generated.Plan.RequireExpectedPlanHash(values["expected-plan-hash"]); err != nil {
+		return err
+	}
+	if err = requireRelocationInsideModern(generated.WorkspaceRoot, generated.Plan, values["source-owner"]); err != nil {
 		return err
 	}
 	receivingStackID, err := applicationTransferPlanStackID(generated.Plan.Canonical())
@@ -182,6 +185,13 @@ func runApplicationTransferPrepare(cmd *cobra.Command, _ []string) error {
 			}
 		}
 	}
+	if err = requireSecretFreeGeneratedTransfer(generated.WorkspaceRoot, values["source-owner"], generated.Plan, generated.Manifest, workloads); err != nil {
+		return err
+	}
+	member, err := localevidence.IsFleetMember(generated.WorkspaceRoot)
+	if err != nil {
+		return err
+	}
 	credentialPath := fmt.Sprintf("sources/%04d/application-secrets.json", *t.CredentialSourceIndex)
 	material, exists := staged.PrivateFiles[credentialPath]
 	if !exists {
@@ -231,14 +241,21 @@ func runApplicationTransferPrepare(cmd *cobra.Command, _ []string) error {
 			} else if exists {
 				return errors.New("pending abort cannot adopt credentials")
 			}
-			current, e := inspectNativeV2GeneratedAuthority(ctx, getWorkDir(), specFile)
+			current, e := inspectNativeV2TransferGeneratedAuthority(ctx, getWorkDir(), specFile)
 			if e != nil {
 				return e
 			}
 			if current.Plan.Binding() != generated.Plan.Binding() || current.OwnerRef != generated.OwnerRef {
 				return errors.New("receiving candidate authority changed")
 			}
-			if e = restoreactivation.RequireApplicationTransferTargetAbsent(ctx, generated.WorkspaceRoot, policy, workloads, closure); e != nil {
+			// An application that comes back finds here what its completed move
+			// away left. That is accepted now and removed only below, once
+			// everything about the returning archive is verified.
+			retired, e := retiredApplicationRuntimes(ctx, generated.WorkspaceRoot, d.NodeRef, workloads)
+			if e != nil {
+				return e
+			}
+			if e = restoreactivation.RequireApplicationTransferTargetAbsentOrRetired(ctx, generated.WorkspaceRoot, policy, workloads, retired, closure); e != nil {
 				return e
 			}
 			if e = cleanupApplicationTransferExtractions(generated.WorkspaceRoot, operation, staged.Target); e != nil {
@@ -247,17 +264,27 @@ func runApplicationTransferPrepare(cmd *cobra.Command, _ []string) error {
 			if e = consumeApplicationTransferAdmission(generated.WorkspaceRoot, t, values["source-fingerprint"], values["archive-sha256"]); e != nil {
 				return e
 			}
-			if e = localevidence.StoreEncryptedLocalIssuedSecret(generated.WorkspaceRoot, backuplifecycle.ApplicationTransferCommitmentKeyRef(t.ID), payload.CommitmentKey); e != nil {
-				return e
-			}
-			for workload, slots := range bindings {
-				for slot, ref := range slots {
-					if e = localevidence.StoreEncryptedLocalIssuedSecret(generated.WorkspaceRoot, ref, secrets[workload][slot]); e != nil {
-						return e
+			// A Cloud member keeps no application secrets: the selection was
+			// proven secret-free, so there is nothing to adopt.
+			if !member {
+				if e = localevidence.StoreEncryptedLocalIssuedSecret(generated.WorkspaceRoot, backuplifecycle.ApplicationTransferCommitmentKeyRef(t.ID), payload.CommitmentKey); e != nil {
+					return e
+				}
+				for workload, slots := range bindings {
+					for slot, ref := range slots {
+						if e = localevidence.StoreEncryptedLocalIssuedSecret(generated.WorkspaceRoot, ref, secrets[workload][slot]); e != nil {
+							return e
+						}
 					}
 				}
 			}
 			if e = restoreactivation.VerifyApplicationTransferSecretCustody(generated.WorkspaceRoot, t, bindings); e != nil {
+				return e
+			}
+			if e = restoreactivation.ClearRetiredApplicationRuntimes(ctx, generated.WorkspaceRoot, t.ID, retired); e != nil {
+				return e
+			}
+			if e = restoreactivation.RequireApplicationTransferTargetAbsent(ctx, generated.WorkspaceRoot, policy, workloads, closure); e != nil {
 				return e
 			}
 			receipt = applicationTransferPreparation{APIVersion: "stackkit.application-transfer-preparation/v1", TransferID: t.ID, SourceOwner: values["source-owner"], SourceFingerprint: values["source-fingerprint"], Destination: d, SecretDigests: t.SecretDigests}
@@ -265,7 +292,7 @@ func runApplicationTransferPrepare(cmd *cobra.Command, _ []string) error {
 			if e != nil {
 				return e
 			}
-			receipt.Signature, e = localevidence.SignOwnerPolicyState(generated.WorkspaceRoot, canonical)
+			receipt.Signature, e = localevidence.SignLocalPolicyState(generated.WorkspaceRoot, canonical)
 			if e != nil {
 				return e
 			}
@@ -318,7 +345,7 @@ func verifyApplicationTransferPreparation(workspace string, t backuplifecycle.Ap
 	if err != nil {
 		return err
 	}
-	if err = localevidence.VerifyOwnerPolicyState(workspace, canonical, signature); err != nil {
+	if err = localevidence.VerifyLocalPolicyState(workspace, canonical, signature); err != nil {
 		return err
 	}
 	if receipt.SourceOwner != t.SourceOwner || receipt.SourceFingerprint != sourceFingerprint || receipt.TransferID != t.ID || receipt.Destination != t.Destination {

@@ -270,7 +270,7 @@ func validatePublishedStableVerifyResult(
 		report.Owner.PocketIDSubject == "" ||
 		report.Owner.OwnerBindingDigest == "" ||
 		report.Runtime != nil ||
-		exactBeta4ReceiptMatches(report.Releases, receipt) != 1 {
+		exactReceiptMatches(report.Releases, receipt) != 1 {
 		return architectureV2VerifyReport{}, errors.New(
 			"historical stable offline verification is not bound to the exact plan, owner, apply evidence, and release",
 		)

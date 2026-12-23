@@ -32,9 +32,8 @@ func workbenchHostWorkload() singleContainerWorkload {
 		},
 	}
 }
-func WorkbenchHostWorkloadBundleRendererContract() RendererContract {
-	return workbenchHostWorkload().contract()
-}
 func ParseWorkbenchHostWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
 	return workbenchHostWorkload().parse(data)
 }
+
+func init() { registerSingleContainerApplication("Workbench host", workbenchHostWorkload) }

@@ -320,7 +320,7 @@ func VerifyTrustedDigest(bundle *TrustBundle, issuerID, keyID string, digest, si
 }
 
 // applicationReleaseScope is the locally reconstructed part of an application
-// release scope: use case, release, digest and kind. The issuer's optional
+// release scope: use case, companion component, release, digest and kind. The issuer's optional
 // test fault and automatic update fence are not part of it; the caller reads
 // the fault from the verified grant and verifyApplicationReleaseFence checks
 // the fence.
@@ -340,6 +340,9 @@ func verifyApplicationReleaseFence(scope wire.ApplicationRelease, request Reques
 			return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an Owner-approved update requires a capability without automatic policy limits")
 		}
 		return nil
+	}
+	if scope.ComponentRef != "" {
+		return deny(ReasonCapabilityScopeMismatch, "applicationRelease.componentRef", "a companion database or cache never moves automatically")
 	}
 	if scope.ReleaseKind != "tested" || scope.TestFault != nil || scope.ExecuteBefore == "" || scope.ExpectedOldPlatformManifestDigest == "" {
 		return deny(ReasonCapabilityScopeMismatch, "applicationRelease", "an automatic update requires a tested release, no test fault, a deadline and the installed platform manifest digest")

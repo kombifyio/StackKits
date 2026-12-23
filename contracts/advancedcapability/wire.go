@@ -178,6 +178,10 @@ func (c Capability) ValidateClaims() error {
 				return invalid("applicationRelease.executeBefore", "is not a valid UTC instant")
 			}
 		}
+		// A database or cache moves only with the Owner's approval of this move.
+		if c.ApplicationRelease.ComponentRef != "" && (c.ApplicationRelease.ExecuteBefore != "" || c.ApplicationRelease.ExpectedOldPlatformManifestDigest != "") {
+			return invalid("applicationRelease.componentRef", "cannot be combined with the automatic update fields")
+		}
 		if c.ApplicationRelease.TestFault != nil {
 			if err := c.ApplicationRelease.TestFault.checkFormats(); err != nil {
 				validation := err.(*ValidationError)

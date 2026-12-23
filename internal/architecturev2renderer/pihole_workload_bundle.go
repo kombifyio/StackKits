@@ -8,23 +8,7 @@ import (
 // Pi-hole alternative: the opaque owner-password custody ref, the pinned
 // release and the DNS/web facts the applied bundle renders. Setup observes the
 // running application against exactly these values and never rewrites them.
-type PiholeWorkloadBundleDescriptor struct {
-	OwnerPasswordRef string
-	WorkloadRef      string
-	ModuleRef        string
-	Release          string
-	SiteRef          string
-	NodeRef          string
-	InstanceRef      string
-	// DNSPort is the resolver port the plan renders (FTLCONF_dns_port).
-	DNSPort int
-	// WebPort is the webserver port string the plan renders
-	// (FTLCONF_webserver_port).
-	WebPort string
-	// LANListeners are the owner-enabled DNS listeners of this render; empty
-	// means DNS stays inside the application network.
-	LANListeners []ApplicationDeliveryLANListener
-}
+type PiholeWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 // ParsePiholeWorkloadBundle reads one rendered Pi-hole workload bundle through
 // the closed private-service recipe and then exposes only the facts a

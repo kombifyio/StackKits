@@ -38,7 +38,6 @@ var (
 	inspectPublishedV09Current     = inspectPublishedV09CurrentGeneration
 	inspectPublishedV08Current     = inspectPublishedV08CurrentGeneration
 	inspectPublicUpgradeTarget     = inspectVerifiedPublicUpgradeTarget
-	inspectPublicUpgradeBridge     = inspectExactBeta4UpgradeBridge
 	preparePublicUpgradeCheckpoint = createPublicUpgradeCheckpoint
 	installPublicUpgradeRelease    = func(ctx context.Context, source releaseindex.Source, attestations releaseindex.AttestationVerifier, resolution releaseindex.Resolution, workspace string) (releaseindex.Receipt, error) {
 		return (releaseindex.Installer{Source: source, Attestations: attestations}).Install(ctx, resolution, workspace)
@@ -251,80 +250,64 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			return reportPublicUpgrade(cmd, result, policy)
 		}
 	}
-	bridge, bridgeErr := inspectPublicUpgradeBridge(
+	var bridge publicUpgradeBridge
+	current, compatible, currentErr := inspectPublishedV012Current(
 		ctx, workspace, specFile, kit, resolution,
 	)
-	if bridgeErr != nil {
-		return fmt.Errorf("inspect cross-release upgrade authority: %w", bridgeErr)
+	if currentErr != nil {
+		return fmt.Errorf("inspect published v0.12 current generation: %w", currentErr)
 	}
-	if bridge.Enabled && publicUpgradeDryRun {
-		return errors.New(
-			"the exact v0.8.0-beta.4 to v0.8.0 authority bridge requires a live " +
-				"checkpointed upgrade; --dry-run is denied before side effects",
+	if !compatible {
+		current, compatible, currentErr = inspectPublishedV011Current(
+			ctx, workspace, specFile, kit, resolution,
 		)
 	}
-	current := bridge.Current
-	if !bridge.Enabled {
-		var currentErr error
-		var compatible bool
-		current, compatible, currentErr = inspectPublishedV012Current(
+	if currentErr != nil {
+		return fmt.Errorf("inspect published v0.11 current generation: %w", currentErr)
+	}
+	if !compatible {
+		current, compatible, currentErr = inspectPublishedV010Current(
 			ctx, workspace, specFile, kit, resolution,
 		)
 		if currentErr != nil {
-			return fmt.Errorf("inspect published v0.12 current generation: %w", currentErr)
+			return fmt.Errorf("inspect published v0.10 current generation: %w", currentErr)
 		}
-		if !compatible {
-			current, compatible, currentErr = inspectPublishedV011Current(
-				ctx, workspace, specFile, kit, resolution,
-			)
-		}
+	}
+	if !compatible {
+		current, compatible, currentErr = inspectPublishedV09Current(
+			ctx, workspace, specFile, kit, resolution,
+		)
 		if currentErr != nil {
-			return fmt.Errorf("inspect published v0.11 current generation: %w", currentErr)
+			return fmt.Errorf("inspect published v0.9 current generation: %w", currentErr)
 		}
-		if !compatible {
-			current, compatible, currentErr = inspectPublishedV010Current(
-				ctx, workspace, specFile, kit, resolution,
-			)
+	}
+	if !compatible {
+		current, compatible, currentErr = inspectPublishedV08Current(
+			ctx, workspace, specFile, kit, resolution,
+		)
+		if currentErr != nil {
+			return fmt.Errorf("inspect published v0.8 current generation: %w", currentErr)
+		}
+	}
+	if !compatible {
+		// Keep source Plan proof on its sealed Inventory; the target separately
+		// receives the full current Inventory after checkpoint admission.
+		attested, attestedErr := inspectAttestedCurrentGeneration(
+			ctx, workspace, specFile, kit, resolution, !publicUpgradeDryRun, true,
+		)
+		if attestedErr != nil {
+			return fmt.Errorf("inspect attested current generation: %w", attestedErr)
+		}
+		if attested.Enabled {
+			bridge = attested
+			current = attested.Current
+			if publicUpgradeDryRun {
+				return errors.New("cross-release authority requires a checkpointed live upgrade")
+			}
+		} else {
+			current, currentErr = newCurrentUpgradeInspection(ctx, workspace, specFile)
 			if currentErr != nil {
-				return fmt.Errorf("inspect published v0.10 current generation: %w", currentErr)
-			}
-		}
-		if !compatible {
-			current, compatible, currentErr = inspectPublishedV09Current(
-				ctx, workspace, specFile, kit, resolution,
-			)
-			if currentErr != nil {
-				return fmt.Errorf("inspect published v0.9 current generation: %w", currentErr)
-			}
-		}
-		if !compatible {
-			current, compatible, currentErr = inspectPublishedV08Current(
-				ctx, workspace, specFile, kit, resolution,
-			)
-			if currentErr != nil {
-				return fmt.Errorf("inspect published v0.8 current generation: %w", currentErr)
-			}
-		}
-		if !compatible {
-			// Keep source Plan proof on its sealed Inventory; the target separately
-			// receives the full current Inventory after checkpoint admission.
-			attested, attestedErr := inspectAttestedCurrentGeneration(
-				ctx, workspace, specFile, kit, resolution, !publicUpgradeDryRun, true,
-			)
-			if attestedErr != nil {
-				return fmt.Errorf("inspect attested current generation: %w", attestedErr)
-			}
-			if attested.Enabled {
-				bridge = attested
-				current = attested.Current
-				if publicUpgradeDryRun {
-					return errors.New("cross-release authority requires a checkpointed live upgrade")
-				}
-			} else {
-				current, currentErr = newCurrentUpgradeInspection(ctx, workspace, specFile)
-				if currentErr != nil {
-					return fmt.Errorf("inspect authoritative current generation: %w", currentErr)
-				}
+				return fmt.Errorf("inspect authoritative current generation: %w", currentErr)
 			}
 		}
 	}

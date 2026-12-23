@@ -69,9 +69,14 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string, expec
 		if err := requireApplicationReleaseIntent(service, specPath, record); err != nil {
 			return err
 		}
+		// An interrupted database import may still read the live volume.
+		if err := discardDatabaseMove(ctx, record); err != nil {
+			return err
+		}
 		authority := applicationReleaseAuthority(record)
-		switch record.State {
-		case applicationrelease.StateCheckpointStarted:
+		// A checkpoint that began to put a new database in place holds the only
+		// prior data in its retained copies. It is restored, never released.
+		if record.State == applicationrelease.StateCheckpointStarted && !record.LiveDataChanging {
 			// Cancellation only restarts the existing project. It restores no
 			// volumes and stages neither Core nor the Marketplace scrubber
 			// from the CLI package.
@@ -86,7 +91,9 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string, expec
 			}
 			// Live runtime files never change while the checkpoint is open.
 			return applicationrelease.RemoveRetainedRuntimeFiles(wd, record)
-		case applicationrelease.StateCheckpointed, applicationrelease.StateRollbackStarted:
+		}
+		switch record.State {
+		case applicationrelease.StateCheckpointStarted, applicationrelease.StateCheckpointed, applicationrelease.StateRollbackStarted:
 		default:
 			return fmt.Errorf("release operation %s is %s and has nothing to roll back", record.OperationID, record.State)
 		}
@@ -115,7 +122,7 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string, expec
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if record.State == applicationrelease.StateCheckpointed {
+		if record.State != applicationrelease.StateRollbackStarted {
 			record.State = applicationrelease.StateRollbackStarted
 			if record, err = applicationrelease.Persist(wd, record); err != nil {
 				return err
@@ -125,6 +132,9 @@ func rollbackApplicationRelease(ctx context.Context, wd, operation string, expec
 			return err
 		}
 		if err := restoreactivation.HoldApplicationProject(ctx, wd, authority, record.ComposeProject); err != nil {
+			return err
+		}
+		if err := dropMovedDatabaseContainer(ctx, wd, record); err != nil {
 			return err
 		}
 		for index, volume := range authority.VolumeDetails {
@@ -222,7 +232,7 @@ func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime re
 		}
 	}
 	if record.State == applicationrelease.StateRolledBack {
-		image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.EntryComponent)
+		image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.ReleasedComponent())
 		if err != nil {
 			return record, nil, err
 		}
@@ -238,6 +248,9 @@ func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime re
 	}
 	proof, err := verifyAutomaticRuntimeLocked(ctx, wd, record, image)
 	if err != nil {
+		return record, nil, err
+	}
+	if err := discardDatabaseMove(ctx, record); err != nil {
 		return record, nil, err
 	}
 	authority := applicationReleaseAuthority(record)
@@ -346,6 +359,12 @@ func writeApplicationReleaseResult(cmd *cobra.Command, o useCaseUpgradeOptions, 
 		"priorRelease": record.PriorRelease, "targetRelease": record.TargetRelease, "targetTested": !record.TargetUntested,
 		"priorSpecHash": record.PriorSpecHash, "targetSpecHash": record.TargetSpecHash,
 		"volumes": volumes, "runtimeApplied": false, "nextSteps": next,
+	}
+	if record.ComponentRef != "" {
+		result["componentRef"], result["databaseProduct"] = record.ComponentRef, record.DatabaseProduct
+		if record.DatabaseVerification != nil {
+			result["databaseVerification"] = record.DatabaseVerification
+		}
 	}
 	if o.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)

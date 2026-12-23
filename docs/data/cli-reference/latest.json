@@ -2251,6 +2251,12 @@
           "required": false
         },
         {
+          "name": "member-admission",
+          "type": "string",
+          "description": "Cloud member: Home's signed admission of this member under the prior placement (fleet admit-member)",
+          "required": false
+        },
+        {
           "name": "owner-approve",
           "type": "bool",
           "description": "Restore the prior placement; the application stays in the shared StackSpec",
@@ -2353,9 +2359,21 @@
           "required": false
         },
         {
+          "name": "home-authorization",
+          "type": "stringArray",
+          "description": "Cloud member: Home's signed removal grant for one leaving application (fleet authorize-member-removal); repeat per application",
+          "required": false
+        },
+        {
           "name": "inventory",
           "type": "string",
           "description": "Exact relocation source-retirement input",
+          "required": false
+        },
+        {
+          "name": "member-admission",
+          "type": "string",
+          "description": "Cloud member: Home's signed admission of this member under the adopted relocation (fleet admit-member)",
           "required": false
         },
         {
@@ -2425,6 +2443,12 @@
           "name": "identity-file",
           "type": "string",
           "description": "Existing private receiving age identity (default: a new node-held identity)",
+          "required": false
+        },
+        {
+          "name": "inventory",
+          "type": "string",
+          "description": "Home receiving from its Cloud server: Inventory whose link binding was issued for the candidate, when the relocation changes the bridge",
           "required": false
         },
         {
@@ -5825,7 +5849,7 @@
       "group": "reference",
       "usage": "stackkit drive [flags]",
       "short": "Use a connected drive for the backup or for media",
-      "description": "Use a drive connected to this server.\n\nA backup drive holds a second, encrypted copy of the local backup and is\nupdated after every backup run. A media drive stays mounted for the media\napplications. Files that are already on a drive are never changed; only an\nempty drive is formatted, and only with --erase.",
+      "description": "Use a drive connected to this server.\n\nA backup drive holds a second, encrypted copy of the local backup, with the\nsettings and keys of this server, and is updated after every backup run.\nA media drive stays mounted for the media\napplications. Files that are already on a drive are never changed; only an\nempty drive is formatted, and only with --erase.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -5880,16 +5904,30 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit drive restore <drive> [flags]",
-      "short": "Read the backup back from a drive, without the old server",
-      "description": "Write the newest backup on a drive into an empty folder.\n\nIt works on any Linux computer with Docker, also after the server is gone. The\nrecovery key from 'stackkit break-glass setup' opens the copy; it is read from\n--key-file or standard input, never from an argument. Running applications are\nnot touched.",
+      "short": "Bring a lost home or its files back from a drive",
+      "description": "Bring a lost home, or only its files, back from a backup drive.\n\nThe recovery key from 'stackkit break-glass setup' opens the copy; it is read\nfrom --key-file or standard input, never from an argument. The drive is only\nread.\n\nThe whole home comes back on a new, empty server with Docker. Run the command\nin an empty workspace directory there. --preview shows the date of the copy and\nwhat it brings back, and changes nothing. --owner-approve fills fresh Docker\nvolumes and installs the settings and keys of the lost server. 'stackkit\ngenerate' and 'stackkit apply' then start the home under the same addresses,\nand the Owner's passkey keeps working.\n\nRestore it only when the old server is gone or switched off for good: both\nwould be the same home. The copy cannot know a device or a person removed after\nit was written. Every device therefore connects again with its owner's passkey,\nand every other person stays suspended until the Owner admits them again.\n--nothing-removed-since keeps devices and people as they were in the copy. An\ninterrupted restore starts again with the same command.\n\nWith --to only the newest backup of every folder is written into an empty\nfolder, on any Linux computer with Docker. Running applications are not\ntouched. A copy that an older release wrote holds no settings and keys, so only\nits files come back.",
       "runnable": true,
       "examples": [
         {
+          "command": "stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --preview --key-file recovery-key.txt",
+          "description": "See what home the drive brings back"
+        },
+        {
+          "command": "stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --owner-approve --key-file recovery-key.txt\nstackkit generate && stackkit apply",
+          "description": "Restore it on an empty server and start it"
+        },
+        {
           "command": "stackkit drive restore 6f1c2b6e-9a3d-4d0e-9a51-0c2b7f1f3e11 --to /srv/restored --key-file recovery-key.txt",
-          "description": "Read everything back from the backup drive"
+          "description": "Only read the files back into a folder"
         }
       ],
       "flags": [
+        {
+          "name": "copy",
+          "type": "string",
+          "description": "Restore this copy of --preview instead of the newest one",
+          "required": false
+        },
         {
           "name": "key-file",
           "type": "string",
@@ -5897,10 +5935,28 @@
           "required": false
         },
         {
+          "name": "nothing-removed-since",
+          "type": "bool",
+          "description": "Confirm that no device and no person was removed after the copy was written, and keep all of them",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Authorize building the home on this server",
+          "required": false
+        },
+        {
+          "name": "preview",
+          "type": "bool",
+          "description": "Show what home the drive brings back and change nothing",
+          "required": false
+        },
+        {
           "name": "to",
           "type": "string",
-          "description": "Empty folder the files are written to",
-          "required": true
+          "description": "Only write the files into this empty folder",
+          "required": false
         },
         {
           "name": "json",
@@ -6643,15 +6699,31 @@
       "group": "reference",
       "usage": "stackkit fleet admit-member [flags]",
       "short": "Owner-sign a member admission for one Cloud edge node",
-      "description": "",
+      "description": "Owner-sign the admission of one member node under the current StackSpec.\n\nWith --candidate-spec the admission carries a relocation candidate instead:\nthe exact placement change of this StackSpec that moves applications onto the\nmember. Home keeps running the current StackSpec until relocate-finish, so the\nmember can receive the application first. Any other difference between the\ncandidate and the current StackSpec is refused.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit fleet admit-member --node cloud-edge",
           "description": "On the Foundation Node, admit the Cloud edge declared in the plan"
+        },
+        {
+          "command": "stackkit fleet admit-member --node cloud-edge --candidate-spec relocated.yaml",
+          "description": "Admit the member under a candidate from backup relocate-candidate"
         }
       ],
       "flags": [
+        {
+          "name": "candidate-spec",
+          "type": "string",
+          "description": "Relocation candidate StackSpec that moves applications onto this member",
+          "required": false
+        },
+        {
+          "name": "capability",
+          "type": "string",
+          "description": "Managed node: Homelab receive capability for this exact relocation candidate",
+          "required": false
+        },
         {
           "name": "inventory",
           "type": "string",
@@ -6741,6 +6813,12 @@
         }
       ],
       "flags": [
+        {
+          "name": "candidate-spec",
+          "type": "string",
+          "description": "Relocation candidate this member was admitted under with admit-member --candidate-spec, while Home still runs the current StackSpec",
+          "required": false
+        },
         {
           "name": "inventory",
           "type": "string",
@@ -7006,7 +7084,7 @@
       "group": "start",
       "usage": "stackkit generate [flags]",
       "short": "Generate governed deployment artifacts from a stack specification",
-      "description": "Resolve canonical StackSpec v2 intent through the embedded CUE authority,\npersist the exact ResolvedPlan atomically, and render its governed artifacts\ntransactionally beneath the plan-owned outputRoot.\n\nStackSpec v1 generation is retired. Migrate the intent to StackSpec v2 before\ngenerating.\nLegacy --force and --fragments switches are rejected by the native v2 path.",
+      "description": "Resolve canonical StackSpec v2 intent through the embedded CUE authority,\npersist the exact ResolvedPlan atomically, and render its governed artifacts\ntransactionally beneath the plan-owned outputRoot.\n\nStackSpec v1 generation is retired. Migrate the intent to StackSpec v2 before\ngenerating.",
       "runnable": true,
       "examples": [
         {
@@ -7023,19 +7101,6 @@
         }
       ],
       "flags": [
-        {
-          "name": "force",
-          "shorthand": "f",
-          "type": "bool",
-          "description": "Retired legacy overwrite switch; rejected for StackSpec v2",
-          "required": false
-        },
-        {
-          "name": "fragments",
-          "type": "bool",
-          "description": "Retired legacy fragment switch; rejected for StackSpec v2",
-          "required": false
-        },
         {
           "name": "inventory",
           "type": "string",
@@ -10911,7 +10976,7 @@
       "group": "start",
       "usage": "stackkit plan [flags]",
       "short": "Inspect the generated plan",
-      "description": "Inspect the governed Architecture v2 plan.\n\nThis command verifies and inspects the exact ResolvedPlan, generation\nmanifest, receipt, and generated artifact hashes without invoking an executor.\n--out and --destroy are rejected.",
+      "description": "Inspect the governed Architecture v2 plan.\n\nThis command verifies and inspects the exact ResolvedPlan, generation\nmanifest, receipt, and generated artifact hashes without invoking an executor.",
       "runnable": true,
       "examples": [
         {
@@ -10931,12 +10996,6 @@
           "required": false
         },
         {
-          "name": "destroy",
-          "type": "bool",
-          "description": "Create destroy plan",
-          "required": false
-        },
-        {
           "name": "generation-receipt",
           "type": "string",
           "description": "Architecture v2 generation receipt (default: <outputRoot>/.stackkit/generation-receipt.json)",
@@ -10952,13 +11011,6 @@
           "name": "json",
           "type": "bool",
           "description": "Emit the native Architecture v2 plan inspection as JSON",
-          "required": false
-        },
-        {
-          "name": "out",
-          "shorthand": "o",
-          "type": "string",
-          "description": "Save plan to file",
           "required": false
         },
         {
@@ -12650,6 +12702,12 @@
       ],
       "flags": [
         {
+          "name": "expected-plan-hash",
+          "type": "string",
+          "description": "Require the applied ResolvedPlan hash to match this sha256 digest immediately before restart",
+          "required": false
+        },
+        {
           "name": "expected-ril-primitive-hash",
           "type": "string",
           "description": "Require the verified embedded contract hash of the restart-service RIL primitive",
@@ -13871,7 +13929,7 @@
       "group": "reference",
       "usage": "stackkit use-cases upgrade [slug] [flags]",
       "short": "Move one application to a newer release of its entry image, keeping its prior data for a rollback",
-      "description": "Move one selected application to a newer release of its entry image, without\ntouching unrelated applications or the StackKits release. --to names a tested\nrelease the catalog admits; --to with --digest sha256:... names an untested\nstable upstream release of the same image inside the module's release track\n(same major; a \"patch\" track also keeps the minor), which needs\n--accept-untested. A major release moves only with a StackKits release. An\nuntested tag is re-resolved from its registry for this node's platform and\nrefused when it no longer names that digest. The selection is stored as the\nworkload's release override {version, ref, digest, tested}. A later StackKits\nrelease whose default is at or above the override supersedes it; a newer\nin-track override is kept (--overrides reports which).\n\nThe command stops only that application, copies each of its governed volumes\ninto a retained volume, reads the copy back as a file-tree digest, records an\nowner-signed checkpoint and selects the target release. The application stays\nstopped until generate and apply start the target release.\n\n--apply gives checkpoint, generate, apply and live verify 20 of the command's\n30 minutes. On a confirmed failure it rolls back to the prior release and\ndata, applies again and finalizes that rollback. On cancellation or timeout,\ncheck --status and confirm the interrupted work has stopped before choosing\n--rollback <operation-id> --apply --owner-approve. With --json the\nresult names update_outcome (updated, rolled_back, rollback_failed or\nrefused), reason_code and the prior and target version and digest.\n\n--rollback <operation-id> stops the application again, verifies the retained\ncopy, copies it back, proves the live data equals the checkpoint and selects the\nprior release; the next apply starts the prior release on exactly that data, and\ndata written since the checkpoint is discarded. Rolling back a checkpoint that\nnever completed releases it and restarts the unchanged application. With\n--apply the rollback runs to its end on this node: generate, apply and live\nverify start the prior release, and the rollback is finalized; a rollback whose\ndata is already restored only converges and finalizes. With --json the result\nis the same stackkit.application-update-result/v1 (update_outcome rolled_back,\nreason_code rollback_requested, or rollback_failed). While an operation is\nopen, apply starts only the release it expects (or a later StackKits default\nthat supersedes it); without one, apply refuses every move to an earlier\nrelease.\n--finalize <operation-id> removes the retained data once the change is\naccepted (or after the rollback was applied). A new forward change of the same\napplication accepts the release it moves from: an open, completed checkpoint\nwhose target release is applied is finalized under the same lock, after the new\nchange is admitted and before its own checkpoint starts. --rollback and\n--finalize take the use case slug as an optional expectation and refuse a\nrecord of another use case. --status reads a record.\n\nOn a node Homelab manages, a forward change also needs --capability: the\nexact Homelab-signed application-release.update capability for this use\ncase, release, digest and tested or untested kind, verified offline against\nthe Owner-approved Advanced trust before the application is stopped. The\nrecord keeps that authority, and the result reports the prior and target\nStackSpec hashes so Homelab's desired state follows the override. A\nstandalone node takes no capability.",
+      "description": "Move one selected application to a newer release of its entry image, without\ntouching unrelated applications or the StackKits release. --to names a tested\nrelease the catalog admits; --to with --digest sha256:... names an untested\nstable upstream release of the same image inside the module's release track\n(same major; a \"patch\" track also keeps the minor), which needs\n--accept-untested. A major release moves only with a StackKits release. An\nuntested tag is re-resolved from its registry for this node's platform and\nrefused when it no longer names that digest. The selection is stored as the\nworkload's release override {version, ref, digest, tested}. A later StackKits\nrelease whose default is at or above the override supersedes it; a newer\nin-track override is kept (--overrides reports which).\n\nThe command stops only that application, copies each of its governed volumes\ninto a retained volume, reads the copy back as a file-tree digest, records an\nowner-signed checkpoint and selects the target release. The application stays\nstopped until generate and apply start the target release.\n\n--component <id> moves one companion database or cache of the application\ninstead of its entry image: PostgreSQL, MariaDB, Valkey or Redis from its\nofficial image, to a later stable version of the same image variant. It needs\n--digest, is never automatic and is stored in the workload's componentReleases\nsetting. The new image is pulled before the application stops. Another\nPostgreSQL major or MariaDB series does not open the prior data, so the command\nexports it read-only with the prior image, imports it with the new one into a\nstaging volume and compares every account, row and object before it replaces\nthe live volume. A difference or a failure keeps the prior version and data.\nThe retained data stays until --finalize or --rollback.\n\n--apply gives checkpoint, generate, apply and live verify 20 of the command's\n30 minutes, or 150 of 180 with --component. On a confirmed failure it rolls\nback to the prior release and data, applies again and finalizes that rollback.\nOn cancellation or timeout, check --status and confirm the interrupted work has\nstopped before choosing --rollback <operation-id> --apply --owner-approve. With\n--json the result names update_outcome (updated, rolled_back, rollback_failed or\nrefused), reason_code and the prior and target version and digest.\n\n--rollback <operation-id> stops the application again, verifies the retained\ncopy, copies it back, proves the live data equals the checkpoint and selects the\nprior release; the next apply starts the prior release on exactly that data, and\ndata written since the checkpoint is discarded. Rolling back a checkpoint that\nnever completed releases it and restarts the unchanged application. With\n--apply the rollback runs to its end on this node: generate, apply and live\nverify start the prior release, and the rollback is finalized; a rollback whose\ndata is already restored only converges and finalizes. With --json the result\nis the same stackkit.application-update-result/v1 (update_outcome rolled_back,\nreason_code rollback_requested, or rollback_failed). While an operation is\nopen, apply starts only the release it expects (or a later StackKits default\nthat supersedes it); without one, apply refuses every move to an earlier\nrelease.\n--finalize <operation-id> removes the retained data once the change is\naccepted (or after the rollback was applied). A new forward change of the same\napplication accepts the release it moves from: an open, completed checkpoint\nwhose target release is applied is finalized under the same lock, after the new\nchange is admitted and before its own checkpoint starts. --rollback and\n--finalize take the use case slug as an optional expectation and refuse a\nrecord of another use case. --status reads a record.\n\nOn a node Homelab manages, a forward change also needs --capability: the\nexact Homelab-signed application-release.update capability for this use\ncase, release, digest and tested or untested kind, verified offline against\nthe Owner-approved Advanced trust before the application is stopped. The\nrecord keeps that authority, and the result reports the prior and target\nStackSpec hashes so Homelab's desired state follows the override. A\nstandalone node takes no capability.",
       "runnable": true,
       "examples": [
         {
@@ -13881,6 +13939,10 @@
         {
           "command": "stackkit use-cases upgrade vault --to 1.37.6 --digest sha256:<manifest digest> --accept-untested --owner-approve --apply --json",
           "description": "Move to an untested in-track release in one step, rolling back on failure"
+        },
+        {
+          "command": "stackkit use-cases upgrade paperclip --component paperclip-postgres --to 18.7-alpine --digest sha256:<index digest> --owner-approve --apply --json",
+          "description": "Move the PostgreSQL of Paperclip to another major, rolling back on failure"
         },
         {
           "command": "stackkit use-cases upgrade --rollback release.vault.20261101T120000Z --owner-approve\nstackkit generate && stackkit apply",
@@ -13922,6 +13984,12 @@
           "name": "capability",
           "type": "string",
           "description": "Homelab application-release.update capability file; required on a Homelab-managed node",
+          "required": false
+        },
+        {
+          "name": "component",
+          "type": "string",
+          "description": "Move this companion database or cache of the application instead of its entry image; needs --digest",
           "required": false
         },
         {

@@ -109,7 +109,7 @@ var governedCompanionEnvironments = map[string]struct {
 			"VECTOR_DB": "qdrant", "QDRANT_URI": "http://qdrant:6333",
 			"RAG_EMBEDDING_ENGINE": "ollama", "RAG_EMBEDDING_MODEL": "bge-m3",
 		}},
-		// Open WebUI v0.11.3 speech through SpeechKit's OpenAI-compatible audio
+		// Open WebUI v0.14.3 speech through SpeechKit's OpenAI-compatible audio
 		// routes (backend/open_webui/config.py AUDIO_*). The bearer token is a
 		// custody secret of the ai-speech workload; companion wiring carries
 		// no secret, so AUDIO_*_OPENAI_API_KEY stays a documented gap.
@@ -117,7 +117,7 @@ var governedCompanionEnvironments = map[string]struct {
 			"AUDIO_STT_ENGINE": "openai", "AUDIO_STT_OPENAI_API_BASE_URL": "http://speechkit:18080/v1", "AUDIO_STT_MODEL": "whisper-1",
 			"AUDIO_TTS_ENGINE": "openai", "AUDIO_TTS_OPENAI_API_BASE_URL": "http://speechkit:18080/v1", "AUDIO_TTS_MODEL": "tts-1", "AUDIO_TTS_VOICE": "af_bella",
 		}},
-		// Open WebUI v0.11.3 image generation through ComfyUI. Private AI runs
+		// Open WebUI v0.14.3 image generation through ComfyUI. Private AI runs
 		// with ENABLE_PERSISTENT_CONFIG=false, so these values apply at every
 		// start, also when ComfyUI is added to an existing chat install.
 		{WorkloadRef: "ai-image-video", AlternativeRef: "comfyui", Environment: map[string]string{
@@ -180,7 +180,7 @@ var governedCompanionSecretEnvironments = map[string]struct {
 	component string
 	entries   []selectedPaaSCompanionSecretEnvironment
 }{
-	// Open WebUI v0.11.3 (backend/open_webui/config.py) authenticates its
+	// Open WebUI v0.14.3 (backend/open_webui/config.py) authenticates its
 	// OpenAI-compatible audio routes with AUDIO_*_OPENAI_API_KEY.
 	privateAIWorkloadModuleID: {component: "open-webui", entries: []selectedPaaSCompanionSecretEnvironment{
 		{WorkloadRef: "ai-speech", AlternativeRef: "speechkit", SecretEnvironment: map[string]string{

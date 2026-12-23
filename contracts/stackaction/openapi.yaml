@@ -5,7 +5,7 @@ info:
   description: Provider-free StackKits action request and evidence contract generated from CUE.
 x-kombify-generator-version: "stackactiongen/v1"
 x-kombify-source-path: "foundation/stack_action.cue"
-x-kombify-source-sha256: "48c52ecc5dea9b37333f55633072ed59911ea0f68b6454c2ebd828bb7d3cebd2"
+x-kombify-source-sha256: "862b6cc3cfc102d84e985c2cc375aa803589f8b0011ccb1f32ad93155676c25e"
 paths:
   /api/v1/internal/stack-actions/stackkit-rollout:
     post:
@@ -447,13 +447,9 @@ components:
       description: "Platform-specific supplemental-node bootstrap."
       additionalProperties: false
       required:
-        - komodo_core_address
         - onboarding_ref
         - ssh
       properties:
-        komodo_core_address:
-          type: string
-          format: uri
         onboarding_ref:
           $ref: "#/components/schemas/StackActionScopedReference"
         ssh:

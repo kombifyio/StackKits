@@ -32,13 +32,7 @@ func advancedExternalBindingSuccessors(
 	}
 	// The requirements of a spec do not depend on its bindings, and an
 	// Inventory without them still resolves, so it yields the candidate's.
-	unbound, err := decodeInventoryDocument(inventory)
-	if err != nil {
-		return nil, nil, err
-	}
-	delete(unbound, "externalHomeBackupTargetBindings")
-	delete(unbound, "externalFederationLinkBindings")
-	unboundRaw, err := resolvedplan.CanonicalJSON(unbound)
+	unboundRaw, err := inventoryWithoutHomeBindings(inventory)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -65,6 +59,18 @@ func advancedExternalBindingSuccessors(
 		return nil, nil, err
 	}
 	return encoded, reissued, nil
+}
+
+// inventoryWithoutHomeBindings returns a copy of inventory without the Home
+// backup target and federation link bindings.
+func inventoryWithoutHomeBindings(inventory []byte) ([]byte, error) {
+	unbound, err := decodeInventoryDocument(inventory)
+	if err != nil {
+		return nil, err
+	}
+	delete(unbound, "externalHomeBackupTargetBindings")
+	delete(unbound, "externalFederationLinkBindings")
+	return resolvedplan.CanonicalJSON(unbound)
 }
 
 // adoptAdvancedCandidateExternalBindings writes the candidate's Home and

@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -76,23 +74,11 @@ func runFleetAuthorizeMemberRemoval(cmd *cobra.Command, deps fleetMemberCommandD
 	if err != nil {
 		return fmt.Errorf("fleet authorize-member-removal requires the Home owner custody: %w", err)
 	}
-	raw, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(fleetMemberAdmissionRoot), node+".json")) // #nosec G304 -- fixed Home record of a validated node ref
-	if errors.Is(err, os.ErrNotExist) {
-		return fleetmember.ErrWorkloadRemovalNotAdmitted
-	}
+	verified, found, err := readRecordedMemberAdmission(workspace, keyID, node)
 	if err != nil {
-		return fmt.Errorf("read the member admission: %w", err)
+		return err
 	}
-	var head fleetmember.Admission
-	if err := json.Unmarshal(raw, &head); err != nil {
-		return fmt.Errorf("decode the member admission: %w", err)
-	}
-	// The admission window bounded the join; here only its integrity counts.
-	verified, err := fleetmember.Verify(raw, keyID, head.IssuedAt)
-	if err != nil {
-		return fmt.Errorf("verify the member admission: %w", err)
-	}
-	if verified.Admission.Member.NodeRef != node {
+	if !found {
 		return fleetmember.ErrWorkloadRemovalNotAdmitted
 	}
 	// A member Home admitted but never certified has applied nothing under

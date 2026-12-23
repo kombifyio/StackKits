@@ -43,8 +43,9 @@ func VerifyPlanUpdate(custody Custody, raw []byte, now time.Time) (Verified, err
 // stored. It runs under the caller's workspace lifecycle lock and re-reads and
 // re-verifies the member custody there, so an update that is no longer newer
 // than the custody another run installed meanwhile writes nothing. It then
-// replaces the Inventory through writeInventory and installs the new custody
-// last: any failure before leaves the held custody in place.
+// replaces the Inventory through writeInventory, keeps the replaced admission
+// when the StackSpec changes, and installs the new custody last: any failure
+// before leaves the held custody in place.
 func CommitPlanUpdate(workspaceRoot string, raw []byte, now time.Time, writeInventory func(Verified) error) (Custody, error) {
 	custody, err := LoadCustody(workspaceRoot)
 	if err != nil {
@@ -55,6 +56,9 @@ func CommitPlanUpdate(workspaceRoot string, raw []byte, now time.Time, writeInve
 		return Custody{}, err
 	}
 	if err := writeInventory(verified); err != nil {
+		return Custody{}, err
+	}
+	if err := retainPreviousAdmission(workspaceRoot, custody.Admission, verified.Admission); err != nil {
 		return Custody{}, err
 	}
 	updated := NewCustody(verified, now)

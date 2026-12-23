@@ -204,8 +204,15 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 	if errors.As(err, &serviceErr) {
 		switch serviceErr.ReasonCode {
 		case servicecontrol.ReasonServiceStopped:
-			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
-				"This operation could start a service the owner stopped.", []string{"Leave it stopped until the owner explicitly requests a start."}, false)
+			message := "This operation could start a service the owner stopped."
+			guidance := []string{"Leave it stopped until the owner explicitly requests a start."}
+			if len(serviceErr.Stopped) > 0 {
+				message = "This operation could start a service the owner stopped: " + strings.Join(serviceErr.Stopped, ", ") + "."
+				for _, key := range serviceErr.Stopped {
+					guidance = append(guidance, "The owner starts it with `stackkit service start "+key+" --owner-approve`.")
+				}
+			}
+			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode, message, guidance, false)
 		case servicecontrol.ReasonRestartPlanChanged:
 			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
 				"The applied plan changed after this restart was approved, so the service was not restarted.",
@@ -248,6 +255,12 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 		return "failed", actionableerror.New(
 			"stackkit_command_failed", "backup_source_unavailable",
 			logging.RedactText(err.Error()), sourceUnavailable.Guidance(), false,
+		)
+	}
+	if errors.Is(err, errBackupNothingToProtect) {
+		return "failed", actionableerror.New(
+			"stackkit_command_failed", "backup_nothing_to_protect", err.Error(),
+			[]string{"Add an application to this server; the backup schedule then takes its first snapshot by itself."}, false,
 		)
 	}
 	var notApplied *backupStackNotAppliedError

@@ -114,6 +114,10 @@ type nativeBackupScheduleStatus struct {
 	Reason               string                             `json:"reason,omitempty"`
 }
 
+// nativeBackupNothingToProtect is the scheduled run of a server whose source
+// policy names no volume.
+const nativeBackupNothingToProtect = "nothing-to-protect"
+
 type nativeBackupScheduleNoop struct {
 	APIVersion      string                                  `json:"apiVersion"`
 	State           string                                  `json:"state"`

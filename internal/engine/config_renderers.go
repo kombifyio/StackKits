@@ -20,6 +20,8 @@ type ConfigRenderInput struct {
 	// HomeKitBridgeIP is the validated private RFC 1918 LAN IPv4 address for
 	// the opt-in HomeKit Bridge companion, or "".
 	HomeKitBridgeIP string
+	// LANDiscoveryHelper says whether Home Assistant's LAN discovery helper runs.
+	LANDiscoveryHelper bool
 }
 
 // ConfigRenderer renders one generated configuration file.
@@ -58,6 +60,7 @@ var configRenderers = map[string]ConfigRenderer{
 			return HomeAssistantInitScriptFor(
 				input.EnabledSettings[HomeAssistantMatterServerSettingRef],
 				ValidHomeKitLANIP(input.HomeKitBridgeIP),
+				input.LANDiscoveryHelper,
 			), nil
 		},
 	},
@@ -253,10 +256,11 @@ exec /init
 `
 
 // HomeAssistantInitScriptFor returns the default init script unchanged while
-// Matter and HomeKit are off, and installs the allowlisted S6 Matter loopback
-// adapter and/or HomeKit observer before exec /init only on opt-in.
-func HomeAssistantInitScriptFor(matter, homeKit bool) string {
-	if !matter && !homeKit {
+// Matter, HomeKit and the LAN discovery helper are off. Otherwise it installs
+// the S6 Matter loopback adapter and HomeKit observer, and hands the discovery
+// socket directory to its helper, before exec /init.
+func HomeAssistantInitScriptFor(matter, homeKit, lanDiscovery bool) string {
+	if !matter && !homeKit && !lanDiscovery {
 		return HomeAssistantInitScript
 	}
 	var b strings.Builder
@@ -292,6 +296,9 @@ chmod 0700 "$svc/run"
 	if homeKit {
 		b.WriteString(homeAssistantHomeKitInitSnippet())
 	}
+	if lanDiscovery {
+		b.WriteString(homeAssistantLANDiscoveryInitSnippet())
+	}
 	b.WriteString("exec /init\n")
 	return b.String()
 }
@@ -308,6 +315,9 @@ auth_oidc: !include stackkit-oidc.yaml
 automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml
+
+# The kombify integration StackKits mounts; Home Assistant offers its setup card.
+kombify:
 `)
 	if notify {
 		// Opt-in kombify notify: the platform file and its secrets are mounted

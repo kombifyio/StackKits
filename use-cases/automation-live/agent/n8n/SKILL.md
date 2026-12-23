@@ -5,7 +5,7 @@ description: Operate the owner-hosted n8n visual workflow editor (workload autom
 
 # n8n visual workflow editor (owner hardware)
 
-StackKits installs n8n (`3.6.4`, digest-pinned) with its own PostgreSQL 18
+StackKits installs n8n (digest-pinned) with its own PostgreSQL 18
 database on one owner-operated node (home hardware on `basement-kit` /
 `modern-homelab`, or the owner's own VPS on `cloud-kit` over a private route;
 workload `automation-workflows`, alternative `n8n`). It runs without a kombify

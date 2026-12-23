@@ -21,6 +21,9 @@
 *.sum text eol=lf
 Dockerfile text eol=lf
 
+# Vendored byte-exact and pinned per file
+internal/hakombify/component/** -text
+
 # Binary files — do not normalize
 *.tar.gz binary
 *.zip binary

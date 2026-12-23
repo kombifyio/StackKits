@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 			name:     "panel"
 			type:     "application"
 			image:    "ghcr.io/pterodactyl/panel"
-			tag:      "v1.15.1@sha256:bbf51a5501ff1492946816490d5275250570d3358124bad12c6b75f0077facf2"
+			tag:      "v1.15.3@sha256:e03af7c4d10b49d385c5d0c233078215ac4bd4f9e8321c597f52a4342a7e99fa"
 			required: false
 			status:   "implemented"
 

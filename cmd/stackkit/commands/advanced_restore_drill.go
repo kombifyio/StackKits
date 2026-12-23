@@ -255,7 +255,7 @@ func executeAdvancedRestoreDrill(
 	if err != nil {
 		return fmt.Errorf("restore drill authority: %w", err)
 	}
-	if initial.LegacyBeta4 != nil || initial.HistoricalStable != nil {
+	if initial.HistoricalStable != nil {
 		return errors.New("restore drill requires a native v2 applied authority")
 	}
 	if workloadRef != "" {

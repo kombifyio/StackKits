@@ -27,10 +27,12 @@ type LocalSigner struct {
 	Member bool
 }
 
+const memberLocalOwnerRefPrefix = "member:"
+
 // MemberLocalOwnerRef is the signer reference a member writes into its local
 // custody records. It never equals an Owner reference.
 func MemberLocalOwnerRef(binding LocalBinding) string {
-	return "member:" + binding.SiteRef + "/" + binding.NodeRef
+	return memberLocalOwnerRefPrefix + binding.SiteRef + "/" + binding.NodeRef
 }
 
 // memberLocalKey returns the member evidence key when the workspace is a
@@ -114,7 +116,9 @@ func VerifyLocalPolicyState(workspaceRoot string, canonicalState []byte, signatu
 // one kind never verifies as another. Lifecycle mutation uses
 // SignLocalLifecycleMutation. Every other Owner domain (restore activation,
 // admissions, statements, transfers to another node, identity) stays
-// Owner-only: on a member it fails as before.
+// Owner-only: on a member it fails as before. A relocation the member takes part
+// in has its own member signatures: SignApplicationTransfer for the documents
+// it exchanges with Home, SignTransferActivation for its local result.
 var localRecordDomains = map[string]bool{
 	ownerRestoreRecoveryDomain:    true,
 	ownerRestoreResultDomain:      true,

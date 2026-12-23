@@ -109,3 +109,23 @@ func (app PrivateService) Parse(data []byte) (SingleContainerWorkloadBundleDescr
 	}
 	return w.parse(data)
 }
+
+func init() {
+	applicationSources = append(applicationSources, func() []Application {
+		services := PrivateServices()
+		applications := make([]Application, len(services))
+		for index, service := range services {
+			workload, err := service.recipe()
+			if err != nil {
+				// Without a contract the registry refuses the application.
+				applications[index] = Application{
+					Slug: service.Slug, Name: service.Name, WorkloadRef: service.Workload,
+					parse: func([]byte) (WorkloadBundleDescriptor, error) { return WorkloadBundleDescriptor{}, err },
+				}
+				continue
+			}
+			applications[index] = singleContainerApplication(service.Name, workload)
+		}
+		return applications
+	})
+}

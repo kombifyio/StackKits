@@ -4,11 +4,11 @@
   "wireVersion": "stackkit.stack-action/v1",
   "source": {
     "path": "foundation/stack_action.cue",
-    "sha256": "48c52ecc5dea9b37333f55633072ed59911ea0f68b6454c2ebd828bb7d3cebd2"
+    "sha256": "862b6cc3cfc102d84e985c2cc375aa803589f8b0011ccb1f32ad93155676c25e"
   },
   "outputs": {
-    "contract.ir.json": "3612198f0071ecf6c198fa3e447fceeeb10e78b6da70df97c25c9b6071c3b8b0",
-    "openapi.yaml": "b4f67cb9789446d178cd12cbce4224eafa170eb0d21a6402fef4b0cde355019c",
-    "stackaction_gen.go": "e72acebfde06ed8d57f5595ba4230b226dea12a99ec4d6762c0827539398367d"
+    "contract.ir.json": "330dca29d37f29d6de54760db4c86e8379bc8f3bf28d735cb63f785944e563f4",
+    "openapi.yaml": "4f2763a94403e3c4c26fdaf50758b9c15d83bcfff637ff02fccf6bbc65222581",
+    "stackaction_gen.go": "86ab8e19b148209590b1045246e5012aaef9a03bc61946ca188046bb1a43b2b5"
   }
 }

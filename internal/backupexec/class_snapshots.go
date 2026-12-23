@@ -25,6 +25,19 @@ func memberSnapshotRequest(parent SnapshotRequest, source localbackuppolicy.Snap
 	return SnapshotRequest{Source: source.Path, Description: parent.Description + ":" + source.VolumeName, OperationID: "stackkit-member." + hex.EncodeToString(sum[:]), ProtectRecovery: parent.ProtectRecovery}
 }
 
+// SnapshotOperationIDs returns the operation tags of the snapshots one backup
+// run writes: its own, or one for every volume with a snapshot of its own.
+func SnapshotOperationIDs(operationID string, sources []localbackuppolicy.SnapshotSource) []string {
+	if len(sources) == 0 {
+		return []string{operationID}
+	}
+	ids := make([]string, 0, len(sources))
+	for _, source := range sources {
+		ids = append(ids, memberSnapshotRequest(SnapshotRequest{OperationID: operationID}, source).OperationID)
+	}
+	return ids
+}
+
 func (e V2Engine) validateSnapshotSelection(request SnapshotRequest, create bool) error {
 	root := request
 	if e.selection != nil {

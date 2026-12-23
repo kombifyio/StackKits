@@ -3,7 +3,7 @@
   "product": "stackkits",
   "source": {
     "path": "api/openapi/stackkits-v1.yaml",
-    "sha256": "d688094ef56b4a0a564a5fdcd0cb4b838da3f9f27454bfcb287fff35809cec36"
+    "sha256": "974e9572fd7d515ff71b508cd403bb5f5d60da411ac30ea8cf34959745baac6d"
   },
   "envelope": "data",
   "cli": {

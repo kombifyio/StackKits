@@ -35,15 +35,7 @@ const (
 
 // GamePlatformWorkloadBundleDescriptor is the closed runtime artifact accepted
 // by the standalone application adapter for a Game platform workload.
-type GamePlatformWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Route       ApplicationDeliveryRouteDescriptor
-}
+type GamePlatformWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func (p gamePlatform) rendererContract() RendererContract {
 	return workloadBundleContract(p.templateRef, "1.0.0", p.schema)
@@ -337,4 +329,15 @@ func gameVolume(id, target string, persistent bool) selectedPaaSRuntimeVolume {
 		class = "persistent"
 	}
 	return selectedPaaSRuntimeVolume{ID: id, Target: target, Class: class, Backup: persistent}
+}
+
+func registerGamePlatformApplication(slug, name string, platform gamePlatform, parse func([]byte) (GamePlatformWorkloadBundleDescriptor, error)) {
+	registerApplication(func() Application {
+		renderer := newGamePlatformWorkloadBundleRenderer(platform)
+		return Application{
+			Slug: slug, Name: name, WorkloadRef: "game",
+			HealthRef: slug + "-panel-http", EntryComponent: "panel", DockerLifecycleOwner: true,
+			contract: renderer.contract, renderer: renderer, parse: parse,
+		}
+	})
 }

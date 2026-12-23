@@ -38,7 +38,7 @@ func validateHomeAssistantOIDC(module string, component selectedPaaSRuntimeCompo
 		}
 		return nil
 	}
-	if component.ID == homeAssistantMatterServerComponentID || component.ID == homeAssistantMatterSocketInitComponentID || component.ID == homeAssistantHomeKitComponentID {
+	if component.ID == homeAssistantMatterServerComponentID || component.ID == homeAssistantMatterSocketInitComponentID || component.ID == homeAssistantHomeKitComponentID || component.ID == homeAssistantLANDiscoveryComponentID {
 		if component.HomeAssistantOIDC != nil || component.HomeIdentityAccess != nil || component.PocketIDClient != nil {
 			return fail(ErrInvalidPlan, path, "Home Assistant companion receives no OIDC or home identity client")
 		}

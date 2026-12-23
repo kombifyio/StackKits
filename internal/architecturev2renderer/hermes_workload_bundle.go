@@ -1,10 +1,8 @@
 package architecturev2renderer
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"maps"
 	"reflect"
 	"slices"
@@ -22,13 +20,8 @@ import (
 // writes are toolsets the owner adds. The dashboard is reached only behind
 // the kit's login on a private route and asks for its own password.
 const (
-	hermesWorkloadModuleID    = "stackkits-hermes-runtime"
-	hermesWorkloadUnitID      = "hermes"
-	hermesWorkloadRef         = "ai-assistant"
-	hermesWorkloadTemplateRef = "builtin://workloads/hermes/bundle/v2.json"
-	hermesWorkloadVersion     = "2.0.0"
-	hermesWorkloadOutputRef   = "workloads/hermes/bundle.json"
-	hermesDashboardPort       = 9119
+	hermesWorkloadModuleID = "stackkits-hermes-runtime"
+	hermesDashboardPort    = 9119
 
 	// hermesPolicyDir is the read-only volume that carries the governed
 	// files; the start script installs the policy from there.
@@ -66,194 +59,6 @@ func hermesAssetsDigest() string {
 func hermesWorkloadRendererSchema() string {
 	return `stackkit.workload-bundle/v2|HermesWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:hermes|egress:owner-grants|volumes:data,policy|managed-scope:stackkit|governed-files:sha256:` +
 		hermesAssetsDigest() + `|release:` + hermesRelease + `|secret-material:references-only|peer:ai/private-ai-internal`
-}
-
-// HermesWorkloadBundleDescriptor is the closed runtime artifact accepted by
-// the standalone application adapter. Secret references stay opaque.
-type HermesWorkloadBundleDescriptor struct {
-	WorkloadRef string
-	ModuleRef   string
-	Release     string
-	SiteRef     string
-	NodeRef     string
-	InstanceRef string
-	Components  []SelectedPaaSWorkloadComponentDescriptor
-	Route       ApplicationDeliveryRouteDescriptor
-}
-
-func HermesWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(hermesWorkloadTemplateRef, hermesWorkloadVersion, hermesWorkloadRendererSchema())
-}
-
-type hermesWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newHermesWorkloadBundleRenderer() hermesWorkloadBundleRenderer {
-	return hermesWorkloadBundleRenderer{contract: HermesWorkloadBundleRendererContract()}
-}
-
-func (r hermesWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateHermesWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.hermes-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: hermesWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
-}
-
-// ParseHermesWorkloadBundle validates the closed artifact before a runtime
-// owner may consume it.
-func ParseHermesWorkloadBundle(data []byte) (HermesWorkloadBundleDescriptor, error) {
-	path := "hermesWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return HermesWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed Hermes workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "HermesWorkloadBundle" ||
-		bundle.Workload.Ref != hermesWorkloadRef || bundle.Workload.AlternativeRef != "hermes" ||
-		bundle.Workload.ModuleRef != hermesWorkloadModuleID || bundle.Workload.Release != hermesRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != hermesWorkloadUnitID ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return HermesWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Hermes "+hermesRelease+" contract")
-	}
-	if !validHermesSecretRefs(bundle.SecretRefs) {
-		return HermesWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque dashboard-password and dashboard-session-secret references")
-	}
-	if !reflect.DeepEqual(bundle.ConfigFiles, hermesConfigFiles()) {
-		return HermesWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "Hermes policy and start script differ from the governed renderer output")
-	}
-	if err := validateHermesRuntimeComponents(bundle.Components, path+".components"); err != nil {
-		return HermesWorkloadBundleDescriptor{}, err
-	}
-	if err := validateHermesServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return HermesWorkloadBundleDescriptor{}, err
-	}
-	descriptor := HermesWorkloadBundleDescriptor{
-		WorkloadRef: hermesWorkloadRef, ModuleRef: hermesWorkloadModuleID, Release: hermesRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateHermesRoute(*bundle.DeliveryRoute, path+".deliveryRoute"); err != nil {
-			return HermesWorkloadBundleDescriptor{}, err
-		}
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range bundle.Components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
-}
-
-//nolint:gocyclo // One closed-contract check per render-unit field.
-func validateHermesWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + hermesWorkloadModuleID + ".renderUnits." + hermesWorkloadUnitID
-	if unit.ModuleID() != hermesWorkloadModuleID || unit.ID() != hermesWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", hermesWorkloadModuleID, hermesWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered Hermes workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != hermesImageRef ||
-		!hasDigest || imageDigest != hermesImageDigest || !hasEntry || entry != hermesWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact Hermes "+hermesRelease+" contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Hermes requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
-	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, hermesWorkloadModuleID, hermesWorkloadRef, hermesDashboardPort, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if deliveryRoute != nil && deliveryRoute.Exposure == "public" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "the Hermes dashboard runs the owner's agent and is never published")
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil || !validHermesSecretRefs(secretRefs) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque dashboard-password and dashboard-session-secret references and no secret material")
-	}
-	if !sameStringSet(unit.SecretInputRefs(), hermesSecretSlots) ||
-		!emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Hermes bundle accepts no free input or host authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != hermesWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", hermesWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
-	}
-	if err := validateHermesRuntimeComponents(components, path+".runtime.components"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact Hermes dashboard endpoint")
-	}
-	if err := validateHermesServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: "HermesWorkloadBundle",
-		SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
-		ConfigFiles: hermesConfigFiles(),
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = hermesWorkloadRef, "hermes"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = hermesWorkloadModuleID, hermesRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
-}
-
-func validHermesSecretRefs(refs map[string]string) bool {
-	if len(refs) != len(hermesSecretSlots) {
-		return false
-	}
-	for _, slot := range hermesSecretSlots {
-		if !validSecretReference(refs[slot]) {
-			return false
-		}
-	}
-	return true
 }
 
 // hermesComponent is the one governed component. The container starts as root
@@ -299,7 +104,7 @@ func init() {
 // parseHermesNodeFields admits the restore-activation variable and the
 // dashboard custody files only for the governed Hermes component.
 func parseHermesNodeFields(component selectedPaaSRuntimeComponent, secretRefs map[string]string, path string) ([]ApplicationDeliverySecretFile, []string, error) {
-	if component.ID != hermesWorkloadUnitID || !slices.Equal(component.SecretFiles, hermesSecretFiles) ||
+	if component.ID != "hermes" || !slices.Equal(component.SecretFiles, hermesSecretFiles) ||
 		!reflect.DeepEqual(component.RestoreActivationEnvironment, hermesRestoreActivationEnvironment) {
 		return nil, nil, fail(ErrInvalidPlan, path, "custody files and a restore activation variable are admitted only for the governed Hermes component")
 	}
@@ -339,25 +144,16 @@ func validateHermesRuntimeComponents(components []selectedPaaSRuntimeComponent, 
 	return nil
 }
 
-func validateHermesServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != hermesWorkloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != hermesDashboardPort ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "hermes-http" || endpoint.IngressAuth != "forward-auth" ||
-		endpoint.Data.BindingRef != hermesWorkloadRef || endpoint.Data.Locality != "primary-site" ||
-		!exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
-		return fail(ErrInvalidPlan, path, "route authority differs from the governed private Hermes dashboard endpoint")
-	}
-	return nil
+func hermesWorkload() governedWorkload {
+	return governedWorkload{
+		kind: "HermesWorkloadBundle", name: "Hermes", slug: "hermes", workloadRef: "ai-assistant",
+		release: hermesRelease, imageRef: hermesImageRef, imageDigest: hermesImageDigest, schema: hermesWorkloadRendererSchema(),
+		endpoint:    governedWorkloadEndpoint{port: hermesDashboardPort, dataClasses: []string{"personal"}, protocols: []string{"https"}},
+		secretSlots: hermesSecretSlots,
+		private:     true,
+		configFiles: hermesConfigFiles,
+		components:  validateHermesRuntimeComponents,
+	}.closed()
 }
 
-func validateHermesRoute(route applicationDeliveryRoute, path string) error {
-	if err := validateParsedApplicationDeliveryRoute(route, hermesWorkloadModuleID, hermesWorkloadRef, hermesDashboardPort, path); err != nil {
-		return err
-	}
-	if route.Exposure == "public" {
-		return fail(ErrInvalidPlan, path, "the Hermes dashboard runs the owner's agent and is never published")
-	}
-	return nil
-}
+func init() { registerGovernedApplication(hermesWorkload) }

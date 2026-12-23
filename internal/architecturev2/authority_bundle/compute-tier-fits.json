@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:c7ef360f137409881d82bbe4c2d15f10549d256722246b9f94d2f19f559f350a",
+  "contentDigest": "sha256:1e937d7f3f1869d8eeb047cb392d47b7fb70de3d140604c8b62f2adf13824de8",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -6342,7 +6342,7 @@
           "default": false,
           "depth": "advanced",
           "group": "access",
-          "help": "Allow local discovery for the selected Matter Server or Apple Home bridge on this home node. Home Assistant stays on its private bridge.",
+          "help": "A new Home Assistant on a home node finds devices on the home network unless this setting is explicitly false. Turn it on to add the Matter Server or the Apple Home bridge. Home Assistant stays on its private bridge.",
           "id": "lan-discovery",
           "kind": "toggle",
           "name": "Allow discovery on the home network",

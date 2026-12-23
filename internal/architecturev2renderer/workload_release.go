@@ -16,8 +16,8 @@ import (
 // rendered workload bundle as workload.releaseOverride. The generic delivery
 // parser (ParseApplicationDeliveryWorkloadBundle) puts the override back on
 // the entry component, so Compose, Verify, the Apply release guard and
-// observation all run and check the override pin. Companion images stay with
-// the kit and are never overridden.
+// observation all run and check the override pin. A companion database or
+// cache the plan moved travels the same way (workload_companion_release.go).
 
 // workloadReleaseImage is one exact release pin of a module's entry component.
 type workloadReleaseImage struct {
@@ -277,48 +277,4 @@ func applySelectedPaaSReleaseOverride(
 		return nil
 	}
 	return fail(ErrInvalidPlan, path, "entry component is absent")
-}
-
-// EffectiveWorkloadRelease reads the effective release and component pins of
-// a closed workload bundle for a module-specific executor whose own parser
-// reports the catalog default: with a recorded override, the entry
-// component's pin and the release are the override's.
-func EffectiveWorkloadRelease(data []byte, release string, components []SelectedPaaSWorkloadComponentDescriptor) (string, []SelectedPaaSWorkloadComponentDescriptor, error) {
-	bundle, err := ParseApplicationDeliveryWorkloadBundle(data)
-	if err != nil {
-		return "", nil, err
-	}
-	effective := append([]SelectedPaaSWorkloadComponentDescriptor(nil), components...)
-	for index := range effective {
-		for _, component := range bundle.Components {
-			if component.ID == effective[index].ID {
-				effective[index].ImageRef, effective[index].ImageDigest = component.ImageRef, component.ImageDigest
-			}
-		}
-	}
-	// The generic parser admitted any difference only as a checked override.
-	if bundle.Release != release {
-		if _, isDefault, ok := WorkloadEntryImageRelease(bundle.ModuleRef, overriddenEntryRef(bundle), overriddenEntryDigest(bundle)); !ok || isDefault {
-			return "", nil, fail(ErrInvalidPlan, "workloadBundle.workload.release", "release differs from the module's own bundle contract")
-		}
-	}
-	return bundle.Release, effective, nil
-}
-
-func overriddenEntryRef(bundle ApplicationDeliveryBundleDescriptor) string {
-	for _, component := range bundle.Components {
-		if component.ID == bundle.EntryComponent {
-			return component.ImageRef
-		}
-	}
-	return ""
-}
-
-func overriddenEntryDigest(bundle ApplicationDeliveryBundleDescriptor) string {
-	for _, component := range bundle.Components {
-		if component.ID == bundle.EntryComponent {
-			return component.ImageDigest
-		}
-	}
-	return ""
 }

@@ -33,8 +33,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const nativeV2BackupPolicyArtifactID = "local-kopia-backup-source-policy-instance-source-policy-node-main"
-
 type nativeV2BackupOperation string
 
 const (
@@ -62,7 +60,6 @@ type nativeV2BackupAuthority struct {
 	// Retained is set when the last signed Apply answers instead of the current
 	// generation; Plan and AppliedAuthority are then empty.
 	Retained         *nativeV2RetainedApply
-	LegacyBeta4      *publicUpgradeBridge
 	HistoricalStable *publicUpgradeBridge
 }
 
@@ -82,7 +79,7 @@ type nativeV2BackupRequest struct {
 
 var (
 	continueNativeV2Backup                   nativeV2BackupContinuation = continueNativeV2BackupProduction
-	inspectNativeV2BackupAuthorityForRequest                            = inspectNativeV2BackupAuthorityForCommand
+	inspectNativeV2BackupAuthorityForRequest                            = inspectNativeV2BackupAuthority
 	inspectHomeBackupAuthorityForRequest                                = inspectHomeBackupAuthority
 )
 
@@ -170,6 +167,18 @@ func runNativeV2BackupRequest(
 			err = &backupStackNotAppliedError{cause: err}
 		}
 		return fmt.Errorf("backup %s authority: %w", operation, err)
+	}
+	if operation == nativeV2BackupRun && len(initial.Policy.SourceProjection().ManagedVolumeNames) == 0 {
+		// The joined Cloud server of a Modern Homelab owns only the volumes of
+		// the applications placed on it. Without one its Kopia has no source,
+		// so a snapshot could only fail while it holds the lock every change
+		// of this server needs.
+		if !request.Scheduled {
+			return errBackupNothingToProtect
+		}
+		return emitNativeV2BackupResult(cmd, operation, nativeBackupScheduleNoop{
+			APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: nativeBackupNothingToProtect,
+		})
 	}
 	var (
 		result  any
@@ -428,18 +437,25 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	if err := requireModernBackupSource(workspace, requestedSpec); err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
+	// The applied inspection contains the generated one, and each resolves the
+	// whole plan. The generated one runs alone only to name the reason when
+	// nothing current is applied.
+	applied, appliedErr := inspectNativeV2BackupAppliedAuthority(ctx, workspace, requestedSpec, modernHomeBackupAdmitted(ctx))
+	current := applied
+	if appliedErr != nil {
+		generated, err := inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{backup: true})
+		if err != nil {
+			return nativeV2BackupAuthority{}, err
+		}
+		current = generated
+	}
 	// Deny unsupported application data operations from the verified current
 	// delivery contract before opening Kopia or reading a historical checkpoint.
-	generated, err := inspectNativeV2Authority(ctx, workspace, requestedSpec, nativeV2InspectionOptions{backup: true})
-	if err != nil {
+	if err := requireNativeBackupDelivery(workspace, current.Plan, current.Owner.Binding); err != nil {
 		return nativeV2BackupAuthority{}, err
 	}
-	if err := requireNativeBackupDelivery(workspace, generated.Plan, generated.Owner.Binding); err != nil {
-		return nativeV2BackupAuthority{}, err
-	}
-	applied, err := inspectNativeV2BackupAppliedAuthority(ctx, workspace, requestedSpec, modernHomeBackupAdmitted(ctx))
-	if err != nil {
-		return nativeV2BackupAuthority{}, err
+	if appliedErr != nil {
+		return nativeV2BackupAuthority{}, appliedErr
 	}
 	heldRoot, err := confinedfs.Open(applied.WorkspaceRoot)
 	if err != nil {
@@ -486,9 +502,6 @@ func verifyNativeV2BackupRestore(
 	requireApplicationObservation bool,
 	activationScope ...nativeRestoreActivationScope,
 ) (backuplifecycle.RestoreVerification, error) {
-	if expected.LegacyBeta4 != nil {
-		return verifyExactBeta4BackupRestore(ctx, expected, request)
-	}
 	if expected.HistoricalStable != nil {
 		return verifyPublishedStableBackupRestore(ctx, expected, request)
 	}
@@ -652,6 +665,10 @@ func (e *backupSourceUnavailableError) Guidance() []string {
 	}
 }
 
+// errBackupNothingToProtect refuses a backup on demand of a server whose
+// source policy names no volume.
+var errBackupNothingToProtect = errors.New("this server runs no application with data, so there is nothing to back up")
+
 // backupStackNotAppliedError reports, on the status read, a workspace that
 // records no completed Apply and holds no backup custody. A backup follows the
 // first Apply, so there is nothing to repair; without this reason the owner
@@ -721,9 +738,8 @@ func backupStatusBeforeFirstApply(workspace, requestedSpec string, cause error) 
 			return false
 		}
 		// No StackSpec exists yet: accept only the expected missing-closure
-		// or pure-absence error (plus the secondary beta.4 bridge fallback),
-		// never an unrelated inspection failure.
-		return isPureExpectedAbsence(cause, errNativeV2ClosureUnavailable, errBeta4CheckpointBridgeIneligible)
+		// or pure-absence error, never an unrelated inspection failure.
+		return isPureExpectedAbsence(cause, errNativeV2ClosureUnavailable)
 	}
 	doc, parseErr := stackspecmigration.Read(rawSpec)
 	if parseErr != nil || !doc.Version.IsV2() || doc.V2 == nil {
@@ -732,7 +748,7 @@ func backupStatusBeforeFirstApply(workspace, requestedSpec string, cause error) 
 	// A valid v2 StackSpec exists, so only a pure missing-artifact error
 	// (e.g. resolved-plan.json / manifest / receipt not yet generated) proves
 	// the stack has not been applied yet.
-	return isPureExpectedAbsence(cause, errBeta4CheckpointBridgeIneligible)
+	return isPureExpectedAbsence(cause)
 }
 
 // isPureExpectedAbsence returns true only when every branch of a possibly
@@ -939,7 +955,6 @@ func sameNativeV2BackupAuthority(left, right nativeV2BackupAuthority) bool {
 		bytes.Equal(left.PolicyArtifact, right.PolicyArtifact) &&
 		reflect.DeepEqual(left.Policy, right.Policy) &&
 		(left.Retained == nil) == (right.Retained == nil) &&
-		samePublicUpgradeBridge(left.LegacyBeta4, right.LegacyBeta4) &&
 		samePublicUpgradeBridge(left.HistoricalStable, right.HistoricalStable)
 }
 
@@ -987,8 +1002,12 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 	if backupOutputJSON {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
 	}
-	if _, ok := result.(nativeBackupScheduleNoop); ok {
-		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No new snapshot: the approved schedule has no pending UTC slot.")
+	if noop, ok := result.(nativeBackupScheduleNoop); ok {
+		reason := "the approved schedule has no pending UTC slot"
+		if noop.State == nativeBackupNothingToProtect {
+			reason = "this server runs no application with data"
+		}
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "No new snapshot: %s.\n", reason)
 		return err
 	}
 	if retained, ok := result.(retainedBackupStatus); ok {

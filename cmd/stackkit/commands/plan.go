@@ -11,8 +11,6 @@ import (
 )
 
 var (
-	planOut                string
-	planDestroy            bool
 	planJSON               bool
 	planSourceGeneration   bool
 	planV2ExecutionOptions architectureV2ExecutionCLIOptions
@@ -24,8 +22,7 @@ var planCmd = &cobra.Command{
 	Long: `Inspect the governed Architecture v2 plan.
 
 This command verifies and inspects the exact ResolvedPlan, generation
-manifest, receipt, and generated artifact hashes without invoking an executor.
---out and --destroy are rejected.`,
+manifest, receipt, and generated artifact hashes without invoking an executor.`,
 	Example: `  # Inspect the generated plan, its readiness, and artifact hashes
   stackkit plan
 
@@ -35,8 +32,6 @@ manifest, receipt, and generated artifact hashes without invoking an executor.
 }
 
 func init() {
-	planCmd.Flags().StringVarP(&planOut, "out", "o", "", "Save plan to file")
-	planCmd.Flags().BoolVar(&planDestroy, "destroy", false, "Create destroy plan")
 	planCmd.Flags().BoolVar(&planJSON, "json", false, "Emit the native Architecture v2 plan inspection as JSON")
 	planCmd.Flags().BoolVar(&planSourceGeneration, "source-generation", false, "Inspect the retained generation through its already installed attested source release; never authorize current execution")
 	planCmd.Flags().StringVar(&planV2ExecutionOptions.inventoryPath, "inventory", "", "Architecture v2 observed Inventory (otherwise one conventional inventory file is selected)")
@@ -48,7 +43,7 @@ func init() {
 func runPlan(cmd *cobra.Command, args []string) error {
 	wd := getWorkDir()
 	if planSourceGeneration {
-		if !planJSON || planOut != "" || planDestroy || planV2ExecutionOptions.inventoryPath != "" || planV2ExecutionOptions.planPath != "" || planV2ExecutionOptions.manifestPath != "" || planV2ExecutionOptions.receiptPath != "" {
+		if !planJSON || planV2ExecutionOptions.inventoryPath != "" || planV2ExecutionOptions.planPath != "" || planV2ExecutionOptions.manifestPath != "" || planV2ExecutionOptions.receiptPath != "" {
 			return errors.New("source generation inspection requires --json and canonical retained inputs")
 		}
 		if handled, err := runSourceGenerationPlan(cmd.Context(), wd, specFile, cmd.OutOrStdout()); handled || err != nil {
@@ -56,8 +51,6 @@ func runPlan(cmd *cobra.Command, args []string) error {
 		}
 	}
 	options := planV2ExecutionOptions
-	options.planOut = planOut
-	options.planDestroy = planDestroy
 	var verifiedPlan generationartifact.VerifiedPlan
 	options.verifiedPlanSink = func(plan generationartifact.VerifiedPlan) error {
 		verifiedPlan = plan
@@ -83,15 +76,6 @@ func runPlan(cmd *cobra.Command, args []string) error {
 		return machineAwareCommandError(cmd, err)
 	}
 	return unclassifiedStackSpecError(wd, specFile, architectureV2Plan)
-}
-
-type architectureV2PlanOptionError struct {
-	Flag    string
-	Message string
-}
-
-func (e *architectureV2PlanOptionError) Error() string {
-	return fmt.Sprintf("native Architecture v2 plan option %s is unsupported: %s", e.Flag, e.Message)
 }
 
 func writeArchitectureV2PlanInspection(writer io.Writer, inspection generationartifact.PlanInspection, jsonOutput bool) error {

@@ -87,7 +87,7 @@ func validateHistoricalCloudSourceVerify(workspace string, raw []byte, current g
 		report.Apply.ResultHash == "" || report.Apply.EvidenceBundleHash == "" ||
 		report.Owner.OwnerRef == "" || report.Owner.KeyID == "" || report.Owner.PocketIDSubject != "" || report.Owner.OwnerBindingDigest != "" || report.Owner.Member != nil ||
 		report.Runtime == nil || report.Runtime.Live || report.Runtime.ExecutionMode != "standard-process" || report.Runtime.Status != "verified-apply-evidence" ||
-		exactBeta4ReceiptMatches(report.Releases, receipt) != 1 {
+		exactReceiptMatches(report.Releases, receipt) != 1 {
 		return report, errors.New("historical Cloud source report differs from its qualified offline evidence semantics")
 	}
 	owner, err := localevidence.LoadOwnerCustody(workspace)

@@ -93,6 +93,30 @@ func BeginUpgradePrepared(
 	return session, nil
 }
 
+// TransferActivationOperationPrefix starts the operation ID of an activation
+// that imports an application transfer.
+const TransferActivationOperationPrefix = "transfer-import."
+
+// IsTransferActivationOperation reports an activation that imports an
+// application transfer instead of a staged restore of this server.
+func IsTransferActivationOperation(operation string) bool {
+	return strings.HasPrefix(operation, TransferActivationOperationPrefix)
+}
+
+// restoreActivationSigner is the custody an activation journal belongs to. A
+// Fleet member activates only an application relocated to it; activating its
+// own staged restore still requires Owner custody, which it does not have.
+func restoreActivationSigner(workspace, operation string) (localevidence.LocalSigner, error) {
+	if IsTransferActivationOperation(operation) {
+		return localevidence.LoadLocalSigner(workspace)
+	}
+	owner, err := localevidence.LoadOwnerCustody(workspace)
+	if err != nil {
+		return localevidence.LocalSigner{}, err
+	}
+	return localevidence.LocalSigner{OwnerRef: owner.OwnerRef, KeyID: owner.KeyID, Binding: owner.Binding, AuthorityRef: owner.Trust.HumanAuthorityRef}, nil
+}
+
 // BeginRestoreActivationPrepared holds the shared lifecycle lock while the
 // caller prepares the immutable restore and safety-snapshot authority.
 func BeginRestoreActivationPrepared(
@@ -163,7 +187,7 @@ func beginRestoreActivationPreparedContext(ctx context.Context, workspace, opera
 	if used {
 		return fail(errors.New("lifecycle mutation operation ID is already used"))
 	}
-	owner, err := localevidence.LoadOwnerCustody(workspace)
+	owner, err := restoreActivationSigner(workspace, request.OperationID)
 	if err != nil {
 		return fail(fmt.Errorf("load lifecycle mutation Owner: %w", err))
 	}

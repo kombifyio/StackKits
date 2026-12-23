@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-private-ai-runtime",
   "workloadRef": "ai",
   "alternativeRef": "private-ai",
-  "release": "v0.11.3",
+  "release": "v0.14.3",
   "entryComponent": "open-webui",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -69,8 +69,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/open-webui/open-webui:v0.11.3",
-        "digest": "sha256:41daa0cf2561a5d4c8d1ff31ee2a98d93ab4d3ac2605cac69366ff6a3374a933"
+        "ref": "ghcr.io/open-webui/open-webui:v0.14.3",
+        "digest": "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
       },
       "settingVariants": [
         {
