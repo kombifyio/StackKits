@@ -368,7 +368,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, outcome)
 			continue
 		}
-		if !level.RunsTier2a() {
+		if !automaticSetupRuns(level, action) {
 			_, _ = store.RecordSkippedCleanRollout(contract, cleanRolloutSkipDetail, time.Now().UTC())
 			outcome.Status = automaticSetupSkippedCleanRollout
 			outcome.Detail = cleanRolloutSkipDetail
@@ -425,6 +425,13 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		outcomes = append(outcomes, outcome)
 	}
 	return outcomes
+}
+
+// automaticSetupRuns reports whether automatic setup runs the action at this
+// level. Vaultwarden keeps sign-ups closed, so only the owner's invitation opens
+// its own first-run page: it runs at every level.
+func automaticSetupRuns(level stackspecintent.BootstrapLevel, action string) bool {
+	return level.RunsTier2a() || action == applicationlifecycle.VaultOwnerInviteActionRef
 }
 
 func recordBootstrapDegradedIfMissing(store applicationlifecycle.Store, contract applicationlifecycle.Contract, detail string) {

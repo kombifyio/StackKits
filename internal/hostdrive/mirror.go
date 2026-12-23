@@ -44,20 +44,31 @@ type Copy struct {
 	// Recoverable is true when the drive alone, with the owner's recovery key,
 	// is enough to read the copy after the server is gone.
 	Recoverable bool `json:"recoverable"`
+	// SealedTo names the recovery key that opens the copy. It is empty for a copy
+	// from before StackKits recorded it.
+	SealedTo string `json:"sealedTo,omitempty"`
 }
 
 // CopyInput is everything a copy consists of. SealedKey is the repository
 // passphrase encrypted to the owner's recovery key; it is empty when the owner
-// has not set up recovery. RecoverySets are encrypted recovery set files.
+// has not set up recovery, and SealedTo names that key. RecoverySets are
+// encrypted recovery set files.
 type CopyInput struct {
 	Repository   string
 	SealedKey    []byte
+	SealedTo     string
 	RecoverySets []string
 }
 
 type blob struct {
 	size    int64
 	modTime time.Time
+}
+
+// HasRepository reports whether the server has a backup to copy at all.
+func HasRepository(repository string) bool {
+	_, err := os.Stat(filepath.Join(repository, formatBlob))
+	return !errors.Is(err, os.ErrNotExist)
 }
 
 // CopyRepository brings the copy below root up to date with the live
@@ -87,8 +98,18 @@ func CopyRepository(ctx context.Context, root string, input CopyInput) (Copy, er
 	if err := drive.MkdirAll(target, 0o700); err != nil {
 		return Copy{}, fmt.Errorf("write to the drive: %w", err)
 	}
+	if len(input.RecoverySets) != 0 {
+		if err := drive.MkdirAll(path.Join(base, recoveryDirectory), 0o700); err != nil {
+			return Copy{}, fmt.Errorf("write to the drive: %w", err)
+		}
+	}
+	// The folders reach the drive before the first file: NTFS does not repair
+	// half-written folders after a drive was pulled.
+	if err := createFolders(drive, root, target, input.Repository); err != nil {
+		return Copy{}, fmt.Errorf("write to the drive: %w", err)
+	}
 
-	result := Copy{APIVersion: copyAPIVersion, RepositoryID: repositoryID, Recoverable: len(input.SealedKey) != 0}
+	result := Copy{APIVersion: copyAPIVersion, RepositoryID: repositoryID, Recoverable: len(input.SealedKey) != 0, SealedTo: input.SealedTo}
 	var source map[string]blob
 	for pass := 0; ; pass++ {
 		var vanished bool
@@ -128,6 +149,20 @@ func CopyRepository(ctx context.Context, root string, input CopyInput) (Copy, er
 		return Copy{}, fmt.Errorf("finish the copy: %w", err)
 	}
 	return result, nil
+}
+
+// createFolders makes every folder the copy needs and flushes the drive.
+func createFolders(drive *os.Root, root, target, repository string) error {
+	blobs, err := listBlobs(os.DirFS(repository))
+	if err != nil {
+		return err
+	}
+	for name := range blobs {
+		if err := drive.MkdirAll(path.Join(target, path.Dir(name)), 0o700); err != nil {
+			return err
+		}
+	}
+	return flushFilesystem(root)
 }
 
 func parseRepositoryID(format []byte) (string, error) {

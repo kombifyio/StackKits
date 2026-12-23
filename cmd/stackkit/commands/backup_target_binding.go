@@ -56,16 +56,20 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 		defer backupcustody.Clear(plaintext)
 		raw = plaintext
 	}
-	material, copyPolicy, err := decodeBackupTargetMaterial(raw)
+	input, err := decodeBackupTargetMaterial(raw)
 	if err != nil {
 		return err
 	}
+	material, copyPolicy := input.S3TargetMaterial, input.CopyPolicy
 	defer backupcustody.Clear(material.Passphrase)
+	if input.OwnerKey && (copyPolicy == nil || len(material.Passphrase) != 0) {
+		return errors.New("ownerKey needs a copyPolicy and an empty passphrase: this server then makes the key itself")
+	}
 	if copyPolicy != nil {
 		if rebind {
 			return errors.New("an attached backup target is replaced by a new import, not by --rebind")
 		}
-		return attachBackupTarget(cmd, material, *copyPolicy)
+		return attachBackupTarget(cmd, material, *copyPolicy, input.OwnerKey)
 	}
 	if rebind {
 		if !nativeV2BackupDigestPattern.MatchString(candidateDigest) {
@@ -169,26 +173,31 @@ func runBackupTargetImport(cmd *cobra.Command, approved, rebind bool, candidateD
 	})
 }
 
-// decodeBackupTargetMaterial reads the access to a store as `backup target
-// import` and `backup target restore` receive it. The caller clears the
-// passphrase.
-func decodeBackupTargetMaterial(raw []byte) (backupcustody.S3TargetMaterial, *backupcustody.CopyPolicy, error) {
-	var input struct {
-		backupcustody.S3TargetMaterial
-		Passphrase string                    `json:"passphrase"`
-		CopyPolicy *backupcustody.CopyPolicy `json:"copyPolicy"`
-	}
+// backupTargetInput is the access to a store as `backup target import` and
+// `backup target restore` receive it.
+type backupTargetInput struct {
+	backupcustody.S3TargetMaterial
+	Passphrase string                    `json:"passphrase"`
+	CopyPolicy *backupcustody.CopyPolicy `json:"copyPolicy"`
+	// OwnerKey has this server make the key of the copies and give it to nobody
+	// but the owner, sealed to the recovery key.
+	OwnerKey bool `json:"ownerKey"`
+}
+
+// decodeBackupTargetMaterial reads that input and moves the passphrase into the
+// material. The caller clears it.
+func decodeBackupTargetMaterial(raw []byte) (backupTargetInput, error) {
+	var input backupTargetInput
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
-		return backupcustody.S3TargetMaterial{}, nil, errors.New("backup target input is invalid JSON")
+		return backupTargetInput{}, errors.New("backup target input is invalid JSON")
 	}
 	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return backupcustody.S3TargetMaterial{}, nil, errors.New("backup target input contains trailing content")
+		return backupTargetInput{}, errors.New("backup target input contains trailing content")
 	}
-	material := input.S3TargetMaterial
-	material.Passphrase = []byte(input.Passphrase)
-	return material, input.CopyPolicy, nil
+	input.S3TargetMaterial.Passphrase = []byte(input.Passphrase)
+	return input, nil
 }
 
 func backupTargetRequirement(generated nativeV2AppliedAuthority) (resolvedplan.BackupTargetRequirement, error) {

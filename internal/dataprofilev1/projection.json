@@ -1,9 +1,9 @@
 {
   "schemaVersion": "stackkits.dataprofile-projection/v1",
   "source": "kombify-go-common/dataprofile",
-  "sourceVersion": "v0.13.7",
-  "sourceCommit": "ec617a7c33ff3c3d2c78f058eb2ad087e579c7c8",
-  "sourceSum": "h1:ZXTVTYNTcRtSxVQU5mN7wHpdEMzaWGfsSdYl3iLYnKY=",
+  "sourceVersion": "v0.13.8",
+  "sourceCommit": "bb58a8037d1f897278846d0e133c04623d17194c",
+  "sourceSum": "h1:1ah4bv29/Bx5Y38Im7BfzeY9eTBzjOG3hUWTo0AcGtY=",
   "sourceFiles": [
     "dataprofile.go",
     "egress.go"

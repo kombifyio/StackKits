@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -22,6 +23,8 @@ const (
 	offsiteIdentity     = "--override-hostname=kombify --override-username=backup"
 	// offsiteEmptyPlace is how Kopia names a place without a repository.
 	offsiteEmptyPlace = "repository not initialized in the provided storage"
+	// offsiteOtherKey is how Kopia refuses a key that does not open a repository.
+	offsiteOtherKey = "invalid repository password"
 	// The home record lies in the same repository as the data it belongs to, so
 	// it has the same key, the same readers and the same retention.
 	offsiteRecordSource = "/home-record"
@@ -61,7 +64,17 @@ type OffsiteCopy struct {
 	Bytes int64
 	// Warning names a clean-up that did not run; the copy itself is complete.
 	Warning string
+	// StoreID is the name Kopia gave the repository when it was made. A store
+	// that was emptied and filled again has another one under the same address.
+	StoreID string
 }
+
+var (
+	// ErrOffsiteStoreEmpty: there is no repository in the store.
+	ErrOffsiteStoreEmpty = errors.New("the off-site store holds no repository yet")
+	// ErrOffsiteOtherKey: the repository in the store has another key.
+	ErrOffsiteOtherKey = errors.New("the key does not open the copies in the off-site store")
+)
 
 // offsiteAccess prepares the access to the repository in the store. The shared
 // cache variable is dropped: Kopia would mix the caches of both repositories.
@@ -91,6 +104,36 @@ func (s OffsiteStore) args(prefix string) []string {
 	return append([]string{s.Endpoint, s.Bucket, prefix, s.Region}, s.Keep.args()...)
 }
 
+// Open proves that the key opens the repository in the store and changes
+// nothing. It returns ErrOffsiteStoreEmpty or ErrOffsiteOtherKey when it does not.
+func (s OffsiteStore) Open(ctx context.Context, image string, log io.Writer) error {
+	err := s.connect(ctx, image, log, `attach connect >&2`)
+	switch {
+	case err == nil:
+		return nil
+	case strings.Contains(err.Error(), offsiteEmptyPlace):
+		return ErrOffsiteStoreEmpty
+	case strings.Contains(err.Error(), offsiteOtherKey):
+		return ErrOffsiteOtherKey
+	}
+	return err
+}
+
+// CreateRepository makes the encrypted repository in an empty store. Kopia
+// creates one only where nothing else lies, so it comes before any object next
+// to the copies.
+func (s OffsiteStore) CreateRepository(ctx context.Context, image string, log io.Writer) error {
+	return s.connect(ctx, image, log, `attach create >&2`)
+}
+
+func (s OffsiteStore) connect(ctx context.Context, image string, log io.Writer, step string) error {
+	kopia := kopiaRun{image: image, passphrase: s.Passphrase, log: log, online: true, secrets: s.secrets()}
+	_, err := kopia.run(ctx, `OFFSITE_PASSWORD="$KOPIA_PASSWORD"
+identity="`+offsiteIdentity+`"
+`+offsiteAccess+step, s.args(s.Prefix)...)
+	return err
+}
+
 // CopyRepositoryOffsite brings the newest finished backup of the local
 // repository into the store. The backup is already consistent, so nothing is
 // stopped. The store has its own key and keeps its own number of copies.
@@ -114,7 +157,8 @@ clean=true
 offsite snapshot expire --all --delete >&2 && offsite maintenance run --full >&2 || clean=false
 here snapshot list --all --json
 offsite snapshot list --all --json
-echo "$clean"`
+echo "$clean"
+offsite repository status --json`
 	out, err := kopia.run(ctx, script, store.args(store.Prefix)...)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -195,10 +239,16 @@ func compareOffsite(out []byte) (OffsiteCopy, error) {
 	if err := decoder.Decode(&clean); err != nil {
 		return OffsiteCopy{}, errors.New("the list of copies could not be read")
 	}
+	var store struct {
+		ID string `json:"uniqueIDHex"`
+	}
+	if err := decoder.Decode(&store); err != nil || store.ID == "" {
+		return OffsiteCopy{}, errors.New("the repository in the store does not name itself")
+	}
 	if len(newest[0]) == 0 {
 		return OffsiteCopy{}, errors.New("this server has no finished backup to copy yet")
 	}
-	var result OffsiteCopy
+	result := OffsiteCopy{StoreID: store.ID}
 	for source, here := range newest[0] {
 		there, copied := newest[1][source]
 		if !copied || !there.StartTime.Equal(here.StartTime) {
@@ -216,11 +266,14 @@ func compareOffsite(out []byte) (OffsiteCopy, error) {
 }
 
 // CopyLibrariesOffsite brings every photo library into the store while its
-// application keeps running, and records each outcome.
-func CopyLibrariesOffsite(ctx context.Context, workspace string, store OffsiteStore, libraries []Library, image string, log io.Writer) error {
+// application keeps running, and records each outcome for the store named storeID.
+func CopyLibrariesOffsite(ctx context.Context, workspace string, store OffsiteStore, storeID string, libraries []Library, image string, log io.Writer) error {
 	var failures error
 	for _, library := range libraries {
 		record := loadCopies(workspace, offsiteFolder, offsitePhotosName)[library.Volume]
+		if record.Store != storeID {
+			record = LibraryCopy{Store: storeID} // it tells of another store
+		}
 		record.App, record.Volume, record.Place, record.LastError = library.App, library.Volume, PlaceOffsite, ""
 		size, err := copyLibraryOffsite(ctx, store, library, image, log)
 		if err != nil {
@@ -279,9 +332,16 @@ offsite snapshot create "$source" --json`
 	}
 }
 
-// LoadOffsiteLibraryCopies returns what is known about the photos in the store.
-func LoadOffsiteLibraryCopies(workspace string) map[string]LibraryCopy {
-	return loadCopies(workspace, offsiteFolder, offsitePhotosName)
+// LoadOffsiteLibraryCopies returns what is known about the photos in the store
+// named storeID. What a record says of any other store is left out.
+func LoadOffsiteLibraryCopies(workspace, storeID string) map[string]LibraryCopy {
+	copies := loadCopies(workspace, offsiteFolder, offsitePhotosName)
+	for volume, known := range copies {
+		if storeID == "" || known.Store != storeID {
+			delete(copies, volume)
+		}
+	}
+	return copies
 }
 
 // WithOffsiteCopy runs one off-site copy at a time.

@@ -185,15 +185,6 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if err != nil {
 				return err
 			}
-			if options.automaticPlanBinding != nil {
-				levels, err := stackspecintent.BootstrapLevelsFromResolvedPlan(resolved)
-				if err != nil {
-					return err
-				}
-				if level := levels.ForWorkload(workload); !level.Level.RunsTier2a() {
-					return fmt.Errorf("%s is applied at bootstrap level %s (%s); automatic setup never overrides it", workload, level.Level, level.Source)
-				}
-			}
 			contract, err := applicationlifecycle.ContractFromResolvedPlan(resolved, workload)
 			if err != nil {
 				return err
@@ -201,6 +192,15 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			setup := architectureV2SetupInput(resolved, contract, nil)
 			if setup.Policy != "on-demand" || len(setup.ActionRefs) != 1 {
 				return errors.New("the current Plan does not declare one on-demand owner setup action")
+			}
+			if options.automaticPlanBinding != nil {
+				levels, err := stackspecintent.BootstrapLevelsFromResolvedPlan(resolved)
+				if err != nil {
+					return err
+				}
+				if level := levels.ForWorkload(workload); !automaticSetupRuns(level.Level, setup.ActionRefs[0]) {
+					return fmt.Errorf("%s is applied at bootstrap level %s (%s); automatic setup never overrides it", workload, level.Level, level.Source)
+				}
 			}
 			deployment, err := nativeAppliedWorkloadDeployment(current, workload)
 			if err != nil {

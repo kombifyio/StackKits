@@ -168,7 +168,12 @@ func longestMountInfoMount(data []byte, target string) (mountInfoMount, bool) {
 			continue
 		}
 		if len(mountPoint) == selectedLength {
-			ambiguous = true
+			// A bind mount of a parent, such as systemd's ReadWritePaths=/var,
+			// lists the same filesystem a second time. Either entry gives the
+			// same answer.
+			if filesystemType != selected.filesystemType || mountSource != selected.source {
+				ambiguous = true
+			}
 			continue
 		}
 		selected = mountInfoMount{

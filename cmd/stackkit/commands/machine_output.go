@@ -201,9 +201,20 @@ func commandFailureDetail(cmd *cobra.Command, err error, guidance ...string) (st
 			"Home Assistant access was not changed.", []string{"Check the installed home, its owner sign-in and the paired server, then review the connection again."}, false)
 	}
 	var serviceErr *servicecontrol.Error
-	if errors.As(err, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
-		return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
-			"This operation could start a service the owner stopped.", []string{"Leave it stopped until the owner explicitly requests a start."}, false)
+	if errors.As(err, &serviceErr) {
+		switch serviceErr.ReasonCode {
+		case servicecontrol.ReasonServiceStopped:
+			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
+				"This operation could start a service the owner stopped.", []string{"Leave it stopped until the owner explicitly requests a start."}, false)
+		case servicecontrol.ReasonRestartPlanChanged:
+			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
+				"The applied plan changed after this restart was approved, so the service was not restarted.",
+				[]string{"Request the restart again against the current homelab state."}, false)
+		case servicecontrol.ReasonInvalidExpectedPlanHash:
+			return "denied", actionableerror.New("stackkit_command_failed", serviceErr.ReasonCode,
+				logging.RedactText(serviceErr.Message),
+				[]string{"Pass the exact lowercase sha256 digest of the approved plan."}, false)
+		}
 	}
 	var memberDenial *localevidence.MemberSigningDenial
 	if errors.As(err, &memberDenial) {

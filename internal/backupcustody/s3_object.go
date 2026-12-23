@@ -51,6 +51,16 @@ func PutAttachedTargetObject(ctx context.Context, workspace, name string, body [
 	return putS3Object(ctx, attached.Material, name, body)
 }
 
+// PutTargetObject stores one already encrypted object in exactly this store,
+// also when another one was attached meanwhile. The material needs no passphrase.
+func PutTargetObject(ctx context.Context, material S3TargetMaterial, name string, body []byte) error {
+	if len(material.Passphrase) == 0 {
+		material.Passphrase = []byte("none") // only its form is checked
+	}
+	_, err := putS3Object(ctx, material, name, body)
+	return err
+}
+
 // GetTargetObject reads one object that PutS3TargetObject or
 // PutAttachedTargetObject stored, or returns ErrMissing. The material needs no
 // passphrase: the object is what a reader without one starts with.

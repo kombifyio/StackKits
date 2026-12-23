@@ -73,19 +73,17 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		return machineAwareCommandError(cmd, fmt.Errorf("retry-appsetup could not inspect applied authority: %w", err))
 	}
 	if workload != "" {
-		found := false
+		found, action := false, ""
 		for _, contract := range setup.contracts {
 			if contract.WorkloadRef == workload {
-				if _, _, supported := setup.action(contract); supported {
-					found = true
-				}
+				action, _, found = setup.action(contract)
 				break
 			}
 		}
 		if !found {
 			return machineAwareCommandError(cmd, fmt.Errorf("workload %q has no declared executable Tier-2 app setup action in the current Plan", workload))
 		}
-		if level := setup.levels.ForWorkload(workload); !level.Level.RunsTier2a() {
+		if level := setup.levels.ForWorkload(workload); !automaticSetupRuns(level.Level, action) {
 			return machineAwareCommandError(cmd, fmt.Errorf("workload %q is applied at bootstrap level %s (%s); retry-appsetup never overrides it. Run `stackkit setup %s --owner-approve`, or raise its bootstrapLevel in the StackSpec and generate and apply", workload, level.Level, level.Source, workload))
 		}
 	}

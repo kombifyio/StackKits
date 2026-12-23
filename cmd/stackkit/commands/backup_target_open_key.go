@@ -45,7 +45,8 @@ func runBackupTargetOpenKey(cmd *cobra.Command, keyFile string, approved bool) e
 	if err != nil || len(raw) > 32<<10 {
 		return errors.New("backup target input exceeds its bounded JSON contract")
 	}
-	material, _, err := decodeBackupTargetMaterial(raw)
+	input, err := decodeBackupTargetMaterial(raw)
+	material := input.S3TargetMaterial
 	if err == nil {
 		material, err = backupcustody.CanonicalS3Target(material)
 	}

@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -231,10 +232,14 @@ func runDriveList(cmd *cobra.Command, options driveOptions) error {
 	out := cmd.OutOrStdout()
 	if len(drives) == 0 {
 		_, _ = fmt.Fprintln(out, "No drive is connected besides the disk of this server.")
-		return nil
 	}
 	for _, drive := range drives {
 		_, _ = fmt.Fprintf(out, "%s\n  %s\n  %s\n", driveTitle(drive), drive.ID, driveStateText(drive, result))
+	}
+	for _, media := range result.MediaDrives {
+		if !slices.ContainsFunc(drives, func(d hostdrive.Drive) bool { return strings.EqualFold(d.UUID, media.DriveID) }) {
+			_, _ = fmt.Fprintf(out, "Media drive that is not connected\n  %s\n  in use for media; it comes back when you plug it in\n", media.DriveID)
+		}
 	}
 	return nil
 }
@@ -250,13 +255,31 @@ func driveTitle(drive hostdrive.Drive) string {
 func driveStateText(drive hostdrive.Drive, result drivesResult) string {
 	switch {
 	case drive.UUID != "" && drive.UUID == result.BackupDriveID:
+		if drive.State != hostdrive.StateReady {
+			return "in use for the backup, but not now: " + drive.Reason
+		}
 		return "in use for the backup"
+	case slices.ContainsFunc(result.MediaDrives, func(m hostdrive.MediaDrive) bool {
+		return m.DriveID == drive.UUID && (!m.Connected || drive.MountPoint == "")
+	}):
+		if drive.State != hostdrive.StateReady {
+			return "in use for media, but not open: " + drive.Reason
+		}
+		return "in use for media, but not open; run `stackkit drive use " + drive.ID + " --for media --owner-approve`"
 	case slices.ContainsFunc(result.MediaDrives, func(m hostdrive.MediaDrive) bool { return m.DriveID == drive.UUID }):
+		switch {
+		case drive.OnlyReadable():
+			return "in use for media, but read-only: " + drive.Reason
+		case drive.State == hostdrive.StateUnusable:
+			return "in use for media, but it needs attention: " + drive.Reason
+		}
 		return "in use for media"
+	case drive.State == hostdrive.StateReady && drive.Package != "":
+		return "ready; its files stay as they are (the first use installs " + drive.Package + ")"
 	case drive.State == hostdrive.StateReady:
 		return "ready; its files stay as they are"
 	case drive.State == hostdrive.StateBlank:
-		return "empty; use it with --erase"
+		return "nothing was found on it, but only you know whether it holds data; --erase formats it"
 	default:
 		return "cannot be used: " + drive.Reason
 	}
@@ -289,10 +312,10 @@ func runDriveUse(cmd *cobra.Command, id string, options driveOptions) error {
 		return err
 	}
 	switch {
-	case drive.State == hostdrive.StateUnusable:
+	case drive.State == hostdrive.StateUnusable && (!forMedia || options.erase || !drive.NotClosed()):
 		return fmt.Errorf("%s cannot be used: %s", drive.Name, drive.Reason)
 	case drive.State == hostdrive.StateBlank && !options.erase:
-		return fmt.Errorf("%s is empty and has to be formatted first; repeat with --erase", drive.Name)
+		return fmt.Errorf("%s (%s) has no filesystem and nothing was found on it, but only you know whether it holds data; formatting erases it, so repeat with --erase only if you are sure", drive.Name, hostdrive.FormatBytes(drive.SizeBytes))
 	case drive.State == hostdrive.StateReady && options.erase:
 		return fmt.Errorf("%s already holds a filesystem and is not formatted; repeat without --erase to use it as it is", drive.Name)
 	case drive.State == hostdrive.StateBlank:
@@ -355,6 +378,23 @@ func runDriveStatus(cmd *cobra.Command, options driveOptions) error {
 	return nil
 }
 
+// mediaDrive finds a drive in use for media, connected or not, by any name
+// `drive list` shows for it.
+func mediaDrive(ctx context.Context, name string) (string, bool) {
+	if drives, err := connectedDrives(ctx); err == nil {
+		if drive, err := hostdrive.Find(drives, name); err == nil {
+			name = drive.UUID
+		}
+	}
+	media, _ := hostdrive.MediaDrives(nil)
+	for _, drive := range media {
+		if strings.EqualFold(drive.DriveID, name) {
+			return drive.DriveID, true
+		}
+	}
+	return "", false
+}
+
 func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error {
 	if !options.approved {
 		return errors.New("drive stop requires --owner-approve")
@@ -368,21 +408,22 @@ func runDriveStop(cmd *cobra.Command, args []string, options driveOptions) error
 		if len(args) == 0 {
 			return errors.New("name the media drive to release; `stackkit drive list` shows it")
 		}
-		drives, err := connectedDrives(cmd.Context())
-		if err != nil {
-			return err
-		}
-		uuid := args[0]
-		if drive, findErr := hostdrive.Find(drives, args[0]); findErr == nil {
-			uuid = drive.UUID
+		uuid, used := mediaDrive(cmd.Context(), args[0])
+		if !used {
+			return errors.New("this drive is not in use for media")
 		}
 		if err := hostdrive.ReleaseMedia(cmd.Context(), uuid); err != nil {
 			return err
 		}
 	case driveUseBackup:
 		selection, err := hostdrive.LoadSelection(workspace)
-		if err == nil && len(args) == 1 && args[0] != selection.UUID && args[0] != selection.Label {
-			return fmt.Errorf("the backup drive is %s (%s), not %q", selection.Name, selection.UUID, args[0])
+		if len(args) == 1 && (err != nil || args[0] != selection.UUID && args[0] != selection.Label) {
+			if _, used := mediaDrive(cmd.Context(), args[0]); used {
+				return errors.New("this drive is in use for media; repeat with --for media to release it")
+			}
+			if err == nil {
+				return fmt.Errorf("the backup drive is %s (%s), not %q", selection.Name, selection.UUID, args[0])
+			}
 		}
 		if errors.Is(err, hostdrive.ErrNotSelected) {
 			return err
@@ -475,6 +516,9 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 			return err
 		}
 		drive, err := hostdrive.Find(drives, selection.UUID)
+		if err != nil && selection.Attached() {
+			return err
+		}
 		if err != nil {
 			return fmt.Errorf("%w: connect %s and run `stackkit drive sync`, or let the next backup run catch up", hostdrive.ErrNotAttached, selection.Name)
 		}
@@ -482,13 +526,20 @@ func copyBackupToDrive(ctx context.Context, workspace string, log io.Writer) (ho
 		if err != nil {
 			return err
 		}
-		input, err := driveCopyInput(workspace, authority)
-		if err != nil {
-			return err
+		if !hostdrive.HasRepository(localRepositoryFolder(authority.Policy)) {
+			// A drive chosen before the first backup is no failure: that backup
+			// starts the first copy, and until then the status says it waits.
+			return nil
 		}
 		return hostdrive.WithMounted(ctx, drive, false, func(root string) error {
 			for {
 				started := time.Now()
+				// Read again for every pass: the owner may have made the recovery key
+				// during a long first copy.
+				input, err := driveCopyInput(workspace, authority)
+				if err != nil {
+					return err
+				}
 				written, err := hostdrive.CopyRepository(ctx, root, input)
 				var recordErr error
 				selection, recordErr = hostdrive.RecordCopy(workspace, drive.UUID, written, err)
@@ -535,6 +586,7 @@ func driveCopyInput(workspace string, authority nativeV2BackupAuthority) (hostdr
 	if input.SealedKey, err = hostdrive.SealKey(recipient, passphrase); err != nil {
 		return hostdrive.CopyInput{}, err
 	}
+	input.SealedTo = identity.RecoverySetupID(recipient.String())
 	input.RecoverySets = []string{filepath.Join(breakGlassDirOrDefault(), identity.RecoveryBundleName(authority.Policy.Target.NodeRef))}
 	return input, nil
 }
@@ -594,6 +646,12 @@ func readDriveCopyStatus(workspace string, maximumAge time.Duration) driveCopySt
 	default:
 		status.State = driveCopyOutdated
 		status.Attention = append(status.Attention, "The copy on "+selection.Name+" is out of date; run `stackkit drive sync`.")
+	}
+	if last := selection.LastCopy; last != nil && last.Recoverable && last.SealedTo != "" {
+		// A key the owner replaced since then opens the copy only until the next run.
+		if recipient, err := identity.RecoveryRecipient(workspace); err == nil && identity.RecoverySetupID(recipient.String()) != last.SealedTo {
+			last.Recoverable = false
+		}
 	}
 	if selection.LastCopy != nil && !selection.LastCopy.Recoverable {
 		setup := "run `stackkit break-glass setup --owner-approve`, then `stackkit drive sync`."

@@ -228,14 +228,23 @@ func ComponentReleaseLater(candidate, current string) (later, comparable bool) {
 }
 
 // ComponentReleaseInTrack reports a release on the line of a base release
-// inside its track: the same major, and for a patch track the same minor.
+// inside its track: the same major (SameReleaseMajor), and for a patch track
+// the same minor.
 func ComponentReleaseInTrack(track, base, release string) bool {
 	a, aOK := parseComponentReleaseTag(base)
 	b, bOK := parseComponentReleaseTag(release)
-	if !aOK || !bOK || a.prefix != b.prefix || a.suffix != b.suffix || a.part(0) != b.part(0) {
+	if !aOK || !bOK || a.prefix != b.prefix || a.suffix != b.suffix || !SameReleaseMajor(a.part(0), b.part(0)) {
 		return false
 	}
-	return normalizedTrack(track) != ComponentReleaseTrackPatch || a.part(1) == b.part(1)
+	return normalizedTrack(track) != ComponentReleaseTrackPatch || a.part(0) == b.part(0) && a.part(1) == b.part(1)
+}
+
+// SameReleaseMajor reports whether two leading version numbers are one major
+// line. A calendar version (Home Assistant 2026.12) starts with its year, and
+// a new year is no major release.
+func SameReleaseMajor(a, b int) bool {
+	calendar := func(number int) bool { return number >= 2000 && number < 2100 }
+	return a == b || calendar(a) && calendar(b)
 }
 
 func normalizedTrack(track string) string {

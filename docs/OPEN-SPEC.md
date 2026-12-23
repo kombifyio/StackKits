@@ -80,9 +80,10 @@ enables ACME.
   overridable; `install.mode: bare` clamps it to `clean`): `identity` runs the
   declared owner and single sign-on setup actions with every existing approval
   prerequisite, `tailored` (the default `init` writes) adds personalization,
-  and `clean` runs Tier 1 only. A Tier-2 failure never fails the apply; it
-  records `bootstrap_degraded`, keeps the app private behind the access gate
-  and names `retry-appsetup`. A clean application is set up by its owner with
+  and `clean` runs Tier 1 only, plus the owner's invitation to Vaultwarden,
+  whose sign-ups are closed. A Tier-2 failure never fails the apply; it records
+  `bootstrap_degraded`, keeps the app private behind the access gate and names
+  `retry-appsetup`. A clean application is set up by its owner with
   `stackkit setup <workload> --owner-approve`.
 
 ### Address zones

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
@@ -300,7 +301,7 @@ func UpdateImage(ctx context.Context, workspace string, installation contract.In
 		return refuse(ReasonVariantChange, "the target tag changes the image variant ("+prior.variant+" to "+target.variant+")")
 	case known && target.compare(prior) <= 0:
 		return refuse(ReasonNotNewer, "the target version is not newer than the running "+priorVersion)
-	case known && target.parts[0] != prior.parts[0] && !req.AllowMajor:
+	case known && !resolvedplan.SameReleaseMajor(target.parts[0], prior.parts[0]) && !req.AllowMajor:
 		return refuse(ReasonMajorChange, "the target changes the major version; confirm it with --allow-major")
 	}
 	next := current.Bundle.Application

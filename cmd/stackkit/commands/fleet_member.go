@@ -710,6 +710,13 @@ func compileFleetPlan(workspace, inventoryFlag, operation string) ([]byte, []byt
 	if err != nil {
 		return nil, nil, "", architecturev2.Result{}, fmt.Errorf("load embedded Architecture v2 authority: %w", err)
 	}
+	if strings.TrimSpace(inventoryFlag) == "" {
+		// A read such as `stackkit plan` records a new free-space sample. The
+		// member must join the plan Home generated, not one with that sample.
+		if inventory, err = inventoryForPersistedGeneration(service, workspace, spec, inventory); err != nil {
+			return nil, nil, "", architecturev2.Result{}, err
+		}
+	}
 	resolved, err := service.Resolve(architecturev2.ResolveInput{StackSpec: spec, Inventory: inventory})
 	if err != nil {
 		return nil, nil, "", architecturev2.Result{}, err

@@ -54,9 +54,33 @@ type Drive struct {
 	Label      string `json:"label,omitempty"`
 	Removable  bool   `json:"removable"`
 	MountPoint string `json:"mountPoint,omitempty"`
+	// Package is installed before the first use, because the kernel of this
+	// server came without the driver for this drive.
+	Package string `json:"package,omitempty"`
 	// readable is a write-protected drive whose files can still be read.
 	readable bool
 }
+
+// OnlyReadable reports whether the files can be read but nothing is written.
+func (d Drive) OnlyReadable() bool { return d.State == StateUnusable && d.readable }
+
+// NotClosed reports a media drive that stays read-only because Windows had not
+// closed it when it was mounted. MountForMedia looks again.
+func (d Drive) NotClosed() bool {
+	return d.OnlyReadable() && d.Reason == errWindowsUnfinished.Error()
+}
+
+// A drive sold as "4 GB" holds a little less than four billion bytes.
+const minimumSize = 3_500_000_000
+
+const (
+	reasonTooSmall   = "too small: a drive needs at least 4 GB"
+	reasonNotEmpty   = "holds data this server does not recognise, so it is not formatted; if you do not need what is on it, format it on a computer and plug it in again"
+	reasonUnchecked  = "could not be checked for data, so it is not formatted; run the command with sudo"
+	reasonDuplicate  = "carries the same identifier as another attached drive, as a copied drive does; unplug one of the two"
+	reasonNoUsable   = "holds no part this server can use; format it on a computer and plug it in again"
+	reasonEmptyTable = "is split into no parts and has no filesystem; format it on a computer and plug it in again"
+)
 
 type blockDevice struct {
 	Name     string        `json:"name"`
@@ -120,15 +144,112 @@ func Detect(ctx context.Context, protected ...string) ([]Drive, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list the attached drives: %w", err)
 	}
-	mountInfo, err := os.ReadFile("/proc/self/mountinfo")
+	mountInfo, err := mountedFilesystems()
 	if err != nil {
-		return nil, fmt.Errorf("read the mounted filesystems: %w", err)
+		return nil, err
 	}
 	swaps, err := os.ReadFile("/proc/swaps")
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, fmt.Errorf("read the swap devices: %w", err)
 	}
-	return classify(raw, string(mountInfo), string(swaps), protected)
+	drives, err := classify(raw, mountInfo, string(swaps), protected)
+	if err != nil {
+		return nil, err
+	}
+	for i := range drives {
+		drives[i].inspect()
+	}
+	return drives, nil
+}
+
+// mountedFilesystems lists the mounts of the server and then those of this
+// command. Under a service with mounts of its own, as the Homelab's executor,
+// only the first list shows that a drive became writable after it was mounted.
+func mountedFilesystems() (string, error) {
+	server, _ := os.ReadFile("/proc/1/mountinfo")
+	own, err := os.ReadFile("/proc/self/mountinfo")
+	if err != nil {
+		return "", fmt.Errorf("read the mounted filesystems: %w", err)
+	}
+	return string(server) + string(own), nil
+}
+
+// inspect adds what only the drive and the kernel can tell. A disk is empty
+// only when it reads as empty, not merely when nothing on it is recognised.
+func (drive *Drive) inspect() {
+	switch drive.State {
+	case StateBlank:
+		empty, err := holdsOnlyZeros(drive.Path, drive.SizeBytes)
+		switch {
+		case errors.Is(err, os.ErrPermission):
+			drive.State, drive.Reason = StateUnusable, reasonUnchecked
+		case err != nil || !empty:
+			drive.State, drive.Reason = StateUnusable, reasonNotEmpty
+		}
+	case StateReady:
+		// A drive that is mounted is used where it is, with whatever driver.
+		if drive.MountPoint != "" {
+			return
+		}
+		driver := supportedFilesystems[drive.FSType]
+		if driverAvailable(driver) {
+			return
+		}
+		if pkg, ok := driverPackage(); ok {
+			drive.Package = pkg
+			return
+		}
+		drive.State, drive.Reason = StateUnusable, missingDriver(drive.FSType)
+	}
+}
+
+// Sizes of the reads that decide whether a disk may be formatted: the whole
+// start and end, where partition tables, filesystems and their copies lie, and
+// regions spread evenly over the rest. Data lying only between two of those
+// regions is not seen, so such a disk is never called empty to the owner.
+const (
+	emptyHead    = 64 << 20
+	emptyTail    = 64 << 20
+	emptySample  = 64 << 10
+	emptySamples = 512
+)
+
+// holdsOnlyZeros reports whether every sampled region of the disk holds only
+// zeros. Encrypted volumes and disks whose partition table was wiped have no
+// signature a probe could find.
+func holdsOnlyZeros(device string, size int64) (bool, error) {
+	if !safeDevicePath.MatchString(device) || size <= 0 {
+		return false, errors.New("not a disk")
+	}
+	disk, err := os.Open(device) // #nosec G304 -- validated device path, read only.
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = disk.Close() }()
+	buffer := make([]byte, 1<<20)
+	zero := func(offset, length int64) (bool, error) {
+		for end := min(offset+length, size); offset < end; {
+			part := buffer[:min(int64(len(buffer)), end-offset)]
+			if _, err := disk.ReadAt(part, offset); err != nil {
+				return false, err
+			}
+			if slices.ContainsFunc(part, func(b byte) bool { return b != 0 }) {
+				return false, nil
+			}
+			offset += int64(len(part))
+		}
+		return true, nil
+	}
+	regions := [][2]int64{{0, emptyHead}, {max(0, size-emptyTail), emptyTail}}
+	for i := range int64(emptySamples) {
+		regions = append(regions, [2]int64{size / emptySamples * i &^ 4095, emptySample})
+	}
+	for _, region := range regions {
+		if empty, err := zero(region[0], region[1]); err != nil || !empty {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func classify(raw []byte, mountInfo, swaps string, protected []string) ([]Drive, error) {
@@ -150,7 +271,19 @@ func classify(raw []byte, mountInfo, swaps string, protected []string) ([]Drive,
 		return nil, errors.New("the disk this server runs from could not be identified, so no drive is offered")
 	}
 	drives := []Drive{}
+	// Two filesystems with one identifier cannot be told apart at the next
+	// mount, which goes by that identifier. Every device counts, also this
+	// server's own disk and what is not offered. A device can be listed below
+	// more than one disk.
+	seen, counted := map[string]int{}, map[string]bool{}
 	for _, disk := range listing.Devices {
+		anyDevice(disk, func(d blockDevice) bool {
+			if !counted[d.Path] {
+				counted[d.Path] = true
+				seen[strings.ToLower(d.UUID)]++
+			}
+			return false
+		})
 		if disk.Type != "disk" || disk.Size == 0 || virtualDisk.MatchString(disk.Name) {
 			continue
 		}
@@ -162,6 +295,15 @@ func classify(raw []byte, mountInfo, swaps string, protected []string) ([]Drive,
 			continue
 		}
 		drives = append(drives, disk.drives(mounts)...)
+	}
+	for i := range drives {
+		if drives[i].UUID != "" && seen[strings.ToLower(drives[i].UUID)] > 1 {
+			drives[i].ID = drives[i].Path // each entry keeps an identifier of its own
+			// The parts of a RAID share one; they are unusable for another reason.
+			if drives[i].State == StateReady || drives[i].readable {
+				drives[i].State, drives[i].Reason, drives[i].readable = StateUnusable, reasonDuplicate, false
+			}
+		}
 	}
 	return drives, nil
 }
@@ -182,6 +324,12 @@ func (disk blockDevice) drives(mounts []mount) []Drive {
 		}
 		drives = append(drives, child.volume(base, mounts, false))
 	}
+	if len(drives) == 0 {
+		// Every attached disk is listed, also one with nothing to use.
+		base.ID, base.Path, base.SizeBytes = disk.Path, disk.Path, int64(disk.Size)
+		base.State, base.Reason = StateUnusable, reasonNoUsable
+		drives = append(drives, base)
+	}
 	return drives
 }
 
@@ -200,12 +348,16 @@ func (device blockDevice) volume(drive Drive, mounts []mount, whole bool) Drive 
 	}
 	_, supported := supportedFilesystems[device.FSType]
 	switch {
+	case readOnly && !bool(device.RO) && device.FSType == "ntfs" && path.Dir(drive.MountPoint) == mediaMountRoot:
+		drive.Reason, drive.readable = errWindowsUnfinished.Error(), device.UUID != ""
 	case readOnly:
 		drive.Reason, drive.readable = "write-protected", supported && device.UUID != ""
-	case device.Size < 4<<30:
-		drive.Reason = "too small"
+	case device.Size < minimumSize:
+		drive.Reason = reasonTooSmall
 	case device.FSType == "" && whole && device.PTType == "" && drive.MountPoint == "":
 		drive.ID, drive.State = device.Path, StateBlank
+	case device.FSType == "" && whole && device.PTType != "" && len(device.Children) == 0:
+		drive.Reason = reasonEmptyTable
 	case device.FSType == "":
 		drive.Reason = "has partitions without a readable filesystem"
 	case device.FSType == "crypto_LUKS":
@@ -305,6 +457,9 @@ func Find(drives []Drive, id string) (Drive, error) {
 	case 0:
 		return Drive{}, fmt.Errorf("no attached drive matches %q; `stackkit drive list` shows what is attached", id)
 	default:
+		if id == matches[0].UUID && matches[0].UUID == matches[1].UUID {
+			return Drive{}, fmt.Errorf("%q %s", id, reasonDuplicate)
+		}
 		return Drive{}, fmt.Errorf("%q names more than one attached drive; use the ID from `stackkit drive list`", id)
 	}
 }

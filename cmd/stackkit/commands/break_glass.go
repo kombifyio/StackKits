@@ -328,6 +328,7 @@ token from a file, or from standard input with "-", never from an argument.`,
 			}); err != nil {
 				return err
 			}
+			reportOffsiteKey(cmd, root)
 			readiness, err := identity.LoadRecoverySetReadiness(root)
 			if err != nil {
 				return err
@@ -402,6 +403,14 @@ func printRecoveryConfirmed(cmd *cobra.Command, readiness identity.RecoverySetRe
 	cmd.Printf("Confirmed. Recovery is not ready yet. Next: %s\n", readiness.Next)
 }
 
+// reportOffsiteKey gives the off-site copies the confirmed key. The confirmation
+// stands either way.
+func reportOffsiteKey(cmd *cobra.Command, root string) {
+	if err := sealOffsiteKeyAgain(cmd.Context(), root, io.Discard); err != nil {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "The off-site copies still open with the former recovery key only; keep it until 'stackkit backup target copy' succeeds: %v\n", err)
+	}
+}
+
 // confirmRecoveryCustody asks an Owner at a terminal to type back the last
 // group of the code just shown, and records the confirmation when it matches.
 // Everyone else confirms later with break-glass acknowledge.
@@ -424,6 +433,7 @@ func confirmRecoveryCustody(cmd *cobra.Command, root string, secrets identity.Re
 			}); err != nil {
 				return err
 			}
+			reportOffsiteKey(cmd, root)
 			readiness, err := identity.LoadRecoverySetReadiness(root)
 			if err != nil {
 				return err

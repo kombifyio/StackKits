@@ -59,6 +59,12 @@ type offsiteCopyOutcome struct {
 	Consistency string `json:"consistency,omitempty"`
 	SnapshotID  string `json:"snapshotId,omitempty"`
 	Reason      string `json:"reason,omitempty"`
+	// ReasonCode is set for a failure the provider of the store can end.
+	ReasonCode string `json:"reasonCode,omitempty"`
+	// Bucket and StoreID name the attached store this outcome speaks of. StoreID
+	// changes when a store was emptied and filled again.
+	Bucket  string `json:"bucket,omitempty"`
+	StoreID string `json:"storeId,omitempty"`
 	// Warning names a retention maintenance failure after a good copy.
 	Warning string `json:"warning,omitempty"`
 	// Bytes, RecoveryKey and Photos are known for an attached store only.
@@ -94,9 +100,23 @@ func (e *offsiteCopyError) Error() string {
 }
 
 func (e *offsiteCopyError) ActionableError() actionableerror.Contract {
+	if e.outcome.ReasonCode == offsiteStoreOtherKey {
+		return offsiteOtherKeyError(e.Error())
+	}
 	return actionableerror.New("stackkit_command_failed", "backup_offsite_copy_failed", e.Error(), []string{
 		"Check the off-site target with `stackkit backup target status`, then run `stackkit backup run` again with the same operation ID; it keeps the local snapshot and copies off site again.",
 	}, true)
+}
+
+// offsiteStoreOtherKey tells the provider of the store that the owner's key
+// needs a new, empty one. The local backup of the run succeeded.
+const offsiteStoreOtherKey = "backup_offsite_store_other_key"
+
+func offsiteOtherKeyError(message string) actionableerror.Contract {
+	return actionableerror.New("stackkit_command_failed", offsiteStoreOtherKey, message, []string{
+		"Nothing in the store was changed. Keep it, with the recovery key of the time, as long as you need its copies.",
+		"Attach a new, empty store with `stackkit backup target import`.",
+	}, false)
 }
 
 func (e *offsiteCopyError) ActionableStatus() string { return "failed" }

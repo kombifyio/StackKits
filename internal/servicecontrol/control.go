@@ -46,14 +46,16 @@ const (
 	DesiredRunning = "running"
 	DesiredStopped = "stopped"
 
-	ReasonCriticalControlPlane = "critical_control_plane"
-	ReasonServiceStopped       = "service_stopped_by_owner"
-	reasonDesiredStateInvalid  = "desired_state_invalid"
-	ReasonPlanChanged          = "desired_state_plan_changed"
-	ReasonContractChanged      = "desired_state_contract_changed"
-	ReasonUnknownService       = "unknown_service"
-	ReasonOwnerApproval        = "owner_approval_required"
-	ReasonRuntimeUnavailable   = "service_runtime_unavailable"
+	ReasonCriticalControlPlane    = "critical_control_plane"
+	ReasonServiceStopped          = "service_stopped_by_owner"
+	ReasonRestartPlanChanged      = "restart_plan_changed"
+	ReasonInvalidExpectedPlanHash = "invalid_expected_plan_hash"
+	reasonDesiredStateInvalid     = "desired_state_invalid"
+	ReasonPlanChanged             = "desired_state_plan_changed"
+	ReasonContractChanged         = "desired_state_contract_changed"
+	ReasonUnknownService          = "unknown_service"
+	ReasonOwnerApproval           = "owner_approval_required"
+	ReasonRuntimeUnavailable      = "service_runtime_unavailable"
 
 	stateRelativePath = ".stackkit/service-control/desired-state.json"
 	evidenceRoot      = ".stackkit/service-control/evidence"
@@ -210,7 +212,42 @@ func NewOSController(workspace, planPath string, plan generationartifact.Verifie
 	}, nil
 }
 
+// ValidPlanHash reports whether value is a canonical lowercase sha256 plan digest.
+func ValidPlanHash(value string) bool {
+	return cursorPattern.MatchString(value)
+}
+
 func (c *Controller) Mutate(ctx context.Context, action, serviceKey string, ownerApproved bool) (Result, error) {
+	return c.MutateExpectedPlan(ctx, action, serviceKey, ownerApproved, "")
+}
+
+// MutateExpectedPlan runs a service mutation under the workspace lifecycle lock
+// and, when expectedPlanHash is set for a restart, refuses before restarting if
+// the applied plan hash differs.
+func (c *Controller) MutateExpectedPlan(ctx context.Context, action, serviceKey string, ownerApproved bool, expectedPlanHash string) (Result, error) {
+	result, err := c.validateMutateRequest(ctx, action, serviceKey, ownerApproved, expectedPlanHash)
+	if err != nil {
+		return result, err
+	}
+	err = lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
+		var err error
+		result, err = c.mutateLocked(ctx, result, expectedPlanHash)
+		return err
+	})
+	return result, err
+}
+
+// MutateLocked runs a service mutation while the caller already holds the
+// workspace lifecycle mutation lock (lifecyclemutation.WithIdleMutation).
+func (c *Controller) MutateLocked(ctx context.Context, action, serviceKey string, ownerApproved bool, expectedPlanHash string) (Result, error) {
+	result, err := c.validateMutateRequest(ctx, action, serviceKey, ownerApproved, expectedPlanHash)
+	if err != nil {
+		return result, err
+	}
+	return c.mutateLocked(ctx, result, expectedPlanHash)
+}
+
+func (c *Controller) validateMutateRequest(ctx context.Context, action, serviceKey string, ownerApproved bool, expectedPlanHash string) (Result, error) {
 	result := Result{APIVersion: ResultAPIVersion, Action: strings.ToLower(strings.TrimSpace(action)), ServiceKey: normalizeServiceKey(serviceKey), Retryable: false}
 	if ctx == nil || c == nil || c.runner == nil || c.signer == nil || c.now == nil || c.verifyPlan == nil {
 		return result, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "service runtime is not initialized"}
@@ -221,20 +258,29 @@ func (c *Controller) Mutate(ctx context.Context, action, serviceKey string, owne
 	if result.Action != ActionStart && result.Action != ActionStop && result.Action != ActionRestart {
 		return result, &Error{ReasonCode: "unknown_action", Message: "unsupported service action " + result.Action}
 	}
-	err := lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
-		var err error
-		result, err = c.mutateLocked(ctx, result)
-		return err
-	})
-	return result, err
+	if expectedPlanHash != "" {
+		if result.Action != ActionRestart {
+			return result, &Error{ReasonCode: ReasonInvalidExpectedPlanHash, Message: "expected-plan-hash is only supported for service restart"}
+		}
+		if !cursorPattern.MatchString(expectedPlanHash) {
+			return result, &Error{ReasonCode: ReasonInvalidExpectedPlanHash, Message: "expected-plan-hash must be a lowercase sha256 digest"}
+		}
+	}
+	return result, nil
 }
 
 // mutateLocked keeps admission and actual runtime completion in the same
 // lifecycle critical section as a manager handover, for both CLI and API.
-func (c *Controller) mutateLocked(ctx context.Context, result Result) (Result, error) {
+func (c *Controller) mutateLocked(ctx context.Context, result Result, expectedPlanHash string) (Result, error) {
 	authority, err := c.authority()
 	if err != nil {
 		return result, err
+	}
+	if expectedPlanHash != "" && authority.PlanHash != expectedPlanHash {
+		return result, &Error{
+			ReasonCode: ReasonRestartPlanChanged,
+			Message:    "the applied plan changed after this restart was approved",
+		}
 	}
 	definition, ok := authority.Services[result.ServiceKey]
 	if !ok {

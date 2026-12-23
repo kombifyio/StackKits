@@ -574,7 +574,44 @@ func (r *Runtime) authorizeSnapshotSettlement(request backuplifecycle.Repository
 	return nil
 }
 
+// A service that ended by itself is restarted by Docker and can need more than
+// one start: Pocket ID refuses to run until its own earlier registration has
+// expired, which takes almost two minutes.
+const (
+	restartSettleTimeout = 3 * time.Minute
+	restartSettlePoll    = 2 * time.Second
+	restartSettledAfter  = 10 * time.Second
+)
+
+// awaitRestarts gives a managed container that Docker is restarting the time to
+// come back, so a short restart does not cost the backup. It decides nothing: a
+// container that is still restarting afterwards is refused by the caller.
+func (r *Runtime) awaitRestarts(ctx context.Context) error {
+	deadline := time.Now().Add(restartSettleTimeout)
+	for {
+		managed, err := r.quiescer.ManagedContainers(ctx)
+		if err != nil {
+			return err
+		}
+		settled := !slices.ContainsFunc(managed, func(container backupexec.QuiesceContainer) bool {
+			// Between two attempts a crashing container looks like a running one.
+			return container.Restarting || container.Running && time.Since(container.StartedAt) < restartSettledAfter
+		})
+		if settled || !time.Now().Before(deadline) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(restartSettlePoll):
+		}
+	}
+}
+
 func (r *Runtime) prepareQuiescence(ctx context.Context) (backuplifecycle.SnapshotQuiescence, error) {
+	if err := r.awaitRestarts(ctx); err != nil {
+		return backuplifecycle.SnapshotQuiescence{}, err
+	}
 	observed, err := r.quiescer.ManagedContainers(ctx)
 	if err != nil {
 		return backuplifecycle.SnapshotQuiescence{}, err
@@ -635,6 +672,9 @@ func (r *Runtime) validateQuiescence(ctx context.Context, journal backuplifecycl
 		return errors.New("localbackupruntime: snapshot quiescence journal has containers but no recovery phase")
 	}
 	if err := r.validateQuiescenceGraph(journal); err != nil {
+		return err
+	}
+	if err := r.awaitRestarts(ctx); err != nil {
 		return err
 	}
 	byID := make(map[string]backuplifecycle.SnapshotQuiescedContainer, len(journal.Containers))
@@ -736,6 +776,9 @@ func (r *Runtime) restoreQuiescence(journal backuplifecycle.SnapshotQuiescence, 
 	// writer graph needs the lifecycle budget, not one quick engine-call budget.
 	ctx, cancel := context.WithTimeout(context.Background(), backupexec.LongOperationTimeout)
 	defer cancel()
+	if err := r.awaitRestarts(ctx); err != nil {
+		return err
+	}
 	expectedByID := make(map[string]backuplifecycle.SnapshotQuiescedContainer, len(journal.Containers))
 	for _, expected := range journal.Containers {
 		expectedByID[expected.ID] = expected

@@ -241,7 +241,8 @@ func restoreStore(cmd *cobra.Command, keyFile string) (hostdrive.OffsiteStore, f
 	if err != nil || len(raw) > 32<<10 {
 		return hostdrive.OffsiteStore{}, nil, errors.New("backup target input exceeds its bounded JSON contract")
 	}
-	material, _, err := decodeBackupTargetMaterial(raw)
+	input, err := decodeBackupTargetMaterial(raw)
+	material := input.S3TargetMaterial
 	if err == nil {
 		material, err = backupcustody.CanonicalS3Target(material)
 	}
@@ -275,6 +276,13 @@ func openStoredRepositoryKey(cmd *cobra.Command, material backupcustody.S3Target
 	secret, err := readRecoverySecret(cmd, keyFile, "")
 	if err != nil {
 		return nil, err
+	}
+	// The file the Homelab app hands out also holds the recovery code and words.
+	for _, field := range strings.Fields(secret) {
+		if strings.HasPrefix(field, "AGE-SECRET-KEY-") {
+			secret = field
+			break
+		}
 	}
 	recovery, err := age.ParseHybridIdentity(secret)
 	if err != nil {

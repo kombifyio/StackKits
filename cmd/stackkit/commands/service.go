@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
-
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/spf13/cobra"
 )
@@ -39,17 +39,27 @@ func newServiceCommand() *cobra.Command {
 	for _, action := range []string{servicecontrol.ActionStart, servicecontrol.ActionStop, servicecontrol.ActionRestart} {
 		action := action
 		var ownerApproved, outputJSON bool
+		var expectedPlanHash string
 		subcommand := &cobra.Command{
 			Use:     action + " <service-key>",
 			Short:   strings.ToUpper(action[:1]) + action[1:] + " one managed service",
 			Example: examples[action],
 			Args:    cobra.ExactArgs(1),
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runServiceMutation(cmd, action, args[0], ownerApproved, outputJSON)
+				if action == servicecontrol.ActionRestart && cmd.Flags().Changed("expected-plan-hash") && !servicecontrol.ValidPlanHash(expectedPlanHash) {
+					return machineAwareCommandError(cmd, &servicecontrol.Error{
+						ReasonCode: servicecontrol.ReasonInvalidExpectedPlanHash,
+						Message:    "expected-plan-hash must be a lowercase sha256 digest",
+					})
+				}
+				return runServiceMutation(cmd, action, args[0], ownerApproved, outputJSON, expectedPlanHash)
 			},
 		}
 		subcommand.Flags().BoolVar(&ownerApproved, "owner-approve", false, "Explicitly approve the owner-bound service mutation")
 		subcommand.Flags().BoolVar(&outputJSON, "json", false, "Write the versioned service action result as JSON")
+		if action == servicecontrol.ActionRestart {
+			subcommand.Flags().StringVar(&expectedPlanHash, "expected-plan-hash", "", "Require the applied ResolvedPlan hash to match this sha256 digest immediately before restart")
+		}
 		bindRILPrimitive(subcommand, action+"-service")
 		command.AddCommand(subcommand)
 	}
@@ -110,10 +120,16 @@ func newServiceCommand() *cobra.Command {
 	return command
 }
 
-func runServiceMutation(cmd *cobra.Command, action, serviceKey string, ownerApproved, outputJSON bool) error {
+func runServiceMutation(cmd *cobra.Command, action, serviceKey string, ownerApproved, outputJSON bool, expectedPlanHash string) error {
 	if _, bound, err := (applicationlifecycle.Store{Workspace: getWorkDir()}).AdoptionBinding(serviceKey); err != nil {
 		return machineAwareCommandError(cmd, err)
 	} else if bound {
+		if expectedPlanHash != "" {
+			return machineAwareCommandError(cmd, &servicecontrol.Error{
+				ReasonCode: servicecontrol.ReasonInvalidExpectedPlanHash,
+				Message:    "expected-plan-hash is not supported for adopted applications",
+			})
+		}
 		result, err := executeApplication(commandContext(cmd), getWorkDir(), serviceKey, "control", applicationOptions{action: action, approved: ownerApproved})
 		if err != nil {
 			return machineAwareCommandError(cmd, applicationCommandError(err))
@@ -121,12 +137,32 @@ func runServiceMutation(cmd *cobra.Command, action, serviceKey string, ownerAppr
 		return writeServiceJSON(cmd, result)
 	}
 	var result servicecontrol.Result
-	controller, err := serviceController(commandContext(cmd))
-	switch {
-	case err == nil:
-		result, err = controller.Mutate(commandContext(cmd), action, serviceKey, ownerApproved)
-	case sourceReleaseServiceAction(action, err):
-		result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, err)
+	var err error
+	if action == servicecontrol.ActionRestart {
+		workspace, absErr := filepath.Abs(workDir)
+		if absErr != nil {
+			return machineAwareCommandError(cmd, absErr)
+		}
+		// Inspect the applied plan, compare expectedPlanHash, and execute the
+		// restart under the single workspace lifecycle lock.
+		err = lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
+			controller, ctrlErr := serviceControllerForWorkspace(commandContext(cmd), workspace)
+			if ctrlErr != nil {
+				return ctrlErr
+			}
+			var mutateErr error
+			result, mutateErr = controller.MutateLocked(commandContext(cmd), action, serviceKey, ownerApproved, expectedPlanHash)
+			return mutateErr
+		})
+	} else {
+		var controller *servicecontrol.Controller
+		controller, err = serviceController(commandContext(cmd))
+		switch {
+		case err == nil:
+			result, err = controller.Mutate(commandContext(cmd), action, serviceKey, ownerApproved)
+		case sourceReleaseServiceAction(action, err):
+			result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, err)
+		}
 	}
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
@@ -208,6 +244,10 @@ func serviceController(ctx context.Context) (*servicecontrol.Controller, error) 
 	if err != nil {
 		return nil, err
 	}
+	return serviceControllerForWorkspace(ctx, workspace)
+}
+
+func serviceControllerForWorkspace(ctx context.Context, workspace string) (*servicecontrol.Controller, error) {
 	authority, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
 	if err != nil {
 		return nil, err

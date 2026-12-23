@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
@@ -170,6 +171,9 @@ func addOwnerReadiness(cmd *cobra.Command, activation localowner.OwnerActivation
 			"acknowledged":  readiness.Acknowledged,
 			"verified":      readiness.SetVerification != "",
 			"offServerCopy": readiness.OffServerCopy,
+			// The copies in another location wait for the new key or do not
+			// have it yet: until then the former one opens them.
+			"copiesNeedFormerKey": backupcustody.NeedsFormerRecoveryKey(root, identity.RecoverySetupID(recovery.Recipient)),
 		}
 	}
 	binding, err := localevidence.LoadOwnerRuntimeBinding(root)

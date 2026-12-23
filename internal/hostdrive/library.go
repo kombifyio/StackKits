@@ -45,10 +45,13 @@ type Library struct {
 
 // LibraryCopy is what is known about the copy of one library.
 type LibraryCopy struct {
-	App         string    `json:"app"`
-	Volume      string    `json:"volume"`
-	Place       string    `json:"place,omitempty"`
-	DriveID     string    `json:"driveId,omitempty"`
+	App     string `json:"app"`
+	Volume  string `json:"volume"`
+	Place   string `json:"place,omitempty"`
+	DriveID string `json:"driveId,omitempty"`
+	// Store is the repository an off-site copy lies in (OffsiteCopy.StoreID).
+	// CompletedAt and Bytes speak of that one only.
+	Store       string    `json:"store,omitempty"`
 	CompletedAt time.Time `json:"completedAt,omitzero"`
 	Bytes       int64     `json:"bytes,omitempty"`
 	// LastError explains the last attempt when it failed.

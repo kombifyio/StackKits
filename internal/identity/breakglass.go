@@ -746,8 +746,10 @@ func RecoveryNoticesHandler(root string) http.Handler {
 	})
 }
 
-// RecoveryRecipient is the public recipient every recovery set is encrypted
-// to. The Authority holds nothing that decrypts a set.
+// RecoveryRecipient is the public recipient of the recovery key the Owner
+// holds. The Authority holds nothing that decrypts what is sealed to it. A
+// sealed setup the Owner has not confirmed counts as none: closing the page
+// voids its key, and a backup sealed to it could never be opened again.
 func RecoveryRecipient(root string) (*age.HybridRecipient, error) {
 	// A joined server has no recovery of its own: the key of the homelab counts.
 	if recipient, joined, err := joinedRecoveryRecipient(root); err != nil {
@@ -763,6 +765,9 @@ func RecoveryRecipient(root string) (*age.HybridRecipient, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	if state.awaitsBrowser() {
+		return nil, ErrRecoveryNotConfigured
 	}
 	return age.ParseHybridRecipient(state.Recipient)
 }
