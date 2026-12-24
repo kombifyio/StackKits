@@ -386,7 +386,7 @@ func (r *nativeDockerRender) service(servicePath, name string, service WorkloadC
 		// is not drift.
 		block.SetAttributeValue("must_run", cty.False)
 		block.SetAttributeValue("attach", cty.True)
-	} else if r.spec.Wait && (service.Healthcheck != nil || !nativeDockerNoImageHealthcheck[r.spec.ModuleRef][name]) {
+	} else if r.spec.Wait && (nativeOwnHealthTest(service.Healthcheck) || !nativeDockerNoImageHealthcheck[r.spec.ModuleRef][name]) {
 		// The provider refuses to wait for a container without any health
 		// check; for those `up --wait` only waits for running, which the
 		// provider does anyway, and the StackKits completion probes the

@@ -17,7 +17,7 @@ const ResolvedPlanArtifactID = "resolved-plan"
 
 // GenerationTargetFromArtifacts returns the generation target of the resolved
 // plan carried by a runtime request. A request without the plan artifact
-// yields "" (the native executor path). A plan artifact whose bytes do not
+// yields "", which no executor applies. A plan artifact whose bytes do not
 // match its digest, or that cannot be decoded, fails closed.
 func GenerationTargetFromArtifacts(artifacts []runtimeexecutor.Artifact) (string, error) {
 	found := false
@@ -51,8 +51,10 @@ func GenerationTargetFromArtifacts(artifacts []runtimeexecutor.Artifact) (string
 }
 
 // GenerationTargetExecutesOpenTofu reports whether a generation target runs
-// its runtime through OpenTofu roots (ADR-0045 Stage 1). Every other target,
-// including compose and an absent plan, keeps the native executors.
+// its runtime through OpenTofu roots (ADR-0045 Stage 1). No other target is
+// applied. A plan with the compose target stays readable: verify, status,
+// drift, backup, restore and remove still work on a homelab that an earlier
+// release applied that way.
 func GenerationTargetExecutesOpenTofu(target string) bool {
 	return target == "opentofu" || target == "terramate"
 }

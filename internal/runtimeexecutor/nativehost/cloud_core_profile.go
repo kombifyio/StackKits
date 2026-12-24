@@ -160,8 +160,8 @@ type LocalCoreRecoveryProfile struct {
 	WorkloadRef string
 	// OutputRef is the governed Core Compose artifact output.
 	OutputRef string
-	// RuntimeComposePath is the workspace-relative Compose file Apply writes
-	// and runs under the compose target.
+	// RuntimeComposePath is the workspace-relative Compose file of the running
+	// Core project.
 	RuntimeComposePath string
 }
 

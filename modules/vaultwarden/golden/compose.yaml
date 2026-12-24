@@ -64,6 +64,8 @@ services:
             traefik.http.routers.stackkit-vault.tls.certresolver: stackkits
             traefik.http.services.stackkit-vault.loadbalancer.server.port: "80"
             traefik.http.services.stackkit-vault.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 1m
 networks:
     stackkit-routing:
         name: stackkit-basement-core

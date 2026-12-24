@@ -12,7 +12,9 @@ import (
 const openTofuStateKeyDomain = "stackkit.owner-custodied-opentofu-state-key/v1\x00"
 
 // WithOpenTofuStateKey derives the encryption key of one portable OpenTofu
-// root from established Owner custody. It never creates or rotates custody.
+// root from established Owner custody, or, on a Fleet member, from its member
+// evidence key (member_opentofu.go). It never creates or rotates custody, and
+// a member without its own bound key is refused.
 // The key is scoped to the workspace-relative root rather than the absolute
 // checkout path, so a recovered workspace can move without changing its key.
 // The supplied key is valid only for the callback and is cleared afterwards.
@@ -23,6 +25,18 @@ func WithOpenTofuStateKey(workspaceRoot, portableRoot string, use func([]byte) e
 	clean := path.Clean(strings.TrimSpace(portableRoot))
 	if clean != portableRoot || clean == "." || strings.HasPrefix(clean, "/") || strings.HasPrefix(clean, "../") {
 		return errors.New("localevidence: OpenTofu state key requires a portable root identity")
+	}
+	memberKey, member, err := memberOpenTofuKey(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if member {
+		key, err := memberOpenTofuStateKey(memberKey, clean)
+		if err != nil {
+			return err
+		}
+		defer clear(key)
+		return use(key)
 	}
 	custody, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {

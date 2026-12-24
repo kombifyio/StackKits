@@ -39,7 +39,7 @@ func (r Runtime) adoptedProjects() ([]adoptedProject, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = localevidence.VerifyOwnerExecutorState(r.WorkspaceRoot, payload, registry.Signature); err != nil {
+	if err = localevidence.VerifyLocalOpenTofuRoot(r.WorkspaceRoot, localevidence.OpenTofuAdoptionRegistry, payload, registry.Signature); err != nil {
 		return nil, err
 	}
 	return registry.Projects, nil
@@ -193,7 +193,7 @@ func (r Runtime) AdoptCompose(ctx context.Context, directory string) (AdoptionEv
 	if err != nil {
 		return evidence, err
 	}
-	sig, err := localevidence.SignOwnerExecutorState(r.WorkspaceRoot, data)
+	sig, err := localevidence.SignLocalOpenTofuRoot(r.WorkspaceRoot, localevidence.OpenTofuAdoptionRegistry, data)
 	if err != nil {
 		return evidence, err
 	}

@@ -1,18 +1,16 @@
-// Package nativehost holds the native host executors and operations.
+// Package nativehost holds the host operations that every generation target
+// shares. It does not apply a generated plan itself: the executor in
+// internal/runtimeexecutor/opentofu does (ADR-0045 §6), and a plan with the
+// compose target is refused before anything changes.
 //
-// Under the compose target it is the fallback executor per ADR-0045 §6
-// (S-F): native Compose `up` for the Basement and Cloud cores and for
-// standalone workloads. It is retained until parity evidence exists;
-// retirement is a P4 slice. The same package also provides the shared halves
-// the standard executor in internal/runtimeexecutor/opentofu calls under the
-// opentofu and terramate targets: the Compose prepare and complete halves,
-// native Verify observation, project naming, generation-target reading, and
-// the native host owners (for example internal PKI, public TLS, host
-// security, identity policy and federation link) that have no OpenTofu
-// counterpart and run under every target.
+// The package provides the halves around `tofu apply` (Compose prepare and
+// complete for the cores and the standalone workloads, native Verify
+// observation, project naming, generation-target reading) and the host owners
+// that have no OpenTofu counterpart, for example internal PKI, public TLS,
+// host security, identity policy, the federation link and the Marketplace
+// Coolify installer. Own applications are not part of a generated plan, have
+// no OpenTofu root and are started here.
 //
-// The fallback-only paths are methods on the same OS operations types as the
-// shared halves and share unexported helpers, so they cannot move to a
-// separate package without code changes. Splitting them is part of the P4
-// retirement slice, not of the structure rule.
+// Reading, backing up, restoring and removing a homelab that an earlier
+// release applied with the compose target stays supported.
 package nativehost

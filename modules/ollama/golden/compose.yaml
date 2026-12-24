@@ -110,6 +110,8 @@ services:
             traefik.http.routers.stackkit-ai.tls.certresolver: stackkits
             traefik.http.services.stackkit-ai.loadbalancer.server.port: "8080"
             traefik.http.services.stackkit-ai.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 2m
 networks:
     private-ai-internal:
         internal: true

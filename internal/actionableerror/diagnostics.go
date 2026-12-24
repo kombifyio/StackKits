@@ -17,6 +17,10 @@ const ReasonWorkloadManagerTransitionRequired = "workload_manager_transition_req
 // ReasonRetiredPlatformPresent marks a homelab a removed platform still manages.
 const ReasonRetiredPlatformPresent = "retired_platform_present"
 
+// ReasonGenerationTargetNotApplied refuses a plan this release cannot apply
+// because its generation target does not run through OpenTofu.
+const ReasonGenerationTargetNotApplied = "generation_target_not_applied"
+
 // The runtime taxonomy owns runtime causes and actions. This authority adds
 // construction-owned lifecycle conditions; CLI, MCP and generated docs consume
 // the same contracts rather than keeping their own recovery text.
@@ -123,6 +127,9 @@ var lifecycleDiagnostics = []Contract{
 	New("stackkit_command_denied", ReasonRetiredPlatformPresent,
 		"Komodo, Dokploy, Runtipi or the Coolify 4.1 built into the core still manages applications of this homelab, and this StackKits version no longer runs them. Nothing was changed.",
 		[]string{"Back up those applications, or remove them, with the StackKits version that installed them. Then restore the backup into a new StackKits workspace: docs/runbooks/paas-to-opentofu-restore-cutover.md. Do not delete their containers, volumes or `.stackkit` directory by hand."}, false),
+	New("stackkit_command_denied", ReasonGenerationTargetNotApplied,
+		"This homelab's StackSpec selects the `compose` generation target, which this StackKits version no longer applies. Nothing was changed.",
+		[]string{"Set `generation.target` to `opentofu` in the StackSpec, then run `stackkit generate` and `stackkit apply`. The containers, volumes and data stay the same. If this refusal comes from an upgrade, make this change with the installed version first, then repeat the upgrade."}, false),
 	New("stackkit_command_denied", ReasonSelectedAdapterBackupRestoreUnavailable,
 		"The workload's selected runtime adapter has no admitted backup/restore lifecycle, so its data is outside this node's signed backup source.",
 		[]string{

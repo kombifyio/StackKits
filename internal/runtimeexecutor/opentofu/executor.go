@@ -164,7 +164,7 @@ func (e *Executor) Execute(ctx context.Context, request runtimeexecutor.Executio
 
 	// Native steps that follow `up` (stackkit-server recreation, step-ca
 	// reload, PocketID owner realization and the TinyAuth reconcile `up`) run
-	// against the Compose file OpenTofu wrote, as the native Apply does.
+	// against the Compose file OpenTofu wrote.
 	if err := e.runtime.Native.CompleteCompose(ctx, native, preparation); err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("complete the native side steps of %s: %w", target.ModuleRef, err)
 	}

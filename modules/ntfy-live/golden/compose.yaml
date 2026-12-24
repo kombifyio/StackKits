@@ -58,11 +58,13 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-automation-notifications-tool-frame.headers.customresponseheaders.X-Frame-Options: SAMEORIGIN
             traefik.http.routers.stackkit-automation-notifications-remote.entrypoints: remote
+            traefik.http.routers.stackkit-automation-notifications-remote.middlewares: stackkit-automation-notifications-tool-frame@docker
             traefik.http.routers.stackkit-automation-notifications-remote.rule: Host(`automation-notifications.home.example`)
             traefik.http.routers.stackkit-automation-notifications-remote.service: stackkit-automation-notifications
             traefik.http.routers.stackkit-automation-notifications.entrypoints: websecure
-            traefik.http.routers.stackkit-automation-notifications.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-automation-notifications.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker,stackkit-automation-notifications-tool-frame@docker
             traefik.http.routers.stackkit-automation-notifications.rule: Host(`automation-notifications.home.example`)
             traefik.http.routers.stackkit-automation-notifications.tls: "true"
             traefik.http.routers.stackkit-automation-notifications.tls.certresolver: stackkits

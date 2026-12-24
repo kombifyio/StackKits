@@ -166,7 +166,7 @@ func (j *ProductApplyFileJournal) LoadRetainedApply(ctx context.Context, record 
 // Apply and neither completed nor was rolled back. It reads the records by
 // field, so one written by any release counts.
 func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, applied time.Time) (unfinished bool, returnErr error) {
-	err := j.eachUnfinishedApplySince(ctx, applied, func(string) (bool, error) {
+	err := j.eachUnfinishedApplySince(ctx, applied, func(string, []string) (bool, error) {
 		unfinished = true
 		return false, nil
 	})
@@ -177,16 +177,38 @@ func (j *ProductApplyFileJournal) ApplyUnfinishedSince(ctx context.Context, appl
 // after the given one, and neither completed nor was rolled back, was to run
 // the application on the node. An unfinished Apply whose request is unreadable
 // is an error: it cannot be shown to have left the application alone.
+//
+// An Apply also journals its runtime operations as records of their own, names
+// them as its steps, and keeps the request for all of them. Such a record has no
+// request to read; it is answered only by an unfinished Apply whose request was
+// read here.
 func (j *ProductApplyFileJournal) UnfinishedApplyPlacesWorkload(ctx context.Context, applied time.Time, workloadRef, nodeRef string) (bool, error) {
 	var requests []string
-	if err := j.eachUnfinishedApplySince(ctx, applied, func(requestDigest string) (bool, error) {
+	stepsOf := map[string][]string{}
+	if err := j.eachUnfinishedApplySince(ctx, applied, func(requestDigest string, steps []string) (bool, error) {
 		requests = append(requests, requestDigest)
+		stepsOf[requestDigest] = steps
 		return true, nil
 	}); err != nil {
 		return false, err
 	}
+	answered := map[string]bool{}
+	var answer func(digest string)
+	answer = func(digest string) {
+		if !answered[digest] {
+			answered[digest] = true
+			for _, step := range stepsOf[digest] {
+				answer(step)
+			}
+		}
+	}
+	var withoutRequest []string
 	for _, digest := range requests {
 		_, data, err := j.readProductApplyRecovery(ctx, digest)
+		if errors.Is(err, errProductApplyRecoveryAbsent) {
+			withoutRequest = append(withoutRequest, digest)
+			continue
+		}
 		if err != nil {
 			return false, fmt.Errorf("read the request of an unfinished Apply: %w", err)
 		}
@@ -207,13 +229,19 @@ func (j *ProductApplyFileJournal) UnfinishedApplyPlacesWorkload(ctx context.Cont
 				return true, nil
 			}
 		}
+		answer(digest)
+	}
+	for _, digest := range withoutRequest {
+		if !answered[digest] {
+			return false, fmt.Errorf("read the request of an unfinished Apply: %w", errProductApplyRecoveryAbsent)
+		}
 	}
 	return false, nil
 }
 
-// eachUnfinishedApplySince visits the request digest of every unfinished Apply
-// until visit returns false.
-func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, applied time.Time, visit func(requestDigest string) (bool, error)) (returnErr error) {
+// eachUnfinishedApplySince visits the request digest and the step digests of
+// every unfinished Apply record until visit returns false.
+func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, applied time.Time, visit func(requestDigest string, steps []string) (bool, error)) (returnErr error) {
 	if err := validateProductApplyJournalContext(ctx); err != nil {
 		return err
 	}
@@ -246,6 +274,9 @@ func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, 
 		var record struct {
 			Operation struct {
 				ParentRequestDigest string `json:"parent_request_digest"`
+				Steps               []struct {
+					RequestDigest string `json:"request_digest"`
+				} `json:"steps"`
 			} `json:"operation"`
 			Snapshot struct {
 				State runtimeapply.OperationState `json:"state"`
@@ -257,7 +288,11 @@ func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, 
 		if record.Snapshot.State == runtimeapply.OperationCompleted || record.Snapshot.State == runtimeapply.OperationCompensated {
 			continue
 		}
-		if more, err := visit(record.Operation.ParentRequestDigest); err != nil || !more {
+		steps := make([]string, len(record.Operation.Steps))
+		for i, step := range record.Operation.Steps {
+			steps[i] = step.RequestDigest
+		}
+		if more, err := visit(record.Operation.ParentRequestDigest, steps); err != nil || !more {
 			return err
 		}
 	}

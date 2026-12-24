@@ -58,6 +58,28 @@ func (v View) Lstat(relative string) (os.FileInfo, error) {
 	return info, nil
 }
 
+// Readlink returns the text of a symlink and does not follow it. The text is an
+// observation, not a path this Root admits. An entry that is no symlink is an
+// error. All parent components must be plain directories.
+func (v View) Readlink(relative string) (string, error) {
+	full, release, err := v.begin("readlink", relative, false)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if err := v.requirePlainParents(full); err != nil {
+		return "", err
+	}
+	target, err := v.root.fs.Readlink(nativePath(full))
+	if err != nil {
+		return "", wrap(ErrIO, "readlink", full, "read root-relative symlink", err)
+	}
+	if err := v.root.verifyPathIdentityLocked(); err != nil {
+		return "", err
+	}
+	return target, nil
+}
+
 // Open opens a plain regular file for reading beneath the held Root.
 func (v View) Open(relative string) (*os.File, error) {
 	full, release, err := v.begin("open", relative, false)

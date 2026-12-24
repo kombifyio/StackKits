@@ -230,6 +230,20 @@ func (l architectureV2LocalExecution) scopedPlan(plan generationartifact.Verifie
 	return plan.WithExecutionScope(*l.scope)
 }
 
+// architectureV2LocalPlan is the part of a plan this workspace runs. A Modern
+// Homelab plan spans hosts whose module roots share their relative paths, so
+// each node looks only at its own; every other plan is returned unchanged.
+func architectureV2LocalPlan(workspaceRoot string, plan generationartifact.VerifiedPlan) (generationartifact.VerifiedPlan, error) {
+	if !architectureV2ModernPlan(plan) {
+		return plan, nil
+	}
+	local, err := loadArchitectureV2LocalExecution(workspaceRoot, time.Now().UTC())
+	if err != nil {
+		return generationartifact.VerifiedPlan{}, err
+	}
+	return local.scopedPlan(plan)
+}
+
 // requireArchitectureV2MemberPlan keeps a member on the exact plan the Home
 // owner admitted. A changed plan needs a new admission and certificate.
 func requireArchitectureV2MemberPlan(workspaceRoot string, plan generationartifact.VerifiedPlan) error {

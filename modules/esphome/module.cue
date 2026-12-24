@@ -139,7 +139,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "config", target: "/config", class: "persistent", backup: true},
 			]
 			networks: ["esphome-internal"]
-			health: {kind: "http", path: "/", port: 6052}
+			health: {kind: "http", path: "/", port: 6052, startPeriod: "1m"}
 			resources: {memoryLimit: "2g", memoryReservation: "256m"}
 			labels: {}
 			traits: {}

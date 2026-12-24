@@ -24,20 +24,18 @@ const (
 	// Stage 2 pilot: a comma-separated list of workload module refs whose
 	// roots render native Docker-provider resources instead of the Stage 1
 	// Compose wrapper. Unset, every root stays the wrapper. An entry without
-	// a native renderer, or an opted-in module under the compose target,
-	// fails closed; nothing falls back silently.
+	// a native renderer fails closed; nothing falls back silently.
 	NativeModulesEnv = "STACKKIT_OPENTOFU_NATIVE_MODULES"
 )
 
 // WorkloadOperations realizes the standalone workload bundles (the ten
-// selected-PaaS applications) through their OpenTofu wrapper root when the
-// request's generation target is opentofu or terramate, and through the
-// native Compose owner otherwise (S-F fallback). Under an OpenTofu target the
-// native preparation materializes the Compose project and its private .env
-// exactly as today; the executor renders main.tf around that Compose file
-// with RenderComposePayloadOpenTofu and runs init, plan, and apply in
-// .stackkit/runtime/applications/<project>/opentofu instead of the native
-// `docker compose up`; the native completion and observation run unchanged.
+// selected-PaaS applications) through their OpenTofu wrapper root; a target
+// other than opentofu or terramate is refused before any change. The native
+// preparation materializes the Compose project and its private .env; the
+// executor renders main.tf around that Compose file with
+// RenderComposePayloadOpenTofu and runs init, plan, and apply in
+// .stackkit/runtime/applications/<project>/opentofu; the native completion and
+// observation follow.
 type WorkloadOperations struct {
 	native  nativehost.NativeWorkloadComposeOperations
 	runtime Runtime
@@ -58,8 +56,9 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 	if o == nil || o.native == nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, errors.New("OpenTofu workload operations are not initialized")
 	}
-	// This check also precedes the direct Compose generation target, whose
-	// native Apply would otherwise rewrite files before seeing any Tofu root.
+	if err := RequireAppliedGenerationTarget(deployment.GenerationTarget); err != nil {
+		return nativehost.SelectedPaaSApplyReceipt{}, err
+	}
 	project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
 	guardRelative, err := WorkloadRootRelativePath(project)
 	if err != nil {
@@ -80,15 +79,6 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 	nativeDocker, err := nativeDockerOptIn(deployment.ModuleRef)
 	if err != nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, err
-	}
-	if !nativehost.GenerationTargetExecutesOpenTofu(deployment.GenerationTarget) {
-		if nativeDocker {
-			return nativehost.SelectedPaaSApplyReceipt{}, fmt.Errorf("%s selects %s, which needs the opentofu or terramate generation target", NativeModulesEnv, deployment.ModuleRef)
-		}
-		if err := handoffPreparedWorkload(fs, tx, guardRelative, deployment); err != nil {
-			return nativehost.SelectedPaaSApplyReceipt{}, err
-		}
-		return o.native.ApplyWorkload(ctx, deployment)
 	}
 	if ctx == nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, errors.New("OpenTofu workload operations require a context")
@@ -201,9 +191,6 @@ func handoffPreparedWorkload(fs *confinedfs.Root, tx *confinedfs.Transaction, ro
 	exists, _, err := tx.Exists(root)
 	if err != nil {
 		return err
-	}
-	if !exists && !nativehost.GenerationTargetExecutesOpenTofu(d.GenerationTarget) {
-		return nil
 	}
 	marked, _, err := tx.Exists(path.Join(root, MarkerFile))
 	if err != nil {

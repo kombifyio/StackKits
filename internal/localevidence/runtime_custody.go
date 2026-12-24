@@ -23,6 +23,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kombifyio/stackkits/foundation"
@@ -859,6 +860,10 @@ func validateBasementStepCA(directory string, owner OwnerCustody, joined *Joined
 	if err != nil {
 		return err
 	}
+	fit := digestStepCAKeyFit(encrypted, password, intermediateRaw)
+	if stepCAKeyFit.known(fit) {
+		return nil
+	}
 	parsed, err := pemutil.Parse(encrypted, pemutil.WithPassword(password))
 	if err != nil {
 		return errors.New("localevidence: Basement runtime step-ca intermediate key cannot be decrypted")
@@ -872,7 +877,43 @@ func validateBasementStepCA(directory string, owner OwnerCustody, joined *Joined
 	if publicErr != nil || privateErr != nil || !bytes.Equal(privatePublic, public) {
 		return errors.New("localevidence: Basement runtime step-ca intermediate key does not match its certificate")
 	}
+	stepCAKeyFit.remember(fit)
 	return nil
+}
+
+// stepCAKeyFit holds the last encrypted key, password and certificate that this
+// process found to fit together. Decrypting the key stretches its password on
+// purpose, about a tenth of a second and several times that on a small server,
+// and the identity signer checks the custody six times every half minute. The
+// caller still reads all files and verifies their MACs and the manifest each
+// time; only the same bytes are not decrypted again.
+var stepCAKeyFit rememberedFit
+
+type rememberedFit struct {
+	mu   sync.Mutex
+	last [sha256.Size]byte
+	set  bool
+}
+
+func (f *rememberedFit) known(digest [sha256.Size]byte) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.set && f.last == digest
+}
+
+func (f *rememberedFit) remember(digest [sha256.Size]byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.last, f.set = digest, true
+}
+
+func digestStepCAKeyFit(parts ...[]byte) [sha256.Size]byte {
+	hash := sha256.New()
+	for _, part := range parts {
+		sum := sha256.Sum256(part)
+		_, _ = hash.Write(sum[:])
+	}
+	return [sha256.Size]byte(hash.Sum(nil))
 }
 
 func writePrivateRuntimeFile(path string, content []byte) error {

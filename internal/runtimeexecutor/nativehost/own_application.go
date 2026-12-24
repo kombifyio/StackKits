@@ -262,8 +262,7 @@ func (r *OwnApplicationRuntime) Apply(ctx context.Context, b ownapplication.Bund
 			}
 		}
 	}
-	_, err = r.ops.ApplyWorkload(ctx, d)
-	return err
+	return r.ops.applyOwnApplication(ctx, d)
 }
 func (r *OwnApplicationRuntime) Read(ctx context.Context, b ownapplication.Bundle, logs bool) (json.RawMessage, error) {
 	d, err := OwnApplicationDeployment(b)

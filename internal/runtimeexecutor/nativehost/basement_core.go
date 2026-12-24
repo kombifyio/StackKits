@@ -4,12 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
@@ -129,15 +127,6 @@ type BasementCoreProject struct {
 	Health              []BasementCoreHealthExpectation
 }
 
-type BasementCoreApplyObservation struct {
-	ProjectRef         string `json:"projectRef"`
-	ArtifactDigest     string `json:"artifactDigest"`
-	OwnerRef           string `json:"ownerRef"`
-	PocketIDSubject    string `json:"pocketIdSubject"`
-	OwnerBindingDigest string `json:"ownerBindingDigest"`
-	Status             string `json:"status"`
-}
-
 type BasementCoreServiceObservation struct {
 	Ref         string `json:"ref"`
 	ImageRef    string `json:"imageRef"`
@@ -166,7 +155,6 @@ type BasementCoreVerifyObservation struct {
 }
 
 type BasementCoreOperations interface {
-	ApplyProject(context.Context, BasementCoreProject) (BasementCoreApplyObservation, error)
 	VerifyProject(context.Context, BasementCoreProject) (BasementCoreVerifyObservation, error)
 }
 
@@ -214,161 +202,6 @@ func basementClosedLocalCoreExecutionProfileForModule(moduleRef string) (closedL
 	default:
 		return closedLocalCoreExecutionProfile{}, false
 	}
-}
-
-type BasementCoreExecutor struct {
-	identity   runtimeexecutor.ExecutorIdentity
-	binding    LocalTargetBinding
-	authority  BasementCoreAuthority
-	operations BasementCoreOperations
-}
-
-func NewBasementCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority BasementCoreAuthority, operations BasementCoreOperations) *BasementCoreExecutor {
-	return &BasementCoreExecutor{identity: identity, binding: binding, authority: cloneBasementCoreAuthority(authority), operations: operations}
-}
-
-func (e *BasementCoreExecutor) Identity() runtimeexecutor.ExecutorIdentity { return e.identity }
-
-func (e *BasementCoreExecutor) Execute(ctx context.Context, request runtimeexecutor.ExecutionRequest) (runtimeexecutor.ExecutionOutcome, error) {
-	if ctx == nil {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core executor requires a context")
-	}
-	if e == nil || e.operations == nil || strings.TrimSpace(e.binding.SiteRef) == "" ||
-		strings.TrimSpace(e.binding.NodeRef) == "" || strings.TrimSpace(e.binding.ExecutionChannelRef) == "" ||
-		!validCoreHostBootstrapDigest(e.authority.ProviderContractHash) ||
-		!validCoreHostBootstrapDigest(e.authority.ModuleContractHash) {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core executor requires one explicit authenticated local authority")
-	}
-	if len(request.RuntimeTargets) != 1 {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core executor requires one exact runtime target")
-	}
-	profile, supported := basementClosedLocalCoreExecutionProfileForModule(request.RuntimeTargets[0].ModuleRef)
-	if !supported || len(e.authority.HealthContractHashes) != len(profile.healthSpecs) {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core executor does not support the selected local profile")
-	}
-	target, health, project, err := validateClosedLocalCoreRequest(request, e.binding, e.authority, profile)
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, err
-	}
-	applied, err := e.operations.ApplyProject(ctx, defensiveBasementCoreProject(project))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("apply exact Basement core project: %w", err)
-	}
-	if applied.ProjectRef != project.ProjectRef || applied.ArtifactDigest != project.ArtifactDigest ||
-		applied.OwnerRef == "" || applied.PocketIDSubject == "" ||
-		!validCoreHostBootstrapDigest(applied.OwnerBindingDigest) || applied.Status != "applied" {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core Apply observation does not prove the exact project, artifact, and owner binding")
-	}
-	verified, err := e.operations.VerifyProject(ctx, defensiveBasementCoreProject(project))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("verify exact Basement core project: %w", err)
-	}
-	if err := validateBasementCoreVerification(project, verified); err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, err
-	}
-	if applied.OwnerRef != verified.OwnerRef ||
-		applied.PocketIDSubject != verified.PocketIDSubject ||
-		applied.OwnerBindingDigest != verified.OwnerBindingDigest {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Basement core verification does not prove the applied owner binding")
-	}
-	evidence, err := json.Marshal(struct {
-		SchemaVersion string                        `json:"schemaVersion"`
-		Apply         BasementCoreApplyObservation  `json:"apply"`
-		Verify        BasementCoreVerifyObservation `json:"verify"`
-	}{SchemaVersion: "stackkit.basement-core-apply-evidence/v1", Apply: applied, Verify: verified})
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("marshal Basement core observation: %w", err)
-	}
-	sum := sha256.Sum256(evidence)
-	digest := "sha256:" + hex.EncodeToString(sum[:])
-	outcome := runtimeexecutor.ExecutionOutcome{
-		Runtime: []runtimeexecutor.RuntimeOutcome{{
-			RequirementID: target.RequirementID, InstanceRef: target.InstanceRef,
-			Status:            runtimeexecutor.RuntimeStatusApplied,
-			ObservationRef:    "runtime-observation://basement-core/" + target.InstanceRef,
-			ObservationDigest: digest,
-		}},
-		Health: make([]runtimeexecutor.HealthOutcome, len(health)),
-	}
-	for index, item := range health {
-		outcome.Health[index] = runtimeexecutor.HealthOutcome{
-			RequirementID: item.RequirementID, TargetRef: item.TargetRef,
-			Status:            runtimeexecutor.HealthStatusHealthy,
-			ObservationRef:    "health-observation://basement-core/" + item.RequirementID,
-			ObservationDigest: digest,
-		}
-	}
-	sort.Slice(outcome.Health, func(i, j int) bool {
-		return outcome.Health[i].RequirementID < outcome.Health[j].RequirementID
-	})
-	return outcome, nil
-}
-
-func cloneBasementCoreAuthority(authority BasementCoreAuthority) BasementCoreAuthority {
-	result := authority
-	result.HealthContractHashes = make(map[string]string, len(authority.HealthContractHashes))
-	for key, value := range authority.HealthContractHashes {
-		result.HealthContractHashes[key] = value
-	}
-	return result
-}
-
-func defensiveBasementCoreProject(project BasementCoreProject) BasementCoreProject {
-	project.Definition = append([]byte(nil), project.Definition...)
-	project.Services = append([]BasementCoreServiceExpectation(nil), project.Services...)
-	project.Health = append([]BasementCoreHealthExpectation(nil), project.Health...)
-	for index := range project.Health {
-		project.Health[index].ExpectedStatuses = append([]int(nil), project.Health[index].ExpectedStatuses...)
-	}
-	return project
-}
-
-func validateClosedLocalCoreRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority BasementCoreAuthority, profile closedLocalCoreExecutionProfile) (runtimeexecutor.RuntimeTarget, []runtimeexecutor.HealthTarget, BasementCoreProject, error) {
-	if len(request.RuntimeTargets) != 1 || len(request.AccessBindings) != 0 || len(request.HealthTargets) != len(profile.healthSpecs) {
-		return runtimeexecutor.RuntimeTarget{}, nil, BasementCoreProject{}, fmt.Errorf("%s requires exactly one runtime, %d health targets, and no access binding", profile.displayName, len(profile.healthSpecs))
-	}
-	target := request.RuntimeTargets[0]
-	contract := profile.rendererContract()
-	instanceRef := profile.unitRef + "-node-" + binding.NodeRef
-	artifactID := profile.artifactPrefix + instanceRef
-	if target.OwnerKind != "module" || target.OwnerRef != profile.moduleRef || target.OwnerVersion != "" ||
-		target.ProviderRef != profile.providerRef || target.ProviderContractHash != authority.ProviderContractHash ||
-		target.ModuleRef != profile.moduleRef || target.OwnerContractHash != authority.ModuleContractHash ||
-		target.ModuleContractHash != authority.ModuleContractHash || target.UnitRef != profile.unitRef ||
-		target.UnitContractHash != contract.ContractHash || target.RuntimeKind != "container" ||
-		target.RuntimeDelivery != "stackkit" || target.RuntimeEngine != "docker" ||
-		target.InstanceRef != instanceRef || target.WorkloadRef != profile.workloadRef ||
-		target.ImageRef != profile.imageRef || target.ImageDigest != profile.imageDigest ||
-		target.ExecutionChannelRef != binding.ExecutionChannelRef ||
-		!slices.Equal(target.SiteRefs, []string{binding.SiteRef}) ||
-		!slices.Equal(target.NodeRefs, []string{binding.NodeRef}) ||
-		len(target.DaemonBindings) != 0 || len(target.AccessCapabilities) != 0 ||
-		len(target.AccessBindingRefs) != 0 || len(target.BackupTargetCapabilities) != 0 ||
-		len(target.BackupTargetBindingRefs) != 0 || target.RuntimeAdapter != nil ||
-		!slices.Equal(target.ArtifactRefs, []string{artifactID}) {
-		return runtimeexecutor.RuntimeTarget{}, nil, BasementCoreProject{}, fmt.Errorf("runtime target is not the exact locally bound %s Compose contract", profile.displayName)
-	}
-	artifact, err := exactClosedLocalCoreArtifact(request.Artifacts, target, artifactID, contract.ContractHash, profile)
-	if err != nil {
-		return runtimeexecutor.RuntimeTarget{}, nil, BasementCoreProject{}, err
-	}
-	health, expectations, err := exactClosedLocalCoreHealth(request.HealthTargets, target, authority, profile)
-	if err != nil {
-		return runtimeexecutor.RuntimeTarget{}, nil, BasementCoreProject{}, err
-	}
-	// Owned-zone TinyAuth instances (platform-ko3uj5 slice 4) are part of
-	// the exact service set of the validated artifact.
-	services := slices.Concat(profile.serviceContracts(), architecturev2renderer.BasementCoreZoneServiceContracts(artifact.Content))
-	serviceExpectations := make([]BasementCoreServiceExpectation, len(services))
-	for index, service := range services {
-		serviceExpectations[index] = BasementCoreServiceExpectation(service)
-	}
-	return target, health, BasementCoreProject{
-		ModuleRef: profile.moduleRef, ProjectRef: instanceRef, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef,
-		ExecutionChannelRef: binding.ExecutionChannelRef, ArtifactID: artifact.ID,
-		ArtifactDigest: artifact.Digest, Definition: append([]byte(nil), artifact.Content...),
-		Services: serviceExpectations, Health: expectations,
-	}, nil
 }
 
 func exactClosedLocalCoreArtifact(artifacts []runtimeexecutor.Artifact, target runtimeexecutor.RuntimeTarget, artifactID, unitHash string, profile closedLocalCoreExecutionProfile) (runtimeexecutor.Artifact, error) {
@@ -499,5 +332,3 @@ func validateBasementCoreVerification(project BasementCoreProject, observation B
 	}
 	return nil
 }
-
-var _ runtimeexecutor.Executor = (*BasementCoreExecutor)(nil)

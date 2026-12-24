@@ -388,7 +388,7 @@ func readRootPreparation(tx *confinedfs.Transaction, root string) (rootPreparati
 	if err != nil {
 		return proof, err
 	}
-	if err := localevidence.VerifyOwnerExecutorState(tx.Name(), payload, proof.Signature); err != nil {
+	if err := localevidence.VerifyLocalOpenTofuRoot(tx.Name(), localevidence.OpenTofuRootPreparation, payload, proof.Signature); err != nil {
 		return proof, fmt.Errorf("authenticate root preparation: %w", err)
 	}
 	entries, err := tx.Walk(root)
@@ -459,7 +459,7 @@ func writeRootPreparation(tx *confinedfs.Transaction, view confinedfs.View, wher
 	if err != nil {
 		return err
 	}
-	proof.Signature, err = localevidence.SignOwnerExecutorState(tx.Name(), payload)
+	proof.Signature, err = localevidence.SignLocalOpenTofuRoot(tx.Name(), localevidence.OpenTofuRootPreparation, payload)
 	if err != nil {
 		return err
 	}

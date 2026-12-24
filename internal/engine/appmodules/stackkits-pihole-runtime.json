@@ -101,7 +101,8 @@
       "health": {
         "kind": "http",
         "path": "/admin/login",
-        "port": 8080
+        "port": 8080,
+        "startPeriod": "1m"
       },
       "resources": {
         "memoryLimit": "512m",

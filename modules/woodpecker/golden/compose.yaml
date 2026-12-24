@@ -117,6 +117,8 @@ services:
             traefik.http.routers.stackkit-dev-ci.tls.certresolver: stackkits
             traefik.http.services.stackkit-dev-ci.loadbalancer.server.port: "8000"
             traefik.http.services.stackkit-dev-ci.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 1m
 networks:
     stackkit-routing:
         name: stackkit-basement-core

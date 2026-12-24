@@ -16,7 +16,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
-	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 )
 
 // architectureV2MemberIdentitySummary is the Cloud member's sign-in from
@@ -77,26 +76,6 @@ func awaitArchitectureV2MemberIdentity(ctx context.Context, workspaceRoot string
 func architectureV2ModernPlan(plan generationartifact.VerifiedPlan) bool {
 	kitSlug, _, err := architectureV2LocalVerifyIdentity(plan)
 	return err == nil && kitSlug == productkits.Modern
-}
-
-// requireArchitectureV2MemberTarget refuses the OpenTofu targets on a fleet
-// member: in Apply before anything on the host changes, in live Verify before
-// the lookup of an Apply result such a member cannot have. The key of their
-// encrypted state is derived from the Owner key, and every new root needs an
-// Owner-signed preparation receipt. A member holds neither, and its closed set
-// of signing domains has none for executor state.
-func requireArchitectureV2MemberTarget(wd string, plan generationartifact.VerifiedPlan) error {
-	if !architectureV2WorkspaceIsMember(wd) {
-		return nil
-	}
-	target, err := upgradelifecycle.GenerationTargetForPlan(plan)
-	if err != nil {
-		return err
-	}
-	if nativehost.GenerationTargetExecutesOpenTofu(target) {
-		return fmt.Errorf("member_opentofu_custody_missing: a fleet member cannot run generation target %q yet: OpenTofu state and root receipts need Owner custody, which a member never holds; only target compose runs here", target)
-	}
-	return nil
 }
 
 // verifyArchitectureV2ModernState verifies this node of a Modern Homelab

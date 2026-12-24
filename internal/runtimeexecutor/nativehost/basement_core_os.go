@@ -139,56 +139,6 @@ func NewOSBasementCoreOperations(workspaceRoot string) (BasementCoreOperations, 
 	}, nil
 }
 
-func (o *osBasementCoreOperations) ApplyProject(ctx context.Context, project BasementCoreProject) (BasementCoreApplyObservation, error) {
-	var bindingErr error
-	project.Definition, bindingErr = bindKopiaApplicationHostPaths(ctx, o.workspaceRoot, project.SiteRef, project.NodeRef, project.Definition)
-	if bindingErr != nil {
-		return BasementCoreApplyObservation{}, bindingErr
-	}
-	if err := o.ready(ctx); err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	if _, ok := basementCoreProjectProfile(project); !ok {
-		return BasementCoreApplyObservation{}, errors.New("Basement core operations do not support the selected local profile")
-	}
-	if err := verifyFullLocalCoreDNS(o.workspaceRoot, project.Definition); err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	preparation, err := o.prepareApply()
-	if err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	joined := basementCoreJoined(o.workspaceRoot)
-	if !joined {
-		if err := pocketidruntime.PrepareApply(ctx, o.workspaceRoot, "stackkit-basement-core", project.Definition); err != nil {
-			return BasementCoreApplyObservation{}, err
-		}
-	}
-	composePath, err := o.persistCompose(project)
-	if err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	environment, err := o.environment()
-	if err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	if err := o.prepareSignInZones(ctx, project.Definition, composePath, environment); err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	if _, err := o.runner.Run(ctx, basementCoreComposeArgs(composePath, "up"), filepath.Dir(composePath), environment); err != nil {
-		return BasementCoreApplyObservation{}, fmt.Errorf("local Docker Compose Apply did not complete: %w", err)
-	}
-	binding, err := o.completeApply(ctx, composePath, environment, preparation)
-	if err != nil {
-		return BasementCoreApplyObservation{}, err
-	}
-	return BasementCoreApplyObservation{
-		ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest,
-		OwnerRef: binding.OwnerRef, PocketIDSubject: binding.PocketIDSubject,
-		OwnerBindingDigest: localevidence.OwnerRuntimeBindingDigest(binding), Status: "applied",
-	}, nil
-}
-
 // basementApplyPreparation records the pre-Compose steps whose follow-up
 // runs after the project is up.
 type basementApplyPreparation struct {
@@ -197,8 +147,8 @@ type basementApplyPreparation struct {
 	recreateServer  bool
 }
 
-// prepareSignInZones runs before any Compose `up` of a Basement core (native
-// Apply and the OpenTofu executor alike, platform-ko3uj5 slice 4). The LAN
+// prepareSignInZones runs before the Compose `up` of a Basement core
+// (platform-ko3uj5 slice 4). The LAN
 // resolver answers the sign-in host, every owned zone and every other home-only
 // host with this node, so
 // step-ca issues their Owner CA certificates and LAN sign-in works offline;
@@ -608,37 +558,6 @@ func (o *osBasementCoreOperations) ready(ctx context.Context) error {
 		return errors.New("Basement core operations are not initialized")
 	}
 	return nil
-}
-
-func (o *osBasementCoreOperations) persistCompose(project BasementCoreProject) (string, error) {
-	runtimeDir := filepath.Join(o.workspaceRoot, ".stackkit", "runtime", "basement-core")
-	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
-		return "", fmt.Errorf("create private Basement runtime directory: %w", err)
-	}
-	if err := os.Chmod(runtimeDir, 0o700); err != nil {
-		return "", fmt.Errorf("restrict private Basement runtime directory: %w", err)
-	}
-	root, err := confinedfs.Open(runtimeDir)
-	if err != nil {
-		return "", fmt.Errorf("open private Basement runtime directory: %w", err)
-	}
-	defer func() { _ = root.Close() }()
-	view, err := root.View(".")
-	if err != nil {
-		return "", fmt.Errorf("bind private Basement runtime directory: %w", err)
-	}
-	result, err := view.WriteAtomic0600("compose.yaml", project.Definition)
-	if err != nil {
-		return "", fmt.Errorf("atomically persist Basement core Compose definition: %w", err)
-	}
-	if !result.Installed || !result.FileSynced {
-		return "", errors.New("Basement core Compose persistence did not prove an installed private artifact")
-	}
-	target := filepath.Join(runtimeDir, "compose.yaml")
-	if err := restrictBasementRuntimeFile(target); err != nil {
-		return "", fmt.Errorf("restrict Basement core Compose artifact: %w", err)
-	}
-	return target, nil
 }
 
 func (o *osBasementCoreOperations) environment() ([]string, error) {

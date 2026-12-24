@@ -18,7 +18,11 @@ host inside the `dev-workbench` workload.
   `runtimeArgs: ["--network=host"]`; host preflight and compiler admission
   fail closed if absent.
 - Served only over a private HTTPS route behind Kit-Traefik + `forward-auth`
-  (`local` or `remote-private`, never `public`).
+  (`local` or `remote-private`, never `public`). The Owner opens it from the
+  Homelab Hub on a connected device and signs in with the Homelab passkey.
+- OpenCode's own password is minted on the server and presented by the Access
+  Gate. Nobody enters it; do not look for one in the container log and do not
+  set `OPENCODE_PASSWORD` by hand.
 - Backup covers persistent state (`/var/lib/opencode`) and coding workspace
   (`/workspace`); `/var/cache/opencode` is explicitly excluded (`backup: false`).
 

@@ -61,6 +61,8 @@ services:
             traefik.http.routers.stackkit-smart-home-esphome.tls.certresolver: stackkits
             traefik.http.services.stackkit-smart-home-esphome.loadbalancer.server.port: "6052"
             traefik.http.services.stackkit-smart-home-esphome.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 1m
 networks:
     esphome-internal:
         internal: true

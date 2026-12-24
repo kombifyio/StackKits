@@ -23,8 +23,8 @@ import (
 var loadAdvancedDriftLayout = loadCurrentAdvancedDriftLayout
 
 // loadCurrentAdvancedDriftLayout renders the verified plan and derives the
-// local host layout (Site and node of the Owner custody binding; a one-host
-// graph needs neither).
+// local host layout (Site and node of the local Owner or member custody; a
+// one-host graph needs neither).
 func loadCurrentAdvancedDriftLayout(
 	ctx context.Context, workspace string, observation architectureV2DriftObservation,
 ) (terramatehost.Layout, error) {
@@ -39,9 +39,10 @@ func loadCurrentAdvancedDriftLayout(
 	if err != nil {
 		return terramatehost.Layout{}, fmt.Errorf("render the verified plan for per-stack drift: %w", err)
 	}
+	// A Fleet member holds no Owner custody; its own binding names its host.
 	var siteRef, nodeRef string
-	if owner, err := localevidence.LoadOwnerCustody(workspace); err == nil {
-		siteRef, nodeRef = owner.Binding.SiteRef, owner.Binding.NodeRef
+	if signer, err := localevidence.LoadLocalSigner(workspace); err == nil {
+		siteRef, nodeRef = signer.Binding.SiteRef, signer.Binding.NodeRef
 	}
 	return terramatehost.PlanFromArtifacts(rendered.Artifacts(), siteRef, nodeRef)
 }
@@ -96,6 +97,9 @@ func admitCurrentDrift(ctx context.Context, workspace, specPath string) (context
 	}
 	target, err := upgradelifecycle.GenerationTargetForPlan(plan)
 	if err != nil {
+		return ctx, nil, err
+	}
+	if plan, err = architectureV2LocalPlan(workspace, plan); err != nil {
 		return ctx, nil, err
 	}
 	expected, err := expectedArchitectureV2OpenTofuStateRoots(workspace, plan, target)

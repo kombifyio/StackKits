@@ -21,8 +21,8 @@ type productOpenTofuFactory struct {
 
 // NewProductOpenTofuRegistrations binds the OpenTofu unit of every listed
 // module to the standard OpenTofu executor. Selectors are exact per module
-// because the registry matches whole selectors; the native Compose
-// registrations keep the compose unit of the same modules (S-F fallback).
+// because the registry matches whole selectors. The compose unit of the same
+// modules has no registration, so a compose plan is not applied.
 func NewProductOpenTofuRegistrations(runtimeVersion string, runtime opentofu.Runtime, modules []opentofu.ModuleBinding) ([]ProductRuntimeOwnerRegistration, error) {
 	if runtimeVersion == "" || runtimeVersion != strings.TrimSpace(runtimeVersion) ||
 		strings.TrimSpace(runtime.WorkspaceRoot) == "" || nilProductRuntimeOwnerValue(runtime.Native) || len(modules) == 0 {
@@ -50,9 +50,8 @@ func NewProductOpenTofuRegistrations(runtimeVersion string, runtime opentofu.Run
 
 // WithProductOpenTofuContractRoot gives one local native owner registration
 // (Cloud public edge, federation link, bridge origin mTLS) its OpenTofu
-// contract root under the opentofu and terramate targets. The selector,
-// execution mode, and compensation stay the native registration's; under
-// the compose target the prepared executor is the native one.
+// contract root. The selector, execution mode, and compensation stay the
+// native registration's.
 func WithProductOpenTofuContractRoot(registration ProductRuntimeOwnerRegistration, runtime opentofu.Runtime) (ProductRuntimeOwnerRegistration, error) {
 	if nilProductRuntimeOwnerFactory(registration.Factory) || registration.Execution == ProductRuntimeOwnerExecutionRemoteOnly ||
 		strings.TrimSpace(runtime.WorkspaceRoot) == "" {

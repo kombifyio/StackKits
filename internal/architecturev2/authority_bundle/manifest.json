@@ -4,7 +4,7 @@
     "compute-tier-fits.json": "sha256:a2968e925bab4e62fb6c01f082eb70a56efd7b42929eff6e377ceed7cdf9d669",
     "definitions/basement-kit.json": "sha256:d89a31f386bd5b476e3bc39e8b5114667e04e38b5c81580c03c6a07a4e5d387b",
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
-    "definitions/modern-homelab.json": "sha256:3c0c860c20b758de41358eac61fd8944d9318dde07f4fc2b33f504cd1c1c3da6",
+    "definitions/modern-homelab.json": "sha256:dfccfe468f73c98c2d0666e95b8171cb376149aaaa8d7a92cd5886a7ad43241f",
     "neutral-image-profiles.json": "sha256:bfcdcf1cd7520aaf9df38149cff9dd88f435f088b9313e212056959e9fae6780",
     "operations.json": "sha256:8bfb9a1eb8adc9e52c4b1e09cd3f6795676b4b12bbd34b233ec0bf4308a2b72c"
   },

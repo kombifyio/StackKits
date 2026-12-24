@@ -115,20 +115,18 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 	if options.inventoryPath != "" {
 		return inventory, false, nil
 	}
-	if architectureV2WorkspaceIsMember(wd) {
+	member := architectureV2WorkspaceIsMember(wd)
+	if member && !options.retainMeasuredCapacity {
 		// A member never re-measures facts into the shared Inventory, so the
 		// admitted document is already the stable projection.
 		return inventory, false, nil
-	}
-	nodeRef, _, err := localInventoryNode(wd, rawSpec, options)
-	if err != nil {
-		return nil, false, err
 	}
 	var snapshot struct {
 		Source struct {
 			Inventory struct {
 				Document struct {
-					Nodes map[string]map[string]any `json:"nodes"`
+					Nodes             map[string]map[string]any `json:"nodes"`
+					ExecutionChannels map[string]map[string]any `json:"executionChannels"`
 				} `json:"document"`
 			} `json:"inventory"`
 		} `json:"source"`
@@ -140,35 +138,43 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 	if err != nil {
 		return nil, false, err
 	}
-	nodes, _ := document["nodes"].(map[string]any)
-	node, _ := nodes[nodeRef].(map[string]any)
-	recorded := snapshot.Source.Inventory.Document.Nodes[nodeRef]
-	if len(recorded) == 0 {
-		return inventory, false, nil
-	}
 	changed := false
-	for fact := range node {
-		if _, known := recorded[fact]; !known {
-			delete(node, fact)
-			changed = true
+	if !member {
+		nodeRef, _, err := localInventoryNode(wd, rawSpec, options)
+		if err != nil {
+			return nil, false, err
 		}
-	}
-	if options.retainMeasuredCapacity {
-		for _, fact := range measuredCapacityFacts {
-			previous, recordedFact := recorded[fact]
-			current, measured := node[fact]
-			// The plan records JSON numbers, the Inventory YAML integers.
-			if recordedFact && measured && fmt.Sprint(current) != fmt.Sprint(previous) {
-				node[fact] = previous
+		nodes, _ := document["nodes"].(map[string]any)
+		node, _ := nodes[nodeRef].(map[string]any)
+		recorded := snapshot.Source.Inventory.Document.Nodes[nodeRef]
+		if len(recorded) > 0 {
+			for fact := range node {
+				if _, known := recorded[fact]; !known {
+					delete(node, fact)
+					changed = true
+				}
+			}
+			if options.retainMeasuredCapacity {
+				for _, fact := range measuredCapacityFacts {
+					previous, recordedFact := recorded[fact]
+					current, measured := node[fact]
+					// The plan records JSON numbers, the Inventory YAML integers.
+					if recordedFact && measured && fmt.Sprint(current) != fmt.Sprint(previous) {
+						node[fact] = previous
+						changed = true
+					}
+				}
+			}
+			capacity, _ := node["storageCapacity"].(map[string]any)
+			previous, _ := recorded["storageCapacity"].(map[string]any)
+			previousFree, exists := previous["freeGiB"]
+			if exists && capacity != nil && capacity["sourceRef"] == previous["sourceRef"] && capacity["path"] == previous["path"] && capacity["freeGiB"] != previousFree {
+				capacity["freeGiB"] = previousFree
 				changed = true
 			}
 		}
 	}
-	capacity, _ := node["storageCapacity"].(map[string]any)
-	previous, _ := recorded["storageCapacity"].(map[string]any)
-	previousFree, exists := previous["freeGiB"]
-	if exists && capacity != nil && capacity["sourceRef"] == previous["sourceRef"] && capacity["path"] == previous["path"] && capacity["freeGiB"] != previousFree {
-		capacity["freeGiB"] = previousFree
+	if options.retainMeasuredCapacity && retainRecordedExecutionChannelDigests(document, snapshot.Source.Inventory.Document.ExecutionChannels) {
 		changed = true
 	}
 	if !changed {
@@ -176,6 +182,56 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 	}
 	encoded, err := json.Marshal(document)
 	return encoded, err == nil, err
+}
+
+// retainRecordedExecutionChannelDigests keeps the plan-recorded operations
+// executable digest for remove/verify plan-identity comparison when the Guard
+// refreshed only executableSha256 after an update. Any change in channelRef,
+// siteRef, nodeRef, contract fields or executable path is left untouched so
+// resolution verification still refuses it.
+func retainRecordedExecutionChannelDigests(document map[string]any, recordedChannels map[string]map[string]any) bool {
+	currentChannels, _ := document["executionChannels"].(map[string]any)
+	if len(currentChannels) == 0 || len(recordedChannels) == 0 {
+		return false
+	}
+	changed := false
+	for channelRef, rawCurrent := range currentChannels {
+		curChannel, _ := rawCurrent.(map[string]any)
+		recChannel := recordedChannels[channelRef]
+		if curChannel == nil || recChannel == nil {
+			continue
+		}
+		sameIdentity := true
+		for _, field := range []string{"apiVersion", "kind", "channelRef", "siteRef", "nodeRef", "operationClass"} {
+			curVal, curOK := curChannel[field].(string)
+			recVal, recOK := recChannel[field].(string)
+			if !curOK || !recOK || curVal == "" || curVal != recVal {
+				sameIdentity = false
+				break
+			}
+		}
+		if !sameIdentity {
+			continue
+		}
+		curProc, _ := curChannel["operationsProcess"].(map[string]any)
+		recProc, _ := recChannel["operationsProcess"].(map[string]any)
+		if curProc == nil || recProc == nil {
+			continue
+		}
+		curExec, curExecOK := curProc["executable"].(string)
+		recExec, recExecOK := recProc["executable"].(string)
+		if !curExecOK || !recExecOK || curExec == "" || curExec != recExec {
+			continue
+		}
+		curDigest, curDigestOK := curProc["executableSha256"].(string)
+		recDigest, recDigestOK := recProc["executableSha256"].(string)
+		if !curDigestOK || !recDigestOK || curDigest == "" || recDigest == "" || curDigest == recDigest {
+			continue
+		}
+		curProc["executableSha256"] = recDigest
+		changed = true
+	}
+	return changed
 }
 
 // inventoryForPersistedGeneration applies inventoryForGeneratedPlan for

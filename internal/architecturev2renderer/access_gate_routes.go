@@ -266,6 +266,11 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			next.AppAccessHome = accessgatetable.AppCredentialRouter(route.ModuleRef) && isHomeCoreModule(unit.ModuleID()) &&
 				next.Privilege == accessgatetable.PrivilegeUser && next.IngressAuth == accessgatetable.IngressForwardAuth &&
 				(next.Authentication == accessgatetable.AuthenticationHuman || next.Authentication == accessgatetable.AuthenticationHumanDevice)
+			next.ApplicationTool = next.Privilege == accessgatetable.PrivilegeAdmin && next.IngressAuth == accessgatetable.IngressForwardAuth &&
+				next.Authentication == accessgatetable.AuthenticationHumanDevice && accessgatetable.ApplicationToolPage(route.ModuleRef)
+			if next.ApplicationTool {
+				next.ApplicationSignIn = accessgatetable.ApplicationToolSignIn(route.ModuleRef)
+			}
 			duplicate := false
 			for _, existing := range table.Routes {
 				if existing.Host == next.Host && existing.Path == next.Path && !existing.ExactPath {

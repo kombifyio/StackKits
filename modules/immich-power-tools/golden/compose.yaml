@@ -70,6 +70,8 @@ services:
             traefik.http.routers.stackkit-photos-tools.tls.certresolver: stackkits
             traefik.http.services.stackkit-photos-tools.loadbalancer.server.port: "3000"
             traefik.http.services.stackkit-photos-tools.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 1m
 networks:
     immich-power-tools-internal:
         internal: true

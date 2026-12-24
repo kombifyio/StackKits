@@ -329,6 +329,8 @@ func (j *ProductApplyFileJournal) LoadAppliedRuntimeRequest(ctx context.Context,
 	return runtimeexecutor.CloneExecutionRequest(capsule.Shared), nil
 }
 
+var errProductApplyRecoveryAbsent = errors.New("Product Apply recovery capsule does not exist")
+
 // readProductApplyRecovery returns the private capsule bytes stored for one
 // request digest, without interpreting them.
 func (j *ProductApplyFileJournal) readProductApplyRecovery(ctx context.Context, requestDigest string) (recoveryPath string, data []byte, returnErr error) {
@@ -363,7 +365,7 @@ func (j *ProductApplyFileJournal) readProductApplyRecovery(ctx context.Context, 
 		return "", nil, err
 	}
 	if !exists {
-		return "", nil, errors.New("Product Apply recovery capsule does not exist")
+		return "", nil, errProductApplyRecoveryAbsent
 	}
 	data, info, err := transaction.ReadStableBounded(recoveryPath, productApplyRecoveryMaxBytes)
 	if err != nil {

@@ -77,7 +77,7 @@ func VerifyAppliedStandaloneComposeWorkloads(
 	ctx context.Context,
 	request runtimeexecutor.ExecutionRequest,
 	binding LocalTargetBinding,
-	operations SelectedPaaSWorkloadOperations,
+	operations SelectedPaaSWorkloadObserver,
 ) ([]StandaloneComposeWorkloadVerifyObservation, error) {
 	if ctx == nil || operations == nil {
 		return nil, errors.New("standalone Compose workload verification requires a context and operations owner")
@@ -98,7 +98,7 @@ func VerifyAppliedCoolifyWorkloads(
 	ctx context.Context,
 	request runtimeexecutor.ExecutionRequest,
 	binding LocalTargetBinding,
-	operations SelectedPaaSWorkloadOperations,
+	operations SelectedPaaSWorkloadObserver,
 ) ([]StandaloneComposeWorkloadVerifyObservation, error) {
 	if ctx == nil || operations == nil {
 		return nil, errors.New("Coolify workload verification requires a context and operations owner")
@@ -112,7 +112,7 @@ func VerifyAppliedCoolifyWorkloads(
 	return verifySelectedPaaSDeployments(ctx, deployments, operations)
 }
 
-func verifySelectedPaaSDeployments(ctx context.Context, deployments []SelectedPaaSWorkloadDeployment, operations SelectedPaaSWorkloadOperations) ([]StandaloneComposeWorkloadVerifyObservation, error) {
+func verifySelectedPaaSDeployments(ctx context.Context, deployments []SelectedPaaSWorkloadDeployment, operations SelectedPaaSWorkloadObserver) ([]StandaloneComposeWorkloadVerifyObservation, error) {
 	validate := ValidateSelectedPaaSWorkloadObservation
 	if validator, ok := operations.(SelectedPaaSWorkloadObservationValidator); ok {
 		validate = validator.ValidateWorkloadObservation

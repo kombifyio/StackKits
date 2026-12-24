@@ -24,6 +24,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 )
 
 // The backup protects what runs on this node, and the last Apply the owner
@@ -481,7 +482,10 @@ func (r *nativeV2RetainedApply) runtimeAdapter(id string) (runtimeexecutor.Runti
 func verifyRetainedBackupRuntime(ctx context.Context, current nativeV2BackupAuthority) (backuplifecycle.RestoreVerification, error) {
 	definition := []byte(nil)
 	for _, artifact := range current.Retained.artifacts {
-		if artifact.ModuleRef != current.Policy.Source.CoreModuleRef || artifact.Kind != "compose" ||
+		// The opentofu and terramate targets carry the Core Compose project
+		// inside its root configuration.
+		root := (artifact.Kind == opentofu.UnitRef || artifact.Kind == opentofu.TerramateUnitRef) && path.Base(artifact.OutputRef) == opentofu.ConfigFile
+		if artifact.ModuleRef != current.Policy.Source.CoreModuleRef || artifact.Kind != "compose" && !root ||
 			!current.Retained.onOwnerNode(artifact.SiteRefs, artifact.NodeRefs) {
 			continue
 		}
@@ -489,6 +493,13 @@ func verifyRetainedBackupRuntime(ctx context.Context, current nativeV2BackupAuth
 			return backuplifecycle.RestoreVerification{}, errors.New("the last Apply has more than one core Compose project for this server")
 		}
 		definition = artifact.Content
+		if root {
+			payload, err := architecturev2renderer.ExtractComposePayload(artifact.Content)
+			if err != nil {
+				return backuplifecycle.RestoreVerification{}, fmt.Errorf("read the core Compose project of the last Apply: %w", err)
+			}
+			definition = payload
+		}
 	}
 	if definition == nil {
 		return backuplifecycle.RestoreVerification{}, errors.New("the last Apply has no core Compose project for this server")

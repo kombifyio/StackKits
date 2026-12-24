@@ -163,22 +163,27 @@ var (
 )
 
 // writeDenialPage answers a refused navigation and reports whether it did.
-func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status int, reason Reason) bool {
+// With reopen the page loads its own address again at once.
+func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status int, reason Reason, reopen bool) bool {
 	kind, language := denialPageKind(reason), PersonLanguage(header.Get("Accept-Language"))
+	if reopen {
+		kind = "wait"
+	}
 	text := denialPageTexts[kind][language]
 	hub, _ := g.hubURL()
-	reload := 0
-	if kind == "wait" {
-		reload = 4
-		if status == http.StatusTooManyRequests {
-			reload = 30
-		}
+	reload := ""
+	switch {
+	case reopen:
+		reload = "0"
+	case kind == "wait" && status == http.StatusTooManyRequests:
+		reload = "30"
+	case kind == "wait":
+		reload = "4"
 	}
 	var page bytes.Buffer
 	if err := denialPageTemplate.Execute(&page, struct {
-		Language, Title, Text, Hub, Button, Reason string
-		Reload                                     int
-		Style                                      template.CSS
+		Language, Title, Text, Hub, Button, Reason, Reload string
+		Style                                              template.CSS
 	}{language, text.Title, text.Text, hub, denialPageButton[language], string(reason), reload, template.CSS(denialPageStyle)}); err != nil { //nolint:gosec // A constant of this package.
 		return false
 	}

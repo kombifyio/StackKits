@@ -19,9 +19,8 @@ var contractRefPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,254}$`)
 
 // ContractRootExecutor gives a native owner that has no Compose project (the
 // Cloud public edge, the Modern federation link, and the bridge origin mTLS
-// owner) a Terramate-visible OpenTofu root. Under the compose target it is
-// the native executor, byte for byte. Under opentofu and terramate the native
-// owner operation runs first, unchanged; after it succeeds the executor
+// owner) a Terramate-visible OpenTofu root. The native owner operation runs
+// first; after it succeeds the executor
 // writes .stackkit/runtime/modules/<moduleRef>/opentofu/main.tf, a root with
 // one terraform_data resource whose triggers_replace is the digest of the
 // owner's contract artifact, and applies it, so OpenTofu state records the
@@ -45,8 +44,8 @@ func (e *ContractRootExecutor) Identity() runtimeexecutor.ExecutorIdentity {
 	return e.native.Identity()
 }
 
-// Execute runs the native owner and, under an OpenTofu target, records its
-// applied contract in the owner's contract root.
+// Execute runs the native owner and records its applied contract in the
+// owner's contract root.
 func (e *ContractRootExecutor) Execute(ctx context.Context, request runtimeexecutor.ExecutionRequest) (_ runtimeexecutor.ExecutionOutcome, returnErr error) {
 	if e == nil || e.native == nil {
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("OpenTofu contract root executor is not initialized")
@@ -55,8 +54,8 @@ func (e *ContractRootExecutor) Execute(ctx context.Context, request runtimeexecu
 	if err != nil {
 		return runtimeexecutor.ExecutionOutcome{}, err
 	}
-	if !nativehost.GenerationTargetExecutesOpenTofu(generationTarget) {
-		return e.native.Execute(ctx, request)
+	if err := RequireAppliedGenerationTarget(generationTarget); err != nil {
+		return runtimeexecutor.ExecutionOutcome{}, err
 	}
 	if strings.TrimSpace(e.runtime.WorkspaceRoot) == "" || len(request.RuntimeTargets) != 1 {
 		return runtimeexecutor.ExecutionOutcome{}, errors.New("OpenTofu contract root requires a workspace and exactly one runtime target")

@@ -230,8 +230,12 @@ func runDriftDetect(cmd *cobra.Command, _ []string) (retErr error) {
 				return attachErr
 			}
 			startedAt := time.Now().UTC()
-			runs, beginErr := beginArchitectureV2ApplicationLifecycles(
-				workspace, observation.Plan, "drift", "stackkit.drift", "", startedAt,
+			scoped, scopeErr := architectureV2LocalPlan(workspace, observation.Plan)
+			if scopeErr != nil {
+				return scopeErr
+			}
+			runs, beginErr := beginArchitectureV2HostApplicationLifecycles(
+				workspace, observation.Plan, scoped, "drift", "stackkit.drift", startedAt, false,
 			)
 			if beginErr != nil {
 				return beginErr

@@ -99,9 +99,12 @@ cat .stackkit/access.json
 ```
 
 `init` defaults to `basement-kit`. `prepare` remains an optional host-conformance
-step. `plan` is used only when the selected Product Apply executor is OpenTofu:
-Basement Kit and Cloud Kit default to the `opentofu` target (ADR-0045), while Modern
-Homelab still defaults to `compose`, which executes Compose directly. The
+step. Every kit defaults to the `opentofu` target (ADR-0045), and `apply` runs
+the `opentofu` and `terramate` targets only. A StackSpec that still names
+`compose` is refused by `generate` and `apply` with
+`generation_target_not_applied` before anything changes; set
+`generation.target: opentofu`, then run both again. Reading, backing up,
+restoring and removing such a homelab keep working. The
 local Owner/admin is bootstrapped by the Basement one-liner without a kombify
 Cloud account. On the current public native-v2 line, the access summary and
 bounded logs are the first post-install evidence; `status` and HTTP `verify` remain follow-up runtime gaps.

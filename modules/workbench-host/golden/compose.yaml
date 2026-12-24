@@ -53,18 +53,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-dev-workbench-tool-frame.headers.customresponseheaders.X-Frame-Options: SAMEORIGIN
             traefik.http.routers.stackkit-dev-workbench-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-dev-workbench-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-workbench-kombify-session.middlewares: stackkit-access-gate-lan-session@docker,stackkit-dev-workbench-tool-frame@docker
             traefik.http.routers.stackkit-dev-workbench-kombify-session.priority: "1400"
             traefik.http.routers.stackkit-dev-workbench-kombify-session.rule: Host(`dev-workbench.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
             traefik.http.routers.stackkit-dev-workbench-kombify-session.service: stackkit-dev-workbench
             traefik.http.routers.stackkit-dev-workbench-kombify-session.tls: "true"
             traefik.http.routers.stackkit-dev-workbench-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-dev-workbench-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-workbench-remote.middlewares: stackkit-dev-workbench-tool-frame@docker
             traefik.http.routers.stackkit-dev-workbench-remote.rule: Host(`dev-workbench.home.example`)
             traefik.http.routers.stackkit-dev-workbench-remote.service: stackkit-dev-workbench
             traefik.http.routers.stackkit-dev-workbench.entrypoints: websecure
-            traefik.http.routers.stackkit-dev-workbench.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-workbench.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker,stackkit-dev-workbench-tool-frame@docker
             traefik.http.routers.stackkit-dev-workbench.rule: Host(`dev-workbench.home.example`)
             traefik.http.routers.stackkit-dev-workbench.tls: "true"
             traefik.http.routers.stackkit-dev-workbench.tls.certresolver: stackkits

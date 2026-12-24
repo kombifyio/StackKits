@@ -149,6 +149,23 @@ class KombifyClient:
             self._conversations.popitem(last=False)
         return body["id"]
 
+    async def async_warm_up(self, conversation_id: str) -> None:
+        """Let the Companion get ready while the person is still speaking.
+
+        Only the id of a conversation kombify already knows goes out, nothing the person says. For a new conversation
+        only the sign-in is renewed if it is due: the warm-up helps the conversation it names, and opening one here would
+        leave an empty one in the person's list whenever nothing is understood. A failure changes nothing, since the
+        request itself meets and reports it.
+        """
+        try:
+            if session_id := self._conversations.get(conversation_id):
+                body = {"threadId": session_id, "sessionId": session_id}
+                await self.async_json("POST", "/ag-ui/workbench-orchestrator/warmup", body)
+            else:
+                await self._auth.async_token()
+        except KombifyError as err:
+            _LOGGER.debug("The Companion was not warmed up: %s", err.code)
+
     async def async_converse(self, text: str, conversation_id: str, language: str) -> AsyncIterator[str]:
         """Ask the Companion and stream its answer.
 

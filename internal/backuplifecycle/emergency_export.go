@@ -13,8 +13,10 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"filippo.io/age"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
@@ -39,6 +41,19 @@ type EmergencySource struct {
 	// Excludes lists regenerable cache subtrees ("/"-separated, relative to
 	// Path) that the contract leaves out; the manifest keeps them visible.
 	Excludes []string `json:"excludes,omitempty"`
+	// ImageLinks are the links into the application image found in this source,
+	// sorted by path. The image's own start creates them; they carry no
+	// application data, so the archive leaves them out and the manifest names them.
+	ImageLinks []EmergencyImageLink `json:"imageLinks,omitempty"`
+	// mountTargets are the container paths the application has something mounted
+	// on. Without them no link is an image link and every link fails the export.
+	mountTargets []string
+}
+
+// EmergencyImageLink is one omitted link, relative to its source.
+type EmergencyImageLink struct {
+	Path   string `json:"path"`
+	Target string `json:"target"`
 }
 
 type EmergencyEntry struct {
@@ -138,12 +153,13 @@ func ExportEmergency(ctx context.Context, input EmergencyExportInput) (Emergency
 			}
 			compressed := gzip.NewWriter(encrypted)
 			archive := tar.NewWriter(compressed)
-			for sourceIndex, source := range manifest.Sources {
+			for sourceIndex := range manifest.Sources {
+				source := &manifest.Sources[sourceIndex]
 				if source.Coverage != "included" {
 					continue
 				}
 				if files, exists := input.memorySources[sourceIndex]; exists {
-					if err := archiveEmergencyMemorySource(archive, source, files, &manifest); err != nil {
+					if err := archiveEmergencyMemorySource(archive, *source, files, &manifest); err != nil {
 						return err
 					}
 					continue
@@ -262,7 +278,7 @@ func withEmergencyTarget(target string, write func(*confinedfs.Transaction, stri
 	return err
 }
 
-func archiveEmergencySource(ctx context.Context, archive *tar.Writer, source EmergencySource, manifest *EmergencyManifest) error {
+func archiveEmergencySource(ctx context.Context, archive *tar.Writer, source *EmergencySource, manifest *EmergencyManifest) error {
 	// Hold the source's parent so a file and a directory use the same strict
 	// no-symlink traversal; links, sockets and devices fail rather than vanish.
 	root, err := confinedfs.Open(filepath.Dir(source.Path))
@@ -280,19 +296,29 @@ func archiveEmergencySource(ctx context.Context, archive *tar.Writer, source Eme
 	for _, exclude := range source.Excludes {
 		excluded[path.Join(name, exclude)] = struct{}{}
 	}
+	view, err := root.View(".")
+	if err != nil {
+		return err
+	}
+	source.ImageLinks = nil
 	entries, err := tx.WalkExcluding(name, func(entry string) bool {
-		_, skip := excluded[entry]
-		return skip
+		if _, skip := excluded[entry]; skip || len(source.mountTargets) == 0 {
+			return skip
+		}
+		// Anything that is not a readable link goes on to the strict traversal.
+		target, err := view.Readlink(entry)
+		if err != nil || !emergencyImageLinkTarget(target, source.mountTargets) {
+			return false
+		}
+		source.ImageLinks = append(source.ImageLinks, EmergencyImageLink{Path: strings.TrimPrefix(entry, name+"/"), Target: target})
+		return true
 	})
 	if err != nil {
 		return err
 	}
+	slices.SortFunc(source.ImageLinks, func(a, b EmergencyImageLink) int { return strings.Compare(a.Path, b.Path) })
 	if len(entries) > maxEmergencyEntries-len(manifest.Entries) {
 		return errors.New("too many emergency export entries; split the source set")
-	}
-	view, err := root.View(".")
-	if err != nil {
-		return err
 	}
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
@@ -342,6 +368,25 @@ func archiveEmergencySource(ctx context.Context, archive *tar.Writer, source Eme
 	return root.VerifyPathIdentity()
 }
 
+// emergencyImageLinkTarget reports whether a link target lies outside every
+// mount of its application: a clean absolute path that only the container image
+// resolves. Every other link is left to the strict traversal, which refuses it.
+// So is every link when the mounts are unknown or one of them is no absolute path.
+func emergencyImageLinkTarget(target string, mountTargets []string) bool {
+	if len(mountTargets) == 0 || !path.IsAbs(target) || path.Clean(target) != target || target == "/" || !utf8.ValidString(target) {
+		return false
+	}
+	for _, mount := range mountTargets {
+		if !path.IsAbs(mount) {
+			return false
+		}
+		if mount = path.Clean(mount); target == mount || strings.HasPrefix(target, strings.TrimSuffix(mount, "/")+"/") {
+			return false
+		}
+	}
+	return true
+}
+
 type emergencyContextReader struct {
 	ctx    context.Context
 	reader io.Reader
@@ -375,7 +420,9 @@ Kombify account or hosted control plane is required to decrypt these bytes.
    the original paths or overwrites an existing directory.
 4. Read the manifest's sources mapping. Omitted media has no bytes in this
    archive and must be recovered from its separate copy. Do not interpret a
-   source class as evidence that all application data was selected.
+   source class as evidence that all application data was selected. A source's
+   imageLinks are links into the application image that the archive leaves out;
+   the application creates them again when it starts.
 5. Recreate the recorded application versions and restore config and secrets
    first. Import consistent database dumps with their database-native tools;
    raw database files from a running server have unverified consistency.

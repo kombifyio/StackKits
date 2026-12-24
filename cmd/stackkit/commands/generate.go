@@ -65,6 +65,10 @@ func runGenerate(cmd *cobra.Command, args []string) (retErr error) {
 		options.outputRoot = genOutputDir
 	}
 	options.context = cmd.Context()
+	// A plan that Apply refuses is refused here already. An upgrade renders
+	// the target release in a copy of the workspace first, so it stops before
+	// it changes the homelab.
+	options.requireAppliedTarget = true
 
 	gate := newArchitectureV2ExecutionGate()
 	if handled, err := gate.preflight(wd, specFile, architectureV2Generate, options); handled {

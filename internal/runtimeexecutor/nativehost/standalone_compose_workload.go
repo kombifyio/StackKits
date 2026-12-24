@@ -23,7 +23,6 @@ import (
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
-	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
 	"github.com/kombifyio/stackkits/internal/imagepreparation"
@@ -104,7 +103,7 @@ type osStandaloneComposeWorkloadOperations struct {
 	ensureOIDCClient func(context.Context, string, localowner.ApplicationOIDCClientRequest) error
 	mediaRootProbe   func(string) error
 	// A selected platform reuses preparation and read-only observation with
-	// its own exact binding. Apply remains owned by that platform.
+	// its own exact binding. That platform applies the workload.
 	adapterRef       string
 	adapterModuleRef string
 }
@@ -130,37 +129,24 @@ func NewOSStandaloneComposeWorkloadOperations(workspaceRoot string) (NativeWorkl
 	}, nil
 }
 
-func (o *osStandaloneComposeWorkloadOperations) ApplyWorkload(
+// applyOwnApplication starts one own application with Docker Compose. An own
+// application is not a module of the resolved plan and has no OpenTofu root, so
+// StackKits still starts it itself. Every workload of the plan is applied by
+// internal/runtimeexecutor/opentofu and is refused here.
+func (o *osStandaloneComposeWorkloadOperations) applyOwnApplication(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
-) (SelectedPaaSApplyReceipt, error) {
-	var managerState *deploymentcontract.HostDeployment
-	if o != nil && o.adapterRef != "" && o.adapterRef != standaloneComposeAdapterRef {
-		return SelectedPaaSApplyReceipt{}, errors.New("selected platform owns workload mutation")
+) error {
+	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
+	if err != nil {
+		return fmt.Errorf("validate own application bundle: %w", err)
 	}
-	if o != nil {
-		project := "stackkit-" + deployment.WorkloadRef + "-" + deployment.NodeRef
-		present, err := deploymentcontract.HasOwnerHostDeployment(o.workspaceRoot, project)
-		if err != nil {
-			return SelectedPaaSApplyReceipt{}, fmt.Errorf("read workload manager custody: %w", err)
-		}
-		if present {
-			state, err := deploymentcontract.LoadOwnerHostDeployment(o.workspaceRoot, project)
-			if err != nil {
-				return SelectedPaaSApplyReceipt{}, err
-			}
-			if err := deploymentcontract.RequireHostDeploymentManager(state, standaloneComposeAdapterRef); err != nil {
-				return SelectedPaaSApplyReceipt{}, &WorkloadManagerConflictError{Project: project, CurrentManager: deploymentcontract.HostDeploymentManager(state), RequestedManager: standaloneComposeAdapterRef}
-			}
-			if state.WorkloadRef != deployment.WorkloadRef || state.InstanceRef != deployment.InstanceRef || state.SiteRef != deployment.SiteRef || state.NodeRef != deployment.NodeRef {
-				return SelectedPaaSApplyReceipt{}, errors.New("Compose manager custody differs from the exact workload node")
-			}
-			managerState = &state
-		}
+	if !bundle.OwnApplication {
+		return errors.New("only an own application starts without its OpenTofu root")
 	}
 	prepared, err := o.PrepareWorkloadCompose(ctx, deployment)
 	if err != nil {
-		return SelectedPaaSApplyReceipt{}, err
+		return err
 	}
 	project := prepared.project
 	// Container startup and application readiness share the existing Compose
@@ -169,37 +155,27 @@ func (o *osStandaloneComposeWorkloadOperations) ApplyWorkload(
 	defer cancel()
 	if project.firewall != nil {
 		if err := project.firewall.Verify(ctx); err != nil {
-			return SelectedPaaSApplyReceipt{}, err
+			return err
 		}
 	}
 	if err := o.startWorkload(ctx, project); err != nil {
 		if project.firewall != nil {
 			err = errors.Join(err, o.removeFailedOwnStart(context.WithoutCancel(ctx), project))
 		}
-		return SelectedPaaSApplyReceipt{}, fmt.Errorf("standalone Docker Compose Apply did not complete: %w", err)
+		return fmt.Errorf("standalone Docker Compose Apply did not complete: %w", err)
 	}
 	if err := o.completeWorkloadCompose(ctx, project); err != nil {
 		if project.firewall != nil {
 			err = errors.Join(err, o.removeFailedOwnStart(context.WithoutCancel(ctx), project))
 		}
-		return SelectedPaaSApplyReceipt{}, err
+		return err
 	}
-	if managerState != nil {
-		managerState.ArtifactDigest = deployment.ArtifactDigest
-		managerState.PlanBinding = nil
-		if err := deploymentcontract.SaveOwnerHostDeployment(o.workspaceRoot, project.name, *managerState); err != nil {
-			return SelectedPaaSApplyReceipt{}, err
-		}
-	}
-	return SelectedPaaSApplyReceipt{
-		InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, Status: "applied",
-	}, nil
+	return nil
 }
 
-// PrepareWorkloadCompose is the native Apply up to, not including, `docker
-// compose up`: it validates the deployment, renders the Compose project and
-// its .env, and persists them owner-only under
-// .stackkit/runtime/applications/<project>/, exactly as ApplyWorkload does.
+// PrepareWorkloadCompose runs every step before `docker compose up`: it
+// validates the deployment, renders the Compose project and its .env, and
+// persists them owner-only under .stackkit/runtime/applications/<project>/.
 func (o *osStandaloneComposeWorkloadOperations) PrepareWorkloadCompose(
 	ctx context.Context,
 	deployment SelectedPaaSWorkloadDeployment,
@@ -272,9 +248,9 @@ func preparedWorkloadCompose(project standaloneComposeProject) NativeWorkloadCom
 	}
 }
 
-// CompleteWorkloadCompose is the native Apply after `docker compose up`: the
+// CompleteWorkloadCompose runs every step after `docker compose up`: the
 // game node's Wings recreation and the blocking-component and application
-// HTTP readiness waits, within the native Apply budget.
+// HTTP readiness waits, within the workload Apply budget.
 func (o *osStandaloneComposeWorkloadOperations) CompleteWorkloadCompose(ctx context.Context, prepared NativeWorkloadCompose) error {
 	if ctx == nil {
 		return errors.New("standalone Compose operations require a context")
@@ -792,6 +768,9 @@ func (o *osStandaloneComposeWorkloadOperations) prepareWithOptions(
 	if facts.notify, err = o.resolveHomeAssistantNotify(ctx, bundle, ensureIdentity); err != nil {
 		return standaloneComposeProject{}, err
 	}
+	if facts.applicationPassword, err = resolveApplicationPassword(o.workspaceRoot, bundle, ensureIdentity); err != nil {
+		return standaloneComposeProject{}, err
+	}
 	compose, environment, configFiles, err := o.renderWithHostFacts(bundle, facts)
 	if err != nil {
 		return standaloneComposeProject{}, err
@@ -1065,6 +1044,7 @@ func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
 	if err := applyPocketIDClientEnvironment(o.workspaceRoot, bundle, component, service, secretValues, configFiles); err != nil {
 		return err
 	}
+	applyApplicationPassword(bundle, component, facts.applicationPassword, service, secretValues)
 	return nil
 }
 
@@ -1400,23 +1380,33 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			}
 		}
 	}
-	if route.Embed {
-		standaloneComposeEmbedLabels(labels, router)
+	if accessgatetable.ApplicationToolPage(route.ModuleRef) {
+		// A tool that runs commands on the server is never framed, whatever
+		// its presentation says.
+		standaloneComposeResponseHeaderLabels(labels, router, "tool-frame", map[string]string{
+			"X-Frame-Options": accessgatetable.ApplicationToolFrameOptions,
+		})
+	} else if route.Embed {
+		// An application whose catalog presentation allows it is framed by
+		// kombify.io dashboards: the policy names the application itself and
+		// kombify.io, and an empty value removes the application's own
+		// X-Frame-Options.
+		standaloneComposeResponseHeaderLabels(labels, router, "embed", map[string]string{
+			"Content-Security-Policy": architecturev2renderer.ApplicationEmbedFrameAncestors, "X-Frame-Options": "",
+		})
 	}
 	return labels
 }
 
-// standaloneComposeEmbedLabels lets kombify.io dashboards frame an application
-// whose catalog presentation allows it: every router of the route answers with
-// a frame-ancestors policy for the application itself and kombify.io, and the
-// application's own X-Frame-Options (an empty custom header value removes it)
-// no longer refuses the frame. The headers middleware runs after the Access
-// Gate and TinyAuth, so it changes no admission decision. Every other route
-// keeps its headers untouched.
-func standaloneComposeEmbedLabels(labels map[string]string, router string) {
-	middleware := router + "-embed"
-	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.Content-Security-Policy"] = architecturev2renderer.ApplicationEmbedFrameAncestors
-	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.X-Frame-Options"] = ""
+// standaloneComposeResponseHeaderLabels sets response headers on every router
+// of the route. The headers middleware runs after the Access Gate and TinyAuth,
+// so it changes no admission decision. Every other route keeps its headers
+// untouched.
+func standaloneComposeResponseHeaderLabels(labels map[string]string, router, name string, headers map[string]string) {
+	middleware := router + "-" + name
+	for header, value := range headers {
+		labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders."+header] = value
+	}
 	routers := make([]string, 0, 4)
 	for key := range labels {
 		if name, found := strings.CutPrefix(key, "traefik.http.routers."); found {
@@ -2102,7 +2092,7 @@ func standaloneComposeComponent(
 	return architecturev2renderer.ApplicationDeliveryComponentDescriptor{}, false
 }
 
-var _ SelectedPaaSWorkloadOperations = (*osStandaloneComposeWorkloadOperations)(nil)
+var _ NativeWorkloadComposeOperations = (*osStandaloneComposeWorkloadOperations)(nil)
 
 // originServes reports whether a certificate the router already holds serves
 // a TLS route's host, so the route names no ACME resolver: an installed origin

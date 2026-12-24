@@ -18,7 +18,7 @@ import (
 
 // NativeComposeRequest binds one Core module whose Compose project another
 // executor materializes, such as the OpenTofu Stage 1 wrapper root, to the
-// native Apply side steps and Verify semantics. Target and Health are the
+// native side steps around `up` and to its Verify semantics. Target and Health are the
 // exact runtime and post-apply targets of that executor; HealthContractHashes
 // is the factory-owned trust map for their sources.
 type NativeComposeRequest struct {
@@ -37,7 +37,7 @@ type NativeComposeRequest struct {
 }
 
 // NativeComposePreparation carries the pre-Compose results that decide the
-// native follow-up steps after the other executor's `up`.
+// follow-up steps after the other executor's `up`.
 type NativeComposePreparation struct {
 	moduleRef       string
 	originReload    bool
@@ -57,8 +57,8 @@ type NativeComposeObservation struct {
 	Probes             []BasementCoreProbeObservation   `json:"probes"`
 }
 
-// NativeComposeRuntime exposes the native Compose executor's interpolation
-// environment, the Apply steps around its `up` (stackkit-server staging and
+// NativeComposeRuntime exposes the Core Compose project's interpolation
+// environment, the Apply steps around `up` (stackkit-server staging and
 // recreation, step-ca reload, PocketID owner realization and the TinyAuth
 // reconcile), and its Verify semantics. It never writes compose.yaml.
 type NativeComposeRuntime interface {
@@ -69,9 +69,8 @@ type NativeComposeRuntime interface {
 }
 
 // NativeComposeProject returns the runtime directory under .stackkit/runtime
-// and the Docker Compose project name the native executor owns for a Core
-// module. Another executor for the same module must reuse both so that it
-// manages the same containers.
+// and the Docker Compose project name of a Core module. The executor of the
+// module uses both, so every StackKits release manages the same containers.
 func NativeComposeProject(moduleRef string) (runtimeDir, projectName string, ok bool) {
 	switch moduleRef {
 	case basementCoreLiteModuleRef:
@@ -139,6 +138,9 @@ func (r *osNativeComposeRuntime) PrepareCompose(ctx context.Context, request Nat
 		if err := r.basement.ready(ctx); err != nil {
 			return NativeComposePreparation{}, err
 		}
+		if err := verifyFullLocalCoreDNS(r.workspaceRoot, request.Definition); err != nil {
+			return NativeComposePreparation{}, err
+		}
 		preparation, err := r.basement.prepareApply()
 		if err != nil {
 			return NativeComposePreparation{}, err
@@ -150,7 +152,7 @@ func (r *osNativeComposeRuntime) PrepareCompose(ctx context.Context, request Nat
 			}
 		}
 		// The OpenTofu executor's `up` follows: LAN sign-in names and the
-		// owned-zone TinyAuth custody precede it exactly as in native Apply.
+		// owned-zone TinyAuth custody precede it.
 		environment, err := r.basement.environment()
 		if err != nil {
 			return NativeComposePreparation{}, err

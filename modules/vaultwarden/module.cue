@@ -248,7 +248,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "data", target: "/data", class: "persistent", backup: true},
 			]
 			networks: ["vaultwarden-internal"]
-			health: {kind: "http", path: "/alive", port: 80}
+			health: {kind: "http", path: "/alive", port: 80, startPeriod: "1m"}
 			resources: {memoryLimit: "512m", memoryReservation: "64m"}
 			labels: {}
 			traits: {

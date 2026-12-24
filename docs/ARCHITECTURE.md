@@ -542,15 +542,31 @@ a member verifies its own scoped result and reports the member evidence key.
 A single-host StackInstance and a Foundation Node without certified members
 are unchanged.
 
-A member runs only the `compose` generation target. With `opentofu` or
-`terramate` its Apply stops before any change on the host, and a live Verify
-stops too, before it looks for an Apply result, with
-`member_opentofu_custody_missing`: the key of the encrypted OpenTofu
-state is derived from the Owner key, and every new root needs an Owner-signed
-preparation receipt. A member never holds Owner custody, and its six signing
-domains contain none for executor state.
+A member runs every generation target. It never holds Owner custody, so its
+OpenTofu roots use the member evidence key instead
+(`internal/localevidence/member_opentofu.go`):
 
-Not covered yet: OpenTofu and Terramate on a member, member change sets (Advanced admission needs Owner custody
+- **State encryption key.** One 256-bit key per root: HKDF-SHA256 over the
+  member key seed under `stackkit.member-custodied-opentofu-state-key/v1`,
+  bound to the StackInstance, the Site/node/channel tuple and the
+  workspace-relative root, each length-prefixed. The Owner derivation of a
+  Foundation Node is unchanged. A member that joins again on new hardware gets
+  a new key and cannot read the old state; its roots are applied anew.
+- **Root receipts.** The preparation receipt of a new root and the registry of
+  adopted Compose projects are signed under
+  `stackkit.member-opentofu-root/v1`, which nothing else uses. The signature
+  covers the same tuple and the record kind.
+- **Isolation.** Owner custody decides first. An Owner workspace verifies only
+  Owner receipts, a member only its own. Upgrade checkpoints stay Owner-only.
+  A member whose evidence key is missing, or names another StackInstance or
+  tuple than its member custody, stops with an error and never falls back to
+  another key.
+
+`stackkit drift detect` on a Modern node, like Verify, covers the roots of
+that node only, because the module roots of both nodes share their relative
+paths.
+
+Not covered yet: member change sets (Advanced admission needs Owner custody
 and the Owner-approved local trust bundle on the member, and change-set
 records are Owner-signed), cross-host ordering of the two hosts' Apply runs
 (Homelab), key rotation or revocation before expiry, and runtime evidence.
@@ -1463,7 +1479,7 @@ Basement core Lite, Cloud core, Cloud standalone core and joined Cloud core
 `opentofu` units (and the Basement Terramate `main.tf`) run their module's
 unchanged Compose pipeline for the same unit and wrap its bytes. The joined
 Cloud core renders its root with project `stackkit-cloud-core-joined` and
-resource prefix `cloud_core_joined`; its executor binding is not wired yet.
+resource prefix `cloud_core_joined`.
 
 - Root location: the executor installs the generated `main.tf` at
   `.stackkit/runtime/<runtime>/opentofu/main.tf`, where `<runtime>` is the
@@ -1473,7 +1489,7 @@ resource prefix `cloud_core_joined`; its executor binding is not wired yet.
 - The root writes `../compose.yaml` (mode `0600`) and runs
   `docker compose --project-name <project> -f <runtime>/compose.yaml up -d
   --wait --wait-timeout 600` from `<runtime>`, with the project names the
-  native executor uses (`stackkit-basement-core`, `stackkit-cloud-core`,
+  earlier releases used (`stackkit-basement-core`, `stackkit-cloud-core`,
   `stackkit-cloud-core-standalone`). Destroy runs `down` without volumes.
 - Resources (deterministic names, `<prefix>` is the unit's resource prefix,
   for example `basement_core`, `cloud_core`, `cloud_core_standalone`):
@@ -1483,7 +1499,7 @@ resource prefix `cloud_core_joined`; its executor binding is not wired yet.
   `terraform_data.<prefix>_lifecycle` has no triggers, depends on
   `<prefix>_up` and runs `down` only on destroy. A payload or `.env` change
   therefore replaces only `<prefix>_up` and runs one `up`, which recreates
-  only the changed services, as the native executor does; `down` runs only on
+  only the changed services; `down` runs only on
   `tofu destroy`, before any other resource goes. Rollback replays a payload
   with `-replace=terraform_data.<prefix>_up`. A state from the earlier
   single-resource root (`terraform_data.<prefix>`) upgrades without `down`:
@@ -1494,7 +1510,7 @@ resource prefix `cloud_core_joined`; its executor binding is not wired yet.
 - Environment: the root sets `STACKKIT_CUSTODY_DIR`
   (`<runtime>/../../custody`); every other Compose interpolation variable
   (owner email, stackkit-server user) must come from the environment the
-  executor gives the `tofu` process, the same set the native executor uses.
+  executor gives the `tofu` process (`NativeComposeRuntime.ComposeEnvironment`).
 - Provider pin: `hashicorp/local` `= 2.5.3`, OpenTofu `~> 1.12.0` (the release package pins `1.12.6`).
 - Workload bundles (Immich, Jellyfin and the other selected-PaaS bundles),
   the Kopia source policy and the runtime adapters are target-neutral
@@ -1520,21 +1536,31 @@ resource prefix `cloud_core_joined`; its executor binding is not wired yet.
 
 ADR-0045 makes OpenTofu the execution standard.
 `internal/runtimeexecutor/opentofu` is that executor for the wrapper roots
-described above; `internal/runtimeexecutor/nativehost` stays the native
-Compose fallback behind the `compose` unit (S-F structure rule, see
+described above and the only one that applies a generated plan.
+`internal/runtimeexecutor/nativehost` holds the host steps around it (see
 [Execution folders](#execution-folders-adr-0045-structure-rule)).
+
+- **The `compose` target is not applied.** `stackkit generate` and
+  `stackkit apply` refuse it with `generation_target_not_applied` before the
+  generated files or the homelab change, and the workload, edge and federation owners refuse
+  it again on their own (`opentofu.RequireAppliedGenerationTarget`). `resolve`
+  and `plan` still accept it, and `status`, `verify`, `drift detect`, backup,
+  restore and `remove` still read a homelab that an earlier release applied
+  with it. Such a homelab moves by setting `generation.target: opentofu` and
+  running `generate` and `apply` with the installed release, then upgrading.
+  The first OpenTofu Apply takes over the same Compose project, so containers
+  with unchanged definitions and all data stay.
 
 - **Selection.** Two registrations per Core module match the runtime target
   whose `unitRef` is `opentofu` (target `opentofu`) or `terramate` (target
   `terramate`). The registry matches whole selectors, so
   `opentofu.DefaultModuleBindings` is the closed module list
-  (Basement core, Basement core Lite, Cloud core, Cloud standalone core); new
-  OpenTofu units extend it. The native registrations keep `unitRef: compose`.
+  (Basement core Lite, Cloud standalone core, Cloud joined core); new
+  OpenTofu units extend it. No registration has `unitRef: compose`.
   Workload, edge and federation owners have one selector under every target,
-  so their registrations stay the native ones and switch on the generation
-  target of the request's plan-owned `resolved-plan` artifact
-  (`nativehost.GenerationTargetFromArtifacts`); under `compose` they
-  run the native executor unchanged.
+  so they read the generation target from the request's plan-owned
+  `resolved-plan` artifact (`nativehost.GenerationTargetFromArtifacts`) and
+  refuse a target that is not applied.
 - **Root.** The executor accepts exactly one `opentofu`/`hcl` artifact owned
   by the target (under `terramate`: the `main.tf` and `stack.tm.hcl`
   `terramate`/`hcl` artifacts of the unit) and installs it as `main.tf` (mode
@@ -1568,9 +1594,7 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
   native completion against the Compose file OpenTofu wrote (stackkit-server
   recreation, step-ca reload, PocketID owner realization, and the reconciling
   `up` that binds TinyAuth). Both come from the native operations
-  (`nativehost.NativeComposeRuntime`), so the two executors share
-  one implementation. The native Cloud core `up` does not wait; the wrapper
-  root waits for health.
+  (`nativehost.NativeComposeRuntime`).
 - **Verify.** The native Verify of the module runs against
   `.stackkit/runtime/<runtime>/compose.yaml` after the executor proves it holds
   exactly the root's `local_file` payload: the pinned service set through
@@ -1604,11 +1628,11 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
   which wraps the native standalone Compose owner. The native preparation
   (`PrepareWorkloadCompose`) validates the bundle and persists `compose.yaml`
   and the private `.env` (0600) under
-  `.stackkit/runtime/applications/stackkit-<workloadRef>-<nodeRef>/` exactly as
-  the native Apply does. The executor renders `main.tf` around that Compose
+  `.stackkit/runtime/applications/stackkit-<workloadRef>-<nodeRef>/`. The
+  executor renders `main.tf` around that Compose
   file (`RenderComposePayloadOpenTofu` with `EnvFile: ".env"`) in the graph's
   runtime root `.../applications/<project>/opentofu/`, runs init, plan and
-  apply there instead of the native `docker compose up`, proves the runtime
+  apply there, proves the runtime
   Compose file holds the payload, and runs the native completion
   (`CompleteWorkloadCompose`: Wings recreation for the game node, blocking
   component and HTTP readiness) and the native observation unchanged. The
@@ -1659,31 +1683,28 @@ Compose fallback behind the `compose` unit (S-F structure rule, see
   and the checkpoint `Recover` restores it. Compose graphs stay byte-identical.
   A historical generation without its attested plan checkpoints only the
   `compose` target.
-- **Not yet wrapped.** The Kopia runtime and the runtime adapter projects still
-  run on the native executor under every target.
+- **Not wrapped.** The Kopia runtime, the runtime adapter projects, the
+  Marketplace Coolify installation and own applications have no OpenTofu root;
+  their native owners run them under every target.
 
 ### Execution folders (ADR-0045 structure rule)
 
 The runtime-target seam is the Product runtime-owner registry
 (`ProductRuntimeOwnerRegistry` in `internal/architecturev2`). Registrations
 match whole selectors, and the selector's `unitRef` names the runtime target
-(`compose`, `opentofu`, `terramate`); the CLI binds every registration in
+(`opentofu`, `terramate`); the CLI binds every registration in
 `cmd/stackkit/commands/architecture_v2_product_runtime.go`. There is no second
-target registry. Executor code lives in named folders so the standard path and
-the retained fallbacks read apart:
+target registry. Executor code lives in named folders:
 
 | Folder | Role |
 | --- | --- |
-| `internal/runtimeexecutor/opentofu` | Standard executor (ADR-0045): the `opentofu` and `terramate` units, workload roots and contract roots. |
-| `internal/runtimeexecutor/nativehost` | Native host executors: the S-F Compose fallback behind `compose` (native `up` for the Core and standalone workloads), plus the shared halves the standard executor calls (Compose prepare and complete, native Verify, project naming, generation-target reading) and the native host owners that have no OpenTofu counterpart. |
+| `internal/runtimeexecutor/opentofu` | The executor of generated plans (ADR-0045): the `opentofu` and `terramate` units, workload roots and contract roots. |
+| `internal/runtimeexecutor/nativehost` | Host operations around it: the shared halves (Compose prepare and complete, native Verify, project naming, generation-target reading), the native host owners that have no OpenTofu counterpart, and the start of own applications. It does not apply a generated plan. |
 | `internal/extensions/coolify/platformdeploy` | Coolify API client of the optional Layer-3 extension (`ADR-0054`), used for the Marketplace, `servicecontrol` and the StackAction supplemental-node and platform-app paths. Shared deployment contracts live in `internal/deploymentcontract`. It uses only inline SSH keys from the resolved access profile and never reads a key file. Curated workloads never pass through it: they run via OpenTofu Stage 1 over Docker Compose (`#AppModuleV3`). |
 
-`nativehost` is not under `fallback/` because the standard executor imports
-its shared halves. Its fallback-only `up` paths are methods on the same OS
-operations types as those halves and share unexported helpers, so separating
-them needs code changes; that split belongs to the evidence-gated P4
-retirement slice, not to the structure rule. Retirement of either fallback is
-a separate P4 slice per component with parity evidence.
+The native Compose Apply that `nativehost` held as fallback S-F is retired
+(ADR-0045 section 6). Retirement of the Coolify API client stays a separate P4
+slice with parity evidence.
 
 ### Terramate stack graph (Stage 1)
 
@@ -1771,7 +1792,7 @@ both use it, so the files and the graph cannot disagree.
 ADR-0045 section 2 runs Advanced Mode Day-2 changes as Terramate over the
 Stage 1 OpenTofu roots. `stackkit advanced change-set create` and
 `stackkit advanced change-set apply` are that path; Standard Mode never runs
-Terramate (`stackkit apply` under `compose` or `opentofu` is unchanged).
+Terramate (`stackkit apply` under `opentofu` is unchanged).
 
 - Host project: `internal/terramatehost` derives the host layout of the local
   node (Site and node of the Owner custody binding; a one-host graph needs
@@ -2234,39 +2255,38 @@ The product is a homelab whose owner is already signed in and configured in
 every tool, not only running containers. Every bootstrap and configuration
 step therefore runs the same native Go code on every execution path; ADR-0045
 Stage 1 keeps container execution and state in OpenTofu and orchestrates the
-native steps around `tofu`. Paths: native `compose` (S-F fallback), Standard
-`opentofu`, Advanced `terramate` initial apply, an Advanced change set that
-adds a workload, Advanced reconcile, coordinated rollback and restore
-activation. A change set and Advanced reconcile both run the target apply as
-a joined `stackkit apply` child (`advanced_change_set_apply.go:903`,
-`runAdvancedMutation`), so they run exactly the executor the plan's target
-selects; their column equals the `terramate` column plus the lifecycle
-difference noted below.
+native steps around `tofu`. Paths: Standard `opentofu`, Advanced `terramate`
+initial apply, an Advanced change set that adds a workload, Advanced
+reconcile, coordinated rollback and restore activation. A change set and
+Advanced reconcile both run the target apply as a joined `stackkit apply`
+child (`advanced_change_set_apply.go:903`, `runAdvancedMutation`), so they run
+exactly the executor the plan's target selects; their column equals the
+`terramate` column plus the lifecycle difference noted below.
 
 Paths: `nh` is `internal/runtimeexecutor/nativehost`, `ot` is
 `internal/runtimeexecutor/opentofu`, `cmd` is `cmd/stackkit/commands`.
 "shared" means one registration serves every target
 (`cmd/architecture_v2_product_runtime.go`).
 
-| Step | `compose` | `opentofu` | `terramate` initial | change set adds workload | Advanced reconcile | coordinated rollback | restore activation |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Owner custody (email, username, PocketID trust) | `stackkit init`, before any Apply | same | same | same | same | restored with the checkpoint authority | restored with the backup |
-| Basement: origin provisioner check, stackkit-server staging | runs (`nh/basement_core_os.go:174`) | runs (`ot/executor.go:100` via `PrepareCompose`) | runs (same executor) | runs (joined apply) | runs (joined apply) | runs (`nh/restored_root_side_steps.go`, `PrepareNativeComposeRoot`) | runs (same helper, before restore runtime start) |
-| Basement: stackkit-server recreate, step-ca reload | runs (`nh/basement_core_os.go:195`) | runs (`ot/executor.go:143` via `CompleteCompose`) | runs | runs | runs | runs (`NativeComposeRootSteps.Complete`) | runs (same completion) |
-| Basement: PocketID owner realization and TinyAuth OIDC client | runs (`nh/basement_core_os.go:216`) | runs (same completion) | runs | runs | runs | runs | verifies the restored owner and client against existing custody; never creates or rotates |
-| Basement: TinyAuth reconciling `up` | runs (`nh/basement_core_os.go:223`) | runs | runs | runs | runs | runs | runs (same completion) |
-| Cloud: identity address check, stackkit-server staging | runs (`nh/cloud_core_os.go:94`) | runs (`PrepareCompose`) | runs | runs | runs | runs (`PrepareNativeComposeRoot`) | runs (same helper, before restore runtime start) |
-| Cloud: stackkit-server recreate, readiness, PocketID owner and TinyAuth client, reconciling `up` | runs (`nh/cloud_core_os.go:118`) | runs (`CompleteCompose`) | runs | runs | runs | runs (readiness by container state; probes in rollback verify) | runs with read-only owner/client custody verification |
-| Cloud: public TLS, identity trust policy, host security, offsite backup | runs (shared, `cmd/architecture_v2_product_runtime.go:296-373`) | runs (shared) | runs (shared) | runs (shared) | runs (shared) | not applicable (not stacks) | not applicable |
-| Cloud: public edge | runs (native owner) | runs (native owner, then contract root, `:359`) | runs | runs | runs | contract root restored, owner not re-run | not applicable |
-| Basement: internal PKI, identity trust, home access, LAN DNS policy | runs (shared, `:313-382`) | runs (shared) | runs (shared) | runs (shared) | runs (shared) | LAN DNS served by the restored Core payload | Core payload started |
-| Workload: `.env` secrets, config files, data directory render and persist | runs (`nh/standalone_compose_workload.go:126`) | runs (`ot/workload.go:64` via `PrepareWorkloadCompose`) | runs | runs | runs | checkpoint files restored and proven against the bundle | data restored |
-| Workload: Wings recreate, readiness, origin backend record | runs (`nh/standalone_compose_workload.go:165`) | runs (`ot/workload.go:106` via `CompleteWorkloadCompose`) | runs | runs | runs | runs (`CompleteRestoredWorkloadCompose`) | runs (same restored-workload completion after the restore runtime start) |
-| Workload: owner account and app onboarding (`internal/appsetup`) | runs after the converged Apply (`cmd/setup_automatic.go`, `runAutomaticOwnerSetup` from `cmd/apply.go`) | runs (same) | runs (same) | runs after the change set (`cmd/advanced_change_set_apply.go`) | runs after reconcile (`cmd/drift.go`) | the account lives in the restored application data; `stackkit setup` re-verifies | `stackkit setup` re-verifies |
-| Workload: per-application OIDC client | not implemented on any path | not implemented | not implemented | not implemented | not implemented | not implemented | not implemented |
-| Workload: household users | PocketID household group only (`internal/localowner/household.go`), not provisioned inside applications | same | same | same | same | same | same |
-| Workload: Kopia source registration (`stackkit backup configure`) | target-neutral, resolves the Core unit of any target (`cmd/backup_native_v2.go:478`) | same | same | an existing configuration is rebound after the change set (`runAutomaticBackupRebind`, `cmd/backup_rebind.go`) | rebound after reconcile (same) | same | not applicable |
-| Application lifecycle record | `stackkit.apply`, stage `install` (`cmd/architecture_v2_execution.go:977`) | same | same | `stackkit.upgrade`, stage `upgrade` (`cmd/advanced_change_set_apply.go:267`) | same as change set (`cmd/drift.go:224`) | lifecycle mutation journal, no application record | `stackkit.restore` |
+| Step | `opentofu` | `terramate` initial | change set adds workload | Advanced reconcile | coordinated rollback | restore activation |
+| --- | --- | --- | --- | --- | --- | --- |
+| Owner custody (email, username, PocketID trust) | `stackkit init`, before any Apply | same | same | same | restored with the checkpoint authority | restored with the backup |
+| Basement: origin provisioner check, stackkit-server staging | runs (`ot/executor.go` via `PrepareCompose`) | runs (same executor) | runs (joined apply) | runs (joined apply) | runs (`nh/restored_root_side_steps.go`, `PrepareNativeComposeRoot`) | runs (same helper, before restore runtime start) |
+| Basement: stackkit-server recreate, step-ca reload | runs (`ot/executor.go` via `CompleteCompose`) | runs | runs | runs | runs (`NativeComposeRootSteps.Complete`) | runs (same completion) |
+| Basement: PocketID owner realization and TinyAuth OIDC client | runs (same completion) | runs | runs | runs | runs | verifies the restored owner and client against existing custody; never creates or rotates |
+| Basement: TinyAuth reconciling `up` | runs | runs | runs | runs | runs | runs (same completion) |
+| Cloud: identity address check, stackkit-server staging | runs (`PrepareCompose`) | runs | runs | runs | runs (`PrepareNativeComposeRoot`) | runs (same helper, before restore runtime start) |
+| Cloud: stackkit-server recreate, readiness, PocketID owner and TinyAuth client, reconciling `up` | runs (`CompleteCompose`) | runs | runs | runs | runs (readiness by container state; probes in rollback verify) | runs with read-only owner/client custody verification |
+| Cloud: public TLS, identity trust policy, host security, offsite backup | runs (shared, `cmd/architecture_v2_product_runtime.go`) | runs (shared) | runs (shared) | runs (shared) | not applicable (not stacks) | not applicable |
+| Cloud: public edge | runs (native owner, then contract root) | runs | runs | runs | contract root restored, owner not re-run | not applicable |
+| Basement: internal PKI, identity trust, home access, LAN DNS policy | runs (shared) | runs (shared) | runs (shared) | runs (shared) | LAN DNS served by the restored Core payload | Core payload started |
+| Workload: `.env` secrets, config files, data directory render and persist | runs (`ot/workload.go` via `PrepareWorkloadCompose`) | runs | runs | runs | checkpoint files restored and proven against the bundle | data restored |
+| Workload: Wings recreate, readiness, origin backend record | runs (`ot/workload.go` via `CompleteWorkloadCompose`) | runs | runs | runs | runs (`CompleteRestoredWorkloadCompose`) | runs (same restored-workload completion after the restore runtime start) |
+| Workload: owner account and app onboarding (`internal/appsetup`) | runs after the converged Apply (`cmd/setup_automatic.go`, `runAutomaticOwnerSetup` from `cmd/apply.go`) | runs (same) | runs after the change set (`cmd/advanced_change_set_apply.go`) | runs after reconcile (`cmd/drift.go`) | the account lives in the restored application data; `stackkit setup` re-verifies | `stackkit setup` re-verifies |
+| Workload: per-application OIDC client | not implemented | not implemented | not implemented | not implemented | not implemented | not implemented |
+| Workload: household users | PocketID household group only (`internal/localowner/household.go`), not provisioned inside applications | same | same | same | same | same |
+| Workload: Kopia source registration (`stackkit backup configure`) | target-neutral, resolves the Core unit of any target (`cmd/backup_native_v2.go:478`) | same | an existing configuration is rebound after the change set (`runAutomaticBackupRebind`, `cmd/backup_rebind.go`) | rebound after reconcile (same) | same | not applicable |
+| Application lifecycle record | `stackkit.apply`, stage `install` (`cmd/architecture_v2_execution.go:977`) | same | `stackkit.upgrade`, stage `upgrade` (`cmd/advanced_change_set_apply.go:267`) | same as change set (`cmd/drift.go:224`) | lifecycle mutation journal, no application record | `stackkit.restore` |
 
 - Owner setup runs automatically after the runtime converged, on every
   path. A top-level `stackkit apply` (standalone, or the Homelab-managed

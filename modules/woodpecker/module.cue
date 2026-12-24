@@ -198,7 +198,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 			]
 			networks: ["woodpecker-internal"]
 			egress: true
-			health: {kind: "http", path: "/healthz", port: 8000}
+			health: {kind: "http", path: "/healthz", port: 8000, startPeriod: "1m"}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
 			traits: {}

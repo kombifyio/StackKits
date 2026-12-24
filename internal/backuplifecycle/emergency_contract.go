@@ -23,14 +23,18 @@ type EmergencyContractInput struct {
 	Target         string
 	Recipients     []age.Recipient
 	LargeMediaMode string
+	// MountTargets lists, by workload, every container path with a mount; see
+	// ApplicationTransferExportInput.
+	MountTargets map[string][]string
 }
 
 // SourcesFromContract maps the generated local Kopia source policy onto
 // explicit emergency-export sources. Missing include classes omit those
 // volumes; secret volumes are skipped unless secrets are selected. Dump
 // sources replace live volumes of the same class so a hook-produced dump is
-// archived instead of a running database file.
-func SourcesFromContract(plan backupplan.EmergencyExportPlan, policy localbackuppolicy.Policy, volumeRoot string, dumps []EmergencySource) ([]EmergencySource, error) {
+// archived instead of a running database file. mountTargets lists, by
+// workload, every container path with a mount.
+func SourcesFromContract(plan backupplan.EmergencyExportPlan, policy localbackuppolicy.Policy, volumeRoot string, dumps []EmergencySource, mountTargets map[string][]string) ([]EmergencySource, error) {
 	if !plan.Enabled {
 		return nil, fmt.Errorf("emergency export is disabled by the generated recovery plan")
 	}
@@ -103,6 +107,8 @@ func SourcesFromContract(plan backupplan.EmergencyExportPlan, policy localbackup
 			Class:    class,
 			Path:     filepath.Join(volumeRoot, volume.VolumeName, "_data"),
 			Excludes: append([]string(nil), volume.CacheSubpaths...),
+
+			mountTargets: mountTargets[volume.WorkloadRef],
 		})
 	}
 	for _, dump := range dumps {
@@ -132,7 +138,7 @@ func ExportFromContract(ctx context.Context, input EmergencyContractInput) (Emer
 	sources := input.Sources
 	if len(sources) == 0 {
 		var err error
-		sources, err = SourcesFromContract(input.Plan, input.Policy, input.VolumeRoot, input.DumpSources)
+		sources, err = SourcesFromContract(input.Plan, input.Policy, input.VolumeRoot, input.DumpSources, input.MountTargets)
 		if err != nil {
 			return EmergencyExportResult{}, err
 		}

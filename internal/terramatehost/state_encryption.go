@@ -50,7 +50,7 @@ func runOwnerEncryptedStack(ctx context.Context, workspace, root string, request
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return fmt.Errorf("OpenTofu stack command failed; inspect the admitted root and owner custody")
+			return fmt.Errorf("OpenTofu stack command failed; inspect the admitted root and the custody of this node")
 		}
 		return nil
 	})

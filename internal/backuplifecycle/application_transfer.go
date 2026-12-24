@@ -88,6 +88,10 @@ type ApplicationTransferExportInput struct {
 	PolicyDigest          string
 	Workloads             []string
 	RuntimeClosure        []localbackuppolicy.ApplicationRuntime
+	// MountTargets lists, by workload, every container path with a mount. An
+	// application without an entry keeps the strict rule: any link in its data
+	// fails the export.
+	MountTargets map[string][]string
 
 	SecretMaterials map[string]map[string][]byte
 	Target          string
@@ -200,7 +204,7 @@ func ExportApplicationTransfer(ctx context.Context, input ApplicationTransferExp
 	}
 	sources := make([]EmergencySource, len(volumes))
 	for i, v := range volumes {
-		sources[i] = EmergencySource{Class: classifyEmergencyVolume(v.VolumeName, v.DataClasses), Path: filepath.Join(input.Policy.Source.HostPath, v.VolumeName, "_data")}
+		sources[i] = EmergencySource{Class: classifyEmergencyVolume(v.VolumeName, v.DataClasses), mountTargets: input.MountTargets[v.WorkloadRef], Path: filepath.Join(input.Policy.Source.HostPath, v.VolumeName, "_data")}
 	}
 	material, err := json.Marshal(ApplicationTransferSecretPayload{Materials: selectedSecrets, CommitmentKey: commitmentKey})
 	if err != nil {

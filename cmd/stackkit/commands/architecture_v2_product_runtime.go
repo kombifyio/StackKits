@@ -295,13 +295,8 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 	if err != nil {
 		return nil, fmt.Errorf("configure owner-bound local policy operations: %w", err)
 	}
-	basementCoreOperations, err := nativehost.NewOSBasementCoreOperations(workspaceRoot)
-	if err != nil {
-		return nil, fmt.Errorf("configure local Basement core operations: %w", err)
-	}
-	// The standard OpenTofu executor (ADR-0045 Stage 1): Core roots, workload
-	// roots, and edge and federation contract roots under the opentofu and
-	// terramate targets. Under compose every owner stays native (S-F).
+	// Every plan is applied through OpenTofu (ADR-0045): Core roots, workload
+	// roots, and edge and federation contract roots.
 	nativeCompose, err := nativehost.NewOSNativeComposeRuntime(workspaceRoot)
 	if err != nil {
 		return nil, fmt.Errorf("configure the native Verify owner for OpenTofu roots: %w", err)
@@ -329,23 +324,6 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 				return architecturev2.ProductRuntimeOwnerRegistration{}, err
 			}
 			return architecturev2.NewProductInternalPKIRegistration(runtimeVersion, operations, operations, operations, operations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			return architecturev2.NewProductBasementCoreLiteRegistration(runtimeVersion, basementCoreOperations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			operations, err := nativehost.NewOSCloudCoreOperations(workspaceRoot)
-			if err != nil {
-				return architecturev2.ProductRuntimeOwnerRegistration{}, err
-			}
-			return architecturev2.NewProductCloudStandaloneCoreRegistration(runtimeVersion, operations)
-		},
-		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
-			operations, err := nativehost.NewOSCloudJoinedCoreOperations(workspaceRoot)
-			if err != nil {
-				return architecturev2.ProductRuntimeOwnerRegistration{}, err
-			}
-			return architecturev2.NewProductCloudJoinedCoreRegistration(runtimeVersion, operations)
 		},
 		func() (architecturev2.ProductRuntimeOwnerRegistration, error) {
 			constructor := nativehost.NewOSCloudHostSecurityOperations
@@ -462,9 +440,8 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		return nil, fmt.Errorf("register Modern federation contract owners: %w", err)
 	}
 	registrations = append(registrations, federationContracts...)
-	// The standard OpenTofu executor owns the opentofu and terramate units of
-	// the same Core modules whose compose unit stays on the native executor
-	// above (S-F).
+	// The OpenTofu executor owns the opentofu and terramate units of the Core
+	// modules. Their compose unit has no owner: such a plan is not applied.
 	openTofu, err := architecturev2.NewProductOpenTofuRegistrations(runtimeVersion, openTofuRuntime, opentofu.DefaultModuleBindings())
 	if err != nil {
 		return nil, fmt.Errorf("register OpenTofu runtime owners: %w", err)
@@ -475,8 +452,8 @@ func architectureV2RuntimeOwnerRegistrations(workspaceRoot, runtimeVersion strin
 		return nil, fmt.Errorf("configure standalone Compose application adapter: %w", err)
 	}
 	// Workload bundles keep one selector per application under every target;
-	// the operations owner applies the Compose project natively under compose
-	// and through its OpenTofu wrapper root under opentofu and terramate.
+	// the operations owner applies the Compose project through its OpenTofu
+	// wrapper root.
 	standaloneOperations, err := opentofu.NewWorkloadOperations(nativeStandalone, openTofuRuntime)
 	if err != nil {
 		return nil, fmt.Errorf("configure OpenTofu standalone Compose application roots: %w", err)

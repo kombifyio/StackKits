@@ -62,6 +62,7 @@ func Options(baseDir string) accessgate.Options {
 		Devices: identityDeviceVerifier{root: baseDir}, Browsers: identityBrowserSessions{root: baseDir},
 		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir},
 		AppOIDC: identityAppOIDCSessions{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
+		AppSignIns: custodyAppSignIns{directory: applicationSignInDir},
 	}
 	if identity.HomeKombifySignInFeatureEnabled() {
 		options.KombifySessions = identityKombifySessions{root: baseDir}
@@ -346,4 +347,20 @@ func (a identityAgentEnvelopes) VerifyAgentEnvelope(_ context.Context, request a
 	return withHouseholdGroups(a.root, accessgate.Principal{
 		Subject: principal.Account, AuthMethod: accessgate.AuthMethodAgentEnvelope, ExpiresAt: principal.ExpiresAt.Add(identity.HomeAgentEnvelopeLeeway),
 	}), nil
+}
+
+// applicationSignInDir is where the core mounts the application passwords
+// Apply mints (localevidence.EnsureApplicationSignIn), read-only.
+const applicationSignInDir = "/run/stackkit-server/" + localevidence.ApplicationSignInDir
+
+// custodyAppSignIns reads an application's password at each use, so a password
+// Apply minted after this server started counts without a restart.
+type custodyAppSignIns struct{ directory string }
+
+func (a custodyAppSignIns) ApplicationPassword(name string) (string, error) {
+	password, err := localevidence.ReadApplicationSignIn(a.directory, name)
+	if err != nil {
+		slog.Warn("the application's own password is not available; it will ask for one", "application", name)
+	}
+	return password, err
 }

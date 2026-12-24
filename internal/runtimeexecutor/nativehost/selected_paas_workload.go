@@ -150,6 +150,11 @@ type SelectedPaaSWorkloadObservation struct {
 // endpoint selection, credential, generic command, or filesystem method.
 type SelectedPaaSWorkloadOperations interface {
 	ApplyWorkload(context.Context, SelectedPaaSWorkloadDeployment) (SelectedPaaSApplyReceipt, error)
+	SelectedPaaSWorkloadObserver
+}
+
+// SelectedPaaSWorkloadObserver reads one applied workload without changing it.
+type SelectedPaaSWorkloadObserver interface {
 	ObserveWorkload(context.Context, SelectedPaaSWorkloadDeployment) (SelectedPaaSWorkloadObservation, error)
 }
 

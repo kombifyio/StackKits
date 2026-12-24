@@ -297,7 +297,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "export", target: "/usr/src/paperless/export", class: "persistent"},
 			]
 			networks: ["paperless-internal"]
-			health: {kind: "http", path: "/", port: 8000}
+			health: {kind: "http", path: "/", port: 8000, startPeriod: "2m"}
 			resources: {memoryLimit: "2g", memoryReservation: "768m"}
 			labels: {}
 			traits: {

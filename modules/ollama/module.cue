@@ -157,7 +157,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "data", target: "/app/backend/data", class: "persistent", backup: true},
 			]
 			networks: ["private-ai-internal"]
-			health: {kind: "http", path: "/health", port: 8080}
+			health: {kind: "http", path: "/health", port: 8080, startPeriod: "2m"}
 			resources: {memoryLimit: "2g", memoryReservation: "512m"}
 			labels: {}
 			traits: {}

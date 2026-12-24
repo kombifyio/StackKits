@@ -142,12 +142,13 @@ type WorkloadComposeNetwork struct {
 	Internal   bool              `yaml:"internal,omitempty"`
 }
 
-// WorkloadComposeHealthcheck is a container health command.
+// WorkloadComposeHealthcheck is a container health command, or only the start
+// period of the one the image declares.
 type WorkloadComposeHealthcheck struct {
-	Test        []string `yaml:"test"`
-	Interval    string   `yaml:"interval"`
-	Timeout     string   `yaml:"timeout"`
-	Retries     int      `yaml:"retries"`
+	Test        []string `yaml:"test,omitempty"`
+	Interval    string   `yaml:"interval,omitempty"`
+	Timeout     string   `yaml:"timeout,omitempty"`
+	Retries     int      `yaml:"retries,omitempty"`
 	StartPeriod string   `yaml:"start_period"`
 	// StartInterval pins the image's own HEALTHCHECK start interval. Docker
 	// fills every duration a container health check leaves unset from the

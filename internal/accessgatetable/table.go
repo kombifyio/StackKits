@@ -163,6 +163,18 @@ type Route struct {
 	// enforces the route's groups itself instead of deferring to TinyAuth,
 	// which is not chained for that host.
 	LANGateSession bool `json:"lanGateSession,omitempty"`
+	// ApplicationTool marks the page of an application only administrators
+	// reach (OpenCode, Pi-hole, a test machine). A person opens it in a
+	// browser, whose page load carries no device proof, so it takes the Hub's
+	// device-bound browser session like a user route. Everything else about the
+	// privilege stays: the route's groups, the LAN listener without the Owner's
+	// opt-in, no kombify-account session. The homelab's own administration
+	// (the Hub host, the identity provider) never carries it.
+	ApplicationTool bool `json:"applicationTool,omitempty"`
+	// ApplicationSignIn names the sign-in the gate presents to an application
+	// tool whose own password nobody is given (ApplicationToolSignIn). The
+	// password is minted on the server and never part of this table.
+	ApplicationSignIn string `json:"applicationSignIn,omitempty"`
 }
 
 // Table is the complete route table of one server.
@@ -303,6 +315,10 @@ func (r Route) validate() error {
 	case r.LANGateSession && (r.IngressAuth != IngressForwardAuth ||
 		(r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice)):
 		return errors.New("only a forward-auth route a person signs in to takes the gate's LAN session")
+	case r.ApplicationTool && (r.Privilege != PrivilegeAdmin || r.Authentication != AuthenticationHumanDevice || r.IngressAuth != IngressForwardAuth):
+		return errors.New("only a forward-auth administrator route with device proof is an application tool")
+	case r.ApplicationSignIn != "" && (!r.ApplicationTool || r.ApplicationSignIn != OpenCodeSignIn):
+		return errors.New("only a known application tool takes a sign-in from the gate")
 	case r.DeviceProofEndpoint && (r.Privilege != PrivilegeSignIn || r.IngressAuth != IngressNative || r.IdentityAdministration != "" ||
 		r.ExactPath || r.Path != DeviceProofEndpointPath):
 		return errors.New("only the Authority's device identity routes verify device proofs at their endpoint")
@@ -361,13 +377,14 @@ func isVaultAdminPath(requestPath string) bool {
 	return cleaned == "/admin" || strings.HasPrefix(cleaned, "/admin/")
 }
 
-// BrowserSessionAllowed is the §6.3 browser path for personal services. Vault
-// administration remains a device-proof/Owner step-up surface.
+// BrowserSessionAllowed is the §6.3 browser path for personal services and
+// application tools. Vault administration remains a device-proof/Owner step-up
+// surface, and so does every other privileged route.
 func (r Route) BrowserSessionAllowed(requestPath string) bool {
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
 	}
-	if r.Privilege == PrivilegeUser {
+	if r.Privilege == PrivilegeUser || (r.Privilege == PrivilegeAdmin && r.ApplicationTool) {
 		return true
 	}
 	return r.Privilege == PrivilegeVault && !isVaultAdminPath(requestPath)
@@ -407,4 +424,39 @@ func AppCredentialRouter(moduleRef string) bool {
 // byte for byte.
 func AppCredentialRule(rule string) string {
 	return rule + " && (HeaderRegexp(`" + HeaderAppOIDC + "`,`.+`) || HeaderRegexp(`" + HeaderAppPass + "`,`.+`))"
+}
+
+// ApplicationToolPage names the modules whose administrator route is a page a
+// person opens in a browser. The list is closed: another http route only
+// administrators reach (the Forgejo runner answers a health check there) keeps
+// the per-request device proof and gets no link in the Hub until it is added.
+func ApplicationToolPage(moduleRef string) bool {
+	switch moduleRef {
+	case "stackkits-opencode-runtime", "stackkits-workbench-host-runtime", "stackkits-dockur-windows-runtime",
+		"stackkits-pihole-runtime", "stackkits-ntfy-live-runtime", "stackkits-marketplace-coolify-runtime":
+		return true
+	}
+	return false
+}
+
+// ApplicationToolFrameOptions is the X-Frame-Options every answer of an
+// application tool carries. The gate refuses a frame at the page load, but it
+// does not see a page a service worker takes from its cache; the header stays
+// on that copy. Only the tool itself may frame its pages: OpenCode's own policy
+// shows frames of its origin (frame-src 'self'). It is no Content-Security-Policy,
+// because that would replace the one the tool sends.
+const ApplicationToolFrameOptions = "SAMEORIGIN"
+
+// OpenCodeSignIn is the HTTP Basic user name OpenCode expects, and the name of
+// its password file in the stackkit-server custody.
+const OpenCodeSignIn = "opencode"
+
+// ApplicationToolSignIn is the sign-in the gate presents to a module's page, or
+// "". OpenCode always wants a password and has no other sign-in; without one of
+// ours it makes a new one at every start and prints it only in its log.
+func ApplicationToolSignIn(moduleRef string) string {
+	if moduleRef == "stackkits-opencode-runtime" {
+		return OpenCodeSignIn
+	}
+	return ""
 }

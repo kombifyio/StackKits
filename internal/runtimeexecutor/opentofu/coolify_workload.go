@@ -60,6 +60,9 @@ func coolifyProviderOptIn(module string) (bool, error) {
 
 func (o *CoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativehost.SelectedPaaSWorkloadDeployment) (nativehost.SelectedPaaSApplyReceipt, error) {
 	var empty nativehost.SelectedPaaSApplyReceipt
+	if err := RequireAppliedGenerationTarget(deployment.GenerationTarget); err != nil {
+		return empty, err
+	}
 	selected, err := coolifyProviderOptIn(deployment.ModuleRef)
 	if err != nil {
 		return empty, err
@@ -74,8 +77,8 @@ func (o *CoolifyWorkloadOperations) ApplyWorkload(ctx context.Context, deploymen
 		return empty, err
 	}
 	root := filepath.Join(workspace, filepath.FromSlash(relative))
-	if ctx == nil || selected && !nativehost.GenerationTargetExecutesOpenTofu(deployment.GenerationTarget) {
-		return empty, errors.New("Coolify workload requires a context; provider opt-in requires the opentofu or terramate target")
+	if ctx == nil {
+		return empty, errors.New("Coolify workload requires a context")
 	}
 	// Serialize both provider and retained API ownership under one node-project
 	// lock, before reading the marker or custody. OpenTofu command locks alone

@@ -232,7 +232,8 @@
       "health": {
         "kind": "http",
         "path": "/health",
-        "port": 8080
+        "port": 8080,
+        "startPeriod": "2m"
       },
       "resources": {
         "memoryLimit": "2g",

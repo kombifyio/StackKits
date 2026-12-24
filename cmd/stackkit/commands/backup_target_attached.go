@@ -136,28 +136,36 @@ starts this copy by itself. An interrupted copy continues with the next run.`,
 	return command
 }
 
+var errNoAttachedStore = errors.New("no off-site store is attached to this server")
+
 func runBackupTargetCopy(cmd *cobra.Command, operationID string) error {
 	if err := requireDriveAccess(); err != nil {
 		return err
 	}
-	ctx := admitModernHomeBackup(commandContext(cmd))
-	current, err := inspectHomeBackupAuthority(ctx, getWorkDir(), specFile)
-	if err != nil {
-		return err
+	ctx, workspace := admitModernHomeBackup(commandContext(cmd)), getWorkDir()
+	if _, err := backupcustody.LoadAttachedS3Target(workspace); errors.Is(err, backupcustody.ErrMissing) {
+		return errNoAttachedStore
 	}
 	var outcome offsiteCopyOutcome
-	err = hostdrive.WithOffsiteCopy(current.WorkspaceRoot, func() error {
-		attached, err := backupcustody.LoadAttachedS3Target(current.WorkspaceRoot)
+	err := hostdrive.WithOffsiteCopy(workspace, func() error {
+		attached, err := backupcustody.LoadAttachedS3Target(workspace)
 		if errors.Is(err, backupcustody.ErrMissing) {
-			return errors.New("no off-site store is attached to this server")
+			return errNoAttachedStore
 		}
 		if err != nil {
 			return err
 		}
 		defer backupcustody.Clear(attached.Material.Passphrase)
 		record := offsiteCopyRecord{OperationID: operationID, BindingHash: attached.Digest(), Outcome: offsiteCopyOutcome{State: offsiteCopyRunning, Time: time.Now().UTC()}}
-		if err := writeOffsiteFile(current.WorkspaceRoot, offsiteStatePath, record); err != nil {
+		if err := writeOffsiteFile(workspace, offsiteStatePath, record); err != nil {
 			return err
+		}
+		// Only now, because it can take over a minute: the backup run that started
+		// this copy sees by the record that the copy has begun.
+		current, err := inspectHomeBackupAuthority(ctx, workspace, specFile)
+		if err != nil {
+			record.Outcome = offsiteCopyOutcome{State: offsiteCopyFailed, Time: time.Now().UTC(), Reason: "the homelab on this server could not be read: " + err.Error()}
+			return errors.Join(err, writeOffsiteFile(workspace, offsiteStatePath, record))
 		}
 		record.Outcome = copyToAttachedTarget(ctx, cmd, current, attached)
 		record.Outcome.Bucket = attached.Material.Bucket

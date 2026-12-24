@@ -553,7 +553,7 @@ func applicationTransferFileDigest(path string) (int64, string, error) {
 }
 
 // openApplicationTransferFirewall admits exactly the peer on the share port in
-// the StackKits Home firewall table (or ufw when that is the host policy) and
+// the StackKits Home or Cloud firewall table (or ufw when that is the host policy) and
 // returns the removal of that one rule.
 func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int, digest string) (func() error, error) {
 	comment := applicationTransferFirewallNote + digest[:12]
@@ -561,14 +561,21 @@ func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int,
 	if peer.To4() == nil {
 		family = "ip6"
 	}
-	if exec.CommandContext(ctx, "nft", "list", "chain", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain).Run() == nil {
+	for _, policy := range [][2]string{
+		{hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain},
+		{hostsecurity.CloudFirewallTable, hostsecurity.CloudFirewallChain},
+	} {
+		table, chain := policy[0], policy[1]
+		if exec.CommandContext(ctx, "nft", "list", "chain", "inet", table, chain).Run() != nil {
+			continue
+		}
 		// #nosec G204 -- The family is closed, peer is a parsed IP, port is numeric and comment derives from the digest.
-		if out, err := exec.CommandContext(ctx, "nft", "insert", "rule", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain,
+		if out, err := exec.CommandContext(ctx, "nft", "insert", "rule", "inet", table, chain,
 			family, "saddr", peer.String(), "tcp", "dport", strconv.Itoa(port), "accept", "comment", `"`+comment+`"`).CombinedOutput(); err != nil {
 			return nil, fmt.Errorf("admit the receiving node in the host firewall: %v: %s", err, strings.TrimSpace(string(out)))
 		}
 		return func() error {
-			out, err := exec.Command("nft", "-a", "list", "chain", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain).Output()
+			out, err := exec.Command("nft", "-a", "list", "chain", "inet", table, chain).Output()
 			if err != nil {
 				return err
 			}
@@ -581,7 +588,7 @@ func openApplicationTransferFirewall(ctx context.Context, peer net.IP, port int,
 					continue
 				}
 				handle := strings.TrimSpace(line[index+len("# handle "):])
-				if e := exec.Command("nft", "delete", "rule", "inet", hostsecurity.HomeFirewallTable, hostsecurity.HomeFirewallChain, "handle", handle).Run(); e != nil { // #nosec G204 -- The rule handle comes from nft output for this transfer comment and is passed as one argument.
+				if e := exec.Command("nft", "delete", "rule", "inet", table, chain, "handle", handle).Run(); e != nil { // #nosec G204 -- The rule handle comes from nft output for this transfer comment and is passed as one argument.
 					return e
 				}
 			}

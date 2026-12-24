@@ -151,7 +151,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				{id: "data", target: "/app/data", class: "persistent", backup: true},
 			]
 			networks: ["immich-power-tools-internal"]
-			health: {kind: "http", path: "/api/health", port: 3000}
+			health: {kind: "http", path: "/api/health", port: 3000, startPeriod: "1m"}
 			resources: {memoryLimit: "512m", memoryReservation: "128m"}
 			labels: {}
 			traits: {

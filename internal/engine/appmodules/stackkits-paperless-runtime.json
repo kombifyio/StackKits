@@ -136,7 +136,8 @@
       "health": {
         "kind": "http",
         "path": "/",
-        "port": 8000
+        "port": 8000,
+        "startPeriod": "2m"
       },
       "resources": {
         "memoryLimit": "2g",

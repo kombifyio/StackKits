@@ -29,7 +29,7 @@ const (
 var publicStateAddressPattern = regexp.MustCompile(`^(?:module\.[A-Za-z0-9_-]+\.)*(?:data\.)?[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 
 // StateInspection is the secret-free result of opening one encrypted local
-// backend through its Owner custody. Resources contains only closed resource
+// backend through this node's custody. Resources contains only closed resource
 // addresses; no state values or OpenTofu diagnostics leave the executor.
 type StateInspection struct {
 	Root        string   `json:"root"`
@@ -321,7 +321,7 @@ func (r Runtime) inspectState(ctx context.Context, portableRoot, binary, provide
 		result, commandErr := tofu.NewExecutor(options...).State(ctx)
 		if err := requireTofuStep("state inspection", result, commandErr); err != nil {
 			discardTofuOutput(result)
-			return errors.New("current OpenTofu state cannot be inspected by Owner custody")
+			return errors.New("current OpenTofu state cannot be inspected with this node's custody")
 		}
 		if len(result.Stdout) == 0 || len(result.Stdout) > maxOpenTofuStateListBytes {
 			discardTofuOutput(result)
@@ -380,7 +380,7 @@ func (r Runtime) preflightStateCustody(ctx context.Context, root, binary, provid
 		return err
 	}
 	for _, name := range []string{StateFile, StateFile + ".backup"} {
-		data, exists, err := readBoundedRegularFile(filepath.Join(root, name), maxOpenTofuStateBytes)
+		data, exists, err := readExistingState(root, name)
 		if err != nil {
 			return fmt.Errorf("inspect existing OpenTofu state: %w", err)
 		}
@@ -422,7 +422,7 @@ func (r Runtime) preflightStateCustody(ctx context.Context, root, binary, provid
 			verificationErr := requireTofuStep("existing state custody verification", result, commandErr)
 			discardTofuOutput(result)
 			if verificationErr != nil {
-				return errors.New("existing OpenTofu state cannot be opened by current Owner custody")
+				return errors.New("existing OpenTofu state cannot be opened with this node's custody")
 			}
 			return ctx.Err()
 		}()
@@ -581,8 +581,7 @@ func migratePlaintextStateFile(
 	root, name string,
 	options func(string, bool) []tofu.ExecutorOption,
 ) error {
-	statePath := filepath.Join(root, name)
-	state, exists, err := readBoundedRegularFile(statePath, maxOpenTofuStateBytes)
+	state, exists, err := readExistingState(root, name)
 	if err != nil {
 		return fmt.Errorf("inspect OpenTofu state for encryption migration: %w", err)
 	}
@@ -623,7 +622,7 @@ func migratePlaintextStateFile(
 	verificationErr := requireTofuStep("encrypted state verification", result, commandErr)
 	discardTofuOutput(result)
 	if verificationErr != nil {
-		return errors.New("the migrated OpenTofu state cannot be opened by current Owner custody")
+		return errors.New("the migrated OpenTofu state cannot be opened with this node's custody")
 	}
 	migrated, exists, err := readBoundedRegularFile(migratedPath, maxOpenTofuStateBytes)
 	if err != nil {
@@ -675,6 +674,20 @@ func readBoundedRegularFile(filename string, limit int64) ([]byte, bool, error) 
 	}
 	data, err := os.ReadFile(filename)
 	return data, err == nil, err
+}
+
+// readExistingState reads one state file of a root. OpenTofu creates the state
+// file empty when it takes the lock and writes it with the first result, so an
+// Apply that was stopped in between leaves an empty one. It records nothing and
+// counts as no state, unless a backup shows that there was a state before.
+func readExistingState(root, name string) ([]byte, bool, error) {
+	filename := filepath.Join(root, name)
+	if info, err := os.Lstat(filename); name == StateFile && err == nil && info.Mode().IsRegular() && info.Size() == 0 {
+		if _, err := os.Lstat(filename + ".backup"); errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+	}
+	return readBoundedRegularFile(filename, maxOpenTofuStateBytes)
 }
 
 func isOpenTofuEncryptedPayload(data []byte) bool {
@@ -733,7 +746,7 @@ func protectState(root string) (string, error) {
 		return "", fmt.Errorf("read OpenTofu state: %w", err)
 	}
 	if !isOpenTofuEncryptedPayload(data) {
-		return "", errors.New("OpenTofu state is not encrypted by Owner custody")
+		return "", errors.New("OpenTofu state is not encrypted with this node's custody")
 	}
 	backupPath := statePath + ".backup"
 	if _, err := os.Lstat(backupPath); err == nil {

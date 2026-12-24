@@ -92,6 +92,32 @@ func NodeApplicationBundles(workspace, siteRef, nodeRef string, plan generationa
 	return bundles, nil
 }
 
+// ApplicationMountTargets lists, by workload, every container path the verified
+// generation mounts a volume or a host directory on, whether it is backed up or
+// not. A workload that also sees a volume at its host path is left out: links
+// into that path cannot be told from links into its image.
+func ApplicationMountTargets(workspace string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest) (map[string][]string, error) {
+	bundles, err := plannedApplicationBundles(workspace, plan, manifest)
+	if err != nil {
+		return nil, err
+	}
+	targets := make(map[string][]string, len(bundles))
+	for workload, bundle := range bundles {
+		var mounted []string
+		selfPath := false
+		for _, component := range bundle.Components {
+			for _, volume := range component.Volumes {
+				mounted = append(mounted, volume.Target)
+				selfPath = selfPath || volume.SelfPath
+			}
+		}
+		if !selfPath {
+			targets[workload] = mounted
+		}
+	}
+	return targets, nil
+}
+
 func plannedApplicationBundles(workspace string, plan generationartifact.VerifiedPlan, manifest generationartifact.ArtifactManifest) (map[string]architecturev2renderer.ApplicationDeliveryBundleDescriptor, error) {
 	if manifest.Binding != plan.Binding() {
 		return nil, errors.New("secret-slot generation differs from candidate Plan")

@@ -19,6 +19,9 @@ import (
 type standaloneComposeHostFacts struct {
 	dockerRoot string
 	notify     *homeAssistantNotifyFacts
+	// applicationPassword is the password the Access Gate presents to this
+	// application (accessgatetable.ApplicationToolSignIn).
+	applicationPassword string
 }
 
 // homeAssistantNotifyFacts is the container-network gateway the agent binds

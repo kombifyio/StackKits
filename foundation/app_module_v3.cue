@@ -180,6 +180,11 @@ import "list"
 	if kind == "http" {
 		path: =~"^/"
 		port: int & >0 & <65536
+		// startPeriod belongs to an image whose own HEALTHCHECK waits its whole
+		// interval, 30 seconds or more, before it looks for the first time. The
+		// router leaves a starting container out, so the app stays away that
+		// long after every start. Docker looks every 5 seconds in this period.
+		startPeriod?: #AppModuleV3Duration
 	}
 	if kind == "command" {
 		command: [string, ...string]

@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/backupplan"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
+	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/spf13/cobra"
 )
 
@@ -70,7 +71,7 @@ func runBackupEmergencyExport(cmd *cobra.Command, args []string) (returnErr erro
 	var result backuplifecycle.EmergencyExportResult
 	var err error
 	if len(sources) == 0 {
-		plan, policy, loadErr := loadGeneratedEmergencyExportContract(ctx)
+		plan, policy, mountTargets, loadErr := loadGeneratedEmergencyExportContract(ctx)
 		if loadErr != nil {
 			return loadErr
 		}
@@ -80,6 +81,7 @@ func runBackupEmergencyExport(cmd *cobra.Command, args []string) (returnErr erro
 			Target:         backupEmergencyExportTarget,
 			Recipients:     recipients,
 			LargeMediaMode: backupEmergencyExportLargeMediaMode,
+			MountTargets:   mountTargets,
 		})
 	} else {
 		result, err = backuplifecycle.ExportEmergency(ctx, backuplifecycle.EmergencyExportInput{
@@ -134,18 +136,26 @@ func emergencyExportMetadataDir(workspaceRoot, outputRoot string) (string, bool)
 	return dir, true
 }
 
-func loadGeneratedEmergencyExportContract(ctx context.Context) (backupplan.EmergencyExportPlan, localbackuppolicy.Policy, error) {
+func loadGeneratedEmergencyExportContract(ctx context.Context) (backupplan.EmergencyExportPlan, localbackuppolicy.Policy, map[string][]string, error) {
 	plan := backupplan.Build(nil).EmergencyExport
 	if loaded, err := backupplan.Read(filepath.Join(getWorkDir(), ".stackkit")); err == nil {
 		plan = loaded.EmergencyExport
 	}
 	authority, err := inspectHomeBackupAuthorityForRequest(ctx, getWorkDir(), specFile)
 	if err != nil {
-		return backupplan.EmergencyExportPlan{}, localbackuppolicy.Policy{}, fmt.Errorf(
+		return backupplan.EmergencyExportPlan{}, localbackuppolicy.Policy{}, nil, fmt.Errorf(
 			"generated v2 backup source policy is required when --source is omitted: %w", err,
 		)
 	}
-	return plan, authority.Policy, nil
+	// Without the mounts of an application every link in its data fails the
+	// export, so an authority that cannot name them stays strict.
+	var mountTargets map[string][]string
+	if authority.AppliedAuthority != nil {
+		if targets, targetErr := restoreactivation.ApplicationMountTargets(authority.WorkspaceRoot, authority.Plan, authority.AppliedAuthority.Manifest); targetErr == nil {
+			mountTargets = targets
+		}
+	}
+	return plan, authority.Policy, mountTargets, nil
 }
 
 func runBackupEmergencyRestore(cmd *cobra.Command, args []string) (returnErr error) {

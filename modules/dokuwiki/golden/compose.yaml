@@ -62,6 +62,8 @@ services:
             traefik.http.routers.stackkit-wiki.tls.certresolver: stackkits
             traefik.http.services.stackkit-wiki.loadbalancer.server.port: "8080"
             traefik.http.services.stackkit-wiki.loadbalancer.server.scheme: http
+        healthcheck:
+            start_period: 1m
 networks:
     dokuwiki-internal:
         internal: true

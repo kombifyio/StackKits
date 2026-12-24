@@ -221,7 +221,19 @@ func stopReceivingApplication(cmd *cobra.Command, retirer func(context.Context, 
 		if _, e = backuplifecycle.MatchApplicationTransfer(t, policy, closure); e != nil {
 			return e
 		}
-		if absent := restoreactivation.SetAsideApplicationTransferTargetNeverStarted(lease, getWorkDir(), t.ID, policy, workloads, closure); absent != nil {
+		absent := restoreactivation.SetAsideApplicationTransferTargetNeverStarted(lease, getWorkDir(), t.ID, policy, workloads, closure)
+		if absent != nil {
+			// What an earlier completed move away left here is not this transfer's
+			// application. It stays, and the next return replaces it.
+			left, e := retiredApplicationRuntimes(lease, getWorkDir(), d.NodeRef, workloads)
+			if e != nil {
+				return e
+			}
+			if len(left) != 0 {
+				absent = restoreactivation.RequireApplicationTransferTargetAbsentOrRetired(lease, getWorkDir(), policy, workloads, left, closure)
+			}
+		}
+		if absent != nil {
 			if e = verifyApplicationTransferPreparation(getWorkDir(), t, func() string { value, _ := cmd.Flags().GetString("source-fingerprint"); return value }()); e != nil { // compare exact source fingerprint from original pinned provenance below
 				return errors.New("applied target abort requires original successful transfer preparation")
 			}

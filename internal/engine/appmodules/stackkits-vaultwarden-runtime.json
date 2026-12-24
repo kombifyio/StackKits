@@ -83,7 +83,8 @@
       "health": {
         "kind": "http",
         "path": "/alive",
-        "port": 80
+        "port": 80,
+        "startPeriod": "1m"
       },
       "resources": {
         "memoryLimit": "512m",

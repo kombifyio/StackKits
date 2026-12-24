@@ -218,7 +218,7 @@ func (r *nativeDockerRender) dependencies(servicePath string, block *hclwrite.Bo
 				return fail(ErrRendererFailure, servicePath+".depends_on."+dependency, "only a one-shot component completes")
 			}
 		case "service_healthy":
-			if r.oneShot[dependency] || target.Healthcheck == nil || !r.spec.Wait {
+			if r.oneShot[dependency] || !nativeOwnHealthTest(target.Healthcheck) || !r.spec.Wait {
 				return fail(ErrRendererFailure, servicePath+".depends_on."+dependency, "a healthy dependency needs a waited daemon with a health check")
 			}
 		default:
@@ -299,8 +299,16 @@ func nativeResources(servicePath string, block *hclwrite.Body, deploy *WorkloadC
 	return nil
 }
 
+// nativeOwnHealthTest tells a check of its own from a start period for the
+// image's check.
+func nativeOwnHealthTest(check *WorkloadComposeHealthcheck) bool {
+	return check != nil && len(check.Test) > 0
+}
+
 func nativeHealthcheck(servicePath string, block *hclwrite.Body, check *WorkloadComposeHealthcheck) error {
-	if check == nil {
+	// The provider takes no check without a test, so a start period for the
+	// image's own check is left out here.
+	if check == nil || (nativeDurationPattern.MatchString(check.StartPeriod) && reflect.DeepEqual(*check, WorkloadComposeHealthcheck{StartPeriod: check.StartPeriod})) {
 		return nil
 	}
 	if len(check.Test) < 2 || (check.Test[0] != "CMD" && check.Test[0] != "CMD-SHELL") || check.Retries < 0 {

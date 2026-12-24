@@ -2,6 +2,7 @@ package accessgate
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/url"
@@ -132,6 +133,8 @@ type Decision struct {
 	// Response are extra headers of the launch answer (the DBSC registration
 	// offer).
 	Response http.Header
+	// Reopen asks the refusal page to load its own address again.
+	Reopen bool
 }
 
 // Gate decides per route from the compiler-owned table.
@@ -145,6 +148,7 @@ type Gate struct {
 	appPasses       AppPassVerifier
 	appOIDC         AppOIDCSessionVerifier
 	agents          AgentEnvelopeVerifier
+	appSignIns      ApplicationSignIns
 	arrivals        *accessgatetable.Arrivals
 	limiter         *anonymousLimiter
 	now             func() time.Time
@@ -160,6 +164,7 @@ type Options struct {
 	AppPasses       AppPassVerifier
 	AppOIDC         AppOIDCSessionVerifier
 	Agents          AgentEnvelopeVerifier
+	AppSignIns      ApplicationSignIns
 	// Arrivals, when set, records which listener an admitted request to a
 	// service used.
 	Arrivals *accessgatetable.Arrivals
@@ -183,7 +188,7 @@ func New(table Table, options Options) (*Gate, error) {
 		table: table, devices: options.Devices, browsers: options.Browsers,
 		kombifySessions: options.KombifySessions, launcher: options.Launcher,
 		kombifyLauncher: options.KombifyLauncher, appPasses: options.AppPasses,
-		appOIDC: options.AppOIDC, agents: agents, arrivals: options.Arrivals, limiter: newAnonymousLimiter(), now: now,
+		appOIDC: options.AppOIDC, agents: agents, appSignIns: options.AppSignIns, arrivals: options.Arrivals, limiter: newAnonymousLimiter(), now: now,
 	}, nil
 }
 
@@ -401,6 +406,11 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 				if !ok {
 					return g.sendToHub(request, host, method, reason)
 				}
+				if route.ApplicationTool && !ownPageRequest(request.Header, method, routeOrigin) {
+					refused := deny(http.StatusUnauthorized, ReasonBrowserSessionCrossSite)
+					refused.Reopen = serviceWorkerNavigation(request.Header, method)
+					return refused
+				}
 				principal, reason = session, ""
 			}
 		}
@@ -418,7 +428,15 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header is present.
 		// A LANGateSession host has no TinyAuth next in the chain, so the gate
 		// enforces the groups itself.
-		return g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
+		decision := g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
+		if decision.Allow && route.ApplicationSignIn != "" && g.appSignIns != nil {
+			// The person proved who they are; the application's own password is
+			// the gate's to present and replaces whatever the page sent.
+			if password, err := g.appSignIns.ApplicationPassword(route.ApplicationSignIn); err == nil {
+				decision.Headers.Set(HeaderAuthorization, "Basic "+base64.StdEncoding.EncodeToString([]byte(route.ApplicationSignIn+":"+password)))
+			}
+		}
+		return decision
 	}
 	return deny(http.StatusForbidden, ReasonAuthenticationUnknown)
 }

@@ -1404,6 +1404,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				Retries: component.Health.Retries, StartPeriod: component.Health.StartPeriod,
 				StartInterval: component.Health.StartInterval,
 			}
+		} else if component.Health.Kind == "http" && component.Health.StartPeriod != "" {
+			// Without a test Docker keeps the image's own check.
+			service.Healthcheck = &WorkloadComposeHealthcheck{StartPeriod: component.Health.StartPeriod}
 		}
 		if component.ID == module.EntryComponent {
 			// A device workload has no HTTP probe; its service port is bound instead.
@@ -2004,19 +2007,27 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 			}
 		}
 	}
-	if route.Embed {
-		appModuleEmbedLabels(labels, router)
+	if accessgatetable.ApplicationToolPage(module.ModuleRef) {
+		appModuleResponseHeaderLabels(labels, router, "tool-frame", map[string]string{
+			"X-Frame-Options": accessgatetable.ApplicationToolFrameOptions,
+		})
+	} else if route.Embed {
+		appModuleResponseHeaderLabels(labels, router, "embed", map[string]string{
+			"Content-Security-Policy": ApplicationEmbedFrameAncestors, "X-Frame-Options": "",
+		})
 	}
 	return labels, nil
 }
 
-// appModuleEmbedLabels answers every router of the route with the kombify.io
-// frame-ancestors policy and removes the application's X-Frame-Options. The
-// headers middleware runs after the Access Gate and TinyAuth.
-func appModuleEmbedLabels(labels map[string]string, router string) {
-	middleware := router + "-embed"
-	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.Content-Security-Policy"] = ApplicationEmbedFrameAncestors
-	labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders.X-Frame-Options"] = ""
+// appModuleResponseHeaderLabels sets response headers on every router of the
+// route: the kombify.io frame policy of an embeddable application, or the frame
+// refusal of an administrator tool. The headers middleware runs after the
+// Access Gate and TinyAuth.
+func appModuleResponseHeaderLabels(labels map[string]string, router, name string, headers map[string]string) {
+	middleware := router + "-" + name
+	for header, value := range headers {
+		labels["traefik.http.middlewares."+middleware+".headers.customresponseheaders."+header] = value
+	}
 	routers := make([]string, 0, 4)
 	for key := range labels {
 		if name, found := strings.CutPrefix(key, "traefik.http.routers."); found {

@@ -230,9 +230,13 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 				return err
 			}
 			defer restoreactivation.ClearApplicationTransferSecrets(materials)
+			mountTargets, err := restoreactivation.ApplicationMountTargets(authority.WorkspaceRoot, authority.Plan, authority.AppliedAuthority.Manifest)
+			if err != nil {
+				return err
+			}
 			exportCallback := func(snapshotContext context.Context) error {
 				var exportErr error
-				exported, exportErr = backuplifecycle.ExportApplicationTransfer(snapshotContext, backuplifecycle.ApplicationTransferExportInput{Mode: mode, PortableConfiguration: portable, WorkspaceRoot: authority.WorkspaceRoot, OwnerRef: authority.OwnerRef, Lineage: authority.Lineage, Policy: authority.Policy, PolicyDigest: authority.PolicyDigest, Workloads: workloads, RuntimeClosure: closure, SecretMaterials: materials, Target: target, Recipients: []age.Recipient{recipient}, Destination: destination, Quiesce: func(context.Context) (func() error, error) { return func() error { return nil }, nil }})
+				exported, exportErr = backuplifecycle.ExportApplicationTransfer(snapshotContext, backuplifecycle.ApplicationTransferExportInput{Mode: mode, PortableConfiguration: portable, WorkspaceRoot: authority.WorkspaceRoot, OwnerRef: authority.OwnerRef, Lineage: authority.Lineage, Policy: authority.Policy, PolicyDigest: authority.PolicyDigest, Workloads: workloads, RuntimeClosure: closure, MountTargets: mountTargets, SecretMaterials: materials, Target: target, Recipients: []age.Recipient{recipient}, Destination: destination, Quiesce: func(context.Context) (func() error, error) { return func() error { return nil }, nil }})
 				return exportErr
 			}
 			holds := []func() string{}

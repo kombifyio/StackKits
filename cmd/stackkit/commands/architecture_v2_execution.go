@@ -77,6 +77,13 @@ type architectureV2ExecutionCLIOptions struct {
 	outputRoot        string
 	context           context.Context
 	inventoryReadOnly bool
+
+	// runtimeInventoryData is the Inventory as it stands on this host. The
+	// execution channels are bound from it, so the digest of the operations
+	// executable is always checked against the current one, also when
+	// inventoryData reads as the generated plan recorded it.
+	runtimeInventoryData []byte
+
 	// retainMeasuredCapacity reads a removal's or a verify's RAM, CPU and disk
 	// facts from the generated plan (see measuredCapacityFacts). Apply measures
 	// them fresh.
@@ -104,6 +111,9 @@ type architectureV2ExecutionCLIOptions struct {
 	// executionScope is the host scope of a multi-host Apply, derived from the
 	// same local custody the product authority is composed from.
 	executionScope *generationartifact.ApplyExecutionScope
+	// requireAppliedTarget refuses a plan whose generation target Apply
+	// refuses. Apply always checks it.
+	requireAppliedTarget bool
 }
 
 type architectureV2ExecutionAuthority interface {
@@ -427,6 +437,7 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		}
 	}
 	options.inventoryData = append([]byte(nil), inventory...)
+	options.runtimeInventoryData = append([]byte(nil), inventory...)
 	options.stackSpecData = append([]byte(nil), rawSpec...)
 	if mode == architectureV2Apply {
 		if err := refuseUnqualifiedAcceleratorHost(ctx, wd, rawSpec, options); err != nil {
@@ -468,6 +479,15 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	current, err := authority.VerifyCanonicalPlan(resolved.CanonicalPlan)
 	if err != nil {
 		return err
+	}
+	if mode == architectureV2Apply || options.requireAppliedTarget {
+		target, err := upgradelifecycle.GenerationTargetForPlan(current)
+		if err != nil {
+			return err
+		}
+		if err := opentofu.RequireAppliedGenerationTarget(target); err != nil {
+			return err
+		}
 	}
 	defaultPlanPath, defaultManifestPath, defaultReceiptPath := current.MetadataPaths(wd)
 	planPath := architectureV2MetadataPath(wd, options.planPath, defaultPlanPath)
@@ -551,13 +571,6 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		}
 		if mode == architectureV2Apply || mode == architectureV2Verify {
 			if err := requireArchitectureV2MemberPlan(wd, persisted); err != nil {
-				return err
-			}
-		}
-		// Before any host change, and before Verify looks for the result of an
-		// Apply this refuses. An offline Verify reads recorded evidence only.
-		if mode == architectureV2Apply || mode == architectureV2Verify && !options.verifyOffline {
-			if err := requireArchitectureV2MemberTarget(wd, persisted); err != nil {
 				return err
 			}
 		}
@@ -2215,10 +2228,6 @@ func printApplyLedger(ledger applyledger.Ledger) {
 // same owner metadata used by production registration. Generated filenames and
 // ambient root discovery cannot select owners for an ordinary Product Apply.
 func architectureV2SelectedLocalGenericApplyRoots(plan generationartifact.VerifiedPlan, local localevidence.LocalBinding) ([]string, error) {
-	generationTarget, err := upgradelifecycle.GenerationTargetForPlan(plan)
-	if err != nil {
-		return nil, err
-	}
 	roots := map[string]bool{}
 	for _, target := range plan.ApplyRequirements().RuntimeInstances {
 		if !slices.Contains(target.SiteRefs, local.SiteRef) || !slices.Contains(target.NodeRefs, local.NodeRef) {
@@ -2245,14 +2254,11 @@ func architectureV2SelectedLocalGenericApplyRoots(plan generationartifact.Verifi
 			continue
 		}
 		for _, binding := range opentofu.DefaultModuleBindings() {
-			if target.OwnerKind == "module" && target.OwnerRef == binding.ModuleRef && target.ModuleRef == binding.ModuleRef && target.ProviderRef == binding.ProviderRef && target.WorkloadRef == binding.WorkloadRef && target.RuntimeKind == "container" && target.RuntimeDelivery == "stackkit" && target.RuntimeEngine == "docker" && (target.UnitRef == "compose" || target.UnitRef == opentofu.UnitRef || target.UnitRef == opentofu.TerramateUnitRef) {
+			if target.OwnerKind == "module" && target.OwnerRef == binding.ModuleRef && target.ModuleRef == binding.ModuleRef && target.ProviderRef == binding.ProviderRef && target.WorkloadRef == binding.WorkloadRef && target.RuntimeKind == "container" && target.RuntimeDelivery == "stackkit" && target.RuntimeEngine == "docker" && (target.UnitRef == opentofu.UnitRef || target.UnitRef == opentofu.TerramateUnitRef) {
 				if err := add(opentofu.RootRelativePath(binding.RuntimeDir)); err != nil {
 					return nil, err
 				}
 			}
-		}
-		if !nativehost.GenerationTargetExecutesOpenTofu(generationTarget) {
-			continue
 		}
 		selector := architecturev2.ProductRuntimeOwnerSelector{OwnerKind: target.OwnerKind, OwnerRef: target.OwnerRef, ProviderRef: target.ProviderRef, ModuleRef: target.ModuleRef, UnitRef: target.UnitRef, RuntimeKind: target.RuntimeKind, RuntimeDelivery: target.RuntimeDelivery, RuntimeEngine: target.RuntimeEngine, WorkloadRef: target.WorkloadRef}
 		for _, owner := range architecturev2.ProductStaticRuntimeOwnerCatalog() {
@@ -2260,7 +2266,7 @@ func architectureV2SelectedLocalGenericApplyRoots(plan generationartifact.Verifi
 				continue
 			}
 			// These production registrations wrap their native operations in
-			// WithProductOpenTofuContractRoot under OpenTofu/Terramate.
+			// WithProductOpenTofuContractRoot.
 			switch owner.ID {
 			case architecturev2.ProductRuntimeOwnerCloudPublicEdge, architecturev2.ProductRuntimeOwnerBridgeOriginMTLS, architecturev2.ProductRuntimeOwnerFederationLink, architecturev2.ProductRuntimeOwnerBridgePublication, architecturev2.ProductRuntimeOwnerFederationControlAgent:
 				if err := add(opentofu.ModuleRootRelativePath(target.ModuleRef)); err != nil {

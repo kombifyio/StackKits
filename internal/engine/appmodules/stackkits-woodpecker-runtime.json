@@ -181,7 +181,8 @@
       "health": {
         "kind": "http",
         "path": "/healthz",
-        "port": 8000
+        "port": 8000,
+        "startPeriod": "1m"
       },
       "resources": {
         "memoryLimit": "512m",

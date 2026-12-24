@@ -1,5 +1,6 @@
 // Package ownapplication records node custody for Homelab-owned application
-// intent. Catalog and own workloads share the native Compose executor.
+// intent. Catalog and own workloads share the standalone Compose halves in
+// internal/runtimeexecutor/nativehost; only own workloads are started there.
 package ownapplication
 
 import (

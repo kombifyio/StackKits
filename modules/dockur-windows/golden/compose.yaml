@@ -56,18 +56,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-dev-test-devices-tool-frame.headers.customresponseheaders.X-Frame-Options: SAMEORIGIN
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.entrypoints: websecure
-            traefik.http.routers.stackkit-dev-test-devices-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-dev-test-devices-kombify-session.middlewares: stackkit-access-gate-lan-session@docker,stackkit-dev-test-devices-tool-frame@docker
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.priority: "1400"
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.rule: Host(`dev-test-devices.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`)
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.service: stackkit-dev-test-devices
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.tls: "true"
             traefik.http.routers.stackkit-dev-test-devices-kombify-session.tls.certresolver: stackkits
             traefik.http.routers.stackkit-dev-test-devices-remote.entrypoints: remote
+            traefik.http.routers.stackkit-dev-test-devices-remote.middlewares: stackkit-dev-test-devices-tool-frame@docker
             traefik.http.routers.stackkit-dev-test-devices-remote.rule: Host(`dev-test-devices.home.example`)
             traefik.http.routers.stackkit-dev-test-devices-remote.service: stackkit-dev-test-devices
             traefik.http.routers.stackkit-dev-test-devices.entrypoints: websecure
-            traefik.http.routers.stackkit-dev-test-devices.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+            traefik.http.routers.stackkit-dev-test-devices.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker,stackkit-dev-test-devices-tool-frame@docker
             traefik.http.routers.stackkit-dev-test-devices.rule: Host(`dev-test-devices.home.example`)
             traefik.http.routers.stackkit-dev-test-devices.tls: "true"
             traefik.http.routers.stackkit-dev-test-devices.tls.certresolver: stackkits

@@ -80,7 +80,7 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusFound)
 			return
 		}
-		if g.writeDenialPage(w, r.Header, decision.Status, reason) {
+		if g.writeDenialPage(w, r.Header, decision.Status, reason, decision.Reopen) {
 			return
 		}
 	}

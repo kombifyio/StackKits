@@ -1,11 +1,24 @@
 # Changelog
 
+- Added: Home Assistant with kombify shows pictures and films and plays sound from the web on the players that are set up in it, when the person or the Companion asks for it. Only the named players play, and what else plays on them stays in the home. In the Home Assistant that StackKits installs, Google Cast and Sonos now find their players through the helper that listens on the home network. DLNA players have to be added by hand; the Home Assistant guide names the steps.
+- Fixed: `stackkit backup run` no longer reports a copy to the off-site store as failed while it is still beginning. The copy first read the plan of the homelab, over a minute on a slower server, and the backup run gave it 30 seconds to show itself; the copy then finished, but nobody was told. The copy now records that it has begun before it reads the plan, and a plan it cannot read is named as the reason (platform-zfxjx0.7).
+- Fixed: moving an application between the two servers of a Modern Homelab (not released) works on real servers. An application that `stackkit init` placed without a pin can be moved when its site has one enabled server. DokuWiki and other apps with links into their own image can be exported; the archive names these links and the app creates them again. An interrupted `stackkit apply` no longer blocks the return of an application, `stackkit backup transfer-serve --open-firewall` also opens the firewall of the Cloud server, and a move can be backed out on a server the application had left before (kombify-StackKits-q9rr).
+- Changed: Home Assistant with kombify answers a further spoken order in the same conversation about half a second sooner. The integration wakes the Companion for the open conversation while the person is still speaking; nothing that is said leaves the home earlier than before (platform-6760lj).
 - Fixed: at the bootstrap level `clean`, which Homelab uses for people who set up their apps themselves, nobody could create an account in Vaultwarden. Its sign-ups are closed, and the invitation that lets the owner in was skipped with the other set-up steps. The invitation of the owner's address now runs at every level; everything else stays as it was.
+- Fixed: an application on a Modern Homelab (not released) can be removed after the Guard of the server was updated. The Guard brings its own operations program, and StackKits checks that program against the inventory of the server. A removal and `stackkit verify` compared the new program with the plan of the last Apply as well and refused with a changed plan. They now read that one value from the generated plan when nothing else about the channel changed; the program that really runs is still checked against the current inventory (platform-zfxjx0.7).
+- Fixed: the password vault, and seven other applications, answer about five seconds after a start instead of a minute. Docker asked them for the first time only after the whole interval of their own check, and until then the router sent nobody to them. The wait came after every set-up step, update and nightly backup, and an entry saved in Vaultwarden in that minute was refused. The others are ESPHome, Immich Power Tools, Woodpecker, Paperless-ngx, Open WebUI, DokuWiki and Pi-hole. Their own check stays as it is (platform-5zv0n5).
 - Fixed: an application can be removed from a Modern Homelab (not released). `stackkit remove --candidate-output` compared the link of the two servers with the setup as it will be after the removal and always refused with `external_federation_link_binding_mismatch` (platform-zfxjx0.7).
 - Fixed: a Modern Homelab (not released) is set up on servers with a plain Ubuntu. Its two servers are joined with WireGuard, and the command `wg` for it is not part of the server images, so the setup stopped with "executable file not found in $PATH". StackKits now installs the package `wireguard-tools` when it is missing (platform-zfxjx0.7).
 - Fixed: `stackkit upgrade` stopped now and then before it changed anything, with `create bounded shadow workspace: lstat …/network-watch.lock: no such file or directory`, when the network watcher removed its lock during the copy of the folder. Running the same upgrade again on a home that had already reached the target failed too and left `stackkit verify` failing. The first now goes on, and the second answers that the home already runs that release. An upgrade refused because of a stopped service names that service and the command that starts it (kombify-StackKits-qa4u).
+- Fixed: `stackkit apply` sets up an application after its first setup was interrupted, for example by a slow line, a restart of the server or a time limit. OpenTofu had created its state file and not written it yet. Every later apply refused the empty file, so the application could never be set up on that server. An empty state file without a backup now counts as no state (platform-7rni.10).
 - Fixed: a command that only looks, such as `stackkit backup status` or `stackkit user list`, no longer writes `.stackkit/inventory.json`. It read the file, measured the host for some seconds and wrote its copy back without a lock. When `stackkit generate` received a new file in that time, the old one replaced it and the change stopped, for example with `external_federation_link_binding_mismatch`. The look still measures the host and compares, but keeps the result to itself (platform-zfxjx0.7).
 - Changed: `stackkit backup status`, `backup run` and the backup step at the end of `stackkit apply` resolve the plan of the homelab half as often as before. On a slow or busy server that was minutes of an apply (platform-zfxjx0.7).
+- Fixed: the Owner opens OpenCode from the Hub on a connected device at home. No browser could: after the passkey the page always said "Connect this browser first", and behind it OpenCode asked for a password that changed at every start and stood only in its log. StackKits now makes that password on the server and signs in for the Owner, so nobody sees it and a restart signs nobody out. A home that already has OpenCode gets this with its next `stackkit upgrade` or `stackkit apply`. The other tools for administrators open the same way: Workbench host, Pi-hole, the Marketplace store, the ntfy relay and the Windows test machine; each keeps its own password if it has one. No other app of the homelab can show one of these tools inside its own page. A device that is not connected, other people, and access from away without the Owner's opt-in stay refused (platform-7rni.10.89).
+- Changed: `stackkit init modern-homelab` (not released) now writes the `opentofu` execution target by default, as Basement Kit and Cloud Kit do. The rendered services do not change. A homelab whose spec already names a target keeps it (kombify-StackKits-tjwj.3.3).
+- Removed: `stackkit apply` no longer starts a homelab with Docker Compose directly; it runs through OpenTofu only (kombify-StackKits-tjwj.3.3). A homelab whose spec still names `generation.target: compose` is refused by `stackkit generate`, `stackkit apply` and `stackkit upgrade` with `generation_target_not_applied` before anything changes. This concerns Cloud Kit homelabs set up before 22 December 2026 and every spec that chose the target itself. Set `generation.target: opentofu` and run `stackkit generate` and `stackkit apply` with the installed release, then upgrade; containers, volumes and data stay. Status, verify, backup, restore and removal of such a homelab work as before.
+- Added: the Cloud server of a Modern Homelab (not released) runs the `opentofu` and `terramate` targets; until now both stopped there with `member_opentofu_custody_missing`. It never holds the owner's key, so it encrypts the state of each OpenTofu root with a key derived from its own certified key, and signs which roots it owns with that same key under a signature type used for nothing else. The owner's signatures are refused there and its signatures are refused on Home; a server whose own key is missing or belongs to another homelab or server stops with an error (kombify-StackKits-tjwj.3.3).
+- Fixed: `stackkit drift detect` works on both servers of a Modern Homelab (not released) with the `opentofu` and `terramate` targets. It read the plan of both servers at once and stopped with `has multiple planned owners`, and the Cloud server could not name its own stacks. Each server now compares only what it runs itself (kombify-StackKits-tjwj.3.3).
+- Fixed: a staged restore on a server whose last `stackkit apply` came from an earlier release can check the restored services with the `opentofu` and `terramate` targets. It looked only for a Compose file and stopped with `the last Apply has no core Compose project for this server` (kombify-StackKits-tjwj.3.3).
 - Fixed: the Cloud server of a Modern Homelab (not released) that runs no application yet no longer reports a failed backup. It has no data of its own, so the scheduled backup failed three times in a row and blocked every change of that server meanwhile. The schedule now ends at once with `nothing-to-protect` and takes its first snapshot after the first application is there (platform-zfxjx0.7).
 - Fixed: `stackkit user owner activate` no longer stops with "the previous owner activation link could not be retired" when the server is busy at that moment. It asks the sign-in service up to four times (kombify-StackKits-qa4u).
 - Added: on a Modern Homelab, which is not released yet, an application without secrets of its own moves from Home to the joined Cloud server and back with its data. The Cloud server signs its part of the transfer with its own key, and Home accepts it only while that key is confirmed and not revoked. `stackkit fleet admit-member` and `certify-member-key` take the planned move with `--candidate-spec`, so both servers end in the same plan. `stackkit backup relocate-finish` and `relocate-abort` work on the Cloud server with Home's admission (`--member-admission`) and one removal grant per application (`--home-authorization`). An application may return to a server it left: `stackkit backup transfer-prepare` replaces the older data of the completed move there once the returning archive is verified, and refuses data it cannot match to that move. Moves between two servers with an owner each are unchanged (kombify-StackKits-q9rr).
@@ -765,6 +778,160 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.70.0 (2026-12-24)
+
+### Added
+
+* **auth:** exclude kombify-launch on Vault hosts and add Hub passkey protection hint
+* **backup:** a lost home comes back on an empty server from its remote copy
+* **backup:** every server backs itself up, with a connected drive and photos
+* **backup:** move an application between Home and the joined Cloud server and back
+* **backup:** relocate an application between nodes of one StackSpec with its data
+* **backup:** the remote copy carries the settings and keys of its server
+* **cloud:** the apps of a Cloud home open in a browser, the owner's first device connects with the passkey
+* **drives:** restore a whole home from a backup drive and keep FAT32 copies intact (, )
+* **engine:** render 36 more applications from their module declaration
+* **engine:** render Cloudreve from its embedded #AppModuleV3 module
+* **engine:** render seven more applications from their module declarations
+* **home-assistant:** the managed Home Assistant brings kombify and finds devices
+* **home-assistant:** the managed Home Assistant says when kombify is not connected
+* **home-assistant:** the managed Home Assistant shows pictures, films and sound on the players of the home
+* **home-assistant:** the managed Home Assistant wakes the Companion while the person speaks
+* **homelab:** an app names its database, its support end and the recommended version
+* **homelab:** bring a lost homelab back, or hold the only key to its copy
+* **homelab:** change the applications of a Modern Homelab after its setup
+* **homelab:** delete a homelab as it is when the deletion starts, both servers included
+* **homelab:** drive the Modern Homelab link through a closed Guard step table
+* **homelab:** every newer app version is offered with kombify's recommendation
+* **homelab:** keep a Modern Homelab connected by renewing its link
+* **homelab:** one command publishes the live version to the public repository
+* **homelab:** one passkey approval at home finishes a Modern Homelab cloud server
+* **homelab:** register the sign-in of apps on a joined server
+* **homelab:** roll out a Modern Homelab's two servers as one job
+* **homelab:** set up sign-in recovery in the app
+* **homelab:** support any and gcp providers in paid-journey-receipts
+* **homelab:** the remote backup copy comes with the plan
+* **homelab:** the Windows files of the public release are signed
+* **hub:** show the Owner the ways to each service
+* **identity:** add Owner passkey step-up enablement, link projection, and CLI for kombify sign-in
+* **identity:** run applications with their own sign-in on a joined server
+* **lease:** hold one node action_lease for CLI writers, host-exec and watchdog
+* **mail:** add SnappyMail installable webmail alternative under consolidated mail use case
+* **modern-homelab:** back up the Cloud server and bring a lost one back from its own copy
+* **modern-homelab:** run OpenTofu on both servers and default to it
+* **modern:** apply and verify each Modern Homelab node on its own (, S2a)
+* **modern:** carry the inter-site link's service and run each server's own install steps
+* **modern:** the Cloud server signs people in with the passkeys of its home
+* **modern:** the home server approves the removal of an application on the Cloud server
+* **modern:** the home server of a Modern Homelab backs itself up
+* **modern:** the link between home and cloud holds on real servers
+* **release:** recommend a version from recorded direct proofs
+* **stackkit:** guided database and cache move on the node
+* **stackkit:** settle retired settings and cloud sign-in policy on legacy StackSpecs
+
+### Fixed
+
+* **access:** send the home's sign-in address to the home's DNS on Linux, Windows and macOS
+* **apply:** an app can be set up after its first setup was interrupted
+* **architecture:** keep legacy v1 model out of renderer dependencies
+* **auth:** a signed-in session alone adds no passkey
+* **backup:** a Cloud server without an application has nothing to back up
+* **backup:** a further server seals its copies to the homelab's recovery key
+* **backup:** a home of any age is backed up from its last signed Apply
+* **backup:** a power cut during a backup costs neither the apps nor the backups
+* **backup:** finish the setup of a Cloud server with off-site backup
+* **backup:** report stack_not_applied and preserve StackKits backup refusal reasons in Guard
+* **backup:** wait for a service that is restarting
+* **basement:** wait for LAN DNS and trusted step-ca before requesting local certificates
+* **ci:** pass the private module reader key to the Go pre-merge check
+* **cloud-kit:** a service with several addresses generates and every name is served
+* **cloud-kit:** flat kombify.me names generate again, and Google Compute Engine is recognized as KVM
+* **cloud-kit:** generate a homelab with an external Home Assistant
+* **cloud-kit:** resume the first apply, activate restores and default to OpenTofu
+* **delivery:** fail a public StackKits release before the tag, not after
+* **delivery:** publish a public StackKits release to the end
+* **delivery:** sync the delivery runtime with its dispatch-reconcile helper
+* **delivery:** tag the private source commit on every public StackKits release
+* **deps:** update internal products
+* **dev:** the Owner opens OpenCode in the browser of a connected device
+* **docs:** application facts match the catalog again
+* **docs:** the public CLI reference links only to public pages, application facts match the catalog
+* **drift:** classify standalone Compose status as drift or unavailable before a Standard reconcile
+* **drives:** backup and media drives are safe to use, and the owner can open their copy
+* **federation:** keep link custody across carried-over relocation binding
+* **feed:** the daily application update feed builds again
+* **guard-release:** extract the Advanced operations catalog without a SIGPIPE-prone probe
+* **guard-release:** keep authenticated native Delivery children when the declared version advances on main
+* **guard:** bind the signed release to the admitted source when main advances
+* **home-assistant:** Google Cast and Sonos find their players in the managed Home Assistant
+* **homelab:** a delivery takes the release commit it is given
+* **homelab:** a remote copy the server finished no longer counts as failed
+* **homelab:** a second press settles an interrupted StackKits update
+* **homelab:** a Windows version that is already public is not built and signed again
+* **homelab:** bind Windows update and rollback to the published installers
+* **homelab:** deliver the service leg through deploy.yml homelab-service target
+* **homelab:** give the homelab-service render job the fallback job's token permissions
+* **homelab:** Homelab Connected for Windows gets the update feed its clients ask for
+* **homelab:** installed Homelab Connected 0.63.4 and 0.57.3 can update themselves
+* **homelab:** make a home at home controllable, repairable and extendable
+* **homelab:** name the server on every Wallet item Homelab writes for it
+* **homelab:** prove connected free guest absence after interrupted startup
+* **homelab:** ship the household worker with the Homelab release
+* **homelab:** start self-hosted installs, name registration failures, show remote access readiness (, , )
+* **homelab:** the Windows release may create its tag, and the B2 and C journeys test the signed build and the Gateway
+* **homelab:** verify explicit IONOS and Centron packages through the managed wizard
+* **identity:** end a member's earlier invitation link when a new one is made
+* **identity:** keep withdrawn rights withdrawn and one sign-in working across restore, own domains and a second server
+* **identity:** the owner of a standalone Cloud home can approve a new recovery code in the Hub
+* **install:** keep the Home Hub and the boot order after a sudo install
+* **journeys:** materialize the B3 baseline helper and prove a refused launch
+* **journeys:** validate only the local B3 or Connected Free scenario selected
+* **modern:** an app can be removed after a Guard update and added again
+* **modern:** harden 5 two-server relocation defects found in live proof
+* **modern:** install wireguard-tools for the link and let an app be removed
+* **modern:** keep applications that need a secret off the Cloud server of a Modern Homelab
+* **modern:** let each server of a Modern Homelab apply and verify its own federation part
+* **modules:** the password vault and seven other apps answer right after a start
+* **os-compat:** run the Proxmox lab lane on rack-pve with its own custody
+* **owner:** ask again when Pocket ID is briefly busy while the owner link is replaced
+* **photos:** let the official Immich app connect and sign in at home
+* **release:** hold a public release back from the default upgrade target
+* **release:** the Guard step accepts a restarted service step
+* **remove:** a removal no longer fails after a change of RAM, CPU or disk size
+* **security:** load the Cloud host firewall again after a restart
+* **service:** an older release starts a stopped service despite newer host facts
+* **stackkit:** restore check:compile (shortDigest and passkeylink boundary)
+* **stackkits,homelab:** refuse approved restart when applied plan changed
+* **stackkits:** a command that only looks no longer writes the Inventory
+* **stackkits:** admit a Cloud server to the plan Home generated, and read a mount that is listed twice
+* **stackkits:** probe Cloud core router on loopback and classify core runtimes as CriticalityCore
+* **stackkits:** the drift check knows the kit of a managed home
+* **transfer:** move Immich with its photo library to another server
+* **transfer:** verify, back up and move applications to a server that joined another server's home
+* **upgrade:** an upgrade finishes on a slow or large home and is repeated with the same command
+* **upgrade:** bring a Pocket ID 2 homelab up on Pocket ID 3 and let a recovered upgrade continue
+* **upgrade:** download the new images before the applications stop
+* **upgrade:** keep verify, backup and the new release's command working across an upgrade
+* **upgrade:** repair what the review of the upgrade change found
+* **upgrade:** survive a file that vanishes during the copy and answer a repeated upgrade
+* **vault:** the owner can create the vault account at every set-up depth
+* **vault:** the owner can create the vault account without a mail server
+* **watchdog:** keep deliberately stopped containers stopped
+
+### Changed
+
+* **ci:** compile changed Go package trees without PR cache uploads
+* **ci:** pull request checks run on the owned runner
+* **ci:** share a hosted checkout for Go and Node pre-merge checks
+* **delivery:** publish the verified site bundle once and remove disposable catalog runs
+* **delivery:** releases keep their compiler cache across StackKits versions
+* **delivery:** resolve and compile the release plan on one runner
+* **delivery:** trim tool setup for StackKits and Homelab operations
+* **identity:** the identity signer decrypts the certificate key once, not six times every half minute
+* **stackkits:** a backup command resolves the plan once per look
+
+
 
 ## 0.69.19 (2026-12-23)
 

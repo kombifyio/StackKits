@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
-	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
@@ -77,86 +76,6 @@ func newOSCloudCoreOperations(workspaceRoot, runtimeName string) (CloudCoreOpera
 // joined reports the Modern Homelab member core.
 func (o *osCloudCoreOperations) joined() bool { return o.name() == cloudJoinedCoreRuntimeName }
 
-func (o *osCloudCoreOperations) ApplyProject(ctx context.Context, project CloudCoreProject) (CloudCoreApplyObservation, error) {
-	if o.joined() {
-		return o.applyJoinedProject(ctx, project)
-	}
-	if state, err := localevidence.LoadCloudSessionRouting(o.workspaceRoot); err == nil && state.Phase != "aborted" {
-		verified, err := o.observeSessionProject(ctx, project, state)
-		if err != nil {
-			return CloudCoreApplyObservation{}, err
-		}
-		return CloudCoreApplyObservation{ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest, Status: "applied", OwnerRef: verified.OwnerRef, PocketIDSubject: verified.PocketIDSubject, OwnerBindingDigest: verified.OwnerBindingDigest, SessionTransitionDigest: verified.SessionTransitionDigest, SessionOverlayDigest: verified.SessionOverlayDigest}, nil
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return CloudCoreApplyObservation{}, err
-	}
-	var bindingErr error
-	project.Definition, bindingErr = bindKopiaApplicationHostPaths(ctx, o.workspaceRoot, project.SiteRef, project.NodeRef, project.Definition)
-	if bindingErr != nil {
-		return CloudCoreApplyObservation{}, bindingErr
-	}
-	if err := o.ready(ctx); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if err := o.validateModule(project); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	recreateServer, err := o.prepareApply(project.Definition)
-	if err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if err := pocketidruntime.PrepareApply(ctx, o.workspaceRoot, "stackkit-"+o.name(), project.Definition); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	composePath, err := o.persistCompose(project)
-	if err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if _, err := o.runner.Run(ctx, o.composeArgs(composePath, "up"), filepath.Dir(composePath), o.environment()); err != nil {
-		return CloudCoreApplyObservation{}, fmt.Errorf("Cloud Docker Compose Apply did not complete: %w", err)
-	}
-	binding, err := o.completeApply(ctx, composePath, project, recreateServer)
-	if err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	return CloudCoreApplyObservation{
-		ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest, Status: "applied",
-		OwnerRef: binding.OwnerRef, PocketIDSubject: binding.PocketIDSubject,
-		OwnerBindingDigest: localevidence.OwnerRuntimeBindingDigest(binding),
-	}, nil
-}
-
-// applyJoinedProject applies the joined core: persist the Compose file, stage
-// the stackkit-server and its verification custody, `up`, recreate the server
-// when its release changed, and wait until every service and probe is ready.
-// It never touches Pocket ID or an owner identity.
-func (o *osCloudCoreOperations) applyJoinedProject(ctx context.Context, project CloudCoreProject) (CloudCoreApplyObservation, error) {
-	if err := o.ready(ctx); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if err := o.validateModule(project); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if err := o.refuseJoinedSessionRouting(); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	recreateServer, err := o.prepareApply(project.Definition)
-	if err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	composePath, err := o.persistCompose(project)
-	if err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	if _, err := o.runner.Run(ctx, o.composeArgs(composePath, "up"), filepath.Dir(composePath), o.environment()); err != nil {
-		return CloudCoreApplyObservation{}, fmt.Errorf("joined Cloud core Docker Compose Apply did not complete: %w", err)
-	}
-	if _, err := o.completeApply(ctx, composePath, project, recreateServer); err != nil {
-		return CloudCoreApplyObservation{}, err
-	}
-	return CloudCoreApplyObservation{ProjectRef: project.ProjectRef, ArtifactDigest: project.ArtifactDigest, Status: "applied"}, nil
-}
-
 // refuseJoinedSessionRouting fails closed on a Cloud session transition
 // record: only the standalone Cloud Kit core has one.
 func (o *osCloudCoreOperations) refuseJoinedSessionRouting() error {
@@ -174,6 +93,9 @@ func (o *osCloudCoreOperations) refuseJoinedSessionRouting() error {
 // runtime custody; it stages the server and creates the home-verifier
 // directory its Access Gate mounts, so Docker never creates it as root.
 func (o *osCloudCoreOperations) prepareApply(definition []byte) (bool, error) {
+	if err := o.refuseOtherCoreCustody(); err != nil {
+		return false, err
+	}
 	if o.joined() {
 		return o.prepareJoinedApply()
 	}
@@ -519,51 +441,26 @@ var (
 	cloudCoreComposeProjects = []string{"stackkit-" + cloudStandaloneCoreRuntimeName, "stackkit-" + cloudJoinedCoreRuntimeName}
 )
 
-func (o *osCloudCoreOperations) persistCompose(project CloudCoreProject) (string, error) {
+// refuseOtherCoreCustody refuses to start one Cloud core beside another. It
+// runs before any file changes: a second core would claim the same ports and
+// leave the first one's containers and data without an owner.
+func (o *osCloudCoreOperations) refuseOtherCoreCustody() error {
 	for _, other := range append([]string{retiredCloudCoreRuntimeName}, cloudCoreRuntimeNames...) {
 		if other == o.name() {
 			continue
 		}
 		if _, err := os.Lstat(filepath.Join(o.workspaceRoot, ".stackkit", "runtime", other, "compose.yaml")); err == nil {
-			return "", errors.New("the Cloud core transition requires explicit reconciliation of the existing core custody")
+			return errors.New("the Cloud core transition requires explicit reconciliation of the existing core custody")
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return "", fmt.Errorf("inspect existing Cloud core custody: %w", err)
+			return fmt.Errorf("inspect existing Cloud core custody: %w", err)
 		}
 	}
-	runtimeDir := filepath.Join(o.workspaceRoot, ".stackkit", "runtime", o.name())
-	if err := os.MkdirAll(runtimeDir, 0o700); err != nil {
-		return "", fmt.Errorf("create private Cloud runtime directory: %w", err)
-	}
-	if err := os.Chmod(runtimeDir, 0o700); err != nil {
-		return "", err
-	}
-	root, err := confinedfs.Open(runtimeDir)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = root.Close() }()
-	view, err := root.View(".")
-	if err != nil {
-		return "", err
-	}
-	result, err := view.WriteAtomic0600("compose.yaml", project.Definition)
-	if err != nil || !result.Installed || !result.FileSynced {
-		return "", errors.New("atomically persist Cloud core Compose definition")
-	}
-	target := filepath.Join(runtimeDir, "compose.yaml")
-	if err := restrictBasementRuntimeFile(target); err != nil {
-		return "", err
-	}
-	return target, nil
+	return nil
 }
 
 func (o *osCloudCoreOperations) environment() []string {
 	return append([]string{"LANG=C", "LC_ALL=C", "STACKKIT_CUSTODY_DIR=" + filepath.Join(o.workspaceRoot, ".stackkit", "custody")},
 		localevidence.StackKitServerComposeEnvironment(o.workspaceRoot)...)
-}
-
-func cloudCoreComposeArgs(composePath, operation string) []string {
-	return (&osCloudCoreOperations{}).composeArgs(composePath, operation)
 }
 
 func (o *osCloudCoreOperations) name() string {

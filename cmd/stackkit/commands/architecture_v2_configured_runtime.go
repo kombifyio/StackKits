@@ -36,11 +36,15 @@ type architectureV2ConfiguredInventory struct {
 // selection come exclusively from the verified ResolvedPlan consumed later by
 // Product Apply; raw StackSpec bytes never enter this runtime boundary.
 func architectureV2ConfiguredStandardRuntimeFromInventory(options architectureV2ExecutionCLIOptions) (*architectureV2ConfiguredStandardRuntime, bool, error) {
-	if len(options.inventoryData) == 0 {
+	inventoryData := options.runtimeInventoryData
+	if len(inventoryData) == 0 {
+		inventoryData = options.inventoryData
+	}
+	if len(inventoryData) == 0 {
 		return nil, false, nil
 	}
 	var inventory architectureV2ConfiguredInventory
-	if err := yaml.Unmarshal(options.inventoryData, &inventory); err != nil {
+	if err := yaml.Unmarshal(inventoryData, &inventory); err != nil {
 		return nil, false, fmt.Errorf("decode Inventory executionChannels: %w", err)
 	}
 	if inventory.SchemaVersion != "stackkit.inventory/v1" {

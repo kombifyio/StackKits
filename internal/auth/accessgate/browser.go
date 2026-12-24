@@ -105,6 +105,13 @@ type AppOIDCSessionVerifier interface {
 	VerifyAppOIDCSession(ctx context.Context, host, credential string) (Principal, error)
 }
 
+// ApplicationSignIns reads the password this server minted for an application
+// tool the gate signs in to (Route.ApplicationSignIn). On an error the request
+// goes on without it and the application asks for its password itself.
+type ApplicationSignIns interface {
+	ApplicationPassword(name string) (string, error)
+}
+
 // completeLaunch exchanges the launch at LaunchPath for a session: the
 // query's state must equal this browser's launch cookie on this host.
 func (g *Gate) completeLaunch(ctx context.Context, request Request, host string, remote bool) Decision {
@@ -339,6 +346,32 @@ func (g *Gate) browserSession(ctx context.Context, host string, request Request)
 	}
 	principal, err := g.browsers.VerifyBrowserSession(ctx, host, request.HTTP)
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
+}
+
+// ownPageRequest reports a request a browser sends for the application's own
+// page: from that page itself, or a person opening it in a tab. An application
+// tool runs commands on the server, so no other page of the homelab (all of
+// them are the same site to a browser) may load it in a frame, read from it or
+// open its WebSocket with the person's session. A browser that sends no fetch
+// metadata names the calling page in Origin.
+func ownPageRequest(header http.Header, method, routeOrigin string) bool {
+	switch header.Get("Sec-Fetch-Site") {
+	case "same-origin", "none":
+		return true
+	case "":
+		origins := header.Values("Origin")
+		return len(origins) == 0 || (len(origins) == 1 && origins[0] == routeOrigin)
+	}
+	return method == http.MethodGet && header.Get("Sec-Fetch-Mode") == "navigate" && header.Get("Sec-Fetch-Dest") == "document"
+}
+
+// serviceWorkerNavigation reports a navigation the application's own service
+// worker passes on. The browser then names no destination, so a tab the person
+// opened from the Hub and a frame of another page look the same. The refusal
+// page tells them apart: it never renders in a frame, and in a tab it loads its
+// address again, now as a request of the application's own origin.
+func serviceWorkerNavigation(header http.Header, method string) bool {
+	return method == http.MethodGet && header.Get("Sec-Fetch-Mode") == "navigate" && header.Get("Sec-Fetch-Dest") == "empty"
 }
 
 // kombifySession returns the device-less principal of a kombify-account

@@ -27,11 +27,11 @@ from .api import KombifyClient
 from .auth import KombifyError, KombifySignInNeeded, KombifyUnavailable
 from .const import API_ORIGIN, DOMAIN
 from .home import HomeRefusal, async_home_command, home_camera, home_state
+from .media import MEDIA_OPERATIONS, Media
 
 _LOGGER = logging.getLogger(__name__)
 
 _RUNTIME = f"{API_ORIGIN}/v1/connectors/homelab/runtime"
-_APP = "smart_home"
 _PLAN_ISSUE = "plan_without_home"
 _REFUSED_ISSUE = "home_refused"
 _AWAY_ISSUE = "home_unreachable"
@@ -50,11 +50,12 @@ _TIMEOUT = aiohttp.ClientTimeout(total=15)
 _STATE = "home.state"
 _CAMERA = "home.camera"
 _COMMAND = "home.command"
-_PARAMS = {
-    _STATE: set(),
-    _CAMERA: {"entityId"},
-    _COMMAND: {"entityId", "actionType", "brightnessPct", "temperature", "volumePct", "muted"},
-}
+# Every operation: its app, whether it changes something, and the parameters it takes.
+_OPERATIONS: dict[str, tuple[str, bool, set[str]]] = {
+    _STATE: ("smart_home", False, set()),
+    _CAMERA: ("smart_home", False, {"entityId"}),
+    _COMMAND: ("smart_home", True, {"entityId", "actionType", "brightnessPct", "temperature", "volumePct", "muted"}),
+} | {operation: ("media", *rules) for operation, rules in MEDIA_OPERATIONS.items()}
 
 
 class _Refused(Exception):
@@ -115,6 +116,7 @@ class HomeLink:
         self._on_connected = on_connected
         self._on_sign_in_needed = on_sign_in_needed
         self._states_only = states_only
+        self._media = Media(hass)
         self._identity: dict[str, Any] = {}
         self._credential = ""
         self._expires_at = 0.0
@@ -303,7 +305,8 @@ class HomeLink:
         }
         try:
             async with self._running:
-                result |= {"status": 200, "body": await self._async_execute(command, authorization)}
+                status, body = await self._async_execute(command, authorization)
+                result |= {"status": status, "body": body}
         except HomeRefusal as err:
             result |= {"status": err.status, "error": {"code": err.code}}
         except TimeoutError:
@@ -316,8 +319,10 @@ class HomeLink:
         except (aiohttp.ClientError, ConnectionError, RuntimeError):
             _LOGGER.debug("The connection to kombify ended before an answer was sent")
 
-    async def _async_execute(self, command: dict[str, Any], authorization: dict[str, Any]) -> dict[str, Any]:
-        """Check one request, ask kombify again whether it may run, and run it once."""
+    async def _async_execute(
+        self, command: dict[str, Any], authorization: dict[str, Any]
+    ) -> tuple[int, dict[str, Any]]:
+        """Check one request, ask kombify again whether it may run, and run it once. Returns its status and answer."""
         mismatch = HomeRefusal("homelab_app_authorization_mismatch", 403)
         request_id, operation = command.get("requestId"), command.get("operation")
         expires_at, access = authorization.get("expiresAt"), authorization.get("access")
@@ -327,21 +332,23 @@ class HomeLink:
             or not _REQUEST_ID.fullmatch(request_id)
         ):
             raise mismatch
-        if operation not in _PARAMS or command.get("app") != _APP:
+        known = _OPERATIONS.get(operation) if isinstance(operation, str) else None
+        if known is None or command.get("app") != known[0]:
             raise HomeRefusal("homelab_app_operation_unknown", 404)
+        app, writes, allowed = known
         if self._states_only and operation != _STATE:
             raise HomeRefusal("home_assistant_version_unreviewed", 409)
         if (
             not authorization.get("leaseId")
             or not isinstance(expires_at, int)
             or expires_at <= time.time()
-            or access != ("write" if operation == _COMMAND else "read")
+            or access != ("write" if writes else "read")
         ):
             raise mismatch
         params = command.get("params") or {}
-        if not isinstance(params, dict) or not set(params) <= _PARAMS[operation]:
+        if not isinstance(params, dict) or not set(params) <= allowed:
             raise HomeRefusal("homelab_app_params_invalid", 400)
-        digest = request_digest(_APP, operation, self._identity["connectorInstanceId"], params)
+        digest = request_digest(app, operation, self._identity["connectorInstanceId"], params)
         if digest != authorization.get("requestSha256"):
             raise mismatch
         await self._async_authorize(request_id, digest, expires_at)
@@ -356,10 +363,12 @@ class HomeLink:
             self._seen.popitem(last=False)
         async with asyncio.timeout(min(remaining, _REQUEST_TIMEOUT)):
             if operation == _STATE:
-                return home_state(self._hass, offer_actions=not self._states_only)
+                return 200, home_state(self._hass, offer_actions=not self._states_only)
             if operation == _CAMERA:
-                return home_camera(self._hass, params)
-            return await async_home_command(self._hass, params)
+                return 200, home_camera(self._hass, params)
+            if operation == _COMMAND:
+                return 200, await async_home_command(self._hass, params)
+            return await self._media.async_run(operation, params)
 
     async def _async_authorize(self, request_id: str, digest: str, expires_at: int) -> None:
         """Ask kombify whether this exact request is still allowed. Any other answer than a clear yes is a no."""

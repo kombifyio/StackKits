@@ -67,6 +67,7 @@ A missing managed Origin CA certificate is a typed degraded completion; Standard
 | `docker_daemon_failed` | The Docker daemon is not reachable. | Start the Docker service, then retry. | true |
 | `docker_missing` | No Docker binary is available on this host. | Install Docker, then retry. | true |
 | `docker_socket_denied` | This user cannot reach the Docker daemon socket. | Add the user to the docker group and start a new session, then retry. | true |
+| `generation_target_not_applied` | This homelab's StackSpec selects the `compose` generation target, which this StackKits version no longer applies. Nothing was changed. | Set `generation.target` to `opentofu` in the StackSpec, then run `stackkit generate` and `stackkit apply`. The containers, volumes and data stay the same. If this refusal comes from an upgrade, make this change with the installed version first, then repeat the upgrade. | false |
 | `health_timeout` | A service did not become healthy inside its wait budget. | Slow storage or a cold image pull is the common cause on small devices; retry. | true |
 | `host_incompatible` | This host cannot run the kit: its architecture, kernel, or virtualization is unsupported. | Move the StackKit to a supported host. | false |
 | `host_resource_shortage` | The host has less CPU, memory, or storage than this kit declares it needs. | Use a larger host or select fewer workloads, then retry. | true |

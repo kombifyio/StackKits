@@ -12,12 +12,13 @@ import (
 )
 
 // Names of the firewall tables. The home table is owned by this package; the
-// cloud table is owned by the Cloud host-security executor, which this package
-// only observes.
+// cloud table is owned by the Cloud host-security executor, which takes its names
+// from here; this package only observes it.
 const (
 	HomeFirewallTable  = "stackkits_home_host_security"
 	HomeFirewallChain  = "stackkits_home_host_base"
 	CloudFirewallTable = "stackkits_cloud_host_security"
+	CloudFirewallChain = "stackkits_cloud_host_base"
 )
 
 // Packet is the minimal description of an inbound packet the firewall policy

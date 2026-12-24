@@ -78,6 +78,9 @@ SingleServiceModules: {
 					networks:          ["\(slug)-internal"]
 					egress:            true
 					health:            app.health
+					if slug == "dokuwiki" || slug == "pihole" {
+						health: startPeriod: "1m"
+					}
 					resources:         app.limits
 					labels:            {}
 					traits:            {}

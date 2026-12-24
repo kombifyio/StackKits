@@ -6,7 +6,9 @@ import logging
 import wave
 
 from homeassistant.components import stt
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import SOURCE_REAUTH
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import chat_session
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import KombifyConfigEntry
@@ -66,6 +68,7 @@ class KombifySpeechToText(KombifyEntity, stt.SpeechToTextEntity):
         self, metadata: stt.SpeechMetadata, stream: AsyncIterable[bytes]
     ) -> stt.SpeechResult:
         """Recognize one spoken request."""
+        self._async_warm_up()
         audio = bytearray()
         async for chunk in stream:
             audio += chunk
@@ -80,6 +83,21 @@ class KombifySpeechToText(KombifyEntity, stt.SpeechToTextEntity):
             _LOGGER.warning("Speech recognition failed: %s", err.code)
             return stt.SpeechResult(None, stt.SpeechResultState.ERROR)
         return stt.SpeechResult(text, stt.SpeechResultState.SUCCESS)
+
+    @callback
+    def _async_warm_up(self) -> None:
+        """Get the Companion ready beside the recording. Nothing waits for it.
+
+        Outside an Assist conversation nobody asks the Companion, and without a sign-in it could not answer.
+        """
+        conversation = chat_session.current_session.get()
+        if conversation is None or any(self._entry.async_get_active_flows(self.hass, {SOURCE_REAUTH})):
+            return
+        self._entry.async_create_background_task(
+            self.hass,
+            self._entry.runtime_data.client.async_warm_up(conversation.conversation_id),
+            "kombify Companion warm-up",
+        )
 
 
 def _wav(pcm: bytes) -> bytes:

@@ -93,28 +93,93 @@ func EnsureHomeHubLANCredential(workspaceRoot string) (credential []byte, minted
 	if err := ensurePrivateCustodyDirectory(directory); err != nil {
 		return nil, false, err
 	}
-	minted, err = ensureCustodySecretFile(directory, stackKitServerHubLANCredentialFile, func(secret string) []byte {
-		return []byte(secret + "\n")
-	})
+	credential, minted, err = ensureServerReadableSecret(directory, stackKitServerHubLANCredentialFile)
 	if err != nil {
 		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
 	}
-	path := filepath.Join(directory, stackKitServerHubLANCredentialFile)
+	return credential, minted, nil
+}
+
+// ensureServerReadableSecret mints a secret once and returns its value.
+func ensureServerReadableSecret(directory, name string) (secret []byte, minted bool, err error) {
+	minted, err = ensureCustodySecretFile(directory, name, func(secret string) []byte {
+		return []byte(secret + "\n")
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	path := filepath.Join(directory, name)
 	// A root Apply on a workspace whose custody belongs to the owner account
 	// (the installer hands the workspace back after Apply) would otherwise
 	// leave a root-owned file the server, which runs as the custody owner
 	// with no capability, cannot read.
 	if err := chownToCustodyOwner(directory, path); err != nil {
-		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+		return nil, false, err
 	}
 	if err := requirePrivateRuntimeFile(path); err != nil {
-		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+		return nil, false, err
 	}
 	raw, err := os.ReadFile(path) //nolint:gosec // fixed custody path below the workspace
 	if err != nil {
-		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
+		return nil, false, err
 	}
 	return []byte(strings.TrimSpace(string(raw))), minted, nil
+}
+
+// ApplicationSignInDir is the directory below the stackkit-server custody with
+// the passwords the Access Gate presents to applications for a signed-in
+// person.
+const ApplicationSignInDir = "application-sign-in"
+
+// EnsureApplicationSignIn mints the password of one application once and
+// returns it. An existing one is kept, so neither a re-apply nor an upgrade
+// signs anybody out.
+func EnsureApplicationSignIn(workspaceRoot, name string) (string, error) {
+	custody, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir)
+	if err != nil {
+		return "", err
+	}
+	directory := filepath.Join(custody, ApplicationSignInDir)
+	for _, dir := range []string{custody, directory} {
+		if err := ensurePrivateCustodyDirectory(dir); err != nil {
+			return "", err
+		}
+	}
+	if err := chownToCustodyOwner(custody, directory); err != nil {
+		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
+	}
+	password, _, err := ensureServerReadableSecret(directory, name)
+	if err != nil {
+		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
+	}
+	return string(password), nil
+}
+
+// LoadApplicationSignIn returns the password Apply minted, or "" before it did.
+func LoadApplicationSignIn(workspaceRoot, name string) (string, error) {
+	directory, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir+"/"+ApplicationSignInDir)
+	if err != nil {
+		return "", err
+	}
+	password, err := ReadApplicationSignIn(directory, name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return password, err
+}
+
+// ReadApplicationSignIn reads one application's password from directory. Its
+// error never carries the value.
+func ReadApplicationSignIn(directory, name string) (string, error) {
+	raw, err := os.ReadFile(filepath.Join(directory, name)) //nolint:gosec // a fixed custody directory and a name of the closed sign-in list
+	if err != nil {
+		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
+	}
+	password := strings.TrimSpace(string(raw))
+	if password == "" {
+		return "", errors.New("localevidence: application sign-in: the password file is empty")
+	}
+	return password, nil
 }
 
 // StackKitServerUserEnv names the Compose interpolation that carries the

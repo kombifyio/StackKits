@@ -9,8 +9,9 @@ import (
 )
 
 // ModuleBinding is one catalog module the OpenTofu executor may realize. The
-// runtime directory and Compose project are the native executor's, so the
-// OpenTofu root and the native fallback manage the same containers.
+// runtime directory and Compose project are those of
+// nativehost.NativeComposeProject, so the root manages the same containers as
+// earlier releases that applied Compose directly.
 type ModuleBinding struct {
 	ProviderRef    string
 	ModuleRef      string
@@ -32,8 +33,8 @@ func (b ModuleBinding) Validate() error {
 	return nil
 }
 
-// nativeModuleBinding derives a binding from the native executor's runtime
-// directory and Compose project for moduleRef.
+// nativeModuleBinding derives a binding from the runtime directory and Compose
+// project of moduleRef.
 func nativeModuleBinding(providerRef, moduleRef, workloadRef string) ModuleBinding {
 	runtimeDir, project, ok := nativehost.NativeComposeProject(moduleRef)
 	if !ok {

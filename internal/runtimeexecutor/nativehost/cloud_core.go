@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -32,13 +31,6 @@ type CloudCoreProject struct {
 	Health                                            []BasementCoreHealthExpectation
 }
 
-type CloudCoreApplyObservation struct {
-	ProjectRef, ArtifactDigest, Status string
-	// The Cloud core owns the same local PocketID owner binding as Basement.
-	OwnerRef, PocketIDSubject, OwnerBindingDigest string
-	SessionTransitionDigest, SessionOverlayDigest string
-}
-
 type CloudCoreVerifyObservation struct {
 	ProjectRef, ArtifactDigest, Status            string
 	OwnerRef, PocketIDSubject, OwnerBindingDigest string
@@ -49,7 +41,6 @@ type CloudCoreVerifyObservation struct {
 }
 
 type CloudCoreOperations interface {
-	ApplyProject(context.Context, CloudCoreProject) (CloudCoreApplyObservation, error)
 	VerifyProject(context.Context, CloudCoreProject) (CloudCoreVerifyObservation, error)
 }
 
@@ -57,27 +48,6 @@ type CloudCoreAuthority struct {
 	ProviderContractHash string
 	ModuleContractHash   string
 	HealthContractHashes map[string]string
-}
-
-type CloudCoreExecutor struct {
-	profile    cloudCoreExecutionProfile
-	identity   runtimeexecutor.ExecutorIdentity
-	binding    LocalTargetBinding
-	authority  CloudCoreAuthority
-	operations CloudCoreOperations
-}
-
-func NewCloudCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
-	return &CloudCoreExecutor{identity: identity, binding: binding, authority: cloneCloudCoreAuthority(authority), operations: operations}
-}
-
-// NewCloudJoinedCoreExecutor applies the joined core of a Modern Homelab's
-// Cloud member: routing and the remote Access Gate only. Home is its identity
-// authority, so its observations carry no owner binding.
-func NewCloudJoinedCoreExecutor(identity runtimeexecutor.ExecutorIdentity, binding LocalTargetBinding, authority CloudCoreAuthority, operations CloudCoreOperations) *CloudCoreExecutor {
-	executor := NewCloudCoreExecutor(identity, binding, authority, operations)
-	executor.profile = cloudCoreExecutionProfile{variant: cloudCoreJoined}
-	return executor
 }
 
 // VerifyAppliedCloudCore verifies the exact Cloud core child contract retained
@@ -182,88 +152,6 @@ func appliedCloudCoreRequest(root runtimeexecutor.ExecutionRequest) (runtimeexec
 		ProviderContractHash: target.ProviderContractHash, ModuleContractHash: target.ModuleContractHash, HealthContractHashes: healthHashes,
 	}
 	return child, binding, authority, nil
-}
-
-func (e *CloudCoreExecutor) Identity() runtimeexecutor.ExecutorIdentity { return e.identity }
-
-func (e *CloudCoreExecutor) Execute(ctx context.Context, request runtimeexecutor.ExecutionRequest) (runtimeexecutor.ExecutionOutcome, error) {
-	if ctx == nil {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Cloud core executor requires a context")
-	}
-	if e == nil || e.operations == nil || strings.TrimSpace(e.binding.SiteRef) == "" || strings.TrimSpace(e.binding.NodeRef) == "" ||
-		strings.TrimSpace(e.binding.ExecutionChannelRef) == "" || !validCoreHostBootstrapDigest(e.authority.ProviderContractHash) ||
-		!validCoreHostBootstrapDigest(e.authority.ModuleContractHash) || len(e.authority.HealthContractHashes) == 0 {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Cloud core executor requires one explicit authenticated host authority")
-	}
-	target, health, project, err := validateCloudCoreProfileRequest(request, e.binding, e.authority, e.profile)
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, err
-	}
-	applied, err := e.operations.ApplyProject(ctx, cloneCloudCoreProject(project))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("apply exact Cloud core project: %w", err)
-	}
-	if applied.ProjectRef != project.ProjectRef || applied.ArtifactDigest != project.ArtifactDigest ||
-		!cloudCoreOwnerBindingMatchesModule(project.ModuleRef, applied.OwnerRef, applied.PocketIDSubject, applied.OwnerBindingDigest) ||
-		applied.Status != "applied" {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Cloud core Apply observation does not prove the exact project, artifact, and owner binding")
-	}
-	verified, err := e.operations.VerifyProject(ctx, cloneCloudCoreProject(project))
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, fmt.Errorf("verify exact Cloud core project: %w", err)
-	}
-	if err := validateCloudCoreVerification(project, verified); err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, err
-	}
-	if applied.OwnerRef != verified.OwnerRef ||
-		applied.PocketIDSubject != verified.PocketIDSubject ||
-		applied.OwnerBindingDigest != verified.OwnerBindingDigest ||
-		applied.SessionTransitionDigest != verified.SessionTransitionDigest || applied.SessionOverlayDigest != verified.SessionOverlayDigest {
-		return runtimeexecutor.ExecutionOutcome{}, errors.New("Cloud core verification does not prove the applied owner binding")
-	}
-	evidence, err := json.Marshal(struct {
-		SchemaVersion string                     `json:"schemaVersion"`
-		Apply         CloudCoreApplyObservation  `json:"apply"`
-		Verify        CloudCoreVerifyObservation `json:"verify"`
-	}{"stackkit.cloud-core-apply-evidence/v1", applied, verified})
-	if err != nil {
-		return runtimeexecutor.ExecutionOutcome{}, err
-	}
-	sum := sha256.Sum256(evidence)
-	digest := "sha256:" + hex.EncodeToString(sum[:])
-	outcome := runtimeexecutor.ExecutionOutcome{Runtime: []runtimeexecutor.RuntimeOutcome{{
-		RequirementID: target.RequirementID, InstanceRef: target.InstanceRef, Status: runtimeexecutor.RuntimeStatusApplied,
-		ObservationRef: "runtime-observation://cloud-core/" + target.InstanceRef, ObservationDigest: digest,
-	}}, Health: make([]runtimeexecutor.HealthOutcome, len(health))}
-	for index, item := range health {
-		outcome.Health[index] = runtimeexecutor.HealthOutcome{RequirementID: item.RequirementID, TargetRef: item.TargetRef,
-			Status: runtimeexecutor.HealthStatusHealthy, ObservationRef: "health-observation://cloud-core/" + item.RequirementID, ObservationDigest: digest}
-	}
-	sort.Slice(outcome.Health, func(i, j int) bool { return outcome.Health[i].RequirementID < outcome.Health[j].RequirementID })
-	return outcome, nil
-}
-
-func cloneCloudCoreAuthority(authority CloudCoreAuthority) CloudCoreAuthority {
-	result := authority
-	result.HealthContractHashes = make(map[string]string, len(authority.HealthContractHashes))
-	for key, value := range authority.HealthContractHashes {
-		result.HealthContractHashes[key] = value
-	}
-	return result
-}
-
-func cloneCloudCoreProject(project CloudCoreProject) CloudCoreProject {
-	project.Definition = append([]byte(nil), project.Definition...)
-	project.Services = append([]BasementCoreServiceExpectation(nil), project.Services...)
-	project.Health = append([]BasementCoreHealthExpectation(nil), project.Health...)
-	for index := range project.Health {
-		project.Health[index].ExpectedStatuses = append([]int(nil), project.Health[index].ExpectedStatuses...)
-	}
-	return project
-}
-
-func validateCloudCoreRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority CloudCoreAuthority) (runtimeexecutor.RuntimeTarget, []runtimeexecutor.HealthTarget, CloudCoreProject, error) {
-	return validateCloudCoreProfileRequest(request, binding, authority, cloudCoreExecutionProfile{})
 }
 
 func validateCloudCoreProfileRequest(request runtimeexecutor.ExecutionRequest, binding LocalTargetBinding, authority CloudCoreAuthority, profile cloudCoreExecutionProfile) (runtimeexecutor.RuntimeTarget, []runtimeexecutor.HealthTarget, CloudCoreProject, error) {
@@ -501,5 +389,3 @@ func cloudCoreOwnerBindingMatchesModule(moduleRef, ownerRef, pocketIDSubject, ow
 	}
 	return ownerRef != "" && pocketIDSubject != "" && validCoreHostBootstrapDigest(ownerBindingDigest)
 }
-
-var _ runtimeexecutor.Executor = (*CloudCoreExecutor)(nil)

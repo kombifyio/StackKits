@@ -75,7 +75,8 @@
       "health": {
         "kind": "http",
         "path": "/",
-        "port": 6052
+        "port": 6052,
+        "startPeriod": "1m"
       },
       "resources": {
         "memoryLimit": "2g",

@@ -60,28 +60,25 @@ func (s *Service) MaterializeApplicationRelocation(raw []byte, workloads []strin
 		if enabled, declared := entry["enabled"].(bool); declared && !enabled {
 			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q is explicitly disabled", id), nil)
 		}
-		refs, err := pinnedNodeRefs(entry)
+		from, err := relocationSourceNode(s.authority.catalog, spec, id, entry)
 		if err != nil {
 			return StackSpecValidation{}, err
 		}
-		if len(refs) != 1 {
-			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q is not pinned to exactly one node; relocation does not guess an unpinned placement", id), nil)
-		}
-		if refs[0] == node {
+		if from == node {
 			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q is already placed on %s", id, node), nil)
 		}
-		if _, err := requireEnabledNodeSite(spec, refs[0]); err != nil {
+		if _, err := requireEnabledNodeSite(spec, from); err != nil {
 			return StackSpecValidation{}, err
 		}
 		if source == "" {
-			source = refs[0]
+			source = from
 		}
-		if source != refs[0] {
+		if source != from {
 			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "a relocation selection must share one source node", nil)
 		}
 		selected[id] = true
 	}
-	if err := refuseRelocationSplitPeers(s.authority.catalog, workloadMap, source, selected); err != nil {
+	if err := refuseRelocationSplitPeers(s.authority.catalog, spec, workloadMap, source, selected); err != nil {
 		return StackSpecValidation{}, err
 	}
 	sourceSite, err := requireEnabledNodeSite(spec, source)
@@ -165,6 +162,89 @@ func pinnedNodeRefs(entry map[string]any) ([]string, error) {
 	return refs, nil
 }
 
+// workloadPlacementNodes lists the nodes a workload runs on: its pins, or for an
+// unpinned workload every enabled node the compiler selects for it (site kind,
+// placement.siteRefs, required roles; resolvedplan workloadPlacement).
+func workloadPlacementNodes(catalog resolvedplan.Catalog, spec map[string]any, id string, entry map[string]any) ([]string, error) {
+	pinned, err := pinnedNodeRefs(entry)
+	if err != nil || len(pinned) != 0 {
+		return pinned, err
+	}
+	var kinds []string
+	for _, contract := range catalog.Workloads {
+		if metadata, _ := contract["metadata"].(map[string]any); metadata["id"] == id {
+			kinds = planStrings(contract["supportedSiteKinds"])
+			break
+		}
+	}
+	placement, _ := entry["placement"].(map[string]any)
+	sites, roles := planStrings(placement["siteRefs"]), planStrings(placement["requiresRoles"])
+	var selected []string
+	for _, node := range enabledSpecNodes(spec) {
+		site, _ := node["siteRef"].(string)
+		if !slices.Contains(kinds, initialSiteKind(spec, site)) || (len(sites) != 0 && !slices.Contains(sites, site)) ||
+			slices.ContainsFunc(roles, func(role string) bool { return !nativeStringListContains(node["roles"], role) }) {
+			continue
+		}
+		if nodeID, _ := node["id"].(string); nodeID != "" {
+			selected = append(selected, nodeID)
+		}
+	}
+	return selected, nil
+}
+
+// relocationSourceNode is the one node an application runs on. init writes no
+// pin, so an unpinned application counts as placed on the only enabled node of
+// its only site. Any other unpinned placement is refused, not guessed.
+func relocationSourceNode(catalog resolvedplan.Catalog, spec map[string]any, id string, entry map[string]any) (string, error) {
+	pinned, err := pinnedNodeRefs(entry)
+	if err != nil {
+		return "", err
+	}
+	if len(pinned) == 1 {
+		return pinned[0], nil
+	}
+	refused := resolveError(ErrInvalidStackSpec, fmt.Sprintf("workload %q is not pinned to exactly one node and does not run on the only enabled node of one site; relocation does not guess its placement", id), nil)
+	placement, _ := entry["placement"].(map[string]any)
+	if len(pinned) != 0 || len(planStrings(placement["siteRefs"])) > 1 {
+		return "", refused
+	}
+	nodes, err := workloadPlacementNodes(catalog, spec, id, entry)
+	if err != nil {
+		return "", err
+	}
+	if len(nodes) != 1 {
+		return "", refused
+	}
+	site, err := requireEnabledNodeSite(spec, nodes[0])
+	if err != nil {
+		return "", err
+	}
+	onSite := 0
+	for _, node := range enabledSpecNodes(spec) {
+		if node["siteRef"] == site {
+			onSite++
+		}
+	}
+	if onSite != 1 {
+		return "", refused
+	}
+	return nodes[0], nil
+}
+
+func enabledSpecNodes(spec map[string]any) []map[string]any {
+	nodes, _ := spec["nodes"].([]any)
+	enabledNodes := make([]map[string]any, 0, len(nodes))
+	for _, raw := range nodes {
+		node, _ := raw.(map[string]any)
+		if enabled, declared := node["enabled"].(bool); node == nil || declared && !enabled {
+			continue
+		}
+		enabledNodes = append(enabledNodes, node)
+	}
+	return enabledNodes
+}
+
 func requireEnabledNodeSite(spec map[string]any, nodeID string) (string, error) {
 	nodes, _ := spec["nodes"].([]any)
 	for _, raw := range nodes {
@@ -184,7 +264,7 @@ func requireEnabledNodeSite(spec map[string]any, nodeID string) (string, error) 
 	return "", resolveError(ErrInvalidStackSpec, fmt.Sprintf("node %q is not in this StackSpec", nodeID), nil)
 }
 
-func refuseRelocationSplitPeers(catalog resolvedplan.Catalog, workloads map[string]any, source string, selected map[string]bool) error {
+func refuseRelocationSplitPeers(catalog resolvedplan.Catalog, spec, workloads map[string]any, source string, selected map[string]bool) error {
 	moduleOf := func(id string, entry map[string]any) string {
 		alternative, _ := entry["alternative"].(string)
 		return workloadAlternativeModule(catalog, id, alternative)
@@ -195,8 +275,11 @@ func refuseRelocationSplitPeers(catalog resolvedplan.Catalog, workloads map[stri
 			continue
 		}
 		entry, _ := raw.(map[string]any)
-		refs, err := pinnedNodeRefs(entry)
-		if err != nil || len(refs) != 1 || refs[0] != source {
+		nodes, err := workloadPlacementNodes(catalog, spec, id, entry)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(nodes, source) {
 			continue
 		}
 		other := moduleOf(id, entry)

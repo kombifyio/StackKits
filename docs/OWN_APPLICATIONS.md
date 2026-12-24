@@ -13,7 +13,9 @@ this lifecycle as `homelab.own-application/v4` ("Stack it"); see
 The desired document belongs to Homelab. The versioned contract is
 [`homelab.own-application/v1`](../schemas/homelab-own-application-v1.schema.json).
 StackKits admits it into the same application descriptor, Compose renderer and
-native executor as catalog applications. Do not edit generated Compose files.
+readiness checks as catalog applications. An own application is not part of the
+generated plan, so StackKits starts its Compose project directly and keeps no
+OpenTofu root for it. Do not edit generated Compose files.
 
 ```json
 {
