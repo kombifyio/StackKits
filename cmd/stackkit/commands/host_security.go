@@ -10,7 +10,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
+	"github.com/kombifyio/stackkits/internal/productkits"
 	"github.com/spf13/cobra"
 )
 
@@ -75,7 +77,7 @@ Homelab manages the deployment (--mode advanced).`,
 func bindHostSecurityFlags(cmd *cobra.Command, flags *hostSecurityFlags) {
 	cmd.Flags().BoolVar(&flags.json, "json", false, "Emit the result as machine-readable JSON")
 	cmd.Flags().StringVar(&flags.kit, "kit", "", "Kit slug to record (default: the kit of the workspace StackSpec)")
-	cmd.Flags().StringVar(&flags.siteKind, "site-kind", "", "Site kind of this host: home or cloud (default: inferred from the kit; modern-homelab needs it)")
+	cmd.Flags().StringVar(&flags.siteKind, "site-kind", "", "Site kind of this host: home or cloud (default: inferred from the kit, and for modern-homelab from the node this workspace is bound to)")
 	cmd.Flags().StringVar(&flags.mode, "mode", string(hostsecurity.ModeStandard), "Lifecycle mode to record: standard, or advanced when Homelab manages this deployment")
 	cmd.Flags().DurationVar(&flags.freshness, "freshness", hostsecurity.DefaultFreshness, "How long the evidence may be relied on before it expires (1m to 24h)")
 	cmd.Flags().StringVar(&flags.exceptions, "exceptions", hostsecurity.DefaultExceptionsPath, "Owner-controlled exceptions file (each exception needs an owner and an expiry)")
@@ -117,6 +119,8 @@ func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, 
 			site = hostsecurity.SiteHome
 		case "cloud-kit":
 			site = hostsecurity.SiteCloud
+		case productkits.Modern:
+			site = boundSiteKind(workspace, flags.localNode)
 		}
 	case "home":
 		site = hostsecurity.SiteHome
@@ -173,6 +177,30 @@ func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, 
 		options.DeclaredListeners = append(options.DeclaredListeners, hostsecurity.Listener{Transport: transport, Port: port})
 	}
 	return options, nil
+}
+
+// boundSiteKind names the site of the node this workspace is bound to. The two
+// servers of a Modern Homelab share one kit and one StackSpec, so only the
+// binding in local custody tells them apart. Without it every site-specific
+// control is unknown and the host stack fails each drift check.
+func boundSiteKind(workspace, localNode string) hostsecurity.SiteKind {
+	path, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile)
+	if err != nil {
+		return hostsecurity.SiteUnknown
+	}
+	raw, err := os.ReadFile(path) // #nosec G304 -- This reads the local workspace StackSpec selected by the shared loader.
+	if err != nil {
+		return hostsecurity.SiteUnknown
+	}
+	_, kind, err := localInventoryNode(workspace, raw, architectureV2ExecutionCLIOptions{localNodeRef: localNode})
+	if err != nil {
+		return hostsecurity.SiteUnknown
+	}
+	switch site := hostsecurity.SiteKind(kind); site {
+	case hostsecurity.SiteHome, hostsecurity.SiteCloud:
+		return site
+	}
+	return hostsecurity.SiteUnknown
 }
 
 func parseDeclaredPort(raw string) (string, int, error) {

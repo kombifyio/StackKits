@@ -36,7 +36,1696 @@
         "logSha256": "3c2aca5218eb26fc0a741a5cb412d0832a2ae2d11202017c2eeec03adb1915c3"
       },
       "facts": null
+    },
+    {
+      "id": "v0.69.11-ubuntu-26.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-26.04-amd64-basement-standalone",
+      "release": "v0.69.11",
+      "result": "passed",
+      "startedAt": "2026-12-22T13:19:41Z",
+      "finishedAt": "2026-12-22T13:36:10Z",
+      "installedVersion": "0.69.11",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.11_linux_amd64.tar.gz",
+        "sha256": "d92df26dfc7db8c580d4acbdf1c1801f4f46a71edfab844b16875560708d8f55"
+      },
+      "releaseChecksumsSha256": "2f58a80a621c9d8c4fc10c91aa3f47281ac043ee738895ec36a8543fc85cb1ce",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "26.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "e3adfd7b237e4c303879ab08b5748dc0be5d12f390dd0730e413c8705c67519d"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.12-debian-13-amd64-basement-standalone-1",
+      "proof": "debian-13-amd64-basement-standalone",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T18:35:01Z",
+      "finishedAt": "2026-12-22T18:49:14Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "debian",
+        "osVersion": "13",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "256e0d5f1171d634d67da5983ccb7f816072766ac2fd1db9f9c1ba7a282c3557"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.12-network-trace-1",
+      "proof": "network-trace",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T17:06:05Z",
+      "finishedAt": "2026-12-22T17:12:51Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "f76be1bbe59e0427836f72f2b20ee921703e6dd0ddc0ea7fb7d9d258c5b3de25"
+      },
+      "facts": {
+        "traceSha256": "1bac981155cfcc70fff0fe45119dbbd88d28faee6b2dd244d2545d44f1b28f9f",
+        "packetCount": 1496,
+        "dnsQueryCount": 503,
+        "captureDropCount": 0,
+        "forbiddenHostMatches": [],
+        "captureWindow": "after-install-through-verify"
+      }
+    },
+    {
+      "id": "v0.69.12-public-package-1",
+      "proof": "public-package",
+      "release": "v0.69.12",
+      "result": "failed",
+      "startedAt": "2026-12-22T17:25:38Z",
+      "finishedAt": "2026-12-22T17:52:05Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "failed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "failed",
+        "verify": "failed",
+        "backup": "failed",
+        "restore": "failed",
+        "reach": "passed"
+      },
+      "cleanup": "not-run",
+      "failure": "apply-storage-io-stall",
+      "evidence": {
+        "logSha256": "c1073147af164d82e07faf1a6ab5b6c524b09a9a7830db54652afa1ba2e270b3"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.12-public-package-2",
+      "proof": "public-package",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T17:57:18Z",
+      "finishedAt": "2026-12-22T18:31:12Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed",
+        "reach": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "ca9d139c01bf587889d8c7d726db9d51362ec6e5240a4ea537f9f1478bc702b8"
+      },
+      "facts": {
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "proof": "basement-hub-healthz",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "secondsFromInstallCommand": 371
+        }
+      }
+    },
+    {
+      "id": "v0.69.12-stranger-browser-1",
+      "proof": "stranger-browser",
+      "release": "v0.69.12",
+      "result": "failed",
+      "startedAt": "2026-12-22T19:05:51Z",
+      "finishedAt": "2026-12-22T19:06:31Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "trust-device": "passed",
+        "create-passkey": "failed",
+        "sign-in": "not-run",
+        "use-app": "not-run"
+      },
+      "cleanup": "not-run",
+      "failure": "owner-sign-in-name-unresolved",
+      "evidence": {
+        "logSha256": "6f2a4ab74eb275537fd220edf38cafcd30d759e8c261a51423536f9119373397"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.12-ubuntu-24.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-24.04-amd64-basement-standalone",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T17:57:18Z",
+      "finishedAt": "2026-12-22T18:31:12Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "ca9d139c01bf587889d8c7d726db9d51362ec6e5240a4ea537f9f1478bc702b8"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.12-ubuntu-26.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-26.04-amd64-basement-standalone",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T17:05:30Z",
+      "finishedAt": "2026-12-22T17:14:44Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "26.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "792718087861cc26aca421798db020695943126707b1f26184729bb3a898eebe"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.12-upgrade-1",
+      "proof": "upgrade",
+      "release": "v0.69.12",
+      "result": "passed",
+      "startedAt": "2026-12-22T17:56:26Z",
+      "finishedAt": "2026-12-22T19:54:10Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "setup-files": "passed",
+        "setup-photos": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "upgrade": "passed",
+        "verify-after-upgrade": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "d9803e4c124a904ab1341196a6ed764c1f242d850201535c20ab020d5a52a259"
+      },
+      "facts": {
+        "operationId": "upgrade-ecbeadc0f65ae621074754ee466893cb-b5391fd1a0596593b11505f377a54880",
+        "transactionStatus": "succeeded",
+        "targetVerified": true,
+        "predecessor": {
+          "tag": "v0.65.4",
+          "archive": {
+            "name": "stackkits-basement-kit_0.65.4_linux_amd64.tar.gz",
+            "sha256": "a6bea60f7efeb18eafc8d6b67043b14eb661e7a7b54b3e7090b0f2f23b792554"
+          },
+          "releaseChecksumsSha256": "b00f96a4eeae39157d5e737f298562059cf33146923b7fb60ccd0a063ddea311"
+        },
+        "apps": [
+          {
+            "application": "files",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          },
+          {
+            "application": "photos",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          },
+          {
+            "application": "vault",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          }
+        ],
+        "stoppedServiceStayedStopped": true,
+        "interruptedUpgradeFailedClosed": true,
+        "interruptedUpgradeRecovered": true
+      }
+    },
+    {
+      "id": "v0.69.12-vault-restore-1",
+      "proof": "vault-restore",
+      "release": "v0.69.12",
+      "result": "failed",
+      "startedAt": "2026-12-22T17:24:19Z",
+      "finishedAt": "2026-12-22T17:44:17Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "failed",
+        "setup-vault": "not-run",
+        "verify": "not-run",
+        "owner-activation": "not-run",
+        "vault-email-verification": "not-run",
+        "vault-restart": "not-run",
+        "backup": "not-run",
+        "restore": "not-run"
+      },
+      "cleanup": "not-run",
+      "failure": "apply-storage-io-stall",
+      "evidence": {
+        "logSha256": "230d6392e687f8f7d17d9cfd31037b4cd7de15bc1d5840d416e4ca47157d8ebb"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.12-vault-restore-2",
+      "proof": "vault-restore",
+      "release": "v0.69.12",
+      "result": "failed",
+      "startedAt": "2026-12-22T17:55:18Z",
+      "finishedAt": "2026-12-22T18:18:20Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "passed",
+        "vault-email-verification": "passed",
+        "vault-restart": "failed",
+        "backup": "not-run",
+        "restore": "not-run"
+      },
+      "cleanup": "not-run",
+      "failure": "vault-web-device-connection-failed",
+      "evidence": {
+        "logSha256": "4004a25329a9401136f9920b73dd17827fa6aa07bee54af496f0c427033058f5"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.12-vault-restore-3",
+      "proof": "vault-restore",
+      "release": "v0.69.12",
+      "result": "failed",
+      "startedAt": "2026-12-22T17:55:18Z",
+      "finishedAt": "2026-12-22T18:44:20Z",
+      "installedVersion": "0.69.12",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.12_linux_amd64.tar.gz",
+        "sha256": "3f7ccdde1d46a4387d616016db6bc3373a6c64876d9982e2233d2e520e18efcb"
+      },
+      "releaseChecksumsSha256": "66e710edad929a0faae48e424bc114b3d0ae4a903e0ac1723c9bd999a21c8e80",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "passed",
+        "vault-email-verification": "passed",
+        "vault-restart": "failed",
+        "backup": "not-run",
+        "restore": "not-run"
+      },
+      "cleanup": "not-run",
+      "failure": "vault-web-creation-incomplete",
+      "evidence": {
+        "logSha256": "ae02e716c47bd1cabd2dad6e51390fec9dd0cdf51377d5d195c91fe991ba4642"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-files-restore-1",
+      "proof": "files-restore",
+      "release": "v0.69.16",
+      "result": "failed",
+      "startedAt": "2026-12-23T11:03:32Z",
+      "finishedAt": "2026-12-23T11:38:07Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-files": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "failed"
+      },
+      "cleanup": "passed",
+      "failure": "restore-timeout",
+      "evidence": {
+        "logSha256": "0efc4686dfeb3fbb035141f458b89329da7fe6a4edfe04a5e0dd4fd16ab453b3"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-files-restore-2",
+      "proof": "files-restore",
+      "release": "v0.69.16",
+      "result": "failed",
+      "startedAt": "2026-12-23T11:43:34Z",
+      "finishedAt": "2026-12-23T11:57:03Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-files": "passed",
+        "verify": "passed",
+        "backup": "failed",
+        "restore": "not-run"
+      },
+      "cleanup": "passed",
+      "failure": "backup-pocketid-restarting",
+      "evidence": {
+        "logSha256": "c0561b9fa7e990880b0fe3cdfd3c9ff2be1fa44fdf557763304873b736fe245d"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-network-trace-1",
+      "proof": "network-trace",
+      "release": "v0.69.16",
+      "result": "failed",
+      "startedAt": "2026-12-23T12:05:54Z",
+      "finishedAt": "2026-12-23T12:14:42Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "failed",
+        "verify": "not-run"
+      },
+      "cleanup": "passed",
+      "failure": "apply-timeout-smaller-guest",
+      "evidence": {
+        "logSha256": "89d43e162894d4d561041de9c66c15aeb281be044c71af895db8cce51422182a"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-network-trace-2",
+      "proof": "network-trace",
+      "release": "v0.69.16",
+      "result": "failed",
+      "startedAt": "2026-12-23T12:45:57Z",
+      "finishedAt": "2026-12-23T12:48:01Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "failed",
+        "generate": "not-run",
+        "apply": "not-run",
+        "verify": "not-run"
+      },
+      "cleanup": "passed",
+      "failure": "init-timeout-limit-too-low",
+      "evidence": {
+        "logSha256": "b2f436323e6b362e51d9d4b75db7f57abc9eac764d2edf3acf1e23f72502ebd7"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-photos-restore-1",
+      "proof": "photos-restore",
+      "release": "v0.69.16",
+      "result": "failed",
+      "startedAt": "2026-12-23T12:49:40Z",
+      "finishedAt": "2026-12-23T13:27:17Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-photos": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": "hand-change-not-observed",
+      "evidence": {
+        "logSha256": "bad8b58d315183ad689c3c551c82b8b38eac57ecd8c6f495c74a6997f91dd3fd"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.16-public-package-1",
+      "proof": "public-package",
+      "release": "v0.69.16",
+      "result": "passed",
+      "startedAt": "2026-12-23T08:11:28Z",
+      "finishedAt": "2026-12-23T08:31:11Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed",
+        "reach": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "576fb6d60a6319845e07cd790be9c6eee8d7c30152df593f20ce58272f79cef8"
+      },
+      "facts": {
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "proof": "basement-hub-healthz",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "secondsFromInstallCommand": 172
+        }
+      }
+    },
+    {
+      "id": "v0.69.16-stranger-browser-1",
+      "proof": "stranger-browser",
+      "release": "v0.69.16",
+      "result": "passed",
+      "startedAt": "2026-12-23T10:00:16Z",
+      "finishedAt": "2026-12-23T10:02:53Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "trust-device": "passed",
+        "create-passkey": "passed",
+        "sign-in": "passed",
+        "use-app": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "4d688d1cefc70d72c92c5e7932cebe6d3083e733a07c67d7a913777ed961b093"
+      },
+      "facts": {
+        "separateDevice": true,
+        "publicCertificateMatchesServer": true,
+        "tlsBypass": false,
+        "passkeyCreated": true,
+        "freshPasskeySignIn": true,
+        "createdItemVisibleAfterReload": true,
+        "screenshotSha256": "b19cc2eaf2caa1774d716836add9faaf9a5a195326b95dacd33885c570a9d742"
+      }
+    },
+    {
+      "id": "v0.69.16-ubuntu-24.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-24.04-amd64-basement-standalone",
+      "release": "v0.69.16",
+      "result": "passed",
+      "startedAt": "2026-12-23T08:11:28Z",
+      "finishedAt": "2026-12-23T08:31:11Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "576fb6d60a6319845e07cd790be9c6eee8d7c30152df593f20ce58272f79cef8"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.16-vault-restore-1",
+      "proof": "vault-restore",
+      "release": "v0.69.16",
+      "result": "passed",
+      "startedAt": "2026-12-23T10:04:53Z",
+      "finishedAt": "2026-12-23T11:01:08Z",
+      "installedVersion": "0.69.16",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.16_linux_amd64.tar.gz",
+        "sha256": "4bf04f9606d4727b4a39e3e88806a1612c721a67c16b51c6a5c5c2568a3d05a3"
+      },
+      "releaseChecksumsSha256": "7ad1789548811fddc362c056209309f4812cfa29f0714129587e764e33cf174f",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "passed",
+        "vault-email-verification": "passed",
+        "vault-restart": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "af4aa5942e3f9b01c6ccec2f8486ec9c9610195cd6e47de68e2ed2552a1f397e"
+      },
+      "facts": {
+        "ownerSignIn": "verified",
+        "originalSha256": "6a2731e12d68d908d70f5f68f5b385587c275a3a00dc73e1f85f45b28b20e0a5",
+        "changedSha256": "b29f752f1a7f093147ad48a322be6f0dda37f4f5f04e8c91731cc94f5e6978d2",
+        "restoredSha256": "6a2731e12d68d908d70f5f68f5b385587c275a3a00dc73e1f85f45b28b20e0a5",
+        "restoreStatus": "activated",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false
+      }
+    },
+    {
+      "id": "v0.69.17-debian-12-amd64-basement-standalone-1",
+      "proof": "debian-12-amd64-basement-standalone",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T16:37:43Z",
+      "finishedAt": "2026-12-23T16:59:24Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "debian",
+        "osVersion": "12",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "51e559acc4d5fc30db6f609cc92029b9b73e5e4b5fd2a8deb29ddfdf059cb379"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.17-debian-13-amd64-basement-standalone-1",
+      "proof": "debian-13-amd64-basement-standalone",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T17:24:14Z",
+      "finishedAt": "2026-12-23T17:44:32Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "debian",
+        "osVersion": "13",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "902c000d556f7124d1729678fd2ec3134d9cb46d3931f75623f89a2b76ebb6b0"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.17-files-restore-1",
+      "proof": "files-restore",
+      "release": "v0.69.17",
+      "result": "failed",
+      "startedAt": "2026-12-23T15:19:49Z",
+      "finishedAt": "2026-12-23T15:57:52Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "failed"
+      },
+      "cleanup": "passed",
+      "failure": "restore-recover-timeout",
+      "evidence": {
+        "logSha256": "4388b331d358bcf30e1cf1b9ed5394bfae1244dcd1a5bf9ae236a20bc85fc982"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.17-public-package-1",
+      "proof": "public-package",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T14:10:04Z",
+      "finishedAt": "2026-12-23T15:03:44Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed",
+        "reach": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "a181409e6c319c0cc02b7f159157c165f2d771066af8d4cf36369ba9e40da435"
+      },
+      "facts": {
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "proof": "basement-hub-healthz",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "secondsFromInstallCommand": 358
+        }
+      }
+    },
+    {
+      "id": "v0.69.17-ubuntu-24.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-24.04-amd64-basement-standalone",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T14:10:04Z",
+      "finishedAt": "2026-12-23T15:03:44Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "a181409e6c319c0cc02b7f159157c165f2d771066af8d4cf36369ba9e40da435"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.17-ubuntu-26.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-26.04-amd64-basement-standalone",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T17:45:42Z",
+      "finishedAt": "2026-12-23T18:14:24Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "26.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "bd2c237f26ab794a59b852bf820b42759cfd1a09b1df51ce577f9ab8dc73858f"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.69.17-upgrade-1",
+      "proof": "upgrade",
+      "release": "v0.69.17",
+      "result": "failed",
+      "startedAt": "2026-12-23T18:57:35Z",
+      "finishedAt": "2026-12-23T19:03:33Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "setup-files": "passed",
+        "setup-photos": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "upgrade": "failed"
+      },
+      "cleanup": "not-run",
+      "failure": "upgrade-shadow-copy-failed",
+      "evidence": {
+        "logSha256": "2a7ca7733ccb707e324df7406ca03648d2120a82e21e16c013495e839e6c54f7"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.17-vault-restore-1",
+      "proof": "vault-restore",
+      "release": "v0.69.17",
+      "result": "failed",
+      "startedAt": "2026-12-23T16:00:53Z",
+      "finishedAt": "2026-12-23T16:17:39Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "failed",
+        "vault-email-verification": "not-run",
+        "vault-restart": "not-run",
+        "backup": "not-run",
+        "restore": "not-run"
+      },
+      "cleanup": "passed",
+      "failure": "owner-activation-link-not-retired",
+      "evidence": {
+        "logSha256": "73b64f962e2402b4c02558600857aebccf31a914c05b0fe2658316e5994769f3"
+      },
+      "facts": null
+    },
+    {
+      "id": "v0.69.17-vault-restore-2",
+      "proof": "vault-restore",
+      "release": "v0.69.17",
+      "result": "passed",
+      "startedAt": "2026-12-23T19:18:53Z",
+      "finishedAt": "2026-12-23T20:34:11Z",
+      "installedVersion": "0.69.17",
+      "archive": {
+        "name": "stackkits-basement-kit_0.69.17_linux_amd64.tar.gz",
+        "sha256": "d0f43438ba8e36a4f612b173fba195cf4a006d580045ad4bb3e469bd5fe51783"
+      },
+      "releaseChecksumsSha256": "9a62979b4e7ffb37f4edb3988f3b41b056690b2d726041004d8b99957fa21c2b",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "passed",
+        "vault-email-verification": "passed",
+        "vault-restart": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "3287f124a1358dcbefbe1defcee1db3ed54ea66f1e623f6d307fbe300480c775"
+      },
+      "facts": {
+        "ownerSignIn": "verified",
+        "originalSha256": "74c860a23fcc2f604ae13e869d8dedba54dc2c22cb0165902bd4ceebdb4f93fa",
+        "changedSha256": "7caa274a186263b83a14956738426b3ee26e8055ec31e1efb24937ad8832eebc",
+        "restoredSha256": "74c860a23fcc2f604ae13e869d8dedba54dc2c22cb0165902bd4ceebdb4f93fa",
+        "restoreStatus": "activated",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false
+      }
+    },
+    {
+      "id": "v0.70.2-debian-12-amd64-basement-standalone-1",
+      "proof": "debian-12-amd64-basement-standalone",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T09:09:17Z",
+      "finishedAt": "2026-12-24T09:15:46Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "debian",
+        "osVersion": "12",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "5ddd8f0a31bb1387b445430069eded87a31419cb9f0659660e90ce5e81d3d59c"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.70.2-debian-13-amd64-basement-standalone-1",
+      "proof": "debian-13-amd64-basement-standalone",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T09:16:55Z",
+      "finishedAt": "2026-12-24T09:24:58Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "debian",
+        "osVersion": "13",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "58bc944d3ff8d27c1eb6a370415458102b7554655f1ec92d72565401a6ce4221"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.70.2-files-restore-1",
+      "proof": "files-restore",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T07:13:43Z",
+      "finishedAt": "2026-12-24T07:47:51Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-files": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "1a29da79d9372340a6c7e8c79a6425d86a0344b3b816e38b914a7ac71450e3ca"
+      },
+      "facts": {
+        "ownerSignIn": "verified",
+        "originalSha256": "a3248a8c1886e4a4e17231b455214c99605f17a1667807ef500e82a2cb92525a",
+        "changedSha256": "fda11cf59f4d9adcee00a985f8ff88074054c7111138c864628055897cd1936f",
+        "restoredSha256": "a3248a8c1886e4a4e17231b455214c99605f17a1667807ef500e82a2cb92525a",
+        "restoreStatus": "activated",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false
+      }
+    },
+    {
+      "id": "v0.70.2-network-trace-1",
+      "proof": "network-trace",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T09:43:59Z",
+      "finishedAt": "2026-12-24T09:48:11Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "e3a33cefe37c8b6034057c5f1bf08202484c52ad1c8ac75d8b39054efb967ad5"
+      },
+      "facts": {
+        "traceSha256": "8cd7231a3c797e8f24e2050155ea6aed937b5c70945b62ceab2856f5bc5349a9",
+        "packetCount": 1666,
+        "dnsQueryCount": 542,
+        "captureDropCount": 0,
+        "forbiddenHostMatches": [],
+        "captureWindow": "after-install-through-verify"
+      }
+    },
+    {
+      "id": "v0.70.2-photos-restore-1",
+      "proof": "photos-restore",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T08:29:30Z",
+      "finishedAt": "2026-12-24T08:47:17Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-photos": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "81483f817e33e6adf7127363421fb243869779e5369a7f7694a63ed95b663f1b"
+      },
+      "facts": {
+        "ownerSignIn": "verified",
+        "originalSha256": "25edae27a22e18e23bf544570290951628d38d820ff21e35ccaaf7e9266fa69b",
+        "changedSha256": "791616c59474ee4e89bdf2c1ca7566eda8ef4d8a22f568914cf148ddbe26872d",
+        "restoredSha256": "25edae27a22e18e23bf544570290951628d38d820ff21e35ccaaf7e9266fa69b",
+        "restoreStatus": "activated",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false
+      }
+    },
+    {
+      "id": "v0.70.2-public-package-1",
+      "proof": "public-package",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T06:05:25Z",
+      "finishedAt": "2026-12-24T06:22:19Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed",
+        "reach": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "a7a578b179f238875a30759fdde04674f68a6d1bde4ab4b5be445066614c8842"
+      },
+      "facts": {
+        "firstReachableApp": {
+          "scope": "first-reachable-app",
+          "status": "reachable",
+          "url": "https://base.lab.home",
+          "proof": "basement-hub-healthz",
+          "httpCode": 200,
+          "edgeHttpCode": 401,
+          "secondsFromInstallCommand": 154
+        }
+      }
+    },
+    {
+      "id": "v0.70.2-stranger-browser-1",
+      "proof": "stranger-browser",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T07:05:12Z",
+      "finishedAt": "2026-12-24T07:11:56Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "trust-device": "passed",
+        "create-passkey": "passed",
+        "sign-in": "passed",
+        "use-app": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "035fc540d7045da82722ffa91bc957c7fb2e92429f1155234283b827960de172"
+      },
+      "facts": {
+        "separateDevice": true,
+        "publicCertificateMatchesServer": true,
+        "tlsBypass": false,
+        "passkeyCreated": true,
+        "freshPasskeySignIn": true,
+        "createdItemVisibleAfterReload": true,
+        "screenshotSha256": "ef1813353331552dd496113ffb2944ccfbd3942c5a6999c1b385bc326a7da81b"
+      }
+    },
+    {
+      "id": "v0.70.2-ubuntu-24.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-24.04-amd64-basement-standalone",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T06:05:25Z",
+      "finishedAt": "2026-12-24T06:22:19Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "a7a578b179f238875a30759fdde04674f68a6d1bde4ab4b5be445066614c8842"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.70.2-ubuntu-26.04-amd64-basement-standalone-1",
+      "proof": "ubuntu-26.04-amd64-basement-standalone",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T09:37:21Z",
+      "finishedAt": "2026-12-24T09:42:52Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "26.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "0f269e1e3c14eb756d4543a21e0f926d9953a2e0d3ea6590d011873e987088e4"
+      },
+      "facts": {}
+    },
+    {
+      "id": "v0.70.2-upgrade-1",
+      "proof": "upgrade",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T06:07:39Z",
+      "finishedAt": "2026-12-24T07:15:06Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "setup-files": "passed",
+        "setup-photos": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "upgrade": "passed",
+        "verify-after-upgrade": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "da5cb75f102281a2f76608ff7cc3e7f071883eebab85056d2f0431ea98b8ea03"
+      },
+      "facts": {
+        "operationId": "upgrade-7eb165010a9d81a976b8af212d2f5974-f8e497fb35f2a0c36c14d80db7a4e15f",
+        "transactionStatus": "succeeded",
+        "targetVerified": true,
+        "predecessor": {
+          "tag": "v0.65.4",
+          "archive": {
+            "name": "stackkits-basement-kit_0.65.4_linux_amd64.tar.gz",
+            "sha256": "a6bea60f7efeb18eafc8d6b67043b14eb661e7a7b54b3e7090b0f2f23b792554"
+          },
+          "releaseChecksumsSha256": "b00f96a4eeae39157d5e737f298562059cf33146923b7fb60ccd0a063ddea311"
+        },
+        "apps": [
+          {
+            "application": "files",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          },
+          {
+            "application": "photos",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          },
+          {
+            "application": "vault",
+            "ownerSignIn": "verified",
+            "dataUnchanged": true
+          }
+        ],
+        "stoppedServiceStayedStopped": true,
+        "interruptedUpgradeFailedClosed": true,
+        "interruptedUpgradeRecovered": true
+      }
+    },
+    {
+      "id": "v0.70.2-vault-restore-1",
+      "proof": "vault-restore",
+      "release": "v0.70.2",
+      "result": "passed",
+      "startedAt": "2026-12-24T07:49:22Z",
+      "finishedAt": "2026-12-24T08:05:24Z",
+      "installedVersion": "0.70.2",
+      "archive": {
+        "name": "stackkits-basement-kit_0.70.2_linux_amd64.tar.gz",
+        "sha256": "37242aad06cc2eaf865bae9445181630c76ac721f34d0658641d4b24236e4848"
+      },
+      "releaseChecksumsSha256": "8f0c2206736b8e3f4b846653df5dfd239fa552af3541caf36159a97aff0d33f6",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-vault": "passed",
+        "verify": "passed",
+        "owner-activation": "passed",
+        "vault-email-verification": "passed",
+        "vault-restart": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "4a04faa04dbfb21c5667b29c5b3ea75acb2fcc34c98dad671f9e3cc3447d1cbb"
+      },
+      "facts": {
+        "ownerSignIn": "verified",
+        "originalSha256": "75454820f851128783f0e8721c24d4d2a745a951117809896bb02f99e08ce905",
+        "changedSha256": "58db4312183b76cf66042a42b4f8606ce632e9294e27cb3f5a6a3fb0ad3904e6",
+        "restoredSha256": "75454820f851128783f0e8721c24d4d2a745a951117809896bb02f99e08ce905",
+        "restoreStatus": "activated",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false
+      }
     }
   ],
-  "snapshots": {}
+  "snapshots": {
+    "v0.70.2": {
+      "matrixSha256": "11366c20d5f03e2cac71c6bfed62e4db75af8efba835e1590709866496928eca",
+      "feedSha256": "5b519d9aac65b4af9092fd1952e51e7b5bce11c6a04cd10a146cc5a1e9ab2eec",
+      "recommendedAt": "2026-12-24T13:51:45.985Z"
+    }
+  }
 }

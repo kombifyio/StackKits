@@ -1,6 +1,6 @@
 {
   "repository": "kombify-AI-Platform",
-  "commit": "2bd85b43ca6311706de709c5ea6d4ffce9a3b649",
+  "commit": "be25578c1fbe60e3345143365a853b16b1669c09",
   "path": "speechkit/homeassistant/custom_components/kombify",
   "files": {
     "__init__.py": "sha256:6ea71da53c34fd96df3771507fea2d4e9219c68d11dde4a1fb956773bbe49b71",
@@ -14,18 +14,18 @@
     "conversation.py": "sha256:dcefc241520e07c7ab42b029a9a886d19c3391f80159b54fadcaaa6d57c1bc5b",
     "discovery.py": "sha256:4d2b52510387d2eabb1a7b8d97d08fa379e8a3116f378567bbdfaa797207298e",
     "entity.py": "sha256:fe7c4fe8df8cbf3dcae72f958ac020afe03a0580246687646bdd271c42d8a94d",
-    "home.py": "sha256:5f444f39c500411af070b16df33a3d0786805de71d4cfa6d18a3330817511c0a",
+    "home.py": "sha256:2c2fb46836c004e370907417b1acd095bd01b5db9deda41369a865f30f098407",
     "home_link.py": "sha256:8577c81b1ae51427f29323b3bc00579cf65b12becfbcd3f0bf09c56a6d6ac84f",
-    "manifest.json": "sha256:496688e95ccd820f763490ef275160346f1d6e8f888ab5d44d244543a7853cab",
-    "media.py": "sha256:aa5fc30c0cbbd0ee6b897548e4cb86c6636fa0363cde4d9ebaddd741aeb59a1b",
+    "manifest.json": "sha256:a0b5e890530edee732a4404c2d97d6dae230c99023e1e53f8f73bf2951e9794c",
+    "media.py": "sha256:4aedb46984960c2317e02d63ad7e3b0c5af15228c537b38836c82f1e82da2f60",
     "stt.py": "sha256:e5e666f788f1c2455480c48290e817153138c7c8fb84de7bd70c267668bda067",
-    "support.py": "sha256:8ee5424528bb93b98916613b279cb3b9a7a7c381f07ac7dd326bbdab2965936a",
-    "translations/ar.json": "sha256:0731968cd6eb6525c8fe132ee474111d7faf4e66c460c59c04ce6e2c314448a0",
+    "support.py": "sha256:ca4426c5fb8feaeaeae74e2e707c0991b19e5a076ad4e5d76e4a7566585907cd",
+    "translations/ar.json": "sha256:5cb33a5ed48e8fe465fbb72757521a36cca21438a6665c3755e9a9f7e5480671",
     "translations/de.json": "sha256:1f14bd35bad58515593caf7b06d606d9bd81c30c82e411b20a1d0fbac1565759",
     "translations/en.json": "sha256:baca267a6745ee4e871940ad233eeb140244fc4b90b37c38d18d46b56373f779",
-    "translations/es.json": "sha256:9619e8a869b39993cf95203b34c8f0d1a8548df53a3e3f03592b2d4eeb847fef",
+    "translations/es.json": "sha256:8168225df5ec3ecfe2fe5c495bc192dce415fb045252505fc90f20a07a6454ed",
     "translations/fr.json": "sha256:9eb303f947e982adc4d42192141ce838e7adcb05df0848c6504599bd71cec7af",
-    "translations/hi.json": "sha256:0c57cfbc5a069f8d3dff196df258fa4e5bb33b529c8cdc3fad0030a5cb570b34",
+    "translations/hi.json": "sha256:fb014d60ca56b22bbfdc504e90c0adb7036937cf4312ceef53172028dca81c50",
     "translations/zh-Hans.json": "sha256:f9b2f765c020c89e51cfc320fdfaa39337eea362750dbc03ae6e7c847ba07a55",
     "tts.py": "sha256:a64942c28420c73d4d9eb304bb1d2ddbfde32bd6a17585b4dd9d9f93afbb6d24"
   }

@@ -24,6 +24,9 @@ Dockerfile text eol=lf
 # Vendored byte-exact and pinned per file
 internal/hakombify/component/** -text
 
+# Mounted into Home Assistant: the same bytes, whatever host builds the CLI
+internal/hastackkits/component/** text eol=lf
+
 # Binary files — do not normalize
 *.tar.gz binary
 *.zip binary

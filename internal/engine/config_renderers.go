@@ -316,6 +316,9 @@ automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml
 
+# Keeps the router of this home trusted (http: below) and gives voice devices an address they reach.
+stackkits:
+
 # The kombify integration StackKits mounts; Home Assistant offers its setup card.
 kombify:
 `)

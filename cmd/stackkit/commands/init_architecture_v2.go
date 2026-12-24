@@ -373,6 +373,11 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 	if err != nil {
 		return err
 	}
+	if strings.TrimSpace(initCandidateSpec) != "" {
+		if validation, err = initCandidateKeepingSignIn(service, specPath, validation); err != nil {
+			return err
+		}
+	}
 	request := stackspecintent.Request{
 		WorkspaceRoot:    wd,
 		SpecPath:         specPath,

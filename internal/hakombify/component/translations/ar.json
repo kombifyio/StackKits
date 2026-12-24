@@ -31,7 +31,7 @@
       },
       "signed_in": {
         "title": "أين يجيب Companion؟",
-        "description": "يمكنك تغيير ذلك في أي وقت من الإعدادات > المساعدات الصوتية.",
+        "description": "يمكنك تغيير ذلك في أي وقت من «إعدادات > المساعدون الصوتيون».",
         "menu_option_descriptions": {
           "everywhere": "يصبح Companion المساعد في هذا المنزل.",
           "selectable": "يبقى مساعدك الحالي. تختار Companion لكل جهاز."

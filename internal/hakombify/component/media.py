@@ -1,11 +1,10 @@
 """What kombify may show and control on the players of this home: `media.overview`, `media.show`, `media.command` and
 `media.volume`.
 
-The contract is companion/docs/MEDIA-API.md, the rules are those of the kombify home host (services/agents,
-kombify-connect `media_show.go` and `media_ha.go`): only a public https address, only on a player whose integration
-really shows what it is given, every target is checked before anything changes on one of them, and only the named players
-play. The player fetches the address itself, or its integration does it for the player. Libraries, a slideshow and
-announcements stay with that host.
+The same rules as in every other kombify home: only a public https address, only on a player whose integration really
+shows what it is given, every target is checked before anything changes on one of them, and only the named players play.
+The player fetches the address itself, or its integration does it for the player. Libraries, a slideshow and
+announcements need a kombify home server.
 
 Of a player kombify learns the name, room, volume and whether it plays. What it plays stays in the home, except for what
 kombify itself put there.

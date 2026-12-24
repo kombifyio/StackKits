@@ -3,7 +3,9 @@
 
 Runs on the host network, browses a closed list of mDNS service types and
 publishes what it finds on one private Unix socket that only Home Assistant
-also mounts. One JSON object per line, helper to reader only.
+also mounts. It also reports the host's own addresses there, which Home
+Assistant on its container network cannot see. One JSON object per line,
+helper to reader only.
 
 Design invariants:
 - Fixed socket /run/kombify-lan-discovery/discovery.sock; no configurable
@@ -24,11 +26,13 @@ import json
 import logging
 import os
 import signal
+import socket
 import stat
 import sys
 from typing import Any
 
 SCHEMA = "kombify.lan_discovery.v1"
+ADDRESS_SCHEMA = "stackkits.lan_address.v1"
 SOCKET_DIR = "/run/kombify-lan-discovery"
 SOCKET_PATH = "/run/kombify-lan-discovery/discovery.sock"
 
@@ -56,15 +60,20 @@ ALLOWED_NETWORKS = tuple(
     )
 )
 
+# Where a device of the home reaches this host.
+HOME_NETWORKS = ALLOWED_NETWORKS[:3]
+
 MAX_LINE_BYTES = 8192
 MAX_SERVICES = 256
 MAX_PENDING_LOOKUPS = 64
 MAX_READERS = 4
 MAX_ADDRESSES = 8
 MAX_PROPERTIES = 32
+MAX_INTERFACES = 128
 MAX_UNSENT_BYTES = 4 * 1024 * 1024
 RESOLVE_TIMEOUT_MS = 3000
 SOCKET_DIR_WAIT_SECONDS = 1.0
+ADDRESS_CHECK_SECONDS = 10.0
 
 
 def log_event(event: str) -> None:
@@ -83,6 +92,22 @@ def allowed_addresses(values: list[str]) -> list[str]:
         if any(address in network for network in ALLOWED_NETWORKS) and str(address) not in result:
             result.append(str(address))
     return result[:MAX_ADDRESSES]
+
+
+def host_address(interfaces: list[Any]) -> dict[str, Any]:
+    """Return the host's private IPv4 interfaces and the address it uses toward the home network."""
+    own = [value for value in interfaces if any(value.ip in network for network in HOME_NETWORKS)][:MAX_INTERFACES]
+    address = ""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            # Asks the routing table only: connecting a UDP socket sends nothing.
+            probe.connect(("192.0.2.1", 9))
+            address = probe.getsockname()[0]
+        except OSError:
+            pass
+    if not any(address == str(value.ip) for value in own):
+        address = ""
+    return {"schema": ADDRESS_SCHEMA, "address": address, "interfaces": [str(value) for value in own]}
 
 
 def text_properties(raw: dict[Any, Any]) -> dict[str, str]:
@@ -112,6 +137,7 @@ class Publisher:
     """Holds the current set of findings and the connected readers."""
 
     def __init__(self) -> None:
+        self.host: dict[str, Any] | None = None
         self.records: dict[str, dict[str, Any]] = {}
         self.readers: set[asyncio.StreamWriter] = set()
 
@@ -146,14 +172,20 @@ class Publisher:
         if record is not None:
             self._broadcast({**record, "event": "lost"})
 
+    def reachable_at(self, host: dict[str, Any]) -> None:
+        """Tell the readers when the host has a new address."""
+        if host != self.host:
+            self.host = host
+            self._broadcast(host)
+
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         if len(self.readers) >= MAX_READERS:
             writer.transport.abort()
             return
         # Current set first, then changes: both happen without yielding.
         self.readers.add(writer)
-        for record in list(self.records.values()):
-            line = encode_line(record)
+        for record in [self.host, *self.records.values()]:
+            line = encode_line(record) if record is not None else None
             if line is not None:
                 self._send(writer, line)
         try:
@@ -243,7 +275,27 @@ def remove_socket() -> None:
         pass
 
 
+async def watch_host(publisher: Publisher, ifaddr: Any) -> None:
+    """Follow the host's addresses: the router of a home may hand out another one at any time."""
+    while True:
+        try:
+            publisher.reachable_at(
+                host_address(
+                    [
+                        ipaddress.ip_interface(f"{ip.ip}/{ip.network_prefix}")
+                        for adapter in ifaddr.get_adapters()
+                        for ip in adapter.ips
+                        if ip.is_IPv4
+                    ]
+                )
+            )
+        except OSError:
+            log_event("address_unknown")
+        await asyncio.sleep(ADDRESS_CHECK_SECONDS)
+
+
 async def run() -> None:
+    import ifaddr
     from zeroconf import IPVersion
     from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
@@ -269,10 +321,12 @@ async def run() -> None:
     os.umask(0o177)
     server = await asyncio.start_unix_server(publisher.serve, path=SOCKET_PATH)
     browser = AsyncServiceBrowser(zeroconf.zeroconf, list(SERVICE_TYPES), handlers=[browser_state.on_change])
+    addresses = asyncio.ensure_future(watch_host(publisher, ifaddr))
     log_event("started")
     try:
         await stop.wait()
     finally:
+        addresses.cancel()
         server.close()
         for writer in list(publisher.readers):
             writer.transport.abort()

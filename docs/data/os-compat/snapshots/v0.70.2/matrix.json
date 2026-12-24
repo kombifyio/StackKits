@@ -1,0 +1,283 @@
+{
+  "schemaVersion": 3,
+  "stackkitsVersion": "v0.70.2",
+  "requestedStackkitsVersion": "v0.70.2",
+  "testedStackkitsVersion": "v0.70.2",
+  "referenceBinding": {
+    "scope": "product-artifact",
+    "requestedRelease": "v0.70.2"
+  },
+  "currentResult": "NOT_RUN",
+  "generatedAt": "2026-12-24T09:42:52Z",
+  "results": [
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "26.04"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "ubuntu",
+        "version": "24.04"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "debian",
+        "version": "13"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "os": {
+        "family": "linux",
+        "distribution": "debian",
+        "version": "12"
+      },
+      "architectures": [
+        "amd64"
+      ],
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    }
+  ],
+  "virtualization": [
+    {
+      "id": "proxmox-ve",
+      "name": "Proxmox VE",
+      "rollout": "kombify Homelab or the Proxmox VE API creates a guest VM; the StackKit installs inside that guest and is reached from the home network.",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.67.18"
+    }
+  ],
+  "applications": [
+    {
+      "useCase": "files",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-files",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "useCase": "photos",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-photos",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "useCase": "vault",
+      "adapter": "standalone-compose",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "setup-vault",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "useCase": "media",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.39.7"
+    },
+    {
+      "useCase": "smart-home",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.39.7"
+    },
+    {
+      "useCase": "mail",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "ai",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "dev",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "automation",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "marketplace",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    },
+    {
+      "useCase": "game",
+      "adapter": "standalone-compose",
+      "grade": "unverified",
+      "reasonCodes": [
+        "no-automated-lane"
+      ]
+    }
+  ],
+  "environments": [
+    {
+      "kit": "basement-kit",
+      "environment": "ci-vm",
+      "name": "Fresh virtual machine in CI",
+      "grade": "supported",
+      "reasonCodes": [],
+      "verifiedPhases": [
+        "install",
+        "init",
+        "generate",
+        "apply",
+        "verify",
+        "backup",
+        "restore"
+      ],
+      "lastVerifiedRelease": "v0.70.2"
+    },
+    {
+      "kit": "basement-kit",
+      "environment": "home-lan-vm",
+      "name": "Virtual machine on a home network",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.67.18"
+    },
+    {
+      "kit": "cloud-kit",
+      "environment": "public-vps",
+      "name": "Public VPS with a kombify.me address",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ],
+      "lastVerifiedRelease": "v0.41.0"
+    },
+    {
+      "kit": "modern-homelab",
+      "environment": "home-and-vps",
+      "name": "Home virtual machine plus public VPS",
+      "grade": "unverified",
+      "reasonCodes": [
+        "current-release-receipt-pending"
+      ]
+    }
+  ],
+  "runtimeObservations": [],
+  "currentPassCount": 0
+}

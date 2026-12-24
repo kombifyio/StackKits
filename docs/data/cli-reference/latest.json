@@ -7762,7 +7762,7 @@
         {
           "name": "site-kind",
           "type": "string",
-          "description": "Site kind of this host: home or cloud (default: inferred from the kit; modern-homelab needs it)",
+          "description": "Site kind of this host: home or cloud (default: inferred from the kit, and for modern-homelab from the node this workspace is bound to)",
           "required": false
         }
       ],
@@ -7916,7 +7916,7 @@
         {
           "name": "site-kind",
           "type": "string",
-          "description": "Site kind of this host: home or cloud (default: inferred from the kit; modern-homelab needs it)",
+          "description": "Site kind of this host: home or cloud (default: inferred from the kit, and for modern-homelab from the node this workspace is bound to)",
           "required": false
         }
       ],

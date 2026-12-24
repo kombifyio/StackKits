@@ -81,7 +81,7 @@ func (err *standaloneComposeProcessError) Error() string {
 func (err *standaloneComposeProcessError) Unwrap() error { return err.cause }
 
 type standaloneComposeHTTPProber interface {
-	Probe(context.Context, string) (int, error)
+	Probe(context.Context, string, http.Header) (int, error)
 }
 
 // osStandaloneComposeWorkloadOperations is the StackKits-owned no-PaaS
@@ -432,7 +432,7 @@ func (o *osStandaloneComposeWorkloadOperations) waitForApplicationHTTP(ctx conte
 	}
 	expectedStatuses := selectedPaaSExpectedHTTPStatusesForModule(project.bundle.ModuleRef)
 	for {
-		status, probeErr := o.prober.Probe(ctx, "http://"+address+project.entry.HealthPath)
+		status, probeErr := o.prober.Probe(ctx, "http://"+address+project.entry.HealthPath, standaloneComposeProbeHeader(project.bundle.ModuleRef))
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("standalone application readiness interrupted: %w", errors.Join(err, probeErr))
 		}
@@ -562,7 +562,7 @@ func (o *osStandaloneComposeWorkloadOperations) observePreparedWorkload(ctx cont
 		if err != nil {
 			return SelectedPaaSWorkloadObservation{}, err
 		}
-		status, err = o.prober.Probe(ctx, "http://"+address+entry.HealthPath)
+		status, err = o.prober.Probe(ctx, "http://"+address+entry.HealthPath, standaloneComposeProbeHeader(project.bundle.ModuleRef))
 		if err != nil {
 			return SelectedPaaSWorkloadObservation{}, fmt.Errorf("standalone workload route health probe failed: %w", err)
 		}
@@ -1023,7 +1023,7 @@ func (o *osStandaloneComposeWorkloadOperations) bindComponentHostTraits(
 	secretValues map[string]string,
 	configFiles map[string][]byte,
 ) error {
-	if err := applyHomeAssistantKombify(bundle.ModuleRef, component.ID, service, configFiles); err != nil {
+	if err := applyHomeAssistantIntegrations(bundle.ModuleRef, component.ID, service, configFiles); err != nil {
 		return err
 	}
 	if err := applyJellyfinSSOPlugin(component.JellyfinSSOPlugin, service, configFiles); err != nil {
@@ -2058,7 +2058,19 @@ func standaloneComposeLoopbackAddress(raw []byte) (string, error) {
 
 type osStandaloneComposeHTTPProber struct{}
 
-func (osStandaloneComposeHTTPProber) Probe(ctx context.Context, target string) (int, error) {
+// standaloneComposeProbeHeader makes the probe of Home Assistant ask as the
+// router does for a person's browser. Home Assistant answers a direct request
+// also when it no longer trusts the router and refuses everyone who comes
+// through it. The router itself cannot be asked: without a session the Access
+// Gate answers in Home Assistant's place. The address is one nobody has.
+func standaloneComposeProbeHeader(moduleRef string) http.Header {
+	if moduleRef != homeAssistantWorkloadModuleRef {
+		return nil
+	}
+	return http.Header{"X-Forwarded-For": {"192.0.2.1"}}
+}
+
+func (osStandaloneComposeHTTPProber) Probe(ctx context.Context, target string, header http.Header) (int, error) {
 	transport := &http.Transport{Proxy: nil}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{
@@ -2071,6 +2083,9 @@ func (osStandaloneComposeHTTPProber) Probe(ctx context.Context, target string) (
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return 0, err
+	}
+	for name, values := range header {
+		request.Header[name] = values
 	}
 	response, err := client.Do(request)
 	if err != nil {

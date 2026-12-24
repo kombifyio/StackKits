@@ -3,7 +3,7 @@
 Outside the range nobody has read what the interfaces mean, so nothing acts there: no command, no assistant, no discovery.
 Only the plain states of the devices still reach kombify, since Home Assistant releases every month and an update must not
 take a home out of kombify. Without an interface it needs, the integration does not start and says so. Raising
-`REVIEWED_BEFORE` is a reviewed change (speechkit/homeassistant/README.md, "Raising the version range").
+`REVIEWED_BEFORE` takes a review of the new release.
 """
 
 from enum import Enum

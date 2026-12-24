@@ -1424,6 +1424,9 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 				if err != nil {
 					return AppModuleRender{}, wrap(ErrRendererFailure, componentPath+".route", "render route labels", err)
 				}
+				if homeAssistantLANHelper {
+					addHomeAssistantLANAudioLabels(labels, "stackkit-"+module.Route.ServiceRef)
+				}
 				for key, value := range labels {
 					service.Labels[key] = value
 				}

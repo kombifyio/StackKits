@@ -164,8 +164,8 @@ func validateHomeAssistantConfigFiles(files []selectedPaaSConfigFile, notify, ma
 	if !strings.Contains(body, "name: Homelab") || !strings.Contains(body, "use_x_forwarded_for: true") || !strings.Contains(body, "trusted_proxies:") {
 		return fail(ErrInvalidPlan, path, "Home Assistant baseline must name Homelab and trust reverse-proxy headers")
 	}
-	if !strings.Contains(body, "\nkombify:\n") {
-		return fail(ErrInvalidPlan, path, "Home Assistant baseline must load the mounted kombify integration")
+	if !strings.Contains(body, "\nkombify:\n") || !strings.Contains(body, "\nstackkits:\n") {
+		return fail(ErrInvalidPlan, path, "Home Assistant baseline must load the mounted kombify and StackKits integrations")
 	}
 	if !homeAssistantNotifyConfigurationConsistent(body, notify) {
 		return fail(ErrInvalidPlan, path, "Home Assistant baseline includes the kombify notify platform exactly when the owner enabled it")

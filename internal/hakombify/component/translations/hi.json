@@ -31,7 +31,7 @@
       },
       "signed_in": {
         "title": "Companion को कहाँ जवाब देना चाहिए?",
-        "description": "आप इसे सेटिंग्स > वॉइस असिस्टेंट में कभी भी बदल सकते हैं।",
+        "description": "आप इसे Settings > Voice assistants में कभी भी बदल सकते हैं।",
         "menu_option_descriptions": {
           "everywhere": "Companion इस घर का असिस्टेंट बन जाता है।",
           "selectable": "आपका मौजूदा असिस्टेंट बना रहता है। आप हर डिवाइस के लिए Companion चुनते हैं।"

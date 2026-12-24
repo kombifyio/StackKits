@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/pocketidruntime"
 	"github.com/kombifyio/stackkits/internal/siteaddress"
 	"github.com/spf13/cobra"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -60,7 +62,9 @@ type homeRestoreResult struct {
 	// DeliverAgain names what the Wallet had delivered to the lost server.
 	DeliverAgain []string `json:"deliverAgain,omitempty"`
 	// DoesNotHold names what a Cloud member's copy leaves out.
-	DoesNotHold     []string `json:"doesNotHold,omitempty"`
+	DoesNotHold []string `json:"doesNotHold,omitempty"`
+	// Carried names what the restore adapts in the setup file to this release.
+	Carried         []string `json:"carried,omitempty"`
 	DevicesEnded    int      `json:"devicesEnded"`
 	PeopleSuspended []string `json:"peopleSuspended,omitempty"`
 	NextSteps       []string `json:"nextSteps,omitempty"`
@@ -193,6 +197,10 @@ func restoreHomeFrom(cmd *cobra.Command, place homeRestorePlace, options homeRes
 		return result, err
 	}
 	defer record.Clear()
+	var carried string
+	if record.Spec, carried, err = carryGenerationTarget(record.Spec); err != nil {
+		return result, err
+	}
 	root := getWorkDir()
 	memberNode, err := admitCopyOnThisServer(root, record)
 	if err != nil {
@@ -206,6 +214,9 @@ func restoreHomeFrom(cmd *cobra.Command, place homeRestorePlace, options homeRes
 		return result, errors.New("this copy does not hold the application data of this Cloud server")
 	}
 	result.describe(index, options.copyID == "", record.Manifest, volumes, missing)
+	if carried != "" {
+		result.Carried = []string{carried}
+	}
 	if options.preview {
 		return result, nil
 	}
@@ -221,6 +232,45 @@ func restoreHomeFrom(cmd *cobra.Command, place homeRestorePlace, options homeRes
 		return restoreHome(ctx, root, place.source, home, record, volumes, options, &result, cmd.ErrOrStderr())
 	})
 	return result, err
+}
+
+// carryGenerationTarget moves the setup file of a copy that still names the
+// `compose` target, which no release applies any more, to `opentofu`. It
+// changes that one word; containers, volumes and data stay the same. A Modern
+// Homelab keeps its file: the link of its two servers is bound to it.
+func carryGenerationTarget(spec []byte) ([]byte, string, error) {
+	var document struct {
+		Kit struct {
+			Slug string `yaml:"slug"`
+		} `yaml:"kit"`
+		Generation struct {
+			Target yaml.Node `yaml:"target"`
+		} `yaml:"generation"`
+	}
+	if err := yaml.Unmarshal(spec, &document); err != nil {
+		// Another shape than this release writes; `stackkit generate` judges it.
+		return spec, "", nil
+	}
+	const from, to = "compose", "opentofu"
+	target := document.Generation.Target
+	if target.Value != from || document.Kit.Slug == "modern-homelab" {
+		return spec, "", nil
+	}
+	lines := bytes.SplitAfter(spec, []byte("\n"))
+	if target.Line < 1 || target.Line > len(lines) {
+		return nil, "", errors.New("the generation target in the setup file of this copy cannot be located")
+	}
+	// The position counts characters, not bytes.
+	line := []rune(string(lines[target.Line-1]))
+	start := target.Column - 1
+	if target.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0 {
+		start++
+	}
+	if start < 0 || start+len(from) > len(line) || string(line[start:start+len(from)]) != from {
+		return nil, "", errors.New("the generation target in the setup file of this copy cannot be located")
+	}
+	lines[target.Line-1] = []byte(string(line[:start]) + to + string(line[start+len(from):]))
+	return bytes.Join(lines, nil), "generation.target: " + from + " -> " + to + " (this release no longer applies " + from + "; containers, volumes and data stay the same)", nil
 }
 
 // chooseHomeCopy returns the index of the copy named with --copy, or of the

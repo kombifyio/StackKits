@@ -627,9 +627,13 @@ func localIdentityRuntime(workspaceRoot string) (address IdentityRuntimeAddress,
 	case basementErr == nil && cloudErr == nil:
 		return IdentityRuntimeAddress{}, "", errors.New("localevidence: workspace holds both Basement and Cloud runtime custody")
 	case basementErr == nil:
+		signInSite, err := servedBasementSignInSite(workspaceRoot, basement.Domain)
+		if err != nil {
+			return IdentityRuntimeAddress{}, "", err
+		}
 		return IdentityRuntimeAddress{
 			Domain: basement.Domain, SignInOrigin: readWorkspaceSignInOrigin(workspaceRoot),
-			SignInSite: readWorkspaceSignInSite(workspaceRoot, basement.Domain),
+			SignInSite: signInSite,
 		}, basementRuntimeCustodyRelDir, nil
 	case cloudErr == nil:
 		addr := cloud.IdentityAddress()
@@ -656,9 +660,11 @@ func readWorkspaceSignInOrigin(workspaceRoot string) string {
 	return strings.TrimSpace(spec.Identity.SignInOrigin)
 }
 
-// readWorkspaceSignInSite compiles the homelab's sign-in host from the
-// workspace StackSpec (identity.signInOwnerKey or signInDomainOverride), the
-// same derivation the plan compiler runs. "" for a spec without either.
+// readWorkspaceSignInSite compiles the sign-in host a new custody is made for
+// from the workspace StackSpec (identity.signInOwnerKey or
+// signInDomainOverride), the same derivation the plan compiler runs. "" for a
+// spec without either. An established custody names its address itself; see
+// servedBasementSignInSite.
 func readWorkspaceSignInSite(workspaceRoot, domain string) string {
 	raw, err := os.ReadFile(filepath.Join(workspaceRoot, "stack-spec.yaml")) //nolint:gosec // fixed workspace path
 	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
@@ -676,6 +682,28 @@ func readWorkspaceSignInSite(workspaceRoot, domain string) string {
 	}
 	host, _ := signIn["host"].(string)
 	return host
+}
+
+// servedBasementSignInSite returns the sign-in host Pocket ID serves, from the
+// owner-signed custody it was started with, and "" for id.<domain>. The
+// passkeys are bound to that host, so no setup that arrives later moves it,
+// neither one without the sign-in key nor one with another homelab's key.
+func servedBasementSignInSite(workspaceRoot, domain string) (string, error) {
+	raw, _, err := readBasementRuntimeFile(workspaceRoot, "pocketid.env")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		origin, found := strings.CutPrefix(line, "APP_URL=https://")
+		if !found {
+			continue
+		}
+		if origin == (IdentityRuntimeAddress{Domain: domain}).SignInHost() {
+			return "", nil
+		}
+		return origin, nil
+	}
+	return "", errors.New("localevidence: Basement runtime custody names no Pocket ID address")
 }
 
 // ReadBasementRuntimePocketIDAdminKey returns the declarative PocketID

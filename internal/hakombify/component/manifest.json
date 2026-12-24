@@ -1,7 +1,9 @@
 {
   "domain": "kombify",
   "name": "kombify",
-  "codeowners": [],
+  "codeowners": [
+    "@kombifyio"
+  ],
   "config_flow": true,
   "dependencies": [
     "assist_pipeline",
@@ -9,7 +11,7 @@
     "stt",
     "tts"
   ],
-  "documentation": "https://docs.kombify.io",
+  "documentation": "https://docs.kombify.io/apps/companion/home-assistant",
   "integration_type": "service",
   "iot_class": "cloud_push",
   "issue_tracker": "https://kombify.io/support",
@@ -20,5 +22,5 @@
     "PyQRCode==1.2.1"
   ],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.1.2"
 }

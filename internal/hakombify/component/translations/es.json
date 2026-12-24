@@ -31,7 +31,7 @@
       },
       "signed_in": {
         "title": "¿Dónde debe responder el Companion?",
-        "description": "Puedes cambiarlo cuando quieras en Ajustes > Asistentes de voz.",
+        "description": "Puedes cambiarlo cuando quieras en Configuración > Asistentes de voz.",
         "menu_option_descriptions": {
           "everywhere": "El Companion será el asistente de esta casa.",
           "selectable": "Tu asistente actual se mantiene. Eliges el Companion en cada dispositivo."

@@ -1,8 +1,14 @@
 # Changelog
 
+- Added: voice devices on the home network, such as the Home Assistant Voice Preview Edition, play spoken answers from the Home Assistant that StackKits installs, and ESPHome speakers play what kombify sends them. Nobody has to set anything, also when the server gets another address. For this the router lets exactly two kinds of short-lived audio addresses with a random name through on port 80, for private addresses only; `lan-discovery=false`, Cloud placement and Full Local have no such route (platform-eu2nt.11.2).
+- Fixed: the Home Assistant that StackKits installs stays reachable. Five minutes after its first start Home Assistant 2026.9 dropped the trust in the home's router and then answered everybody with "400: Bad Request", while StackKits still called it healthy. StackKits now confirms that setting itself. A home that already lost it has it again after the next `stackkit apply`, with one short restart of Home Assistant. What somebody changed in Home Assistant's own network settings stays. `stackkit apply` and `stackkit verify` now ask Home Assistant the way the router does and notice such a refusal (platform-eu2nt.11.2).
+- Changed: Home Assistant with kombify no longer switches a plain switch, light, blind or scene that is called a door, an entrance, a gate, a garage, a lock, a bolt, an alarm, a siren or a safe, in Arabic, Chinese, English, French, German, Hindi or Spanish. The Companion still tells its state. Until now only five English words counted, so a relay named "Haustür" could be switched. A lamp named after the entrance and a blind named after a balcony or terrace door can still be switched.
 - Added: Home Assistant with kombify shows pictures and films and plays sound from the web on the players that are set up in it, when the person or the Companion asks for it. Only the named players play, and what else plays on them stays in the home. In the Home Assistant that StackKits installs, Google Cast and Sonos now find their players through the helper that listens on the home network. DLNA players have to be added by hand; the Home Assistant guide names the steps.
+- Fixed: a homelab keeps the sign-in address its passkeys are bound to for life, whatever setup arrives later. The address is now read from what Pocket ID serves. Before, it was read from the setup file, so a setup handed over by Homelab without the sign-in key moved the address of a homelab that is used at home only, and the owner's passkey no longer worked. `stackkit init --candidate-spec` and an Advanced change set keep the sign-in key the home already has, and a new home gets a key of its own when the given setup names none (platform-9mw1xx).
 - Fixed: a Cloud server can remove its own core. `stackkit remove --workload cloud-core` always refused with "workload removal requires an exact applied adapter binding", so a homelab with a Cloud server could not be deleted: a Cloud Kit home stopped at its last step, a Modern Homelab (not released) at its Cloud server. The removal now works like the one of the home server's core, keeps the data by default and may be repeated. For a Modern Homelab, Home also signs the removal for a Cloud server whose access it has already ended, and the Cloud server may remove its core with that signature (platform-zfxjx0.7).
+- Fixed: a drift check on a Modern Homelab gives a result. `stackkit host security verify` did not know whether it ran on the Home server or on the Cloud server, left the SSH and firewall controls as unknown, and so the drift check reported the host as failed every time. It now reads the server from the binding of the workspace (kombify-StackKits-tjwj.3.3).
 - Fixed: an application can be removed when the server lost power during its nightly backup. `stackkit remove` answered "unfinished lifecycle must be recovered" until the next backup had run (platform-zfxjx0.7).
+- Fixed: a homelab restored from an older copy starts without an edit by hand. When the setup file in the copy still names the target `compose`, which `stackkit apply` no longer runs, `stackkit backup target restore` and the restore from a drive change it to `opentofu` and say so under `carried`, also with `--preview`. Containers, volumes and data stay the same (platform-zfxjx0.7).
 - Fixed: on a home that Homelab set up, `stackkit` finds the setup file without `--spec`. Homelab writes it as `stack-spec.v2.json`, so the commands that a restore names as its next steps, `stackkit generate` and `stackkit apply`, answered "No StackKit specification is available" (platform-zfxjx0.7).
 - Fixed: the home server of a Modern Homelab (not released) starts again after `stackkit backup target restore` on a new server. `stackkit apply` refused with "verify standard process executable", because the setup names a program of the Homelab Guard, which an empty server does not have. The steps of Home do not use it; a step that needs it is still refused before anything runs. The copy also takes along the signed admissions of the link between both servers (platform-zfxjx0.7).
 - Fixed: `stackkit backup run` no longer reports a copy to the off-site store as failed while it is still beginning. The copy first read the plan of the homelab, over a minute on a slower server, and the backup run gave it 30 seconds to show itself; the copy then finished, but nobody was told. The copy now records that it has begun before it reads the plan, and a plan it cannot read is named as the reason (platform-zfxjx0.7).
@@ -782,6 +788,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.70.5 (2026-12-24)
+
+### Added
+
+* **home-assistant:** voice devices on the home network play spoken answers from the managed Home Assistant
+
+### Fixed
+
+* **home-assistant:** the managed Home Assistant stays reachable after its first five minutes
+
+## 0.70.4 (2026-12-24)
+
+### Fixed
+
+* **drift:** the host check knows which server of a Modern Homelab it runs on
+* **home-assistant:** the managed Home Assistant no longer switches a relay that is called a door, gate or lock
+* **identity:** give no hosted home the sign-in key of the Homelab image
+* **identity:** keep the sign-in address a homelab serves, whatever setup arrives
+
+## 0.70.3 (2026-12-24)
+
+### Fixed
+
+* **homelab:** a Modern Homelab can be deleted, Home signs each removal on the Cloud server
+* **restore:** a restored home carries the retired compose target to opentofu
 
 ## 0.70.2 (2026-12-24)
 

@@ -219,9 +219,11 @@ func validateStandaloneApplicationObservation(
 		observation.ArtifactDigest != deployment.ArtifactDigest ||
 		!exactApplicationDeliveryRouteObservation(observation.Route, bundle.Route) ||
 		observation.Route.Status != "healthy" ||
-		(!unroutedCommandHealth && !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus)) ||
 		len(observation.Components) != len(bundle.Components) {
 		return errors.New("selected-PaaS observation does not prove the exact running workload and route")
+	}
+	if !unroutedCommandHealth && !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus) {
+		return fmt.Errorf("the application answers its health check with HTTP status %d", observation.Route.HTTPStatus)
 	}
 	if !unroutedCommandHealth {
 		if !found || entry.HealthKind != "http" || entry.HealthPath == "" || observation.Route.Method != "GET" || observation.Route.Path != entry.HealthPath {

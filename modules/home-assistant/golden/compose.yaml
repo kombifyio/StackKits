@@ -29,7 +29,7 @@ services:
         ports:
             - 127.0.0.1::8123
         labels:
-            io.stackkit.config-digest: sha256:70c78b10c1df792b37fcb8f6a4e8658793e337606de77005ea1e03209d4184a5
+            io.stackkit.config-digest: sha256:6957faed7ca5125eca5a0365f6be417c293e5c09d7e8693b79a14c03c11fe7fc
             io.stackkit.health-failure: blocking
             io.stackkit.lifecycle: daemon
             io.stackkit.remote-listener: "true"
@@ -51,6 +51,9 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-smart-home-lan-audio-home.ipallowlist.sourcerange: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+            traefik.http.middlewares.stackkit-smart-home-lan-audio-rate.ratelimit.average: "10"
+            traefik.http.middlewares.stackkit-smart-home-lan-audio-rate.ratelimit.burst: "50"
             traefik.http.routers.stackkit-smart-home-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-smart-home-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-smart-home-kombify-session.priority: "1400"
@@ -58,6 +61,11 @@ services:
             traefik.http.routers.stackkit-smart-home-kombify-session.service: stackkit-smart-home
             traefik.http.routers.stackkit-smart-home-kombify-session.tls: "true"
             traefik.http.routers.stackkit-smart-home-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-smart-home-lan-audio.entrypoints: web
+            traefik.http.routers.stackkit-smart-home-lan-audio.middlewares: stackkit-smart-home-lan-audio-home@docker,stackkit-smart-home-lan-audio-rate@docker
+            traefik.http.routers.stackkit-smart-home-lan-audio.priority: "10000"
+            traefik.http.routers.stackkit-smart-home-lan-audio.rule: (Method(`GET`) || Method(`HEAD`)) && (PathRegexp(`^/api/tts_proxy/[A-Za-z0-9_-]{22}\.[a-z0-9]+$$`) || PathRegexp(`^/api/esphome/ffmpeg_proxy/[0-9a-f]{32}/[A-Za-z0-9_-]{22}\.[a-z0-9]+$$`))
+            traefik.http.routers.stackkit-smart-home-lan-audio.service: stackkit-smart-home
             traefik.http.routers.stackkit-smart-home-remote.entrypoints: remote
             traefik.http.routers.stackkit-smart-home-remote.rule: Host(`smart-home.home.example`)
             traefik.http.routers.stackkit-smart-home-remote.service: stackkit-smart-home
@@ -100,7 +108,9 @@ services:
 
               Runs on the host network, browses a closed list of mDNS service types and
               publishes what it finds on one private Unix socket that only Home Assistant
-              also mounts. One JSON object per line, helper to reader only.
+              also mounts. It also reports the host's own addresses there, which Home
+              Assistant on its container network cannot see. One JSON object per line,
+              helper to reader only.
 
               Design invariants:
               - Fixed socket /run/kombify-lan-discovery/discovery.sock; no configurable
@@ -121,11 +131,13 @@ services:
               import logging
               import os
               import signal
+              import socket
               import stat
               import sys
               from typing import Any
 
               SCHEMA = "kombify.lan_discovery.v1"
+              ADDRESS_SCHEMA = "stackkits.lan_address.v1"
               SOCKET_DIR = "/run/kombify-lan-discovery"
               SOCKET_PATH = "/run/kombify-lan-discovery/discovery.sock"
 
@@ -153,15 +165,20 @@ services:
                   )
               )
 
+              # Where a device of the home reaches this host.
+              HOME_NETWORKS = ALLOWED_NETWORKS[:3]
+
               MAX_LINE_BYTES = 8192
               MAX_SERVICES = 256
               MAX_PENDING_LOOKUPS = 64
               MAX_READERS = 4
               MAX_ADDRESSES = 8
               MAX_PROPERTIES = 32
+              MAX_INTERFACES = 128
               MAX_UNSENT_BYTES = 4 * 1024 * 1024
               RESOLVE_TIMEOUT_MS = 3000
               SOCKET_DIR_WAIT_SECONDS = 1.0
+              ADDRESS_CHECK_SECONDS = 10.0
 
 
               def log_event(event: str) -> None:
@@ -180,6 +197,22 @@ services:
                       if any(address in network for network in ALLOWED_NETWORKS) and str(address) not in result:
                           result.append(str(address))
                   return result[:MAX_ADDRESSES]
+
+
+              def host_address(interfaces: list[Any]) -> dict[str, Any]:
+                  """Return the host's private IPv4 interfaces and the address it uses toward the home network."""
+                  own = [value for value in interfaces if any(value.ip in network for network in HOME_NETWORKS)][:MAX_INTERFACES]
+                  address = ""
+                  with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+                      try:
+                          # Asks the routing table only: connecting a UDP socket sends nothing.
+                          probe.connect(("192.0.2.1", 9))
+                          address = probe.getsockname()[0]
+                      except OSError:
+                          pass
+                  if not any(address == str(value.ip) for value in own):
+                      address = ""
+                  return {"schema": ADDRESS_SCHEMA, "address": address, "interfaces": [str(value) for value in own]}
 
 
               def text_properties(raw: dict[Any, Any]) -> dict[str, str]:
@@ -209,6 +242,7 @@ services:
                   """Holds the current set of findings and the connected readers."""
 
                   def __init__(self) -> None:
+                      self.host: dict[str, Any] | None = None
                       self.records: dict[str, dict[str, Any]] = {}
                       self.readers: set[asyncio.StreamWriter] = set()
 
@@ -243,14 +277,20 @@ services:
                       if record is not None:
                           self._broadcast({**record, "event": "lost"})
 
+                  def reachable_at(self, host: dict[str, Any]) -> None:
+                      """Tell the readers when the host has a new address."""
+                      if host != self.host:
+                          self.host = host
+                          self._broadcast(host)
+
                   async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
                       if len(self.readers) >= MAX_READERS:
                           writer.transport.abort()
                           return
                       # Current set first, then changes: both happen without yielding.
                       self.readers.add(writer)
-                      for record in list(self.records.values()):
-                          line = encode_line(record)
+                      for record in [self.host, *self.records.values()]:
+                          line = encode_line(record) if record is not None else None
                           if line is not None:
                               self._send(writer, line)
                       try:
@@ -340,7 +380,27 @@ services:
                       pass
 
 
+              async def watch_host(publisher: Publisher, ifaddr: Any) -> None:
+                  """Follow the host's addresses: the router of a home may hand out another one at any time."""
+                  while True:
+                      try:
+                          publisher.reachable_at(
+                              host_address(
+                                  [
+                                      ipaddress.ip_interface(f"{ip.ip}/{ip.network_prefix}")
+                                      for adapter in ifaddr.get_adapters()
+                                      for ip in adapter.ips
+                                      if ip.is_IPv4
+                                  ]
+                              )
+                          )
+                      except OSError:
+                          log_event("address_unknown")
+                      await asyncio.sleep(ADDRESS_CHECK_SECONDS)
+
+
               async def run() -> None:
+                  import ifaddr
                   from zeroconf import IPVersion
                   from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 
@@ -366,10 +426,12 @@ services:
                   os.umask(0o177)
                   server = await asyncio.start_unix_server(publisher.serve, path=SOCKET_PATH)
                   browser = AsyncServiceBrowser(zeroconf.zeroconf, list(SERVICE_TYPES), handlers=[browser_state.on_change])
+                  addresses = asyncio.ensure_future(watch_host(publisher, ifaddr))
                   log_event("started")
                   try:
                       await stop.wait()
                   finally:
+                      addresses.cancel()
                       server.close()
                       for writer in list(publisher.readers):
                           writer.transport.abort()

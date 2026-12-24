@@ -72,6 +72,9 @@ func admitAdvancedChangeSetOperation(
 	if !handled || !sourceVersion.IsV2() {
 		return advancedChangeSetAdmission{}, errors.New("advanced lifecycle operation requires a canonical Architecture v2 baseline StackSpec")
 	}
+	if candidateRaw, err = candidateKeepingSignInKey(baselineRaw, candidateRaw); err != nil {
+		return advancedChangeSetAdmission{}, err
+	}
 	inventory, err := readArchitectureV2Inventory(workspace, "")
 	if err != nil {
 		return advancedChangeSetAdmission{}, err

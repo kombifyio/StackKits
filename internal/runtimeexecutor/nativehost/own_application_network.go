@@ -150,7 +150,7 @@ func (o *osStandaloneComposeWorkloadOperations) completeOwnApplication(ctx conte
 	}
 	url := "http://" + net.JoinHostPort(ip.String(), strconv.Itoa(p.entry.HealthPort)) + "/"
 	for {
-		status, probeErr := o.prober.Probe(ctx, url)
+		status, probeErr := o.prober.Probe(ctx, url, nil)
 		if probeErr == nil && status >= http.StatusOK && status < 400 {
 			break
 		}
