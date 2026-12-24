@@ -733,6 +733,19 @@ func deriveStandaloneComposeApplicationBindings(
 		if allocationErr != nil || len(allocations) == 0 {
 			return nil, fmt.Errorf("restoreactivation: standalone Application %q storage allocation is empty", workloadRef)
 		}
+		expectedRuntime, exists := expectedRuntimes[project]
+		if !exists {
+			return nil, fmt.Errorf("restoreactivation: standalone Application %q has no CUE-owned runtime graph", workloadRef)
+		}
+		optional, optionalErr := optionalComponentVolumes(plan, text(alternative, "moduleRef"))
+		if optionalErr != nil {
+			return nil, fmt.Errorf("restoreactivation: standalone Application %q: %w", workloadRef, optionalErr)
+		}
+		runs := func(componentRef string) bool {
+			return slices.ContainsFunc(expectedRuntime.Components, func(component localbackuppolicy.ApplicationRuntimeComponent) bool {
+				return component.ComponentRef == componentRef
+			})
+		}
 		applicationVolumes := make([]Volume, 0, len(allocations))
 		allLogical := make([]string, 0, len(allocations))
 		backupCount := 0
@@ -746,6 +759,11 @@ func deriveStandaloneComposeApplicationBindings(
 			if !portableNamePattern.MatchString(componentRef) || !portableNamePattern.MatchString(volumeRef) ||
 				!portableNamePattern.MatchString(logicalName) {
 				return nil, errors.New("restoreactivation: standalone Application volume identity is invalid")
+			}
+			// The allocation lists the storage of every part of the application.
+			// An optional part that the home does not run has none.
+			if _, gated := optional[componentRef]; gated && !runs(componentRef) {
+				continue
 			}
 			allLogical = append(allLogical, logicalName)
 			backup, _ := allocation["backup"].(bool)
@@ -766,9 +784,15 @@ func deriveStandaloneComposeApplicationBindings(
 		if backupCount == 0 {
 			return nil, fmt.Errorf("restoreactivation: standalone Application %q has no backup-enabled volume", workloadRef)
 		}
-		expectedRuntime, exists := expectedRuntimes[project]
-		if !exists {
-			return nil, fmt.Errorf("restoreactivation: standalone Application %q has no CUE-owned runtime graph", workloadRef)
+		for componentRef, names := range optional {
+			if !runs(componentRef) {
+				continue
+			}
+			for _, name := range names {
+				if !slices.Contains(allLogical, name) {
+					allLogical = append(allLogical, name)
+				}
+			}
 		}
 		custody, custodyErr := bindStandaloneComposeCustody(workspaceRoot, project, allLogical, expectedRuntime)
 		if custodyErr != nil {
@@ -786,6 +810,63 @@ func deriveStandaloneComposeApplicationBindings(
 	}
 	sort.Slice(bindings, func(i, j int) bool { return bindings[i].Runtime.Project < bindings[j].Runtime.Project })
 	return bindings, nil
+}
+
+// optionalComponentVolumes maps each component that the module gates by an
+// owner setting to the Compose volumes it uses, sockets included.
+func optionalComponentVolumes(plan map[string]any, moduleRef string) (map[string][]string, error) {
+	modules, err := array(plan, "modules")
+	if err != nil {
+		return nil, errors.New("plan modules are absent")
+	}
+	result := map[string][]string{}
+	for _, raw := range modules {
+		module, ok := raw.(map[string]any)
+		if !ok || text(module, "id") != moduleRef {
+			continue
+		}
+		runtime, err := object(module, "runtime")
+		if err != nil {
+			return nil, err
+		}
+		components, err := array(runtime, "components")
+		if err != nil {
+			return nil, err
+		}
+		for _, raw := range components {
+			component, ok := raw.(map[string]any)
+			if !ok {
+				return nil, errors.New("module component is not an object")
+			}
+			if text(component, "enabledBySetting") == "" {
+				continue
+			}
+			componentRef := text(component, "id")
+			result[componentRef] = nil
+			if component["volumes"] == nil {
+				continue
+			}
+			volumes, err := array(component, "volumes")
+			if err != nil {
+				return nil, err
+			}
+			for _, raw := range volumes {
+				volume, ok := raw.(map[string]any)
+				if !ok {
+					return nil, errors.New("module component volume is not an object")
+				}
+				if text(volume, "hostPath") != "" {
+					continue
+				}
+				owner, volumeRef := componentRef, text(volume, "id")
+				if shared, ok := volume["sharedFrom"].(map[string]any); ok {
+					owner, volumeRef = text(shared, "componentRef"), text(shared, "volumeRef")
+				}
+				result[componentRef] = append(result[componentRef], localbackuppolicy.StandaloneComposeLogicalVolumeName(owner, volumeRef))
+			}
+		}
+	}
+	return result, nil
 }
 
 // holdsBackupEnabledStorage reports whether a selected alternative declares
@@ -1138,6 +1219,12 @@ func bindComposeRuntimeCustody(
 				ComponentRef: component.ComponentRef, Lifecycle: component.Lifecycle,
 				HealthFailure: healthFailure,
 			})
+		}
+	}
+	if unlisted, volume := expectedRuntime.UnlistedComponent(); unlisted != "" {
+		if _, running := document.Services[unlisted]; running {
+			expectedServices[unlisted] = struct{}{}
+			expectedLogicalVolumes = append(slices.Clone(expectedLogicalVolumes), volume)
 		}
 	}
 	if len(document.Services) != len(expectedServices) {

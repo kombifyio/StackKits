@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/terramatestackgraph"
 )
 
 // Every catalog module's entry image is a release choice (resolvedplan
@@ -126,6 +127,23 @@ func WorkloadEntryImageRelease(moduleRef, ref, digest string) (release string, i
 	return override.Version, false, true
 }
 
+// releaseUnit returns the unit a module renderer receives with the entry image
+// and every companion at its catalog default, and the overrides it took off.
+// Every render unit of a module carries the module's whole runtime, but its
+// Terramate stack unit renders only the stack's identity and order. It names
+// no image, so the module's workload bundle alone records the overrides.
+func releaseUnit(unit RenderUnit) (RenderUnit, *WorkloadReleaseOverride, map[string]WorkloadReleaseOverride, error) {
+	if role, stack := terramatestackgraph.RoleForTemplate(unit.templateRef); stack && role == terramatestackgraph.RoleWorkload {
+		return unit, nil, nil, nil
+	}
+	unit, override, err := entryReleaseUnit(unit)
+	if err != nil {
+		return RenderUnit{}, nil, nil, err
+	}
+	unit, companions, err := companionReleaseUnit(unit)
+	return unit, override, companions, err
+}
+
 // entryReleaseUnit returns the unit a module renderer receives: for a plan
 // that selected another entry release, a copy whose runtime image and entry
 // component image are the catalog default, together with the override. A
@@ -203,7 +221,7 @@ func withEntryReleaseOverride(unit RenderUnit, override WorkloadReleaseOverride,
 				entryAtDefault = component.Image.Ref == def.Ref && component.Image.Digest == def.Digest
 			}
 		}
-		if !entryAtDefault || bundle.Workload.Release != def.Release || bundle.Workload.ReleaseOverride != nil {
+		if !entryAtDefault || !sameWorkloadRelease(bundle.Workload.Release, def.Release) || bundle.Workload.ReleaseOverride != nil {
 			return nil, fail(ErrRendererFailure, path, "workload bundle %q does not render the catalog default entry release", output.Ref)
 		}
 		recorded++
@@ -220,6 +238,12 @@ func withEntryReleaseOverride(unit RenderUnit, override WorkloadReleaseOverride,
 	return result, nil
 }
 
+// sameWorkloadRelease compares the release a bundle names with the image tag of
+// the catalog pin. A bundle may name it without the tag's leading "v".
+func sameWorkloadRelease(release, tag string) bool {
+	return strings.TrimPrefix(release, "v") == strings.TrimPrefix(tag, "v")
+}
+
 // applyWorkloadReleaseOverride puts a bundle's recorded override on its entry
 // component after checking it against the generated catalog authority.
 func applyWorkloadReleaseOverride(descriptor *ApplicationDeliveryBundleDescriptor, override *WorkloadReleaseOverride, path string) error {
@@ -228,7 +252,7 @@ func applyWorkloadReleaseOverride(descriptor *ApplicationDeliveryBundleDescripto
 	}
 	release, isDefault, ok := WorkloadEntryImageRelease(descriptor.ModuleRef, override.Ref, override.Digest)
 	entry := workloadEntryReleases[descriptor.ModuleRef]
-	if !ok || isDefault || release != override.Release || entry.Component != descriptor.EntryComponent || descriptor.Release != entry.Images[0].Release {
+	if !ok || isDefault || release != override.Release || entry.Component != descriptor.EntryComponent || !sameWorkloadRelease(descriptor.Release, entry.Images[0].Release) {
 		return fail(ErrInvalidPlan, path, "release override is not a tested or in-track release of the entry image")
 	}
 	for index := range descriptor.Components {
@@ -261,7 +285,7 @@ func applySelectedPaaSReleaseOverride(
 	}
 	effectiveRelease, isDefault, ok := WorkloadEntryImageRelease(moduleRef, override.Ref, override.Digest)
 	entry := workloadEntryReleases[moduleRef]
-	if !ok || isDefault || effectiveRelease != override.Release || entry.Component != entryComponent || *release != entry.Images[0].Release {
+	if !ok || isDefault || effectiveRelease != override.Release || entry.Component != entryComponent || !sameWorkloadRelease(*release, entry.Images[0].Release) {
 		return fail(ErrInvalidPlan, path, "release override is not a tested or in-track release of the entry image")
 	}
 	for index := range components {

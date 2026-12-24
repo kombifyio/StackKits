@@ -105,6 +105,10 @@ type dockerApplicationGraph struct {
 	components     map[string]localbackuppolicy.ApplicationRuntimeComponent
 	stopOrder      map[string]int
 	selectedVolume map[string]map[string]string
+	// unlisted is the component without data that the graph may have left out
+	// (localbackuppolicy.ApplicationRuntime.UnlistedComponent). It keeps
+	// running during a snapshot.
+	unlisted string
 }
 
 const (
@@ -189,9 +193,10 @@ func dockerV2QuiescerForSelectedRuntimeGraphs(newClient dockerQuiesceClientFacto
 			}
 			volumes[application.VolumeName] = application.Target
 		}
+		unlisted, _ := runtime.UnlistedComponent()
 		graphs[runtime.ComposeProject] = dockerApplicationGraph{
 			runtime: runtime, components: components, stopOrder: stopOrder,
-			selectedVolume: selectedVolume,
+			selectedVolume: selectedVolume, unlisted: unlisted,
 		}
 	}
 	return &dockerV2Quiescer{
@@ -232,6 +237,10 @@ func (q *dockerV2Quiescer) ManagedContainers(ctx context.Context) ([]QuiesceCont
 		container, err := q.inspectWithClient(ctx, client, listedContainer.ID)
 		if err != nil {
 			return nil, err
+		}
+		if graph, exists := q.applicationGraphs[container.ComposeProject]; exists && graph.unlisted != "" && container.ComposeService == graph.unlisted &&
+			admittedIDs[container.ComposeProject][graph.unlisted] != container.ID {
+			return nil, fmt.Errorf("Docker container %q is not the adapter-admitted identity for Compose component %q in project %q", container.ID, graph.unlisted, container.ComposeProject)
 		}
 		container, include, err := q.classifyContainer(container)
 		if err != nil {
@@ -309,7 +318,11 @@ func (q *dockerV2Quiescer) applicationContainerIDs(ctx context.Context) (map[str
 		if err != nil {
 			return nil, fmt.Errorf("verify adapter-owned Docker custody for Compose project %q: %w", project, err)
 		}
-		if len(ids) != len(graph.components) {
+		expected := len(graph.components)
+		if _, present := ids[graph.unlisted]; present && graph.unlisted != "" {
+			expected++
+		}
+		if len(ids) != expected {
 			return nil, fmt.Errorf("adapter-owned Docker custody for Compose project %q does not contain exactly one identity per selected component", project)
 		}
 		seenIDs := make(map[string]string, len(ids))
@@ -324,7 +337,7 @@ func (q *dockerV2Quiescer) applicationContainerIDs(ctx context.Context) (map[str
 			seenIDs[id] = componentRef
 		}
 		for componentRef := range ids {
-			if _, exists := graph.components[componentRef]; !exists {
+			if _, exists := graph.components[componentRef]; !exists && (graph.unlisted == "" || componentRef != graph.unlisted) {
 				return nil, fmt.Errorf("adapter-owned Docker custody contains unselected Compose component %q in project %q", componentRef, project)
 			}
 		}
@@ -666,6 +679,12 @@ func (q *dockerV2Quiescer) classifyContainer(container QuiesceContainer) (Quiesc
 			return QuiesceContainer{}, false, fmt.Errorf("Docker container %q in selected Compose project %q has no service identity", container.ID, container.ComposeProject)
 		}
 		component, exists := graph.components[container.ComposeService]
+		if !exists && graph.unlisted != "" && container.ComposeService == graph.unlisted {
+			if q.hasApplicationVolumeMount(container.Mounts) || q.hasWritableManagedMount(container.Mounts) {
+				return QuiesceContainer{}, false, fmt.Errorf("Docker service %q in project %q holds a selected volume but is not named by its backup graph", container.ComposeService, container.ComposeProject)
+			}
+			return unselectedContainer(container), false, nil
+		}
 		if !exists {
 			return QuiesceContainer{}, false, fmt.Errorf("Docker container %q has an unselected service %q in governed Compose project %q", container.ID, container.ComposeService, container.ComposeProject)
 		}
@@ -699,14 +718,19 @@ func (q *dockerV2Quiescer) classifyContainer(container QuiesceContainer) (Quiesc
 	if q.hasApplicationVolumeMount(container.Mounts) {
 		return QuiesceContainer{}, false, fmt.Errorf("Docker container %q mounts a selected application volume without exact Compose custody", container.ID)
 	}
-	// Compose labels and image strings are observations only. Keep them out of
-	// the legacy journal so they cannot be mistaken for graph-bound identity.
+	return unselectedContainer(container), q.hasWritableManagedMount(container.Mounts), nil
+}
+
+// unselectedContainer drops the Compose labels and the image string of a
+// container outside every graph. They are observations only and must not be
+// mistaken for graph-bound identity in the journal.
+func unselectedContainer(container QuiesceContainer) QuiesceContainer {
 	container.ComposeProject = ""
 	container.ComposeService = ""
 	container.ComponentRef = ""
 	container.Lifecycle = ""
 	container.Image = ""
-	return container, q.hasWritableManagedMount(container.Mounts), nil
+	return container
 }
 
 // SupportedStopSignal reports whether the snapshot owner can stop a container

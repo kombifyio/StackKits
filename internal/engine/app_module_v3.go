@@ -1077,7 +1077,7 @@ func RenderAppModuleV3(module AppModuleV3, ctx AppModuleRenderContext) (AppModul
 		homeAssistantMatterEnabled = matterServer
 		// Default on for a Home node; only an explicit false turns it off.
 		value, set := ctx.EnabledSettings[HomeAssistantLANDiscoverySettingRef]
-		homeAssistantLANHelper = (!set || value) && ctx.Route != nil && HomeCore(ctx.Route.CoreModuleRef)
+		homeAssistantLANHelper = ctx.Route != nil && resolvedplan.HomeAssistantLANHelperRuns(set, value, ctx.Route.CoreModuleRef, "", false)
 	}
 	activeComponents := make([]AppModuleV3Component, 0, len(module.Components))
 	hasMatterInit, hasMatterServer, hasHomeKit := false, false, false

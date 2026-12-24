@@ -6,6 +6,7 @@ import (
 	"errors"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -44,23 +45,49 @@ type releaseContainer struct {
 	}
 }
 
-func (d OwnAdoptionDocker) releaseContainer(ctx context.Context, project, entry string) (releaseContainer, error) {
-	var zero releaseContainer
+func (d OwnAdoptionDocker) releaseContainerIDs(ctx context.Context, project, entry string) ([]string, error) {
 	if !ownAdoptionLabelValue.MatchString(project) || !ownAdoptionLabelValue.MatchString(entry) {
-		return zero, errors.New("invalid Compose identity")
+		return nil, errors.New("invalid Compose identity")
 	}
 	raw, err := d.run(ctx, []string{"ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + project, "--filter", "label=com.docker.compose.service=" + entry})
-	ids := strings.Fields(string(raw))
-	if err != nil || len(ids) != 1 || !validOwnAdoptionContainerID(ids[0]) {
+	return strings.Fields(string(raw)), err
+}
+
+// ApplicationContainer reads which image the container of one Compose service
+// was created from and whether it runs. Without a container both are empty.
+func (d OwnAdoptionDocker) ApplicationContainer(ctx context.Context, project, component string) (image string, running bool, err error) {
+	ids, err := d.releaseContainerIDs(ctx, project, component)
+	if err != nil || len(ids) == 0 {
+		return "", false, err
+	}
+	c, err := d.releaseContainer(ctx, project, component)
+	if err != nil {
+		return "", false, err
+	}
+	return c.Config.Image, c.State.Running && !c.State.Paused && !c.State.Restarting && !c.State.Dead, nil
+}
+
+func (d OwnAdoptionDocker) releaseContainer(ctx context.Context, project, entry string) (releaseContainer, error) {
+	var zero releaseContainer
+	ids, err := d.releaseContainerIDs(ctx, project, entry)
+	if err != nil || len(ids) != 1 {
 		return zero, errors.New("no unique application container")
 	}
-	raw, err = d.InspectContainer(ctx, ids[0])
+	return d.releaseContainerByID(ctx, project, entry, ids[0])
+}
+
+func (d OwnAdoptionDocker) releaseContainerByID(ctx context.Context, project, entry, id string) (releaseContainer, error) {
+	var zero releaseContainer
+	if !validOwnAdoptionContainerID(id) {
+		return zero, errors.New("no unique application container")
+	}
+	raw, err := d.InspectContainer(ctx, id)
 	var rows []releaseContainer
 	if err != nil || json.Unmarshal(raw, &rows) != nil || len(rows) != 1 {
 		return zero, errors.New("container unavailable")
 	}
 	c := rows[0]
-	if c.ID != ids[0] || c.Config.Labels["com.docker.compose.project"] != project ||
+	if c.ID != id || c.Config.Labels["com.docker.compose.project"] != project ||
 		c.Config.Labels["com.docker.compose.service"] != entry || !strings.EqualFold(c.Config.Labels["com.docker.compose.oneoff"], "false") {
 		return zero, errors.New("container identity mismatch")
 	}
@@ -95,6 +122,33 @@ func (d OwnAdoptionDocker) ConfirmExitedRelease(ctx context.Context, project, en
 	image, reason := d.verifyReleaseImage(ctx, project, entry, ref, digest, c, "")
 	if reason != "" || image.PlatformManifestDigest != manifest {
 		return errors.New("stopped target image or platform changed")
+	}
+	return nil
+}
+
+// ConfirmNotStartedSince admits recovery of an update that was cut off before
+// its target ran: every container of the entry service is off, was created from
+// one of the two releases, and none has started since the checkpoint. Compose
+// creates the new container beside the old one, so both can be there.
+func (d OwnAdoptionDocker) ConfirmNotStartedSince(ctx context.Context, project, entry string, images []string, checkpoint time.Time) error {
+	ids, err := d.releaseContainerIDs(ctx, project, entry)
+	if err != nil || len(ids) == 0 {
+		return errors.New("cannot establish that the target never ran: no application container")
+	}
+	for _, id := range ids {
+		c, err := d.releaseContainerByID(ctx, project, entry, id)
+		if err != nil {
+			return err
+		}
+		if c.State.Status != "exited" && c.State.Status != "created" || c.State.Running || c.State.Paused || c.State.Restarting || c.State.Dead {
+			return errors.New("cannot establish that the application is off")
+		}
+		if !slices.Contains(images, c.Config.Image) {
+			return errors.New("the application container belongs to neither release")
+		}
+		if c.State.StartedAt.After(checkpoint) {
+			return errors.New("the application ran after the checkpoint")
+		}
 	}
 	return nil
 }

@@ -567,11 +567,7 @@ func renderUnit(ctx context.Context, renderer UnitRenderer, unit RenderUnit) ([]
 	if renderer == nil {
 		return nil, fail(ErrUnknownRenderer, "renderer", "implementation is required")
 	}
-	unit, override, err := entryReleaseUnit(unit)
-	if err != nil {
-		return nil, err
-	}
-	unit, companions, err := companionReleaseUnit(unit)
+	unit, override, companions, err := releaseUnit(unit)
 	if err != nil {
 		return nil, err
 	}

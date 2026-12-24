@@ -166,8 +166,9 @@ type Record struct {
 	// DatabaseVerification is what the guided move compared between the prior
 	// and the new database before it replaced the live volume.
 	DatabaseVerification *DatabaseVerification `json:"databaseVerification,omitempty"`
-	// RuntimeFiles are the private runtime files of a native installation
-	// (the Marketplace) retained beside its volumes and restored with them.
+	// RuntimeFiles are the private runtime files retained beside the volumes
+	// and restored with them: those of a native installation (the Marketplace),
+	// or the Compose file that starts the prior version of a moved component.
 	RuntimeFiles []RuntimeFile `json:"runtimeFiles,omitempty"`
 	CreatedAt    time.Time     `json:"createdAt"`
 	UpdatedAt    time.Time     `json:"updatedAt"`
@@ -234,7 +235,7 @@ func (record Record) validateDatabaseMove() error {
 		return nil
 	}
 	if !componentRefPattern.MatchString(record.ComponentRef) || record.ComponentRef == record.EntryComponent || record.DatabaseProduct == "" ||
-		!record.TargetUntested || len(record.RuntimeFiles) != 0 ||
+		!record.TargetUntested ||
 		record.PriorImage.PlatformManifestDigest != "" || record.TargetImage.PlatformManifestDigest != "" {
 		return errors.New("applicationrelease: companion move is incomplete")
 	}

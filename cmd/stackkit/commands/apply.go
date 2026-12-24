@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -17,6 +18,7 @@ var (
 	applySkipPlatformApps   bool
 	applyJSON               bool
 	applyNoRecreate         bool
+	applyDeferFollowUp      bool
 	applyV2ExecutionOptions architectureV2ExecutionCLIOptions
 )
 
@@ -48,6 +50,8 @@ validation, and neither prompts: the plan is approved when it is generated.`,
 
 func init() {
 	applyCmd.Flags().BoolVar(&applyNoRecreate, "no-recreate", false, "Verify the existing deployment and converge adopted Compose projects without replacing containers")
+	applyCmd.Flags().BoolVar(&applyDeferFollowUp, "defer-follow-up", false, "Leave the set-up steps after a converged Apply to the calling command")
+	_ = applyCmd.Flags().MarkHidden("defer-follow-up")
 	applyCmd.Flags().BoolVar(&applyAutoApprove, "auto-approve", false, "Accepted for compatibility; native Apply never prompts")
 	applyCmd.Flags().BoolVar(&applyVerify, "verify", false, "No effect: run stackkit verify after Apply instead")
 	applyCmd.Flags().BoolVar(&applyVerifyHTTP, "verify-http", false, "No effect: run stackkit verify --http after Apply instead")
@@ -149,29 +153,15 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 		"auto_approve": strconv.FormatBool(applyAutoApprove),
 	})
 	if handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Apply, applyOptions); handled {
-		if err == nil {
-			// The runtime converged: the local backup is set up, or follows
-			// the re-signed Apply (an upgraded CLI re-signs it even for an
-			// unchanged spec), and the owner is set up in every application,
-			// as on every other execution path.
-			runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
-				runAutomaticBackupBaseline(cmd.Context(), wd)
-			})
-			var ownerOutcomes []automaticOwnerSetupOutcome
-			runApplyPostHook("owner-setup", "Setting up application owners", func() {
-				ownerOutcomes = runAutomaticOwnerSetup(cmd.Context(), wd)
-			})
+		if err == nil && !applyDeferFollowUp {
+			ownerOutcomes := followConvergedApply(cmd.Context(), wd)
 			if pendingResult != nil {
 				pendingResult.Lifecycle = buildLifecycleTiersReport(wd, ownerOutcomes)
 			}
-			// A server carried to another network recovers by itself.
-			runApplyPostHook("network-watch", "Configuring network recovery", func() {
-				runAutomaticNetworkWatch(cmd.Context(), wd)
-			})
-			if finishCheckpoint != nil {
-				if err := finishCheckpoint(); err != nil {
-					return err
-				}
+		}
+		if err == nil && finishCheckpoint != nil {
+			if err := finishCheckpoint(); err != nil {
+				return err
 			}
 		}
 		if pendingResult != nil {
@@ -184,6 +174,24 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 		return err
 	}
 	return unclassifiedStackSpecError(wd, specFile, architectureV2Apply)
+}
+
+// followConvergedApply runs the set-up steps of a converged runtime: the local
+// backup is set up, or follows the re-signed Apply (an upgraded CLI re-signs it
+// even for an unchanged spec), and the owner is set up in every application, as
+// on every other execution path. No step fails the Apply it follows.
+func followConvergedApply(ctx context.Context, wd string) (ownerOutcomes []automaticOwnerSetupOutcome) {
+	runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
+		runAutomaticBackupBaseline(ctx, wd)
+	})
+	runApplyPostHook("owner-setup", "Setting up application owners", func() {
+		ownerOutcomes = runAutomaticOwnerSetup(ctx, wd)
+	})
+	// A server carried to another network recovers by itself.
+	runApplyPostHook("network-watch", "Configuring network recovery", func() {
+		runAutomaticNetworkWatch(ctx, wd)
+	})
+	return ownerOutcomes
 }
 
 // Completion means the hook returned, not that its best-effort work succeeded.

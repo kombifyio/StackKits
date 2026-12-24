@@ -149,6 +149,18 @@ func (r Runtime) runRoot(ctx context.Context, portableRoot, root, binary string,
 	return run, err
 }
 
+// runRootReplacing runs a root like runRoot and replaces the resource at
+// address although its configuration is unchanged.
+func (r Runtime) runRootReplacing(ctx context.Context, portableRoot, root, binary string, environment []string, address string) (tofuRun, error) {
+	var run tofuRun
+	err := r.withStateCustody(portableRoot, func(key []byte) error {
+		var err error
+		run, err = r.runRootWithKeyMode(ctx, root, binary, environment, key, false, address)
+		return err
+	})
+	return run, err
+}
+
 func (r Runtime) withStateCustody(portableRoot string, use func([]byte) error) error {
 	return localevidence.WithOpenTofuStateKey(r.WorkspaceRoot, portableRoot, use)
 }
@@ -446,17 +458,17 @@ func (r Runtime) runRootDestroy(ctx context.Context, portableRoot, root, binary 
 	var run tofuRun
 	err := r.withStateCustody(portableRoot, func(key []byte) error {
 		var err error
-		run, err = r.runRootWithKeyMode(ctx, root, binary, environment, key, true)
+		run, err = r.runRootWithKeyMode(ctx, root, binary, environment, key, true, "")
 		return err
 	})
 	return run, err
 }
 
 func (r Runtime) runRootWithKey(ctx context.Context, root, binary string, environment []string, key []byte) (tofuRun, error) {
-	return r.runRootWithKeyMode(ctx, root, binary, environment, key, false)
+	return r.runRootWithKeyMode(ctx, root, binary, environment, key, false, "")
 }
 
-func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, environment []string, key []byte, destroy bool) (tofuRun, error) {
+func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, environment []string, key []byte, destroy bool, replace string) (tofuRun, error) {
 	environment = withoutEnvironment(environment, "TF_ENCRYPTION")
 	commonEnvironment := append(append([]string(nil), environment...),
 		"TF_CLI_CONFIG_FILE="+filepath.Join(root, CLIConfigFile),
@@ -494,7 +506,7 @@ func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, en
 	// own health check allows. The container keeps starting, so the same apply
 	// is asked again until it is healthy.
 	for patience := time.Now().Add(unhealthyStartPatience); ; {
-		err := r.planAndApply(ctx, runner, planPath, destroy, &run)
+		err := r.planAndApply(ctx, runner, planPath, destroy, replace, &run)
 		if err == nil {
 			break
 		}
@@ -514,9 +526,14 @@ func (r Runtime) runRootWithKeyMode(ctx context.Context, root, binary string, en
 	return run, nil
 }
 
-// planAndApply plans one root and applies exactly that plan.
-func (r Runtime) planAndApply(ctx context.Context, runner *tofu.Executor, planPath string, destroy bool, run *tofuRun) error {
-	planResult, err := runner.Plan(ctx, PlanFile, destroy)
+// planAndApply plans one root and applies exactly that plan. A replace address
+// names the one resource to replace although its configuration is unchanged.
+func (r Runtime) planAndApply(ctx context.Context, runner *tofu.Executor, planPath string, destroy bool, replace string, run *tofuRun) error {
+	plan := func() (*tofu.Result, error) { return runner.Plan(ctx, PlanFile, destroy) }
+	if replace != "" {
+		plan = func() (*tofu.Result, error) { return runner.PlanReplacing(ctx, PlanFile, replace) }
+	}
+	planResult, err := plan()
 	if err := requireTofuStep("plan", planResult, err); err != nil {
 		discardTofuOutput(planResult)
 		return err

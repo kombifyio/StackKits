@@ -189,12 +189,14 @@ func matchOrdinaryWorkloadCheckpoint(moduleRef, project string, config, compose 
 				pullVariants = []bool{false, true}
 			}
 			for _, pullNever := range pullVariants {
-				expected, err := renderWorkloadRootWithPull(prepared, pullNever)
-				if err != nil {
-					return "", rendered, err
-				}
-				if bytes.Equal(expected, config) {
-					return "", rendered, nil
+				for _, removeOrphans := range []bool{true, false} {
+					expected, err := renderWorkloadRootWithPull(prepared, pullNever, removeOrphans)
+					if err != nil {
+						return "", rendered, err
+					}
+					if bytes.Equal(expected, config) {
+						return "", rendered, nil
+					}
 				}
 			}
 		}

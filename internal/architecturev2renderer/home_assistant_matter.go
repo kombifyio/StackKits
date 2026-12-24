@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/kombifyio/stackkits/internal/engine"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 const (
@@ -331,8 +332,7 @@ func materializeHomeAssistantLANDiscoveryAndMatter(
 	// The discovery helper is on for a Home node unless the owner turns it off.
 	// Full Local admits no host-network companion.
 	_, lanDiscoverySet := settings[HomeAssistantLANDiscoverySettingRef]
-	lanHelper := (!lanDiscoverySet || lanDiscovery) && !fullLocal &&
-		route != nil && engine.HomeCore(route.CoreModuleRef) && siteRef != "cloud" &&
+	lanHelper := route != nil && resolvedplan.HomeAssistantLANHelperRuns(lanDiscoverySet, lanDiscovery, route.CoreModuleRef, siteRef, fullLocal) &&
 		homeAssistantLANDiscoveryEnabled(components)
 	result := make([]selectedPaaSRuntimeComponent, 0, len(components))
 	matterInitDeclared := false

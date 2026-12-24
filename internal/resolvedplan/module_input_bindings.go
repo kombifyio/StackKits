@@ -79,6 +79,8 @@ type moduleRenderInputSource struct {
 	workloads     []any
 	lifecycles    []any
 	modules       []any
+	// dataProfile is the plan's own dataProfile, absent for a Standard plan.
+	dataProfile any
 }
 
 type moduleRenderInputTarget struct {
@@ -612,7 +614,7 @@ func (source moduleRenderInputSource) resolve(binding moduleRenderInputBinding, 
 		if _, err := localbackuppolicy.GovernedSourceForCoreModule(moduleID); err != nil {
 			return nil, false, fmt.Errorf("local Kopia backup source is not owned by a supported Basement core profile: %w", err)
 		}
-		return localKopiaBackupSourceProjection(source.nodes, source.workloads, source.modules, target.siteRefs, target.nodeRefs, moduleID, source.data, source.lifecycles, source.backupPolicy)
+		return localKopiaBackupSourceProjection(source.nodes, source.workloads, source.modules, target.siteRefs, target.nodeRefs, moduleID, source.data, source.lifecycles, source.backupPolicy, source.optionalComponentRuns)
 	case moduleInputSourceWorkloadCompanions:
 		if source.workloads == nil || source.modules == nil {
 			return nil, false, nil

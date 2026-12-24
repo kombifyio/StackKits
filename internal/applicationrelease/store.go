@@ -81,6 +81,45 @@ func Persist(workspace string, record Record) (Record, error) {
 	return record, nil
 }
 
+// ErrBusy means another process works on a release operation of this home.
+var ErrBusy = errors.New("another process is changing the release of an application on this server; wait until it has ended")
+
+// Hold keeps every other release change out until release is called. A change
+// takes the lifecycle lock only step by step; this lock covers the time between
+// the steps too. The kernel frees it when the process ends, so an operation
+// that nobody holds was interrupted.
+func Hold(workspace string) (release func(), err error) {
+	root, err := confinedfs.Open(workspace)
+	if err != nil {
+		return nil, err
+	}
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	end := func() {
+		_ = transaction.Close()
+		_ = root.Close()
+	}
+	if err := transaction.MkdirAll(Directory, 0o700); err != nil {
+		end()
+		return nil, err
+	}
+	lock, err := transaction.TryAcquireOutputLock(Directory)
+	if err != nil {
+		end()
+		if errors.Is(err, confinedfs.ErrOutputLockBusy) {
+			return nil, ErrBusy
+		}
+		return nil, err
+	}
+	return func() {
+		_ = lock.Release()
+		end()
+	}, nil
+}
+
 // Read returns the verified record of one operation.
 func Read(workspace, operation string) (Record, error) {
 	record, found, err := read(workspace, operation)

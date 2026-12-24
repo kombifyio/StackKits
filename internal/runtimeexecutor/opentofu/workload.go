@@ -139,7 +139,7 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 			return nativehost.SelectedPaaSApplyReceipt{}, err
 		}
 		config, parityGaps = nativeRoot.Config, nativeRoot.ParityGaps
-	} else if config, err = renderWorkloadRootWithPull(prepared, pullNever); err != nil {
+	} else if config, err = renderWorkloadRootWithPull(prepared, pullNever, true); err != nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, err
 	}
 	lock, err := providers.LockForConfiguration(config)
@@ -163,7 +163,23 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 		Root: relative, ComposeProject: prepared.ProjectName, ComposeSHA256: digestBytes(prepared.Compose),
 		Execution: execution, ParityGaps: parityGaps,
 	}
-	if record.tofuRun, err = o.runtime.runRoot(ctx, relative, root, binary, environment); err != nil {
+	run := o.runtime.runRoot
+	if !nativeDocker {
+		// The wrapper runs `up` only when the Compose file or its .env changed.
+		// An application whose containers are off, for example because an update
+		// stopped it before the update failed, keeps both unchanged. Replacing
+		// the `up` resource starts it again, as `docker compose up` always does.
+		stopped, err := o.stoppedAfterApply(ctx, root, prepared)
+		if err != nil {
+			return nativehost.SelectedPaaSApplyReceipt{}, err
+		}
+		if stopped {
+			run = func(ctx context.Context, portableRoot, root, binary string, environment []string) (tofuRun, error) {
+				return o.runtime.runRootReplacing(ctx, portableRoot, root, binary, environment, "terraform_data."+workloadResourcePrefix+"_up")
+			}
+		}
+	}
+	if record.tofuRun, err = run(ctx, relative, root, binary, environment); err != nil {
 		return nativehost.SelectedPaaSApplyReceipt{}, err
 	}
 	applied, err := os.ReadFile(filepath.Join(prepared.Directory, ComposeFile))
@@ -179,6 +195,17 @@ func (o *WorkloadOperations) ApplyWorkload(ctx context.Context, deployment nativ
 	return nativehost.SelectedPaaSApplyReceipt{
 		InstanceRef: deployment.InstanceRef, ArtifactDigest: deployment.ArtifactDigest, Status: "applied",
 	}, nil
+}
+
+// stoppedAfterApply reports an earlier applied project whose application does
+// not run. The first Apply of a root has no state and starts the project itself.
+func (o *WorkloadOperations) stoppedAfterApply(ctx context.Context, root string, prepared nativehost.NativeWorkloadCompose) (bool, error) {
+	if _, err := os.Lstat(filepath.Join(root, StateFile)); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("inspect the workload OpenTofu state: %w", err)
+	}
+	return o.native.WorkloadComposeStopped(ctx, prepared)
 }
 
 // handoffPreparedWorkload moves authenticated preparation into the current
@@ -285,13 +312,15 @@ func (o *WorkloadOperations) ValidateWorkloadObservation(deployment nativehost.S
 // project: the byte-identical Compose payload, the native project name, and
 // a reference to the private .env (never its content).
 func RenderWorkloadRoot(prepared nativehost.NativeWorkloadCompose) ([]byte, error) {
-	return renderWorkloadRootWithPull(prepared, false)
+	return renderWorkloadRootWithPull(prepared, false, true)
 }
 
-func renderWorkloadRootWithPull(prepared nativehost.NativeWorkloadCompose, pullNever bool) ([]byte, error) {
+// renderWorkloadRootWithPull renders without removeOrphans only to recognise a
+// checkpoint of v0.70.6 or older, whose start command did not carry it.
+func renderWorkloadRootWithPull(prepared nativehost.NativeWorkloadCompose, pullNever, removeOrphans bool) ([]byte, error) {
 	return architecturev2renderer.RenderComposePayloadOpenTofu(architecturev2renderer.ComposePayloadSpec{
 		ResourcePrefix: workloadResourcePrefix, ProjectName: prepared.ProjectName,
-		Compose: prepared.Compose, EnvFile: prepared.EnvFile, NoWait: !prepared.Wait, PullNever: pullNever,
+		Compose: prepared.Compose, EnvFile: prepared.EnvFile, NoWait: !prepared.Wait, PullNever: pullNever, RemoveOrphans: removeOrphans,
 	})
 }
 

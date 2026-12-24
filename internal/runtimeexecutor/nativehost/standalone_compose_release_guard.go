@@ -102,8 +102,8 @@ func (e *ApplicationReleaseSafetyError) ActionableError() actionableerror.Contra
 // restored, and nothing while a checkpoint or rollback is incomplete. Without
 // an open operation any move of applied runtime custody to an earlier release
 // is refused, and a release-choice workload with data but no custody is refused.
-// A StackKits release that supersedes the override of a completed checkpoint
-// moves forward past its target and is admitted.
+// A StackKits release whose default is later than the expected release moves
+// forward past it and is admitted.
 func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransition(
 	ctx context.Context,
 	bundle architecturev2renderer.ApplicationDeliveryBundleDescriptor,
@@ -140,10 +140,11 @@ func (o *osStandaloneComposeWorkloadOperations) requireApplicationReleaseTransit
 			expected = record.PriorRelease
 		}
 		if to != expected {
-			// A StackKits release whose default supersedes the override of a
-			// completed checkpoint moves the application further forward; the
-			// retained data stays the checkpoint of the prior release.
-			if later, comparable := releaseIsLater(to, record.TargetRelease); record.State != applicationrelease.StateCheckpointed || !comparable || !later {
+			// A StackKits release whose default is later than the selected
+			// release moves the application further forward, from a completed
+			// checkpoint as from restored prior data; the retained data stays
+			// the checkpoint of the prior release.
+			if later, comparable := releaseIsLater(to, expected); !comparable || !later {
 				return &ApplicationReleaseSafetyError{reason: applicationReleaseOperationOpen, workload: bundle.WorkloadRef, from: record.OperationID, to: to}
 			}
 		}

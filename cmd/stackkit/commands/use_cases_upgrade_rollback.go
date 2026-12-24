@@ -231,13 +231,23 @@ func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime re
 			return record, nil, fmt.Errorf("apply %s %s before accepting it; the retained data of %s stays", record.WorkloadRef, record.TargetRelease, record.PriorRelease)
 		}
 	}
+	superseded := false
 	if record.State == applicationrelease.StateRolledBack {
 		image, applied, err := nativehost.PersistedApplicationEntryImage(wd, record.ComposeProject, record.ReleasedComponent())
 		if err != nil {
 			return record, nil, err
 		}
 		if !applied || image != record.PriorImage.Ref+"@"+record.PriorImage.Digest {
-			return record, nil, fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
+			// A later StackKits default moved the restored data forward, which
+			// Apply admits (requireApplicationReleaseTransition).
+			ref, digest, _ := strings.Cut(image, "@")
+			if later, comparable := releaseOrder(imageReleaseTag(ref), record.PriorRelease); !applied || record.ComponentRef != "" || !comparable || !later {
+				return record, nil, fmt.Errorf("apply %s %s before finalizing its rollback", record.WorkloadRef, record.PriorRelease)
+			}
+			if _, err := measureApplicationImage(ctx, wd, record.ComposeProject, record.EntryComponent, applicationrelease.Image{Ref: ref, Digest: digest}); err != nil {
+				return record, nil, err
+			}
+			superseded = true
 		}
 	}
 	// Never discard recovery data after an automatic release until the
@@ -245,6 +255,9 @@ func finalizeApplicationReleaseLocked(ctx context.Context, wd string, runtime re
 	image := record.TargetImage
 	if record.State == applicationrelease.StateRolledBack {
 		image = record.PriorImage
+	}
+	if superseded {
+		image.PlatformManifestDigest = "" // Measured above.
 	}
 	proof, err := verifyAutomaticRuntimeLocked(ctx, wd, record, image)
 	if err != nil {
@@ -313,14 +326,6 @@ func sameReadback(observed backuplifecycle.VolumeReadback, checkpoint *applicati
 	return checkpoint != nil && observed.Files == checkpoint.Files && observed.Bytes == checkpoint.Bytes && observed.Digest == checkpoint.Digest
 }
 
-func runApplicationReleaseStatus(cmd *cobra.Command, o useCaseUpgradeOptions) error {
-	record, err := applicationrelease.Read(getWorkDir(), strings.TrimSpace(o.status))
-	if err != nil {
-		return err
-	}
-	return writeApplicationReleaseResult(cmd, o, record, record.OperationID+" is "+string(record.State), nil)
-}
-
 // applicationReleaseAuthority rebuilds the narrowed restore authority from the
 // signed record alone, so retained data stays reachable whatever the current
 // generated plan is.
@@ -358,7 +363,18 @@ func writeApplicationReleaseResult(cmd *cobra.Command, o useCaseUpgradeOptions, 
 		"workloadRef": record.WorkloadRef, "composeProject": record.ComposeProject,
 		"priorRelease": record.PriorRelease, "targetRelease": record.TargetRelease, "targetTested": !record.TargetUntested,
 		"priorSpecHash": record.PriorSpecHash, "targetSpecHash": record.TargetSpecHash,
-		"volumes": volumes, "runtimeApplied": false, "nextSteps": next,
+		"volumes": volumes,
+	}
+	standing := applicationReleaseStandingOf(cmd.Context(), record)
+	if next == nil {
+		next = standing.Next
+	}
+	result["message"], result["runtimeApplied"], result["nextSteps"] = standing.Message, standing.applied(record), next
+	if standing.Running != nil {
+		result["applicationRunning"] = *standing.Running
+		if *standing.Running {
+			result["runningRelease"] = standing.Release
+		}
 	}
 	if record.ComponentRef != "" {
 		result["componentRef"], result["databaseProduct"] = record.ComponentRef, record.DatabaseProduct
@@ -369,8 +385,13 @@ func writeApplicationReleaseResult(cmd *cobra.Command, o useCaseUpgradeOptions, 
 	if o.json {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)
 	}
-	printSuccess("%s", summary)
-	printInfo("Operation: %s (%s)", record.OperationID, record.State)
+	if o.status != "" {
+		printInfo("%s", summary) // A read says nothing about success.
+	} else {
+		printSuccess("%s", summary)
+		printInfo("Operation: %s (%s)", record.OperationID, record.State)
+	}
+	printInfo("%s", standing.Message)
 	for _, step := range next {
 		printInfo("Next: %s", step)
 	}

@@ -477,7 +477,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 				returnErr = errors.Join(returnErr, cleanupErr)
 			}
 		}()
-		if !observed.UserIsAdmin || observed.Version != appsetup.JellyfinServerVersion {
+		if !observed.UserIsAdmin || observed.Version != appsetup.JellyfinServerVersion(release) {
 			return nativeOwnerSetupObservation{}, errors.New("Jellyfin did not verify the administrator of the admitted application version")
 		}
 		if options.mediaFile != "" {
@@ -521,7 +521,7 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 				returnErr = errors.Join(returnErr, cleanupErr)
 			}
 		}()
-		if !observed.UserIsAdmin || observed.Version != appsetup.EmbyPinnedVersion || !observed.StartupWizardCompleted {
+		if !observed.UserIsAdmin || observed.Version != release || !observed.StartupWizardCompleted {
 			return nativeOwnerSetupObservation{}, errors.New("Emby did not verify the administrator of the admitted application version with a completed wizard")
 		}
 		return nativeOwnerSetupObservation{

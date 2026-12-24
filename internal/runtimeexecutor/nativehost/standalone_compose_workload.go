@@ -248,6 +248,36 @@ func preparedWorkloadCompose(project standaloneComposeProject) NativeWorkloadCom
 	}
 }
 
+// WorkloadComposeStopped reads the containers of a prepared project once. It
+// starts and waits for nothing.
+func (o *osStandaloneComposeWorkloadOperations) WorkloadComposeStopped(ctx context.Context, prepared NativeWorkloadCompose) (bool, error) {
+	project := prepared.project
+	if project.name == "" || project.name != prepared.ProjectName {
+		return false, errors.New("standalone Compose observation requires a prepared project")
+	}
+	raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
+	if err != nil {
+		return false, fmt.Errorf("standalone Docker Compose observation failed: %w", err)
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return true, nil
+	}
+	statuses, err := parseStandaloneComposeStatuses(raw)
+	if err != nil {
+		return false, err
+	}
+	for _, component := range project.bundle.Components {
+		if component.Lifecycle == "one-shot" {
+			continue
+		}
+		switch status, exists := statuses[component.ID]; {
+		case !exists, status.State == "exited", status.State == "dead", status.State == "created":
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // CompleteWorkloadCompose runs every step after `docker compose up`: the
 // game node's Wings recreation and the blocking-component and application
 // HTTP readiness waits, within the workload Apply budget.

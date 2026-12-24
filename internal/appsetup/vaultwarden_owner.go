@@ -503,16 +503,7 @@ func cloneVaultwardenHTTPClient(client *http.Client) *http.Client {
 	return &clone
 }
 
-// vaultwardenReleaseAdmitted reports a release Vaultwarden may run: the
-// default, a tested catalog release or an owner-accepted in-track release.
+// vaultwardenReleaseAdmitted reports a release Vaultwarden may run.
 func vaultwardenReleaseAdmitted(version string) bool {
-	if version == VaultwardenPinnedVersion {
-		return true
-	}
-	for _, release := range architecturev2renderer.AdmittedWorkloadReleases("stackkits-vaultwarden-runtime") {
-		if release.Release == version {
-			return true
-		}
-	}
-	return architecturev2renderer.WorkloadReleaseInTrack("stackkits-vaultwarden-runtime", version)
+	return releaseAdmitted("stackkits-vaultwarden-runtime", VaultwardenPinnedVersion, version)
 }

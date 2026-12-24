@@ -487,6 +487,7 @@ func (c *Compiler) buildPlan(profile *profileView, spec *specView, resolved *res
 		workloads:     contracts.workloads,
 		lifecycles:    contracts.applicationLifecycles,
 		modules:       contracts.modules,
+		dataProfile:   spec.originalSpec["dataProfile"],
 	}); err != nil {
 		return nil, err
 	}

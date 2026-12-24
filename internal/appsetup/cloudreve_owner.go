@@ -112,10 +112,10 @@ func BootstrapCloudreveOwner(
 	if expectedVersion == "" {
 		expectedVersion = CloudrevePinnedVersion
 	}
-	if expectedVersion != CloudrevePinnedVersion {
+	if !CloudreveReleaseAdmitted(expectedVersion) {
 		return CloudreveOwnerResult{}, skerrors.NewValidationError(
 			"setup_cloudreve_version_unsupported",
-			"Cloudreve owner bootstrap is bound to the pinned Files workload version",
+			"Cloudreve owner bootstrap does not admit this Files workload version",
 			skerrors.WithField("expectedVersion", CloudrevePinnedVersion),
 		)
 	}

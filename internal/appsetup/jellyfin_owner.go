@@ -12,11 +12,18 @@ import (
 )
 
 const (
-	JellyfinPinnedVersion = architecturev2renderer.JellyfinRelease
-	// The image tag omits the patch component; Jellyfin reports three components.
-	JellyfinServerVersion              = JellyfinPinnedVersion + ".0"
+	JellyfinPinnedVersion              = architecturev2renderer.JellyfinRelease
 	jellyfinOwnerSessionCleanupTimeout = 5 * time.Second
 )
+
+// JellyfinServerVersion is the version a Jellyfin server of a release reports:
+// always three components, while an image tag can omit the patch component.
+func JellyfinServerVersion(release string) string {
+	if strings.Count(release, ".") < 2 {
+		return release + ".0"
+	}
+	return release
+}
 
 // JellyfinOwnerRequest contains only explicit operator credentials and the
 // requested startup transition. The password is used in memory for this
@@ -116,10 +123,10 @@ func BootstrapJellyfinOwner(
 	if expectedVersion == "" {
 		expectedVersion = JellyfinPinnedVersion
 	}
-	if expectedVersion != JellyfinPinnedVersion {
+	if !releaseAdmitted("stackkits-jellyfin-runtime", JellyfinPinnedVersion, expectedVersion) {
 		return JellyfinOwnerResult{}, skerrors.NewValidationError(
 			"setup_jellyfin_version_unsupported",
-			"Jellyfin owner bootstrap is bound to the pinned Media workload version",
+			"Jellyfin owner bootstrap does not admit this Media workload version",
 			skerrors.WithField("expectedVersion", JellyfinPinnedVersion),
 		)
 	}
@@ -150,7 +157,7 @@ func BootstrapJellyfinOwner(
 			err,
 		)
 	}
-	if strings.TrimSpace(initialInfo.Version) != JellyfinServerVersion {
+	if strings.TrimSpace(initialInfo.Version) != JellyfinServerVersion(expectedVersion) {
 		return JellyfinOwnerResult{}, skerrors.NewDependencyError(
 			"jellyfin_server_version_mismatch",
 			"Jellyfin server version does not match the pinned Media workload",
@@ -265,7 +272,7 @@ func BootstrapJellyfinOwner(
 			err,
 		)
 	}
-	if strings.TrimSpace(finalInfo.Version) != JellyfinServerVersion {
+	if strings.TrimSpace(finalInfo.Version) != JellyfinServerVersion(expectedVersion) {
 		return JellyfinOwnerResult{}, skerrors.NewDependencyError(
 			"jellyfin_server_version_mismatch",
 			"Jellyfin server version changed during owner setup",

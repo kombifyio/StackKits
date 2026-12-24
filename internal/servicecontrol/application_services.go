@@ -8,9 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/kombifyio/stackkits/internal/dataprofilev1"
+
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
 	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/logging"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // applicationComposeAdapter controls one selected application workload that
@@ -23,8 +26,9 @@ const standaloneComposeRuntimeAdapter = "standalone-compose"
 // servicePlanProjection is the bounded ResolvedPlan view service control
 // needs: declared core controls plus the selected application workloads.
 type servicePlanProjection struct {
-	PlanHash string `json:"planHash"`
-	Modules  []struct {
+	PlanHash    string `json:"planHash"`
+	DataProfile string `json:"dataProfile"`
+	Modules     []struct {
 		ID              string              `json:"id"`
 		ServiceControls []serviceDefinition `json:"serviceControls"`
 		Runtime         struct {
@@ -40,6 +44,7 @@ type servicePlanProjection struct {
 	} `json:"modules"`
 	Workloads []struct {
 		ID          string   `json:"id"`
+		SiteRefs    []string `json:"siteRefs"`
 		NodeRefs    []string `json:"nodeRefs"`
 		Alternative struct {
 			ModuleRef string `json:"moduleRef"`
@@ -93,8 +98,11 @@ func (p servicePlanProjection) applicationServiceControls(declared []serviceDefi
 				if component.Lifecycle != "daemon" {
 					continue
 				}
-				// An optional component exists only while its setting is on.
-				if component.EnabledBySetting != "" && !moduleSettingOn(module.RenderUnits, component.EnabledBySetting) {
+				if component.EnabledBySetting == engine.HomeAssistantLANDiscoverySettingRef {
+					if len(workload.SiteRefs) != 1 || !homeAssistantLANHelperRuns(module.RenderUnits, workload.SiteRefs[0], p.DataProfile) {
+						continue
+					}
+				} else if component.EnabledBySetting != "" && !moduleSettingOn(module.RenderUnits, component.EnabledBySetting) {
 					continue
 				}
 				components = append(components, component.ID)
@@ -120,6 +128,29 @@ func (p servicePlanProjection) applicationServiceControls(declared []serviceDefi
 	return result
 }
 
+// homeAssistantLANHelperRuns reads the one optional component that is on while
+// nobody set its switch, by the rule its renderer applies.
+func homeAssistantLANHelperRuns(units []struct {
+	Values map[string]json.RawMessage `json:"values"`
+}, siteRef, dataProfile string) bool {
+	set := false
+	var route struct {
+		CoreModuleRef string `json:"coreModuleRef"`
+	}
+	for _, unit := range units {
+		if _, present := unit.Values[engine.HomeAssistantLANDiscoverySettingRef]; present {
+			set = true
+		}
+		if raw, routed := unit.Values["delivery-route"]; routed && json.Unmarshal(raw, &route) != nil {
+			return false
+		}
+	}
+	return resolvedplan.HomeAssistantLANHelperRuns(set, moduleSettingOn(units, engine.HomeAssistantLANDiscoverySettingRef),
+		route.CoreModuleRef, siteRef, dataProfile == dataprofile.FullLocal)
+}
+
+// moduleSettingOn reports whether the owner turned the setting on. It says
+// nothing about a switch nobody set.
 func moduleSettingOn(units []struct {
 	Values map[string]json.RawMessage `json:"values"`
 }, setting string) bool {

@@ -487,6 +487,13 @@ t() {
     ar:deploy_notice) printf 'جارٍ النشر الآن؛ STACKKIT_SKIP_APPLY=1 يوقف بعد generate.' ;;
     zh-Hans:deploy_notice) printf '正在部署；设置 STACKKIT_SKIP_APPLY=1 可在 generate 后停止。' ;;
     *:deploy_notice) printf 'Deploying now; set STACKKIT_SKIP_APPLY=1 to stop after generate.' ;;
+    de:backup_missing) printf 'Dein Homelab läuft, hat aber noch kein Backup. Behebe den Grund unten und führe in diesem Ordner %s aus.' "$_t_value" ;;
+    es:backup_missing) printf 'Tu homelab funciona, pero todavía no tiene copia de seguridad. Corrige el motivo indicado abajo y ejecuta %s en esta carpeta.' "$_t_value" ;;
+    fr:backup_missing) printf 'Votre homelab fonctionne, mais il n’a pas encore de sauvegarde. Corrigez la cause ci-dessous, puis lancez %s dans ce dossier.' "$_t_value" ;;
+    hi:backup_missing) printf 'आपका होमलैब चल रहा है, लेकिन अभी इसका कोई बैकअप नहीं है। नीचे दिया कारण ठीक करें और इसी फ़ोल्डर में %s चलाएँ।' "$_t_value" ;;
+    ar:backup_missing) printf 'الـ homelab يعمل، لكن لا توجد له نسخة احتياطية بعد. أصلح السبب أدناه ثم شغّل %s في هذا المجلد.' "$_t_value" ;;
+    zh-Hans:backup_missing) printf '您的 Homelab 已运行，但还没有备份。请解决下面的原因，然后在此文件夹中运行 %s。' "$_t_value" ;;
+    *:backup_missing) printf 'Your homelab runs, but it has no backup yet. Fix the reason below, then run %s in this folder.' "$_t_value" ;;
     de:deploy_skip_notice) printf 'apply wird wunschgemäß übersprungen; die Bereitstellung ist vorbereitet.' ;;
     es:deploy_skip_notice) printf 'Se omite apply a petición; la intención de despliegue está lista.' ;;
     fr:deploy_skip_notice) printf 'apply est ignoré sur demande ; l’intention de déploiement est prête.' ;;
@@ -1570,6 +1577,34 @@ if [ "$OWNER_ACTIVATION_STATUS" != "active" ] && run_stackkit user owner activat
   fi
 fi
 
+# Every server has its own backup. Apply sets it up and goes on when that fails,
+# so ask once more here: without a backup the installation is not a success.
+# The first snapshot follows by itself. Releases before v0.69.10 have no
+# `backup ensure`: there the installer configures the backup and starts its
+# schedule, unless the owner has stopped it. BACKUP_COMMAND is the command that
+# is left to the person when a step fails.
+set_up_backup() {
+  if run_stackkit backup --help 2>/dev/null | grep -q '^  ensure '; then
+    BACKUP_COMMAND="sudo stackkit backup ensure"
+    run_privileged_stackkit backup ensure
+    return
+  fi
+  BACKUP_COMMAND="sudo stackkit backup configure"
+  run_privileged_stackkit backup configure || return
+  if run_privileged_stackkit backup schedule status --json 2>/dev/null | grep -q '"state": *"not-configured"'; then
+    BACKUP_COMMAND="sudo stackkit backup schedule enable --owner-approve"
+    run_privileged_stackkit backup schedule enable --owner-approve
+  fi
+}
+BACKUP_READY=1
+BACKUP_REASON=""
+_backup_err=$(mktemp 2>/dev/null || mktemp -t stackkit-backup-err)
+if ! set_up_backup >/dev/null 2>"$_backup_err"; then
+  BACKUP_READY=0
+  BACKUP_REASON=$(sed -n 's/^Error: //p' "$_backup_err" | head -1)
+fi
+rm -f "$_backup_err"
+
 installer_complete
 
 echo ""
@@ -1639,3 +1674,9 @@ fi
 echo "  $(t summary_project_dir): $HOMELAB_DIR"
 echo "  $(t summary_guide): https://docs.kombify.io/stackkits/install-in-10-minutes"
 echo ""
+if [ "$BACKUP_READY" = 0 ]; then
+  err "$(t backup_missing "$BACKUP_COMMAND")"
+  [ -z "$BACKUP_REASON" ] || echo "  $BACKUP_REASON"
+  echo ""
+  exit 1
+fi

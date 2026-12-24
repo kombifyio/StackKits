@@ -1070,6 +1070,7 @@ func validateResolvedModulePlanInputProjection(plan ResolvedPlan, module map[str
 			identity: identity, identityTrust: identityTrust, controlPlane: controlPlane, data: data,
 			failurePolicy: failurePolicy, network: network, gates: gates,
 			install: install, system: system, storage: storage, nodes: objectMapsAsAny(nodes), workloads: objectMapsAsAny(workloads), lifecycles: objectMapsAsAny(lifecycles), modules: objectMapsAsAny(modules),
+			dataProfile: plan["dataProfile"],
 		}
 		target := moduleRenderInputTarget{}
 		for _, binding := range bindings {

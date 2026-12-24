@@ -34,6 +34,10 @@ var (
 // down. A plan with several nodes downloads only the images whose repository
 // this node already runs; the others belong to other nodes.
 func pullPublicUpgradeImages(ctx context.Context, generated upgradelifecycle.GeneratedImages) error {
+	return pullReleaseImages(ctx, generated, publicUpgradeRepeatHint)
+}
+
+func pullReleaseImages(ctx context.Context, generated upgradelifecycle.GeneratedImages, repeat string) error {
 	client := docker.NewLocalClient(docker.WithTimeout(publicUpgradeImageLimit))
 	if len(generated.Images) == 0 || !client.IsInstalled() || !client.IsRunning(ctx) {
 		return nil
@@ -88,10 +92,10 @@ func pullPublicUpgradeImages(ctx context.Context, generated upgradelifecycle.Gen
 			for _, name := range pulled {
 				_, _ = queryPublicUpgradeDocker(context.WithoutCancel(ctx), client, "image", "rm", name)
 			}
-			return fmt.Errorf("%w (%d image(s) are needed); free some space, then %s", err, len(missing), publicUpgradeRepeatHint)
+			return fmt.Errorf("%w (%d image(s) are needed); free some space, then %s", err, len(missing), repeat)
 		}
 		return fmt.Errorf(
-			"download image %s: %w; finished downloads are kept, %s to continue", image.Ref, err, publicUpgradeRepeatHint,
+			"download image %s: %w; finished downloads are kept, %s to continue", image.Ref, err, repeat,
 		)
 	}
 	return nil

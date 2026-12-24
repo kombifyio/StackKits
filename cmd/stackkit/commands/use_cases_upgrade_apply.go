@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/applicationrelease"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
@@ -111,9 +114,9 @@ func writeApplicationUpdateResult(cmd *cobra.Command, o useCaseUpgradeOptions, r
 	return cause
 }
 
-// Only a confirmed failure starts automatic recovery. Killing a child at its
+// Only a confirmed failure starts automatic recovery. Killing Apply at its
 // deadline does not prove that the work it started on the node has stopped.
-func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, failure error) error {
+func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o useCaseUpgradeOptions, record applicationrelease.Record, prepared *preparedGeneration, failure error) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return writeApplicationRollbackFailure(cmd, o, record, updateFailedRollback, err)
@@ -123,20 +126,21 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 		reason = databaseMoveReason(failure)
 	}
 	if failure == nil && record.State == applicationrelease.StateCheckpointed {
-		reason, failure = applicationReleaseConverge(ctx, executable)
+		reason, failure = applicationReleaseConverge(ctx, executable, prepared)
 		if failure == nil && applicationReleaseTestFault(record) != "" {
 			// A fixture capability fails the update after the target release
 			// passed its live verify, so the real rollback runs from here.
 			reason, failure = updateTestFaultInjected, fmt.Errorf("test fault %s of capability %s: the update is failed after its live verify passed", applicationReleaseTestFault(record), record.Managed.CapabilityID)
 		}
 		if failure == nil {
-			proof, err := verifyAppliedAutomaticTarget(ctx, record)
+			proof, err := verifyAppliedAutomaticTarget(command, record)
 			if err != nil {
 				// A missing or replaced container is ambiguous. Retain the
 				// checkpoint rather than overwriting a possible owner change.
 				held := applicationUpdateResultFor(record, "outcome_unknown", "runtime_unverified", err.Error())
 				return writeApplicationUpdateResult(cmd, o, held, err)
 			}
+			followReleaseChange(command, getWorkDir())
 			result := applicationUpdateResultFor(record, updateOutcomeUpdated, "", "")
 			result.VerifiedRuntime = proof
 			accepts := "; the next update of " + record.WorkloadRef + " accepts it too"
@@ -155,10 +159,11 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 	}
 	var child *exec.ExitError
 	interrupted := errors.As(failure, &child) && !child.Exited()
-	// The checkpoint of a companion move runs only in containers this command
-	// names, and the rollback removes them before it touches a volume. Its
-	// deadline therefore leaves nothing running on the node.
-	if record.ComponentRef != "" && record.State == applicationrelease.StateCheckpointStarted && command.Err() == nil {
+	// The checkpoint runs only in containers this command names, and the
+	// rollback removes them before it touches a volume. Generation runs in this
+	// process and verification only reads. A deadline in any of them leaves
+	// nothing running on the node; only Apply may still work there.
+	if reason != updateFailedApply && command.Err() == nil {
 		interrupted = false
 	} else if ctx.Err() != nil || command.Err() != nil || (interrupted && (!o.automatic || reason != updateFailedApply || record.RunningIntent == nil)) {
 		return writeApplicationRollbackFailure(cmd, o, record, reason, fmt.Errorf("update interrupted, automatic rollback not started: %w", failure))
@@ -178,23 +183,29 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 	return writeApplicationUpdateResult(cmd, o, result, failure)
 }
 
-// Each child takes the lifecycle lock. The caller supplies the deadline of
-// the phase being run, so rollback never reuses the target's shorter budget.
-func applicationReleaseConverge(ctx context.Context, executable string) (string, error) {
+// applicationReleaseConverge installs a prepared generation and brings the node
+// to it. Each step takes the lifecycle lock. The caller supplies the deadline
+// of the phase being run, so rollback never reuses the target's shorter budget.
+func applicationReleaseConverge(ctx context.Context, executable string, prepared *preparedGeneration) (string, error) {
 	wd := getWorkDir()
+	if err := prepared.install(ctx, wd); err != nil {
+		return updateFailedGenerate, err
+	}
 	runner := upgradelifecycle.ExecRunner{}
 	for _, step := range []struct {
 		reason string
 		args   []string
 	}{
-		{updateFailedGenerate, []string{"generate"}},
-		{updateFailedApply, []string{"apply", "--auto-approve"}},
+		// The set-up steps after an Apply resolve the plan several times. They
+		// belong to no application and must not use up the time of the update.
+		{updateFailedApply, []string{"apply", "--auto-approve", "--defer-follow-up"}},
 		{updateFailedVerify, []string{"verify"}},
 	} {
-		if _, err := runner.Run(ctx, executable, append(publicUpgradeCommandPrefix(wd, specFile), step.args...), wd); err != nil {
-			return step.reason, err
-		}
+		// Without time for the step nothing of it was started.
 		if err := ctx.Err(); err != nil {
+			return updateRefusedTime, err
+		}
+		if _, err := runner.Run(ctx, executable, append(publicUpgradeCommandPrefix(wd, specFile), step.args...), wd); err != nil {
 			return step.reason, err
 		}
 	}
@@ -212,6 +223,10 @@ func applicationReleaseConverge(ctx context.Context, executable string) (string,
 func runApplicationReleaseRollbackApply(cmd *cobra.Command, slug string, o useCaseUpgradeOptions) error {
 	ctx, cancel := context.WithTimeout(cmd.Context(), applicationReleaseTimeout)
 	defer cancel()
+	// A stopping Guard does not end the way back halfway; an interrupt does.
+	terminated := make(chan os.Signal, 1)
+	signal.Notify(terminated, syscall.SIGTERM)
+	defer signal.Stop(terminated)
 	wd := getWorkDir()
 	record, err := expectApplicationReleaseUseCase(wd, strings.TrimSpace(o.rollback), slug)
 	if err != nil {
@@ -249,6 +264,7 @@ func runApplicationReleaseRollbackApply(cmd *cobra.Command, slug string, o useCa
 
 // Requested and automatic rollback take the same path. A rolled-back record
 // already has its original data, even when restarting the prior release failed.
+// The prior application starts first; its plan and the apply receipt follow.
 func completeApplicationRollback(ctx context.Context, record applicationrelease.Record, executable, reason string, interrupted bool) (applicationrelease.Record, *verifiedApplicationRuntime, error) {
 	if err := ctx.Err(); err != nil {
 		return record, nil, err
@@ -266,11 +282,31 @@ func completeApplicationRollback(ctx context.Context, record applicationrelease.
 	if injectedRollbackFault(record, reason) {
 		return record, nil, fmt.Errorf("test fault %s of capability %s: the prior release was not applied", applicationrelease.TestFaultRollback, record.Managed.CapabilityID)
 	}
-	if _, err := applicationReleaseConverge(ctx, executable); err != nil {
-		return record, nil, err
+	resumed := resumePriorApplication(ctx, wd, record)
+	prior, err := prepareActiveGeneration(ctx, wd)
+	if err == nil {
+		_, err = applicationReleaseConverge(ctx, executable, prior)
+	}
+	if err != nil {
+		return record, nil, errors.Join(err, resumed)
 	}
 	awaitApplicationHealth(ctx, record, record.PriorImage)
-	return finalizeApplicationRelease(ctx, wd, record.OperationID)
+	finalized, proof, err := finalizeApplicationRelease(ctx, wd, record.OperationID)
+	if err == nil {
+		followReleaseChange(ctx, wd)
+	}
+	return finalized, proof, err
+}
+
+// followReleaseChange runs the set-up steps its Apply left out, after the change
+// is recorded: its outcome does not wait for them. With little time left the
+// next Apply runs them, and the timer the backup.
+func followReleaseChange(ctx context.Context, wd string) {
+	if deadline, bounded := ctx.Deadline(); bounded && time.Until(deadline) < 5*time.Minute {
+		printWarning("the local backup, the network watch and the application owners follow this change with the next `stackkit apply`")
+		return
+	}
+	followConvergedApply(ctx, wd)
 }
 
 // A failed write can return an empty record. Keep the operation identity
@@ -290,11 +326,12 @@ func writeApplicationRollbackFailure(cmd *cobra.Command, o useCaseUpgradeOptions
 		if record.State == applicationrelease.StateCheckpointed || record.State == applicationrelease.StateRollbackStarted {
 			warning += " Restoring the checkpoint discards later writes."
 		}
+		standing := applicationReleaseStandingOf(cmd.Context(), record)
 		if !o.json {
-			printInfo("%s", warning)
+			printInfo("%s %s", standing.Message, warning)
 		}
-		result.Message = warning + " " + result.Message
-		result.NextSteps = append(result.NextSteps, "stackkit use-cases upgrade "+record.UseCaseRef+" --rollback "+record.OperationID+" --apply --owner-approve")
+		result.Message = standing.Message + " " + warning + " " + result.Message
+		result.NextSteps = append(result.NextSteps, standing.Next...)
 	}
 	return writeApplicationUpdateResult(cmd, o, result, cause)
 }

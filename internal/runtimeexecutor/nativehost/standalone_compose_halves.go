@@ -27,5 +27,8 @@ type NativeWorkloadComposeOperations interface {
 	SelectedPaaSWorkloadObserver
 	SelectedPaaSWorkloadObservationValidator
 	PrepareWorkloadCompose(context.Context, SelectedPaaSWorkloadDeployment) (NativeWorkloadCompose, error)
+	// WorkloadComposeStopped reports a prepared project that does not run: a
+	// long-running component has no container, or its container has ended.
+	WorkloadComposeStopped(context.Context, NativeWorkloadCompose) (bool, error)
 	CompleteWorkloadCompose(context.Context, NativeWorkloadCompose) error
 }

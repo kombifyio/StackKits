@@ -487,7 +487,7 @@ func validateSetupResult(contract Contract, result SetupResult) error {
 	switch result.ActionRef {
 	case appsetup.EmbyOwnerBootstrapAction:
 		if result.WorkloadRef != "media" || result.Preparation != "" || result.EmailVerification != "" || !result.Initialized ||
-			!result.AdminLoginVerified || !result.OnboardingComplete || result.ApplicationVersion != appsetup.EmbyPinnedVersion ||
+			!result.AdminLoginVerified || !result.OnboardingComplete || !appsetup.EmbyReleaseAdmitted(result.ApplicationVersion) ||
 			result.EmbyOwner == nil || result.EmbyOwner.LibraryCount < 1 || !result.EmbyOwner.MediaFolderBound {
 			return errors.New("Emby setup requires a verified administrator and a consistent library observation")
 		}

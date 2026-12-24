@@ -121,6 +121,26 @@ func verifyReleaseProgress(wd string, record applicationrelease.Record, raw []by
 	return cp, localevidence.VerifyOwnerApplicationRelease(wd, unsigned, signature)
 }
 
+// The target's Apply ended with a failure of this application, whose container
+// ran and has exited.
+func confirmFailedTarget(ctx context.Context, journal *architecturev2.ProductApplyFileJournal, plan generationartifact.VerifiedPlan, request string, record applicationrelease.Record) error {
+	if err := journal.InspectFailedApplicationApply(ctx, plan, request, record.WorkloadRef); err != nil {
+		return err
+	}
+	image := record.TargetImage
+	return nativehost.NewOwnAdoptionDocker().ConfirmExitedRelease(ctx, record.ComposeProject, record.EntryComponent, image.Ref, image.Digest, image.PlatformManifestDigest)
+}
+
+// A power cut, a reboot or a kill ended the target's Apply before the target
+// ran, so nothing was written since the checkpoint.
+func confirmTargetNeverRan(ctx context.Context, journal *architecturev2.ProductApplyFileJournal, plan generationartifact.VerifiedPlan, request string, record applicationrelease.Record) error {
+	if err := journal.InspectInterruptedApplicationApply(ctx, plan, request, record.WorkloadRef); err != nil {
+		return err
+	}
+	images := []string{record.PriorImage.Ref + "@" + record.PriorImage.Digest, record.TargetImage.Ref + "@" + record.TargetImage.Digest}
+	return nativehost.NewOwnAdoptionDocker().ConfirmNotStartedSince(ctx, record.ComposeProject, record.EntryComponent, images, record.UpdatedAt)
+}
+
 // Under the lifecycle lock, before persisting rollback-started or touching
 // live data. The surviving supervisor must have joined the signalled child.
 // An owner requesting rollback after a restart takes the same locked path.
@@ -191,12 +211,16 @@ func prepareFailedReleaseApply(ctx context.Context, wd string, service *architec
 		return err
 	}
 	defer journal.Close()
-	if err := journal.InspectFailedApplicationApply(ctx, plan, cp.RequestDigest, record.WorkloadRef); err != nil {
-		return err
-	}
-	image := record.TargetImage
-	if err := nativehost.NewOwnAdoptionDocker().ConfirmExitedRelease(ctx, record.ComposeProject, record.EntryComponent, image.Ref, image.Digest, image.PlatformManifestDigest); err != nil {
-		return err
+	if err := confirmFailedTarget(ctx, journal, plan, cp.RequestDigest, record); err != nil {
+		// While the update still supervises its killed Apply, what that Apply
+		// started may live on. Only a later command, which got the locks after
+		// everything of the update ended, may take back a target that never ran.
+		if interrupted {
+			return err
+		}
+		if cut := confirmTargetNeverRan(ctx, journal, plan, cp.RequestDigest, record); cut != nil {
+			return errors.Join(err, cut)
+		}
 	}
 	if err := ctx.Err(); err != nil {
 		return err

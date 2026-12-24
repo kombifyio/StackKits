@@ -3,7 +3,6 @@ package resolvedplan
 import (
 	"encoding/json"
 	"fmt"
-	"net/netip"
 
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
@@ -34,12 +33,12 @@ func localKopiaRenderInputTarget(unit map[string]any, path string) (moduleRender
 // aggregate logical value to its exact node-local instance. Runtime graphs are
 // copied from the already-resolved module contracts; they are never inferred
 // from generated Compose output.
-func localKopiaBackupSourceProjection(nodes, workloads, modules []any, _ []string, _ []string, coreModuleRef string, data map[string]any, lifecycles []any, backupPolicy map[string]any) (map[string]any, bool, error) {
+func localKopiaBackupSourceProjection(nodes, workloads, modules []any, _ []string, _ []string, coreModuleRef string, data map[string]any, lifecycles []any, backupPolicy map[string]any, runs optionalComponentRuns) (map[string]any, bool, error) {
 	nodeSites, err := localKopiaNodeSites(nodes)
 	if err != nil {
 		return nil, false, err
 	}
-	applications, runtimes, err := localKopiaApplicationProjection(nodeSites, workloads, modules, lifecycles)
+	applications, runtimes, err := localKopiaApplicationProjection(nodeSites, workloads, modules, lifecycles, runs)
 	if err != nil {
 		return nil, false, err
 	}
@@ -121,7 +120,7 @@ func localKopiaNodeSites(nodes []any) (map[string]string, error) {
 	return result, nil
 }
 
-func localKopiaApplicationProjection(nodeSites map[string]string, workloads, modules, lifecycles []any) ([]localbackuppolicy.ApplicationVolume, []localbackuppolicy.ApplicationRuntime, error) {
+func localKopiaApplicationProjection(nodeSites map[string]string, workloads, modules, lifecycles []any, runs optionalComponentRuns) ([]localbackuppolicy.ApplicationVolume, []localbackuppolicy.ApplicationRuntime, error) {
 	applications := make([]localbackuppolicy.ApplicationVolume, 0)
 	runtimes := make([]localbackuppolicy.ApplicationRuntime, 0)
 	moduleByID, err := localKopiaRuntimeModules(modules)
@@ -220,14 +219,6 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 		if !exists {
 			return nil, nil, fmt.Errorf("Standalone-Compose workload %q backup selection has no resolved module %q", workloadRef, moduleRef)
 		}
-		components, err := localKopiaRuntimeComponents(module, "resolvedPlan.modules."+moduleRef)
-		if err != nil {
-			return nil, nil, err
-		}
-		activeComponents := make(map[string]struct{}, len(components))
-		for _, component := range components {
-			activeComponents[component.ComponentRef] = struct{}{}
-		}
 		for _, nodeRef := range nodeRefs {
 			siteRef, exists := nodeSites[nodeRef]
 			if !exists {
@@ -235,6 +226,14 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 			}
 			if !contains(siteRefs, siteRef) {
 				return nil, nil, fmt.Errorf("Standalone-Compose workload %q node %q is outside its declared Site placement", workloadRef, nodeRef)
+			}
+			components, err := localKopiaRuntimeComponents(module, "resolvedPlan.modules."+moduleRef, siteRef, runs)
+			if err != nil {
+				return nil, nil, err
+			}
+			activeComponents := make(map[string]struct{}, len(components))
+			for _, component := range components {
+				activeComponents[component.ComponentRef] = struct{}{}
 			}
 			runtimes = append(runtimes, localbackuppolicy.ApplicationRuntime{
 				RuntimeAdapterRef: func() string {
@@ -245,7 +244,7 @@ func localKopiaApplicationProjection(nodeSites map[string]string, workloads, mod
 				}(),
 				WorkloadRef: workloadRef, SiteRef: siteRef, NodeRef: nodeRef,
 				ComposeProject: localbackuppolicy.ApplicationComposeProjectName(workloadRef, nodeRef),
-				Components:     append([]localbackuppolicy.ApplicationRuntimeComponent(nil), components...),
+				Components:     components,
 			})
 			for _, allocation := range selected {
 				if _, active := activeComponents[allocation.componentRef]; !active {
@@ -326,7 +325,7 @@ func localKopiaRuntimeModules(modules []any) (map[string]map[string]any, error) 
 	return result, nil
 }
 
-func localKopiaRuntimeComponents(module map[string]any, path string) ([]localbackuppolicy.ApplicationRuntimeComponent, error) {
+func localKopiaRuntimeComponents(module map[string]any, path, siteRef string, runs optionalComponentRuns) ([]localbackuppolicy.ApplicationRuntimeComponent, error) {
 	runtime, err := objectField(module, path, "runtime")
 	if err != nil {
 		return nil, err
@@ -342,15 +341,20 @@ func localKopiaRuntimeComponents(module map[string]any, path string) ([]localbac
 		if err != nil {
 			return nil, err
 		}
-		// An optional component renders only while its owner setting is
-		// true (the kombify AI connector); the backup graph must name exactly
-		// the rendered components, or every backup refuses the workload.
+		// The backup graph must name exactly the rendered components, or every
+		// backup refuses the workload.
 		setting, gated, err := optionalStringField(component, componentPath, "enabledBySetting")
 		if err != nil {
 			return nil, err
 		}
-		if gated && !localKopiaModuleSettingOn(module, setting) {
-			continue
+		if gated {
+			on, err := runs(module, setting, siteRef)
+			if err != nil {
+				return nil, err
+			}
+			if !on {
+				continue
+			}
 		}
 		id, err := stringField(component, componentPath, "id")
 		if err != nil {
@@ -384,6 +388,11 @@ func localKopiaRuntimeComponents(module map[string]any, path string) ([]localbac
 		if err != nil {
 			return nil, err
 		}
+		if id == homeAssistantComponentRef && moduleSettingOn(module, homeAssistantMatterSettingRef) {
+			// With Matter on, the renderer starts Home Assistant after the
+			// initializer of the shared socket.
+			dependsOn = append(append([]string(nil), dependsOn...), localbackuppolicy.HomeAssistantMatterSocketInitRef)
+		}
 		components = append(components, localbackuppolicy.ApplicationRuntimeComponent{
 			ComponentRef: id, Role: role, Lifecycle: lifecycle, HealthFailure: healthFailure,
 			ImageRef: imageRef, ImageDigest: imageDigest,
@@ -391,28 +400,6 @@ func localKopiaRuntimeComponents(module map[string]any, path string) ([]localbac
 		})
 	}
 	return components, nil
-}
-
-// localKopiaModuleSettingOn reports whether a render unit of the module enables
-// the owner setting: true for boolean toggles, or a canonical RFC 1918 IPv4
-// address for homekit-bridge-ip; an absent or empty setting is off.
-func localKopiaModuleSettingOn(module map[string]any, setting string) bool {
-	units, _ := module["renderUnits"].([]any)
-	for _, raw := range units {
-		unit, _ := raw.(map[string]any)
-		values, _ := unit["values"].(map[string]any)
-		if enabled, _ := values[setting].(bool); enabled {
-			return true
-		}
-		if setting == "homekit-bridge-ip" {
-			if ip, _ := values[setting].(string); ip != "" {
-				if addr, err := netip.ParseAddr(ip); err == nil && addr.Is4() && addr.IsPrivate() && addr.String() == ip {
-					return true
-				}
-			}
-		}
-	}
-	return false
 }
 
 type localKopiaBackupAllocation struct {

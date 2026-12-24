@@ -7,6 +7,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 )
 
 // ConfigRenderInput is everything a config renderer may read. It carries plan
@@ -139,7 +140,7 @@ const (
 	// HomeAssistantLANDiscoverySettingRef and HomeAssistantMatterServerSettingRef
 	// are the explicit home-only boolean settings for LAN discovery and the
 	// private Unix-socket-backed Matter.js Server companion.
-	HomeAssistantLANDiscoverySettingRef = "lan-discovery"
+	HomeAssistantLANDiscoverySettingRef = resolvedplan.HomeAssistantLANDiscoverySettingRef
 	HomeAssistantMatterServerSettingRef = "matter-server"
 
 	HomeAssistantMatterComponentID       = "matter-server"

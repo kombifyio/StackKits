@@ -773,10 +773,30 @@ func (g architectureV2ExecutionGate) continueV2Execution(wd string, mode archite
 	}
 }
 
-func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context.Context, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution) (returnErr error) {
+func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context.Context, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution) error {
 	if g.newRegistry == nil {
 		return fmt.Errorf("architecture v2 renderer registry is not configured")
 	}
+	if renderContext == nil {
+		renderContext = context.Background()
+	}
+	if err := g.installV2Generation(wd, authority, current, func(authorization architecturev2.GenerationAuthorization, options architecturev2renderer.InstallOptions) error {
+		registry, err := g.newRegistry()
+		if err != nil {
+			return err
+		}
+		_, err = authorization.RenderAndInstall(renderContext, registry, options)
+		return err
+	}); err != nil {
+		return err
+	}
+	printSuccess("Deployment artifacts are ready")
+	return nil
+}
+
+// installV2Generation authorizes the current resolution against its persisted
+// plan, installs its artifacts and writes the agent-surface handoff.
+func (g architectureV2ExecutionGate) installV2Generation(wd string, authority architectureV2ExecutionAuthority, current architecturev2.CurrentResolution, install func(architecturev2.GenerationAuthorization, architecturev2renderer.InstallOptions) error) (returnErr error) {
 	workspaceRoot, err := filepath.Abs(wd)
 	if err != nil {
 		return fmt.Errorf("resolve architecture v2 generation workspace: %w", err)
@@ -794,22 +814,14 @@ func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context
 		returnErr = errors.Join(returnErr, authorization.Close())
 	}()
 
-	registry, err := g.newRegistry()
-	if err != nil {
-		return err
-	}
 	now := time.Now
 	if g.now != nil {
 		now = g.now
 	}
-	if renderContext == nil {
-		renderContext = context.Background()
-	}
-	_, err = authorization.RenderAndInstall(renderContext, registry, architecturev2renderer.InstallOptions{
+	if err := install(authorization, architecturev2renderer.InstallOptions{
 		WorkspaceRoot: workspaceRoot,
 		GeneratedAt:   now().UTC().Format(time.RFC3339Nano),
-	})
-	if err != nil {
+	}); err != nil {
 		return err
 	}
 	specPath := specFile
@@ -822,7 +834,6 @@ func (g architectureV2ExecutionGate) generateV2(wd string, renderContext context
 	if err := agentsurface.WriteWorkspaceFromSpec(workspaceRoot, specPath); err != nil {
 		return fmt.Errorf("write agent-surface handoff: %w", err)
 	}
-	printSuccess("Deployment artifacts are ready")
 	return nil
 }
 

@@ -309,11 +309,20 @@ are the catalog default plus any further `releases:` the catalog lists
   runs the override pin for the entry service. The Marketplace's native
   installation recipe, which has no runtime adapter, carries the selected
   Coolify pin directly.
-- `--apply` gives checkpoint, `generate`, `apply` and live `verify` up to 20
+- Everything that can fail without touching the application comes first, while
+  it runs: the target is resolved, generated and checked, and its images are
+  downloaded. `generate_failed`, `image_unavailable` or `time_too_short` with
+  `update_outcome` `refused` leave the application and its selection as they
+  were.
+- `--apply` gives generation, checkpoint, `apply` and live `verify` up to 20
   minutes, reserving 10 of the command's 30 minutes for recovery. An earlier
-  caller deadline shortens the first phase. On a confirmed failure the CLI
-  uses the remaining command time to release an incomplete checkpoint or
-  restore the prior data, generate, apply, verify and finalize the rollback.
+  caller deadline shortens the first phase. With less than 8 minutes of it left,
+  or less than 8 times the time the generation took on a slower server, the
+  application is not stopped. The local backup and the application owners
+  follow the change after it is recorded. On a confirmed failure the CLI uses the
+  remaining command time to release an incomplete checkpoint, or to restore the
+  prior data, start the prior release on it and then generate, apply, verify and
+  finalize the rollback.
   The original update still exits with an error. With `--json` the result
   (`stackkit.application-update-result/v1`) names `update_outcome`
   (`updated`, `rolled_back`, `rollback_failed` or `refused`), `reason_code`
@@ -444,8 +453,8 @@ are the catalog default plus any further `releases:` the catalog lists
   with `--automatic`. The choice is stored in the workload's
   `componentReleases` setting as `{<component>: {version, ref, digest}}`; a
   StackKits release whose default is at or above it supersedes it.
-  - Before the application stops, the node resolves the tag, pulls the image,
-    and reads the version both images report.
+  - Before the application stops, the node also reads the version both images
+    report.
   - A cache, a PostgreSQL minor and a MariaDB patch open the prior data as it
     is. Another PostgreSQL major or MariaDB release series does not: with the
     application stopped and every volume retained, the prior image exports a
@@ -517,7 +526,8 @@ stackkit apply
 stackkit use-cases upgrade vault --rollback <operation-id> --apply --owner-approve --json
 ```
 
-The checkpoint stops only that application, copies each governed volume into
+Once the target is generated and downloaded, the checkpoint stops only that
+application, copies each governed volume into
 a retained volume bound to the operation, reads the copy back as a file-tree
 digest equal to the live one, records an owner-signed checkpoint and selects the
 target release (the workload `release` setting). The application stays stopped
@@ -525,8 +535,8 @@ until `apply` starts the target. `--rollback` verifies the retained copy, copies
 it back, refuses unless the live data equals the checkpoint digest, and selects
 the prior release, so the next `apply` starts it on exactly that data; data
 written since the checkpoint is discarded. While an operation is open, `apply`
-starts only the release it expects (none while a checkpoint or rollback is
-incomplete); without one, `apply` refuses every move to an earlier release. `--finalize` removes the retained
+starts only the release it expects or a later StackKits default (none while a
+checkpoint or rollback is incomplete); without one, `apply` refuses every move to an earlier release. `--finalize` removes the retained
 copy once the target release is applied (after a rollback: the prior
 release), and a repeated finalize of a finalized record changes nothing. A
 new forward change of the same application accepts the release it moves from:
@@ -542,16 +552,18 @@ already restored only converges and finalizes) and reports
 `reason_code` `rollback_requested`, or `rollback_failed`. Homelab dispatches
 both as the catalog operations `application-release.rollback` and
 `application-release.finalize`.
-`--status <operation-id>` reads the record; `--operation-id` resumes an
+`--status <operation-id>` reads the record and the node: `applicationRunning`,
+`runningRelease`, `message` and `nextSteps` say whether the application runs,
+which release, and what goes on from here. `--operation-id` resumes an
 interrupted checkpoint, and `--rollback` on one releases it and restarts the
 unchanged application. The retained copy lives on the same disk; it is a
 rollback checkpoint, not a backup.
 
 #### If an application update stops
 
-If the forward phase times out, is cancelled, or loses a child to a signal,
-the CLI leaves the checkpoint in place. It cannot tell whether work started
-by that child is still running. A returned `rollback_failed` can mean either
+If the command is cancelled, or `apply` runs out of time or is killed by a
+signal, the CLI leaves the checkpoint in place. It cannot tell whether work that
+Apply started is still running. A returned `rollback_failed` can mean either
 that recovery could not safely start or that recovery stopped partway through.
 A killed CLI may leave no result at all.
 
@@ -565,9 +577,14 @@ A killed CLI may leave no result at all.
    `stackkit use-cases upgrade <slug> --rollback <operation-id> --apply --owner-approve`.
    For `checkpoint-started` this releases the incomplete copy and restarts the
    unchanged application. For `rolled-back` the prior data is already back.
-   The command skips the data copy and runs generate, apply, live verify and
-   finalize. A plain `--rollback` cannot finish that step. A separate recovery
-   request has its own 30-minute limit.
+   The command skips the data copy, starts the prior application and runs
+   generate, apply, live verify and finalize. A plain `--rollback` cannot finish
+   that step. A separate recovery request has its own 30-minute limit. It also
+   completes an update that an earlier StackKits release left unfinished.
+
+A stopped application whose plan did not change also starts again with
+`stackkit apply`. In `rolled-back` that is the prior release on its data; the
+command above then closes the operation.
 
 ### `stackkit secrets materialize`
 

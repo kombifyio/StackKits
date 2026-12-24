@@ -73,6 +73,11 @@ type ComposePayloadSpec struct {
 	// native executor when an expiring pull grant (such as Wiki's) has expired
 	// so cached pinned images can still start without contacting a registry.
 	PullNever bool
+	// RemoveOrphans adds `--remove-orphans` to the create-time `up`, mirroring
+	// the native executor for a workload project, which the adapter owns: an
+	// optional component the owner turned off is removed. Left running, it
+	// fails the readback of every later apply.
+	RemoveOrphans bool
 }
 
 // RenderComposePayloadOpenTofu emits one OpenTofu root that writes the Compose
@@ -124,6 +129,9 @@ func RenderComposePayloadOpenTofu(spec ComposePayloadSpec) ([]byte, error) {
 	}
 	if spec.AdoptNoRecreate {
 		up += " --no-recreate"
+	}
+	if spec.RemoveOrphans {
+		up += " --remove-orphans"
 	}
 	if !spec.NoWait {
 		up += fmt.Sprintf(" --wait --wait-timeout %d", ComposePayloadWaitTimeoutSeconds)

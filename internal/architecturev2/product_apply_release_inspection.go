@@ -32,6 +32,19 @@ func (j *ProductApplyFileJournal) ProductApplyRecoveryExpired(ctx context.Contex
 // and target plan to the signed application-release operation. This method
 // neither reserves nor replays an Apply. It does not prove OS children exited.
 func (j *ProductApplyFileJournal) InspectFailedApplicationApply(ctx context.Context, plan generationartifact.VerifiedPlan, requestDigest, workload string) error {
+	return j.inspectApplicationApply(ctx, plan, requestDigest, workload, false)
+}
+
+// InspectInterruptedApplicationApply observes an Apply that a power cut, a
+// reboot or a kill ended: its record is bound to the plan like a settled one,
+// but work is left unfinished or canceled. The journal cannot say how far the
+// unfinished work came, so the caller separately proves that the target never
+// ran. An Apply that ended by itself is refused here.
+func (j *ProductApplyFileJournal) InspectInterruptedApplicationApply(ctx context.Context, plan generationartifact.VerifiedPlan, requestDigest, workload string) error {
+	return j.inspectApplicationApply(ctx, plan, requestDigest, workload, true)
+}
+
+func (j *ProductApplyFileJournal) inspectApplicationApply(ctx context.Context, plan generationartifact.VerifiedPlan, requestDigest, workload string, interrupted bool) error {
 	if ctx == nil || ctx.Err() != nil || strings.TrimSpace(workload) == "" || workload != strings.TrimSpace(workload) {
 		return errors.New("failed application Apply inspection requires a live context and workload")
 	}
@@ -84,7 +97,7 @@ func (j *ProductApplyFileJournal) InspectFailedApplicationApply(ctx context.Cont
 	if err := validateProductApplyJournalDirectories(tx); err != nil {
 		return err
 	}
-	failed := false
+	failed, cut := false, false
 	visited := make(map[string]bool)
 	var inspect func(string, int, *runtimeapply.Step, runtimeapply.StepState) (bool, error)
 	inspect = func(id string, depth int, parent *runtimeapply.Step, parentState runtimeapply.StepState) (bool, error) {
@@ -107,20 +120,32 @@ func (j *ProductApplyFileJournal) InspectFailedApplicationApply(ctx context.Cont
 			if err := runtimeapply.ValidateOperationForRequest(capsule.Shared, record.Operation); err != nil {
 				return true, err
 			}
-			if record.Snapshot.State != runtimeapply.OperationReconcileRequired {
+			cut = record.Snapshot.State == runtimeapply.OperationRunning
+			if record.Snapshot.State != runtimeapply.OperationReconcileRequired && !(interrupted && cut) {
 				return true, errors.New("target Apply does not require reconciliation")
 			}
 		} else if err := verifyReleaseChild(*parent, record.Operation); err != nil {
 			return true, err
 		}
-		if record.Snapshot.State != runtimeapply.OperationCompleted && record.Snapshot.State != runtimeapply.OperationReconcileRequired {
+		unsettled := interrupted && record.Snapshot.State == runtimeapply.OperationRunning
+		if record.Snapshot.State != runtimeapply.OperationCompleted && record.Snapshot.State != runtimeapply.OperationReconcileRequired && !unsettled {
 			return true, errors.New("failed application Apply journal operation is not settled")
 		}
-		if parent != nil && ((parentState == runtimeapply.StepSucceeded && record.Snapshot.State != runtimeapply.OperationCompleted) || (parentState == runtimeapply.StepFailed && record.Snapshot.State != runtimeapply.OperationReconcileRequired)) {
+		if parent != nil && ((parentState == runtimeapply.StepSucceeded && record.Snapshot.State != runtimeapply.OperationCompleted) || (parentState == runtimeapply.StepFailed && record.Snapshot.State != runtimeapply.OperationReconcileRequired && !unsettled)) {
 			return true, errors.New("failed application Apply child contradicts its parent state")
 		}
 		for i, step := range record.Operation.Steps {
 			state := record.Snapshot.Steps[i]
+			if interrupted {
+				if state.State == runtimeapply.StepCompensated {
+					return true, errors.New("interrupted application Apply has compensated work")
+				}
+				cut = cut || state.FailureCode == runtimeapply.FailureCancelled
+				if _, err := inspect(step.RequestDigest, depth+1, &step, state.State); err != nil {
+					return true, err
+				}
+				continue
+			}
 			if state.State != runtimeapply.StepSucceeded && state.State != runtimeapply.StepFailed {
 				return true, errors.New("failed application Apply has unfinished or unknown work")
 			}
@@ -143,6 +168,12 @@ func (j *ProductApplyFileJournal) InspectFailedApplicationApply(ctx context.Cont
 	found, err := inspect(requestDigest, 0, nil, "")
 	if err != nil {
 		return err
+	}
+	if interrupted {
+		if !found || !cut {
+			return errors.New("the Apply journal is missing or was not interrupted")
+		}
+		return nil
 	}
 	if !found || !failed {
 		return errors.New("incomplete Apply journal or no failure for the selected workload")

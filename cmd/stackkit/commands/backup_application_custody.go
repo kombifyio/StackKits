@@ -122,26 +122,8 @@ func nativeBackupApplicationDeployments(authority nativeV2BackupAuthority, selec
 		if err != nil {
 			return nil, err
 		}
-		if bundle.SiteRef != graph.SiteRef || bundle.NodeRef != graph.NodeRef || len(bundle.Components) != len(graph.Components) {
-			return nil, fmt.Errorf("backup graph of workload %s differs from its signed workload placement or component set", graph.WorkloadRef)
-		}
-		for _, component := range graph.Components {
-			index := slices.IndexFunc(bundle.Components, func(candidate architecturev2renderer.ApplicationDeliveryComponentDescriptor) bool {
-				return candidate.ID == component.ComponentRef
-			})
-			if index < 0 {
-				return nil, fmt.Errorf("backup graph component %s is absent from the signed workload %s", component.ComponentRef, graph.WorkloadRef)
-			}
-			selected := bundle.Components[index]
-			dependencies := slices.Clone(selected.DependsOn)
-			slices.Sort(dependencies)
-			healthFailure := component.HealthFailure
-			if healthFailure == "" {
-				healthFailure = "blocking"
-			}
-			if selected.Role != component.Role || selected.Lifecycle != component.Lifecycle || selected.HealthFailure != healthFailure || selected.ImageRef != component.ImageRef || selected.ImageDigest != component.ImageDigest || !slices.Equal(dependencies, component.DependsOn) {
-				return nil, errors.New("backup graph differs from the signed workload component contract")
-			}
+		if err := bundle.VerifyBackupGraph(graph); err != nil {
+			return nil, err
 		}
 		if _, duplicate := deployments[graph.ComposeProject]; duplicate {
 			return nil, errors.New("application backup has an ambiguous Compose placement")

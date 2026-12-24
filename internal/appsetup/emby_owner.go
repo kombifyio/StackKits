@@ -137,8 +137,8 @@ func BootstrapEmbyOwner(
 	if expectedVersion == "" {
 		expectedVersion = EmbyPinnedVersion
 	}
-	if expectedVersion != EmbyPinnedVersion {
-		return EmbyOwnerResult{}, fmt.Errorf("Emby owner verification is bound to the pinned Media workload version %s", EmbyPinnedVersion)
+	if !EmbyReleaseAdmitted(expectedVersion) {
+		return EmbyOwnerResult{}, fmt.Errorf("Emby owner verification does not admit the Media workload version %s", expectedVersion)
 	}
 	client = cloneEmbyHTTPClient(client)
 	defer client.CloseIdleConnections()
@@ -156,8 +156,8 @@ func BootstrapEmbyOwner(
 	if err := embyJSONRequest(ctx, client, normalizedBaseURL, http.MethodGet, "/emby/System/Info/Public", "", nil, &initialInfo); err != nil {
 		return EmbyOwnerResult{}, fmt.Errorf("failed to read the Emby server information (GET /emby/System/Info/Public): %w", err)
 	}
-	if strings.TrimSpace(initialInfo.Version) != EmbyPinnedVersion {
-		return EmbyOwnerResult{}, fmt.Errorf("Emby server version %q differs from the pinned Media workload %s", strings.TrimSpace(initialInfo.Version), EmbyPinnedVersion)
+	if strings.TrimSpace(initialInfo.Version) != expectedVersion {
+		return EmbyOwnerResult{}, fmt.Errorf("Emby server version %q differs from the applied Media workload %s", strings.TrimSpace(initialInfo.Version), expectedVersion)
 	}
 	var login embyAuthenticationResult
 	if err := embyJSONRequest(ctx, client, normalizedBaseURL, http.MethodPost, "/emby/Users/AuthenticateByName", "", map[string]string{

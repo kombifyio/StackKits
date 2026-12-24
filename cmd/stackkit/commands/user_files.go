@@ -92,7 +92,7 @@ func ensureNativeFilesHouseholdAccount(ctx context.Context, workspace string, me
 	if !supported {
 		return user.FilesAccount{}, errors.New("the selected runtime adapter cannot provision app-local Files accounts")
 	}
-	if deployment.Release != appsetup.CloudrevePinnedVersion {
+	if !appsetup.CloudreveReleaseAdmitted(deployment.Release) {
 		return user.FilesAccount{}, errors.New("the applied Files version is outside the household provisioner contract")
 	}
 

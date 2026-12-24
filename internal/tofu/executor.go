@@ -185,6 +185,12 @@ func (e *Executor) Plan(ctx context.Context, outFile string, destroy bool) (*Res
 	return e.run(ctx, args...)
 }
 
+// PlanReplacing plans like Plan and replaces the resource at address although
+// its configuration is unchanged.
+func (e *Executor) PlanReplacing(ctx context.Context, outFile, address string) (*Result, error) {
+	return e.run(ctx, "plan", "-input=false", "-detailed-exitcode", "-replace="+address, "-out="+outFile)
+}
+
 // Apply runs tofu apply
 func (e *Executor) Apply(ctx context.Context, planFile string) (*Result, error) {
 	args := []string{"apply", "-input=false"}
