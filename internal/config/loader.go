@@ -18,6 +18,8 @@ import (
 const (
 	defaultStackSpecPath = "stack-spec.yaml"
 	stackSpecAliasPath   = "kombination.yaml"
+	// HomelabStackSpecPath is the StackSpec of a home that Homelab set up.
+	HomelabStackSpecPath = "stack-spec.v2.json"
 )
 
 // Loader handles loading configuration files
@@ -144,6 +146,20 @@ func (l *Loader) ResolveStackSpecPathForRead(path string) (string, string, bool,
 	}
 
 	return fullPath, defaultStackSpecPath, false, nil
+}
+
+// DefaultStackSpecPath is the StackSpec a command without --spec works with:
+// stack-spec.yaml, or the one Homelab wrote when the workspace holds no other.
+func (l *Loader) DefaultStackSpecPath() string {
+	for _, name := range []string{defaultStackSpecPath, stackSpecAliasPath} {
+		if _, err := os.Lstat(l.resolvePath(name)); !os.IsNotExist(err) {
+			return defaultStackSpecPath
+		}
+	}
+	if info, err := os.Lstat(l.resolvePath(HomelabStackSpecPath)); err != nil || !info.Mode().IsRegular() {
+		return defaultStackSpecPath
+	}
+	return HomelabStackSpecPath
 }
 
 // LoadDeploymentState loads the deployment state file

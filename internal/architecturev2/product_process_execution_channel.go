@@ -3,6 +3,7 @@ package architecturev2
 import (
 	"errors"
 	"fmt"
+	"os"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutorprocess"
@@ -40,7 +41,10 @@ func NewProductProcessExecutionChannelFactory(
 			ChannelRef: binding.ChannelRef, SiteRef: binding.SiteRef, NodeRef: binding.NodeRef,
 			Executable: binding.Executable, ExecutableSHA256: binding.ExecutableSHA256,
 		}
-		if err := runtimeexecutorprocess.ValidateBinding(processBinding); err != nil {
+		// Home restored on a new server has no Guard yet, and so no operations
+		// program. Its own steps do not need one; a step that does is refused
+		// when its channel is prepared, before anything runs.
+		if err := runtimeexecutorprocess.ValidateBinding(processBinding); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("process execution-channel binding %d: %w", index, err)
 		}
 		scope := [2]string{binding.SiteRef, binding.NodeRef}

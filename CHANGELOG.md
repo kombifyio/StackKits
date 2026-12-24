@@ -1,6 +1,8 @@
 # Changelog
 
 - Added: Home Assistant with kombify shows pictures and films and plays sound from the web on the players that are set up in it, when the person or the Companion asks for it. Only the named players play, and what else plays on them stays in the home. In the Home Assistant that StackKits installs, Google Cast and Sonos now find their players through the helper that listens on the home network. DLNA players have to be added by hand; the Home Assistant guide names the steps.
+- Fixed: on a home that Homelab set up, `stackkit` finds the setup file without `--spec`. Homelab writes it as `stack-spec.v2.json`, so the commands that a restore names as its next steps, `stackkit generate` and `stackkit apply`, answered "No StackKit specification is available" (platform-zfxjx0.7).
+- Fixed: the home server of a Modern Homelab (not released) starts again after `stackkit backup target restore` on a new server. `stackkit apply` refused with "verify standard process executable", because the setup names a program of the Homelab Guard, which an empty server does not have. The steps of Home do not use it; a step that needs it is still refused before anything runs. The copy also takes along the signed admissions of the link between both servers (platform-zfxjx0.7).
 - Fixed: `stackkit backup run` no longer reports a copy to the off-site store as failed while it is still beginning. The copy first read the plan of the homelab, over a minute on a slower server, and the backup run gave it 30 seconds to show itself; the copy then finished, but nobody was told. The copy now records that it has begun before it reads the plan, and a plan it cannot read is named as the reason (platform-zfxjx0.7).
 - Fixed: moving an application between the two servers of a Modern Homelab (not released) works on real servers. An application that `stackkit init` placed without a pin can be moved when its site has one enabled server. DokuWiki and other apps with links into their own image can be exported; the archive names these links and the app creates them again. An interrupted `stackkit apply` no longer blocks the return of an application, `stackkit backup transfer-serve --open-firewall` also opens the firewall of the Cloud server, and a move can be backed out on a server the application had left before (kombify-StackKits-q9rr).
 - Changed: Home Assistant with kombify answers a further spoken order in the same conversation about half a second sooner. The integration wakes the Companion for the open conversation while the person is still speaking; nothing that is said leaves the home earlier than before (platform-6760lj).
@@ -778,6 +780,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.70.1 (2026-12-24)
+
+### Fixed
+
+* a restored home finds its setup file and a Modern Home starts without the Guard program
 
 ## 0.70.0 (2026-12-24)
 

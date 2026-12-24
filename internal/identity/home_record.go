@@ -57,7 +57,7 @@ var homeRecordState = []string{
 	".stackkit/own-applications", ".stackkit/image-identity-trust.json", ".stackkit/platform.json",
 	".stackkit/paperwork/compose.yaml", ".stackkit/paperwork/auth-mode",
 	".stackkit/lifecycle", ".stackkit/service-control/desired-state.json", ".stackkit/network-watch.disabled",
-	".stackkit/fleet", ".stackkit/evidence/owner-runtime-binding.json", ".stackkit/evidence/federation-binding",
+	".stackkit/fleet", ".stackkit/evidence/owner-runtime-binding.json", ".stackkit/evidence/federation-bindings",
 	".stackkit/offline-recovery/revocations.json", ".stackkit/mcp/repair-policy.json",
 	// Which release of an application its data belongs to. Without it Apply
 	// refuses the data of Photos and Media: a wrong release would damage them.

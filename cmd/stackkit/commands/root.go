@@ -17,6 +17,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/kombifyio/stackkits/cmd/stackkit/internal/catalogcmd"
 	"github.com/kombifyio/stackkits/cmd/stackkit/user"
+	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/publicpath"
 	"github.com/kombifyio/stackkits/internal/rollout"
@@ -94,6 +95,9 @@ var rootCmd = &cobra.Command{
 	SilenceUsage: true,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		machineOutputCommandActive = commandRequestsMachineOutput(cmd)
+		if spec := cmd.Flags().Lookup("spec"); spec != nil && !spec.Changed && specFile == spec.DefValue && cmd.Name() != "init" {
+			specFile = config.NewLoader(getWorkDir()).DefaultStackSpecPath()
+		}
 		// Greeting only: root help and init. Apply prints progress instead;
 		// a second ASCII logo looks like the command hung after a restart.
 		name := cmd.Name()

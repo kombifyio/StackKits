@@ -81,7 +81,7 @@ go build -o build/stackkit-mcp ./cmd/stackkit-mcp
 | `--verbose` | `-v` | `false` | Enable verbose output. |
 | `--quiet` | `-q` | `false` | Suppress non-essential output. |
 | `--chdir` | `-C` | `.` | Change working directory before running. |
-| `--spec` | `-s` | `stack-spec.yaml` | Spec file path; `kombination.yaml` is accepted as a read alias when the default is missing. |
+| `--spec` | `-s` | `stack-spec.yaml` | Spec file path; `kombination.yaml` is accepted as a read alias when the default is missing. In a workspace with neither, a home that Homelab set up, every command except `init` uses `stack-spec.v2.json`. |
 | `--no-log` | | `false` | Disable structured deploy logging. |
 | `--progress-jsonl` | | unset | Write redacted machine-readable rollout progress JSONL to a path, or `-` for stdout. |
 | `--correlation-id` | | unset | Bind one validated caller correlation ID to the collision-resistant local rollout run and its events. |
