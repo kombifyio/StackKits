@@ -28,7 +28,10 @@ func beginOrResumeArchitectureV2Removal(workspace string, plan generationartifac
 		return nil, false, err
 	}
 	current := applicationLifecycleOperation(state, state.CurrentOperation)
-	if current != nil && (current.Status == applicationlifecycle.StatusRunning || current.Status == applicationlifecycle.StatusRecoveryRequired) {
+	// A backup that a power loss ended leaves the application as it was. The new
+	// operation records it as interrupted and still refuses while it runs.
+	endedBackup := current != nil && current.Status == applicationlifecycle.StatusRunning && current.Stage == "backup"
+	if current != nil && !endedBackup && (current.Status == applicationlifecycle.StatusRunning || current.Status == applicationlifecycle.StatusRecoveryRequired) {
 		expected := applicationlifecycle.Authority{
 			PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash,
 			LifecycleVersion: contract.Version, PackageRef: contract.PackageRef,

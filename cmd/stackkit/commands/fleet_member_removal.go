@@ -44,9 +44,9 @@ The member holds no Owner key. This grant names the member, the application,
 the plan Home last admitted the member under and whether its data is kept or
 deleted; it is valid for 15 minutes. The member runs
 "stackkit remove --workload <ref> --home-authorization <grant>" and verifies
-the grant against the Home key it pinned at fleet join. A revoked member is
-refused with member_revoked, a node Home never admitted with
-member_removal_not_admitted.`,
+the grant against the Home key it pinned at fleet join. A member whose access
+Home ended can still remove its applications and, last, its core (cloud-core).
+A node Home never admitted is refused with member_removal_not_admitted.`,
 		Example: `  # On the Foundation Node; relay member-removal.json to the Cloud host
   stackkit fleet authorize-member-removal --node cloud-edge --workload wiki --output member-removal.json`,
 		Args: cobra.NoArgs,
@@ -83,15 +83,14 @@ func runFleetAuthorizeMemberRemoval(cmd *cobra.Command, deps fleetMemberCommandD
 	}
 	// A member Home admitted but never certified has applied nothing under
 	// its member key: there is nothing it can remove.
-	pin, err := fleetmember.ReadMemberKeyPin(workspace, node)
+	// A revoked member still removes what runs on it: that is how the deletion
+	// of a Modern Homelab ends, and the grant gives access to nothing.
+	_, err = fleetmember.ReadMemberKeyPin(workspace, node)
 	if errors.Is(err, fleetmember.ErrMemberUnpinned) {
 		return fmt.Errorf("%w: node %s has no certified member key", fleetmember.ErrWorkloadRemovalNotAdmitted, node)
 	}
 	if err != nil {
 		return err
-	}
-	if pin.State == fleetmember.MemberKeyRevoked {
-		return fleetmember.ErrMemberRevoked
 	}
 	disposition := fleetmember.DataDispositionRetain
 	if options.deleteData {

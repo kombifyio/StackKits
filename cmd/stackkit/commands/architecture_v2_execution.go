@@ -1580,8 +1580,8 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 	if member && !options.memberGranted {
 		return fleetmember.ErrWorkloadRemovalRequired
 	}
-	if member && removalKind != architectureV2WorkloadRemovalStandaloneCompose {
-		return fmt.Errorf("a Cloud member removes standalone Compose applications only, not a %s workload", removalKind)
+	if member && removalKind != architectureV2WorkloadRemovalStandaloneCompose && removalKind != architectureV2WorkloadRemovalBasementCore {
+		return fmt.Errorf("a Cloud member removes standalone Compose applications and its own core only, not a %s workload", removalKind)
 	}
 	if !member && options.homeGrantPath != "" {
 		return errors.New("--home-authorization is for a Cloud member; this workspace holds its own Owner custody")
@@ -1703,7 +1703,7 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 	return nil
 }
 
-// removeBasementCoreWorkload routes the applied Core to the owner of its unit:
+// removeBasementCoreWorkload routes the applied Basement or Cloud core to the owner of its unit:
 // the native Compose project, or the OpenTofu or Terramate root that wraps it.
 func removeBasementCoreWorkload(ctx context.Context, workspace string, request workloadremoval.Request) (workloadremoval.Result, error) {
 	if len(request.Applied.RuntimeTargets) == 1 {

@@ -127,7 +127,9 @@ func defaultMemberRemovalPlacement(workspace string, options *architectureV2Exec
 	// The member evidence key certificate names the plan the member holds.
 	// Between `fleet update-plan` and `fleet import-member-key` it names the
 	// previous one and nothing the member records verifies.
-	if _, err := fleetmember.LoadMemberEvidence(workspace, time.Now().UTC()); err != nil {
+	// An expired certificate still names the plan. Home cannot renew it once it
+	// ended the member's access, and Home's grant is what allows the removal.
+	if _, err := fleetmember.LoadIssuedMemberEvidence(workspace); err != nil {
 		return fmt.Errorf("member_removal_key_not_imported: this member holds no Home-certified evidence key for the plan it holds; run `stackkit fleet import-member-key` with Home's certificate for the updated plan first: %w", err)
 	}
 	if options.localSiteRef != "" || options.localNodeRef != "" || options.localChannelRef != "" {

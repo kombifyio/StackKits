@@ -17,31 +17,62 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/pkg/workloadremoval"
 	"gopkg.in/yaml.v3"
 )
 
-const basementCoreRemovalProject = "stackkit-basement-core"
+// localCoreRemovalProfile is one closed local Core whose removal this owner
+// runs, with the Compose project and runtime directory its Apply used: the
+// Core, the Cloud Kit core, or the joined core of a Modern Homelab's
+// Cloud member.
+type localCoreRemovalProfile struct {
+	closedLocalCoreExecutionProfile
+	project     string
+	runtimeName string
+}
+
+func localCoreRemovalProfileForModule(moduleRef string) (localCoreRemovalProfile, bool) {
+	runtimeName, project, ok := NativeComposeProject(moduleRef)
+	if !ok {
+		return localCoreRemovalProfile{}, false
+	}
+	if basement, ok := basementClosedLocalCoreExecutionProfileForModule(moduleRef); ok {
+		return localCoreRemovalProfile{closedLocalCoreExecutionProfile: basement, project: project, runtimeName: runtimeName}, true
+	}
+	cloud, ok := cloudCoreProfileForModule(moduleRef)
+	if !ok {
+		return localCoreRemovalProfile{}, false
+	}
+	imageRef, imageDigest := cloud.image()
+	return localCoreRemovalProfile{closedLocalCoreExecutionProfile: closedLocalCoreExecutionProfile{
+		displayName: "Cloud core", providerRef: cloudCoreProviderRef, moduleRef: cloud.moduleRef(),
+		unitRef: cloudCoreUnitRef, workloadRef: cloudCoreWorkloadRef, outputRef: cloud.outputRef(),
+		artifactPrefix: cloud.artifactPrefix(), imageRef: imageRef, imageDigest: imageDigest,
+		maxArtifactBytes: basementCoreMaxArtifactBytes, rendererContract: cloud.contract,
+		serviceContracts: cloud.services, validateComposeArtifact: cloud.validArtifact,
+	}, project: project, runtimeName: runtimeName}, true
+}
 
 // basementCoreRemovalDocker is the closed Docker read and volume capability of
-// Basement core removal. Compose mutation goes through the Core process runner.
+// Core removal. Compose mutation goes through the Core process runner.
 type basementCoreRemovalDocker interface {
 	Run(context.Context, []string) ([]byte, error)
 }
 
-type osBasementCoreRemovalDocker struct{}
+type osBasementCoreRemovalDocker struct{ project string }
 
-func (osBasementCoreRemovalDocker) Run(ctx context.Context, args []string) ([]byte, error) {
-	if err := validateBasementCoreRemovalDockerArgs(args); err != nil {
+func (d osBasementCoreRemovalDocker) Run(ctx context.Context, args []string) ([]byte, error) {
+	if err := validateBasementCoreRemovalDockerArgs(d.project, args); err != nil {
 		return nil, err
 	}
 	return runClosedDockerCLI(ctx, args)
 }
 
-func validateBasementCoreRemovalDockerArgs(args []string) error {
-	projectFilter := "label=" + composeProjectLabel + "=" + basementCoreRemovalProject
+func validateBasementCoreRemovalDockerArgs(project string, args []string) error {
+	projectFilter := "label=" + composeProjectLabel + "=" + project
 	switch {
 	case slices.Equal(args, []string{"ps", "-aq", "--no-trunc"}),
 		slices.Equal(args, []string{"ps", "-aq", "--no-trunc", "--filter", projectFilter}),
@@ -51,13 +82,14 @@ func validateBasementCoreRemovalDockerArgs(args []string) error {
 	case len(args) == 2 && args[0] == "inspect" && validStandaloneComposeContainerID(args[1]):
 		return nil
 	case len(args) == 3 && args[0] == "volume" && (args[1] == "inspect" || args[1] == "rm") &&
-		strings.HasPrefix(args[2], basementCoreRemovalProject+"_") && validStandaloneComposeVolumeName(args[2]):
+		project != "" && strings.HasPrefix(args[2], project+"_") && validStandaloneComposeVolumeName(args[2]):
 		return nil
 	}
-	return errors.New("Basement core removal docker contract rejected the requested operation")
+	return errors.New("Core removal docker contract rejected the requested operation")
 }
 
 type basementCoreRemover struct {
+	profile     localCoreRemovalProfile
 	workspace   string
 	compose     basementCoreProcessRunner
 	docker      basementCoreRemovalDocker
@@ -86,22 +118,22 @@ const (
 )
 
 // BasementCoreRemovalUnit reports which applied unit of the closed local
-// Basement core runtime profiles the sealed target is: the native Compose
+// Core runtime profiles the sealed target is: the native Compose
 // unit, or the OpenTofu or Terramate root that wraps the same Compose project.
 // Contract hashes are checked against the verified plan by the caller and the
 // unit's artifacts by its removal owner; only this identity, never an adapter
 // name, grants the native removal capability.
 func BasementCoreRemovalUnit(target runtimeexecutor.RuntimeTarget) (string, bool) {
-	profile, ok := basementClosedLocalCoreExecutionProfileForModule(target.ModuleRef)
+	profile, ok := localCoreRemovalProfileForModule(target.ModuleRef)
 	if !ok || basementCoreRemovalTargetShape(target, profile) != nil {
 		return "", false
 	}
 	return target.UnitRef, true
 }
 
-func basementCoreRemovalTargetShape(target runtimeexecutor.RuntimeTarget, profile closedLocalCoreExecutionProfile) error {
+func basementCoreRemovalTargetShape(target runtimeexecutor.RuntimeTarget, profile localCoreRemovalProfile) error {
 	if len(target.SiteRefs) != 1 || len(target.NodeRefs) != 1 {
-		return errors.New("Basement core removal requires one exact Site and node placement")
+		return errors.New("Core removal requires one exact Site and node placement")
 	}
 	if target.OwnerKind != "module" || target.OwnerRef != profile.moduleRef || target.OwnerVersion != "" ||
 		target.ProviderRef != profile.providerRef || target.ModuleRef != profile.moduleRef ||
@@ -143,15 +175,15 @@ type BasementCoreRemovalAuthority struct {
 	Teardown func(ctx context.Context, environment []string) error
 }
 
-// RemoveBasementCoreWorkload removes an applied native Compose Basement core.
+// RemoveBasementCoreWorkload removes an applied native Compose Core.
 func RemoveBasementCoreWorkload(ctx context.Context, workspace string, request workloadremoval.Request) (workloadremoval.Result, error) {
 	if len(request.Applied.RuntimeTargets) != 1 {
-		return workloadremoval.Result{}, errors.New("Basement core removal requires exactly one applied runtime target")
+		return workloadremoval.Result{}, errors.New("Core removal requires exactly one applied runtime target")
 	}
 	target := request.Applied.RuntimeTargets[0]
-	profile, supported := basementClosedLocalCoreExecutionProfileForModule(target.ModuleRef)
+	profile, supported := localCoreRemovalProfileForModule(target.ModuleRef)
 	if !supported {
-		return workloadremoval.Result{}, errors.New("Basement core removal does not support the applied local profile")
+		return workloadremoval.Result{}, errors.New("Core removal does not support the applied local profile")
 	}
 	if err := basementCoreRemovalTargetShape(target, profile); err != nil {
 		return workloadremoval.Result{}, err
@@ -160,7 +192,7 @@ func RemoveBasementCoreWorkload(ctx context.Context, workspace string, request w
 		return workloadremoval.Result{}, fmt.Errorf("applied unit %q is not removed by the native Compose owner", target.UnitRef)
 	}
 	artifact, err := exactClosedLocalCoreArtifact(
-		request.Applied.Artifacts, target, target.ArtifactRefs[0], profile.rendererContract().ContractHash, profile,
+		request.Applied.Artifacts, target, target.ArtifactRefs[0], profile.rendererContract().ContractHash, profile.closedLocalCoreExecutionProfile,
 	)
 	if err != nil {
 		return workloadremoval.Result{}, err
@@ -170,8 +202,9 @@ func RemoveBasementCoreWorkload(ctx context.Context, workspace string, request w
 	})
 }
 
-// RemoveBasementCoreProject removes the applied Basement core Compose project
-// under one fresh Owner-signed request. Containers and project networks are
+// RemoveBasementCoreProject removes the applied Core Compose project under one
+// fresh request signed by this workspace's Owner, or on a Cloud member by its
+// member key after Home granted the removal. Containers and project networks are
 // removed; named data volumes are kept unless the signed disposition is
 // delete. Owner custody, the workspace and every other workload stay outside
 // its authority, and a workload that still uses the Core refuses removal.
@@ -179,21 +212,50 @@ func RemoveBasementCoreProject(
 	ctx context.Context, workspace string, request workloadremoval.Request, authority BasementCoreRemovalAuthority,
 ) (workloadremoval.Result, error) {
 	if strings.TrimSpace(workspace) == "" {
-		return workloadremoval.Result{}, errors.New("Basement core removal requires a workspace root")
+		return workloadremoval.Result{}, errors.New("Core removal requires a workspace root")
 	}
 	absolute, err := filepath.Abs(workspace)
 	if err != nil {
-		return workloadremoval.Result{}, errors.New("resolve Basement core removal workspace")
+		return workloadremoval.Result{}, errors.New("resolve Core removal workspace")
 	}
 	info, err := os.Lstat(absolute)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return workloadremoval.Result{}, errors.New("Basement core removal requires an existing plain workspace directory")
+		return workloadremoval.Result{}, errors.New("Core removal requires an existing plain workspace directory")
+	}
+	if len(request.Applied.RuntimeTargets) != 1 {
+		return workloadremoval.Result{}, errors.New("Core removal requires exactly one applied runtime target")
+	}
+	profile, supported := localCoreRemovalProfileForModule(request.Applied.RuntimeTargets[0].ModuleRef)
+	if !supported {
+		return workloadremoval.Result{}, errors.New("Core removal does not support the applied local profile")
+	}
+	var compose basementCoreProcessRunner = osBasementCoreProcessRunner{}
+	if profile.providerRef == cloudCoreProviderRef {
+		compose = osCloudCoreProcessRunner{}
 	}
 	return basementCoreRemover{
-		workspace: filepath.Clean(absolute), compose: osBasementCoreProcessRunner{},
-		docker: osBasementCoreRemovalDocker{}, environment: localevidence.ComposeInterpolationEnvironment,
+		profile: profile, workspace: filepath.Clean(absolute), compose: compose,
+		docker: osBasementCoreRemovalDocker{project: profile.project}, environment: localevidence.ComposeInterpolationEnvironment,
 		authority: authority,
 	}.remove(ctx, request)
+}
+
+// localCoreRemovalBinding is the placement this workspace owns: its Owner
+// custody, or on a Cloud member its member custody.
+func localCoreRemovalBinding(workspace string) (localevidence.LocalBinding, error) {
+	owner, err := localevidence.LoadOwnerCustody(workspace)
+	if err == nil {
+		return owner.Binding, nil
+	}
+	var denial *localevidence.MemberSigningDenial
+	if !errors.As(err, &denial) {
+		return localevidence.LocalBinding{}, err
+	}
+	custody, err := fleetmember.LoadCustody(workspace)
+	if err != nil {
+		return localevidence.LocalBinding{}, err
+	}
+	return custody.Binding, nil
 }
 
 func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval.Request) (result workloadremoval.Result, err error) {
@@ -209,7 +271,7 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 		err = &RemovalProgressError{Err: err, Progressed: progressed}
 	}()
 	if ctx == nil {
-		return result, errors.New("Basement core removal requires its operation context")
+		return result, errors.New("Core removal requires its operation context")
 	}
 	if err := request.ValidateAt(time.Now().UTC()); err != nil {
 		return result, err
@@ -230,43 +292,40 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 	if err != nil {
 		return result, err
 	}
-	if err := localevidence.VerifyOwnerLifecycleMutation(r.workspace, payload, localevidence.OwnerLifecycleMutationSignature{
+	if err := localevidence.VerifyLocalLifecycleMutation(r.workspace, payload, localevidence.OwnerLifecycleMutationSignature{
 		OwnerRef: request.Authorization.OwnerRef, KeyID: request.Authorization.KeyID, Value: request.Authorization.Value,
 	}); err != nil {
 		return result, fmt.Errorf("verify workload-removal Owner authorization: %w", err)
 	}
 	target := request.Applied.RuntimeTargets[0]
-	profile, supported := basementClosedLocalCoreExecutionProfileForModule(target.ModuleRef)
-	if !supported {
-		return result, errors.New("Basement core removal does not support the applied local profile")
-	}
+	profile := r.profile
 	if err := basementCoreRemovalTargetShape(target, profile); err != nil {
 		return result, err
 	}
-	owner, err := localevidence.LoadOwnerCustody(r.workspace)
+	binding, err := localCoreRemovalBinding(r.workspace)
 	if err != nil {
-		return result, fmt.Errorf("load Basement core removal owner placement: %w", err)
+		return result, fmt.Errorf("load Core removal placement: %w", err)
 	}
-	if target.SiteRefs[0] != owner.Binding.SiteRef || target.NodeRefs[0] != owner.Binding.NodeRef ||
-		target.ExecutionChannelRef != owner.Binding.ChannelRef {
-		return result, errors.New("Basement core removal target differs from this workspace's local owner placement")
+	if target.SiteRefs[0] != binding.SiteRef || target.NodeRefs[0] != binding.NodeRef ||
+		target.ExecutionChannelRef != binding.ChannelRef {
+		return result, errors.New("Core removal target differs from this workspace's local owner placement")
 	}
 	if !validCoreHostBootstrapDigest(r.authority.ArtifactDigest) || len(r.authority.Definition) == 0 {
-		return result, errors.New("Basement core removal requires the exact applied artifact")
+		return result, errors.New("Core removal requires the exact applied artifact")
 	}
 	definition := r.authority.Definition
 	bound, err := bindKopiaApplicationHostPaths(ctx, r.workspace, target.SiteRefs[0], target.NodeRefs[0], definition)
 	if err != nil {
 		return result, err
 	}
-	composePath := filepath.Join(r.workspace, ".stackkit", "runtime", "basement-core", "compose.yaml")
+	composePath := filepath.Join(r.workspace, ".stackkit", "runtime", profile.runtimeName, "compose.yaml")
 	persisted, persistedErr := readStablePrivateBasementRuntimeFile(r.workspace, composePath)
 	composeExists := persistedErr == nil
 	if persistedErr != nil && !errors.Is(persistedErr, os.ErrNotExist) {
-		return result, fmt.Errorf("verify Basement core Compose authority: %w", persistedErr)
+		return result, fmt.Errorf("verify Core Compose authority: %w", persistedErr)
 	}
 	if composeExists && !bytes.Equal(persisted, definition) && !bytes.Equal(persisted, bound) {
-		return result, errors.New("Basement core removal refuses a runtime Compose definition that differs from the applied artifact")
+		return result, errors.New("Core removal refuses a runtime Compose definition that differs from the applied artifact")
 	}
 	volumeKeys, err := basementCoreDeclaredVolumeKeys(definition)
 	if err != nil {
@@ -282,7 +341,7 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 		return result, err
 	}
 	if !composeExists && len(present) != 0 {
-		return result, errors.New("Basement core containers are present without their applied Compose definition")
+		return result, errors.New("Core containers are present without their applied Compose definition")
 	}
 	if err := r.requireNoDependentWorkload(ctx, present); err != nil {
 		return result, err
@@ -303,12 +362,12 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 		if r.authority.Teardown != nil {
 			err = r.authority.Teardown(ctx, environment)
 		} else if composeExists {
-			_, err = r.compose.Run(ctx, basementCoreComposeArgs(composePath, "down"), runtimeDir, environment)
+			_, err = r.compose.Run(ctx, append([]string{"compose", "--project-name", profile.project, "-f", composePath}, basementCoreDownArgs...), runtimeDir, environment)
 		} else {
 			err = errors.New("the applied Compose definition is absent")
 		}
 		if err != nil {
-			return result, fmt.Errorf("remove the Basement core Compose project: %w", err)
+			return result, fmt.Errorf("remove the Core Compose project: %w", err)
 		}
 	}
 	if err := r.requireProjectAbsent(ctx); err != nil {
@@ -325,8 +384,8 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 		return result, err
 	}
 	for _, name := range retained {
-		if request.DataDisposition == workloadremoval.DataDispositionDelete && slices.Contains(declaredVolumeNames(volumeKeys), name) {
-			return result, errors.New("Basement core deletion did not observe its declared data volumes absent")
+		if request.DataDisposition == workloadremoval.DataDispositionDelete && slices.Contains(r.declaredVolumeNames(volumeKeys), name) {
+			return result, errors.New("Core deletion did not observe its declared data volumes absent")
 		}
 	}
 	// The Core's MCP credentials die with the runtime that served them, so an
@@ -336,13 +395,13 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 	}
 	progressed = true
 	if err := localevidence.RemoveStackKitServerCredentials(r.workspace); err != nil {
-		return result, fmt.Errorf("remove the Basement core MCP credentials: %w", err)
+		return result, fmt.Errorf("remove the Core MCP credentials: %w", err)
 	}
 	sort.Slice(present, func(i, j int) bool { return present[i].Service < present[j].Service })
 	removed := make([]basementCoreRemovalContainer, len(present))
 	copy(removed, present)
 	observation, err := resolvedplan.CanonicalJSON(basementCoreRemovalObservation{
-		Project: basementCoreRemovalProject, WorkingDir: runtimeDir, DataDisposition: request.DataDisposition,
+		Project: profile.project, WorkingDir: runtimeDir, DataDisposition: request.DataDisposition,
 		Removed: removed, VolumesDeleted: deleted, VolumesRetained: retained,
 	})
 	if err != nil {
@@ -356,7 +415,7 @@ func (r basementCoreRemover) remove(ctx context.Context, request workloadremoval
 		RequirementID: target.RequirementID, WorkloadRef: request.WorkloadRef, InstanceRef: target.InstanceRef,
 		RuntimeOwnerRef: target.OwnerRef, ArtifactDigest: r.authority.ArtifactDigest, DataDisposition: request.DataDisposition,
 		Status: workloadremoval.StatusRemoved, ObservedState: workloadremoval.ObservedStateAbsent,
-		ObservationRef:    "removal-observation://basement-core/" + target.InstanceRef,
+		ObservationRef:    "removal-observation://" + profile.workloadRef + "/" + target.InstanceRef,
 		ObservationDigest: "sha256:" + hex.EncodeToString(sum[:]),
 	})
 }
@@ -371,12 +430,12 @@ func basementCoreDeclaredVolumeKeys(definition []byte) ([]string, error) {
 		Volumes map[string]map[string]any `yaml:"volumes"`
 	}
 	if err := yaml.Unmarshal(definition, &document); err != nil {
-		return nil, fmt.Errorf("read the Basement core Compose volumes: %w", err)
+		return nil, fmt.Errorf("read the Core Compose volumes: %w", err)
 	}
 	keys := make([]string, 0, len(document.Volumes))
 	for key, options := range document.Volumes {
 		if !basementCoreVolumeKeyPattern.MatchString(key) || len(options) != 0 {
-			return nil, errors.New("Basement core Compose declares a volume outside the closed contract")
+			return nil, errors.New("Core Compose declares a volume outside the closed contract")
 		}
 		keys = append(keys, key)
 	}
@@ -384,10 +443,10 @@ func basementCoreDeclaredVolumeKeys(definition []byte) ([]string, error) {
 	return keys, nil
 }
 
-func declaredVolumeNames(keys []string) []string {
+func (r basementCoreRemover) declaredVolumeNames(keys []string) []string {
 	names := make([]string, len(keys))
 	for index, key := range keys {
-		names[index] = basementCoreRemovalProject + "_" + key
+		names[index] = r.profile.project + "_" + key
 	}
 	return names
 }
@@ -395,9 +454,9 @@ func declaredVolumeNames(keys []string) []string {
 func (r basementCoreRemover) projectContainers(
 	ctx context.Context, runtimeDir, composePath string, services map[string]struct{},
 ) ([]basementCoreRemovalContainer, error) {
-	raw, err := r.docker.Run(ctx, []string{"ps", "-aq", "--no-trunc", "--filter", "label=" + composeProjectLabel + "=" + basementCoreRemovalProject})
+	raw, err := r.docker.Run(ctx, []string{"ps", "-aq", "--no-trunc", "--filter", "label=" + composeProjectLabel + "=" + r.profile.project})
 	if err != nil {
-		return nil, fmt.Errorf("observe the Basement core containers: %w", err)
+		return nil, fmt.Errorf("observe the Core containers: %w", err)
 	}
 	result := []basementCoreRemovalContainer{}
 	for _, id := range strings.Fields(string(raw)) {
@@ -407,16 +466,24 @@ func (r basementCoreRemover) projectContainers(
 		}
 		labels := inspected.Config.Labels
 		service := labels[composeServiceLabel]
-		if _, declared := services[service]; !declared || labels[composeProjectLabel] != basementCoreRemovalProject {
-			return nil, fmt.Errorf("Basement core project contains the undeclared component %q; removal refuses orphan cleanup", service)
+		if _, declared := services[service]; !declared || labels[composeProjectLabel] != r.profile.project {
+			return nil, fmt.Errorf("Core project contains the undeclared component %q; removal refuses orphan cleanup", service)
 		}
 		if workingDir := labels[composeWorkingDirLabel]; workingDir == "" || filepath.Clean(workingDir) != filepath.Clean(runtimeDir) ||
-			!composeConfigFilesExact(labels[composeConfigFilesLabel], composePath) {
-			return nil, errors.New("Basement core container is not bound to this workspace's applied Compose definition")
+			(!composeConfigFilesExact(labels[composeConfigFilesLabel], composePath) &&
+				!cloudSessionConfigFilesExact(r.profile.project, service, labels[composeConfigFilesLabel], runtimeDir, composePath)) {
+			return nil, errors.New("Core container is not bound to this workspace's applied Compose definition")
 		}
 		result = append(result, basementCoreRemovalContainer{Service: service, ID: id})
 	}
 	return result, nil
+}
+
+// cloudSessionConfigFilesExact admits the two components of a Cloud Kit core
+// that CloudSessionRuntime.Activate starts with its session overlay.
+func cloudSessionConfigFilesExact(project, service, raw, runtimeDir, composePath string) bool {
+	return project == "stackkit-"+cloudStandaloneCoreRuntimeName && (service == "tinyauth" || service == "hub") &&
+		raw == composePath+","+filepath.Join(runtimeDir, filepath.Base(localevidence.CloudSessionOverlayPath))
 }
 
 func (r basementCoreRemover) inspectContainer(ctx context.Context, id string) (dockerContainerInspect, error) {
@@ -437,7 +504,7 @@ func (r basementCoreRemover) inspectContainer(ctx context.Context, id string) (d
 func (r basementCoreRemover) requireNoDependentWorkload(ctx context.Context, own []basementCoreRemovalContainer) error {
 	raw, err := r.docker.Run(ctx, []string{"ps", "-aq", "--no-trunc"})
 	if err != nil {
-		return fmt.Errorf("observe StackKits workloads beside the Basement core: %w", err)
+		return fmt.Errorf("observe StackKits workloads beside the Core: %w", err)
 	}
 	ownIDs := map[string]struct{}{}
 	for _, container := range own {
@@ -453,29 +520,29 @@ func (r basementCoreRemover) requireNoDependentWorkload(ctx context.Context, own
 			return err
 		}
 		project := inspected.Config.Labels[composeProjectLabel]
-		if strings.HasPrefix(project, "stackkit-") && project != basementCoreRemovalProject {
+		if strings.HasPrefix(project, "stackkit-") && project != r.profile.project {
 			dependents = append(dependents, project)
 		}
 	}
 	if len(dependents) != 0 {
 		sort.Strings(dependents)
-		return fmt.Errorf("Basement core removal requires its dependent workloads removed first: %s", strings.Join(slices.Compact(dependents), ", "))
+		return fmt.Errorf("Core removal requires its dependent workloads removed first: %s", strings.Join(slices.Compact(dependents), ", "))
 	}
 	return nil
 }
 
 func (r basementCoreRemover) projectNetworks(ctx context.Context) ([]string, error) {
-	raw, err := r.docker.Run(ctx, []string{"network", "ls", "--filter", "label=" + composeProjectLabel + "=" + basementCoreRemovalProject, "--format", "{{.Name}}"})
+	raw, err := r.docker.Run(ctx, []string{"network", "ls", "--filter", "label=" + composeProjectLabel + "=" + r.profile.project, "--format", "{{.Name}}"})
 	if err != nil {
-		return nil, fmt.Errorf("observe the Basement core networks: %w", err)
+		return nil, fmt.Errorf("observe the Core networks: %w", err)
 	}
 	return strings.Fields(string(raw)), nil
 }
 
 func (r basementCoreRemover) projectVolumes(ctx context.Context) ([]string, error) {
-	raw, err := r.docker.Run(ctx, []string{"volume", "ls", "--filter", "label=" + composeProjectLabel + "=" + basementCoreRemovalProject, "--format", "{{.Name}}"})
+	raw, err := r.docker.Run(ctx, []string{"volume", "ls", "--filter", "label=" + composeProjectLabel + "=" + r.profile.project, "--format", "{{.Name}}"})
 	if err != nil {
-		return nil, fmt.Errorf("observe the Basement core data volumes: %w", err)
+		return nil, fmt.Errorf("observe the Core data volumes: %w", err)
 	}
 	names := strings.Fields(string(raw))
 	sort.Strings(names)
@@ -483,19 +550,19 @@ func (r basementCoreRemover) projectVolumes(ctx context.Context) ([]string, erro
 }
 
 func (r basementCoreRemover) requireProjectAbsent(ctx context.Context) error {
-	raw, err := r.docker.Run(ctx, []string{"ps", "-aq", "--no-trunc", "--filter", "label=" + composeProjectLabel + "=" + basementCoreRemovalProject})
+	raw, err := r.docker.Run(ctx, []string{"ps", "-aq", "--no-trunc", "--filter", "label=" + composeProjectLabel + "=" + r.profile.project})
 	if err != nil {
-		return fmt.Errorf("observe Basement core absence: %w", err)
+		return fmt.Errorf("observe Core absence: %w", err)
 	}
 	if len(strings.Fields(string(raw))) != 0 {
-		return errors.New("Basement core containers are still present after removal")
+		return errors.New("Core containers are still present after removal")
 	}
 	networks, err := r.projectNetworks(ctx)
 	if err != nil {
 		return err
 	}
 	if len(networks) != 0 {
-		return errors.New("Basement core networks are still present after removal")
+		return errors.New("Core networks are still present after removal")
 	}
 	return nil
 }
@@ -509,29 +576,29 @@ func (r basementCoreRemover) deleteDeclaredVolumes(
 	}
 	deleted := []string{}
 	for _, key := range keys {
-		name := basementCoreRemovalProject + "_" + key
+		name := r.profile.project + "_" + key
 		if !slices.Contains(existing, name) {
 			continue
 		}
 		raw, err := r.docker.Run(ctx, []string{"volume", "inspect", name})
 		if err != nil {
-			return nil, fmt.Errorf("inspect Basement core volume %q: %w", key, err)
+			return nil, fmt.Errorf("inspect Core volume %q: %w", key, err)
 		}
 		var inspected []dockerVolumeInspect
 		if json.Unmarshal(raw, &inspected) != nil || len(inspected) != 1 {
-			return nil, fmt.Errorf("Basement core volume %q observation is ambiguous", key)
+			return nil, fmt.Errorf("Core volume %q observation is ambiguous", key)
 		}
 		volume := inspected[0]
 		if volume.Name != name || volume.Driver != "local" || volume.Scope != "local" || len(volume.Options) != 0 ||
-			volume.Labels[composeProjectLabel] != basementCoreRemovalProject || volume.Labels[composeVolumeLabel] != key {
-			return nil, fmt.Errorf("Basement core volume %q differs from the applied project", key)
+			volume.Labels[composeProjectLabel] != r.profile.project || volume.Labels[composeVolumeLabel] != key {
+			return nil, fmt.Errorf("Core volume %q differs from the applied project", key)
 		}
 		if err := fresh(); err != nil {
 			return nil, err
 		}
 		*progressed = true
 		if _, err := r.docker.Run(ctx, []string{"volume", "rm", name}); err != nil {
-			return nil, fmt.Errorf("delete Basement core volume %q: %w", key, err)
+			return nil, fmt.Errorf("delete Core volume %q: %w", key, err)
 		}
 		deleted = append(deleted, name)
 	}

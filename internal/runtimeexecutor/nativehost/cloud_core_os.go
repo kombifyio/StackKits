@@ -528,7 +528,7 @@ func validCloudCoreComposeArgs(args []string, directory string) bool {
 		return false
 	}
 	operation := args[5:]
-	for _, allowed := range [][]string{{"up", "-d"}, {"ps", "--all", "--format", "json"}, {"config", "--format", "json"}, cloudCoreRecreateServerArgs} {
+	for _, allowed := range [][]string{{"up", "-d"}, {"ps", "--all", "--format", "json"}, {"config", "--format", "json"}, cloudCoreRecreateServerArgs, basementCoreDownArgs} {
 		if slices.Equal(operation, allowed) {
 			return true
 		}

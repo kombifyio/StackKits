@@ -87,11 +87,11 @@ func requireArchitectureV2BasementCoreRemovalCapability(plan generationartifact.
 			continue
 		}
 		if module.ContractHash != target.ModuleContractHash || module.ProviderRef != target.ProviderRef {
-			return errors.New("Basement core removal module differs from the verified plan")
+			return errors.New("Core removal module differs from the verified plan")
 		}
 		return nil
 	}
-	return errors.New("Basement core removal module is absent from the verified plan")
+	return errors.New("Core removal module is absent from the verified plan")
 }
 
 func architectureV2MarketplaceRemovalTarget(target runtimeexecutor.RuntimeTarget) bool {

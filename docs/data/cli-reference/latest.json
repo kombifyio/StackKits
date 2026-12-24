@@ -6760,7 +6760,7 @@
       "group": "reference",
       "usage": "stackkit fleet authorize-member-removal [flags]",
       "short": "Owner-sign the removal of one application from a Cloud member",
-      "description": "Sign, on the Foundation Node, Home's approval to remove one application\nfrom a Cloud member.\n\nThe member holds no Owner key. This grant names the member, the application,\nthe plan Home last admitted the member under and whether its data is kept or\ndeleted; it is valid for 15 minutes. The member runs\n\"stackkit remove --workload <ref> --home-authorization <grant>\" and verifies\nthe grant against the Home key it pinned at fleet join. A revoked member is\nrefused with member_revoked, a node Home never admitted with\nmember_removal_not_admitted.",
+      "description": "Sign, on the Foundation Node, Home's approval to remove one application\nfrom a Cloud member.\n\nThe member holds no Owner key. This grant names the member, the application,\nthe plan Home last admitted the member under and whether its data is kept or\ndeleted; it is valid for 15 minutes. The member runs\n\"stackkit remove --workload <ref> --home-authorization <grant>\" and verifies\nthe grant against the Home key it pinned at fleet join. A member whose access\nHome ended can still remove its applications and, last, its core (cloud-core).\nA node Home never admitted is refused with member_removal_not_admitted.",
       "runnable": true,
       "examples": [
         {
