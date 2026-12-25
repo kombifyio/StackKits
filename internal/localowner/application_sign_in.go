@@ -244,7 +244,7 @@ func (s *Service) EnsureJoinedApplicationOIDCClient(ctx context.Context, serverR
 	clientID := JoinedApplicationClientIDPrefix(serverRef) + workloadRef
 	desired := pocketid.RegisterClientRequest{
 		ID: clientID, Name: request.Name, CallbackURLs: callbackURLs,
-		IsPublic: request.Public, PkceEnabled: true, IsGroupRestricted: true,
+		IsPublic: request.Public, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
 	}
 	if request.Audience != nil {
 		if desired.Description, err = applicationAudienceDescription(*request.Audience); err != nil {

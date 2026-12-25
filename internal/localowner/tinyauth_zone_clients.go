@@ -32,7 +32,7 @@ func (request TinyAuthZoneClientRequest) desired() (pocketid.RegisterClientReque
 	name := tinyAuthClientName + " " + strings.TrimPrefix(strings.TrimSuffix(request.CallbackURL, "/api/oauth/callback/pocketid"), "https://")
 	return pocketid.RegisterClientRequest{
 		ID: request.ClientID, Name: name, CallbackURLs: []string{request.CallbackURL},
-		IsPublic: false, PkceEnabled: true, IsGroupRestricted: true,
+		IsPublic: false, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
 	}, nil
 }
 
@@ -82,7 +82,7 @@ func (s *Service) EnsureTinyAuthZoneClient(ctx context.Context, request TinyAuth
 		return errors.New("localowner: Pocket ID owned-zone TinyAuth client readback failed")
 	default:
 		if existing.Name != desired.Name || !slices.Equal(existing.CallbackURLs, desired.CallbackURLs) ||
-			existing.IsPublic || !existing.PkceEnabled || !existing.IsGroupRestricted {
+			existing.IsPublic || !existing.PkceEnabled || !existing.IsGroupRestricted || !existing.SkipConsent {
 			updater, ok := client.(oidcClientUpdater)
 			if !ok {
 				return errors.New("localowner: Pocket ID owned-zone TinyAuth client differs and cannot be converged")

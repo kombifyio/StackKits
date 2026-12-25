@@ -68,7 +68,7 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 			}
 		}
 		if backupRunScheduled {
-			// Taking a change back has limits of its own.
+			// Settling a change has limits of its own.
 			localbackupschedule.LimitRun()
 		}
 		// A repository or schedule that did not follow the last Apply or upgrade
@@ -125,7 +125,7 @@ type nativeBackupScheduleStatus struct {
 	Timer                *localbackupschedule.UnitStatus    `json:"timer,omitempty"`
 	State                string                             `json:"state"`
 	Reason               string                             `json:"reason,omitempty"`
-	// ChangeReturn is the last interrupted change a backup took back, or tried to.
+	// ChangeReturn is the last interrupted change a backup settled, or tried to.
 	ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
 }
 

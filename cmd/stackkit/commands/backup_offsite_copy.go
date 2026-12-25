@@ -88,7 +88,7 @@ type backupRunResult struct {
 	backuplifecycle.SnapshotAnchor
 	Offsite *offsiteCopyOutcome    `json:"offsite,omitempty"`
 	Warning *retainedBackupWarning `json:"warning,omitempty"`
-	// ChangeReturn is the interrupted change this run took back first.
+	// ChangeReturn is the interrupted change this run settled first.
 	ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
 }
 

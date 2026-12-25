@@ -71,6 +71,7 @@ func recoverOpenedPublicUpgrade(
 	defer func() { returnErr = errors.Join(returnErr, mutation.Close()) }()
 	result.Rollback.RecoverySnapshotID = record.Checkpoint.ExecutorStateSnapshotID
 	result.Rollback.PriorReleaseVersion = record.Prior.Version
+	result.Target.ReleaseVersion = record.Target.Version
 
 	switch record.Status {
 	case lifecyclemutation.StatusRecovered:

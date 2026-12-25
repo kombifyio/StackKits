@@ -68,7 +68,7 @@ func (s *Service) stepUpTrust(ctx context.Context, origin string, create bool) (
 	if create && errors.Is(err, pocketid.ErrNotFound) {
 		registered, err = client.RegisterOIDCClient(ctx, pocketid.RegisterClientRequest{
 			ID: StepUpClientID, Name: "StackKits Owner action approval", CallbackURLs: []string{origin + StepUpCallbackPath},
-			IsPublic: false, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true,
+			IsPublic: false, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
 		})
 		if err != nil {
 			return StepUpTrust{}, ErrStepUpRejected
@@ -90,6 +90,11 @@ func (s *Service) stepUpTrust(ctx context.Context, origin string, create bool) (
 		!registered.PkceEnabled || !registered.RequiresReauthentication || !registered.IsGroupRestricted ||
 		!slices.Equal(registered.CallbackURLs, []string{origin + StepUpCallbackPath}) {
 		return StepUpTrust{}, ErrStepUpRejected
+	}
+	if create {
+		if registered, err = withoutConsentPage(ctx, client, registered); err != nil || registered == nil {
+			return StepUpTrust{}, ErrStepUpRejected
+		}
 	}
 	if _, secretErr := readStepUpSecret(s.workspaceRoot); secretErr != nil {
 		if !create || !errors.Is(secretErr, os.ErrNotExist) {

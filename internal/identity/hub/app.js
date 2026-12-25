@@ -190,7 +190,7 @@ async function finishSignIn() {
   if (flow.action === 'enroll') return submitEnrollment(flow, idToken);
   if (flow.action === 'renew') {
     await renew(idToken, flow.jti);
-    if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state);
+    if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state, flow.then.launch.page);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
     if (flow.then && flow.then.appOidc) return startAppOidcSession(flow.then.appOidc.host, flow.then.appOidc.name);
     return status(copy.passkeyConfirmed);
@@ -350,7 +350,10 @@ async function openWaitingService() {
 // The Access Gate sent this browser here for one URL of the homelab. The Hub
 // signs a 60 second launch proof with the device key for exactly that host;
 // the Gate exchanges it for a session of this browser on that host.
-async function launchInto(target, state) {
+// The browser carries the part behind # through the Gate's redirects, never the
+// Gate itself, so the Hub hands it on: it names the page inside the service.
+async function launchInto(target, state, page = '') {
+  if (!/^#\/[^\s]*$/.test(page)) page = '';
   const url = new URL(target);
   if (url.protocol !== 'https:' || url.port !== '' || !servedHost(url.hostname)) {
     throw new Error(copy.notYourService);
@@ -360,19 +363,19 @@ async function launchInto(target, state) {
     config.kombifyLaunchHosts.includes(url.hostname);
   pendingKombifyLaunch = canKombify ? { host: url.hostname, target, state } : null;
   if (!await stored('credential')) {
-    await stored('service', { target, at: Date.now() });
+    await stored('service', { target: target + page, at: Date.now() });
     await render();
     if (!$('#connect').hidden) status(copy.connectFirst + ' ' + url.hostname);
     return;
   }
-  afterVerification = { launch: { target, state } };
+  afterVerification = { launch: { target, state, page } };
   const credential = await currentCredential();
   const launchURL = 'https://' + url.host + '/.well-known/stackkit/launch';
   const pair = await deviceKey();
   const proof = await signJWT(pair, { typ: 'stackkit-launch+jwt', alg: 'ES256', jwk: await publicJWK(pair) },
     { jti: random(), htm: 'GET', htu: launchURL, iat: Math.floor(homeNow() / 1000), ath: await sha256(credential.credential), state, target });
   status(copy.opening + ' ' + url.hostname + ' …');
-  location.replace(launchURL + '?' + new URLSearchParams({ state, target, credential: credential.credential, proof }).toString());
+  location.replace(launchURL + '?' + new URLSearchParams({ state, target, credential: credential.credential, proof }).toString() + page);
 }
 
 // ---- kombify-account sign-in (D-2026-12-16-08, user-tier forward-auth) ----
@@ -572,8 +575,8 @@ const messages = {
     fromAway: "From outside:",
     notAtHome: "This device did not reach your home network. Join your Wi-Fi at home and tap the button again.",
     reachTitle: "Ways to your services",
-    reachHome: "At home",
-    reachAway: "Away",
+    reachHome: "Home network",
+    reachAway: "Internet",
     reachLast: "last request",
     reachNone: "no request since",
     reachPeople: "People and groups",
@@ -694,8 +697,8 @@ const messages = {
     fromAway: "Von unterwegs:",
     notAtHome: "Dieses Gerät hat dein Heimnetz nicht erreicht. Geh zuhause ins WLAN und tippe noch einmal auf den Knopf.",
     reachTitle: "Wege zu deinen Diensten",
-    reachHome: "Zuhause",
-    reachAway: "Unterwegs",
+    reachHome: "Heimnetz",
+    reachAway: "Internet",
     reachLast: "letzte Anfrage",
     reachNone: "keine Anfrage seit",
     reachPeople: "Personen und Gruppen",
@@ -816,8 +819,8 @@ const messages = {
     fromAway: "De l’extérieur :",
     notAtHome: "Cet appareil n’a pas atteint votre réseau domestique. Rejoignez votre Wi-Fi à la maison et touchez à nouveau le bouton.",
     reachTitle: "Accès à vos services",
-    reachHome: "À la maison",
-    reachAway: "À l’extérieur",
+    reachHome: "Réseau de la maison",
+    reachAway: "Internet",
     reachLast: "dernière requête",
     reachNone: "aucune requête depuis le",
     reachPeople: "Personnes et groupes",
@@ -938,8 +941,8 @@ const messages = {
     fromAway: "Desde fuera:",
     notAtHome: "Este dispositivo no llegó a la red de tu casa. Únete a tu wifi en casa y toca el botón otra vez.",
     reachTitle: "Accesos a tus servicios",
-    reachHome: "En casa",
-    reachAway: "Fuera de casa",
+    reachHome: "Red de casa",
+    reachAway: "Internet",
     reachLast: "última solicitud",
     reachNone: "sin solicitudes desde",
     reachPeople: "Personas y grupos",
@@ -1060,8 +1063,8 @@ const messages = {
     fromAway: "من الخارج:",
     notAtHome: "لم يصل هذا الجهاز إلى شبكة منزلك. اتصل بشبكة Wi-Fi في المنزل واضغط الزر مرة أخرى.",
     reachTitle: "طرق الوصول إلى خدماتك",
-    reachHome: "في المنزل",
-    reachAway: "خارج المنزل",
+    reachHome: "شبكة المنزل",
+    reachAway: "الإنترنت",
     reachLast: "آخر طلب",
     reachNone: "لا طلبات منذ",
     reachPeople: "الأشخاص والمجموعات",
@@ -1182,8 +1185,8 @@ const messages = {
     fromAway: "बाहर से:",
     notAtHome: "यह डिवाइस आपके घर के नेटवर्क तक नहीं पहुँचा। घर के Wi-Fi से जुड़ें और बटन फिर दबाएँ।",
     reachTitle: "आपकी सेवाओं तक के रास्ते",
-    reachHome: "घर पर",
-    reachAway: "घर से बाहर",
+    reachHome: "घर का नेटवर्क",
+    reachAway: "इंटरनेट",
     reachLast: "पिछला अनुरोध",
     reachNone: "तब से कोई अनुरोध नहीं:",
     reachPeople: "लोग और समूह",
@@ -1304,8 +1307,8 @@ const messages = {
     fromAway: "在外面：",
     notAtHome: "此设备没有连到你的家庭网络。请在家连上 Wi-Fi，然后再点按按钮。",
     reachTitle: "访问服务的途径",
-    reachHome: "在家",
-    reachAway: "外出",
+    reachHome: "家庭网络",
+    reachAway: "互联网",
     reachLast: "上次请求",
     reachNone: "自此无请求：",
     reachPeople: "成员和群组",
@@ -1576,6 +1579,10 @@ function appIcon(service) {
   icon.append(path);
   return icon;
 }
+// The vault asks for an e-mail address first. Its web vault goes straight to the
+// home's sign-in when the address carries an identifier, and Vaultwarden, which
+// has one sign-in only, uses this one for it.
+const servicePages = { vault: '#/sso?identifier=00000000-01DC-01DC-01DC-000000000000' };
 function showApps(apps) {
   const entries = (Array.isArray(apps) ? apps : [])
     .filter(app => typeof app.service === 'string' && typeof app.path === 'string' && app.path.startsWith('/') && serviceOrigin(app.host))
@@ -1587,7 +1594,7 @@ function showApps(apps) {
     // An app the Gate refuses on this way in stays visible and says why.
     const tile = document.createElement(app.open === true ? 'a' : 'div');
     if (app.open === true) {
-      tile.href = serviceOrigin(app.host) + app.path;
+      tile.href = serviceOrigin(app.host) + app.path + (servicePages[app.service] || '');
       tile.rel = 'noreferrer';
     }
     const name = document.createElement('strong');
@@ -1795,8 +1802,9 @@ async function render() {
   clearTimeout(approvalTimer);
   if (config?.firstDevice) {
     $('#connect-hint').textContent = copy.connectHintFirst;
-    $('#connect-setup')?.setAttribute('hidden', '');
   }
+  // Only names that work at home alone need the two steps on a device.
+  $('#connect-setup').hidden = config?.clientSetup !== true || config.firstDevice === true;
   clearServices();
   const view = serviceView.signal;
   let credential = await stored('credential');
@@ -1924,7 +1932,7 @@ async function start() {
   if (location.hash.startsWith('#home=')) return finishAtHome(location.hash.slice('#home='.length));
   if (location.pathname === '/device/launch') {
     const params = new URLSearchParams(location.search);
-    return launchInto(params.get('target') || '', params.get('state') || '');
+    return launchInto(params.get('target') || '', params.get('state') || '', location.hash);
   }
   await render();
 }

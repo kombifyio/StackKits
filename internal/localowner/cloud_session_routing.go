@@ -9,6 +9,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/addressplan"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/pocketid"
 )
 
 type CloudSessionRuntime interface {
@@ -112,7 +113,7 @@ func (s *Service) TransitionCloudSessionRoutes(ctx context.Context, specPath str
 			Version: "stackkit.cloud-session-routing/v1",
 			Phase:   "prepared", SpecPath: specPath, BeforeSpec: raw, AfterSpec: after, Before: beforeTopology, After: afterTopology,
 			CloudDigest: localevidence.SessionRoutingValueDigest(cloud), BindingDigest: localevidence.SessionRoutingValueDigest(tinyAuth), OwnerDigest: localevidence.OwnerRuntimeBindingDigest(binding),
-			ClientPolicyDigest: localevidence.SessionRoutingValueDigest(policy.Settings()), OwnerPasskeysDigest: localevidence.SessionRoutingValueDigest(credentialIDs(credentials)),
+			ClientPolicyDigest: sessionClientPolicyDigest(policy.Settings()), OwnerPasskeysDigest: localevidence.SessionRoutingValueDigest(credentialIDs(credentials)),
 			SourceDigest: capture.SourceDigest, OverlayDigest: capture.OverlayDigest, Containers: capture.Containers, Migration: capture.Migration,
 		}
 		if err := localevidence.SaveCloudSessionRouting(s.workspaceRoot, state); err != nil {
@@ -165,7 +166,7 @@ func (s *Service) TransitionCloudSessionRoutes(ctx context.Context, specPath str
 		return state, errors.New("cloud_session_client_drift: callback is neither the original nor intended value")
 	}
 	settings.CallbackURLs = []string{oldCallback}
-	if localevidence.SessionRoutingValueDigest(settings) != state.ClientPolicyDigest {
+	if sessionClientPolicyDigest(settings) != state.ClientPolicyDigest {
 		return state, errors.New("cloud_session_client_drift: non-routing client policy changed")
 	}
 	if err := tinyAuthBindingDiagnostic(policy, nil, tinyAuth, owner, policy.CallbackURLs[0], groups, true); err != nil {
@@ -190,7 +191,7 @@ func (s *Service) TransitionCloudSessionRoutes(ctx context.Context, specPath str
 	}
 	settings = policy.Settings()
 	settings.CallbackURLs = []string{oldCallback}
-	if !slices.Equal(policy.CallbackURLs, []string{newCallback}) || localevidence.SessionRoutingValueDigest(settings) != state.ClientPolicyDigest || tinyAuthBindingDiagnostic(policy, nil, tinyAuth, owner, newCallback, groups, true) != nil {
+	if !slices.Equal(policy.CallbackURLs, []string{newCallback}) || sessionClientPolicyDigest(settings) != state.ClientPolicyDigest || tinyAuthBindingDiagnostic(policy, nil, tinyAuth, owner, newCallback, groups, true) != nil {
 		return state, errors.New("cloud_session_client_drift: callback-only update did not preserve policy")
 	}
 	if state.Phase == "prepared" {
@@ -220,4 +221,12 @@ func (s *Service) TransitionCloudSessionRoutes(ctx context.Context, specPath str
 		return state, err
 	}
 	return localevidence.LoadCloudSessionRouting(s.workspaceRoot)
+}
+
+// sessionClientPolicyDigest pins the client settings a routing change must not
+// alter. Whether the client shows a consent page is not one of them: an apply in
+// between takes that page off.
+func sessionClientPolicyDigest(settings pocketid.RegisterClientRequest) string {
+	settings.SkipConsent = false
+	return localevidence.SessionRoutingValueDigest(settings)
 }

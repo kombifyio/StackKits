@@ -52,7 +52,7 @@ func (s *Service) AbortCloudSessionRoutes(ctx context.Context, specPath string, 
 	}
 	settings := policy.Settings()
 	settings.CallbackURLs = []string{oldCallback}
-	if localevidence.SessionRoutingValueDigest(settings) != state.ClientPolicyDigest {
+	if sessionClientPolicyDigest(settings) != state.ClientPolicyDigest {
 		return state, errors.New("cloud_session_client_drift: abort refuses non-routing client drift")
 	}
 	if state.Phase != "aborted" {
@@ -78,7 +78,7 @@ func (s *Service) AbortCloudSessionRoutes(ctx context.Context, specPath string, 
 		}
 	}
 	readback, err := client.GetOIDCClient(ctx, policy.ID)
-	if err != nil || readback == nil || localevidence.SessionRoutingValueDigest(readback.Settings()) != state.ClientPolicyDigest {
+	if err != nil || readback == nil || sessionClientPolicyDigest(readback.Settings()) != state.ClientPolicyDigest {
 		return state, errors.New("cloud_session_client_drift: original callback and policy readback failed")
 	}
 	groups, err := exactRequiredGroupIDs(ctx, client)

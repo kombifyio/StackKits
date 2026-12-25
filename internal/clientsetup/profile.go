@@ -53,6 +53,12 @@ func loadPublic(root string) (Profile, error) {
 	return build(authority.IdentityDomain, authority.IdentitySignInHost, authority.LANSiteAddress, []byte(authority.StepCARootCertificatePEM))
 }
 
+// Offered reports whether this homelab has a client setup page.
+func Offered(root string) bool {
+	_, err := loadPublic(root)
+	return err == nil
+}
+
 func URL(address string) string {
 	return "http://" + net.JoinHostPort(address, "80") + Path
 }

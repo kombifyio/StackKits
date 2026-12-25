@@ -133,12 +133,15 @@ var backupRunCmd = &cobra.Command{
 	Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 	Args:        cobra.NoArgs,
 	Long: `Take a snapshot of this homelab now.
-An Advanced change set, repair or rollback that was interrupted would refuse
-every snapshot. When nothing works on it any more, the run takes it back first,
-like the next Advanced command would: services and settings return to its
-checkpoint and the live data stay. A backup tries that once per change and only
-within seven days of its last step; later runs refuse and name the command that
-helps. An interrupted upgrade is not touched.`,
+A change set, repair, rollback or upgrade that was interrupted would refuse
+every snapshot. When nothing works on it any more, the run settles it first and
+keeps the live data. It takes an Advanced change back, and an upgrade that
+stopped before its Apply: services and settings return to the checkpoint. An
+upgrade whose Apply had begun is finished with the release the owner approved;
+when that does not pass its checks, the homelab stays as it is until the owner
+decides. A backup tries that once per change and only within seven days of its
+last step; later runs refuse and name the command that helps. An upgrade whose
+return to the earlier data had begun is not touched.`,
 	Example: `  # Take a snapshot now; data.id in the JSON result is the snapshot anchor ID for backup restore
   stackkit backup run --json
 

@@ -17,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
+	"github.com/kombifyio/stackkits/internal/originca"
 )
 
 // hostPublicRootBundles are the Linux system CA bundle locations Go itself
@@ -32,8 +33,10 @@ var hostPublicRootBundles = []string{
 }
 
 // homeIdentityCABundle concatenates the host's public roots with the home CA
-// root (Basement). A Cloud node has no home CA; its identity route uses public
-// TLS, so the public roots alone suffice.
+// root (Basement). A Cloud node has no home CA: its identity route uses public
+// TLS, or, on a managed kombify.me home, the delivered Cloudflare origin
+// certificate. No public root signs that one, and an application reaches the
+// identity route inside the server, so it needs that root as well (ADR-0047).
 func homeIdentityCABundle(workspace string) ([]byte, error) {
 	var bundle bytes.Buffer
 	for _, path := range hostPublicRootBundles {
@@ -53,6 +56,9 @@ func homeIdentityCABundle(workspace string) ([]byte, error) {
 	case errors.Is(err, localevidence.ErrBasementRuntimeCustodyMissing):
 	default:
 		return nil, fmt.Errorf("read the home CA root for application trust: %w", err)
+	}
+	if originca.Installed(workspace) {
+		bundle.Write(originca.RootPEM())
 	}
 	if bundle.Len() == 0 {
 		return nil, errors.New("no public or home CA roots are available for application trust")

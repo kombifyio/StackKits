@@ -351,6 +351,14 @@ func Covers(workspace, host string) bool {
 	return ok && covers(current, host)
 }
 
+// Installed reports whether the router of this home serves an origin
+// certificate. Who asks that router from inside the server, and not through
+// Cloudflare, then has to trust RootPEM.
+func Installed(workspace string) bool {
+	current, ok := loadState(workspace)
+	return ok && len(current.Hosts) > 0
+}
+
 func loadState(workspace string) (state, bool) {
 	raw, err := os.ReadFile(filepath.Join(CustodyDir(workspace), stateName)) // #nosec G304 -- fixed custody path
 	if err != nil {

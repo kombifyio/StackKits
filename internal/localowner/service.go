@@ -699,7 +699,7 @@ func (s *Service) ensureTinyAuthPocketIDBinding(
 		oidcClient, err = client.RegisterOIDCClient(ctx, pocketid.RegisterClientRequest{
 			ID: localevidence.TinyAuthPocketIDClientID, Name: tinyAuthClientName,
 			CallbackURLs: []string{callbackURL},
-			IsPublic:     false, PkceEnabled: true, IsGroupRestricted: true,
+			IsPublic:     false, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
 		})
 		if err == nil && oidcClient != nil {
 			secret = oidcClient.Secret
@@ -709,14 +709,14 @@ func (s *Service) ensureTinyAuthPocketIDBinding(
 			return errors.New("localowner: PocketID TinyAuth client identity differs")
 		}
 		if oidcClient.Name != tinyAuthClientName || !slices.Equal(oidcClient.CallbackURLs, []string{callbackURL}) ||
-			oidcClient.IsPublic || !oidcClient.PkceEnabled || !oidcClient.IsGroupRestricted {
+			oidcClient.IsPublic || !oidcClient.PkceEnabled || !oidcClient.IsGroupRestricted || !oidcClient.SkipConsent {
 			updater, ok := client.(oidcClientUpdater)
 			if !ok {
 				return errors.New("localowner: PocketID TinyAuth client differs and cannot be converged")
 			}
 			oidcClient, err = updater.UpdateOIDCClient(ctx, localevidence.TinyAuthPocketIDClientID, pocketid.RegisterClientRequest{
 				Name: tinyAuthClientName, CallbackURLs: []string{callbackURL},
-				IsPublic: false, PkceEnabled: true, IsGroupRestricted: true,
+				IsPublic: false, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
 			})
 		}
 		if err != nil {
@@ -744,6 +744,9 @@ func (s *Service) ensureTinyAuthPocketIDBinding(
 	return s.verifyTinyAuthPocketIDBinding(ctx, client, owner, groupIDs)
 }
 
+// convergeTinyAuthPKCE gives the exact client of an earlier release PKCE and
+// lets the home's own sign-in pass without a consent page. Any other client is
+// left for the verification to refuse.
 func (s *Service) convergeTinyAuthPKCE(ctx context.Context, client pocketIDOwnerClient, groupIDs []string) error {
 	binding, err := localevidence.LoadBasementTinyAuthPocketIDBinding(s.workspaceRoot)
 	if err != nil {
@@ -754,7 +757,7 @@ func (s *Service) convergeTinyAuthPKCE(ctx context.Context, client pocketIDOwner
 		return err
 	}
 	current, err := client.GetOIDCClient(ctx, binding.ClientID)
-	if err != nil || current == nil || current.PkceEnabled {
+	if err != nil || current == nil || (current.PkceEnabled && current.SkipConsent) {
 		return nil
 	}
 	if current.ID != localevidence.TinyAuthPocketIDClientID || current.Name != tinyAuthClientName ||
@@ -768,7 +771,7 @@ func (s *Service) convergeTinyAuthPKCE(ctx context.Context, client pocketIDOwner
 		return errors.New("localowner: PocketID TinyAuth client cannot enable PKCE")
 	}
 	settings := current.Settings()
-	settings.PkceEnabled = true
+	settings.PkceEnabled, settings.SkipConsent = true, true
 	_, err = updater.UpdateOIDCClient(ctx, current.ID, settings)
 	if err != nil {
 		return errors.New("localowner: PocketID TinyAuth PKCE update failed")

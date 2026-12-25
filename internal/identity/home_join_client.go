@@ -206,7 +206,7 @@ func RegisterHomeJoinedClient(ctx context.Context, root string, raw []byte, appr
 	pocket := pocketid.NewClient(localowner.PocketIDLocalAPI(), adminKey)
 	registration := pocketid.RegisterClientRequest{
 		Name: "StackKits TinyAuth " + request.TinyAuthHost, CallbackURLs: []string{client.CallbackURL},
-		IsPublic: false, PkceEnabled: true, IsGroupRestricted: true,
+		IsPublic: false, PkceEnabled: true, IsGroupRestricted: true, SkipConsent: true,
 	}
 	var secret string
 	existing, err := pocket.GetOIDCClient(ctx, client.ClientID)

@@ -3,21 +3,61 @@ package clientsetup
 import (
 	"bytes"
 	_ "embed"
+	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"html/template"
 	"net"
 	"net/http"
 	"strings"
+
+	"github.com/kombifyio/stackkits/internal/personlanguage"
 )
 
 //go:embed setup.html
 var page string
 
-var setupTemplate = template.Must(template.New("client-setup").Parse(page))
+//go:embed setup-texts.json
+var textsJSON []byte
 
-func Render(profile Profile) ([]byte, error) {
+var (
+	setupTemplate = template.Must(template.New("client-setup").Parse(page))
+	texts         = parseTexts()
+)
+
+func parseTexts() map[string]map[string]string {
+	var parsed map[string]map[string]string
+	if err := json.Unmarshal(textsJSON, &parsed); err != nil {
+		panic("client setup texts: " + err.Error())
+	}
+	return parsed
+}
+
+// setupPage is the profile of a home in the language of the person.
+type setupPage struct {
+	Profile
+	Language string
+}
+
+// T is one text of the page with the values of the home in place.
+func (p setupPage) T(key string) (template.HTML, error) {
+	text, ok := texts[p.Language][key]
+	if !ok {
+		return "", fmt.Errorf("client setup text %s has no %s", key, p.Language)
+	}
+	value := func(raw string) string {
+		return `<strong dir="ltr">` + template.HTMLEscapeString(raw) + `</strong>`
+	}
+	// #nosec G203 -- the text and both values are escaped here.
+	return template.HTML(strings.NewReplacer(
+		"{address}", value(p.Address),
+		"{linux}", value(p.LinuxSHA256()),
+	).Replace(template.HTMLEscapeString(text))), nil
+}
+
+func Render(profile Profile, language string) ([]byte, error) {
 	var out bytes.Buffer
-	err := setupTemplate.Execute(&out, profile)
+	err := setupTemplate.Execute(&out, setupPage{Profile: profile, Language: language})
 	return out.Bytes(), err
 }
 
@@ -51,12 +91,13 @@ func Handler(root string, lanGated func(*http.Request) bool) http.Handler {
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		switch r.URL.Path {
 		case Path, Path + "/":
-			raw, err := Render(profile)
+			raw, err := Render(profile, personlanguage.FromAccept(r.Header.Get("Accept-Language")))
 			if err != nil {
 				http.Error(w, "Cannot render client setup", http.StatusInternalServerError)
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Vary", "Accept-Language")
 			_, _ = w.Write(raw)
 		case Path + "/root.cer":
 			block, _ := pem.Decode([]byte(profile.RootPEM))

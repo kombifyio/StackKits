@@ -142,6 +142,9 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 	desired := pocketid.RegisterClientRequest{
 		ID: request.ClientID, Name: request.Name, CallbackURLs: callbackURLs,
 		IsPublic: request.Public, PkceEnabled: true, IsGroupRestricted: true,
+		// An application of the home asks nobody for consent: the home itself put it
+		// there. The kombify account is somebody else's service, so it asks.
+		SkipConsent: request.ClientID != KombifyLinkClientID,
 	}
 	if request.Audience != nil {
 		marker, markerErr := applicationAudienceDescription(*request.Audience)
@@ -166,7 +169,7 @@ func (s *Service) EnsureApplicationOIDCClient(ctx context.Context, request Appli
 	default:
 		if existing.Name != desired.Name || !slices.Equal(existing.CallbackURLs, desired.CallbackURLs) ||
 			existing.IsPublic != request.Public || !existing.PkceEnabled || !existing.IsGroupRestricted ||
-			applicationAudienceDescriptionDiffers(existing.Description, desired.Description) {
+			existing.SkipConsent != desired.SkipConsent || applicationAudienceDescriptionDiffers(existing.Description, desired.Description) {
 			updater, ok := client.(oidcClientUpdater)
 			if !ok {
 				return ApplicationOIDCClient{}, errors.New("localowner: Pocket ID application client differs and cannot be converged")

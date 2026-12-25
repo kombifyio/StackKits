@@ -80,7 +80,7 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 	if errors.Is(err, pocketid.ErrNotFound) {
 		registered, err = client.RegisterOIDCClient(ctx, pocketid.RegisterClientRequest{
 			ID: HomeDeviceClientID, Name: "StackKits device sign-in", CallbackURLs: callbacks,
-			IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true,
+			IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
 		})
 		if err != nil {
 			return HomeDeviceTrust{}, ErrStepUpRejected
@@ -93,11 +93,14 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 		UpdateOIDCClient(context.Context, string, pocketid.RegisterClientRequest) (*pocketid.OIDCClient, error)
 	}); ok && err == nil && registered != nil && slices.Equal(registered.CallbackURLs, []string{hubCallback}) {
 		registered, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, pocketid.RegisterClientRequest{
-			Name: registered.Name, CallbackURLs: callbacks, IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true,
+			Name: registered.Name, CallbackURLs: callbacks, IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
 		})
 		if err == nil {
 			registered, err = client.GetOIDCClient(ctx, HomeDeviceClientID)
 		}
+	}
+	if err == nil && registered != nil && registered.ID == HomeDeviceClientID && slices.Equal(registered.CallbackURLs, callbacks) {
+		registered, err = withoutConsentPage(ctx, client, registered)
 	}
 	if err == nil && registered != nil && len(registered.AllowedUserGroups) == 0 {
 		// First registration, or the resume of an interrupted one: the same
@@ -118,6 +121,23 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 		Issuer: address.PocketIDOrigin(), OwnerSubject: binding.PocketIDSubject, OwnerRef: binding.OwnerRef,
 		HomeSiteRef: owner.Binding.SiteRef, Keys: keys,
 	}, nil
+}
+
+// withoutConsentPage takes the consent page off a client an earlier release of
+// this home registered: the passkey is the person's answer, and the home does
+// not ask for permission to be used by itself. Every other setting stays as it
+// is, so a client with another policy is still refused by its caller.
+func withoutConsentPage(ctx context.Context, client pocketIDOwnerClient, registered *pocketid.OIDCClient) (*pocketid.OIDCClient, error) {
+	updater, ok := client.(oidcClientUpdater)
+	if !ok || registered.SkipConsent {
+		return registered, nil
+	}
+	settings := registered.Settings()
+	settings.SkipConsent = true
+	if _, err := updater.UpdateOIDCClient(ctx, registered.ID, settings); err != nil {
+		return nil, err
+	}
+	return client.GetOIDCClient(ctx, registered.ID)
 }
 
 // HomeDeviceCallbackURL is the device sign-in client's one redirect: the Hub

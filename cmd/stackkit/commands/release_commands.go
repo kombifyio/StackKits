@@ -214,10 +214,8 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		if errors.As(recoverErr, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
 			return machineAwareCommandError(cmd, recoverErr)
 		}
-		if recoverErr == nil && recovery.Rollback.Status == publicUpgradeRollbackRestored {
-			followUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
-		} else if recoverErr == nil && recovery.Status == "succeeded" {
-			followUpgrade(ctx, workspace, recovery.Target.ReleaseVersion)
+		if recoverErr == nil {
+			followRecoveredUpgrade(ctx, workspace, recovery)
 		}
 		if publicUpgradeJSON {
 			if writeErr := writeCommandResultStatus(

@@ -42,7 +42,7 @@ func (s *Service) ReconcileTinyAuthPKCE(ctx context.Context, approved bool) (Tin
 		return TinyAuthReconciliation{}, actionableerror.WithDiagnostic(
 			"pocketid_tinyauth_client_unreadable", errors.New("client readback unavailable"))
 	}
-	changed := !current.PkceEnabled
+	changed := !current.PkceEnabled || !current.SkipConsent
 	groups, err := exactRequiredGroupIDs(ctx, client)
 	if err != nil {
 		return TinyAuthReconciliation{}, err

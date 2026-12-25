@@ -197,21 +197,24 @@ func VerifyOwnerStepUp(root, idToken, nonce string, now time.Time) (string, erro
 // passkey authentication, valid time claims and an unrevoked subject.
 // Enrollment, renewal user verification and every step-up use it.
 //
-// The passkey authentication is Pocket ID's re-authentication (claim "rat"):
-// a WebAuthn assertion that the device sign-in client and the Owner step-up
-// client require on every sign-in through the authorization code flow, also
-// inside a session that began with a passkey (amr "phr") or a one-time link
-// (amr "otp"). A token without it (the device authorization grant ignores
-// re-authentication) proves no fresh passkey and is refused. The returned
-// IssuedAt is the time of that passkey assertion, so every caller measures
-// freshness from it.
+// The device sign-in client and the Owner step-up client require a passkey
+// re-authentication on every sign-in, also inside a session that began with a
+// passkey (amr "phr") or a one-time link (amr "otp"). Pocket ID 3 reports the
+// time of that re-authentication as "auth_time". Its "rat" is when the sign-in
+// page was asked for: it proves no passkey, and a person who takes a minute to
+// find the passkey is not late. Only a sign-in in a browser session carries
+// that session's "sid"; a token of the device authorization grant has none and
+// is refused, because whoever started that grant gets the token, not the
+// person who used the passkey. The returned IssuedAt is the time of the
+// passkey use, so every caller measures freshness from it.
 func verifyHomePasskeyIDToken(raw string, trust HomePublicTrust, audience, nonce string, now time.Time) (jwt.Claims, error) {
 	var claims struct {
 		jwt.Claims
-		Type              string           `json:"type"`
-		Nonce             string           `json:"nonce"`
-		AMR               []string         `json:"amr"`
-		ReauthenticatedAt *jwt.NumericDate `json:"rat"`
+		Type      string           `json:"type"`
+		Nonce     string           `json:"nonce"`
+		AMR       []string         `json:"amr"`
+		SessionID string           `json:"sid"`
+		PasskeyAt *jwt.NumericDate `json:"auth_time"`
 	}
 	if nonce == "" || audience == "" {
 		return jwt.Claims{}, ErrHomeAccessDenied
@@ -227,16 +230,16 @@ func verifyHomePasskeyIDToken(raw string, trust HomePublicTrust, audience, nonce
 	if !validHomeTimeClaims(claims.Claims, now) || slices.Contains(trust.RevokedSubjects, claims.Subject) {
 		return jwt.Claims{}, ErrHomeAccessDenied
 	}
-	if claims.ReauthenticatedAt == nil || len(claims.AMR) != 1 || (claims.AMR[0] != "phr" && claims.AMR[0] != "otp") {
+	if claims.PasskeyAt == nil || claims.SessionID == "" || len(claims.AMR) != 1 || (claims.AMR[0] != "phr" && claims.AMR[0] != "otp") {
 		return jwt.Claims{}, ErrHomeAccessDenied
 	}
-	// The re-authentication belongs to this sign-in: at most one step-up
+	// The passkey use belongs to this sign-in: at most one step-up
 	// window before the token, never after it.
-	passkey, issued := claims.ReauthenticatedAt.Time(), claims.IssuedAt.Time()
+	passkey, issued := claims.PasskeyAt.Time(), claims.IssuedAt.Time()
 	if passkey.After(issued.Add(HomeClockLeeway)) || issued.Sub(passkey) > HomeStepUpWindow {
 		return jwt.Claims{}, ErrHomeAccessDenied
 	}
-	claims.IssuedAt = claims.ReauthenticatedAt
+	claims.IssuedAt = claims.PasskeyAt
 	return claims.Claims, nil
 }
 

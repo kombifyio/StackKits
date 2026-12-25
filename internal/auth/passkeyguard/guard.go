@@ -33,8 +33,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kombifyio/stackkits/internal/auth/accessgate"
 	"github.com/kombifyio/stackkits/internal/passkeylink"
+	"github.com/kombifyio/stackkits/internal/personlanguage"
 )
 
 const (
@@ -148,7 +148,7 @@ func (g *Guard) refuseRegistration(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUnauthorized, "not_signed_in", "You are not signed in")
 	case passkeys == 0:
 		slog.Info("passkey registration refused", "reason_code", "link_required")
-		refuse(w, http.StatusForbidden, "passkey_link_required", linkRequired[accessgate.PersonLanguage(r.Header.Get("Accept-Language"))])
+		refuse(w, http.StatusForbidden, "passkey_link_required", linkRequired[personlanguage.FromAccept(r.Header.Get("Accept-Language"))])
 	default:
 		slog.Info("passkey registration refused", "reason_code", "confirmation_required")
 		refuseUnconfirmed(w)

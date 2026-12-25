@@ -135,10 +135,11 @@ PKCE settings are rejected. The secret remains in owner-only local custody.
 
 PocketID's current reauthentication semantics permit a passkey-authenticated
 session issued within the preceding minute to obtain a reauthentication token
-valid for three minutes. It does not emit `auth_time`; StackKits does not invent
-that claim or promise a new physical gesture for every action. Its signed token
-must be issued during the action window and carry the exact binding nonce.
-Source: [PocketID reauthentication implementation](https://github.com/pocket-id/pocket-id/blob/9399cba775e5c3eb6b70742092e232b148fd9a0f/backend/internal/service/webauthn_service.go).
+valid for three minutes. Since PocketID 3 the signed token names the time of that
+reauthentication as `auth_time`; StackKits does not promise a new physical
+gesture for every action. The token must be issued during the action window and
+carry the exact binding nonce.
+Source: [PocketID reauthentication implementation](https://github.com/pocket-id/pocket-id/blob/v3.0.0/backend/internal/webauthn/service.go).
 
 Cloud-side consumers require admitted Home PocketID public keys, issuer, subject
 and current client/owner policy through the existing authenticated pairing

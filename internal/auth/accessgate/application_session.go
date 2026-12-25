@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
+	"github.com/kombifyio/stackkits/internal/personlanguage"
 )
 
 // Files (Cloudreve) has no OIDC and keeps its session in the browser's storage
@@ -141,7 +142,7 @@ func (g *Gate) writeApplicationSignIn(w http.ResponseWriter, header http.Header,
 	if !isNavigation(header, method) || applicationProgramPath(path) || passed(applicationPageCookie) {
 		return false
 	}
-	language := PersonLanguage(header.Get("Accept-Language"))
+	language := personlanguage.FromAccept(header.Get("Accept-Language"))
 	text := denialPageTexts["wait"][language]
 	// Only an answer that is no success reaches the browser through the router.
 	return writePersonPage(w, http.StatusUnauthorized, denialPage{

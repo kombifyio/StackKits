@@ -7,7 +7,8 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"strings"
+
+	"github.com/kombifyio/stackkits/internal/personlanguage"
 )
 
 // A person whose browser the gate refuses gets a page with the next step and
@@ -75,8 +76,6 @@ func denialPageKind(reason Reason) string {
 }
 
 // The languages of the products, the button first. English is the fallback.
-var denialPageLanguages = []string{"en", "de", "fr", "es", "ar", "hi", "zh"}
-
 var denialPageButton = map[string]string{
 	"en": "Open the Hub", "de": "Hub öffnen", "fr": "Ouvrir le Hub", "es": "Abrir el Hub", "ar": "فتح Hub", "hi": "Hub खोलें", "zh": "打开 Hub",
 }
@@ -153,7 +152,7 @@ var sessionEndedText = map[string]string{
 // administrationText is the refusal of an administration request in the
 // person's language.
 func administrationText(reason Reason, acceptLanguage string) string {
-	kind, language := denialPageKind(reason), PersonLanguage(acceptLanguage)
+	kind, language := denialPageKind(reason), personlanguage.FromAccept(acceptLanguage)
 	if kind == "connect" {
 		return sessionEndedText[language]
 	}
@@ -199,7 +198,7 @@ var (
 // writeDenialPage answers a refused navigation and reports whether it did.
 // With reopen the page loads its own address again at once.
 func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status int, reason Reason, reopen bool) bool {
-	kind, language := denialPageKind(reason), PersonLanguage(header.Get("Accept-Language"))
+	kind, language := denialPageKind(reason), personlanguage.FromAccept(header.Get("Accept-Language"))
 	if reopen {
 		kind = "wait"
 	}
@@ -245,19 +244,4 @@ func writePersonPage(w http.ResponseWriter, status int, content denialPage) bool
 	w.WriteHeader(status)
 	_, _ = w.Write(page.Bytes())
 	return true
-}
-
-// PersonLanguage is the first language the browser asks for that the products
-// have; browsers list them in the order of preference.
-func PersonLanguage(accept string) string {
-	for _, entry := range strings.Split(accept, ",") {
-		tag, _, _ := strings.Cut(strings.TrimSpace(entry), ";")
-		primary, _, _ := strings.Cut(strings.ToLower(tag), "-")
-		for _, language := range denialPageLanguages {
-			if primary == language {
-				return language
-			}
-		}
-	}
-	return "en"
 }

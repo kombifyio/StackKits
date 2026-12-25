@@ -570,7 +570,7 @@ func (s *Service) convergeMigratedTinyAuth(ctx context.Context, from string) err
 		}
 		if _, err := updater.UpdateOIDCClient(ctx, binding.ClientID, pocketid.RegisterClientRequest{
 			ID: current.ID, Name: current.Name, CallbackURLs: []string{binding.CallbackURL},
-			IsPublic: false, IsGroupRestricted: true, PkceEnabled: true,
+			IsPublic: false, IsGroupRestricted: true, PkceEnabled: true, SkipConsent: true,
 			RequiresReauthentication: current.RequiresReauthentication,
 		}); err != nil {
 			return err
@@ -615,7 +615,7 @@ func (s *Service) moveDeviceSignInClient(ctx context.Context, client pocketIDOwn
 	_, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, pocketid.RegisterClientRequest{
 		Name:         registered.Name,
 		CallbackURLs: []string{"https://" + address.ServiceHost("base") + HomeDeviceCallbackPath, HomeDeviceKombifyCallback},
-		IsPublic:     true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true,
+		IsPublic:     true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
 	})
 	return err
 }

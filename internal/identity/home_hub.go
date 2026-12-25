@@ -63,6 +63,9 @@ type homeHubConfig struct {
 	// FirstDevice tells the Hub that the Owner's first device needs only the
 	// passkey here. It says nothing about the devices that exist.
 	FirstDevice bool `json:"firstDevice,omitempty"`
+	// ClientSetup tells the Hub that a new device needs the client setup page
+	// first: the homelab's names work only at home. No other homelab has the page.
+	ClientSetup bool `json:"clientSetup,omitempty"`
 	// LaunchHosts are the only hosts the Hub signs a launch proof for.
 	LaunchHosts []string `json:"launchHosts"`
 	// LaunchDomains are the names of the joined servers. The Hub signs a launch
@@ -243,6 +246,7 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 	if policy, policyErr := LoadHomeEnrollmentPolicy(root); policyErr == nil {
 		config.FirstDevice = policy.FirstDevice
 	}
+	config.ClientSetup = clientsetup.Offered(root)
 	config.LaunchHosts, config.AppHosts, config.AppOIDCHosts = append([]string{}, options.LaunchHosts...), append([]string{}, options.AppHosts...), append([]string{}, options.AppOIDCHosts...)
 	if options.AdditionalLaunchHosts != nil {
 		hosts, err := options.AdditionalLaunchHosts()

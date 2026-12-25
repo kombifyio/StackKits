@@ -204,6 +204,17 @@ func followUpgrade(ctx context.Context, workspace, release string) {
 	}
 }
 
+// followRecoveredUpgrade does the same for an operation that a recovery finished
+// or whose rollback applied the previous release anew.
+func followRecoveredUpgrade(ctx context.Context, workspace string, recovery publicUpgradeTransaction) {
+	switch {
+	case recovery.Rollback.Status == publicUpgradeRollbackRestored:
+		followUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
+	case recovery.Status == "succeeded":
+		followUpgrade(ctx, workspace, recovery.Target.ReleaseVersion)
+	}
+}
+
 // setUpApplicationsAs runs the application setup of the installed target release.
 func setUpApplicationsAs(ctx context.Context, workspace string, target lifecyclemutation.ReleaseAuthority) error {
 	receipt, err := forwardPublicUpgradeTargetReceipt(ctx, workspace, target)
