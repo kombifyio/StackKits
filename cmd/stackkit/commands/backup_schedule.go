@@ -58,6 +58,19 @@ this command is only needed after 'stackkit backup schedule disable'.`,
 		if backupRunScheduled && cmd.Flags().Changed("operation-id") {
 			return errors.New("scheduled backup operation IDs are derived from the approved UTC slot")
 		}
+		if strings.TrimSpace(lifecycleJoinOperation) == "" {
+			returned, err := settleInterruptedChangeBeforeBackup(cmd.Context(), getWorkDir())
+			if err != nil {
+				return machineAwareCommandError(cmd, err)
+			}
+			if returned != nil {
+				cmd.SetContext(withBackupChangeReturn(cmd.Context(), returned))
+			}
+		}
+		if backupRunScheduled {
+			// Taking a change back has limits of its own.
+			localbackupschedule.LimitRun()
+		}
 		// A repository or schedule that did not follow the last Apply or upgrade
 		// is repaired by the next run. The run decides on its own evidence, so a
 		// failed repair is reported here and refused there.
@@ -112,6 +125,8 @@ type nativeBackupScheduleStatus struct {
 	Timer                *localbackupschedule.UnitStatus    `json:"timer,omitempty"`
 	State                string                             `json:"state"`
 	Reason               string                             `json:"reason,omitempty"`
+	// ChangeReturn is the last interrupted change a backup took back, or tried to.
+	ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
 }
 
 // nativeBackupNothingToProtect is the scheduled run of a server whose source
@@ -123,6 +138,7 @@ type nativeBackupScheduleNoop struct {
 	State           string                                  `json:"state"`
 	SnapshotCreated bool                                    `json:"snapshotCreated"`
 	LastExecution   *localbackupschedule.ScheduledExecution `json:"lastExecution,omitempty"`
+	ChangeReturn    *backupChangeReturn                     `json:"changeReturn,omitempty"`
 }
 
 func nativeBackupScheduleInputs(ctx context.Context, authority nativeV2BackupAuthority) (*localbackupschedule.Scheduler, localbackupschedule.RenderRequest, localbackupschedule.AuthorizationBinding, error) {
@@ -257,7 +273,7 @@ func disableNativeBackupSchedule(cmd *cobra.Command, ownerApproved bool) error {
 
 func statusNativeBackupSchedule(cmd *cobra.Command, _ []string) error {
 	ctx, workspace := admitModernHomeBackup(cmd.Context()), getWorkDir()
-	result := nativeBackupScheduleStatus{APIVersion: "stackkit.local-backup-schedule-status/v1", State: "not-configured"}
+	result := nativeBackupScheduleStatus{APIVersion: "stackkit.local-backup-schedule-status/v1", State: "not-configured", ChangeReturn: lastBackupChangeReturn(workspace)}
 	record, err := localbackupschedule.LoadAuthorization(workspace)
 	if errors.Is(err, os.ErrNotExist) {
 		return emitNativeBackupSchedule(cmd, result.State, result)
@@ -330,6 +346,9 @@ func emitNativeBackupSchedule(cmd *cobra.Command, state string, result any) erro
 			}
 		} else {
 			fmt.Fprintln(cmd.OutOrStdout(), "Scheduled snapshot receipt: unverified")
+		}
+		if returned := status.ChangeReturn; returned != nil {
+			fmt.Fprintf(cmd.OutOrStdout(), "Interrupted change %s: %s\n", returned.OperationID, returned.describe())
 		}
 	}
 	return nil

@@ -283,6 +283,9 @@ func takeBackAdvancedStacks(
 	if err := removePublicUpgradeCommittedSuccess(control, record.OperationID); err != nil {
 		return fmt.Errorf("remove stale upgrade success authority before rollback: %w", err)
 	}
+	if err := requirePublicUpgradeReplayRoom(mutation); err != nil {
+		return err
+	}
 	ctx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
 	if err := rollback.run(ctx); err != nil {

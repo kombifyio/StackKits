@@ -304,7 +304,8 @@ func (j *ProductApplyFileJournal) eachUnfinishedApplySince(ctx context.Context, 
 // signed.
 func (a *RetainedApply) readSignedPlan() error {
 	for _, artifact := range a.artifacts {
-		if artifact.OwnerKind != "plan" {
+		// The Terramate stack graph belongs to the plan too.
+		if artifact.OwnerKind != "plan" || artifact.ID != "resolved-plan" {
 			continue
 		}
 		var plan struct {

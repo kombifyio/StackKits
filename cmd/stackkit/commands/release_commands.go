@@ -215,7 +215,9 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			return machineAwareCommandError(cmd, recoverErr)
 		}
 		if recoverErr == nil && recovery.Rollback.Status == publicUpgradeRollbackRestored {
-			ensureBackupAfterUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
+			followUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
+		} else if recoverErr == nil && recovery.Status == "succeeded" {
+			followUpgrade(ctx, workspace, recovery.Target.ReleaseVersion)
 		}
 		if publicUpgradeJSON {
 			if writeErr := writeCommandResultStatus(
@@ -271,7 +273,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 			return failPublicUpgrade(cmd, result, resumeErr)
 		}
 		if done {
-			ensureBackupAfterUpgrade(ctx, workspace, result.Version)
+			followUpgrade(ctx, workspace, result.Version)
 			return reportPublicUpgrade(cmd, result, policy)
 		}
 	}
@@ -532,12 +534,12 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		if transactionErr != nil {
 			return failPublicUpgrade(cmd, result, transactionErr)
 		}
-		// The backup takes the lifecycle lock itself, and the settled upgrade
-		// would hold it until this function returns.
+		// The set-up steps take the lifecycle lock themselves, and the settled
+		// upgrade would hold it until this function returns.
 		if closeErr := mutation.Close(); closeErr != nil {
 			reportBackupBaseline(backupBaselineResult{}, closeErr)
 		} else {
-			ensureBackupAfterUpgrade(ctx, workspace, receipt.Version)
+			followUpgrade(ctx, workspace, receipt.Version)
 		}
 	}
 	return reportPublicUpgrade(cmd, result, policy)

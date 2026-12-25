@@ -88,11 +88,14 @@ type backupRunResult struct {
 	backuplifecycle.SnapshotAnchor
 	Offsite *offsiteCopyOutcome    `json:"offsite,omitempty"`
 	Warning *retainedBackupWarning `json:"warning,omitempty"`
+	// ChangeReturn is the interrupted change this run took back first.
+	ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
 }
 
 type offsiteCopyError struct {
-	anchor  backuplifecycle.SnapshotAnchor
-	outcome offsiteCopyOutcome
+	anchor       backuplifecycle.SnapshotAnchor
+	outcome      offsiteCopyOutcome
+	changeReturn *backupChangeReturn
 }
 
 func (e *offsiteCopyError) Error() string {
@@ -125,8 +128,9 @@ func (e *offsiteCopyError) result() any {
 	return struct {
 		actionableerror.Contract
 		backuplifecycle.SnapshotAnchor
-		Offsite offsiteCopyOutcome `json:"offsite"`
-	}{e.ActionableError(), e.anchor, e.outcome}
+		Offsite      offsiteCopyOutcome  `json:"offsite"`
+		ChangeReturn *backupChangeReturn `json:"changeReturn,omitempty"`
+	}{e.ActionableError(), e.anchor, e.outcome, e.changeReturn}
 }
 
 type offsiteCopyRecord struct {

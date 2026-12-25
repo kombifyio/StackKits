@@ -27,7 +27,14 @@ const (
 	serviceUnitSuffix    = ".service"
 	timerUnitSuffix      = ".timer"
 	backupUnitPrefix     = "stackkit-local-backup-"
-	serviceTimeoutSec    = 14 * 60
+	// serviceTimeoutSec leaves room for a run that first takes back an
+	// interrupted change, whose own limits add up to eight and a half hours. The
+	// backup itself ends after runLimit. A longer limit that is asked for only
+	// when needed (sd_notify) does not hold: the return reloads systemd, and that
+	// resets it.
+	serviceTimeoutSec = 9 * 60 * 60
+	// runLimit bounds the backup of one timer run.
+	runLimit = 14 * time.Minute
 	// timerFirstRunDelaySec is the one extra run after the timer starts. It
 	// takes the first snapshot of a new server and repairs a schedule that did
 	// not follow an Apply; without either it finds nothing due and ends.
@@ -39,6 +46,15 @@ var (
 	ErrSystemdUnavailable = errors.New("local backup scheduling requires an active local systemd manager")
 	ErrUnitNotInstalled   = errors.New("local backup schedule units are not installed")
 )
+
+// LimitRun ends this process when the backup of a timer run is not done after
+// runLimit. The unit then ends whatever it started, and starts again.
+func LimitRun() {
+	time.AfterFunc(runLimit, func() {
+		_, _ = fmt.Fprintf(os.Stderr, "the scheduled backup did not finish within %s and was ended\n", runLimit)
+		os.Exit(1)
+	})
+}
 
 // Runner is the narrow command boundary for systemctl. Implementations must
 // execute argv directly without a shell; the production runner applies its

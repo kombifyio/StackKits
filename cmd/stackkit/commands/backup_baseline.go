@@ -10,6 +10,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/spf13/cobra"
 )
@@ -179,20 +180,41 @@ func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
 	reportBackupBaseline(result, err)
 }
 
-// ensureBackupAfterUpgrade carries the local backup forward once the upgrade is
-// committed and verified. Its Apply ran as a joined child from a temporary
-// copy, and the timer has to call an installed command that belongs to the
-// upgraded homelab, so only a running command of the target release can bind
-// it. A command of the previous release cannot read the new generation: the
-// upgrade names the steps that update it and start the backup instead. A
-// failure is reported and the next Apply or timer run tries again. A change
-// taken back needs the same, because its rollback applied anew.
-func ensureBackupAfterUpgrade(ctx context.Context, workspace, target string) {
-	if !runningRelease(target) {
+// followUpgrade runs the set-up steps of a finished upgrade, as every other
+// Apply does by itself: its own Apply ran as a joined child, inside a change
+// that was not committed yet and from a temporary copy the backup timer cannot
+// call. A command of the previous release cannot read the new generation. It
+// lets the target release set the applications up and names the steps that
+// update the command and start the backup. A change taken back needs the same,
+// because its rollback applied anew.
+func followUpgrade(ctx context.Context, workspace, release string) {
+	record, found, err := lifecyclemutation.CompletedUpgrade(workspace)
+	if runningRelease(release) || found && runningRelease(record.Target.Version) {
+		followConvergedApply(ctx, workspace)
 		return
 	}
-	result, err := ensureBackupBaseline(ctx, workspace)
-	reportBackupBaseline(result, err)
+	if err == nil && !found {
+		return // taken back; the previous release's command follows it up
+	}
+	if err == nil {
+		err = setUpApplicationsAs(ctx, workspace, record.Target)
+	}
+	if err != nil {
+		printWarning("the update is complete, but not every application could be set up: %v; update this server's stackkit command and run `stackkit retry-appsetup --all`", err)
+	}
+}
+
+// setUpApplicationsAs runs the application setup of the installed target release.
+func setUpApplicationsAs(ctx context.Context, workspace string, target lifecyclemutation.ReleaseAuthority) error {
+	receipt, err := forwardPublicUpgradeTargetReceipt(ctx, workspace, target)
+	if err != nil {
+		return err
+	}
+	return withPublicUpgradeInstalledExecutable(ctx, receipt, func(binary string) error {
+		_, err := newPublicUpgradeTransactionRunner().Run(ctx, binary,
+			append(publicUpgradeCommandPrefix(workspace, specFile), "retry-appsetup", "--all"), workspace)
+		return err
+	})
 }
 
 // runningRelease reports whether this command is the given public release.
@@ -247,7 +269,9 @@ var backupEnsureCmd = &cobra.Command{
 Every converged Apply does this by itself. The command configures the local
 repository, starts the schedule of the applied Plan and carries both forward to
 the current Apply and CLI. A server without any snapshot takes its first one
-about ten minutes later. A schedule the owner stopped stays stopped.`,
+about ten minutes later. A schedule the owner stopped stays stopped.
+After an update that the previous release's command ran, it also finishes the
+setup of the applications.`,
 	Example: `  # Set up the local backup, or repair it after a failed automatic setup
   stackkit backup ensure
 
@@ -265,6 +289,11 @@ func init() {
 
 func runBackupEnsure(cmd *cobra.Command) error {
 	result, err := ensureBackupBaseline(cmd.Context(), getWorkDir())
+	if result.Repository == backupBaselineCarriedForward {
+		// Nothing followed up the last Apply: a command of the previous release
+		// ran the upgrade. Its person or the Guard runs this one next.
+		runAutomaticOwnerSetup(cmd.Context(), getWorkDir())
+	}
 	if err != nil {
 		return err
 	}

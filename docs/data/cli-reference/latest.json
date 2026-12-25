@@ -2057,7 +2057,7 @@
       "group": "care",
       "usage": "stackkit backup ensure [flags]",
       "short": "Set up or repair the standard local backup",
-      "description": "Set up or repair the standard local backup of this server.\n\nEvery converged Apply does this by itself. The command configures the local\nrepository, starts the schedule of the applied Plan and carries both forward to\nthe current Apply and CLI. A server without any snapshot takes its first one\nabout ten minutes later. A schedule the owner stopped stays stopped.",
+      "description": "Set up or repair the standard local backup of this server.\n\nEvery converged Apply does this by itself. The command configures the local\nrepository, starts the schedule of the applied Plan and carries both forward to\nthe current Apply and CLI. A server without any snapshot takes its first one\nabout ten minutes later. A schedule the owner stopped stays stopped.\nAfter an update that the previous release's command ran, it also finishes the\nsetup of the applications.",
       "runnable": true,
       "examples": [
         {
@@ -2702,7 +2702,7 @@
       "group": "care",
       "usage": "stackkit backup run [flags]",
       "short": "Force a snapshot now (out of band)",
-      "description": "",
+      "description": "Take a snapshot of this homelab now.\nAn Advanced change set, repair or rollback that was interrupted would refuse\nevery snapshot. When nothing works on it any more, the run takes it back first,\nlike the next Advanced command would: services and settings return to its\ncheckpoint and the live data stay. A backup tries that once per change and only\nwithin seven days of its last step; later runs refuse and name the command that\nhelps. An interrupted upgrade is not touched.",
       "runnable": true,
       "examples": [
         {

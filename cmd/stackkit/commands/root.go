@@ -4,6 +4,7 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -18,6 +19,7 @@ import (
 	"github.com/kombifyio/stackkits/cmd/stackkit/internal/catalogcmd"
 	"github.com/kombifyio/stackkits/cmd/stackkit/user"
 	"github.com/kombifyio/stackkits/internal/config"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/logging"
 	"github.com/kombifyio/stackkits/internal/publicpath"
 	"github.com/kombifyio/stackkits/internal/rollout"
@@ -165,6 +167,7 @@ func Execute() error {
 		machineOutputCommandActive = false
 	}()
 	cmd, err := rootCmd.ExecuteC()
+	handWorkspaceToOwner(getWorkDir())
 	if err != nil && !commandRequestsMachineOutput(cmd) {
 		_, detail := commandFailureDetail(cmd, err)
 		rootCmd.PrintErrf("[%s] %s Next: %s\n", detail.ReasonCode, detail.Message, detail.UserGuidance[0])
@@ -173,6 +176,24 @@ func Execute() error {
 		rootCmd.PrintErrln("Apply evidence diagnostic: " + diagnostic)
 	}
 	return err
+}
+
+// handWorkspaceToOwner gives what a command run with sudo wrote into the
+// homelab's folder to the account that owns the folder; otherwise that
+// account's next command ends with "permission denied". Every command writes
+// there (journals, locks, backup records, generated files), so it runs after
+// each one, also after a failed one. Modes stay, so secrets stay private.
+func handWorkspaceToOwner(workspace string) {
+	if _, err := os.Lstat(filepath.Join(workspace, ".stackkit")); err != nil {
+		return
+	}
+	err := localevidence.HandCoreCustodyToWorkspaceOwner(workspace, ".stackkit", ".stackkits-control", config.GetDeployDir())
+	for _, name := range []string{config.GetDefaultSpecPath(), config.GetSpecAliasPath(), config.HomelabStackSpecPath, "inventory.yaml", "inventory.json"} {
+		err = errors.Join(err, localevidence.HandWorkspaceFileToOwner(workspace, name))
+	}
+	if err != nil {
+		rootCmd.PrintErrf("Some files of this homelab still belong to root: %v\n", err)
+	}
 }
 
 func init() {

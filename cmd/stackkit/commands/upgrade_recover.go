@@ -30,8 +30,18 @@ func recoverPublicUpgradeOperation(
 	forward bool,
 	retargetTo string,
 	ownerApproved bool,
-) (result publicUpgradeTransaction, returnErr error) {
-	result = publicUpgradeTransaction{
+) (publicUpgradeTransaction, error) {
+	mutation, record, err := openSettledPublicUpgradeRecovery(ctx, workspace, operationID)
+	if err != nil {
+		result := newPublicUpgradeRecovery(operationID)
+		result.Status = "failed"
+		return result, err
+	}
+	return recoverOpenedPublicUpgrade(ctx, workspace, requestedSpec, mutation, record, forward, retargetTo, ownerApproved)
+}
+
+func newPublicUpgradeRecovery(operationID string) publicUpgradeTransaction {
+	return publicUpgradeTransaction{
 		APIVersion:  publicUpgradeTransactionAPIVersion,
 		OperationID: operationID,
 		Status:      "recovering",
@@ -40,11 +50,24 @@ func recoverPublicUpgradeOperation(
 			Status: publicUpgradeRollbackFailed,
 		},
 	}
-	mutation, record, err := openSettledPublicUpgradeRecovery(ctx, workspace, operationID)
-	if err != nil {
-		result.Status = "failed"
-		return result, err
-	}
+}
+
+// recoverOpenedPublicUpgrade settles the operation the caller opened and closes
+// it.
+//
+//nolint:gocyclo // One dispatch over how far the operation got; every end keeps its own evidence order.
+func recoverOpenedPublicUpgrade(
+	ctx context.Context,
+	workspace, requestedSpec string,
+	mutation publicUpgradeLifecycleSession,
+	record lifecyclemutation.Record,
+	forward bool,
+	retargetTo string,
+	ownerApproved bool,
+) (result publicUpgradeTransaction, returnErr error) {
+	var err error
+	operationID := record.OperationID
+	result = newPublicUpgradeRecovery(operationID)
 	defer func() { returnErr = errors.Join(returnErr, mutation.Close()) }()
 	result.Rollback.RecoverySnapshotID = record.Checkpoint.ExecutorStateSnapshotID
 	result.Rollback.PriorReleaseVersion = record.Prior.Version

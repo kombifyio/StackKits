@@ -153,6 +153,7 @@ func runNativeV2BackupRequest(
 	// configure, status, run, staged restore and its abandonment are the
 	// backup commands a Modern Home runs (brief B1a).
 	ctx = admitModernHomeBackup(ctx)
+	changeReturn := backupChangeReturnFrom(ctx)
 	workspace := getWorkDir()
 	inspect := func(ctx context.Context) (nativeV2BackupAuthority, *retainedBackupWarning, error) {
 		current, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
@@ -177,7 +178,7 @@ func runNativeV2BackupRequest(
 			return errBackupNothingToProtect
 		}
 		return emitNativeV2BackupResult(cmd, operation, nativeBackupScheduleNoop{
-			APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: nativeBackupNothingToProtect,
+			APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: nativeBackupNothingToProtect, ChangeReturn: changeReturn,
 		})
 	}
 	var (
@@ -233,7 +234,7 @@ func runNativeV2BackupRequest(
 					if resumeErr := resumeInterruptedSnapshots(current, ""); resumeErr != nil {
 						return fmt.Errorf("resume the applications of an interrupted backup: %w", resumeErr)
 					}
-					result = nativeBackupScheduleNoop{APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: "no-snapshot-due", LastExecution: scheduleAuthorization.Execution}
+					result = nativeBackupScheduleNoop{APIVersion: "stackkit.local-backup-scheduled-dispatch/v1", State: "no-snapshot-due", LastExecution: scheduleAuthorization.Execution, ChangeReturn: changeReturn}
 					return nil
 				}
 				if scheduleAuthorization.Execution == nil || scheduleAuthorization.Execution.OperationID == "" {
@@ -364,18 +365,19 @@ func runNativeV2BackupRequest(
 	}
 	if anchored && offsite != nil {
 		if offsite.State == offsiteCopyFailed {
-			return &offsiteCopyError{anchor: anchor, outcome: *offsite}
+			return &offsiteCopyError{anchor: anchor, outcome: *offsite, changeReturn: changeReturn}
 		}
 	}
-	if anchored && (offsite != nil || initialWarning != nil) {
-		result = backupRunResult{SnapshotAnchor: anchor, Offsite: offsite, Warning: initialWarning}
+	if anchored && (offsite != nil || initialWarning != nil || changeReturn != nil) {
+		result = backupRunResult{SnapshotAnchor: anchor, Offsite: offsite, Warning: initialWarning, ChangeReturn: changeReturn}
 	}
 	return emitNativeV2BackupResult(cmd, operation, result)
 }
 
 const (
 	backupRunLockWait = 10 * time.Minute
-	// The timer's service has 14 minutes in all and starts again on failure.
+	// The backup of a timer run has 14 minutes in all, and the service starts
+	// again on failure.
 	backupScheduledLockWait = 3 * time.Minute
 	backupRunLockPoll       = 5 * time.Second
 )

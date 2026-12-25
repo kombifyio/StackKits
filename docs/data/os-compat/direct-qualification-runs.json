@@ -2286,6 +2286,11 @@
       "matrixSha256": "11366c20d5f03e2cac71c6bfed62e4db75af8efba835e1590709866496928eca",
       "feedSha256": "5b519d9aac65b4af9092fd1952e51e7b5bce11c6a04cd10a146cc5a1e9ab2eec",
       "recommendedAt": "2026-12-24T13:51:45.985Z"
+    },
+    "v0.70.8": {
+      "matrixSha256": "30275d936742a5ae617fbbba6d410a062e96cc7a542baa6edcd48b4c2f389fbe",
+      "feedSha256": "3a74a086030530c583a947beb7a3c7abab36d7a5c7cf507622cccbcc9f666c41",
+      "recommendedAt": null
     }
   }
 }

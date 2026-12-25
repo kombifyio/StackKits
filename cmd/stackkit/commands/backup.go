@@ -132,6 +132,13 @@ var backupRunCmd = &cobra.Command{
 	Short:       "Force a snapshot now (out of band)",
 	Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 	Args:        cobra.NoArgs,
+	Long: `Take a snapshot of this homelab now.
+An Advanced change set, repair or rollback that was interrupted would refuse
+every snapshot. When nothing works on it any more, the run takes it back first,
+like the next Advanced command would: services and settings return to its
+checkpoint and the live data stay. A backup tries that once per change and only
+within seven days of its last step; later runs refuse and name the command that
+helps. An interrupted upgrade is not touched.`,
 	Example: `  # Take a snapshot now; data.id in the JSON result is the snapshot anchor ID for backup restore
   stackkit backup run --json
 
