@@ -76,8 +76,9 @@ func (s *Service) ServeAwayFromHome(raw []byte, keptHome ...string) (StackSpecVa
 // to a public name the setup the same home gets at that name: no local-only
 // placement and the Kit's access rules in place of the ones the Kit narrows
 // for a local-only homelab. Its routes open with ServeAwayFromHome once the
-// home has its way in. A full-local homelab stays local-only.
-func (s *Service) LeaveLocalOnly(raw []byte) (StackSpecValidation, error) {
+// home has its way in. A policy in keptHome stays as it is: the Owner decided
+// about it (PoliciesServedAtHome). A full-local homelab stays local-only.
+func (s *Service) LeaveLocalOnly(raw []byte, keptHome ...string) (StackSpecValidation, error) {
 	current, err := s.ValidateStackSpec(raw)
 	if err != nil {
 		return StackSpecValidation{}, err
@@ -92,12 +93,110 @@ func (s *Service) LeaveLocalOnly(raw []byte) (StackSpecValidation, error) {
 	delete(spec, "placement")
 	definition := s.authority.definitions[current.KitProfile]
 	access, _ := spec["access"].(map[string]any)
-	for _, rawPolicy := range access {
+	for policyRef, rawPolicy := range access {
+		if slices.Contains(keptHome, policyRef) {
+			continue
+		}
 		policy, _ := rawPolicy.(map[string]any)
 		openHomeDefault(policy, kitAccessPolicy(definition, "user"), "human")
+		openHomeDefault(policy, kitAccessPolicy(definition, "admin"), "human+device")
 		openHomeDefault(policy, kitAccessPolicy(definition, "vault"), "human+device")
 	}
 	return s.validateChangedIntent(spec)
+}
+
+// PoliciesServedAtHome are the access policies of a homelab with a public name
+// that somebody keeps on the home network: the policy itself says so, or its
+// applications could answer away from home and none of them does. EnterLocalOnly
+// closes every policy, so whoever goes home-only records them before.
+func (s *Service) PoliciesServedAtHome(raw []byte) ([]string, error) {
+	current, err := s.ValidateStackSpec(raw)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := resolvedplan.DecodeDocument[map[string]any](current.CanonicalStackSpec)
+	if err != nil {
+		return nil, err
+	}
+	access, _ := spec["access"].(map[string]any)
+	routes, _ := spec["routes"].(map[string]any)
+	could, away := map[string]bool{}, map[string]bool{}
+	for _, rawRoute := range routes {
+		route, _ := rawRoute.(map[string]any)
+		policyRef, _ := route["accessPolicyRef"].(string)
+		moduleRef, _ := route["moduleRef"].(string)
+		policy, _ := access[policyRef].(map[string]any)
+		away[policyRef] = away[policyRef] || route["exposure"] != "local"
+		could[policyRef] = could[policyRef] ||
+			servesAwayFromHome(spec, moduleServiceEndpoint(catalogModule(s.authority.catalog, moduleRef), route["serviceRef"]), policy)
+	}
+	var home []string
+	for policyRef, rawPolicy := range access {
+		if policy, _ := rawPolicy.(map[string]any); policy["exposure"] == "local-only" || could[policyRef] && !away[policyRef] {
+			home = append(home, policyRef)
+		}
+	}
+	slices.Sort(home)
+	return home, nil
+}
+
+// EnterLocalOnly is the way back of LeaveLocalOnly and ServeAwayFromHome: the
+// intent of a homelab whose person chose that nothing leaves the home network.
+// It gets the local-only placement, gives up its remote reach, and every route
+// and access rule answers at home only. The Kit's own rules become the ones a
+// local-only homelab is set up with, so leaving again opens them; whatever
+// somebody set differently keeps everything but its reach. A homelab with a
+// Cloud site cannot be local-only and is refused.
+func (s *Service) EnterLocalOnly(raw []byte) (StackSpecValidation, error) {
+	current, err := s.ValidateStackSpec(raw)
+	if err != nil {
+		return StackSpecValidation{}, err
+	}
+	spec, err := resolvedplan.DecodeDocument[map[string]any](current.CanonicalStackSpec)
+	if err != nil {
+		return StackSpecValidation{}, err
+	}
+	sites, _ := spec["sites"].([]any)
+	for _, rawSite := range sites {
+		if site, _ := rawSite.(map[string]any); site["kind"] != "home" {
+			return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, "a homelab with a Cloud site cannot be local-only; move its applications home and remove the site first", nil)
+		}
+	}
+	spec["placement"] = map[string]any{"mode": "local-only"}
+	capabilities := initialAuthoringObject(spec, "capabilities")
+	if enabled, declared := capabilities["enable"].([]any); declared {
+		capabilities["enable"] = slices.DeleteFunc(enabled, func(id any) bool {
+			return id == PrivateRemoteAccessCapability || id == "public-publish-egress"
+		})
+	}
+	access, _ := spec["access"].(map[string]any)
+	for _, rawPolicy := range access {
+		if policy, _ := rawPolicy.(map[string]any); policy != nil && policy["exposure"] != "local-only" {
+			keepPolicyHome(policy)
+		}
+	}
+	routes, _ := spec["routes"].(map[string]any)
+	for _, rawRoute := range routes {
+		if route, _ := rawRoute.(map[string]any); route != nil {
+			route["exposure"] = "local"
+		}
+	}
+	return s.validateChangedIntent(spec)
+}
+
+// keepPolicyHome narrows one access policy to the home network the way the Kit
+// does it for a local-only homelab (projectInitialWorkloadAccess): a person's
+// application asks for the person only, everything privileged still asks for
+// their device.
+func keepPolicyHome(policy map[string]any) {
+	policy["exposure"] = "local-only"
+	delete(policy, "ownerRemoteOptIn")
+	delete(policy, "appAccessAway")
+	delete(policy, "anonymousRateLimit")
+	if policy["privilege"] == "user" && policy["authentication"] == "human+device" {
+		policy["authentication"] = "human"
+		policy["enrolledDeviceRequired"] = false
+	}
 }
 
 // kitAccessPolicy is the Kit's access rule for a home application of one

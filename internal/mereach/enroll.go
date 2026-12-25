@@ -367,15 +367,6 @@ func (c Client) AccountStatus(ctx context.Context) (AccountProfile, error) {
 	return profile, nil
 }
 
-// ConfirmsAddress reports whether Me activated this very enrollment key, which
-// it does only after the link in its mail to email was opened. A suspended
-// account, a key without its own confirmation and another address do not count.
-func (p AccountProfile) ConfirmsAddress(email, publicKey string) bool {
-	return p.Enrollment != nil && !p.Enrollment.IsLegacy && p.effectiveEnrollmentStatus() == "active" &&
-		publicKey != "" && p.Enrollment.PublicKey == publicKey &&
-		strings.TrimSpace(email) != "" && strings.EqualFold(strings.TrimSpace(p.Email), strings.TrimSpace(email))
-}
-
 // AutoRegisterBase idempotently allocates the self-hosted base
 // sh-<homelab_name>-<key_label>.<Zone> for the authenticated enrollment key.
 // Me derives the label from the enrolled Ed25519 key (or legacy binding);

@@ -1,6 +1,7 @@
 package localowner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/remotereach"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"gopkg.in/yaml.v3"
 )
@@ -36,13 +38,19 @@ type RestoreDomainMigrationSpec func(workspace, specPath, from, to string, befor
 
 // AbortBasementDomainMigration gives up an open change of the identity domain:
 // runtime inputs, sign-in record and StackSpec name the source domain again, as
-// signed before. It needs no container. Pocket ID gets its sign-in address back
+// signed before. In a home that keeps its sign-in address it also takes back a
+// change that is made but does not run yet: nothing there belongs to the new
+// domain only. The setup from before comes back, or, when somebody edited it
+// since, the edited one with the address from before. It needs no container. Pocket ID gets its sign-in address back
 // now when it answers, else with the next rollout. The state is removed last,
 // so a call that was cut off is repeated, and until then the change stays open.
 // The caller holds the lifecycle mutation lock and the Owner's approval.
 func (s *Service) AbortBasementDomainMigration(ctx context.Context, specPath string, restoreSpec RestoreDomainMigrationSpec) (DomainMigration, error) {
 	state, err := s.loadDomainMigration()
 	if errors.Is(err, os.ErrNotExist) {
+		if custody, custodyErr := localevidence.LoadBasementRuntimeCustody(s.workspaceRoot); custodyErr == nil && s.keptSignInHost() != "" {
+			return DomainMigration{}, fmt.Errorf("localowner: no change of the address is open; this homelab names %s. If it does not run there, start it with: stackkit user owner migrate-domain --to %s --spec %s --owner-approve --quiesce-runtime", custody.Domain, custody.Domain, specPath)
+		}
 		return DomainMigration{}, errors.New("localowner: no change of the sign-in domain is open")
 	}
 	unreadable := err
@@ -59,7 +67,35 @@ func (s *Service) AbortBasementDomainMigration(ctx context.Context, specPath str
 			return DomainMigration{}, fmt.Errorf("localowner: this homelab already names %s everywhere, so the change cannot be given up; finish it with: stackkit user owner migrate-domain --to %s --spec %s --owner-approve --quiesce-runtime", to, to, state.SpecPath)
 		}
 	}
-	result := DomainMigration{From: from, To: to, Status: "given-up"}
+	result := DomainMigration{From: from, To: to, Status: "given-up", SignInHost: s.keptSignInHost(), SpecPath: state.SpecPath, ReachMode: state.ReachMode}
+	if state.Finished {
+		return result, fmt.Errorf("localowner: the change from %s to %s is finished; to change the address back run: stackkit user owner migrate-domain --to %s --spec %s --owner-approve --quiesce-runtime", from, to, from, state.SpecPath)
+	}
+	if state.Prepared && result.SignInHost != "" {
+		custody, err := localevidence.LoadBasementRuntimeCustody(s.workspaceRoot)
+		if err != nil {
+			return result, err
+		}
+		if custody.Domain != to {
+			return result, fmt.Errorf("localowner: this homelab names %s, not %s, so there is no change to take back", custody.Domain, to)
+		}
+		// Open again until everything names the source: a rollout in between is
+		// refused, and repeating this call goes on.
+		current, err := s.readWorkspaceFile(state.SpecPath, 4<<20)
+		if err != nil {
+			return result, err
+		}
+		if !bytes.Equal(current, state.AfterSpec) {
+			state.BeforeSpec, state.AfterSpec = nil, current // edited since
+		}
+		state.Prepared, state.MovedAt = false, time.Time{}
+		if state.Runtime != nil {
+			state.Runtime.Phase = "captured"
+		}
+		if err := s.saveDomainMigration(state); err != nil {
+			return result, err
+		}
+	}
 	if state.Prepared {
 		return result, fmt.Errorf("localowner: the change of the sign-in domain from %s to %s is already made and cannot be given up; go on with it: stackkit generate, then stackkit apply", from, to)
 	}
@@ -100,6 +136,9 @@ func (s *Service) AbortBasementDomainMigration(ctx context.Context, specPath str
 	if err := s.removeWorkspaceFile(domainMigrationStatePath); err != nil {
 		return result, err
 	}
+	if result.SignInHost != "" {
+		return result, nil // The command rolls the domain from before out.
+	}
 	next := "Start the homelab on " + from + " again: stackkit generate, then stackkit apply."
 	if from == localevidence.LegacyBasementDomain {
 		next = "Start the homelab on " + from + " again with the prior-release CLI: generate, then apply."
@@ -111,16 +150,22 @@ func (s *Service) AbortBasementDomainMigration(ctx context.Context, specPath str
 // inferDomainMigration finds the two domains of a change whose state cannot be
 // read. The change moves the runtime inputs before the StackSpec, so while it
 // is open the StackSpec, or the pending rewrite of the inputs, still names the
-// source. Both domains are the same when everything names one.
+// source. Giving a change up works the other way round, and its first step
+// records the domain it leaves. Both domains are the same when everything names
+// one.
 func (s *Service) inferDomainMigration(specPath string, unreadable error) (domainMigrationState, error) {
 	state := domainMigrationState{SpecPath: filepath.ToSlash(filepath.Clean(specPath))}
 	if err := s.requireOwnerEvidence(unreadable); err != nil {
 		return state, err
 	}
+	if _, err := (remotereach.Host{Workspace: s.workspaceRoot}).Load(); err != nil {
+		state.ReachMode = ReachModeUnknown // The change can have closed it.
+	}
+	givenUp, _ := s.loadPendingCallback() // unreadable, it tells nothing
 	from, to, err := localevidence.PendingBasementDomainMove(s.workspaceRoot)
 	if err == nil {
-		if validateDomainMove(from, to) != nil {
-			from, to = to, from // a way back that was cut off
+		if from == givenUp.LeftDomain {
+			from, to = to, from
 		}
 		state.From, state.To = from, to
 		return state, nil
@@ -137,10 +182,10 @@ func (s *Service) inferDomainMigration(specPath string, unreadable error) (domai
 	if err != nil {
 		return state, err
 	}
-	if named := specDomain(raw); validateDomainMove(named, custody.Domain) == nil {
+	if named := specDomain(raw); named != givenUp.LeftDomain && s.validateDomainMove(named, custody.Domain) == nil {
 		state.From = named
-	} else if validateDomainMove(custody.Domain, named) == nil {
-		state.To = named // a way back that was cut off, or an edited StackSpec
+	} else if s.validateDomainMove(custody.Domain, named) == nil {
+		state.To = named // a change that was being given up, or an edited StackSpec
 	}
 	return state, nil
 }
@@ -166,7 +211,7 @@ func (s *Service) rebuildDomainMigration(ctx context.Context, specPath, to strin
 	case state.To != to:
 		return state, "", errors.New("localowner: resume domain migration with the original target domain " + state.To)
 	}
-	if err := validateDomainMove(state.From, state.To); err != nil {
+	if err := s.validateDomainMove(state.From, state.To); err != nil {
 		return state, "", err
 	}
 	runtimeHandoff, err := s.domainRuntime.Recapture(ctx, s.workspaceRoot, state.From)
@@ -214,7 +259,7 @@ func (s *Service) leftDomain(ctx context.Context, to string) string {
 		current, err := client.GetOIDCClient(ctx, localevidence.TinyAuthPocketIDClientID)
 		if err == nil && current != nil && len(current.CallbackURLs) == 1 {
 			if callback, err := url.Parse(current.CallbackURLs[0]); err == nil {
-				if domain, found := strings.CutPrefix(callback.Hostname(), "auth."); found && validateDomainMove(domain, to) == nil {
+				if domain, found := strings.CutPrefix(callback.Hostname(), "auth."); found && s.validateDomainMove(domain, to) == nil {
 					return domain
 				}
 			}
@@ -258,28 +303,36 @@ func legacyEnrollments(ctx context.Context, client pocketIDOwnerClient) (map[str
 // this home's signed sign-in record when it still has the one of the domain
 // the custody left. Any other callback is refused as before.
 func (s *Service) settlePendingCallback(ctx context.Context) error {
-	var record pendingCallback
-	raw, err := s.readWorkspaceFile(pendingCallbackPath, 1<<20)
+	record, err := s.loadPendingCallback()
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, &record); err != nil {
-		return err
-	}
-	payload, err := json.Marshal(pendingCallback{LeftDomain: record.LeftDomain})
-	if err != nil {
-		return err
-	}
-	if err := localevidence.VerifyOwnerPolicyState(s.workspaceRoot, payload, record.Signature); err != nil {
-		return err
-	}
 	if err := s.convergeMigratedTinyAuth(ctx, record.LeftDomain); err != nil {
 		return err
 	}
 	return s.removeWorkspaceFile(pendingCallbackPath)
+}
+
+func (s *Service) loadPendingCallback() (pendingCallback, error) {
+	raw, err := s.readWorkspaceFile(pendingCallbackPath, 1<<20)
+	if err != nil {
+		return pendingCallback{}, err
+	}
+	var record pendingCallback
+	if err := json.Unmarshal(raw, &record); err != nil {
+		return pendingCallback{}, err
+	}
+	payload, err := json.Marshal(pendingCallback{LeftDomain: record.LeftDomain})
+	if err != nil {
+		return pendingCallback{}, err
+	}
+	if err := localevidence.VerifyOwnerPolicyState(s.workspaceRoot, payload, record.Signature); err != nil {
+		return pendingCallback{}, err
+	}
+	return record, nil
 }
 
 func (s *Service) savePendingCallback(leftDomain string) error {

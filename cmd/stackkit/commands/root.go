@@ -242,7 +242,7 @@ func init() {
 	rootCmd.AddCommand(newVPNCommand())
 	rootCmd.AddCommand(newReachCommand())
 	rootCmd.AddCommand(outputTransactionCmd)
-	rootCmd.AddCommand(user.NewCommandWithFilesProvisioner(nativeFilesHouseholdProvisioner{}, resyncHomeOverlayIfActive))
+	rootCmd.AddCommand(user.NewCommandWithFilesProvisioner(nativeFilesHouseholdProvisioner{}, resyncHomeOverlayIfActive, homelabDomainChange{}))
 }
 
 func commandDisablesDeployObservability(cmd *cobra.Command) bool {

@@ -214,7 +214,7 @@ func validateNativeOwnerSetupAction(deployment nativehost.SelectedPaaSWorkloadDe
 		return err
 	case applicationlifecycle.VaultOwnerInviteActionRef:
 		if options.completeOnboarding {
-			return errors.New("Vaultwarden personal encryption setup must be completed in the official client; omit --complete-onboarding")
+			return errors.New("the owner completes the personal encryption setup in the Web Vault; omit --complete-onboarding")
 		}
 		_, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
 		return err
@@ -664,61 +664,71 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 	case "stalwart-mail-domain-setup":
 		return executeStalwartMailDomainSetup(ctx, client, baseURL, workspace, deployment, options)
 	case applicationlifecycle.VaultOwnerInviteActionRef:
-		var credentials struct {
-			Email        string `json:"email"`
-			SMTPHost     string `json:"smtpHost"`
-			SMTPPort     int    `json:"smtpPort"`
-			SMTPFrom     string `json:"smtpFrom"`
-			SMTPUser     string `json:"smtpUser"`
-			SMTPPassword string `json:"smtpPassword"`
-			SMTPTLS      string `json:"smtpTls"`
-		}
+		var credentials vaultOwnerCredentials
 		if err := readNativeSetupCredentialJSON(workspace, options.credentialsFile, &credentials); err != nil {
 			return nativeOwnerSetupObservation{}, err
 		}
 		defer func() { credentials.SMTPPassword = "" }()
-		ownerIdentity, err := localowner.NewService(workspace)
-		if err != nil {
-			return nativeOwnerSetupObservation{}, err
-		}
-		emailVerification, err := ownerIdentity.ConfigureOwnerEmailVerification(ctx, credentials.Email, pocketid.SMTPConfiguration{
-			Host: credentials.SMTPHost, Port: credentials.SMTPPort, From: credentials.SMTPFrom,
-			User: credentials.SMTPUser, Password: credentials.SMTPPassword, TLS: credentials.SMTPTLS,
-		})
-		if err != nil {
-			return nativeOwnerSetupObservation{}, err
-		}
-		descriptor, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
-		if err != nil {
-			return nativeOwnerSetupObservation{}, err
-		}
-		adminToken, err := localevidence.ResolveLocalSecretMaterial(workspace, descriptor.AdminTokenRef)
-		if err != nil {
-			return nativeOwnerSetupObservation{}, errors.New("resolve the owner-custodied Vaultwarden admin token before setup")
-		}
-		defer clear(adminToken)
-		observed, err := appsetup.BootstrapVaultwardenOwner(ctx, client, baseURL, appsetup.VaultwardenOwnerRequest{
-			Email: credentials.Email, AdminToken: adminToken, ExpectedVersion: release,
-		})
-		if err != nil {
-			return nativeOwnerSetupObservation{}, err
-		}
-		defer func() {
-			if cleanupErr := observed.Cleanup(context.Background(), client, baseURL); cleanupErr != nil {
-				observation = nativeOwnerSetupObservation{}
-				returnErr = errors.Join(returnErr, cleanupErr)
-			}
-		}()
-		if !observed.AdminLoginVerified || observed.Version != release || observed.UserID == "" || observed.Preparation == "" {
-			return nativeOwnerSetupObservation{}, errors.New("Vaultwarden did not verify the admitted administrator invitation state")
-		}
-		return nativeOwnerSetupObservation{
-			AccountRef: observed.UserID, AdminLoginVerified: true, Preparation: observed.Preparation,
-			EmailVerification: emailVerification.Status,
-		}, nil
+		return inviteVaultOwner(ctx, client, baseURL, workspace, deployment, release, credentials)
 	default:
 		return nativeOwnerSetupObservation{}, errors.New("the declared application setup action is not implemented")
 	}
+}
+
+type vaultOwnerCredentials struct {
+	Email        string `json:"email"`
+	SMTPHost     string `json:"smtpHost"`
+	SMTPPort     int    `json:"smtpPort"`
+	SMTPFrom     string `json:"smtpFrom"`
+	SMTPUser     string `json:"smtpUser"`
+	SMTPPassword string `json:"smtpPassword"`
+	SMTPTLS      string `json:"smtpTls"`
+}
+
+// inviteVaultOwner invites the owner into the vault, or reads the existing
+// account back, and keeps its sign-in link current. It holds no password, so
+// repeating it changes nothing that is already right.
+func inviteVaultOwner(ctx context.Context, client *http.Client, baseURL, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, release string, credentials vaultOwnerCredentials) (observation nativeOwnerSetupObservation, returnErr error) {
+	ownerIdentity, err := localowner.NewService(workspace)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	emailVerification, err := ownerIdentity.ConfigureOwnerEmailVerification(ctx, credentials.Email, pocketid.SMTPConfiguration{
+		Host: credentials.SMTPHost, Port: credentials.SMTPPort, From: credentials.SMTPFrom,
+		User: credentials.SMTPUser, Password: credentials.SMTPPassword, TLS: credentials.SMTPTLS,
+	})
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	descriptor, err := architecturev2renderer.ParseVaultwardenWorkloadBundle(deployment.Bundle)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	adminToken, err := localevidence.ResolveLocalSecretMaterial(workspace, descriptor.AdminTokenRef)
+	if err != nil {
+		return nativeOwnerSetupObservation{}, errors.New("resolve the owner-custodied Vaultwarden admin token before setup")
+	}
+	defer clear(adminToken)
+	observed, err := appsetup.BootstrapVaultwardenOwner(ctx, client, baseURL, appsetup.VaultwardenOwnerRequest{
+		Email: credentials.Email, AdminToken: adminToken, ExpectedVersion: release,
+		SSOIdentifier: emailVerification.SSOIdentifier,
+	})
+	if err != nil {
+		return nativeOwnerSetupObservation{}, err
+	}
+	defer func() {
+		if cleanupErr := observed.Cleanup(context.Background(), client, baseURL); cleanupErr != nil {
+			observation = nativeOwnerSetupObservation{}
+			returnErr = errors.Join(returnErr, cleanupErr)
+		}
+	}()
+	if !observed.AdminLoginVerified || observed.Version != release || observed.UserID == "" || observed.Preparation == "" {
+		return nativeOwnerSetupObservation{}, errors.New("Vaultwarden did not verify the admitted administrator invitation state")
+	}
+	return nativeOwnerSetupObservation{
+		AccountRef: observed.UserID, AdminLoginVerified: true, Preparation: observed.Preparation,
+		EmailVerification: emailVerification.Status,
+	}, nil
 }
 
 // executeGameServerSetup creates one curated game server through the Panel

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sort"
@@ -186,6 +187,10 @@ type automaticOwnerSetup struct {
 	// keepFilesSignIn gives the Access Gate the kept owner account of a Files
 	// that an earlier version already set up.
 	keepFilesSignIn func(credentialsFile string) error
+	// keepVaultSignIn checks the owner's account and sign-in link in a vault
+	// that is already set up: a restored backup or a failed release can leave a
+	// link single sign-on refuses.
+	keepVaultSignIn func(ctx context.Context) error
 }
 
 // runAutomaticOwnerSetup runs Tier-2 application setup after a converged
@@ -323,6 +328,30 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 			}
 			return refreshFilesOwnerSignIn(ctx, authority.WorkspaceRoot, deployment, credentials)
 		},
+		keepVaultSignIn: func(ctx context.Context) error {
+			deployment, err := nativeAppliedWorkloadDeployment(authority, "vault")
+			if err != nil {
+				return err
+			}
+			adapter, err := nativeApplicationSetupAdapter(deployment)
+			if err != nil {
+				return err
+			}
+			return waitForNodeWriter(ctx, "vault", &lockWait, func() error {
+				ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
+				defer cancel()
+				check := func(client *http.Client, baseURL string) error {
+					_, err := inviteVaultOwner(ctx, client, baseURL, authority.WorkspaceRoot, deployment, deployment.Release,
+						vaultOwnerCredentials{Email: authority.Owner.PocketID.Email})
+					return err
+				}
+				return withLifecycleMutation(workspace, "setup", func() error {
+					return withArchitectureV2OutputLock(workspace, authority.OutputRoot, func(*confinedfs.Transaction, *confinedfs.OutputLock) error {
+						return adapter.WithHTTP(ctx, authority.WorkspaceRoot, deployment, check)
+					})
+				})
+			})
+		},
 	}, nil
 }
 
@@ -417,6 +446,11 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			continue
 		} else if done {
+			if action == applicationlifecycle.VaultOwnerInviteActionRef && s.keepVaultSignIn != nil {
+				if err := s.keepVaultSignIn(ctx); err != nil {
+					printWarning("The vault stays as it is, but its sign-in link could not be checked; the next apply tries again: %v", err)
+				}
+			}
 			if action == "cloudreve-owner-bootstrap" && s.keepFilesSignIn != nil {
 				if err := s.keepFilesSignIn(description.CredentialsFile); err != nil {
 					printWarning("Files stays as it is, but its page will ask the owner to sign in: %v", err)
@@ -502,7 +536,9 @@ func recordBootstrapDegradedIfMissing(store applicationlifecycle.Store, contract
 // Historical setup cannot prove a new Plan's identity/plugin configuration.
 // When requireOnboardingComplete is true, a manual setup that verified owner
 // credentials while leaving app onboarding open does not satisfy automatic
-// Tier-2 completion (including post-onboarding SSO configuration).
+// Tier-2 completion (including post-onboarding SSO configuration). A vault whose
+// signed result still calls the owner's address unconfirmed is set up again, so
+// that the result states what is true now.
 func automaticSetupCompletion(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requireOnboardingComplete bool) (current, previous bool, err error) {
 	state, err := store.Load(contract)
 	if err != nil {
@@ -517,12 +553,13 @@ func automaticSetupCompletion(store applicationlifecycle.Store, contract applica
 		// observation; its next retry must not be skipped.
 		succeeded := operation.Status == applicationlifecycle.StatusSucceeded
 		current = succeeded && operation.Authority == authority
-		if current && requireOnboardingComplete {
+		if current && (requireOnboardingComplete || contract.WorkloadRef == "vault") {
 			receipt, ok, readErr := store.ReadSetupOperationResult(contract, operation)
 			if readErr != nil {
 				return false, previous || succeeded, readErr
 			}
-			if ok && !receipt.OnboardingComplete {
+			if ok && (requireOnboardingComplete && !receipt.OnboardingComplete ||
+				receipt.EmailVerification == applicationlifecycle.OwnerEmailVerificationPending) {
 				current = false
 			}
 		}
@@ -562,9 +599,8 @@ func automaticOwnerCredentials(action string, owner localevidence.OwnerProjectio
 		return withPassword(map[string]any{"username": username, "displayName": displayName, "language": "en"}), username != "" && displayName != ""
 	case applicationlifecycle.VaultOwnerInviteActionRef:
 		// The invitation of the owner's own address needs no mail delivery: the
-		// owner creates the account with it in the Web Vault. SMTP is needed only
-		// for Vaultwarden's optional single sign-on, which asks for a confirmed
-		// address; the owner adds it to this private document.
+		// owner opens the account with it in the Web Vault. Single sign-on needs
+		// none either: Apply confirms the bound owner's address in Pocket ID.
 		return func() (map[string]any, error) { return map[string]any{"email": email}, nil }, email != ""
 	case immichAddOnAPIKeyAction:
 		// Reuses the Immich owner credentials of the photos owner setup, which

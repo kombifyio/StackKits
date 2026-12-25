@@ -177,54 +177,26 @@ func newReachRegistrationCommand() *cobra.Command {
 		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			root := getWorkDir()
-			email := strings.TrimSpace(enrollEmail)
-			if email == "" {
-				if owner, err := localevidence.LoadOwnerCustody(root); err == nil {
-					email = strings.TrimSpace(owner.PocketID.Email)
-				}
+			options := homelabEnrollOptions(cmd, root)
+			if email := strings.TrimSpace(enrollEmail); email != "" {
+				options.Email = email
 			}
-			if email == "" {
-				email = strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_EMAIL"))
+			if name := strings.TrimSpace(enrollName); name != "" {
+				options.HomelabName = name
 			}
-			name := strings.TrimSpace(enrollName)
-			if name == "" {
-				name, _ = architectureV2InitName(root)
+			options.API = strings.TrimSpace(enrollAPI)
+			if cmd.Flags().Changed("timeout") {
+				options.Timeout = enrollTimeout
 			}
-			apiRoot := strings.TrimSpace(enrollAPI)
-			timeout := enrollTimeout
-			if !cmd.Flags().Changed("timeout") {
-				if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_TIMEOUT")); raw != "" {
-					if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
-						timeout = parsed
-					}
-				}
-			}
-			pollInterval := 3 * time.Second
-			if raw := strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_POLL_INTERVAL")); raw != "" {
-				if parsed, err := time.ParseDuration(raw); err == nil && parsed > 0 {
-					pollInterval = parsed
-				}
-			}
-			lang := installer.ResolveLanguage("")
+			options.NonInteractive = enrollNonInteractive
+			options.Wait = enrollWait && !enrollNonInteractive
 			run := func(ctx context.Context, root string, opts mereach.EnrollOptions) (mereach.EnrollResult, error) {
 				if strings.TrimSpace(enrollmentID) != "" {
 					return mereach.EnrollConfirmed(ctx, root, enrollmentID, opts)
 				}
 				return mereach.Enroll(ctx, root, opts)
 			}
-			result, err := run(commandContext(cmd), root, mereach.EnrollOptions{
-				Email:          email,
-				HomelabName:    name,
-				API:            apiRoot,
-				AcceptLanguage: lang,
-				NonInteractive: enrollNonInteractive,
-				Wait:           enrollWait && !enrollNonInteractive,
-				PollInterval:   pollInterval,
-				Timeout:        timeout,
-				OnPending: func(targetEmail string) {
-					fmt.Fprintln(cmd.ErrOrStderr(), installer.Msg(lang, "me_verify_click", targetEmail))
-				},
-			})
+			result, err := run(commandContext(cmd), root, options)
 			if err != nil {
 				return err
 			}
@@ -305,6 +277,33 @@ func newReachRegistrationCommand() *cobra.Command {
 	return command
 }
 
+// homelabEnrollOptions registers this homelab at kombify Me with what it knows
+// about itself, its Owner's address and its name, and waits for the click in the
+// confirmation mail.
+func homelabEnrollOptions(cmd *cobra.Command, root string) mereach.EnrollOptions {
+	lang := installer.ResolveLanguage("")
+	options := mereach.EnrollOptions{
+		API: mereach.DefaultAPI, AcceptLanguage: lang, Wait: true, PollInterval: 3 * time.Second, Timeout: 10 * time.Minute,
+		OnPending: func(email string) {
+			fmt.Fprintln(cmd.ErrOrStderr(), installer.Msg(lang, "me_verify_click", email))
+		},
+	}
+	if owner, err := localevidence.LoadOwnerCustody(root); err == nil {
+		options.Email = strings.TrimSpace(owner.PocketID.Email)
+	}
+	if options.Email == "" {
+		options.Email = strings.TrimSpace(os.Getenv("STACKKIT_ADMIN_EMAIL"))
+	}
+	options.HomelabName, _ = architectureV2InitName(root)
+	if parsed, err := time.ParseDuration(strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_TIMEOUT"))); err == nil && parsed > 0 {
+		options.Timeout = parsed
+	}
+	if parsed, err := time.ParseDuration(strings.TrimSpace(os.Getenv("STACKKIT_ME_VERIFY_POLL_INTERVAL"))); err == nil && parsed > 0 {
+		options.PollInterval = parsed
+	}
+	return options
+}
+
 type reachEnableOptions struct {
 	kombifyMe      bool
 	walletItem     string
@@ -349,7 +348,7 @@ func reachDomain(root string) (string, error) {
 	}
 	domain := strings.ToLower(address.Domain)
 	if address.SubdomainPrefix != "" || reservedHomelabName(domain) {
-		return "", fmt.Errorf("reach: %s is local-only and has no remote reach path; switch it to remote access with the Owner-approved `stackkit user owner migrate-domain`, or use the VPN add-on", domain)
+		return "", fmt.Errorf("reach: %s is local-only and has no remote reach path; switch it to remote access with `stackkit user owner migrate-domain --to kombify.me --owner-approve --quiesce-runtime`, or use the VPN add-on", domain)
 	}
 	return domain, nil
 }
@@ -392,6 +391,9 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		return err
 	}
 	host := reachHost(root)
+	if options.kombifyMe {
+		host.Reconsider()
+	}
 	if err := host.RequireConnectorNetwork(ctx); err != nil {
 		return err
 	}
@@ -501,7 +503,7 @@ func newReachDisableCommand() *cobra.Command {
 			if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
 				return loadErr
 			}
-			if err := host.Remove(ctx); err != nil {
+			if err := host.SwitchOff(ctx); err != nil {
 				return err
 			}
 			if loadErr == nil && state.Mode == remotereach.ModeKombifyMe {
@@ -548,6 +550,8 @@ func newReachStatusCommand() *cobra.Command {
 					}
 				}
 			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			} else if report["switchedOff"], err = host.SwitchedOff(); err != nil {
 				return err
 			}
 			if asJSON {

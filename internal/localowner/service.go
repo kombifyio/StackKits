@@ -140,12 +140,14 @@ type pocketIDOwnerClient interface {
 	UpdateOIDCClientAllowedUserGroups(context.Context, string, []string) (*pocketid.OIDCClient, error)
 }
 
-// OwnerEmailVerification records only the current PocketID readback. Pending
-// means the owner must request and consume the mailed token in their own
-// authenticated PocketID session; administrator custody cannot perform that
-// confirmation on the owner's behalf.
+// OwnerEmailVerification records only the current PocketID readback. Apply
+// confirms the bound owner's address (recordConfirmedOwnerEmail); pending means
+// that Pocket ID has not recorded it yet.
 type OwnerEmailVerification struct {
 	Status string
+	// SSOIdentifier is how an application names this owner after a sign-in at
+	// Pocket ID: the issuer followed by the owner's exact subject.
+	SSOIdentifier string
 }
 
 // ConfigureOwnerEmailVerification configures authenticated SMTP delivery for
@@ -179,7 +181,11 @@ func (s *Service) ConfigureOwnerEmailVerification(ctx context.Context, email str
 	if user.EmailVerified {
 		status = "verified"
 	}
-	return OwnerEmailVerification{Status: status}, nil
+	address, err := localevidence.LocalIdentityRuntimeAddress(s.workspaceRoot)
+	if err != nil {
+		return OwnerEmailVerification{}, err
+	}
+	return OwnerEmailVerification{Status: status, SSOIdentifier: address.PocketIDOrigin() + "/" + user.ID}, nil
 }
 
 type Service struct {

@@ -431,6 +431,20 @@ t() {
     ar:reach_enabling) printf 'جارٍ تفعيل الوصول عن بُعد...' ;;
     zh-Hans:reach_enabling) printf '正在启用远程访问...' ;;
     *:reach_enabling) printf 'Enabling remote access...' ;;
+    de:reach_left_off) printf 'Der Fernzugriff bleibt aus, so wie du es eingestellt hast. In diesem Ordner schaltet %s ihn ein.' "$_t_value" ;;
+    es:reach_left_off) printf 'El acceso remoto sigue desactivado, tal como lo dejaste. En esta carpeta, %s lo activa.' "$_t_value" ;;
+    fr:reach_left_off) printf 'L’accès à distance reste désactivé, comme vous l’avez choisi. Dans ce dossier, %s l’active.' "$_t_value" ;;
+    hi:reach_left_off) printf 'रिमोट पहुँच बंद ही रहेगी, जैसा आपने चुना था। इसे चालू करने के लिए इसी फ़ोल्डर में %s चलाएँ।' "$_t_value" ;;
+    ar:reach_left_off) printf 'يبقى الوصول عن بُعد متوقفًا كما ضبطته. لتشغيله نفّذ %s في هذا المجلد.' "$_t_value" ;;
+    zh-Hans:reach_left_off) printf '远程访问按您的设置保持关闭。在此文件夹中运行 %s 即可开启。' "$_t_value" ;;
+    *:reach_left_off) printf 'Remote access stays off, as you set it. In this folder, %s turns it on.' "$_t_value" ;;
+    de:reach_own_tunnel) printf 'Dein eigener Tunnel bleibt, wie er ist.' ;;
+    es:reach_own_tunnel) printf 'Tu propio túnel se queda como está.' ;;
+    fr:reach_own_tunnel) printf 'Votre propre tunnel reste tel quel.' ;;
+    hi:reach_own_tunnel) printf 'आपकी अपनी टनल जैसी है वैसी ही रहेगी।' ;;
+    ar:reach_own_tunnel) printf 'يبقى النفق الخاص بك كما هو.' ;;
+    zh-Hans:reach_own_tunnel) printf '您自己的隧道保持不变。' ;;
+    *:reach_own_tunnel) printf 'Your own tunnel stays as it is.' ;;
     de:reach_running) printf 'Fernzugriff-Connector läuft.' ;;
     es:reach_running) printf 'El conector de acceso remoto está en ejecución.' ;;
     fr:reach_running) printf 'Le connecteur d’accès à distance est actif.' ;;
@@ -530,32 +544,6 @@ workspace_spec_kit() {
       return 0
     fi
   done
-}
-
-workspace_spec_domain() {
-  _spec="${1:-}"
-  [ -f "$_spec" ] || return 0
-  # Match compact or pretty-printed JSON ("domain": { "base": "..." })
-  _d=$(tr -d '\r\n\t ' < "$_spec" | grep -o '"domain":{"base":"[^"]*"' | head -1 | sed -E 's/.*"base":"([^"]+)".*/\1/' || true)
-  if [ -z "$_d" ]; then
-    # Match nested YAML:
-    #   domain:
-    #     base: example.com
-    _d=$(awk '
-      /^[[:space:]]*domain:[[:space:]]*$/ { in_dom=1; next }
-      in_dom && /^[[:space:]]*base:[[:space:]]*/ {
-        sub(/^[[:space:]]*base:[[:space:]]*/, "")
-        gsub(/["'\''[:space:]]/, "")
-        print
-        exit
-      }
-      in_dom && /^[^[:space:]]/ { in_dom=0 }
-    ' "$_spec" || true)
-  fi
-  if [ -z "$_d" ]; then
-    _d=$(sed -nE 's/^[[:space:]]*domain:[[:space:]]*([A-Za-z0-9.-]+)[[:space:]]*$/\1/p' "$_spec" | head -1 || true)
-  fi
-  printf '%s' "$_d"
 }
 
 resolve_managed_address_parent() {
@@ -709,6 +697,10 @@ BOOTSTRAP_OWNER=""
 HOMELAB_DIR_SET="${HOMELAB_DIR:+1}"
 HOMELAB_DIR="${HOMELAB_DIR:-$HOME/my-homelab}"
 info "$(t workspace_label): $HOMELAB_DIR"
+# Nothing is written for a workspace that does not tell where it lives.
+if [ -f "$HOMELAB_DIR/stack-spec.yaml" ] && [ -z "$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")" ]; then
+  die "$(t resume_conflict_unparsed)"
+fi
 installer_workspace_begin
 
 LOCAL_ONLY=0
@@ -1494,6 +1486,18 @@ json_data_string_field() {
   printf '%s' "$_json_input" | tr -d '\r\n' | sed -E 's/.*"data"[[:space:]]*:[[:space:]]*\{//' | grep -o "\"${_field}\"[[:space:]]*:[[:space:]]*\"[^\"]*\"" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]*)"/\1/' || true
 }
 
+# What the Owner decided about the way in from outside: "off" when it was
+# switched off, "own" for a tunnel that is not kombify Me's, otherwise nothing.
+REACH_CHOICE=""
+REACH_ENABLE_COMMAND="sudo stackkit reach enable --kombify-me"
+owner_reach_choice() {
+  _reach_json=$(run_privileged_stackkit reach status --json) || return 1
+  case "$(printf '%s' "$_reach_json" | tr -d '\r\n\t ')" in
+    *'"mode":"owner-token"'*|*'"mode":"wallet-item"'*) printf own ;;
+    *'"switchedOff":true'*) printf off ;;
+  esac
+}
+
 # For a managed remote-access homelab (not local-only), enable tunnel-mode reach
 # and wait until the homelab itself answers over verified HTTPS before finishing.
 if [ "${SELECTED_KIT:-}" = "basement-kit" ] && [ "$LOCAL_ONLY" != "1" ] && [ "$DOMAIN_EFFECTIVE" != "lab.home" ]; then
@@ -1504,6 +1508,13 @@ if [ "${SELECTED_KIT:-}" = "basement-kit" ] && [ "$LOCAL_ONLY" != "1" ] && [ "$D
   fi
   if [ -n "${STACKKIT_MANAGED_DOMAIN:-}" ]; then
     case "$DOMAIN_EFFECTIVE" in
+      *."$STACKKIT_MANAGED_DOMAIN")
+        REACH_CHOICE=$(owner_reach_choice) || { err "$(t reach_failed)"; exit 1; }
+        ;;
+    esac
+    case "$REACH_CHOICE:$DOMAIN_EFFECTIVE" in
+      off:*) info "$(t reach_left_off "$REACH_ENABLE_COMMAND")" ;;
+      own:*) info "$(t reach_own_tunnel)" ;;
       *."$STACKKIT_MANAGED_DOMAIN")
         info "$(t reach_enabling)"
         installer_phase reach-enable
@@ -1716,7 +1727,11 @@ if [ -z "$SETUP_URL" ]; then
       echo "  See https://docs.kombify.io/stackkits/install-in-10-minutes for local-only setup steps."
       ;;
     *)
-      echo "  $(t summary_public_live "${HUB_URL:-$DASH_URL}")"
+      if [ "$REACH_CHOICE" = off ]; then
+        echo "  $(t reach_left_off "$REACH_ENABLE_COMMAND")"
+      else
+        echo "  $(t summary_public_live "${HUB_URL:-$DASH_URL}")"
+      fi
       ;;
   esac
   echo ""

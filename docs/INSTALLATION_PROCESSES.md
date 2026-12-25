@@ -176,10 +176,14 @@ Use when the user wants one command to a running homelab and can run shell on th
   `<base>.kombify.me` domain. It connects the remote listener without bypassing
   its access checks. Use `stackkit reach status` and verify from the intended client.
   An explicitly chosen local-only homelab (`lab.home`) opens no tunnel by
-  design. To switch it to remote access later, allocate `<base>.kombify.me`
-  with `stackkit reach registration enroll` (or use an own domain), then run the
-  Owner-approved `stackkit user owner migrate-domain --to <name>`; passkeys are
-  re-registered on the public sign-in origin. Cloud Kit uses its public edge
+  design. To give it an address on the internet later, run
+  `stackkit user owner migrate-domain --to kombify.me --owner-approve
+  --quiesce-runtime` (`--to <own domain>` works at home only for now).
+  It registers the homelab, waits for the one click in the confirmation mail,
+  generates, applies and starts the connector; the same passkeys sign in.
+  Open the new address once in each browser while it is at home and connect it
+  there.
+  `--to lab.home` goes back to home-only. Cloud Kit uses its public edge
   rather than this connector.
 
 #### Pre-Init automatic enrollment (Basement Kit default)
@@ -205,7 +209,9 @@ For fresh Basement Kit installs with no explicit `DOMAIN` and without
    click (up to the account's enrollment cap).
 4. After `stackkit apply` succeeds, the installer enables tunnel-mode reach
    (`stackkit reach enable --kombify-me`), waits until verified HTTPS responds
-   on the new address, and prints a one-time Owner passkey link.
+   on the new address, and prints a one-time Owner passkey link. A rerun keeps
+   what the Owner decided since: after `stackkit reach disable` remote access
+   stays off, and a tunnel of the Owner's own stays connected.
 5. **No silent fallback to `lab.home`.** If verification times out, kombify Me is
    unreachable, or the run is non-interactive without a verified registration in
    custody, the install stops fail-closed with two explicit paths forward:

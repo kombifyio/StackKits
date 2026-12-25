@@ -203,12 +203,39 @@ that invitation by itself, without a mail server: the owner opens the vault
 through the Homelab Hub, chooses **Create account**, enters the owner email and
 sets a master password. Every other address is refused.
 
-Vaultwarden's optional **Use single sign-on** needs an owner email that is
-confirmed in PocketID. A homelab with a kombify.me address has that already
-when kombify Me confirmed the same address: `stackkit apply` asks kombify Me
-with the key of this homelab and records the confirmation. Any other homelab
-confirms the address through its own mail server. To prepare that, replace the
-private file with one that also names the mail server and run the setup command:
+**Use single sign-on** works right after the setup too: the owner enters the
+owner email, signs in with the passkey and sets a master password at the first
+sign-in. Vaultwarden accepts only an address that PocketID calls confirmed.
+`stackkit apply` confirms the owner's address there, because the signed owner
+custody of this homelab names it. No mail is sent and nobody outside the
+homelab is asked. Only the owner's own account gets this, and only while its
+profile is unchanged. PocketID withdraws a confirmation when a person changes
+the address in the own profile, and never gives one address to two people.
+Nobody therefore reaches another person's vault by entering that person's
+address.
+
+Vaultwarden then remembers the owner by the PocketID account, not by the
+address. When the homelab's sign-in address changes, the next `stackkit apply`
+releases that link once, and the next sign-in sets it again. Every apply and
+`stackkit retry-appsetup vault` check this again, also when the setup is already
+done, for example after an older backup of the vault was restored.
+
+A link to any other PocketID account stays, also one to an earlier account of
+the same person. Vaultwarden then refuses single sign-on for this vault account,
+and the person opens it with the email and the master password.
+
+An owner who changed the address inside Vaultwarden keeps that account: setup
+invites nobody else and warns. Single sign-on goes on opening it. Only after a
+change of the homelab's sign-in address it would open another, empty account.
+The owner then opens the vault with its email and master password, sets the
+email to the owner's address again and runs `stackkit apply`. If the empty
+account already exists, it has to be deleted first, because it holds that
+address.
+
+A mail server is optional. With one, PocketID can send mail, and every household
+member without a confirmed address has to confirm it before the next sign-in. To
+set it, replace the private file with one that also names the mail server and
+run the setup command:
 
 ```sh
 stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json
@@ -256,13 +283,10 @@ Complete the registration with that email in the Web Vault through the Hub on
 the enrolled device. Create the master password and client-side encryption keys
 there. This does not wait for a confirmed email.
 
-For single sign-on, a setup result with `emailVerification: "pending"` means
-that the owner signs in to PocketID, requests the verification message from the
-account settings, and follows the link delivered to that mailbox. PocketID binds
-the one-time token to that authenticated subject and email. StackKits
-administrator custody cannot confirm it for the owner. Re-run
-`stackkit setup vault`; single sign-on works once its signed result says
-`emailVerification: "verified"`.
+A setup result with `emailVerification: "pending"` means that PocketID has not
+recorded the owner's confirmation yet. Run `stackkit apply` again: it confirms
+the address, repeats this setup and signs a new result. Single sign-on works
+once the signed result says `emailVerification: "verified"`.
 
 ## Native Vault clients (Hub-issued app OIDC session)
 

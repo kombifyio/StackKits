@@ -61,21 +61,21 @@ type OverlayResync func(ctx context.Context, root string, now time.Time) (string
 
 // NewCommand returns the public `stackkit user` command tree.
 func NewCommand() *cobra.Command {
-	return newCommandWithFiles(nil, nil, nil)
+	return newCommandWithFiles(nil, nil, nil, nil)
 }
 
 func newCommand(api householdAPI) *cobra.Command {
-	return newCommandWithFiles(api, nil, nil)
+	return newCommandWithFiles(api, nil, nil, nil)
 }
 
 // NewCommandWithFilesProvisioner returns the public user tree with the native
-// Files account hook and the VPN add-on overlay resync supplied by the root
-// command package.
-func NewCommandWithFilesProvisioner(provisioner FilesProvisioner, resync OverlayResync) *cobra.Command {
-	return newCommandWithFiles(nil, provisioner, resync)
+// Files account hook, the VPN add-on overlay resync and the rest of a domain
+// change supplied by the root command package.
+func NewCommandWithFilesProvisioner(provisioner FilesProvisioner, resync OverlayResync, domain DomainChange) *cobra.Command {
+	return newCommandWithFiles(nil, provisioner, resync, domain)
 }
 
-func newCommandWithFiles(api householdAPI, provisioner FilesProvisioner, resync OverlayResync) *cobra.Command {
+func newCommandWithFiles(api householdAPI, provisioner FilesProvisioner, resync OverlayResync, domain DomainChange) *cobra.Command {
 	command := &cobra.Command{
 		Use:   "user",
 		Short: "Invite and manage household users in local PocketID",
@@ -209,7 +209,7 @@ lists each revocation-registry artifact and what the chain did for it.`,
 		},
 	}
 	ownerActivate.Flags().Bool("owner-approve", false, "Explicitly approve reissuing the owner activation link")
-	owner.AddCommand(ownerStatus, ownerActivate, newOwnerSetupCommand(api), newOwnerReconcileCommand(api), newDomainMigrationCommand(api))
+	owner.AddCommand(ownerStatus, ownerActivate, newOwnerSetupCommand(api), newOwnerReconcileCommand(api), newDomainMigrationCommand(api, domain))
 
 	command.AddCommand(add, list, apps, remove, newProjectionCommand(api), owner, newHouseholdActivateCommand(api), newFilesCommand(api, provisioner))
 	return command

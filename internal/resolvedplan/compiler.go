@@ -1768,6 +1768,13 @@ func IdentityOriginOf(domainBase string) (host, source string) {
 	return ResolveIdentityOrigin(domainBase, "")
 }
 
+// PublicIdentityDomain reports whether a homelab name is one the internet
+// knows: an address under kombify.me or an own domain.
+func PublicIdentityDomain(domainBase string) bool {
+	_, source := IdentityOriginOf(domainBase)
+	return source == "kombify-me" || source == "own-domain"
+}
+
 // identityOriginReservedName mirrors #IdentityOriginReservedNamePattern.
 func identityOriginReservedName(lower string) bool {
 	for _, suffix := range []string{"localhost", "local", "internal", "arpa", "test", "invalid", "example", "home", "lan"} {

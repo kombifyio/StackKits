@@ -269,7 +269,7 @@ async function submitEnrollment(flow, idToken) {
   } else {
     await stored('pending', {
       deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil,
-      confirmer: outcome.notice?.confirmer, passkeyFrom: outcome.device.approval.passkeyFrom,
+      confirmer: outcome.notice?.confirmer || 'none', passkeyFrom: outcome.device.approval.passkeyFrom,
     });
     status('');
   }
@@ -1502,7 +1502,9 @@ async function waitForApproval(pending, reason) {
     ? copy.ownDevice : pending.confirmer === 'owner' ? copy.askOwner : copy.unknown;
   const atHome = Boolean(config.homePresenceUrl) && !expired && !denied;
   showAtHome(atHome);
-  if (atHome) $('#approval-guidance').textContent = copy.fromAway + ' ' + $('#approval-guidance').textContent;
+  // Without a device that can confirm, connecting at home is the way in.
+  if (pending.confirmer === 'none') $('#approval-guidance').textContent = atHome ? '' : copy.atHome;
+  else if (atHome) $('#approval-guidance').textContent = copy.fromAway + ' ' + $('#approval-guidance').textContent;
   // An Owner without any device left finishes with the passkey after the wait.
   const passkeyFrom = Date.parse(pending.passkeyFrom);
   if (!denied && !expired && Number.isFinite(passkeyFrom)) {

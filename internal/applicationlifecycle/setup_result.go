@@ -303,7 +303,7 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 						if result.EmailVerification == OwnerEmailVerificationPending {
 							run.Message = "Vaultwarden owner invitation is prepared; the owner creates the encrypted account in the Web Vault with the invited email"
 						} else if result.EmailVerification == OwnerEmailVerificationVerified {
-							run.Message = "Vaultwarden owner invitation and owner email confirmation are verified; complete encrypted account setup in the official client"
+							run.Message = "Vaultwarden owner invitation and owner email confirmation are verified; the owner opens the vault with single sign-on or creates the encrypted account in the Web Vault"
 						} else {
 							run.Message = "Vaultwarden owner invitation is prepared; owner email confirmation is not recorded"
 						}

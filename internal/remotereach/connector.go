@@ -177,6 +177,9 @@ func (h Host) Install(ctx context.Context, state State, token []byte) error {
 		return err
 	}
 	if err := writeFile(h.tokenFile(), token, 0o400, connectorUID, connectorGID); err != nil {
+		if state.Mode == ModeKombifyMe {
+			h.Reconsider() // this failed; nobody switched it off
+		}
 		return fmt.Errorf("remotereach: store the tunnel token: %w", err)
 	}
 	if err := writeFile(h.composeFile(), []byte(h.compose()), 0o600, -1, -1); err != nil {
@@ -193,6 +196,39 @@ func (h Host) Install(ctx context.Context, state State, token []byte) error {
 	}
 	return writeFile(h.stateFile(), raw, 0o600, -1, -1)
 }
+
+// SwitchedOff reports whether this homelab had a way in from outside and it was
+// closed, or the Owner refused one. Remove leaves the token's empty directory
+// behind, and that is the record. A homelab that never had a connector has no
+// such directory; an enable that did not finish has a token in it or a project.
+func (h Host) SwitchedOff() (bool, error) {
+	for _, path := range []string{h.stateFile(), h.composeFile()} {
+		if _, err := os.Lstat(path); err == nil {
+			return false, nil
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	}
+	entries, err := os.ReadDir(filepath.Dir(h.tokenFile()))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil && len(entries) == 0, err
+}
+
+// SwitchOff removes the connector because the Owner wants none, also on a
+// homelab that never had one.
+func (h Host) SwitchOff(ctx context.Context) error {
+	if err := h.Remove(ctx); err != nil {
+		return err
+	}
+	return os.MkdirAll(filepath.Dir(h.tokenFile()), 0o700)
+}
+
+// Reconsider forgets that the way in was switched off, because somebody opens
+// it through kombify Me now: an attempt that fails counts as undecided, and the
+// installer repeats it. The token of a connector stays.
+func (h Host) Reconsider() { _ = os.Remove(filepath.Dir(h.tokenFile())) }
 
 // Remove stops the connector and deletes its token, project and state; a
 // connector that is already gone is no error.

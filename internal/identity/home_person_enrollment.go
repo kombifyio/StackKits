@@ -235,6 +235,7 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		notice.Kind, notice.ActionUntil, notice.StepUp = HomeNoticeEnrollmentPending, until, &action
 	}
 	enrolled := submission.Home
+	addresses, _ := readHomeAddressHistory(v.root) // without it the hint is the plain confirmer
 	var refusal error
 	err = updateHomeDeviceRegistry(v.root, func(registry *homeDeviceRegistry) error {
 		pruneHomeRegistry(registry, now, policy.RateLimitWindow, account)
@@ -285,7 +286,7 @@ func (v *HomeVerifier) Enroll(submission HomeEnrollmentSubmission) (HomeEnrollme
 		registry.Notices = append(registry.Notices, notice)
 		// Only the response carries this hint. The eligible confirmer can change.
 		if !enrolled {
-			notice.Confirmer = homeConfirmer(registry.Devices, device, now)
+			notice.Confirmer = homeConfirmerHint(registry.Devices, device, addresses, now)
 		}
 		if homeRegistrySize(*registry) > homeDeviceRegistryGrowthBytes {
 			// Keep the counted attempt; refuse the entry.
@@ -657,6 +658,24 @@ func homeConfirmer(devices []HomeDevice, pending HomeDevice, now time.Time) stri
 		}
 	}
 	return HomeConfirmerOwner
+}
+
+// homeConfirmerHint is the confirmer the waiting device is told to turn to. It
+// names none when every other device of the person is a browser that was last
+// used at another address of the homelab: the key of such a browser lives under
+// that address. Who may confirm stays homeConfirmer's decision.
+func homeConfirmerHint(devices []HomeDevice, pending HomeDevice, addresses []homeAddressSince, now time.Time) string {
+	confirmer := homeConfirmer(devices, pending, now)
+	if confirmer != HomeConfirmerOwnDevice {
+		return confirmer
+	}
+	for _, device := range devices {
+		if device.ID != pending.ID && device.AccountSubject == pending.AccountSubject && device.Active(now) &&
+			(device.Custody != HomeCustodySoftware || !usedAtAnotherAddress(addresses, device)) {
+			return confirmer
+		}
+	}
+	return ""
 }
 
 func resolveHomeNotices(registry *homeDeviceRegistry, deviceID, state, by string, now time.Time) {

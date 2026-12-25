@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/mail"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -23,6 +26,7 @@ const (
 	VaultwardenPinnedVersion = architecturev2renderer.VaultwardenRelease
 
 	vaultwardenResponseBodyLimit = 256 << 10
+	vaultwardenOverviewLimit     = 8 << 20
 	vaultwardenSetupTimeout      = 3 * time.Minute
 	vaultwardenCleanupTimeout    = 5 * time.Second
 )
@@ -34,6 +38,10 @@ type VaultwardenOwnerRequest struct {
 	Email           string
 	AdminToken      []byte
 	ExpectedVersion string
+	// SSOIdentifier is the owner's current issuer and Pocket ID subject. When
+	// set, an account of the same subject under another address is found before
+	// anybody is invited, and a link at an earlier issuer is released.
+	SSOIdentifier string
 }
 
 // VaultwardenOwnerResult is a secret-free observation of the administrator
@@ -51,9 +59,10 @@ type VaultwardenOwnerResult struct {
 
 // BootstrapVaultwardenOwner authenticates the exact owner-custodied admin
 // session, checks the pinned API/config identity, and invites the requested
-// email only when no server-side user exists. Existing invited or registered
-// users are read back and never reinvited. The admin session must be cleaned up
-// by the caller through Cleanup before setup evidence is persisted.
+// email only when no server-side user exists and no other account belongs to the
+// owner's sign-in. Existing invited or registered users are read back and never
+// reinvited. The admin session must be cleaned up by the caller through Cleanup
+// before setup evidence is persisted.
 func BootstrapVaultwardenOwner(
 	ctx context.Context,
 	client *http.Client,
@@ -146,9 +155,32 @@ func BootstrapVaultwardenOwner(
 		return result, errors.New("Vaultwarden owner invitation requires closed public signups without domain exceptions")
 	}
 
-	user, found, err := vaultwardenReadUser(ctx, session, email)
+	user, found, err := vaultwardenReadUser(ctx, session, "by-mail/"+email)
 	if err != nil {
 		return result, err
+	}
+	atOwnerAddress, elsewhere := found, false
+	links, linkErr := readVaultwardenOwnerLinks(ctx, session, request.SSOIdentifier)
+	if linkErr != nil && !found {
+		// Without the links nobody knows whether the owner has an account under
+		// another address, and an invitation would open a second, empty one.
+		return result, linkErr
+	}
+	if other := links.otherAccount(user.ID); other != "" {
+		if links.accounts[other] == request.SSOIdentifier {
+			slog.Warn("the owner's vault account carries another address than the homelab; single sign-on keeps opening that account and nobody is invited")
+		} else {
+			slog.Warn("the owner's vault account carries another address than the homelab and is linked to an earlier sign-in address; single sign-on opens another, empty account. Open the vault with its email and master password, set its email to the owner's address again (delete an empty account that already holds it first) and run `stackkit apply`")
+		}
+		if !found {
+			if user, found, err = vaultwardenReadUser(ctx, session, other); err != nil {
+				return result, err
+			}
+			if !found {
+				return result, errors.New("Vaultwarden did not return the account linked to the owner's sign-in")
+			}
+			elsewhere = true
+		}
 	}
 	if !found {
 		if err := vaultwardenInviteUser(ctx, session, email); err != nil {
@@ -156,7 +188,7 @@ func BootstrapVaultwardenOwner(
 				return result, err
 			}
 		}
-		user, found, err = vaultwardenReadUser(ctx, session, email)
+		user, found, err = vaultwardenReadUser(ctx, session, "by-mail/"+email)
 		if err != nil {
 			return result, err
 		}
@@ -171,12 +203,18 @@ func BootstrapVaultwardenOwner(
 	if err != nil || identity == uuid.Nil || user.Status == nil {
 		return result, errors.New("Vaultwarden owner readback omitted the bounded identity state")
 	}
-	if user.Email != nil && !strings.EqualFold(strings.TrimSpace(*user.Email), email) {
+	if !elsewhere && user.Email != nil && !strings.EqualFold(strings.TrimSpace(*user.Email), email) {
 		return result, errors.New("Vaultwarden owner readback differs from the requested owner")
 	}
 	preparation, err := vaultwardenPreparation(*user.Status)
 	if err != nil {
 		return result, err
+	}
+	if linkErr == nil && atOwnerAddress {
+		linkErr = links.releaseMoved(ctx, session, user.ID)
+	}
+	if linkErr != nil {
+		slog.Warn("the vault may refuse single sign-on after the homelab's sign-in address changed; the email and master password still open it, and the next apply tries again", "error", linkErr)
 	}
 
 	result = VaultwardenOwnerResult{
@@ -319,9 +357,9 @@ func vaultwardenAdminCookies(resp *http.Response) []vaultwardenCookie {
 	return cookies
 }
 
-func vaultwardenReadUser(ctx context.Context, session *vaultwardenAdminSession, email string) (vaultwardenUserReadback, bool, error) {
-	path := "/admin/users/by-mail/" + email
-	resp, err := session.request(ctx, http.MethodGet, path, nil, "")
+// vaultwardenReadUser reads one account by its ID or by "by-mail/<address>".
+func vaultwardenReadUser(ctx context.Context, session *vaultwardenAdminSession, account string) (vaultwardenUserReadback, bool, error) {
+	resp, err := session.request(ctx, http.MethodGet, "/admin/users/"+account, nil, "")
 	if err != nil {
 		return vaultwardenUserReadback{}, false, errors.New("read Vaultwarden owner invitation state failed")
 	}
@@ -341,6 +379,105 @@ func vaultwardenReadUser(ctx context.Context, session *vaultwardenAdminSession, 
 		return vaultwardenUserReadback{}, false, errors.New("Vaultwarden owner readback was not a bounded allowlisted JSON result")
 	}
 	return user, true, nil
+}
+
+var (
+	vaultwardenOverviewUser       = regexp.MustCompile(`data-vw-user-uuid="([^"]*)"`)
+	vaultwardenOverviewIdentifier = regexp.MustCompile(`<span class="d-block text-break text-wrap">([^<]*)</span>`)
+)
+
+// vaultwardenOwnerLinks holds the accounts and their sign-in links as Vaultwarden
+// shows them, next to the owner's current link.
+type vaultwardenOwnerLinks struct {
+	identifier string            // current issuer and subject of the owner
+	subject    string            // "/" and the owner's subject
+	accounts   map[string]string // account ID to issuer and subject, empty without a link
+}
+
+// readVaultwardenOwnerLinks reads the sign-in link of every account from the
+// user page, the only place Vaultwarden shows them. A page that does not show
+// them is an error, never "no link".
+func readVaultwardenOwnerLinks(ctx context.Context, session *vaultwardenAdminSession, identifier string) (vaultwardenOwnerLinks, error) {
+	separator := strings.LastIndex(identifier, "/")
+	if separator <= 0 || separator == len(identifier)-1 {
+		return vaultwardenOwnerLinks{}, nil
+	}
+	resp, err := session.request(ctx, http.MethodGet, "/admin/users/overview", nil, "")
+	if err != nil {
+		return vaultwardenOwnerLinks{}, errors.New("read the Vaultwarden sign-in links failed")
+	}
+	defer resp.Body.Close()
+	page, err := io.ReadAll(io.LimitReader(resp.Body, vaultwardenOverviewLimit+1))
+	if err != nil || resp.StatusCode != http.StatusOK || len(page) > vaultwardenOverviewLimit {
+		return vaultwardenOwnerLinks{}, fmt.Errorf("Vaultwarden user page returned HTTP %d without a bounded result", resp.StatusCode)
+	}
+	if !bytes.Contains(page, []byte(`class="vw-sso-identifier"`)) {
+		return vaultwardenOwnerLinks{}, errors.New("Vaultwarden user page does not show the sign-in links")
+	}
+	links := vaultwardenOwnerLinks{identifier: identifier, subject: identifier[separator:], accounts: map[string]string{}}
+	for _, row := range strings.Split(string(page), "<tr>") {
+		user, link := vaultwardenOverviewUser.FindStringSubmatch(row), vaultwardenOverviewIdentifier.FindStringSubmatch(row)
+		if user == nil {
+			continue
+		}
+		if _, err := uuid.Parse(user[1]); err != nil || link == nil {
+			return vaultwardenOwnerLinks{}, errors.New("Vaultwarden user page shows an account without its sign-in link")
+		}
+		links.accounts[user[1]] = strings.TrimSpace(html.UnescapeString(link[1]))
+	}
+	return links, nil
+}
+
+// otherAccount returns an account that belongs to the owner's subject but is
+// not the given one. The current link wins over one at an earlier issuer.
+func (l vaultwardenOwnerLinks) otherAccount(userID string) string {
+	other := ""
+	for account, link := range l.accounts {
+		if account == userID || !strings.HasSuffix(link, l.subject) {
+			continue
+		}
+		if link == l.identifier {
+			return account
+		}
+		other = account
+	}
+	return other
+}
+
+// releaseMoved lets the owner sign in again after the homelab's sign-in address
+// changed. Vaultwarden remembers a person as issuer and subject and refuses the
+// same person from the new issuer. Only a link of the owner's own subject at
+// another issuer is released; the next sign-in links the account again through
+// the confirmed address. A link of any other subject stays, so an account never
+// passes to another person. An account under another address keeps its link too:
+// released, the next sign-in would open a new, empty account.
+func (l vaultwardenOwnerLinks) releaseMoved(ctx context.Context, session *vaultwardenAdminSession, userID string) error {
+	if l.subject == "" {
+		return nil
+	}
+	link, shown := l.accounts[userID]
+	if !shown {
+		return errors.New("Vaultwarden user page does not show the owner's account")
+	}
+	if link == "" || link == l.identifier {
+		return nil
+	}
+	if !strings.HasSuffix(link, l.subject) {
+		slog.Warn("the owner's vault account is linked to another sign-in, so single sign-on is refused; the email and master password open it")
+		return nil
+	}
+	released, err := session.request(ctx, http.MethodDelete, "/admin/users/"+userID+"/sso", nil, "application/json")
+	if err != nil {
+		return errors.New("release the earlier Vaultwarden sign-in link failed")
+	}
+	defer released.Body.Close()
+	if err := discardVaultwardenBody(released.Body); err != nil {
+		return err
+	}
+	if released.StatusCode < 200 || released.StatusCode >= 300 {
+		return fmt.Errorf("release of the earlier Vaultwarden sign-in link returned HTTP %d", released.StatusCode)
+	}
+	return nil
 }
 
 func vaultwardenInviteUser(ctx context.Context, session *vaultwardenAdminSession, email string) error {

@@ -12,6 +12,8 @@ import (
 
 type liveHousehold struct {
 	workspace string
+	// closeWayIn stops what leads in from outside when the home becomes home-only.
+	closeWayIn func(context.Context) error
 }
 
 func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localowner.HouseholdProjection) (localowner.HouseholdUser, error) {

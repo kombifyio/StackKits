@@ -215,13 +215,26 @@ installer_workspace_begin() {
     STACKKIT_USE_CASES=$(installer_journal_read use_cases)
     export STACKKIT_USE_CASES
   fi
-  if [ "${DOMAIN+x}" != x ]; then DOMAIN=$(installer_journal_read domain); export DOMAIN; fi
-  if [ "${STACKKIT_LOCAL_ONLY+x}" != x ] && workspace_has_deployment_intent; then
-    _saved_local_only=$(installer_journal_read local_only)
-    if [ -n "$_saved_local_only" ]; then
-      STACKKIT_LOCAL_ONLY="$_saved_local_only"
-      export STACKKIT_LOCAL_ONLY
-    fi
+  # A homelab with an Owner lives where its StackSpec says: `stackkit user owner
+  # migrate-domain` moves the address after the first install. Before that no
+  # address can have changed, so the journal keeps what the person asked for and
+  # a StackSpec that names something else is refused later.
+  _spec_domain=$(workspace_spec_domain "$HOMELAB_DIR/stack-spec.yaml")
+  _saved_domain=$(installer_journal_read domain)
+  _saved_local_only=$(installer_journal_read local_only)
+  if [ -n "$_spec_domain" ] && { [ -f "$HOMELAB_DIR/.stackkit/custody/owner.json" ] ||
+    { [ -z "$_saved_domain" ] && [ "$_spec_domain" = lab.home ]; }; }; then
+    _saved_domain="$_spec_domain"
+    _saved_local_only=""
+    [ "$_spec_domain" != lab.home ] || _saved_local_only=1
+  fi
+  # A DOMAIN given now also replaces a saved home-only choice that no StackSpec
+  # holds yet.
+  if [ "${DOMAIN+x}" = x ] && ! workspace_has_deployment_intent; then _saved_local_only=""; fi
+  if [ "${DOMAIN+x}" != x ]; then DOMAIN="$_saved_domain"; export DOMAIN; fi
+  if [ "${STACKKIT_LOCAL_ONLY+x}" != x ] && [ -n "$_saved_local_only" ]; then
+    STACKKIT_LOCAL_ONLY="$_saved_local_only"
+    export STACKKIT_LOCAL_ONLY
   fi
   if [ "${STACKKIT_ADMIN_EMAIL+x}" != x ]; then STACKKIT_ADMIN_EMAIL=$(installer_journal_read owner_email); export STACKKIT_ADMIN_EMAIL; fi
   if [ "${STACKKIT_OWNER_USERNAME+x}" != x ]; then STACKKIT_OWNER_USERNAME=$(installer_journal_read owner_username); export STACKKIT_OWNER_USERNAME; fi
@@ -487,6 +500,32 @@ refine_home_network_detection() {
   PUBLIC_SERVER="false"
   STACKKIT_NETWORK_ENV="home"
   export STACKKIT_NETWORK_ENV
+}
+
+workspace_spec_domain() {
+  _spec="${1:-}"
+  [ -f "$_spec" ] || return 0
+  # Match compact or pretty-printed JSON ("domain": { "base": "..." })
+  _d=$(tr -d '\r\n\t ' < "$_spec" | grep -o '"domain":{"base":"[^"]*"' | head -1 | sed -E 's/.*"base":"([^"]+)".*/\1/' || true)
+  if [ -z "$_d" ]; then
+    # Match nested YAML:
+    #   domain:
+    #     base: example.com
+    _d=$(awk '
+      /^[[:space:]]*domain:[[:space:]]*$/ { in_dom=1; next }
+      in_dom && /^[[:space:]]*base:[[:space:]]*/ {
+        sub(/^[[:space:]]*base:[[:space:]]*/, "")
+        gsub(/["'\''[:space:]]/, "")
+        print
+        exit
+      }
+      in_dom && /^[^[:space:]]/ { in_dom=0 }
+    ' "$_spec" || true)
+  fi
+  if [ -z "$_d" ]; then
+    _d=$(sed -nE 's/^[[:space:]]*domain:[[:space:]]*([A-Za-z0-9.-]+)[[:space:]]*$/\1/p' "$_spec" | head -1 || true)
+  fi
+  printf '%s' "$_d"
 }
 
 workspace_has_deployment_intent() {

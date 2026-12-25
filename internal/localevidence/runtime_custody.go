@@ -669,6 +669,11 @@ func servedBasementSignInSite(workspaceRoot, domain string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return pocketIDSignInSite(raw, domain)
+}
+
+// pocketIDSignInSite reads that host from the Pocket ID input for domain.
+func pocketIDSignInSite(raw []byte, domain string) (string, error) {
 	for _, line := range strings.Split(string(raw), "\n") {
 		origin, found := strings.CutPrefix(line, "APP_URL=https://")
 		if !found {

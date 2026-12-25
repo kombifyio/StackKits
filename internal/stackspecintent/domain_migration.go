@@ -14,17 +14,33 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"gopkg.in/yaml.v3"
 )
 
 // BasementDomainMigrationCandidate admits the retired Basement domain home
-// (to lab.home) and a local-only zone (to a public name). It changes the domain
-// and explicit route hosts, then validates every field against current CUE:
-// the identity origin is derived from the domain, so the record follows it. A
-// move to a public name also ends the local-only placement and the access rules
-// the Kit narrowed for it, because the person chose remote access. It
-// does not generally admit invalid current intent.
-func BasementDomainMigrationCandidate(raw []byte, from, to string) ([]byte, error) {
+// (to lab.home), a local-only zone (to a public name) and the way back to
+// lab.home. It changes the domain and explicit route hosts, then validates every
+// field against current CUE: the identity origin is derived from the domain, so
+// the record follows it. A move to a public name also ends the local-only
+// placement and the access rules the Kit narrowed for it, because the person
+// chose remote access; keptHome are the access policies the Owner keeps at home
+// all the same. The way back does the opposite. It does not generally admit
+// invalid current intent.
+func BasementDomainMigrationCandidate(raw []byte, from, to string, keptHome ...string) ([]byte, error) {
+	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract("dev"))
+	if err != nil {
+		return nil, err
+	}
+	if to == LocalOnlyCanonicalZone && resolvedplan.PublicIdentityDomain(from) {
+		// lab.home admits nothing that leaves the home network, so everything
+		// closes while the intent still names the domain it is valid for.
+		closed, err := service.EnterLocalOnly(raw)
+		if err != nil {
+			return nil, fmt.Errorf("close the Basement intent to the home network: %w", err)
+		}
+		raw = closed.CanonicalStackSpec
+	}
 	var spec map[string]any
 	if err := yaml.Unmarshal(raw, &spec); err != nil {
 		return nil, err
@@ -48,16 +64,12 @@ func BasementDomainMigrationCandidate(raw []byte, from, to string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract("dev"))
-	if err != nil {
-		return nil, err
-	}
 	valid, err := service.ValidateStackSpec(candidate)
 	if err != nil {
 		return nil, fmt.Errorf("validate migrated Basement intent: %w", err)
 	}
 	if to != LocalOnlyCanonicalZone {
-		if valid, err = service.LeaveLocalOnly(valid.CanonicalStackSpec); err != nil {
+		if valid, err = service.LeaveLocalOnly(valid.CanonicalStackSpec, keptHome...); err != nil {
 			return nil, fmt.Errorf("open the migrated Basement intent: %w", err)
 		}
 	}
@@ -68,8 +80,8 @@ func BasementDomainMigrationCandidate(raw []byte, from, to string) ([]byte, erro
 // Persist. The frozen original bytes serve as the CAS token because current
 // CUE deliberately rejects home. The candidate must be exactly the validated
 // narrow transform of those bytes. Interrupted retries accept that same result.
-func PersistBasementDomainMigration(workspace, specPath, from, to string, before, after []byte) error {
-	if err := validateBasementDomainMigration(before, after, from, to); err != nil {
+func PersistBasementDomainMigration(workspace, specPath, from, to string, before, after []byte, keptHome ...string) error {
+	if err := validateBasementDomainMigration(before, after, from, to, keptHome); err != nil {
 		return err
 	}
 	return lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
@@ -77,15 +89,15 @@ func PersistBasementDomainMigration(workspace, specPath, from, to string, before
 	})
 }
 
-func persistBasementDomainMigration(workspace, specPath, from, to string, before, after []byte) error {
-	if err := validateBasementDomainMigration(before, after, from, to); err != nil {
+func persistBasementDomainMigration(workspace, specPath, from, to string, before, after []byte, keptHome ...string) error {
+	if err := validateBasementDomainMigration(before, after, from, to, keptHome); err != nil {
 		return err
 	}
 	return persistValidatedBasementDomainMigration(workspace, specPath, before, after)
 }
 
-func validateBasementDomainMigration(before, after []byte, from, to string) error {
-	candidate, err := BasementDomainMigrationCandidate(before, from, to)
+func validateBasementDomainMigration(before, after []byte, from, to string, keptHome []string) error {
+	candidate, err := BasementDomainMigrationCandidate(before, from, to, keptHome...)
 	if err != nil {
 		return err
 	}
@@ -132,7 +144,10 @@ func persistValidatedBasementDomainMigration(workspace, specPath string, before,
 // BasementDomainMigrator supplies the CUE and CAS boundary to local identity
 // migration without coupling the runtime identity service to the compiler.
 type BasementDomainMigrator struct {
-	guard *basementDomainMigrationGuard
+	// KeptHome are the access policies the Owner keeps at home when the home
+	// gets an address on the internet.
+	KeptHome []string
+	guard    *basementDomainMigrationGuard
 }
 
 type basementDomainMigrationGuard struct {
@@ -165,8 +180,8 @@ func WithBasementDomainMigrator(
 	})
 }
 
-func (BasementDomainMigrator) Candidate(raw []byte, from, to string) ([]byte, error) {
-	return BasementDomainMigrationCandidate(raw, from, to)
+func (m BasementDomainMigrator) Candidate(raw []byte, from, to string) ([]byte, error) {
+	return BasementDomainMigrationCandidate(raw, from, to, m.KeptHome...)
 }
 func (m BasementDomainMigrator) Persist(workspace, specPath, from, to string, before, after []byte) error {
 	absolute, err := filepath.Abs(workspace)
@@ -176,16 +191,16 @@ func (m BasementDomainMigrator) Persist(workspace, specPath, from, to string, be
 	if m.guard == nil || !m.guard.active.Load() || filepath.Clean(absolute) != m.guard.workspace {
 		return errors.New("domain migration persistence requires the active migration lock")
 	}
-	return persistBasementDomainMigration(m.guard.workspace, specPath, from, to, before, after)
+	return persistBasementDomainMigration(m.guard.workspace, specPath, from, to, before, after, m.KeptHome...)
 }
 
-// RestoreBeforeBasementDomainMigration returns the StackSpec to the source
+// RestoreBefore returns the StackSpec to the source
 // domain of a move that is given up: before, the signed bytes from before the
 // move, or without them the same narrow transform backwards. A StackSpec that
 // names the source domain stays as it is. One that was edited after the move
 // is kept beside it under the returned name. The caller holds the lifecycle
 // mutation lock.
-func RestoreBeforeBasementDomainMigration(workspace, specPath, from, to string, before, after []byte) (keptAs string, returnErr error) {
+func (m BasementDomainMigrator) RestoreBefore(workspace, specPath, from, to string, before, after []byte) (keptAs string, returnErr error) {
 	root, err := confinedfs.Open(workspace)
 	if err != nil {
 		return "", err
@@ -210,7 +225,7 @@ func RestoreBeforeBasementDomainMigration(workspace, specPath, from, to string, 
 		return "", nil
 	}
 	if len(before) == 0 {
-		if before, err = BasementDomainMigrationCandidate(current, to, from); err != nil {
+		if before, err = BasementDomainMigrationCandidate(current, to, from, m.KeptHome...); err != nil {
 			return "", fmt.Errorf("the StackSpec from before the domain change is not known: %w", err)
 		}
 	}

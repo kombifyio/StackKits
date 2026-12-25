@@ -97,12 +97,9 @@ installer on that device and sign in at the HTTPS Hub. The address is also
 `secondDevice.setupUrl` in `.stackkit/access.json`, and the Hub links back to
 setup. No router change or kombify account is required.
 
-For Vault, configure SMTP with trusted TLS in Pocket ID. In the stack workspace
-run `stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json`.
-Verify your Pocket ID email and repeat the command until it reports
-`emailVerification: "verified"`. Then use an official Bitwarden client to
-register with your master password and client keys, create an item, sync, lock,
-unlock and check the item. `setup-pending` does not complete Vault onboarding.
+For Vault, open the Web Vault through the Hub, choose single sign-on, enter your
+owner email and sign in with your passkey. No mail server is needed. Set a
+master password, create an item, sync, lock, unlock and check the item.
 
 ## Release selection and offline verification
 
@@ -143,12 +140,10 @@ Preview.
 Die Basis ohne Apps wird auf Linux-amd64-KVM-Gästen geprüft: Ubuntu 26.04 LTS,
 Ubuntu 24.04 LTS, Debian 13 und Debian 12. Der vollständige Ablauf für Dateien
 (Cloudreve), Fotos (Immich) und Tresor (Vaultwarden) gilt nur für Ubuntu 24.04 LTS
-amd64 auf KVM. Richte für den Tresor SMTP mit vertrauenswürdigem TLS in Pocket ID
-ein und führe `stackkit setup vault --owner-approve --credentials-file .stackkit/setup/vault-owner.json --json`
-aus. Bestätige deine E-Mail in Pocket ID und wiederhole den Befehl, bis
-`emailVerification: "verified"` erscheint. Registriere dich im offiziellen
-Bitwarden-Client mit Master-Passwort und Client-Schlüsseln, erstelle einen
-Eintrag, synchronisiere, sperre und entsperre den Tresor und prüfe den Eintrag.
+amd64 auf KVM. Öffne den Tresor über den Hub, wähle Single Sign-on, gib deine
+Owner-E-Mail-Adresse ein und melde dich mit deinem Passkey an. Ein Mailserver ist
+nicht nötig. Lege ein Master-Passwort fest, erstelle einen Eintrag,
+synchronisiere, sperre und entsperre den Tresor und prüfe den Eintrag.
 
 Bei einer Neuinstallation gilt `recommended_tag` aus `recommended.json`.
 Fehlt die Empfehlung oder ist sie nicht abrufbar, meldet der Installer den

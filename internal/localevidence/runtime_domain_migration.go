@@ -8,7 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,10 +19,10 @@ import (
 
 const basementDomainMigrationPath = ".stackkit/custody/basement-domain-migration.json"
 
-// A Basement identity domain moves in exactly two ways: the retired default
-// "home" to "lab.home", or a local-only zone to a public name (id.<name> under a
-// kombify.me name or an own domain). The caller classifies the origin of both
-// names; this package only keeps the signed, replayable custody rewrite.
+// A Basement identity domain moves from the retired default "home" to
+// "lab.home", from a local-only zone to a public name (under kombify.me or an
+// own domain), and back. The caller classifies both names and decides which way
+// is open; this package only keeps the signed, replayable custody rewrite.
 const LegacyBasementDomain = "home"
 const MigratedBasementDomain = "lab.home"
 
@@ -106,6 +108,29 @@ func PendingBasementDomainMove(workspaceRoot string) (from, to string, err error
 		return false, loadErr
 	})
 	return from, to, err
+}
+
+// KeptSignInSite is the sign-in host of its own this home serves, "" for one
+// that signs in at id.<domain>. A change of the domain that was cut off leaves
+// inputs that do not verify together; its signed journal then names the host,
+// which no change moves.
+func KeptSignInSite(workspaceRoot string) (string, error) {
+	address, err := LocalIdentityRuntimeAddress(workspaceRoot)
+	if err == nil {
+		return address.SignInSite, nil
+	}
+	var site string
+	if _, journalErr := withDomainMigrationLock(workspaceRoot, func(tx *confinedfs.Transaction, _ confinedfs.View) (bool, error) {
+		journal, loadErr := loadBasementDomainMigration(workspaceRoot, tx)
+		if loadErr != nil {
+			return false, loadErr
+		}
+		site, loadErr = pocketIDSignInSite(journal.Files[basementRuntimeCustodyRelDir+"/pocketid.env"].Before, journal.From)
+		return false, loadErr
+	}); journalErr != nil {
+		return "", err
+	}
+	return site, nil
 }
 
 // RevertBasementRuntimeDomain gives up a move that MigrateBasementRuntimeDomain
@@ -239,6 +264,20 @@ func prepareBasementDomainMigration(root string, tx *confinedfs.Transaction, to 
 	if err != nil {
 		return journal, err
 	}
+	// The names that follow the domain. A sign-in host of its own (the
+	// key-bound site) is not one of them: Pocket ID keeps its address, and with
+	// it every passkey, device and session stays bound to the same place.
+	signInSite, err := servedBasementSignInSite(root, from)
+	if err != nil {
+		return journal, err
+	}
+	pocketIDNames, tinyAuthNames := map[string]string{}, map[string]string{
+		"TINYAUTH_OAUTH_PROVIDERS_POCKETID_REDIRECTURL": "https://auth." + from + "/api/oauth/callback/pocketid",
+	}
+	if signInSite == "" {
+		pocketIDNames["APP_URL"] = "https://id." + from
+		tinyAuthNames["TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL"] = "https://id." + from + "/authorize"
+	}
 	add := func(path string, after []byte) error {
 		before, _, err := tx.ReadStableBounded(path, 1<<20)
 		if err != nil {
@@ -256,19 +295,23 @@ func prepareBasementDomainMigration(root string, tx *confinedfs.Transaction, to 
 		after := append([]byte(nil), before...)
 		switch file.Path {
 		case "pocketid.env":
-			after, err = migrateDomainEnvironment(before, from, to, map[string]string{"APP_URL": "https://id." + from})
+			after, err = migrateDomainEnvironment(before, from, to, pocketIDNames)
 		case "tinyauth.env":
-			after, err = migrateDomainEnvironment(before, from, to, map[string]string{
-				"TINYAUTH_APPURL": "https://auth." + from,
-				"TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL":     "https://id." + from + "/authorize",
-				"TINYAUTH_OAUTH_PROVIDERS_POCKETID_REDIRECTURL": "https://auth." + from + "/api/oauth/callback/pocketid",
-			})
+			names := maps.Clone(tinyAuthNames)
+			names["TINYAUTH_APPURL"] = "https://auth." + from
+			after, err = migrateDomainEnvironment(before, from, to, names)
 		case lanDNSRecordsPath:
 			address, parseErr := parseLANDNSRecords(from, before)
 			if parseErr != nil {
 				return journal, parseErr
 			}
-			after, err = buildLANDNSRecords(to, address, lanDNSOptions(before))
+			options := lanDNSOptions(before)
+			// The record of the new domain answers every name under it. The
+			// next rollout installs the names it serves beside that one.
+			options.SignIn = slices.DeleteFunc(options.SignIn, func(name string) bool {
+				return name == to || strings.HasSuffix(name, "."+to)
+			})
+			after, err = buildLANDNSRecords(to, address, options)
 		case originConfigPath:
 			var config map[string]json.RawMessage
 			if err = json.Unmarshal(before, &config); err == nil {
@@ -326,10 +369,7 @@ func prepareBasementDomainMigration(root string, tx *confinedfs.Transaction, to 
 		if err != nil {
 			return journal, err
 		}
-		env, err = migrateDomainEnvironment(env, from, to, map[string]string{
-			"TINYAUTH_OAUTH_PROVIDERS_POCKETID_AUTHURL":     "https://id." + from + "/authorize",
-			"TINYAUTH_OAUTH_PROVIDERS_POCKETID_REDIRECTURL": "https://auth." + from + "/api/oauth/callback/pocketid",
-		})
+		env, err = migrateDomainEnvironment(env, from, to, tinyAuthNames)
 		if err != nil {
 			return journal, err
 		}

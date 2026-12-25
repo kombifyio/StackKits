@@ -11,6 +11,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"gopkg.in/yaml.v3"
@@ -78,6 +79,9 @@ func storeIntentServedAwayFromHome(wd string, before, after []byte) error {
 		return fmt.Errorf("store the homelab setup that serves its applications away from home: %w", err)
 	}
 	noteHomeOpened(wd, before, after)
+	if err := localowner.NoteDomainChangeServed(wd, before, after); err != nil {
+		printWarning("Giving up the change of the address would keep the setup as it is now: %v", err)
+	}
 	return nil
 }
 

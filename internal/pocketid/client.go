@@ -525,7 +525,9 @@ func (c *Client) EnableUser(ctx context.Context, userID string) (*User, error) {
 
 // MarkEmailVerified records that email, the account's current address, is
 // confirmed, and returns the server readback. Every other profile field keeps
-// its value; groups are not part of this request.
+// its value; groups are not part of this request. The confirmation is written
+// together with that address, so it never covers one the person changed to in
+// the meantime.
 func (c *Client) MarkEmailVerified(ctx context.Context, userID, email string) (*User, error) {
 	user, err := c.GetUser(ctx, userID)
 	if err != nil {
@@ -541,8 +543,11 @@ func (c *Client) MarkEmailVerified(ctx context.Context, userID, email string) (*
 	if err := c.do(ctx, http.MethodGet, "/api/admin/users/"+user.ID, nil, &profile); err != nil {
 		return nil, fmt.Errorf("mark email verified %q: %w", user.ID, err)
 	}
-	body := map[string]any{"emailVerified": true}
-	for _, field := range []string{"username", "email", "firstName", "lastName", "displayName", "isAdmin", "locale", "disabled"} {
+	if profile["email"] != email {
+		return nil, errors.New("mark email verified: the account has another address")
+	}
+	body := map[string]any{"emailVerified": true, "email": email}
+	for _, field := range []string{"username", "firstName", "lastName", "displayName", "isAdmin", "locale", "disabled"} {
 		if value, ok := profile[field]; ok {
 			body[field] = value
 		}

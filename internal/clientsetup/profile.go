@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/kombifyio/stackkits/foundation"
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/pkg/models"
@@ -102,7 +103,7 @@ func build(domain, signInHost, address string, raw []byte) (Profile, error) {
 	if signInHost == domain || strings.HasSuffix(signInHost, "."+domain) {
 		signInHost = ""
 	}
-	if !validDNSName(domain) || (signInHost != "" && (!strings.Contains(signInHost, ".") || signInHost == "kombifyid.com" || !validDNSName(signInHost))) {
+	if !validDNSName(domain) || (signInHost != "" && (!strings.Contains(signInHost, ".") || signInHost == foundation.ManagedSignInParentDomain || !validDNSName(signInHost))) {
 		return Profile{}, errors.New("client_trust_profile_invalid: invalid private DNS label")
 	}
 	digest := sha256.Sum256(certificate.Raw)

@@ -276,6 +276,9 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 	if err := identity.RecordHomeEnrollmentPolicy(o.workspaceRoot); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the plan: %w", err)
 	}
+	if err := identity.RecordHomeAddressHistory(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the addresses of the homelab for its device page: %w", err)
+	}
 	if !basementCoreJoined(o.workspaceRoot) {
 		definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
 		if err != nil {

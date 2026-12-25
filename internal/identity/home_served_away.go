@@ -76,6 +76,18 @@ func KeepPoliciesHome(root string, refs []string) error {
 	})
 }
 
+// NoteHomeClosed notes that the whole home goes back to its home network, and
+// which access policies stayed there before that. They are what stays closed if
+// it opens again, whatever was decided earlier, and that opening is news again.
+func NoteHomeClosed(root string, keptHome []string) error {
+	return changeHomeServedAway(root, func(record *homeServedAwayRecord) bool {
+		*record = homeServedAwayRecord{
+			Schema: homeServedAwaySchema, KeptHome: slices.Compact(slices.Sorted(slices.Values(keptHome))),
+		}
+		return true
+	})
+}
+
 // NoteHomeOpened notes that the setup opened applications that ran at home
 // only. RecordHomeServedAway tells it once they answer away from home.
 func NoteHomeOpened(root string) error {
