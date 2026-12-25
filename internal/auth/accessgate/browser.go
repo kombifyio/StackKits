@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 )
 
 // Browser sessions and app passes (homelab identity target §6.3, §12). A
@@ -45,6 +47,9 @@ const (
 
 	launchStateLifetime       = 5 * time.Minute
 	kombifySessionMaxLifetime = time.Hour
+
+	reopenCookie         = "__Host-stackkit-reopen"
+	reopenCookieLifetime = 30 * time.Second
 )
 
 // BrowserLauncher is the gate's seam to the Hub launch (internal/identity).
@@ -245,11 +250,11 @@ func validLaunchURL(location string) bool {
 	return true
 }
 
-// hostTakesBrowserSessions keeps Hub launch on personal user/Vault routes,
-// with local-only exposure still enforced on the remote listener.
+// hostTakesBrowserSessions keeps Hub launch on the hosts a browser session
+// opens (Route.LaunchHostRoute), with local-only exposure still enforced on the remote listener.
 func (g *Gate) hostTakesBrowserSessions(host string, remote bool) bool {
 	for _, route := range g.table.Routes {
-		if route.Host != host || !route.BrowserSessionAllowed(route.Path) {
+		if route.Host != host || !route.LaunchHostRoute() {
 			continue
 		}
 		if !remote || route.Exposure != ExposureLocalOnly {
@@ -297,6 +302,29 @@ func (g *Gate) sendToHub(request Request, host, method string, reason Reason) De
 	}
 	return Decision{Status: http.StatusFound, Reason: ReasonBrowserLaunchRequired, Redirect: location,
 		Cookies: []*http.Cookie{hostCookie(LaunchStateCookie, state, launchStateLifetime)}}
+}
+
+// pocketIDVersionPath is what Pocket ID's page reads when a page change inside
+// it fails: an answer other than its own version makes it load the page
+// through the browser instead.
+const pocketIDVersionPath = "/_app/version.json"
+
+// reopenAdministration brings a person without a session here from Pocket ID's
+// account page to its administration. That click changes the page without a
+// page load, so the refused data request could not lead to the Hub. Pocket ID
+// then asks for its version; it gets another document of this host, loads the
+// page anew, and the gate sends that load through the Hub. The cookie allows
+// this once at a time, so a page that keeps failing shows its error.
+func (g *Gate) reopenAdministration(ctx context.Context, request Request, route Route, host, method, path string) (Decision, bool) {
+	if route.Privilege != PrivilegeSignIn || route.IdentityAdministration != accessgatetable.IdentityAdministrationPocketID ||
+		path != pocketIDVersionPath || method != http.MethodGet || hasCookie(request.Header, reopenCookie) {
+		return Decision{}, false
+	}
+	if _, ok := g.browserSession(ctx, host, request); ok {
+		return Decision{}, false
+	}
+	return Decision{Status: http.StatusFound, Reason: ReasonPageReopened, Redirect: "https://" + route.Host + "/.well-known/openid-configuration",
+		Cookies: []*http.Cookie{hostCookie(reopenCookie, "1", reopenCookieLifetime)}}, true
 }
 
 // refusedSessionReason names a denied browser request more precisely than the
@@ -350,7 +378,8 @@ func (g *Gate) browserSession(ctx context.Context, host string, request Request)
 
 // ownPageRequest reports a request a browser sends for the application's own
 // page: from that page itself, or a person opening it in a tab. An application
-// tool runs commands on the server, so no other page of the homelab (all of
+// tool runs commands on the server and the identity administration decides who
+// belongs to the homelab, so no other page of the homelab (all of
 // them are the same site to a browser) may load it in a frame, read from it or
 // open its WebSocket with the person's session. A browser that sends no fetch
 // metadata names the calling page in Origin.
@@ -421,6 +450,26 @@ func (g *Gate) appOIDCSession(ctx context.Context, route Route, host, path strin
 	}
 	principal, err := g.appOIDC.VerifyAppOIDCSession(ctx, host, values[0])
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
+}
+
+// appAddressRequest reads the credential from a personal app address and
+// returns the request the application answers: the same one with the credential
+// in Stackkit-App-OIDC and the path behind the address. Only an exact address
+// of a program interface counts, and only without another gate credential.
+func appAddressRequest(request Request) (Request, string, bool) {
+	address, found := strings.CutPrefix(request.URI, accessgatetable.AppAddressPrefix)
+	secret, rest, split := strings.Cut(address, "/")
+	if !found || !split || secret == "" || strings.ContainsAny(secret, "%?,") || hasAppCredential(request.Header) || hasDPoPAuthorization(request.Header) {
+		return Request{}, "", false
+	}
+	request.URI = "/" + rest
+	path, ok := canonicalPath(request.URI)
+	if !ok || !accessgatetable.AppAddressPath(path) {
+		return Request{}, "", false
+	}
+	request.Header = request.Header.Clone()
+	request.Header.Set(HeaderAppOIDC, secret)
+	return request, path, true
 }
 
 // hasAppCredential reports a request that carries a Hub-issued app credential,

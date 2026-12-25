@@ -66,8 +66,6 @@ const (
 )
 
 var (
-	// LANBoundPrivileges stay on the LAN listener unless the Owner opts in.
-	LANBoundPrivileges = accessgatetable.LANBoundPrivileges
 	// ResponseHeaders is the exact authResponseHeaders list of both gate
 	// middlewares.
 	ResponseHeaders = accessgatetable.ResponseHeaders

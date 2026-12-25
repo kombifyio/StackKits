@@ -39,14 +39,19 @@ const (
 //
 //	GET  HomeEnrollmentBootstrapPath                     the LAN enrollment bootstrap (no secret)
 //	GET  HomeDevicesPath                                 the caller's devices; the Owner's devices see all
-//	POST HomeDevicesPath/{id}/revoke                     revoke own device (Owner: any) through the chain
-//	GET  HomeNoticesPath                                 enrollment notices of the caller's account (Owner: all)
+//	POST HomeDevicesPath/{id}/revoke                     revoke own device (Owner: any) through the chain; {"challenge","stepUp"} while its recovery is pending
+//	GET  HomeNoticesPath                                 enrollment notices of the caller's account (Owner: all), and
+//	                                                     servedAwaySince for a device registered before the
+//	                                                     applications opened away from home
 //	POST HomeNoticesPath/{id}/undo                       undo an at-home enrollment or decline a pending one
 //	POST /api/v1/identity/home/enrollments/{id}/confirm  confirm a pending enrollment from an own device:
 //	                                                     {"challenge", "stepUp"} with the person's passkey step-up
+//	POST /api/v1/identity/home/enrollments/{id}/at-home  finish the caller's own pending enrollment at home:
+//	                                                     {"presence"} from the LAN enrollment listener
 //
-// Every route but the bootstrap needs "Authorization: DPoP <credential>" and
-// a DPoP proof for exactly its method and path.
+// Every route but the bootstrap needs a DPoP proof for exactly its method and
+// path, and all but at-home, whose device has no credential yet, also
+// "Authorization: DPoP <credential>".
 func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 	mux.HandleFunc("GET "+HomeEnrollmentBootstrapPath, func(w http.ResponseWriter, _ *http.Request) {
 		bootstrap, err := LoadHomeEnrollmentBootstrap(root)
@@ -71,20 +76,47 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"devices": visible})
 	}))
 	mux.Handle("POST "+HomeDevicesPath+"/{id}"+homeDeviceRevokeSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
-		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &struct{}{}, true) {
+		var body struct {
+			Challenge string `json:"challenge"`
+			StepUp    string `json:"stepUp"`
+		}
+		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &body, true) {
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
 			return
 		}
-		revocation, err := RevokeHomeDevice(root, r.PathValue("id"), actor, time.Now())
+		device, now := r.PathValue("id"), time.Now()
+		if body.StepUp != "" {
+			action, err := homeRevocationStepUp(device)
+			if err == nil {
+				_, err = VerifyHomeStepUp(root, action, HomeStepUpApprover{Account: actor.Account}, body.Challenge, body.StepUp, now)
+			}
+			if err != nil {
+				denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
+				return
+			}
+			actor.SteppedUp = true
+		}
+		revocation, err := RevokeHomeDevice(root, device, actor, now)
+		if action, actionErr := homeRevocationStepUp(device); errors.Is(err, ErrHomeStepUpDenied) && actionErr == nil {
+			writeHomeIdentityJSON(w, http.StatusForbidden, map[string]any{
+				"error_code": "home_identity_denied", "reason_code": "step_up_required", "retryable": false, "stepUp": action,
+				"user_guidance": "This device has started a recovery. Confirm with your passkey that you want to remove it.",
+			})
+			return
+		}
 		writeHomeRevocation(w, revocation, err)
 	}))
-	mux.Handle("GET "+HomeNoticesPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, _ *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
+	mux.Handle("GET "+HomeNoticesPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, _ *http.Request, _ *HomeVerifier, authentication HomeAuthentication, actor HomeActor) {
 		notices, err := ListHomeEnrollmentNotices(root, actor, time.Now())
 		if err != nil {
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 			return
 		}
-		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"notices": notices})
+		answer := map[string]any{"notices": notices}
+		if since := homeServedAwayNewsFor(root, authentication.Device); since != nil {
+			answer["servedAwaySince"] = since
+		}
+		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
 	mux.Handle("POST "+HomeNoticesPath+"/{id}"+homeNoticeUndoSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
 		if !decodeHomeJSON(r.Body, homeIdentityMaxBodyBytes, &struct{}{}, true) {
@@ -94,6 +126,7 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 		revocation, err := UndoHomeEnrollment(root, r.PathValue("id"), actor, time.Now())
 		writeHomeRevocation(w, revocation, err)
 	}))
+	mux.Handle("POST "+homeEnrollmentsPrefix+"{id}"+homeEnrollmentAtHomeRoute, homeEnrollmentAtHomeHandler(root))
 	mux.Handle("POST "+homeEnrollmentsPrefix+"{id}"+homeEnrollmentConfirmSuffix, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, verifier *HomeVerifier, caller HomeAuthentication, _ HomeActor) {
 		var body struct {
 			Challenge string `json:"challenge"`
@@ -135,7 +168,8 @@ func IsHomeIdentityDeviceRoute(r *http.Request) bool {
 		}
 		return homeRouteSegment(path, HomeDevicesPath+"/", homeDeviceRevokeSuffix) ||
 			homeRouteSegment(path, HomeNoticesPath+"/", homeNoticeUndoSuffix) ||
-			homeRouteSegment(path, homeEnrollmentsPrefix, homeEnrollmentConfirmSuffix)
+			homeRouteSegment(path, homeEnrollmentsPrefix, homeEnrollmentConfirmSuffix) ||
+			homeRouteSegment(path, homeEnrollmentsPrefix, homeEnrollmentAtHomeRoute)
 	}
 	return false
 }
@@ -277,6 +311,8 @@ func writeHomeRevocation(w http.ResponseWriter, revocation HomeRevocation, err e
 		denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
 	case errors.Is(err, ErrHomeActorInUndoWindow):
 		denyHomeIdentity(w, http.StatusForbidden, "acting_device_in_undo_window", false)
+	case errors.Is(err, ErrHomeStepUpDenied):
+		denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
 	case err != nil:
 		denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 	default:

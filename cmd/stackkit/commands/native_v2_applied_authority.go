@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
@@ -85,6 +86,9 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 	})
 	if err != nil {
 		return nativeV2AppliedAuthority{}, err
+	}
+	if !handled && !stackSpecPresent(workspace) {
+		return nativeV2AppliedAuthority{}, actionableerror.WithDiagnostic("workspace_missing", errNativeV2ClosureUnavailable)
 	}
 	if !handled || inspection.APIVersion != generationartifact.PlanInspectionAPIVersion ||
 		inspection.Kind != generationartifact.PlanInspectionKind ||

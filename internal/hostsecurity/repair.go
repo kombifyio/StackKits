@@ -156,6 +156,7 @@ func (r *repairer) exec(ctx context.Context, name string, args ...string) (Outpu
 // refused before it is made.
 func (e Engine) Repair(ctx context.Context, opts RepairOptions) RepairReport {
 	report := RepairReport{SchemaVersion: RepairSchemaVersion, Applied: opts.Apply, StartedAt: e.Host.Now().UTC()}
+	e = e.inWorkspace(opts.WorkspaceRoot)
 	before := e.Verify(ctx, opts.Options)
 	report.Before = before
 	if opts.SiteKind == "" {
@@ -235,7 +236,7 @@ func outcomeOf(steps []RepairStep) Outcome {
 // path the firewall already admits.
 var repairOrder = []string{
 	ControlSysctl, ControlUnattended, ControlBruteForce, ControlFirewall, ControlSSHPort,
-	ControlSSHPassword, ControlSSHRootLogin, ControlSSHUserCA, ControlSSHObserve, ControlSSHHostCertificate,
+	ControlSSHPassword, ControlSSHRootLogin, ControlSSHUserCA, ControlSSHObserve, ControlSSHOperate, ControlSSHHostCertificate,
 }
 
 //nolint:gocyclo // One linear selection over every control and the ways it can be unrepairable.
@@ -327,7 +328,7 @@ func (r *repairer) step(ctx context.Context, id string, repairable map[string]bo
 		err = r.repairBruteForce(ctx)
 	case ControlFirewall:
 		err = r.repairFirewall(ctx)
-	case ControlSSHUserCA, ControlSSHObserve:
+	case ControlSSHUserCA, ControlSSHObserve, ControlSSHOperate:
 		err = r.repairSSHUserCA(ctx, id)
 	case ControlSSHHostCertificate:
 		err = r.repairSSHHostCertificate(ctx)

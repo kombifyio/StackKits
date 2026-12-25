@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -107,6 +108,35 @@ func validHomeAppOIDCJTI(value string) bool {
 	return true
 }
 
+// newHomeAppOIDCSecret makes the credential of a session. A Bitwarden app sends
+// it in the address, which passes Cloudflare on the way to the home. Cloudflare
+// masks a long value in its request logs only when it holds at least two upper
+// case letters, two lower case letters and two digits; the rare value without
+// them is drawn again.
+func newHomeAppOIDCSecret() (string, error) {
+	for {
+		raw := make([]byte, 32)
+		if _, err := rand.Read(raw); err != nil {
+			return "", err
+		}
+		value := base64.RawURLEncoding.EncodeToString(raw)
+		upper, lower, digits := 0, 0, 0
+		for _, char := range value {
+			switch {
+			case 'A' <= char && char <= 'Z':
+				upper++
+			case 'a' <= char && char <= 'z':
+				lower++
+			case '0' <= char && char <= '9':
+				digits++
+			}
+		}
+		if upper >= 2 && lower >= 2 && digits >= 2 {
+			return homeAppOIDCPrefix + value, nil
+		}
+	}
+}
+
 // IssueHomeAppOIDCSession issues a device-bound Pocket ID app OIDC session for
 // host to the calling enrolled device. Issuing requires an active enrolled
 // device, an admitted host from the Access Gate route table, and a fresh
@@ -121,11 +151,10 @@ func (v *HomeVerifier) IssueHomeAppOIDCSession(caller HomeAuthentication, req Ho
 	if err != nil {
 		return "", HomeAppOIDCSession{}, err
 	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
+	secret, err := newHomeAppOIDCSecret()
+	if err != nil {
 		return "", HomeAppOIDCSession{}, err
 	}
-	secret := homeAppOIDCPrefix + base64.RawURLEncoding.EncodeToString(raw)
 	id, err := homeRandomID()
 	if err != nil {
 		return "", HomeAppOIDCSession{}, err
@@ -281,7 +310,7 @@ func (v *HomeVerifier) VerifyHomeAppOIDCSession(secret, host string) (HomeAppOID
 
 // registerHomeAppOIDCSessionRoutes mounts the device-authenticated app OIDC
 // session routes on the Hub.
-func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHosts []string) {
+func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHosts, appAddressHosts []string) {
 	hosts := append([]string{}, appOIDCHosts...)
 	mux.Handle("GET "+HomeAppOIDCSessionsPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, _ *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
 		sessions, err := ListHomeAppOIDCSessions(root, actor)
@@ -310,7 +339,11 @@ func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHo
 		case err != nil:
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 		default:
-			writeHomeIdentityJSON(w, http.StatusCreated, map[string]any{"session": session, "secret": secret, "header": HomeAppOIDCHeader})
+			answer := map[string]any{"session": session, "secret": secret, "header": HomeAppOIDCHeader}
+			if slices.Contains(appAddressHosts, session.Host) {
+				answer["address"] = "https://" + session.Host + accessgatetable.AppAddressPrefix + secret
+			}
+			writeHomeIdentityJSON(w, http.StatusCreated, answer)
 		}
 	}))
 	mux.Handle("POST "+HomeAppOIDCSessionsPath+"/{id}/revoke", homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {

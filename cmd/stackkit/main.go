@@ -22,7 +22,7 @@ var (
 )
 
 func main() {
-	if code, handled := hostsecurity.ObserveEntrypoint(os.Args[1:]); handled {
+	if code, handled := hostsecurity.AgentLoginEntrypoint(os.Args[1:]); handled {
 		os.Exit(code)
 	}
 	if len(os.Args) == 3 && os.Args[1] == "--own-egress-watch" {

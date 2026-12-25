@@ -92,7 +92,7 @@ async function proof(method, url, jti, credential) {
 let config;
 async function loadConfig() {
   const response = await fetch('/api/v1/identity/hub/config', { cache: 'no-store', redirect: 'error' });
-  if (!response.ok) throw new Error('The Hub is not ready on this server yet.');
+  if (!response.ok) throw new Error(copy.notReady);
   const served = Date.parse(response.headers.get('Date'));
   if (served) clockSkew = Math.abs(served - Date.now()) > 5000 ? served - Date.now() : 0;
   config = await response.json();
@@ -101,8 +101,9 @@ async function answer(response) {
   let body = {};
   try { body = await response.json(); } catch { /* empty */ }
   if (!response.ok) {
-    const error = new Error(body.user_guidance || body.reason_code || ('Request failed: ' + response.status));
+    const error = new Error(body.user_guidance || body.reason_code || (copy.requestFailed + ' ' + response.status));
     error.reason = body.reason_code;
+    error.stepUp = body.stepUp;
     error.status = response.status;
     throw error;
   }
@@ -128,7 +129,7 @@ async function deviceRequest(method, path, body, signal, expected) {
 }
 async function currentCredential() {
   const credential = await stored('credential');
-  if (!credential) throw new Error('This device is not connected yet.');
+  if (!credential) throw new Error(copy.notConnected);
   if (Date.parse(credential.expiresAt) - homeNow() < 5 * 60 * 1000) return renew();
   return credential;
 }
@@ -180,7 +181,7 @@ async function finishSignIn() {
   await stored('flow', null);
   history.replaceState(null, '', '/device/');
   if (!flow || params.get('state') !== flow.state || !params.get('code') || Date.now() - flow.at > 10 * 60 * 1000) {
-    throw new Error('The sign-in could not be matched to this device. Try again.');
+    throw new Error(copy.signInMismatch);
   }
   const { idToken } = await answer(await fetch('/api/v1/identity/hub/token', {
     method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
@@ -192,24 +193,34 @@ async function finishSignIn() {
     if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
     if (flow.then && flow.then.appOidc) return startAppOidcSession(flow.then.appOidc.host, flow.then.appOidc.name);
-    return status('Your passkey is confirmed; this device stays connected.');
+    return status(copy.passkeyConfirmed);
   }
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
   if (flow.action === 'approve') {
     await deviceRequest('POST', paths.approvals + '/' + encodeURIComponent(flow.id), { stepUp: idToken });
     return status(copy.approved);
   }
+  if (flow.action === 'revoke') {
+    await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(flow.deviceId) + '/revoke', { challenge: flow.challenge, stepUp: idToken });
+    return undefined;
+  }
   if (flow.action === 'confirm') {
     await deviceRequest('POST', '/api/v1/identity/home/enrollments/' + encodeURIComponent(flow.deviceId) + '/confirm', { challenge: flow.challenge, stepUp: idToken });
-    return status('The other device is confirmed.');
+    return status(copy.otherConfirmed);
   }
   if (flow.action === 'app-oidc') {
-    const { secret, header } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
-    $('#app-oidc-secret').value = header + ': ' + secret;
+    const { secret, header, address } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
+    $('#app-oidc-secret').value = address || header + ': ' + secret;
     $('#app-oidc-created').hidden = false;
-    return status('Device-bound app OIDC session created. Enter it in the client now; it is shown only once.');
+    // The Bitwarden apps take a server address, no header.
+    const label = $('#app-oidc-created label');
+    label.dataset.header ??= label.textContent;
+    label.dir = 'auto';
+    label.textContent = address ? copy.appAddress : label.dataset.header;
+    if (address) return status(copy.appAddress);
+    return status(copy.sessionCreated);
   }
-  throw new Error('Unknown sign-in step.');
+  throw new Error(copy.unknownStep);
 }
 
 // ---- enrollment ----------------------------------------------------------
@@ -222,12 +233,17 @@ async function enroll(name) {
 // At home the Hub reaches the Authority's LAN enrollment listener directly;
 // only that listener decides home. Anywhere else (or when the listener
 // refuses), the same sign-in is submitted away and waits for a confirmation.
+// From another network that listener never answers and the browser would try it
+// for minutes, longer than the sign-in is valid, so it gets a few seconds.
+const homeAnswerLimit = 5000;
 async function submitEnrollment(flow, idToken) {
+  status(copy.connecting);
   const body = JSON.stringify({ name: flow.name, custody: 'software', person: idToken });
-  const post = async (url) => fetch(url, { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', url, flow.jti) }, body });
+  const post = async (url, signal) => fetch(url, { method: 'POST', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', url, flow.jti) }, body });
   let response;
+  let late = false;
   if (config.homeEnrollmentUrl) {
-    try { response = await post(config.homeEnrollmentUrl); } catch { response = undefined; }
+    try { response = await post(config.homeEnrollmentUrl, AbortSignal.timeout(homeAnswerLimit)); } catch (error) { late = error.name === 'TimeoutError'; }
     if (response && (response.status === 403 || response.status === 503)) {
       const reason = (await response.clone().json().catch(() => ({}))).reason_code;
       if (reason === 'not_at_home' || reason === 'enrollment_listener_required' || reason === 'enrollment_unavailable') response = undefined;
@@ -239,8 +255,9 @@ async function submitEnrollment(flow, idToken) {
     outcome = await answer(response);
   } catch (error) {
     if (error.reason === 'device_key_revoked') await stored('deviceKey', null);
-    // The answer to an earlier submission of this key was lost on its way.
-    if (error.reason !== 'device_conflict' || !await reclaimEnrollment(flow.name)) throw error;
+    // The answer to an earlier submission of this key was lost on its way, or
+    // the listener at home took it but answered too late.
+    if (error.reason !== 'device_conflict' && !(late && error.reason === 'enrollment_denied') || !await reclaimEnrollment(flow.name)) throw error;
     return openWaitingService();
   }
   await stored('name', flow.name);
@@ -248,13 +265,59 @@ async function submitEnrollment(flow, idToken) {
     await stored('credential', outcome.credential);
     await stored('pending', null);
     if (await openWaitingService()) return;
-    status(config.firstDevice ? copy.connected : 'This device is connected. Your other devices and the Owner were told and can undo it within 24 hours.');
+    status(config.firstDevice ? copy.connected : copy.connectedOthers);
   } else {
     await stored('pending', {
       deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil,
       confirmer: outcome.notice?.confirmer, passkeyFrom: outcome.device.approval.passkeyFrom,
     });
+    status('');
   }
+}
+// Most homes have no name a browser can open the TLS listener under. There this
+// device proves home by opening the listener's plain address, which sends it
+// back here with a proof of presence for exactly this device key.
+async function connectAtHome() {
+  location.assign(config.homePresenceUrl + await thumbprint(await deviceKey()));
+}
+// This script can meet an older cached page, so it builds the step itself.
+const atHomeGuidance = document.createElement('p');
+const atHomeButton = document.createElement('button');
+atHomeButton.type = 'button';
+atHomeButton.addEventListener('click', () => connectAtHome().catch(fail));
+let missedHome = false;
+function showAtHome(offered) {
+  if (!atHomeButton.isConnected) $('#approval-guidance').before(atHomeGuidance, atHomeButton);
+  atHomeGuidance.hidden = atHomeButton.hidden = !offered;
+  atHomeGuidance.textContent = missedHome ? copy.notAtHome : copy.atHome;
+  atHomeButton.textContent = copy.atHomeButton;
+}
+async function finishAtHome(presence) {
+  history.replaceState(null, '', '/device/');
+  if (await stored('credential')) return render();
+  missedHome = !presence;
+  if (missedHome) return render();
+  status(copy.connecting);
+  const path = '/api/v1/identity/home/enrollments/' + await thumbprint(await deviceKey()) + '/at-home';
+  let outcome;
+  try {
+    outcome = await answer(await fetch(path, {
+      method: 'POST', cache: 'no-store', redirect: 'error',
+      headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', config.hubOrigin + path) },
+      body: JSON.stringify({ presence }),
+    }));
+  } catch (error) {
+    missedHome = error.reason === 'home_presence_expired';
+    // Another device can have confirmed this one on its way here.
+    await render();
+    if (missedHome || await stored('credential')) return;
+    throw error;
+  }
+  await stored('credential', outcome.credential);
+  await stored('pending', null);
+  if (await openWaitingService()) return;
+  await render();
+  status(copy.connected);
 }
 // The Authority knows this key already: it is connected, or it still waits.
 async function reclaimEnrollment(name) {
@@ -278,7 +341,7 @@ async function openWaitingService() {
   const waiting = await stored('service');
   await stored('service', null);
   if (!waiting || Date.now() - waiting.at > 60 * 60 * 1000 || !servedHost(new URL(waiting.target).hostname)) return false;
-  status('Opening ' + new URL(waiting.target).hostname + ' ...');
+  status(copy.opening + ' ' + new URL(waiting.target).hostname + ' …');
   location.replace(waiting.target);
   return true;
 }
@@ -290,7 +353,7 @@ async function openWaitingService() {
 async function launchInto(target, state) {
   const url = new URL(target);
   if (url.protocol !== 'https:' || url.port !== '' || !servedHost(url.hostname)) {
-    throw new Error('This link does not lead to a service of your homelab.');
+    throw new Error(copy.notYourService);
   }
   const canKombify = config.kombifySignInEnabled === true &&
     Array.isArray(config.kombifyLaunchHosts) &&
@@ -308,7 +371,7 @@ async function launchInto(target, state) {
   const pair = await deviceKey();
   const proof = await signJWT(pair, { typ: 'stackkit-launch+jwt', alg: 'ES256', jwk: await publicJWK(pair) },
     { jti: random(), htm: 'GET', htu: launchURL, iat: Math.floor(homeNow() / 1000), ath: await sha256(credential.credential), state, target });
-  status('Opening ' + url.hostname + ' ...');
+  status(copy.opening + ' ' + url.hostname + ' …');
   location.replace(launchURL + '?' + new URLSearchParams({ state, target, credential: credential.credential, proof }).toString());
 }
 
@@ -371,7 +434,7 @@ async function finishKombifySignIn() {
     await render();
     throw new Error(copy.kombifyUnavailable);
   }
-  status('Opening ' + launch.hostname + ' ...');
+  status(copy.opening + ' ' + launch.hostname + ' …');
   location.replace(launch.toString());
 }
 
@@ -383,7 +446,7 @@ async function createAppPass(host, name) {
     const { secret, header } = await deviceRequest('POST', paths.appPasses, { host, name });
     $('#app-pass-secret').value = header + ': ' + secret;
     $('#app-pass-created').hidden = false;
-    return status('App pass created. Enter it in the app now; it is shown only once.');
+    return status(copy.passCreated);
   } catch (error) {
     if (error.reason !== 'user_verification_required') throw error;
     afterVerification = { appPass: { host, name } };
@@ -409,10 +472,20 @@ async function startAppOidcSession(host, name) {
 }
 
 // ---- notices and push ----------------------------------------------------
-async function confirmNotice(notice) {
+async function stepUpFor(action, deviceId, stepUp) {
   const challenge = random();
-  const nonce = await sha256('stackkit.homelab-step-up/v1\0' + notice.stepUp.class + '\0' + notice.stepUp.digest + '\0' + challenge);
-  await signIn({ action: 'confirm', deviceId: notice.deviceId, challenge }, nonce);
+  const nonce = await sha256('stackkit.homelab-step-up/v1\0' + stepUp.class + '\0' + stepUp.digest + '\0' + challenge);
+  await signIn({ action, deviceId, challenge }, nonce);
+}
+const confirmNotice = (notice) => stepUpFor('confirm', notice.deviceId, notice.stepUp);
+// Revoking a device whose recovery is pending asks for the passkey first.
+async function revokeDevice(id) {
+  try {
+    await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(id) + '/revoke', {});
+  } catch (error) {
+    if (!error.stepUp) throw error;
+    await stepUpFor('revoke', id, error.stepUp);
+  }
 }
 // An Owner approval: a console action that changes identity custody waits
 // for the Owner's passkey step-up bound to exactly its action digest.
@@ -421,26 +494,40 @@ async function approve(request) {
   await signIn({ action: 'approve', id: request.id }, nonce);
 }
 async function enablePush() {
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('This browser has no Web Push. On iPhone and iPad, add the Hub to the Home Screen first.');
-  if (!config.vapidPublicKey) throw new Error('This server does not send notifications yet.');
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error(copy.noWebPush);
+  if (!config.vapidPublicKey) throw new Error(copy.noPushServer);
   const registration = await navigator.serviceWorker.ready;
-  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for the Hub.');
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error(copy.pushBlocked);
   const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: fromB64u(config.vapidPublicKey) });
   const json = subscription.toJSON();
   await deviceRequest('POST', paths.push, { endpoint: json.endpoint, keys: { p256dh: json.keys.p256dh, auth: json.keys.auth } });
-  status('Notifications are on for this device.');
+  status(copy.pushOn);
 }
 
 // ---- view ----------------------------------------------------------------
 function status(message) { $('#status').textContent = message; }
 function fail(error) {
-  const text = { enrollment_denied: copy.again, sign_in_failed: copy.again, device_key_revoked: copy.again, device_conflict: copy.nameTaken }[error?.reason];
-  status(text || error?.message || 'Something went wrong.');
+  const text = {
+    enrollment_denied: copy.again, sign_in_failed: copy.again, device_key_revoked: copy.again, device_conflict: copy.nameTaken,
+    device_cap_reached: copy.deviceLimit, registry_full: copy.deviceLimit, acting_device_in_undo_window: copy.undoWindow,
+    rate_limited: copy.tooMany, not_found: copy.gone,
+    registry_unavailable: copy.tryLater, hub_unavailable: copy.tryLater,
+    kombify_signin_disabled: copy.kombifyUnavailable, kombify_signin_refused: copy.kombifyExpired,
+  }[error?.reason];
+  // A TypeError is the browser's own English text for a connection that failed.
+  status(text || (error instanceof TypeError ? copy.tryLater : error?.message) || copy.wrong);
 }
-function item(text, actions) {
+// A name or host keeps its own direction inside a right-to-left sentence.
+function own(text) {
+  const element = document.createElement('bdi');
+  element.textContent = text;
+  return element;
+}
+const day = (value) => new Date(value).toLocaleDateString();
+function item(parts, actions) {
   const li = document.createElement('li');
   const label = document.createElement('span');
-  label.textContent = text;
+  label.append(...parts);
   li.append(label);
   for (const [title, run] of actions) {
     const button = document.createElement('button');
@@ -476,20 +563,30 @@ const messages = {
     expired: "The request expired. Sign in again to start a new one.",
     unavailable: "Could not check the request. Check the connection to your home and try again.",
     connected: "Device connected.",
+    homeAppsTitle: "Your apps",
+    appHomeOnly: "only at home",
+    appNames: { photos: "Photos", files: "Files", vault: "Vault", media: "Media", "smart-home": "Smart home", documents: "Documents", mail: "Mail" },
+    connecting: "Connecting this device…",
+    atHome: "Connect it in your home network: join your Wi-Fi at home and tap the button. After that everything opens from everywhere.",
+    atHomeButton: "Connect at home",
+    fromAway: "From outside:",
+    notAtHome: "This device did not reach your home network. Join your Wi-Fi at home and tap the button again.",
     reachTitle: "Ways to your services",
     reachHome: "At home",
     reachAway: "Away",
     reachLast: "last request",
     reachNone: "no request since",
+    reachPeople: "People and groups",
     reachOff: "off",
     reachVpnOn: "The VPN is on. Its devices connect as if at home.",
     reachVpnOff: "The VPN is off.",
     reachVpnUnknown: "Could not read whether the VPN is on.",
     lastUsed: "Last used",
     passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
-    oidcHelp: "Choose this option for supported Pocket ID apps with custom headers. Sign in with your passkey and copy the header into the app. Renew access before it expires.",
-    connectHint: "Your homelab keeps its own passkey because it protects administration, the vault, and recovery. At home this device connects at once; away, confirm on another connected device or ask the Owner.",
-    connectHintFirst: "Your homelab keeps its own passkey because it protects administration, the vault, and recovery. The Owner's first device connects at once with it. Every further device is confirmed on a connected one.",
+    oidcHelp: "For Bitwarden and other supported apps with their own sign-in. Sign in with your passkey and copy the address or header shown into the app. Renew access before it expires.",
+    appAddress: "Server address for your Bitwarden app (shown only once)",
+    connectHint: "This device connects with your homelab passkey, because that passkey protects administration, the vault and recovery.",
+    connectHintFirst: "This first device connects at once with your homelab passkey, because that passkey protects administration, the vault and recovery. Each further device is confirmed on a connected one.",
     connectFirst: "Connect this device with your passkey to open",
     lostDevices: "If you have no other device any more, your passkey connects this one from",
     withPasskey: "Connect with my passkey",
@@ -506,8 +603,63 @@ const messages = {
     approve: "Approve",
     approved: "Approved. The command on your server continues now.",
     approveFrom: "This device connected with the passkey alone. It can approve from",
+    servedAway: "Your homelab's applications now also open away from home, with the same sign-in, on devices registered at home. Applications with sign-in that you added yourself follow with their next update.",
+    servedAwaySeen: "Got it",
     newRecoveryCode: "Replace the recovery code. Your current code stops working.",
     newRecoveryKey: "Replace the recovery key and code. Your current code stops working, and new recovery sets need the new key.",
+    installHint: "On iPhone and iPad, add the Hub to your Home Screen (Share, then Add to Home Screen) so it keeps this device's key and can show notifications.",
+    connectTitle: "Connect this device",
+    setupBefore: "Adding a phone or laptop? Names on your own domain or kombify.me open this Hub directly. Connect each device here to reach your private apps. For names that work only at home, first ",
+    setupLink: "open second-device setup",
+    setupAfter: ". It shows the home address and the two steps that each device needs.",
+    deviceName: "Device name",
+    thisDevice: "This device:",
+    refresh: "Refresh",
+    renew: "Renew now",
+    renewed: "Renewed.",
+    push: "Turn on notifications",
+    devices: "Devices",
+    notices: "Notices",
+    appsTitle: "Apps away from home",
+    service: "Service",
+    appName: "App name",
+    createPass: "Create app pass",
+    passHeader: "Add this header in the app (shown once)",
+    passCreated: "App pass created. Enter it in the app now; it is shown only once.",
+    oidcTitle: "Sign-ins for native apps",
+    createSession: "Create app sign-in",
+    sessionHeader: "Add this header in an app that supports custom request headers (shown once; it works only for this service and ends with this device)",
+    sessionCreated: "App sign-in created. Enter it in the app now; it is shown only once.",
+    self: "this device",
+    revoked: "revoked",
+    waiting: "waiting",
+    until: "until",
+    revoke: "Revoke",
+    undo: "Undo",
+    confirm: "Confirm",
+    noticePending: "Waiting:",
+    noticePasskey: "Connected with the Owner passkey:",
+    noticeHome: "Connected at home:",
+    opening: "Opening",
+    notReady: "The Hub is not ready on this server yet.",
+    requestFailed: "Request failed:",
+    notConnected: "This device is not connected yet.",
+    signInMismatch: "The sign-in could not be matched to this device. Try again.",
+    passkeyConfirmed: "Your passkey is confirmed; this device stays connected.",
+    otherConfirmed: "The other device is confirmed.",
+    unknownStep: "This sign-in step is not known. Try again.",
+    connectedOthers: "This device is connected. Your other devices and the Owner were told and can undo it within 24 hours.",
+    notYourService: "This link does not lead to a service of your homelab.",
+    noWebPush: "This browser cannot receive notifications. On iPhone and iPad, add the Hub to the Home Screen first.",
+    noPushServer: "This server does not send notifications yet.",
+    pushBlocked: "Notifications are blocked for the Hub. Allow them in your browser settings.",
+    pushOn: "Notifications are on for this device.",
+    wrong: "Something went wrong. Try again.",
+    deviceLimit: "There is no room for another device. Revoke a device you no longer use first.",
+    undoWindow: "This device is new. In its first 24 hours it can change only itself. Use an older device or ask the Owner.",
+    tooMany: "Too many attempts right now. Wait a moment and try again.",
+    gone: "This is no longer there, or its time has run out. Refresh the Hub.",
+    tryLater: "Your homelab cannot answer right now. Try again shortly.",
   },
   de: {
     restart: "Neu beginnen",
@@ -526,27 +678,37 @@ const messages = {
     refreshAccess: "App-Zugriff nicht mehr bestätigt. Aktualisiere den Hub.",
     offline: "Offline. Verbinde dich erneut und versuche es noch einmal.",
     check: "Erneut prüfen",
-    ownDevice: "Öffne den Hub auf einem deiner anderen verbundenen Geräte und bestätige die Anfrage unter „Notices“.",
+    ownDevice: "Öffne den Hub auf einem deiner anderen verbundenen Geräte und bestätige die Anfrage unter „Hinweise“.",
     askOwner: "Bitte den Owner, dein erstes Gerät im Hub zu bestätigen.",
-    unknown: "Prüfe „Notices“ auf einem anderen Gerät oder frage den Owner.",
+    unknown: "Prüfe „Hinweise“ auf einem anderen Gerät oder frage den Owner.",
     deadline: "Bestätigen bis",
     expired: "Die Anfrage ist abgelaufen. Melde dich für eine neue Anfrage erneut an.",
     unavailable: "Die Anfrage konnte nicht geprüft werden. Prüfe die Verbindung nach Hause und versuche es erneut.",
     connected: "Gerät verbunden.",
+    homeAppsTitle: "Deine Apps",
+    appHomeOnly: "nur zuhause",
+    appNames: { photos: "Fotos", files: "Dateien", vault: "Tresor", media: "Medien", "smart-home": "Smart Home", documents: "Dokumente", mail: "E-Mail" },
+    connecting: "Dein Gerät wird verbunden …",
+    atHome: "Verbinde es im Heimnetz: Geh zuhause ins WLAN und tippe auf den Knopf. Danach geht alles von überall auf.",
+    atHomeButton: "Zuhause verbinden",
+    fromAway: "Von unterwegs:",
+    notAtHome: "Dieses Gerät hat dein Heimnetz nicht erreicht. Geh zuhause ins WLAN und tippe noch einmal auf den Knopf.",
     reachTitle: "Wege zu deinen Diensten",
     reachHome: "Zuhause",
     reachAway: "Unterwegs",
     reachLast: "letzte Anfrage",
     reachNone: "keine Anfrage seit",
+    reachPeople: "Personen und Gruppen",
     reachOff: "aus",
     reachVpnOn: "Das VPN ist an. Seine Geräte verbinden sich wie zuhause.",
     reachVpnOff: "Das VPN ist aus.",
     reachVpnUnknown: "Ob das VPN an ist, ließ sich nicht lesen.",
     lastUsed: "Zuletzt genutzt",
     passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
-    oidcHelp: "Für unterstützte Pocket-ID-Apps mit eigenen HTTP-Headern. Melde dich per Passkey an und kopiere den Header in die App. Erneuere den Zugang vor Ablauf.",
-    connectHint: "Dein Homelab behält einen eigenen Passkey, weil er Verwaltung, Tresor und Wiederherstellung schützt. Zuhause verbindet sich dieses Gerät sofort; unterwegs bestätigst du es auf einem anderen verbundenen Gerät oder fragst den Owner.",
-    connectHintFirst: "Dein Homelab behält einen eigenen Passkey, weil er Verwaltung, Tresor und Wiederherstellung schützt. Das erste Gerät des Owners verbindet sich damit sofort. Jedes weitere bestätigst du auf einem verbundenen Gerät.",
+    oidcHelp: "Für Bitwarden und andere unterstützte Apps mit eigener Anmeldung. Melde dich per Passkey an und kopiere die angezeigte Adresse oder den Header in die App. Erneuere den Zugang vor Ablauf.",
+    appAddress: "Server-Adresse für deine Bitwarden-App (nur einmal sichtbar)",
+    connectHint: "Dieses Gerät verbindet sich mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt.",
+    connectHintFirst: "Dieses erste Gerät verbindet sich sofort mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt. Jedes weitere Gerät bestätigst du auf einem verbundenen.",
     connectFirst: "Verbinde dieses Gerät mit deinem Passkey und öffne",
     lostDevices: "Hast du kein anderes Gerät mehr, verbindet dein Passkey dieses hier ab",
     withPasskey: "Mit meinem Passkey verbinden",
@@ -563,8 +725,63 @@ const messages = {
     approve: "Freigeben",
     approved: "Freigegeben. Der Befehl auf deinem Server läuft jetzt weiter.",
     approveFrom: "Dieses Gerät hat sich nur mit dem Passkey verbunden. Es kann freigeben ab",
+    servedAway: "Die Anwendungen deines Homelabs öffnen sich jetzt auch unterwegs, mit derselben Anmeldung und auf Geräten, die zu Hause registriert sind. Selbst hinzugefügte Anwendungen mit Anmeldung folgen mit ihrem nächsten Update.",
+    servedAwaySeen: "Verstanden",
     newRecoveryCode: "Wiederherstellungscode ersetzen. Dein bisheriger Code gilt dann nicht mehr.",
     newRecoveryKey: "Wiederherstellungsschlüssel und -code ersetzen. Dein bisheriger Code gilt dann nicht mehr, neue Sicherungen brauchen den neuen Schlüssel.",
+    installHint: "Füge den Hub auf iPhone und iPad zum Home-Bildschirm hinzu (Teilen, dann „Zum Home-Bildschirm“). So behält er den Schlüssel dieses Geräts und kann Benachrichtigungen zeigen.",
+    connectTitle: "Dieses Gerät verbinden",
+    setupBefore: "Du willst ein Handy oder einen Laptop hinzufügen? Namen mit deiner eigenen Domain oder kombify.me öffnen diesen Hub direkt. Verbinde hier jedes Gerät, um deine privaten Apps zu erreichen. Bei Namen, die nur zuhause gelten, ",
+    setupLink: "öffne zuerst die Einrichtung für weitere Geräte",
+    setupAfter: ". Sie zeigt die Adresse zuhause und die zwei Schritte, die jedes Gerät braucht.",
+    deviceName: "Gerätename",
+    thisDevice: "Dieses Gerät:",
+    refresh: "Aktualisieren",
+    renew: "Jetzt erneuern",
+    renewed: "Erneuert.",
+    push: "Benachrichtigungen einschalten",
+    devices: "Geräte",
+    notices: "Hinweise",
+    appsTitle: "Apps unterwegs",
+    service: "Dienst",
+    appName: "Name der App",
+    createPass: "App-Pass erstellen",
+    passHeader: "Trage diesen Header in der App ein (wird nur einmal gezeigt)",
+    passCreated: "App-Pass erstellt. Trage ihn jetzt in der App ein, er wird nur einmal gezeigt.",
+    oidcTitle: "Anmeldungen für native Apps",
+    createSession: "App-Anmeldung erstellen",
+    sessionHeader: "Trage diesen Header in einer App ein, die eigene HTTP-Header erlaubt (wird nur einmal gezeigt; er gilt nur für diesen Dienst und endet mit diesem Gerät)",
+    sessionCreated: "App-Anmeldung erstellt. Trage sie jetzt in der App ein, sie wird nur einmal gezeigt.",
+    self: "dieses Gerät",
+    revoked: "entfernt",
+    waiting: "wartet",
+    until: "bis",
+    revoke: "Entfernen",
+    undo: "Rückgängig",
+    confirm: "Bestätigen",
+    noticePending: "Wartet:",
+    noticePasskey: "Mit dem Owner-Passkey verbunden:",
+    noticeHome: "Zuhause verbunden:",
+    opening: "Wird geöffnet:",
+    notReady: "Der Hub ist auf diesem Server noch nicht bereit.",
+    requestFailed: "Anfrage fehlgeschlagen:",
+    notConnected: "Dieses Gerät ist noch nicht verbunden.",
+    signInMismatch: "Die Anmeldung passt nicht zu diesem Gerät. Versuche es noch einmal.",
+    passkeyConfirmed: "Dein Passkey ist bestätigt, dieses Gerät bleibt verbunden.",
+    otherConfirmed: "Das andere Gerät ist bestätigt.",
+    unknownStep: "Dieser Anmeldeschritt ist unbekannt. Versuche es noch einmal.",
+    connectedOthers: "Dieses Gerät ist verbunden. Deine anderen Geräte und der Owner wissen Bescheid und können es 24 Stunden lang rückgängig machen.",
+    notYourService: "Dieser Link führt zu keinem Dienst deines Homelabs.",
+    noWebPush: "Dieser Browser kann keine Benachrichtigungen empfangen. Füge den Hub auf iPhone und iPad zuerst zum Home-Bildschirm hinzu.",
+    noPushServer: "Dieser Server sendet noch keine Benachrichtigungen.",
+    pushBlocked: "Benachrichtigungen sind für den Hub gesperrt. Erlaube sie in den Einstellungen deines Browsers.",
+    pushOn: "Benachrichtigungen sind auf diesem Gerät an.",
+    wrong: "Etwas ist schiefgegangen. Versuche es noch einmal.",
+    deviceLimit: "Für ein weiteres Gerät ist kein Platz. Entferne zuerst ein Gerät, das du nicht mehr nutzt.",
+    undoWindow: "Dieses Gerät ist neu. In den ersten 24 Stunden kann es nur sich selbst ändern. Nutze ein älteres Gerät oder frage den Owner.",
+    tooMany: "Gerade gibt es zu viele Versuche. Warte kurz und versuche es noch einmal.",
+    gone: "Das gibt es nicht mehr oder die Zeit dafür ist abgelaufen. Aktualisiere den Hub.",
+    tryLater: "Dein Homelab kann gerade nicht antworten. Versuche es gleich noch einmal.",
   },
   fr: {
     restart: "Recommencer",
@@ -583,27 +800,37 @@ const messages = {
     refreshAccess: "Accès non confirmé. Actualisez le Hub.",
     offline: "Hors ligne. Reconnectez-vous et réessayez.",
     check: "Vérifier à nouveau",
-    ownDevice: "Ouvrez le Hub sur un autre appareil connecté et confirmez la demande sous « Notices ».",
+    ownDevice: "Ouvrez le Hub sur un autre appareil connecté et confirmez la demande sous « Avis ».",
     askOwner: "Demandez au propriétaire de confirmer votre premier appareil dans le Hub.",
-    unknown: "Consultez « Notices » sur un autre appareil ou contactez le propriétaire.",
+    unknown: "Consultez « Avis » sur un autre appareil ou contactez le propriétaire.",
     deadline: "Confirmer avant le",
     expired: "La demande a expiré. Reconnectez-vous pour en créer une autre.",
     unavailable: "Vérification impossible. Vérifiez la connexion au domicile et réessayez.",
     connected: "Appareil connecté.",
+    homeAppsTitle: "Vos applications",
+    appHomeOnly: "seulement à la maison",
+    appNames: { photos: "Photos", files: "Fichiers", vault: "Coffre", media: "Médias", "smart-home": "Maison connectée", documents: "Documents", mail: "E-mail" },
+    connecting: "Connexion de cet appareil…",
+    atHome: "Connectez-le sur votre réseau domestique : rejoignez votre Wi-Fi à la maison et touchez le bouton. Ensuite, tout s’ouvre de partout.",
+    atHomeButton: "Connecter à la maison",
+    fromAway: "De l’extérieur :",
+    notAtHome: "Cet appareil n’a pas atteint votre réseau domestique. Rejoignez votre Wi-Fi à la maison et touchez à nouveau le bouton.",
     reachTitle: "Accès à vos services",
     reachHome: "À la maison",
     reachAway: "À l’extérieur",
     reachLast: "dernière requête",
     reachNone: "aucune requête depuis le",
+    reachPeople: "Personnes et groupes",
     reachOff: "désactivé",
     reachVpnOn: "Le VPN est activé. Ses appareils se connectent comme à la maison.",
     reachVpnOff: "Le VPN est désactivé.",
     reachVpnUnknown: "Impossible de lire si le VPN est activé.",
     lastUsed: "Dernière utilisation",
     passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
-    oidcHelp: "Pour les applications Pocket ID compatibles avec les en-têtes personnalisés. Utilisez votre clé d’accès et copiez l’en-tête dans l’application. Renouvelez l’accès avant son expiration.",
-    connectHint: "Votre homelab garde sa propre clé d’accès, parce qu’elle protège l’administration, le coffre et la récupération. À la maison, cet appareil se connecte aussitôt ; à distance, confirmez sur un autre appareil connecté ou demandez au propriétaire.",
-    connectHintFirst: "Votre homelab garde sa propre clé d’accès, parce qu’elle protège l’administration, le coffre et la récupération. Le premier appareil du propriétaire se connecte aussitôt avec elle. Chaque autre appareil est confirmé sur un appareil connecté.",
+    oidcHelp: "Pour Bitwarden et les autres applications compatibles qui ont leur propre connexion. Utilisez votre clé d’accès et copiez l’adresse ou l’en-tête affiché dans l’application. Renouvelez l’accès avant son expiration.",
+    appAddress: "Adresse du serveur pour votre application Bitwarden (affichée une seule fois)",
+    connectHint: "Cet appareil se connecte avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération.",
+    connectHintFirst: "Ce premier appareil se connecte aussitôt avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération. Chaque autre appareil est confirmé sur un appareil connecté.",
     connectFirst: "Connectez cet appareil avec votre clé d’accès pour ouvrir",
     lostDevices: "Si vous n’avez plus d’autre appareil, votre clé d’accès connecte celui-ci à partir du",
     withPasskey: "Se connecter avec ma clé d’accès",
@@ -620,8 +847,63 @@ const messages = {
     approve: "Approuver",
     approved: "Approuvé. La commande continue sur votre serveur.",
     approveFrom: "Cet appareil s’est connecté avec la seule clé d’accès. Il peut approuver à partir du",
+    servedAway: "Les applications de votre homelab s’ouvrent maintenant aussi hors de chez vous, avec la même connexion, sur les appareils enregistrés à la maison. Les applications avec connexion que vous avez ajoutées vous-même suivent à leur prochaine mise à jour.",
+    servedAwaySeen: "Compris",
     newRecoveryCode: "Remplacer le code de récupération. Le code actuel ne fonctionnera plus.",
     newRecoveryKey: "Remplacer la clé et le code de récupération. Le code actuel ne fonctionnera plus et les nouvelles sauvegardes exigeront la nouvelle clé.",
+    installHint: "Sur iPhone et iPad, ajoutez le Hub à l’écran d’accueil (Partager, puis Sur l’écran d’accueil) pour qu’il garde la clé de cet appareil et puisse afficher des notifications.",
+    connectTitle: "Connecter cet appareil",
+    setupBefore: "Vous ajoutez un téléphone ou un ordinateur ? Les noms de votre propre domaine ou de kombify.me ouvrent directement ce Hub. Connectez ici chaque appareil pour accéder à vos applications privées. Pour les noms valables seulement à la maison, ",
+    setupLink: "ouvrez d’abord la configuration des autres appareils",
+    setupAfter: ". Elle montre l’adresse à la maison et les deux étapes nécessaires sur chaque appareil.",
+    deviceName: "Nom de l’appareil",
+    thisDevice: "Cet appareil :",
+    refresh: "Actualiser",
+    renew: "Renouveler maintenant",
+    renewed: "Renouvelé.",
+    push: "Activer les notifications",
+    devices: "Appareils",
+    notices: "Avis",
+    appsTitle: "Applications hors de la maison",
+    service: "Service",
+    appName: "Nom de l’application",
+    createPass: "Créer un pass d’application",
+    passHeader: "Ajoutez cet en-tête dans l’application (affiché une seule fois)",
+    passCreated: "Pass d’application créé. Saisissez-le maintenant dans l’application, il n’est affiché qu’une fois.",
+    oidcTitle: "Connexions des applications natives",
+    createSession: "Créer une connexion d’application",
+    sessionHeader: "Ajoutez cet en-tête dans une application qui accepte les en-têtes personnalisés (affiché une seule fois ; il ne vaut que pour ce service et prend fin avec cet appareil)",
+    sessionCreated: "Connexion d’application créée. Saisissez-la maintenant dans l’application, elle n’est affichée qu’une fois.",
+    self: "cet appareil",
+    revoked: "retiré",
+    waiting: "en attente",
+    until: "jusqu’au",
+    revoke: "Retirer",
+    undo: "Annuler",
+    confirm: "Confirmer",
+    noticePending: "En attente :",
+    noticePasskey: "Connecté avec la clé d’accès du propriétaire :",
+    noticeHome: "Connecté à la maison :",
+    opening: "Ouverture de",
+    notReady: "Le Hub n’est pas encore prêt sur ce serveur.",
+    requestFailed: "Échec de la demande :",
+    notConnected: "Cet appareil n’est pas encore connecté.",
+    signInMismatch: "La connexion ne correspond pas à cet appareil. Réessayez.",
+    passkeyConfirmed: "Votre clé d’accès est confirmée ; cet appareil reste connecté.",
+    otherConfirmed: "L’autre appareil est confirmé.",
+    unknownStep: "Cette étape de connexion est inconnue. Réessayez.",
+    connectedOthers: "Cet appareil est connecté. Vos autres appareils et le propriétaire ont été prévenus et peuvent annuler pendant 24 heures.",
+    notYourService: "Ce lien ne mène à aucun service de votre homelab.",
+    noWebPush: "Ce navigateur ne peut pas recevoir de notifications. Sur iPhone et iPad, ajoutez d’abord le Hub à l’écran d’accueil.",
+    noPushServer: "Ce serveur n’envoie pas encore de notifications.",
+    pushBlocked: "Les notifications sont bloquées pour le Hub. Autorisez-les dans les réglages du navigateur.",
+    pushOn: "Les notifications sont activées sur cet appareil.",
+    wrong: "Une erreur s’est produite. Réessayez.",
+    deviceLimit: "Il n’y a plus de place pour un autre appareil. Retirez d’abord un appareil que vous n’utilisez plus.",
+    undoWindow: "Cet appareil est nouveau. Pendant ses premières 24 heures, il ne peut modifier que lui-même. Utilisez un appareil plus ancien ou demandez au propriétaire.",
+    tooMany: "Trop de tentatives pour le moment. Attendez un peu et réessayez.",
+    gone: "Cet élément n’existe plus ou son délai est écoulé. Actualisez le Hub.",
+    tryLater: "Votre homelab ne peut pas répondre pour le moment. Réessayez bientôt.",
   },
   es: {
     restart: "Empezar de nuevo",
@@ -640,27 +922,37 @@ const messages = {
     refreshAccess: "No se pudo confirmar el acceso. Actualiza el Hub.",
     offline: "Sin conexión. Vuelve a conectarte e inténtalo otra vez.",
     check: "Comprobar de nuevo",
-    ownDevice: "Abre el Hub en otro dispositivo conectado y confirma la solicitud en «Notices».",
+    ownDevice: "Abre el Hub en otro dispositivo conectado y confirma la solicitud en «Avisos».",
     askOwner: "Pide al propietario que confirme tu primer dispositivo en el Hub.",
-    unknown: "Revisa «Notices» en otro dispositivo o pregunta al propietario.",
+    unknown: "Revisa «Avisos» en otro dispositivo o pregunta al propietario.",
     deadline: "Confirmar antes de",
     expired: "La solicitud ha caducado. Inicia sesión para crear otra.",
     unavailable: "No se pudo comprobar. Revisa la conexión con tu hogar y vuelve a intentarlo.",
     connected: "Dispositivo conectado.",
+    homeAppsTitle: "Tus apps",
+    appHomeOnly: "solo en casa",
+    appNames: { photos: "Fotos", files: "Archivos", vault: "Bóveda", media: "Multimedia", "smart-home": "Casa inteligente", documents: "Documentos", mail: "Correo" },
+    connecting: "Conectando este dispositivo…",
+    atHome: "Conéctalo en la red de tu casa: únete a tu wifi en casa y toca el botón. Después todo se abre desde cualquier lugar.",
+    atHomeButton: "Conectar en casa",
+    fromAway: "Desde fuera:",
+    notAtHome: "Este dispositivo no llegó a la red de tu casa. Únete a tu wifi en casa y toca el botón otra vez.",
     reachTitle: "Accesos a tus servicios",
     reachHome: "En casa",
     reachAway: "Fuera de casa",
     reachLast: "última solicitud",
     reachNone: "sin solicitudes desde",
+    reachPeople: "Personas y grupos",
     reachOff: "desactivado",
     reachVpnOn: "La VPN está activada. Sus dispositivos se conectan como en casa.",
     reachVpnOff: "La VPN está desactivada.",
     reachVpnUnknown: "No se pudo leer si la VPN está activada.",
     lastUsed: "Último uso",
     passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
-    oidcHelp: "Para aplicaciones de Pocket ID compatibles con encabezados personalizados. Usa tu clave de acceso y copia el encabezado en la aplicación. Renueva el acceso antes de que caduque.",
-    connectHint: "Tu homelab conserva su propia clave de acceso porque protege la administración, la bóveda y la recuperación. En casa este dispositivo se conecta al momento; fuera, confírmalo en otro dispositivo conectado o pídeselo al propietario.",
-    connectHintFirst: "Tu homelab conserva su propia clave de acceso porque protege la administración, la bóveda y la recuperación. El primer dispositivo del propietario se conecta al momento con ella. Cada dispositivo más se confirma en uno conectado.",
+    oidcHelp: "Para Bitwarden y otras aplicaciones compatibles con inicio de sesión propio. Usa tu clave de acceso y copia en la aplicación la dirección o el encabezado que aparece. Renueva el acceso antes de que caduque.",
+    appAddress: "Dirección del servidor para tu aplicación Bitwarden (solo se muestra una vez)",
+    connectHint: "Este dispositivo se conecta con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación.",
+    connectHintFirst: "Este primer dispositivo se conecta al momento con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación. Cada dispositivo más se confirma en uno conectado.",
     connectFirst: "Conecta este dispositivo con tu clave de acceso para abrir",
     lostDevices: "Si ya no tienes otro dispositivo, tu clave de acceso conecta este a partir del",
     withPasskey: "Conectar con mi clave de acceso",
@@ -677,8 +969,63 @@ const messages = {
     approve: "Aprobar",
     approved: "Aprobado. El comando continúa en tu servidor.",
     approveFrom: "Este dispositivo se conectó solo con la clave de acceso. Puede aprobar a partir del",
+    servedAway: "Las aplicaciones de tu homelab ahora también se abren fuera de casa, con el mismo inicio de sesión, en los dispositivos registrados en casa. Las aplicaciones con inicio de sesión que añadiste tú se abrirán con su próxima actualización.",
+    servedAwaySeen: "Entendido",
     newRecoveryCode: "Sustituir el código de recuperación. El código actual dejará de funcionar.",
     newRecoveryKey: "Sustituir la clave y el código de recuperación. El código actual dejará de funcionar y las copias nuevas necesitarán la clave nueva.",
+    installHint: "En iPhone y iPad, añade el Hub a la pantalla de inicio (Compartir y luego Añadir a pantalla de inicio) para que conserve la clave de este dispositivo y pueda mostrar notificaciones.",
+    connectTitle: "Conectar este dispositivo",
+    setupBefore: "¿Vas a añadir un móvil o un portátil? Los nombres de tu propio dominio o de kombify.me abren este Hub directamente. Conecta aquí cada dispositivo para llegar a tus aplicaciones privadas. Con nombres que solo funcionan en casa, ",
+    setupLink: "abre primero la configuración de otros dispositivos",
+    setupAfter: ". Muestra la dirección de casa y los dos pasos que necesita cada dispositivo.",
+    deviceName: "Nombre del dispositivo",
+    thisDevice: "Este dispositivo:",
+    refresh: "Actualizar",
+    renew: "Renovar ahora",
+    renewed: "Renovado.",
+    push: "Activar notificaciones",
+    devices: "Dispositivos",
+    notices: "Avisos",
+    appsTitle: "Aplicaciones fuera de casa",
+    service: "Servicio",
+    appName: "Nombre de la aplicación",
+    createPass: "Crear pase de aplicación",
+    passHeader: "Añade este encabezado en la aplicación (se muestra una sola vez)",
+    passCreated: "Pase de aplicación creado. Escríbelo ahora en la aplicación; se muestra una sola vez.",
+    oidcTitle: "Accesos de aplicaciones nativas",
+    createSession: "Crear acceso de aplicación",
+    sessionHeader: "Añade este encabezado en una aplicación que permita encabezados personalizados (se muestra una sola vez; solo vale para este servicio y termina con este dispositivo)",
+    sessionCreated: "Acceso de aplicación creado. Escríbelo ahora en la aplicación; se muestra una sola vez.",
+    self: "este dispositivo",
+    revoked: "retirado",
+    waiting: "en espera",
+    until: "hasta el",
+    revoke: "Retirar",
+    undo: "Deshacer",
+    confirm: "Confirmar",
+    noticePending: "En espera:",
+    noticePasskey: "Conectado con la clave de acceso del propietario:",
+    noticeHome: "Conectado en casa:",
+    opening: "Abriendo",
+    notReady: "El Hub aún no está listo en este servidor.",
+    requestFailed: "La solicitud ha fallado:",
+    notConnected: "Este dispositivo aún no está conectado.",
+    signInMismatch: "El inicio de sesión no corresponde a este dispositivo. Inténtalo de nuevo.",
+    passkeyConfirmed: "Tu clave de acceso está confirmada; este dispositivo sigue conectado.",
+    otherConfirmed: "El otro dispositivo está confirmado.",
+    unknownStep: "Este paso de inicio de sesión no se reconoce. Inténtalo de nuevo.",
+    connectedOthers: "Este dispositivo está conectado. Tus otros dispositivos y el propietario han recibido un aviso y pueden deshacerlo durante 24 horas.",
+    notYourService: "Este enlace no lleva a ningún servicio de tu homelab.",
+    noWebPush: "Este navegador no puede recibir notificaciones. En iPhone y iPad, añade primero el Hub a la pantalla de inicio.",
+    noPushServer: "Este servidor aún no envía notificaciones.",
+    pushBlocked: "Las notificaciones están bloqueadas para el Hub. Permítelas en los ajustes del navegador.",
+    pushOn: "Las notificaciones están activadas en este dispositivo.",
+    wrong: "Algo ha fallado. Inténtalo de nuevo.",
+    deviceLimit: "No hay sitio para otro dispositivo. Retira primero uno que ya no uses.",
+    undoWindow: "Este dispositivo es nuevo. En sus primeras 24 horas solo puede cambiarse a sí mismo. Usa un dispositivo más antiguo o pregunta al propietario.",
+    tooMany: "Hay demasiados intentos ahora mismo. Espera un momento e inténtalo de nuevo.",
+    gone: "Esto ya no existe o su plazo ha terminado. Actualiza el Hub.",
+    tryLater: "Tu homelab no puede responder ahora mismo. Inténtalo de nuevo en un momento.",
   },
   ar: {
     restart: "البدء من جديد",
@@ -697,27 +1044,37 @@ const messages = {
     refreshAccess: "تعذر تأكيد الوصول إلى التطبيق. حدّث Hub.",
     offline: "أنت غير متصل. أعد الاتصال وحاول مجددًا.",
     check: "تحقق مجددًا",
-    ownDevice: "افتح Hub على جهاز آخر متصل وأكّد الطلب ضمن «Notices».",
+    ownDevice: "افتح Hub على جهاز آخر متصل وأكّد الطلب ضمن «التنبيهات».",
     askOwner: "اطلب من المالك تأكيد جهازك الأول في Hub.",
-    unknown: "تحقق من «Notices» على جهاز آخر أو اسأل المالك.",
+    unknown: "تحقق من «التنبيهات» على جهاز آخر أو اسأل المالك.",
     deadline: "أكّد قبل",
     expired: "انتهت صلاحية الطلب. سجّل الدخول لبدء طلب جديد.",
     unavailable: "تعذّر التحقق. افحص الاتصال بالمنزل وحاول مجددًا.",
     connected: "تم توصيل الجهاز.",
+    homeAppsTitle: "تطبيقاتك",
+    appHomeOnly: "في المنزل فقط",
+    appNames: { photos: "الصور", files: "الملفات", vault: "الخزنة", media: "الوسائط", "smart-home": "المنزل الذكي", documents: "المستندات", mail: "البريد" },
+    connecting: "جارٍ توصيل هذا الجهاز…",
+    atHome: "وصّله داخل شبكة منزلك: اتصل بشبكة Wi-Fi في المنزل واضغط الزر. بعد ذلك يُفتح كل شيء من أي مكان.",
+    atHomeButton: "الاتصال في المنزل",
+    fromAway: "من الخارج:",
+    notAtHome: "لم يصل هذا الجهاز إلى شبكة منزلك. اتصل بشبكة Wi-Fi في المنزل واضغط الزر مرة أخرى.",
     reachTitle: "طرق الوصول إلى خدماتك",
     reachHome: "في المنزل",
     reachAway: "خارج المنزل",
     reachLast: "آخر طلب",
     reachNone: "لا طلبات منذ",
+    reachPeople: "الأشخاص والمجموعات",
     reachOff: "متوقف",
     reachVpnOn: "شبكة VPN مفعّلة. تتصل أجهزتها كما لو كانت في المنزل.",
     reachVpnOff: "شبكة VPN متوقفة.",
     reachVpnUnknown: "تعذّرت قراءة حالة شبكة VPN.",
     lastUsed: "آخر استخدام",
     passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
-    oidcHelp: "لتطبيقات Pocket ID المتوافقة مع الترويسات المخصصة. استخدم مفتاح المرور وانسخ الترويسة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
-    connectHint: "يحتفظ homelab بمفتاح مرور خاص به لأنه يحمي الإدارة والخزنة والاستعادة. في المنزل يتصل هذا الجهاز فورًا؛ وخارج المنزل أكّده من جهاز آخر متصل أو اطلب ذلك من المالك.",
-    connectHintFirst: "يحتفظ homelab بمفتاح مرور خاص به لأنه يحمي الإدارة والخزنة والاستعادة. يتصل به أول جهاز للمالك فورًا، ويُؤكَّد كل جهاز آخر من جهاز متصل.",
+    oidcHelp: "لتطبيق Bitwarden والتطبيقات المتوافقة الأخرى التي لها تسجيل دخول خاص بها. استخدم مفتاح المرور وانسخ العنوان أو الترويسة المعروضة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
+    appAddress: "عنوان الخادم لتطبيق Bitwarden (يظهر مرة واحدة فقط)",
+    connectHint: "يتصل هذا الجهاز بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة.",
+    connectHintFirst: "يتصل هذا الجهاز الأول فورًا بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة. ويُؤكَّد كل جهاز آخر من جهاز متصل.",
     connectFirst: "وصّل هذا الجهاز بمفتاح مرورك لفتح",
     lostDevices: "إذا لم يعد لديك جهاز آخر، يوصل مفتاح مرورك هذا الجهاز ابتداءً من",
     withPasskey: "الاتصال بمفتاح مروري",
@@ -734,8 +1091,63 @@ const messages = {
     approve: "موافقة",
     approved: "تمت الموافقة. يتابع الأمر الآن على خادمك.",
     approveFrom: "اتصل هذا الجهاز بمفتاح المرور وحده. يمكنه الموافقة ابتداءً من",
+    servedAway: "تفتح تطبيقات homelab الخاص بك الآن خارج المنزل أيضًا، بتسجيل الدخول نفسه وعلى الأجهزة المسجّلة في المنزل. أما التطبيقات ذات تسجيل الدخول التي أضفتها بنفسك فستفتح خارج المنزل مع تحديثها التالي.",
+    servedAwaySeen: "حسنًا",
     newRecoveryCode: "استبدال رمز الاسترداد. سيتوقف رمزك الحالي عن العمل.",
     newRecoveryKey: "استبدال مفتاح الاسترداد ورمزه. سيتوقف رمزك الحالي عن العمل، وستحتاج النسخ الجديدة إلى المفتاح الجديد.",
+    installHint: "على iPhone وiPad أضف Hub إلى الشاشة الرئيسية (مشاركة، ثم إضافة إلى الشاشة الرئيسية) كي يحتفظ بمفتاح هذا الجهاز ويستطيع عرض الإشعارات.",
+    connectTitle: "توصيل هذا الجهاز",
+    setupBefore: "هل تضيف هاتفًا أو حاسوبًا محمولًا؟ الأسماء على نطاقك الخاص أو kombify.me تفتح Hub هذا مباشرة. وصّل كل جهاز هنا للوصول إلى تطبيقاتك الخاصة. أما الأسماء التي تعمل في المنزل فقط، ",
+    setupLink: "فافتح أولًا إعداد الأجهزة الأخرى",
+    setupAfter: ". يعرض عنوان المنزل والخطوتين اللتين يحتاج إليهما كل جهاز.",
+    deviceName: "اسم الجهاز",
+    thisDevice: "هذا الجهاز:",
+    refresh: "تحديث",
+    renew: "تجديد الآن",
+    renewed: "تم التجديد.",
+    push: "تشغيل الإشعارات",
+    devices: "الأجهزة",
+    notices: "التنبيهات",
+    appsTitle: "التطبيقات خارج المنزل",
+    service: "الخدمة",
+    appName: "اسم التطبيق",
+    createPass: "إنشاء تصريح للتطبيق",
+    passHeader: "أضف هذه الترويسة في التطبيق (تظهر مرة واحدة)",
+    passCreated: "تم إنشاء تصريح التطبيق. أدخله في التطبيق الآن؛ فهو يظهر مرة واحدة فقط.",
+    oidcTitle: "عمليات دخول التطبيقات الأصلية",
+    createSession: "إنشاء دخول للتطبيق",
+    sessionHeader: "أضف هذه الترويسة في تطبيق يدعم الترويسات المخصصة (تظهر مرة واحدة؛ تعمل لهذه الخدمة فقط وتنتهي مع هذا الجهاز)",
+    sessionCreated: "تم إنشاء دخول التطبيق. أدخله في التطبيق الآن؛ فهو يظهر مرة واحدة فقط.",
+    self: "هذا الجهاز",
+    revoked: "تمت إزالته",
+    waiting: "في الانتظار",
+    until: "حتى",
+    revoke: "إزالة",
+    undo: "تراجع",
+    confirm: "تأكيد",
+    noticePending: "في الانتظار:",
+    noticePasskey: "تم توصيله بمفتاح مرور المالك:",
+    noticeHome: "تم توصيله في المنزل:",
+    opening: "جارٍ فتح",
+    notReady: "Hub غير جاهز على هذا الخادم بعد.",
+    requestFailed: "فشل الطلب:",
+    notConnected: "هذا الجهاز غير متصل بعد.",
+    signInMismatch: "تعذّرت مطابقة تسجيل الدخول مع هذا الجهاز. حاول مجددًا.",
+    passkeyConfirmed: "تم تأكيد مفتاح مرورك؛ يبقى هذا الجهاز متصلًا.",
+    otherConfirmed: "تم تأكيد الجهاز الآخر.",
+    unknownStep: "خطوة تسجيل الدخول هذه غير معروفة. حاول مجددًا.",
+    connectedOthers: "تم توصيل هذا الجهاز. أُبلغت أجهزتك الأخرى والمالك، ويمكنهم التراجع عن ذلك خلال 24 ساعة.",
+    notYourService: "لا يؤدي هذا الرابط إلى أي خدمة في homelab الخاص بك.",
+    noWebPush: "لا يستطيع هذا المتصفح تلقي الإشعارات. على iPhone وiPad أضف Hub إلى الشاشة الرئيسية أولًا.",
+    noPushServer: "لا يرسل هذا الخادم إشعارات بعد.",
+    pushBlocked: "الإشعارات محظورة لـ Hub. اسمح بها في إعدادات المتصفح.",
+    pushOn: "الإشعارات مفعّلة على هذا الجهاز.",
+    wrong: "حدث خطأ ما. حاول مجددًا.",
+    deviceLimit: "لا يوجد مكان لجهاز آخر. أزل أولًا جهازًا لم تعد تستخدمه.",
+    undoWindow: "هذا الجهاز جديد. خلال أول 24 ساعة لا يمكنه تغيير سوى نفسه. استخدم جهازًا أقدم أو اسأل المالك.",
+    tooMany: "المحاولات كثيرة الآن. انتظر قليلًا ثم حاول مجددًا.",
+    gone: "لم يعد هذا موجودًا أو انتهت مدته. حدّث Hub.",
+    tryLater: "لا يستطيع homelab الرد الآن. حاول مجددًا بعد قليل.",
   },
   hi: {
     restart: "फिर से शुरू करें",
@@ -754,27 +1166,37 @@ const messages = {
     refreshAccess: "ऐप की पहुँच की पुष्टि नहीं हुई। Hub रीफ़्रेश करें।",
     offline: "ऑफ़लाइन हैं। दोबारा कनेक्ट करके फिर कोशिश करें।",
     check: "फिर जाँचें",
-    ownDevice: "दूसरे जुड़े डिवाइस पर Hub खोलें और “Notices” में अनुरोध की पुष्टि करें।",
+    ownDevice: "दूसरे जुड़े डिवाइस पर Hub खोलें और “सूचनाएँ” में अनुरोध की पुष्टि करें।",
     askOwner: "मालिक से Hub में आपके पहले डिवाइस की पुष्टि करने को कहें।",
-    unknown: "दूसरे डिवाइस पर “Notices” देखें या मालिक से पूछें।",
+    unknown: "दूसरे डिवाइस पर “सूचनाएँ” देखें या मालिक से पूछें।",
     deadline: "इस समय तक पुष्टि करें",
     expired: "अनुरोध की समय सीमा समाप्त हो गई। नए अनुरोध के लिए फिर से साइन इन करें।",
     unavailable: "जाँच नहीं हो सकी। घर से कनेक्शन जाँचकर फिर कोशिश करें।",
     connected: "डिवाइस जुड़ गया।",
+    homeAppsTitle: "आपके ऐप्स",
+    appHomeOnly: "सिर्फ़ घर पर",
+    appNames: { photos: "फ़ोटो", files: "फ़ाइलें", vault: "वॉल्ट", media: "मीडिया", "smart-home": "स्मार्ट होम", documents: "दस्तावेज़", mail: "मेल" },
+    connecting: "यह डिवाइस जोड़ा जा रहा है…",
+    atHome: "इसे अपने घर के नेटवर्क में जोड़ें: घर के Wi-Fi से जुड़ें और बटन दबाएँ। इसके बाद सब कुछ कहीं से भी खुलता है।",
+    atHomeButton: "घर पर जोड़ें",
+    fromAway: "बाहर से:",
+    notAtHome: "यह डिवाइस आपके घर के नेटवर्क तक नहीं पहुँचा। घर के Wi-Fi से जुड़ें और बटन फिर दबाएँ।",
     reachTitle: "आपकी सेवाओं तक के रास्ते",
     reachHome: "घर पर",
     reachAway: "घर से बाहर",
     reachLast: "पिछला अनुरोध",
     reachNone: "तब से कोई अनुरोध नहीं:",
+    reachPeople: "लोग और समूह",
     reachOff: "बंद",
     reachVpnOn: "VPN चालू है। इसके डिवाइस घर की तरह ही जुड़ते हैं।",
     reachVpnOff: "VPN बंद है।",
     reachVpnUnknown: "VPN चालू है या नहीं, यह पढ़ा नहीं जा सका।",
     lastUsed: "अंतिम बार इस्तेमाल",
     passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
-    oidcHelp: "कस्टम हेडर वाले समर्थित Pocket ID ऐप के लिए। पासकी से साइन इन करें और हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
-    connectHint: "आपका होमलब अपनी पासकी रखता है, क्योंकि यही प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। घर पर यह डिवाइस तुरंत जुड़ जाता है; बाहर होने पर दूसरे जुड़े डिवाइस से पुष्टि करें या मालिक से पूछें।",
-    connectHintFirst: "आपका होमलैब अपनी पासकी रखता है, क्योंकि यही प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। मालिक का पहला डिवाइस इससे तुरंत जुड़ जाता है। हर अगले डिवाइस की पुष्टि किसी जुड़े डिवाइस पर होती है।",
+    oidcHelp: "Bitwarden और अपने अलग साइन-इन वाले अन्य समर्थित ऐप के लिए। पासकी से साइन इन करें और दिखाया गया पता या हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
+    appAddress: "आपके Bitwarden ऐप के लिए सर्वर का पता (केवल एक बार दिखाया जाता है)",
+    connectHint: "यह डिवाइस आपके होमलैब की पासकी से जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है।",
+    connectHintFirst: "यह पहला डिवाइस आपके होमलैब की पासकी से तुरंत जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। हर अगले डिवाइस की पुष्टि किसी जुड़े डिवाइस पर होती है।",
     connectFirst: "इसे खोलने के लिए इस डिवाइस को अपनी पासकी से जोड़ें:",
     lostDevices: "अगर आपके पास कोई दूसरा डिवाइस नहीं बचा है, तो आपकी पासकी इस डिवाइस को इस समय से जोड़ेगी:",
     withPasskey: "मेरी पासकी से जोड़ें",
@@ -791,8 +1213,63 @@ const messages = {
     approve: "मंज़ूर करें",
     approved: "मंज़ूर हो गया। आपके सर्वर पर कमांड अब आगे बढ़ रही है।",
     approveFrom: "यह डिवाइस केवल पासकी से जुड़ा है। यह इस समय से मंज़ूरी दे सकता है:",
+    servedAway: "आपके homelab के ऐप अब घर के बाहर भी खुलते हैं, उसी साइन-इन के साथ, घर पर पंजीकृत डिवाइसों पर। साइन-इन वाले जो ऐप आपने खुद जोड़े हैं, वे अपने अगले अपडेट के साथ बाहर भी खुलेंगे।",
+    servedAwaySeen: "समझ गया",
     newRecoveryCode: "रिकवरी कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा।",
     newRecoveryKey: "रिकवरी कुंजी और कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा और नए बैकअप के लिए नई कुंजी चाहिए होगी।",
+    installHint: "iPhone और iPad पर Hub को होम स्क्रीन पर जोड़ें (शेयर, फिर होम स्क्रीन में जोड़ें), ताकि वह इस डिवाइस की कुंजी रख सके और नोटिफ़िकेशन दिखा सके।",
+    connectTitle: "इस डिवाइस को जोड़ें",
+    setupBefore: "फ़ोन या लैपटॉप जोड़ रहे हैं? आपके अपने डोमेन या kombify.me के नाम यह Hub सीधे खोलते हैं। अपने निजी ऐप तक पहुँचने के लिए हर डिवाइस को यहाँ जोड़ें। जो नाम सिर्फ़ घर पर चलते हैं, उनके लिए ",
+    setupLink: "पहले दूसरे डिवाइस का सेटअप खोलें",
+    setupAfter: "। वहाँ घर का पता और वे दो चरण दिखते हैं जिनकी हर डिवाइस को ज़रूरत है।",
+    deviceName: "डिवाइस का नाम",
+    thisDevice: "यह डिवाइस:",
+    refresh: "रीफ़्रेश करें",
+    renew: "अभी नवीनीकृत करें",
+    renewed: "नवीनीकृत हो गया।",
+    push: "नोटिफ़िकेशन चालू करें",
+    devices: "डिवाइस",
+    notices: "सूचनाएँ",
+    appsTitle: "घर से बाहर के ऐप",
+    service: "सेवा",
+    appName: "ऐप का नाम",
+    createPass: "ऐप पास बनाएँ",
+    passHeader: "यह हेडर ऐप में डालें (सिर्फ़ एक बार दिखेगा)",
+    passCreated: "ऐप पास बन गया। इसे अभी ऐप में डालें; यह सिर्फ़ एक बार दिखता है।",
+    oidcTitle: "नेटिव ऐप के साइन इन",
+    createSession: "ऐप साइन इन बनाएँ",
+    sessionHeader: "यह हेडर ऐसे ऐप में डालें जो कस्टम हेडर ले सकता है (सिर्फ़ एक बार दिखेगा; यह सिर्फ़ इसी सेवा के लिए है और इस डिवाइस के साथ खत्म होता है)",
+    sessionCreated: "ऐप साइन इन बन गया। इसे अभी ऐप में डालें; यह सिर्फ़ एक बार दिखता है।",
+    self: "यह डिवाइस",
+    revoked: "हटाया गया",
+    waiting: "इंतज़ार में",
+    until: "इस तारीख तक:",
+    revoke: "हटाएँ",
+    undo: "वापस लें",
+    confirm: "पुष्टि करें",
+    noticePending: "इंतज़ार में:",
+    noticePasskey: "मालिक की पासकी से जुड़ा:",
+    noticeHome: "घर पर जुड़ा:",
+    opening: "खुल रहा है:",
+    notReady: "इस सर्वर पर Hub अभी तैयार नहीं है।",
+    requestFailed: "अनुरोध विफल हुआ:",
+    notConnected: "यह डिवाइस अभी जुड़ा नहीं है।",
+    signInMismatch: "साइन इन इस डिवाइस से मेल नहीं खाया। फिर कोशिश करें।",
+    passkeyConfirmed: "आपकी पासकी की पुष्टि हो गई; यह डिवाइस जुड़ा रहेगा।",
+    otherConfirmed: "दूसरे डिवाइस की पुष्टि हो गई।",
+    unknownStep: "साइन इन का यह चरण पहचाना नहीं गया। फिर कोशिश करें।",
+    connectedOthers: "यह डिवाइस जुड़ गया। आपके दूसरे डिवाइस और मालिक को बता दिया गया है और वे 24 घंटे के अंदर इसे वापस ले सकते हैं।",
+    notYourService: "यह लिंक आपके होमलैब की किसी सेवा पर नहीं ले जाता।",
+    noWebPush: "यह ब्राउज़र नोटिफ़िकेशन नहीं पा सकता। iPhone और iPad पर पहले Hub को होम स्क्रीन पर जोड़ें।",
+    noPushServer: "यह सर्वर अभी नोटिफ़िकेशन नहीं भेजता।",
+    pushBlocked: "Hub के लिए नोटिफ़िकेशन बंद किए गए हैं। ब्राउज़र की सेटिंग में इन्हें अनुमति दें।",
+    pushOn: "इस डिवाइस पर नोटिफ़िकेशन चालू हैं।",
+    wrong: "कुछ गड़बड़ हो गई। फिर कोशिश करें।",
+    deviceLimit: "एक और डिवाइस के लिए जगह नहीं है। पहले वह डिवाइस हटाएँ जिसे आप अब इस्तेमाल नहीं करते।",
+    undoWindow: "यह डिवाइस नया है। पहले 24 घंटे में यह सिर्फ़ खुद को बदल सकता है। पुराना डिवाइस इस्तेमाल करें या मालिक से पूछें।",
+    tooMany: "अभी बहुत ज़्यादा कोशिशें हो रही हैं। थोड़ा रुककर फिर कोशिश करें।",
+    gone: "यह अब मौजूद नहीं है या इसका समय खत्म हो गया है। Hub रीफ़्रेश करें।",
+    tryLater: "आपका होमलैब अभी जवाब नहीं दे सकता। थोड़ी देर में फिर कोशिश करें।",
   },
   zh: {
     restart: "重新开始",
@@ -811,27 +1288,37 @@ const messages = {
     refreshAccess: "无法确认应用访问权限。请刷新 Hub。",
     offline: "已离线。请重新连接并重试。",
     check: "重新检查",
-    ownDevice: "在另一台已连接设备上打开 Hub，在“Notices”中确认申请。",
+    ownDevice: "在另一台已连接设备上打开 Hub，在“提醒”中确认申请。",
     askOwner: "请所有者在 Hub 中确认你的第一台设备。",
-    unknown: "请在另一台设备上查看“Notices”或联系所有者。",
+    unknown: "请在另一台设备上查看“提醒”或联系所有者。",
     deadline: "确认截止时间",
     expired: "申请已过期。请重新登录以发起新申请。",
     unavailable: "无法检查申请。请检查与家庭网络的连接，然后重试。",
     connected: "设备已连接。",
+    homeAppsTitle: "你的应用",
+    appHomeOnly: "仅限在家",
+    appNames: { photos: "照片", files: "文件", vault: "保险库", media: "媒体", "smart-home": "智能家居", documents: "文档", mail: "邮件" },
+    connecting: "正在连接此设备…",
+    atHome: "在家庭网络中连接：在家连上 Wi-Fi，然后点按按钮。之后从任何地方都能打开所有内容。",
+    atHomeButton: "在家连接",
+    fromAway: "在外面：",
+    notAtHome: "此设备没有连到你的家庭网络。请在家连上 Wi-Fi，然后再点按按钮。",
     reachTitle: "访问服务的途径",
     reachHome: "在家",
     reachAway: "外出",
     reachLast: "上次请求",
     reachNone: "自此无请求：",
+    reachPeople: "成员和群组",
     reachOff: "关闭",
     reachVpnOn: "VPN 已开启。其设备的连接方式与在家相同。",
     reachVpnOff: "VPN 已关闭。",
     reachVpnUnknown: "无法读取 VPN 是否开启。",
     lastUsed: "上次使用",
     passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
-    oidcHelp: "适用于支持自定义请求头的 Pocket ID 应用。使用通行密钥登录并将请求头复制到应用中。请在到期前续期。",
-    connectHint: "你的 homelab 保留自己的通行密钥，因为它保护管理、保险库和恢复。在家中此设备会立即连接；外出时请在另一台已连接设备上确认，或联系所有者。",
-    connectHintFirst: "你的 homelab 保留自己的通行密钥，因为它保护管理、保险库和恢复。所有者的第一台设备用它即可立即连接。之后的每台设备都在已连接的设备上确认。",
+    oidcHelp: "适用于 Bitwarden 和其他自带登录的受支持应用。使用通行密钥登录，并将显示的地址或请求头复制到应用中。请在到期前续期。",
+    appAddress: "Bitwarden 应用的服务器地址（仅显示一次）",
+    connectHint: "此设备使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。",
+    connectHintFirst: "此第一台设备会立即使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。之后的每台设备都在已连接的设备上确认。",
     connectFirst: "请用通行密钥连接此设备以打开",
     lostDevices: "如果你已没有其他设备，从以下时间起可用通行密钥连接此设备：",
     withPasskey: "用我的通行密钥连接",
@@ -848,8 +1335,63 @@ const messages = {
     approve: "批准",
     approved: "已批准。服务器上的命令现在继续执行。",
     approveFrom: "此设备仅通过通行密钥连接。从以下时间起可以批准：",
+    servedAway: "您的 homelab 中的应用现在在外面也能打开，登录方式不变，适用于在家中注册的设备。您自己添加的需要登录的应用会在下次更新后同样可以在外打开。",
+    servedAwaySeen: "知道了",
     newRecoveryCode: "更换恢复代码。当前代码将失效。",
     newRecoveryKey: "更换恢复密钥和恢复代码。当前代码将失效，新的恢复备份需要使用新密钥。",
+    installHint: "在 iPhone 和 iPad 上，请将 Hub 添加到主屏幕（共享，然后选择“添加到主屏幕”），这样它能保留此设备的密钥并显示通知。",
+    connectTitle: "连接此设备",
+    setupBefore: "要添加手机或笔记本电脑？使用你自己的域名或 kombify.me 的名称可直接打开此 Hub。请在这里连接每台设备，以访问你的私人应用。如果名称只在家中有效，",
+    setupLink: "请先打开其他设备的设置页面",
+    setupAfter: "。页面会显示家中的地址以及每台设备需要的两个步骤。",
+    deviceName: "设备名称",
+    thisDevice: "此设备：",
+    refresh: "刷新",
+    renew: "立即续期",
+    renewed: "已续期。",
+    push: "开启通知",
+    devices: "设备",
+    notices: "提醒",
+    appsTitle: "外出时使用的应用",
+    service: "服务",
+    appName: "应用名称",
+    createPass: "创建应用通行证",
+    passHeader: "将此请求头添加到应用中（仅显示一次）",
+    passCreated: "应用通行证已创建。请立即在应用中输入，它只显示一次。",
+    oidcTitle: "原生应用登录",
+    createSession: "创建应用登录",
+    sessionHeader: "将此请求头添加到支持自定义请求头的应用中（仅显示一次；只适用于此服务，并随此设备一起失效）",
+    sessionCreated: "应用登录已创建。请立即在应用中输入，它只显示一次。",
+    self: "此设备",
+    revoked: "已移除",
+    waiting: "等待中",
+    until: "有效期至",
+    revoke: "移除",
+    undo: "撤销",
+    confirm: "确认",
+    noticePending: "等待中：",
+    noticePasskey: "已用所有者的通行密钥连接：",
+    noticeHome: "已在家中连接：",
+    opening: "正在打开",
+    notReady: "此服务器上的 Hub 尚未就绪。",
+    requestFailed: "请求失败：",
+    notConnected: "此设备尚未连接。",
+    signInMismatch: "登录与此设备不匹配。请重试。",
+    passkeyConfirmed: "你的通行密钥已确认，此设备保持连接。",
+    otherConfirmed: "另一台设备已确认。",
+    unknownStep: "无法识别此登录步骤。请重试。",
+    connectedOthers: "此设备已连接。你的其他设备和所有者已收到消息，可在 24 小时内撤销。",
+    notYourService: "此链接不指向你的 homelab 中的任何服务。",
+    noWebPush: "此浏览器无法接收通知。在 iPhone 和 iPad 上，请先将 Hub 添加到主屏幕。",
+    noPushServer: "此服务器尚不发送通知。",
+    pushBlocked: "Hub 的通知已被阻止。请在浏览器设置中允许。",
+    pushOn: "此设备已开启通知。",
+    wrong: "出了点问题。请重试。",
+    deviceLimit: "没有空位可添加设备。请先移除不再使用的设备。",
+    undoWindow: "此设备是新设备。在最初 24 小时内，它只能更改自身。请使用较早的设备或联系所有者。",
+    tooMany: "当前尝试次数过多。请稍等片刻后重试。",
+    gone: "此项已不存在或已超过期限。请刷新 Hub。",
+    tryLater: "你的 homelab 目前无法响应。请稍后重试。",
   },
 };
 const language = navigator.language.split('-')[0].toLowerCase();
@@ -861,10 +1403,20 @@ reachSection.id = 'reach';
 reachSection.hidden = true;
 reachSection.innerHTML = '<h3 id="reach-title"></h3><ul id="reach-list"></ul><p id="reach-vpn"></p>';
 $('#open-services').after(reachSection);
-if (language === 'ar') $('#waiting').dir = $('#open-services').dir = $('#reach').dir = $('#connect').dir = $('#kombify-signin').dir = $('#approvals-section').dir = 'rtl';
+document.documentElement.lang = messages[language] ? language : 'en';
+if (language === 'ar') document.documentElement.dir = 'rtl';
+const homeApps = document.createElement('section');
+homeApps.id = 'home-apps';
+homeApps.className = 'card';
+homeApps.hidden = true;
+homeApps.innerHTML = '<h2></h2><ul></ul>';
+$('#connected').before(homeApps);
+homeApps.lang = document.documentElement.lang;
+homeApps.querySelector('h2').textContent = copy.homeAppsTitle;
+// The page's own words carry their English text; every language replaces it here.
+for (const element of document.querySelectorAll('[data-text]')) element.textContent = copy[element.dataset.text];
 $('#restart').textContent = copy.restart;
 $('#reach-title').textContent = copy.reachTitle;
-$('#reach').lang = messages[language] ? language : 'en';
 $('#check-approval').textContent = copy.check;
 $('#pass-help').textContent = copy.passHelp;
 $('#oidc-help').textContent = copy.oidcHelp;
@@ -879,7 +1431,6 @@ const approvalTexts = new Map([
 ]);
 const approvalText = request => (request.stepUp?.class === 'custody-change' && approvalTexts.get(request.summary)) || request.summary;
 $('#approvals-section h3').textContent = copy.approvals;
-$('#approvals-section').lang = messages[language] ? language : 'en';
 let approvalTimer;
 let approvalDelay = 5000;
 async function checkApproval() {
@@ -949,6 +1500,9 @@ async function waitForApproval(pending, reason) {
   $('#pending-name').textContent = pending.name || pending.deviceId?.slice(0, 8) || '';
   $('#approval-guidance').textContent = pending.confirmer === 'own-enrolled-device'
     ? copy.ownDevice : pending.confirmer === 'owner' ? copy.askOwner : copy.unknown;
+  const atHome = Boolean(config.homePresenceUrl) && !expired && !denied;
+  showAtHome(atHome);
+  if (atHome) $('#approval-guidance').textContent = copy.fromAway + ' ' + $('#approval-guidance').textContent;
   // An Owner without any device left finishes with the passkey after the wait.
   const passkeyFrom = Date.parse(pending.passkeyFrom);
   if (!denied && !expired && Number.isFinite(passkeyFrom)) {
@@ -983,14 +1537,68 @@ function clearServices() {
   $('#open-list').replaceChildren();
   $('#open-services').hidden = true;
   showReach();
+  showApps();
 }
 
+function serviceOrigin(host) {
+  return typeof host === 'string' && host.length <= 253 &&
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) ? 'https://' + host : null;
+}
 function serviceDestination(entry) {
-  const host = entry?.host;
-  if (typeof host !== 'string' || host.length > 253 ||
-      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(host) ||
-      !(Date.parse(entry.expiresAt) > homeNow())) return null;
-  return 'https://' + host + '/';
+  const origin = serviceOrigin(entry?.host);
+  return origin && Date.parse(entry.expiresAt) > homeNow() ? origin + '/' : null;
+}
+
+// The apps of this home that the Gate admits this person to, one address each.
+// Each app still asks for its own sign-in.
+const appIcons = {
+  photos: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01',
+  files: 'M3 6h6l2 2h10v11H3z',
+  vault: 'M12 3l8 3v6c0 5-3.5 7.8-8 9-4.5-1.2-8-4-8-9V6zM12 10v4',
+  media: 'M4 5h16v14H4zM10 9l5 3-5 3z',
+  'smart-home': 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+  documents: 'M6 3h8l4 4v14H6zM9 12h6M9 16h6',
+  mail: 'M3 6h18v12H3zM3 7l9 6 9-6',
+};
+function appName(service) {
+  // An own application carries the name its Owner chose behind this prefix.
+  const plain = service.replace(/^own-/, '').replaceAll('-', ' ');
+  return copy.appNames[service] || plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+function appIcon(service) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', appIcons[service] || 'M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z');
+  icon.append(path);
+  return icon;
+}
+function showApps(apps) {
+  const entries = (Array.isArray(apps) ? apps : [])
+    .filter(app => typeof app.service === 'string' && typeof app.path === 'string' && app.path.startsWith('/') && serviceOrigin(app.host))
+    .map(app => ({ ...app, name: appName(app.service) }))
+    .sort((a, b) => a.name.localeCompare(b.name, homeApps.lang));
+  homeApps.hidden = entries.length === 0;
+  homeApps.querySelector('ul').replaceChildren(...entries.map(app => {
+    const row = document.createElement('li');
+    // An app the Gate refuses on this way in stays visible and says why.
+    const tile = document.createElement(app.open === true ? 'a' : 'div');
+    if (app.open === true) {
+      tile.href = serviceOrigin(app.host) + app.path;
+      tile.rel = 'noreferrer';
+    }
+    const name = document.createElement('strong');
+    name.textContent = app.name;
+    tile.append(appIcon(app.service), name);
+    if (app.open !== true) {
+      const note = document.createElement('span');
+      note.textContent = copy.appHomeOnly;
+      tile.append(note);
+    }
+    row.append(tile);
+    return row;
+  }));
 }
 
 // Only the Owner's answer carries the ways to each service. A request counts
@@ -1007,8 +1615,10 @@ function showReach(reach) {
   $('#reach-list').replaceChildren(...services.map(service => {
     const row = document.createElement('li');
     const address = document.createElement('strong');
-    address.dir = 'ltr';
-    address.textContent = service.host + (service.path === '/' ? '' : service.path);
+    // The identity provider's administration has a name; an address says little there.
+    const people = service.path === '/settings/admin/users';
+    address.dir = people ? 'auto' : 'ltr';
+    address.textContent = people ? copy.reachPeople : service.host + (service.path === '/' ? '' : service.path);
     const target = 'https://' + service.host + service.path;
     if ((service.home?.allowed || service.away?.allowed) && new URL(target).hostname === service.host && servedHost(service.host)) {
       const link = document.createElement('a');
@@ -1046,6 +1656,7 @@ async function renderServices(device, signal, hasApps) {
     clearTimeout(expiration);
     list.replaceChildren();
     showReach();
+    showApps();
     section.hidden = !hasApps;
     help.textContent = message;
     if (retry) {
@@ -1056,7 +1667,7 @@ async function renderServices(device, signal, hasApps) {
   }
   signal.addEventListener('abort', () => { active?.abort(); clearTimeout(expiration); }, { once: true });
   window.addEventListener('offline', () => {
-    if (!section.hidden || !reachSection.hidden || active) reset(copy.offline, true);
+    if (!section.hidden || !reachSection.hidden || !homeApps.hidden || active) reset(copy.offline, true);
   }, { signal });
 
   function button(label, action) {
@@ -1134,6 +1745,7 @@ async function renderServices(device, signal, hasApps) {
       if (signal.aborted || request.signal.aborted) return;
       if (!Array.isArray(snapshot.services)) throw new Error();
       showReach(snapshot.reach);
+      showApps(snapshot.apps);
       show(snapshot, selected, launch);
     } catch (error) {
       if (!signal.aborted && !request.signal.aborted) {
@@ -1156,6 +1768,7 @@ async function showEnded() {
   $('#waiting').hidden = false;
   $('#pending-name').textContent = (await stored('name')) || '';
   $('#approval-guidance').textContent = copy.ended;
+  showAtHome(false);
   $('#approval-deadline').textContent = '';
   const restart = $('#restart');
   restart.hidden = false;
@@ -1215,15 +1828,20 @@ async function render() {
   }
   const self = credential.device.id;
   $('#devices').replaceChildren(...(devices ?? []).map((device) => item(
-    device.name + (device.id === self ? ' (this device)' : '') + (device.revoked ? ' - revoked' : device.approval.mode === 'pending' ? ' - waiting' : '') +
-      (Date.parse(device.lastUsedAt) > 0 ? ' · ' + copy.lastUsed + ' ' + new Date(device.lastUsedAt).toLocaleString() : ''),
-    device.revoked ? [] : [['Revoke', async () => { await deviceRequest('POST', paths.devices + '/' + encodeURIComponent(device.id) + '/revoke', {}); if (device.id === self) { for (const key of ['credential', 'deviceKey', 'name']) await stored(key, null); } }]],
+    [own(device.name), (device.id === self ? ' (' + copy.self + ')' : '') + (device.revoked ? ' - ' + copy.revoked : device.approval.mode === 'pending' ? ' - ' + copy.waiting : '') +
+      (Date.parse(device.lastUsedAt) > 0 ? ' · ' + copy.lastUsed + ' ' + new Date(device.lastUsedAt).toLocaleString() : '')],
+    device.revoked ? [] : [[copy.revoke, async () => { await revokeDevice(device.id); if (device.id === self) { for (const key of ['credential', 'deviceKey', 'name']) await stored(key, null); } }]],
   )));
-  const { notices } = await deviceRequest('GET', paths.notices);
-  $('#notices').replaceChildren(...(notices ?? []).filter((n) => n.state === 'open' && !(n.kind === 'enrolled-by-passkey' && n.deviceId === self)).map((notice) => item(
-    ({ 'enrollment-pending': 'Waiting: ', 'enrolled-by-passkey': 'Connected with the Owner passkey: ' }[notice.kind] || 'Enrolled at home: ') + notice.deviceName,
-    [['Undo', () => deviceRequest('POST', paths.notices + '/' + encodeURIComponent(notice.id) + '/undo', {})]]
-      .concat(notice.kind === 'enrollment-pending' && notice.deviceId !== self ? [['Confirm', () => confirmNotice(notice)]] : []),
+  const { notices, servedAwaySince } = await deviceRequest('GET', paths.notices);
+  // Told once on each device: the button keeps it from coming back here.
+  const news = servedAwaySince && (await stored('servedAwaySeen')) !== servedAwaySince
+    ? [item([copy.servedAway], [[copy.servedAwaySeen, () => stored('servedAwaySeen', servedAwaySince)]])] : [];
+  for (const entry of news) { entry.dir = 'auto'; entry.lang = messages[language] ? language : 'en'; }
+  $('#notices').replaceChildren(...news, ...(notices ?? []).filter((n) => n.state === 'open' && !(n.kind === 'enrolled-by-passkey' && n.deviceId === self)).map((notice) => item(
+    [({ 'enrollment-pending': copy.noticePending, 'enrolled-by-passkey': copy.noticePasskey }[notice.kind] || copy.noticeHome) + ' ', own(notice.deviceName)],
+    [[copy.undo, () => deviceRequest('POST', paths.notices + '/' + encodeURIComponent(notice.id) + '/undo', {})
+      .catch((error) => { if (error.reason !== 'step_up_required') throw error; return revokeDevice(notice.deviceId); })]]
+      .concat(notice.kind === 'enrollment-pending' && notice.deviceId !== self ? [[copy.confirm, () => confirmNotice(notice)]] : []),
   )));
   const passList = await deviceRequest('GET', paths.appPasses);
   const passes = passList.passes ?? [];
@@ -1232,8 +1850,8 @@ async function render() {
   $('#apps-section').hidden = hosts.length === 0 && passes.length === 0;
   $('#app-host').replaceChildren(...hosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
   $('#app-passes').replaceChildren(...passes.map((pass) => item(
-    pass.name + ' - ' + pass.host + (pass.revokedAt ? ' - revoked' : ' - until ' + pass.expiresAt.slice(0, 10)),
-    pass.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appPasses + '/' + encodeURIComponent(pass.id) + '/revoke', {})]],
+    [own(pass.name), ' - ', own(pass.host), ' - ' + (pass.revokedAt ? copy.revoked : copy.until + ' ' + day(pass.expiresAt))],
+    pass.revokedAt ? [] : [[copy.revoke, () => deviceRequest('POST', paths.appPasses + '/' + encodeURIComponent(pass.id) + '/revoke', {})]],
   )));
   const oidcList = await deviceRequest('GET', paths.appOidcSessions);
   const oidcSessions = oidcList.sessions ?? [];
@@ -1242,20 +1860,16 @@ async function render() {
   $('#app-oidc-section').hidden = oidcHosts.length === 0 && oidcSessions.length === 0;
   $('#app-oidc-host').replaceChildren(...oidcHosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
   $('#app-oidc-sessions').replaceChildren(...oidcSessions.map((session) => item(
-    session.name + ' - ' + session.host + (session.revokedAt ? ' - revoked' : ' - until ' + session.expiresAt.slice(0, 10)),
-    session.revokedAt ? [] : [['Revoke', () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
+    [own(session.name), ' - ', own(session.host), ' - ' + (session.revokedAt ? copy.revoked : copy.until + ' ' + day(session.expiresAt))],
+    session.revokedAt ? [] : [[copy.revoke, () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
   )));
   // A slow route read must not delay the Owner's approval queue.
   void renderServices(credential.device, view, passes.length + oidcSessions.length > 0)
     .catch(error => { if (!view.aborted) fail(error); });
-  // A home with a LAN answers Owner approvals only there; away the list is empty.
-  const { requests, approvableFrom } = await deviceRequest('GET', paths.approvals).catch((error) => {
-    if (error.reason === 'lan_only') return { requests: [] };
-    throw error;
-  });
+  const { requests, approvableFrom } = await deviceRequest('GET', paths.approvals);
   $('#approvals-section').hidden = !requests?.length;
   $('#approvals').replaceChildren(...(requests ?? []).map((request) => item(
-    approvalText(request) + (approvableFrom ? ' ' + copy.approveFrom + ' ' + new Date(approvableFrom).toLocaleString() : ''),
+    [approvalText(request) + (approvableFrom ? ' ' + copy.approveFrom + ' ' + new Date(approvableFrom).toLocaleString() : '')],
     approvableFrom ? [] : [[copy.approve, () => approve(request)]],
   )));
 }
@@ -1292,7 +1906,7 @@ document.addEventListener('visibilitychange', () => {
 if (!$('#name').value) $('#name').value = (/Android|iPhone|iPad/i.test(navigator.userAgent) ? 'my-phone-' : 'my-computer-') + random().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 3);
 $('#enroll').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => enroll($('#name').value)).catch(fail); });
 $('#kombify-signin-button').addEventListener('click', () => ensureConfig().then(() => startKombifySignIn()).catch(fail));
-$('#renew').addEventListener('click', () => ensureConfig().then(() => renew()).then(render).then(() => status('Renewed.')).catch(fail));
+$('#renew').addEventListener('click', () => ensureConfig().then(() => renew()).then(render).then(() => status(copy.renewed)).catch(fail));
 $('#push').addEventListener('click', () => ensureConfig().then(enablePush).catch(fail));
 $('#refresh').addEventListener('click', () => ensureConfig().then(render).catch(fail));
 $('#app-pass').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => createAppPass($('#app-host').value, $('#app-name').value)).then(render).catch(fail); });
@@ -1305,6 +1919,7 @@ async function start() {
   await ensureConfig();
   if (location.pathname === '/device/callback') await finishSignIn();
   if (location.pathname === '/device/kombify/callback') return finishKombifySignIn();
+  if (location.hash.startsWith('#home=')) return finishAtHome(location.hash.slice('#home='.length));
   if (location.pathname === '/device/launch') {
     const params = new URLSearchParams(location.search);
     return launchInto(params.get('target') || '', params.get('state') || '');

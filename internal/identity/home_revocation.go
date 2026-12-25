@@ -54,7 +54,8 @@ type HomeRevokedArtifact struct {
 // RevokeHomeDevice permanently revokes one device key for actor: a person
 // revokes only their own account's devices, the Owner any device. A device of
 // another account is reported as not found. Revocation only removes access,
-// so it needs no fresh step-up; the key can never enroll again.
+// so it needs no fresh step-up, except where it would end a recovery
+// (requireHomeRevocationStepUp); the key can never enroll again.
 func RevokeHomeDevice(root, deviceID string, actor HomeActor, now time.Time) (HomeRevocation, error) {
 	registry, err := loadHomeDeviceRegistry(root)
 	if err != nil {
@@ -67,11 +68,37 @@ func RevokeHomeDevice(root, deviceID string, actor HomeActor, now time.Time) (Ho
 	if deviceID != actor.Device && homeActorInUndoWindow(registry.Devices, actor, now) {
 		return HomeRevocation{}, ErrHomeActorInUndoWindow
 	}
+	if err := requireHomeRevocationStepUp(root, deviceID, actor, now); err != nil {
+		return HomeRevocation{}, err
+	}
 	reason := HomeRevokedByPerson
 	if actor.Owner {
 		reason = HomeRevokedByOwner
 	}
 	return revokeHomeDevices(root, func(entry HomeDevice) bool { return entry.ID == deviceID }, reason, actor, now)
+}
+
+// requireHomeRevocationStepUp refuses one device's revocation of another one
+// whose recovery is pending, until the person approved it with their passkey:
+// revoking that device ends the recovery, so a stolen device could otherwise
+// keep the Owner out. The device itself and the console always revoke.
+func requireHomeRevocationStepUp(root, deviceID string, actor HomeActor, now time.Time) error {
+	if actor.SteppedUp || actor.Device == "" || actor.Device == deviceID {
+		return nil
+	}
+	pending, err := deviceRecoveryPending(root, deviceID, now)
+	if err == nil && pending {
+		return ErrHomeStepUpDenied
+	}
+	return err
+}
+
+// homeRevocationStepUp is the action that step-up approves.
+func homeRevocationStepUp(deviceID string) (HomeStepUpAction, error) {
+	return NewHomeStepUpAction(HomeStepUpCustodyChange, struct {
+		Action string `json:"action"`
+		Device string `json:"device"`
+	}{"device-revoke", deviceID})
 }
 
 // RevokeHomeAccount is the local part of removing a member: every device of

@@ -215,6 +215,13 @@ func runNativeV2BackupRequest(
 					}
 				}()
 			}
+			if operation == nativeV2BackupRun {
+				// A killed restore drill leaves its copy, and its open restore
+				// would refuse this and every later snapshot.
+				if drillErr := settleOpenRestoreDrills(ctx, current); drillErr != nil {
+					_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "an interrupted restore drill could not be cleaned up: %v\n", drillErr)
+				}
+			}
 			var scheduleAuthorization localbackupschedule.Authorization
 			if request.Scheduled {
 				var alreadyHandled bool
@@ -1107,6 +1114,12 @@ func emitNativeV2BackupResult(cmd *cobra.Command, operation nativeV2BackupOperat
 	}
 	if copied, ok := result.(backupRunResult); ok && copied.Offsite != nil {
 		_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\nOff-site copy: %s (%s)\n", operation, copied.Offsite.State, copied.Offsite.Consistency)
+		return err
+	}
+	if restored, ok := result.(backuplifecycle.RestoreResult); ok && operation == nativeV2BackupRestore {
+		// The staged copy is not live yet. Without this ID the owner could not
+		// take the step that brings the data back.
+		_, err := fmt.Fprintf(cmd.OutOrStdout(), "The backup is checked and ready beside the live data; nothing has changed yet.\nBring it back with: stackkit backup restore activate %s --owner-approve\nOne application only: add --workload <name>\n", restored.ID)
 		return err
 	}
 	_, err := fmt.Fprintf(cmd.OutOrStdout(), "Native v2 backup %s completed\n", operation)

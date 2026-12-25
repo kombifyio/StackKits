@@ -46,6 +46,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.routers.stackkit-media-first.entrypoints: websecure
+            traefik.http.routers.stackkit-media-first.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker,stackkit-hub-lan-listener@file
+            traefik.http.routers.stackkit-media-first.priority: "1350"
+            traefik.http.routers.stackkit-media-first.rule: Host(`media.home.example`) && Path(`/`)
+            traefik.http.routers.stackkit-media-first.service: stackkit-gate@docker
+            traefik.http.routers.stackkit-media-first.tls: "true"
+            traefik.http.routers.stackkit-media-first.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-media-kombify-session-first.entrypoints: websecure
+            traefik.http.routers.stackkit-media-kombify-session-first.middlewares: stackkit-access-gate-lan-session@docker,stackkit-hub-lan-listener@file
+            traefik.http.routers.stackkit-media-kombify-session-first.priority: "1450"
+            traefik.http.routers.stackkit-media-kombify-session-first.rule: Host(`media.home.example`) && HeaderRegexp(`Cookie`,`(?:^|;\s*)__Host-stackkit-kombify-session\x3d`) && Path(`/`)
+            traefik.http.routers.stackkit-media-kombify-session-first.service: stackkit-gate@docker
+            traefik.http.routers.stackkit-media-kombify-session-first.tls: "true"
+            traefik.http.routers.stackkit-media-kombify-session-first.tls.certresolver: stackkits
             traefik.http.routers.stackkit-media-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-media-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-media-kombify-session.priority: "1400"
@@ -53,6 +67,10 @@ services:
             traefik.http.routers.stackkit-media-kombify-session.service: stackkit-media
             traefik.http.routers.stackkit-media-kombify-session.tls: "true"
             traefik.http.routers.stackkit-media-kombify-session.tls.certresolver: stackkits
+            traefik.http.routers.stackkit-media-remote-first.entrypoints: remote
+            traefik.http.routers.stackkit-media-remote-first.priority: "1350"
+            traefik.http.routers.stackkit-media-remote-first.rule: Host(`media.home.example`) && Path(`/`)
+            traefik.http.routers.stackkit-media-remote-first.service: stackkit-gate@docker
             traefik.http.routers.stackkit-media-remote.entrypoints: remote
             traefik.http.routers.stackkit-media-remote.rule: Host(`media.home.example`)
             traefik.http.routers.stackkit-media-remote.service: stackkit-media

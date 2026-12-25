@@ -616,9 +616,10 @@ func isStepUpPrivilege(privilege string) bool {
 	}
 }
 
-// isLANBoundPrivilege names the privileges that stay on the LAN listener (or
-// the VPN add-on) unless the Owner opts in: server administration, identity
-// administration, secrets, vault and recovery (#AccessLANBoundPrivilegesV2).
+// isLANBoundPrivilege names the privileges whose policy carries
+// ownerRemoteOptIn where it answers away from home: server administration,
+// identity administration, secrets, vault and recovery
+// (#AccessLANBoundPrivilegesV2). The kits write it.
 func isLANBoundPrivilege(privilege string) bool {
 	switch privilege {
 	case "admin", "identity", "secrets", "vault", "recovery":

@@ -10,7 +10,7 @@
 | Native v2 Kopia backup | Owner-authorized configure, journaled writer stop/resume, crash-consistent snapshot with CUE retention, signed snapshot anchor and staged restore; Full and Lite Core include selected `backup: true` standalone-Compose volumes | Database-specific application consistency, functional data/client restore checks and final live target evidence |
 | Local backup schedule | Every converged Apply configures the repository and starts a systemd trigger bound to the exact CLI, Plan, Apply and CUE UTC schedule; only the Owner stops it; ordinary backup journals own execution and retries | Final candidate timer, missed-run and restart evidence on a real systemd host |
 | Copy on a connected drive | `stackkit drive use` mirrors the encrypted repository after every backup run and seals its passphrase to the Owner's recovery key; `stackkit drive restore` reads it back without the original server, as files or as the whole home with its settings and keys | The copy, an interrupted copy and the file restore ran against real Kopia 0.18.2 and simulated disks on Ubuntu 24.04 (2026-12-21); the home record on the drive ran against real Kopia 0.18.2 on Ubuntu 24.04 (2026-12-22): 32 checks with an unfinished backup run, an interrupted copy, a foreign key and a manipulated drive; the whole-home restore onto an empty server and a complete homelab with a real USB disk are still to run |
-| Photo libraries | Copied separately after every backup run while the applications keep running, to the backup drive or, while there is room, to the server's own disk; `stackkit backup photos restore` and `stackkit drive restore` write them back into an empty folder | The copy, an interrupted copy, the change to a drive, missing space and both restores ran against real Kopia 0.18.2 on Debian/Ubuntu (2026-12-21); a complete homelab with a large real library is still to run |
+| Photo libraries | Copied separately after every backup run while the applications keep running, to the backup drive or, while there is room, to the server's own disk; `stackkit backup photos restore` and `stackkit drive restore` write them back into an empty folder, and `stackkit backup restore activate` puts missing files back into the live library | The copy, an interrupted copy, the change to a drive, missing space and both restores ran against real Kopia 0.18.2 on Debian/Ubuntu (2026-12-21); a complete homelab with a large real library is still to run |
 | Emergency export | Generated v2 backup contract or explicit local sources streamed into an age-encrypted tar/gzip archive with manifest, SHA-256 checksums and restore runbook | Live application restore drill and complete per-application source selection |
 | Emergency restore | Authenticates the full encrypted archive, validates every listed file, and publishes a new private staging directory | Database import, service activation, login and real client access |
 | Off-host recovery | An owner-held archive can be decrypted on a replacement machine without the original host, Kopia or a Kombify account | Independent storage and separately retained age identity |
@@ -89,6 +89,55 @@ or historical authority reports `unverified`. The historical receipt remains
 visible in every case. A present manifest does not prove that every content
 blob can be restored or that the application is usable after recovery.
 
+`history.restoreSize` says how much data a restore of that latest snapshot
+writes: `bytes` is the size of its files, `evidenceId` its snapshot anchor and
+`measuredAt` the time it was read from the repository. It is not the size of the
+repository, which is compressed and shared between snapshots, and it never
+includes free-space reserve. It comes from the same lookup as
+`history.availability` and is absent unless that says `present`.
+
+## Restore drill
+
+`stackkit advanced restore-drill run` restores one snapshot into the isolated
+staging volume, checks it, removes it and proves the live runtime unchanged. It
+activates nothing.
+
+**Room.** Before it writes anything, the phase `check-space` compares the
+restored size with the free space of the staging volume. A twentieth of the copy
+stays free, at least 1 GiB and at most 10 GiB, plus 4 KiB for each restored file
+and directory. The report carries the numbers in `space`. A copy that does not
+fit ends the drill with `reasonCode` `restore_drill_no_space`; a size or room
+that cannot be read ends it with `restore_drill_space_unknown`. Nothing is
+estimated.
+
+**Nothing stays.** An unfinished restore operation keeps its snapshot from
+expiring and so refuses every new snapshot. A drill therefore ends its own: when
+staging fails, runs out of time or is cancelled, it stops the Kopia process that
+still writes inside the backup container, removes the copy and abandons the
+operation. A drill records itself before it stages, so when it is killed, the
+next `backup run` (also the scheduled one) or the next drill does the same
+first. A staged restore an operator started is no drill and is never touched.
+What cannot be removed is reported as `restore_drill_leftovers`, backups go on,
+and the next run tries again.
+
+**Modern Homelab.** Each server drills only its own backup. Home drills like a
+Basement Kit, on the part of the plan that runs on Home. The Cloud server holds
+no Owner key and no Advanced trust, so Home approves each drill:
+
+1. The Cloud server's `backup status` names its newest snapshot anchor.
+2. On Home, `stackkit fleet authorize-member-restore-drill` verifies the
+   `restore.drill` capability and signs `stackkit.member-restore-drill/v1` for
+   that server, its admitted plan, one drill ID and that anchor. It requires the
+   person's confirmation of the server, like the approval of its backup target,
+   and holds for at most 15 minutes and never longer than the capability.
+3. The Cloud server runs the drill with `--home-authorization`, the same
+   `--anchor` and `--operation-id`. It checks the approval with the Home key it
+   pinned at `fleet join` and signs its own restore records with its member key.
+
+Homelab only relays the two public documents. Home gets no access to the Cloud
+server's backup and the Cloud server no right on Home. `--workload` is refused
+on both servers.
+
 ## Live restore data read-back
 
 `stackkit backup restore activate` copies the staged snapshot content into the
@@ -125,7 +174,12 @@ The whole set is the set the coverage selects. Activation replaces exactly the
 volumes the restore result staged and leaves every volume outside the coverage
 live: under the default content coverage a Photos restore returns the Immich
 database while the live library stays in place, and only media coverage
-captures and restores the library with it. The same holds for any narrower
+captures and restores the library with it. After such an activation the photos
+that the returned database lists and the server no longer has come back from the
+separate copy of the library; files that are there stay as they are. With `--json`, which Homelab
+uses, this ends twelve minutes after the command started; the command then says
+that photos may be missing and names the command that writes the whole copy into
+a folder. The same holds for any narrower
 coverage choice, such as config only.
 
 `backup status --json` exposes `coverage` from the authenticated configuration:

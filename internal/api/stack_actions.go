@@ -86,19 +86,11 @@ func (s *Server) registerStackActionRoutes() {
 
 func (s *Server) requireStackActionServiceAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		secrets := []string{s.config.ServiceAuthSecret, s.config.ServiceAuthSecretNext}
-		ed25519Missing := s.config.ServiceAuthRequireEd25519 && len(s.config.ServiceAuthCallerKeys) == 0
-		if ed25519Missing || (!hasAnySecretStackAction(secrets) && len(s.config.ServiceAuthCallerKeys) == 0) {
-			msg := "service auth is not configured for internal StackActions: set SERVICE_AUTH_ED25519_PUBLIC_KEYS or SERVICE_AUTH_SECRET"
-			suggestion := "Set SERVICE_AUTH_ED25519_PUBLIC_KEYS (with SERVICE_AUTH_REQUIRE_ED25519=true to refuse HS256) or SERVICE_AUTH_SECRET in the StackKits runtime environment"
-			if ed25519Missing {
-				msg = "service auth requires Ed25519 for internal StackActions, but SERVICE_AUTH_ED25519_PUBLIC_KEYS is empty"
-				suggestion = "Set SERVICE_AUTH_ED25519_PUBLIC_KEYS in the StackKits runtime environment when SERVICE_AUTH_REQUIRE_ED25519=true"
-			}
+		if len(s.config.ServiceAuthCallerKeys) == 0 {
 			writeStructuredError(w, r, http.StatusServiceUnavailable, skerrors.NewAuthError(
 				"service_auth_not_configured",
-				msg,
-				skerrors.WithSuggestion(suggestion),
+				"service auth is not configured for internal StackActions: SERVICE_AUTH_ED25519_PUBLIC_KEYS is empty",
+				skerrors.WithSuggestion("Set SERVICE_AUTH_ED25519_PUBLIC_KEYS in the StackKits runtime environment"),
 			))
 			return
 		}
@@ -115,10 +107,8 @@ func (s *Server) requireStackActionServiceAuth(next http.Handler) http.Handler {
 
 		if _, err := auth.VerifyServiceToken(token, auth.VerifyOptions{
 			Target:           "stackkits",
-			Secrets:          secrets,
 			AllowedCallers:   []string{"homelab"},
 			CallerPublicKeys: s.config.ServiceAuthCallerKeys,
-			RequireEd25519:   s.config.ServiceAuthRequireEd25519,
 		}); err != nil {
 			writeStructuredError(w, r, http.StatusForbidden, skerrors.NewAuthError(
 				"invalid_service_auth",
@@ -251,15 +241,6 @@ func (s *Server) stackActionMode() stackaction.Mode {
 	default:
 		return stackActionModeDryRun
 	}
-}
-
-func hasAnySecretStackAction(secrets []string) bool {
-	for _, secret := range secrets {
-		if strings.TrimSpace(secret) != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func dryRunStatusStackAction(action stackaction.Action) stackaction.Status {

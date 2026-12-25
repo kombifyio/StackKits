@@ -31,12 +31,12 @@ func resolveUseCaseCapabilities(contracts map[string][]usecasecatalog.Capability
 	}
 	useCaseIDs := slices.Sorted(maps.Keys(overrides.UseCaseCapabilities))
 	for _, useCaseID := range useCaseIDs {
-		if !slices.ContainsFunc(overrides.UseCases, func(id string) bool { return strings.TrimSpace(id) == useCaseID }) {
-			return AuthoringOverrides{}, invalidCapability("capability selection for unselected use case %q requires --use-case %s", useCaseID, useCaseID)
-		}
 		capabilities := contracts[useCaseID]
 		if len(capabilities) == 0 {
 			return AuthoringOverrides{}, invalidCapability("use case %q declares no capability modules", useCaseID)
+		}
+		if !slices.ContainsFunc(overrides.UseCases, func(id string) bool { return strings.TrimSpace(id) == useCaseID }) {
+			return AuthoringOverrides{}, choiceError(ChoiceError{Problem: ChoiceNotSelected, Subjects: []string{useCaseID}})
 		}
 		realized, err := resolveCapabilityComposition(useCaseID, capabilities, catalog, overrides)
 		if err != nil {

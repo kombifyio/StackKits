@@ -1,9 +1,14 @@
 package mereach
 
 import (
+	"context"
+	"crypto"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"net/http"
 	"regexp"
 	"strings"
 
@@ -56,7 +61,7 @@ type SignInNameClaim struct {
 	Base string
 	// Host is the key-bound sign-in host h<24 hex>.kombifyid.com.
 	Host string
-	// PublicKey is the enrollment key in the Me wire format.
+	// PublicKey is the Owner key in the Me wire format.
 	PublicKey string
 	// Nonce is the single-use kombify Me challenge (64 lowercase hex).
 	Nonce string
@@ -100,13 +105,14 @@ func signInClaimPayload(claim SignInNameClaim) (string, error) {
 }
 
 // SignSignInNameClaim signs the proof of possession for claim with the Owner
-// private key. claim.PublicKey is taken from the private key. It returns the
-// 86-character unpadded base64url signature.
-func SignSignInNameClaim(claim SignInNameClaim, privateKey ed25519.PrivateKey) (string, error) {
-	if len(privateKey) != ed25519.PrivateKeySize {
-		return "", errors.New("mereach: invalid Ed25519 private key")
+// key. claim.PublicKey is taken from the signer. It returns the 86-character
+// unpadded base64url signature.
+func SignSignInNameClaim(claim SignInNameClaim, owner crypto.Signer) (string, error) {
+	public, ok := owner.Public().(ed25519.PublicKey)
+	if !ok {
+		return "", errors.New("mereach: the Owner key is not an Ed25519 key")
 	}
-	publicKey, err := EncodeEnrollmentPublicKey(privateKey.Public().(ed25519.PublicKey))
+	publicKey, err := EncodeEnrollmentPublicKey(public)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +121,11 @@ func SignSignInNameClaim(claim SignInNameClaim, privateKey ed25519.PrivateKey) (
 	if err != nil {
 		return "", err
 	}
-	encoded := base64.RawURLEncoding.EncodeToString(ed25519.Sign(privateKey, []byte(payload)))
+	signature, err := owner.Sign(rand.Reader, []byte(payload), crypto.Hash(0))
+	if err != nil {
+		return "", fmt.Errorf("mereach: sign the sign-in name claim: %w", err)
+	}
+	encoded := base64.RawURLEncoding.EncodeToString(signature)
 	if !signatureB64URL.MatchString(encoded) {
 		return "", errors.New("mereach: encoded Ed25519 signature has unexpected format")
 	}
@@ -142,6 +152,95 @@ func VerifySignInNameClaim(claim SignInNameClaim, signature string) error {
 	pub, err := foundation.DecodeSignInOwnerKey(claim.PublicKey)
 	if err != nil || !ed25519.Verify(pub, []byte(payload), sig) {
 		return ErrSignInClaimInvalid
+	}
+	return nil
+}
+
+// SignInOriginView is what kombify Me serves for the base on kombifyid.com.
+type SignInOriginView struct {
+	Base    string `json:"base"`
+	Host    string `json:"signin_host"`
+	Claimed bool   `json:"claimed"`
+	Serving bool   `json:"serving"`
+}
+
+// SignInOrigin reads the base's claimed sign-in host back from kombify Me.
+func (c Client) SignInOrigin(ctx context.Context) (SignInOriginView, error) {
+	var view SignInOriginView
+	if err := c.do(ctx, http.MethodGet, "/signin-origin", nil, &view); err != nil {
+		return SignInOriginView{}, err
+	}
+	if view.Base != c.Registration.Base {
+		return SignInOriginView{}, errors.New("mereach: kombify Me answered the sign-in host of another base")
+	}
+	return view, nil
+}
+
+// ErrNoKeyBoundEnrollment reports a registration from before key-bound
+// enrollment: kombify Me lets only a key-bound one claim a sign-in name.
+var ErrNoKeyBoundEnrollment = errors.New("mereach: this kombify Me registration has no key-bound enrollment; register the homelab again with 'stackkit reach registration enroll'")
+
+// ClaimSignInName claims the homelab's key-bound sign-in host at kombify Me for
+// this registration's base, so that the host resolves and leads through the
+// base's tunnel to the remote listener. Tunnel mode must be on. The Owner key
+// proves that the name is this homelab's; Me never receives it. A repeated
+// claim of the same host repairs its records.
+func (c Client) ClaimSignInName(ctx context.Context, owner crypto.Signer) (string, error) {
+	public, ok := owner.Public().(ed25519.PublicKey)
+	if !ok {
+		return "", errors.New("mereach: the Owner key is not an Ed25519 key")
+	}
+	name, err := DeriveSignInName(public)
+	if err != nil {
+		return "", err
+	}
+	if c.Registration.EnrollmentID == "" {
+		return "", ErrNoKeyBoundEnrollment
+	}
+	// The nonce is single-use. A claim whose answer was lost consumed it, so one
+	// refused nonce is followed by one fresh challenge.
+	for attempt := 0; ; attempt++ {
+		err = c.claimSignInName(ctx, owner, name)
+		var apiErr *APIError
+		if attempt == 0 && errors.As(err, &apiErr) && apiErr.Code == "signin_nonce_invalid" {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		return name.OriginHost, nil
+	}
+}
+
+func (c Client) claimSignInName(ctx context.Context, owner crypto.Signer, name SignInName) error {
+	var challenge struct {
+		Base  string `json:"base"`
+		Host  string `json:"signin_host"`
+		Nonce string `json:"nonce"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/signin-origin/challenge", map[string]string{"public_key": name.PublicKey}, &challenge); err != nil {
+		return err
+	}
+	if challenge.Base != c.Registration.Base || challenge.Host != name.OriginHost {
+		return ErrSignInClaimInvalid
+	}
+	signature, err := SignSignInNameClaim(SignInNameClaim{
+		EnrollmentID: c.Registration.EnrollmentID, Base: c.Registration.Base, Host: name.OriginHost, Nonce: challenge.Nonce,
+	}, owner)
+	if err != nil {
+		return err
+	}
+	var claimed struct {
+		Base string `json:"base"`
+		Host string `json:"signin_host"`
+	}
+	if err := c.do(ctx, http.MethodPut, "/signin-origin", map[string]string{
+		"public_key": name.PublicKey, "nonce": challenge.Nonce, "signature": signature,
+	}, &claimed); err != nil {
+		return err
+	}
+	if claimed.Base != c.Registration.Base || claimed.Host != name.OriginHost {
+		return errors.New("mereach: kombify Me did not confirm the homelab's sign-in host")
 	}
 	return nil
 }

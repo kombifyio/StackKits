@@ -185,9 +185,12 @@ derived encryption keys and encrypted vault contents.
    container-only address.
 2. Open the Homelab Hub over trusted HTTPS, connect this device with your
    passkey, then open the Vault route. Its Hub launch signs a proof from the
-   enrolled device and opens a host-only Vault session. Vault stays LAN/VPN
-   unless the Owner opts in to remote access. The personal Web Vault session
-   cannot open the Vaultwarden `/admin` panel.
+   enrolled device and opens a host-only Vault session. A homelab with a
+   way in from outside opens the vault away from home the same way; a
+   local-only homelab keeps it on the home network. The Vaultwarden `/admin`
+   panel opens in the same way for owners and admins only, and still asks for
+   its own admin token. A device that came back by passkey alone opens it after
+   24 hours.
 3. Keep app-local public signups disabled. The native Vaultwarden bundle
    declares `SIGNUPS_ALLOWED=false`; if the administrator panel exposes the
    setting, confirm it remains disabled after the invitation is prepared.
@@ -200,8 +203,11 @@ that invitation by itself, without a mail server: the owner opens the vault
 through the Homelab Hub, chooses **Create account**, enters the owner email and
 sets a master password. Every other address is refused.
 
-SMTP is needed only for Vaultwarden's optional **Use single sign-on**, because
-PocketID must have confirmed the owner email for it. To prepare it, replace the
+Vaultwarden's optional **Use single sign-on** needs an owner email that is
+confirmed in PocketID. A homelab with a kombify.me address has that already
+when kombify Me confirmed the same address: `stackkit apply` asks kombify Me
+with the key of this homelab and records the confirmation. Any other homelab
+confirms the address through its own mail server. To prepare that, replace the
 private file with one that also names the mail server and run the setup command:
 
 ```sh
@@ -275,14 +281,17 @@ revocation enforced at the Access Gate:
    Vaultwarden's own `Authorization: Bearer` JWT. Sign in through Vaultwarden's
    Pocket ID SSO client (`stackkit-vault`) and unlock the vault locally with
    the master password.
-3. Vault stays LAN/VPN-only unless the Owner opts in to remote access, `/admin`
-   is always refused for `Stackkit-App-OIDC`, household group admission
+3. The credential works at home and, unless the homelab is local-only, away
+   from home. `/admin` is always refused for `Stackkit-App-OIDC`, household group admission
    (`owners`/`admins`) is enforced fail-closed, and revoking the session, the
    enrolled device, or the account ends access immediately.
-4. Stock Bitwarden Desktop, Mobile, and Browser Extension builds without custom
-   request-header support have no supported native client path today (StackKits
-   ships no local header-injecting forwarder). Use the Web Vault through the
-   Hub launch on the enrolled device.
+4. Stock Bitwarden Desktop, Mobile, and Browser Extension builds take a server
+   address instead of a header. For the Vault host the Hub shows one,
+   `https://<vault host>/stackkit-app/skao1_...`; the owner enters it on the
+   same device as the self-hosted server URL and signs in with the Vault e-mail
+   and master password. The address is a secret of that device. After 30 days,
+   or once revoked, the app needs a new one. Attachments and single sign-on open
+   in the Web Vault only. Passbolt's own apps have no supported path.
 
 Never put a master password, recovery code, encrypted private key,
 session token, or client key in a StackKits credential file, CLI/MCP argument,

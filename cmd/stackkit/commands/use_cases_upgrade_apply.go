@@ -107,6 +107,9 @@ func writeApplicationUpdateResult(cmd *cobra.Command, o useCaseUpgradeOptions, r
 		printSuccess("Returned %s to %s with its checkpoint data; the rollback is finalized", result.WorkloadRef, result.Prior.Version)
 		return nil
 	}
+	if result.Outcome == updateOutcomeRefused && result.State == applicationrelease.StateAbandoned {
+		printInfo("The update did not start: its data could not be saved first. %s runs %s unchanged.", result.WorkloadRef, result.Prior.Version)
+	}
 	printInfo("Update outcome: %s (%s)", result.Outcome, result.Reason)
 	for _, step := range result.NextSteps {
 		printInfo("Next: %s", step)
@@ -178,7 +181,14 @@ func applyApplicationRelease(ctx, command context.Context, cmd *cobra.Command, o
 		}
 		return writeApplicationRollbackFailure(cmd, o, record, reason, errors.Join(failure, fmt.Errorf("rollback: %w", err)))
 	}
-	result := applicationUpdateResultFor(rolled, updateOutcomeRolledBack, reason, failure.Error())
+	outcome := updateOutcomeRolledBack
+	if rolled.State == applicationrelease.StateAbandoned && !o.automatic && record.ComponentRef == "" {
+		// No restore point could be made, so the new version never started: the
+		// application only paused. An automatic update keeps its outcome, because
+		// Homelab holds back a repetition only after one that is not a refusal.
+		outcome = updateOutcomeRefused
+	}
+	result := applicationUpdateResultFor(rolled, outcome, reason, failure.Error())
 	result.VerifiedRuntime = proof
 	return writeApplicationUpdateResult(cmd, o, result, failure)
 }

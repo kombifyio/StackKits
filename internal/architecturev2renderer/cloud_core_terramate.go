@@ -14,7 +14,7 @@ const (
 	cloudStandaloneCoreTerramateTemplateRef       = "builtin://cloud/core-standalone/terramate/v1"
 	cloudStandaloneCoreTerramateOpenTofuOutputRef = "platform/cloud-core-standalone/main.tf"
 	cloudStandaloneCoreTerramateStackOutputRef    = "platform/cloud-core-standalone/stack.tm.hcl"
-	cloudStandaloneCoreTerramateSchema            = `stackkit.cloud-core-standalone-terramate/v1|artifact-revision:3|engine:terramate|underlay:opentofu|outputs:main.tf,stack.tm.hcl|stack:terramatestackgraph-core,project-root-per-host|managed-kombify-me-tls:origin-ca-file-provider,no-acme-resolver|root:` + cloudStandaloneCoreOpenTofuSchema
+	cloudStandaloneCoreTerramateSchema            = `stackkit.cloud-core-standalone-terramate/v1|artifact-revision:4|engine:terramate|underlay:opentofu|outputs:main.tf,stack.tm.hcl|stack:terramatestackgraph-core,project-root-per-host|managed-kombify-me-tls:origin-ca-file-provider,no-acme-resolver|root:` + cloudStandaloneCoreOpenTofuSchema
 )
 
 func CloudStandaloneCoreTerramateRendererContract() RendererContract {

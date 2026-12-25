@@ -128,6 +128,50 @@ func (r *JellyfinOwnerResult) EnsureSSO(ctx context.Context, client *http.Client
 			return errors.New("Jellyfin did not confirm the governed SSO account and role policy")
 		}
 	}
+	return r.presentSignIn(ctx, client, baseURL)
+}
+
+// jellyfinPasskeySignIn is the button below Jellyfin's own sign-in form. The
+// plugin offers no entry on that page, and Jellyfin opens plain links there in
+// a new tab, so the button submits a form. "Passkey" reads the same in every
+// language of the home.
+const jellyfinPasskeySignIn = `<form action="/sso/OID/start/pocketid"><button type="submit" class="raised block emby-button button-submit">Passkey</button></form>`
+
+// jellyfinServerName is what apps and the browser tab show for this server.
+const jellyfinServerName = "Media"
+
+// presentSignIn puts the passkey on the sign-in page and names the server. It
+// fills only what the owner left empty: a text or a name the owner chose stays.
+func (r *JellyfinOwnerResult) presentSignIn(ctx context.Context, client *http.Client, baseURL string) error {
+	for _, setting := range []struct{ path, field, value string }{
+		{"/System/Configuration/branding", "LoginDisclaimer", jellyfinPasskeySignIn},
+		{"/System/Configuration", "ServerName", jellyfinServerName},
+	} {
+		config := map[string]json.RawMessage{}
+		if err := jellyfinJSONRequest(ctx, client, baseURL, http.MethodGet, setting.path, r.accessToken, nil, &config); err != nil {
+			return errors.New("read the Jellyfin sign-in page settings failed")
+		}
+		var current string
+		if raw := jellyfinSSOField(config, setting.field); len(raw) > 0 && json.Unmarshal(raw, &current) != nil {
+			return errors.New("Jellyfin sign-in page settings are invalid")
+		}
+		if strings.TrimSpace(current) != "" {
+			continue
+		}
+		for key := range config {
+			if strings.EqualFold(key, setting.field) {
+				delete(config, key)
+			}
+		}
+		encoded, err := json.Marshal(setting.value)
+		if err != nil {
+			return err
+		}
+		config[setting.field] = encoded
+		if err := jellyfinJSONRequest(ctx, client, baseURL, http.MethodPost, setting.path, r.accessToken, config, nil); err != nil {
+			return errors.New("update the Jellyfin sign-in page failed")
+		}
+	}
 	return nil
 }
 

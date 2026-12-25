@@ -17,7 +17,7 @@ import (
 // existing v2 install (internal/runtimeexecutor/nativehost
 // standalone_compose_immich_upgrade.go) until the governed backup, migration
 // and restore drill passes. Kiosk >= 0.40 and Power Tools >= 0.22 require v3.
-_architectureV2ImmichServerImage: {ref: "ghcr.io/immich-app/immich-server:v3.3.6", digest: "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"}
+_architectureV2ImmichServerImage: {ref: "ghcr.io/immich-app/immich-server:v3.4.3", digest: "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"}
 
 // Ente Photos native alternative (end-to-end encrypted photo library, fits Basic Cube S 4 GiB).
 // Pinned to verified GHCR/Docker Hub manifest index digests: Ente server & web
@@ -2545,7 +2545,7 @@ _architectureV2ApplicationLifecycleContracts: [
 			adoption: {
 				imageRef: [for module in _architectureV2Modules if module.metadata.id == "stackkits-home-assistant-runtime" {module.runtime.image.ref}][0]
 				imageDigest: [for module in _architectureV2Modules if module.metadata.id == "stackkits-home-assistant-runtime" {module.runtime.image.digest}][0]
-				version: "2026.9.4"
+				version: "2026.12.3"
 			}
 		}
 	},
@@ -7124,7 +7124,7 @@ _architectureV2Modules: list.Concat([[
 		renderUnits: [{
 			id:              "compose", kind:                                            "compose", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/compose/v1.yaml", version: "1.0.0"
-			contractHash:    "sha256:6fc399ea21c5fe575f828df2d27f6a14a6361108098010faa7a9303503fc8439"
+			contractHash:    "sha256:b463e98de75e0ceb7a6ad2e61a1d1abcf747acf601a2b17cd16b8f1b1eb20c0e"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7136,7 +7136,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "opentofu", kind:                                          "opentofu", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/opentofu/v1.tf", version: "1.0.0"
-			contractHash:    "sha256:79c099817704d0684a8cae0d7797218503dc1ba07f8e38bed54056fe65604667"
+			contractHash:    "sha256:0c5e57cd99c6b32617c4926f6e0a438479fc70ab1fca0b8e050f3e74aa41574f"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7148,7 +7148,7 @@ _architectureV2Modules: list.Concat([[
 		}, {
 			id:              "terramate", kind:                                       "terramate", rendererRef: "stackkit"
 			templateRef:     "builtin://cloud/core-standalone/terramate/v1", version: "1.0.0"
-			contractHash:    "sha256:ef628f09e640fc9e22641af0994aa12e2a495d6d58bb8c6427df2428f557cd54"
+			contractHash:    "sha256:b3fded67526e3a1c31e7a8918a753cb4cce75b85d632a37411724f55ef96e4d1"
 			publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 			secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 			planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7479,7 +7479,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "compose", kind:                                         "compose", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/compose/v1.yaml", version: "1.0.0"
-				contractHash:    "sha256:76a43122e5aa9a9c4919d942469dcce5efbe9ea43f9b380ee581726d758802f3"
+				contractHash:    "sha256:5e0eca45224c55fcc15b7dea0294e961d36eb19947041ac4e273a7455196570b"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7492,7 +7492,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "opentofu", kind:                                       "opentofu", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/opentofu/v1.tf", version: "1.0.0"
-				contractHash:    "sha256:4d57358a69ef04420af704cce1eecfd4b32ffa7c5d32d5b56935fead73ea677e"
+				contractHash:    "sha256:cd4b37d41842db0c3d00c054539cbf5e1ae000927b70fb84884b8af8a541ef1a"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7505,7 +7505,7 @@ _architectureV2Modules: list.Concat([[
 			{
 				id:              "terramate", kind:                                    "terramate", rendererRef: "stackkit"
 				templateRef:     "builtin://basement/core-lite/terramate/v1", version: "1.0.0"
-				contractHash:    "sha256:3fde8fcf570578ac4b78c3ee766038f0a758815c8181f5289d6c64096fbf2df5"
+				contractHash:    "sha256:2b27f12fe4224afd48e0cf1d3d556ab476cc203158bb5df7f9160a14efa697e6"
 				publicInputRefs: _architectureV2CoreComposeRenderInputs.publicInputRefs
 				secretInputRefs: _architectureV2CoreComposeRenderInputs.secretInputRefs
 				planInputRefs:   _architectureV2CoreComposeRenderInputs.planInputRefs
@@ -7665,7 +7665,7 @@ _architectureV2Modules: list.Concat([[
 						environment: IMMICH_CONFIG_FILE: "/etc/stackkit/immich.json"
 						configuration: {
 							target: "/etc/stackkit/immich.json"
-							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+							body:   "{\"newVersionCheck\":{\"enabled\":false},\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
 						}
 					}
 					secretEnvironment: DB_PASSWORD: "database-password"
@@ -7679,8 +7679,8 @@ _architectureV2Modules: list.Concat([[
 					id:            "immich-machine-learning", role: "machine-learning", lifecycle: "daemon"
 					healthFailure: "degraded"
 					image: {
-						ref:    "ghcr.io/immich-app/immich-machine-learning:v3.3.4"
-						digest: "sha256:1ab8674e7cec41009abb3812de62a16cc1917e73d486233a5471b048d26fc14d"
+						ref:    "ghcr.io/immich-app/immich-machine-learning:v3.4.3"
+						digest: "sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d"
 					}
 					dependsOn: [], networkRefs: ["immich-internal"], egress: true
 					volumes: [for allocation in _architectureV2PhotosInfrastructure.storageAllocation.allocations if allocation.componentRef == "immich-machine-learning" {
@@ -7854,7 +7854,7 @@ _architectureV2Modules: list.Concat([[
 						environment: IMMICH_CONFIG_FILE: "/etc/stackkit/immich.json"
 						configuration: {
 							target: "/etc/stackkit/immich.json"
-							body:   "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+							body:   "{\"newVersionCheck\":{\"enabled\":false},\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
 						}
 					}
 					secretEnvironment: DB_PASSWORD: "database-password"
@@ -8314,8 +8314,8 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "cloudreve", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "docker.io/cloudreve/cloudreve:4.18.0"
-					digest: "sha256:f7a464100bf6325e9ba58cb2b0ee60f9a24c58fc2eb90647720bc4b8f3cddd9a"
+					ref:    "docker.io/cloudreve/cloudreve:4.20.0"
+					digest: "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"
 				}
 				dependsOn: []
 				networkRefs: ["cloudreve-internal"]
@@ -8333,7 +8333,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/cloudreve/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:c7565fd38e01c503125d879f2b5e981955071a3d6d51a00ff8355abf47e1f364"
+			contractHash: "sha256:a22c92debb423939bf42505b8834699b229391a0cadb8c3a1bc4482a961b2c93"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -8634,12 +8634,12 @@ _architectureV2Modules: list.Concat([[
 			components: [{
 				id: "vaultwarden", role: "application", lifecycle: "daemon"
 				image: {
-					ref:    "ghcr.io/dani-garcia/vaultwarden:1.37.5"
-					digest: "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
+					ref:    "ghcr.io/dani-garcia/vaultwarden:1.38.0"
+					digest: "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"
 				}
 				// Further tested upstream release (multi-arch index digest, amd64
 				// and arm64) one installation can move to with a retained-data
-				// rollback: `stackkit use-cases upgrade vault --to 1.37.5`.
+				// rollback: `stackkit use-cases upgrade vault --to 1.38.0`.
 				dependsOn: []
 				networkRefs: ["vaultwarden-internal"]
 				environment: SIGNUPS_ALLOWED: "false"
@@ -8669,7 +8669,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/vaultwarden/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:2f8800f0e1e966465b6b87fb6f152275e3f3554c0ef2ca82fe938c64d101aedf"
+			contractHash: "sha256:1a3efad691130126e4bbb08adbff1fbaa1f693ab1181ab08d5b468aff1bd9aff"
 			publicInputRefs: ["delivery-route"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"
@@ -12690,8 +12690,8 @@ _architectureV2Modules: list.Concat([[
 				id: "home-assistant", role: "application", lifecycle: "daemon"
 				entrypoint: ["/bin/sh", "/config/stackkits-init.sh"]
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
-					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
+					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
 				}
 				dependsOn: []
 				networkRefs: ["home-assistant-internal"]
@@ -12725,7 +12725,7 @@ _architectureV2Modules: list.Concat([[
 					version:        "1.2.1"
 					sha256:         "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
 					patch:          "stackkit-owner-binding-v1"
-					patchSHA256:    "sha256:052c4e0b85b962a5fad74e395f250f4d5cf9eff63fa5be68fc1c4494535d1a8a"
+					patchSHA256:    "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756"
 					aiofilesSHA256: "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695"
 					joserfcSHA256:  "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224"
 				}
@@ -12746,8 +12746,8 @@ _architectureV2Modules: list.Concat([[
 				id:               "matter-socket-init", role: "database-init", lifecycle: "one-shot"
 				enabledBySetting: "matter-server"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
-					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
+					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
 				}
 				dependsOn: []
 				networkRefs: ["home-assistant-internal"]
@@ -12804,8 +12804,8 @@ _architectureV2Modules: list.Concat([[
 				id: "homekit-bridge-lan", role: "application", lifecycle: "daemon"
 				enabledBySetting: "homekit-bridge-ip"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
-					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
+					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
 				}
 				dependsOn: ["home-assistant"]
 				networkRefs: []
@@ -12831,8 +12831,8 @@ _architectureV2Modules: list.Concat([[
 				id: "lan-discovery", role: "application", lifecycle: "daemon"
 				enabledBySetting: "lan-discovery"
 				image: {
-					ref:    "ghcr.io/home-assistant/home-assistant:2026.9.4"
-					digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+					ref:    "ghcr.io/home-assistant/home-assistant:2026.12.3"
+					digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
 				}
 				dependsOn: ["home-assistant"]
 				networkRefs: []
@@ -12855,7 +12855,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/home-assistant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:4c2c3214ebcf039a745dcfe72ba2a714315b65a770feb85e362b9b7b2305cedf"
+			contractHash: "sha256:ff4e39df888a0dbb56fcb19bdba8952d82284fd365096e70788f51e8afdd1dc0"
 			publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

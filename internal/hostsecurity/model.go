@@ -221,6 +221,9 @@ type Evidence struct {
 	Exceptions      []ExceptionRecord `json:"exceptions,omitempty"`
 	Notices         []string          `json:"notices,omitempty"`
 	ObserveSSH      *ObserveSSH       `json:"observe_ssh,omitempty"`
+	// OperateSSH appears only once an operate principal was delivered: an older
+	// Homelab refuses a document with a field it does not know.
+	OperateSSH *ObserveSSH `json:"operate_ssh,omitempty"`
 }
 
 // Judge returns the overall state of the evidence at the given time. It never
@@ -250,7 +253,7 @@ func (e Evidence) AtTime(now time.Time) Evidence {
 	}
 	e.Controls = stale
 	e.Overall = StateUnknown
-	e.ObserveSSH = nil
+	e.ObserveSSH, e.OperateSSH = nil, nil
 	return e
 }
 

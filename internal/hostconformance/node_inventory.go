@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"reflect"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -267,6 +270,61 @@ func MergeNodeInventoryFacts(inventory resolvedplan.InventoryFacts, nodeRef stri
 	}
 	return resolvedplan.InventoryFacts(clone), nil
 }
+
+var measuredNodeFacts = []string{
+	"accelerators", "amd64MicroarchitectureLevel", "arch", "containerRuntimes", "cpuCores",
+	"hostKernelCapabilities", "observedSiteKind", "ramGB", "siteAddress", "storageGB", "virtualization",
+}
+
+var measuredStorageFacts = []string{
+	"filesystemClass", "filesystemType", "freeGiB", "path", "sourceRef", "supportsOwnership",
+}
+
+// OnlyMeasuredFactsDiffer reports whether two entries of the node StackKits
+// measures differ in nothing but facts MergeNodeInventoryFacts writes itself.
+// Every command measures them again: a new address, kernel or disk is no edit by
+// the owner. Every other value, added, changed or removed, is.
+func OnlyMeasuredFactsDiffer(current, recorded map[string]any) bool {
+	return reflect.DeepEqual(ownerNodeFacts(current), ownerNodeFacts(recorded))
+}
+
+// ownerNodeFacts leaves out what StackKits measures. An entry of another form
+// under a measured name, such as a daemon the owner bound, stays in.
+func ownerNodeFacts(node map[string]any) map[string]any {
+	facts := map[string]any{}
+	for fact, value := range node {
+		if slices.Contains(measuredNodeFacts, fact) {
+			continue
+		}
+		if nested, isObject := value.(map[string]any); isObject && (fact == "storageCapacity" || fact == "runtimeDaemons") {
+			kept := map[string]any{}
+			for name, entry := range nested {
+				if fact == "storageCapacity" && slices.Contains(measuredStorageFacts, name) ||
+					fact == "runtimeDaemons" && measuredDaemon(name, entry) {
+					continue
+				}
+				kept[name] = entry
+			}
+			if len(kept) == 0 {
+				continue
+			}
+			value = kept
+		}
+		facts[fact] = value
+	}
+	return facts
+}
+
+// measuredDaemon accepts the observed default daemon. An owner may name another
+// one under the same reference; that binding is theirs.
+func measuredDaemon(ref string, value any) bool {
+	daemon, _ := value.(map[string]any)
+	instance, _ := daemon["instanceRef"].(string)
+	return ref == "docker-default" && len(daemon) == 3 && measuredDaemonPattern.MatchString(instance) &&
+		daemon["engine"] == "docker" && daemon["socketPath"] == localDockerSocketPath
+}
+
+var measuredDaemonPattern = regexp.MustCompile(`^docker-[a-z0-9]{1,12}$`)
 
 func validateNodeInventoryFacts(facts NodeInventoryFacts) error {
 	if facts.Architecture != "amd64" && facts.Architecture != "arm64" {

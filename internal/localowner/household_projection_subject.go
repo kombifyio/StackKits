@@ -219,7 +219,7 @@ func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketI
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	member := HouseholdUser{Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user),
+	member := HouseholdUser{Username: user.Username, Subject: user.ID, Email: user.Email, DisplayName: effectiveDisplayName(user),
 		Status: "active", Access: householdAccessOf(user)}
 	if active {
 		return member, nil

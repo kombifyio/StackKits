@@ -269,11 +269,13 @@ Definition: foundation.#ProductKitDefinition & {
 			route: {exposure: "local", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
 				user: {exposure: "remote-private", authentication: "human+device", privilege: "user"}
-				// Administrator-only application endpoints (the ntfy live relay).
-				// Server administration and the vault stay on the LAN listener
-				// unless the Owner opts in.
-				admin: {exposure: "local-only", authentication: "human+device", privilege: "admin"}
-				vault: {exposure: "local-only", authentication: "human+device", privilege: "vault"}
+				// Administrator-only applications (Workbench, OpenCode, the ntfy live
+				// relay) and the vault open at home and away under the same rules:
+				// person, device, group and, where asked, the Owner's passkey
+				// (D-2026-12-24-13). Only a homelab whose person chose local-only
+				// keeps them at home.
+				admin: {exposure: "remote-private", authentication: "human+device", privilege: "admin", ownerRemoteOptIn: true}
+				vault: {exposure: "remote-private", authentication: "human+device", privilege: "vault", ownerRemoteOptIn: true}
 			}
 		}
 		standaloneOwner: {

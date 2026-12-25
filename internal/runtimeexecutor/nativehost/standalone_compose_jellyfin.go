@@ -1,10 +1,6 @@
 package nativehost
 
 import (
-	"errors"
-	"maps"
-	"slices"
-
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/jellyfinsso"
 )
@@ -17,14 +13,9 @@ func applyJellyfinSSOPlugin(plugin *architecturev2renderer.JellyfinSSOPluginDesc
 	if err != nil {
 		return err
 	}
-	for _, name := range slices.Sorted(maps.Keys(files)) {
-		target := jellyfinsso.TargetDirectory + "/" + name
-		rel := architecturev2renderer.StandaloneComposeConfigRelPath(target)
-		if _, exists := configFiles[rel]; exists {
-			return errors.New("Jellyfin SSO assembly shadows another runtime file")
-		}
-		configFiles[rel] = files[name]
-		service.Volumes = append(service.Volumes, "./"+rel+":"+target+":ro")
+	targets := make(map[string][]byte, len(files))
+	for name, body := range files {
+		targets[jellyfinsso.TargetDirectory+"/"+name] = body
 	}
-	return nil
+	return mountServiceFiles(service, configFiles, targets, "Jellyfin SSO assembly shadows another runtime file")
 }

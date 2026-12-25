@@ -379,6 +379,10 @@ func relocateSiteAccess(catalog resolvedplan.Catalog, definition, spec map[strin
 	for key, value := range template {
 		route[key] = value
 	}
+	if kind != "cloud" && route["exposure"] == "local" &&
+		servesAwayFromHome(spec, moduleServiceEndpoint(catalogModule(catalog, moduleID), route["serviceRef"]), next) {
+		route["exposure"] = "remote-private"
+	}
 	capabilities, _ := effective["enableCapabilities"].([]any)
 	enable := make([]string, 0, len(capabilities))
 	for _, raw := range capabilities {

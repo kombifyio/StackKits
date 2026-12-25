@@ -6,6 +6,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 )
 
@@ -21,7 +22,7 @@ func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localow
 			return err
 		}
 		member, err = service.ProjectHouseholdUser(ctx, request, func(_ context.Context, subject string) error {
-			_, revokeErr := identity.RevokeHomeAccount(h.workspace, subject, time.Now())
+			_, revokeErr := h.revokeMember(subject)
 			return revokeErr
 		})
 		return err
@@ -63,6 +64,16 @@ func (h liveHousehold) ListHouseholdUsers(ctx context.Context) ([]localowner.Hou
 	return service.ListHouseholdUsers(ctx)
 }
 
+// revokeMember ends what the account holds on this server, including the
+// application accounts the gate opens for it.
+func (h liveHousehold) revokeMember(subject string) (identity.HomeRevocation, error) {
+	removal, err := identity.RevokeHomeAccount(h.workspace, subject, time.Now())
+	if err != nil {
+		return removal, err
+	}
+	return removal, localevidence.ForgetApplicationAccounts(h.workspace, "", subject)
+}
+
 // RemoveHouseholdUser runs the local removal chain (target §10): the
 // member's devices, credentials, VPN peers and account revocation first, then
 // the PocketID user, whose deletion ends its passkeys and PocketID sessions.
@@ -75,7 +86,7 @@ func (h liveHousehold) RemoveHouseholdUser(ctx context.Context, username string)
 		}
 		_, err = service.RemoveHouseholdUser(ctx, username, func(_ context.Context, subject string) error {
 			var revokeErr error
-			removal, revokeErr = identity.RevokeHomeAccount(h.workspace, subject, time.Now())
+			removal, revokeErr = h.revokeMember(subject)
 			return revokeErr
 		})
 		return err

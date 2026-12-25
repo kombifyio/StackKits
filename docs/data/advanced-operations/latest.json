@@ -95,6 +95,18 @@
         "description": "The restore-drill request is invalid (anchor, operation ID or workspace state)."
       },
       {
+        "code": "member_restore_drill_authorization_required",
+        "description": "A Cloud member runs a restore drill only with Home's signed approval."
+      },
+      {
+        "code": "member_restore_drill_authorization",
+        "description": "Home's approval is not signed by the pinned Home key, expired, or for another member, backup or drill; Home signs a new one."
+      },
+      {
+        "code": "member_restore_drill_plan_changed",
+        "description": "Home's approval is for another plan than the one the Cloud member holds; update the member, then ask again."
+      },
+      {
         "code": "advanced_rollback_request_invalid",
         "description": "The rollback request is invalid (--to is not a sha256 snapshot or change-set ID)."
       },
@@ -345,6 +357,10 @@
     {
       "name": "memberRemovalGrantFile",
       "description": "Path to Home's removal grant for one application on the joined Cloud server."
+    },
+    {
+      "name": "memberRestoreDrillFile",
+      "description": "Path to Home's approval of one restore drill on the joined Cloud server."
     },
     {
       "name": "sourceOwnerRef",
@@ -3731,10 +3747,138 @@
       }
     },
     {
+      "operation": "restore-drill.authorize-member",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On Home, verify the restore.drill capability and sign the approval of one drill of one backup on the joined Cloud server. {anchorId} comes from the backup status of the Cloud server; {operationId} is the drill ID it uses. Home needs the person's confirmation of that server. The approval is public and valid for 15 minutes at most.",
+      "command": "stackkit fleet authorize-member-restore-drill",
+      "argv": [
+        "fleet",
+        "authorize-member-restore-drill",
+        "--node",
+        "{nodeRef}",
+        "--capability",
+        "{capabilityFile}",
+        "--anchor",
+        "{anchorId}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": true,
+        "capabilityOperation": "restore.drill",
+        "trustImported": true,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "capabilityFile",
+          "schemaVersion": "stackkit.advanced-capability/v1",
+          "schema": "schemas/stackkit-advanced-capability-v1.schema.json",
+          "description": "Canonical Homelab-signed capability whose allowedOperations contains the operation, verified offline against the imported trust."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.fleet-member-restore-drill-grant-result/v1",
+          "schema": "cmd/stackkit/commands/fleet_member_restore_drill.go",
+          "description": "Command-result data with the approval path to relay."
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [],
+      "modes": {
+        "standard": "denied",
+        "advanced": "capability"
+      }
+    },
+    {
+      "operation": "restore-drill.member",
+      "status": "available",
+      "sinceRelease": "pending",
+      "summary": "On the joined Cloud server, drill one of its own backups with the approval Home signed for exactly this server, plan, backup and drill ID. Otherwise the drill is the one of restore.drill and reports the same document.",
+      "command": "stackkit advanced restore-drill run",
+      "argv": [
+        "advanced",
+        "restore-drill",
+        "run",
+        "--home-authorization",
+        "{memberRestoreDrillFile}",
+        "--anchor",
+        "{anchorId}",
+        "--operation-id",
+        "{operationId}",
+        "--owner-approve",
+        "--json"
+      ],
+      "optionalArgs": [],
+      "mutates": true,
+      "requires": {
+        "capability": false,
+        "trustImported": false,
+        "ownerApproval": true,
+        "candidateSpec": false,
+        "changeSet": false
+      },
+      "inputs": [
+        {
+          "placeholder": "memberRestoreDrillFile",
+          "schemaVersion": "stackkit.member-restore-drill/v1",
+          "schema": "internal/fleetmember/restore_drill.go",
+          "description": "Home's approval from fleet authorize-member-restore-drill; valid for 15 minutes at most."
+        }
+      ],
+      "results": [
+        {
+          "status": "success",
+          "schemaVersion": "stackkit.restore-drill-report/v1",
+          "schema": "schemas/stackkit-restore-drill-report-v1.schema.json"
+        },
+        {
+          "status": "failed",
+          "schemaVersion": "stackkit.restore-drill-report/v1",
+          "schema": "schemas/stackkit-restore-drill-report-v1.schema.json"
+        },
+        {
+          "status": "denied",
+          "schemaVersion": "stackkit.operation-denial/v1",
+          "schema": "schemas/stackkit-operation-denial-v1.schema.json",
+          "description": "Fail-closed admission denial before any side effect."
+        }
+      ],
+      "events": [
+        {
+          "phase": "advanced.restore-drill.",
+          "match": "prefix",
+          "statuses": [
+            "started",
+            "succeeded",
+            "failed",
+            "skipped"
+          ]
+        }
+      ],
+      "modes": {
+        "standard": "allowed",
+        "advanced": "allowed"
+      }
+    },
+    {
       "operation": "restore.drill",
       "status": "available",
       "sinceRelease": "pending",
-      "summary": "Stage and verify a restore of a new or given backup anchor without activation; the live runtime is verified unchanged.",
+      "summary": "Stage and verify a restore of a new or given backup anchor without activation; the live runtime is verified unchanged. A copy that does not fit is refused before staging, and a failed drill leaves no copy and no open restore. On a Modern Homelab this is the drill of the Home server.",
       "command": "stackkit advanced restore-drill run",
       "argv": [
         "advanced",

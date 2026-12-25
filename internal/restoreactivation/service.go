@@ -562,10 +562,7 @@ func (service *Service) activateLocked(
 		if err := transition(lifecyclemutation.PhaseActivationCopyStarted); err != nil {
 			return LiveVerification{}, err
 		}
-		if err := service.runtime.ActivateVolume(ctx, authority, volume); err != nil {
-			return LiveVerification{}, err
-		}
-		volumeReadback, err := service.readBackVolume(ctx, authority, volume)
+		volumeReadback, err := ActivateStagedVolume(ctx, service.runtime, authority, volume)
 		if err != nil {
 			return LiveVerification{}, err
 		}
@@ -605,20 +602,23 @@ func (service *Service) activateLocked(
 	return verification, nil
 }
 
-// readBackVolume proves the activated live volume holds exactly the staged
-// snapshot content. It runs while services are still stopped, so any
-// difference is a copy fault, not application writes; a mismatch fails the
-// activation and the existing rollback restores the previous live state.
-func (service *Service) readBackVolume(
+// ActivateStagedVolume replaces one live volume with its staged snapshot
+// content and proves that it holds exactly that content. It runs while services
+// are stopped, so any difference is a copy fault, not application writes.
+func ActivateStagedVolume(
 	ctx context.Context,
+	runtime Runtime,
 	authority Authority,
 	volume Volume,
 ) (backuplifecycle.VolumeReadback, error) {
-	staged, err := service.runtime.DigestVolume(ctx, authority, volume, true)
+	if err := runtime.ActivateVolume(ctx, authority, volume); err != nil {
+		return backuplifecycle.VolumeReadback{}, err
+	}
+	staged, err := runtime.DigestVolume(ctx, authority, volume, true)
 	if err != nil {
 		return backuplifecycle.VolumeReadback{}, err
 	}
-	live, err := service.runtime.DigestVolume(ctx, authority, volume, false)
+	live, err := runtime.DigestVolume(ctx, authority, volume, false)
 	if err != nil {
 		return backuplifecycle.VolumeReadback{}, err
 	}

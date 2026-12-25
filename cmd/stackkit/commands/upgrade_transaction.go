@@ -29,8 +29,11 @@ const (
 	publicUpgradeEventAPIVersion       = "stackkit.upgrade-event/v1"
 	publicUpgradeTransactionRoot       = ".stackkit/upgrades/transactions"
 
-	publicUpgradeRollbackNotRequired    = "not-required,dataStaged"
-	publicUpgradeRollbackRestored       = "runtime-restored,dataStaged"
+	publicUpgradeRollbackNotRequired = "not-required,dataStaged"
+	publicUpgradeRollbackRestored    = "runtime-restored,dataStaged"
+	// publicUpgradeRollbackDataRestored reports a return after target Apply: the
+	// prior data was copied back and read back before the prior release started.
+	publicUpgradeRollbackDataRestored   = "runtime-restored,data-restored"
 	publicUpgradeRollbackFailed         = "rollback-failed,dataStaged"
 	publicUpgradeRollbackDataRequired   = "data-activation-required,dataStaged"
 	publicUpgradeRollbackCommitRequired = "commit-finalization-required"
@@ -54,12 +57,12 @@ var (
 	recoverPublicUpgradeExecutor            = func(
 		ctx context.Context,
 		workspace, snapshotID string,
+		options upgradelifecycle.RecoveryOptions,
 		invoke upgradelifecycle.RecoveryCommand,
 	) (upgradelifecycle.ExecutorStateRecoveryResult, error) {
+		options.Attestations = newPublicAttestationVerifier()
 		return (upgradelifecycle.ExecutorStateStore{}).RecoverWith(
-			ctx, workspace, snapshotID,
-			upgradelifecycle.RecoveryOptions{Attestations: newPublicAttestationVerifier()},
-			invoke,
+			ctx, workspace, snapshotID, options, invoke,
 		)
 	}
 	withPublicUpgradeInstalledExecutable  = withVerifiedPublicUpgradeExecutable
@@ -96,8 +99,18 @@ type publicUpgradeExecution struct {
 }
 
 type publicUpgradeRollback struct {
-	Status                string `json:"status"`
-	DataStaged            bool   `json:"dataStaged"`
+	Status     string `json:"status"`
+	DataStaged bool   `json:"dataStaged"`
+	// DataRestored is true once every volume of the restore point was copied
+	// back and read back equal to it.
+	DataRestored bool `json:"dataRestored,omitempty"`
+	// ContainersNotRestarted names containers outside StackKits that the return
+	// stopped, because they use the returned data, and that do not run again.
+	ContainersNotRestarted []string `json:"containersNotRestarted,omitempty"`
+	// RestorePointAt is when the data a return puts back was saved.
+	RestorePointAt string `json:"restorePointAt,omitempty"`
+	// begun is true once a return has written its first step.
+	begun                 bool
 	StagedRestoreResultID string `json:"stagedRestoreResultId,omitempty"`
 	RecoverySnapshotID    string `json:"recoverySnapshotId"`
 	PriorReleaseVersion   string `json:"priorReleaseVersion,omitempty"`
@@ -296,19 +309,7 @@ func runPublicUpgradeTransaction(
 					}
 					if targetErr == nil {
 						now := time.Now().UTC()
-						proof := publicUpgradeSuccessAuthority{
-							APIVersion:         publicUpgradeTransactionAPIVersion,
-							OperationID:        checkpoint.OperationID,
-							TargetVersion:      targetReceipt.Version,
-							TargetArchiveHash:  "sha256:" + targetReceipt.ArchiveSHA256,
-							PlanHash:           result.Target.PlanHash,
-							ManifestHash:       result.Target.ManifestHash,
-							ApplyResultHash:    result.Target.ApplyResultHash,
-							EvidenceBundleHash: result.Target.EvidenceBundleHash,
-							OwnerRef:           result.Target.OwnerRef,
-							OwnerBindingHash:   result.Target.OwnerBindingHash,
-							VerifiedAt:         now,
-						}
+						proof := newPublicUpgradeSuccessProof(checkpoint.OperationID, targetReceipt, result.Target, now)
 						if commitErr := commitPublicUpgradeSuccess(transaction, proof); commitErr != nil {
 							result.FailedPhase = "commit"
 							targetErr = fmt.Errorf("commit verified upgrade authority: %w", commitErr)
@@ -341,6 +342,15 @@ func runPublicUpgradeTransaction(
 					} else if result.FailedPhase == "" {
 						result.FailedPhase = "target"
 					}
+					if result.Target.Verified && mutation.Record().RepeatableUpgrade() {
+						// The new release works and may already hold new data. Only
+						// the end of the operation is missing, and recovery adds it.
+						result.Rollback.Status = publicUpgradeRollbackCommitRequired
+						return fmt.Errorf(
+							"%s runs and is verified, but the upgrade could not be completed: %w; %s",
+							targetReceipt.Version, targetErr, publicUpgradeRepeatHint,
+						)
+					}
 					result.Rollback.Status = publicUpgradeRollbackFailed
 					rollbackErr := rollbackPublicUpgrade(
 						ctx,
@@ -350,6 +360,7 @@ func runPublicUpgradeTransaction(
 						snapshot,
 						mutation,
 						transaction,
+						true, // the running upgrade was approved, and its return with it
 						&result,
 					)
 					if rollbackErr != nil {
@@ -357,12 +368,13 @@ func runPublicUpgradeTransaction(
 						return errors.Join(targetErr, fmt.Errorf("automatic runtime rollback failed: %w", rollbackErr))
 					}
 					result.Status = "rolled-back"
-					result.Rollback.Status = publicUpgradeRollbackRestored
-					result.Rollback.Verified = true
+					result.Rollback.returned()
 					emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback", "succeeded")
 					return &publicUpgradeRolledBackError{
-						phase: result.FailedPhase,
-						cause: targetErr,
+						phase:   result.FailedPhase,
+						cause:   targetErr,
+						data:    result.Rollback.DataRestored,
+						stopped: result.Rollback.ContainersNotRestarted,
 					}
 				},
 			)
@@ -532,6 +544,7 @@ func rollbackPublicUpgrade(
 	snapshot upgradelifecycle.ExecutorStateSnapshot,
 	mutation publicUpgradeLifecycleSession,
 	controlTransaction *confinedfs.Transaction,
+	dataReturnApproved bool,
 	transaction *publicUpgradeTransaction,
 ) error {
 	transaction.FailedPhase = publicUpgradeFailurePhase(transaction.FailedPhase)
@@ -539,12 +552,29 @@ func rollbackPublicUpgrade(
 	if mutation == nil {
 		return errors.New("rollback requires held lifecycle mutation authority")
 	}
+	defer func() {
+		record := mutation.Record()
+		transaction.Rollback.begun = record.UpgradeDataActivation != nil || strings.HasPrefix(record.Phase, "rollback-")
+	}()
 	ctx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
 	record := mutation.Record()
 	if record.Phase == lifecyclemutation.PhaseCommitSucceeded {
 		transaction.Rollback.Status = publicUpgradeRollbackCommitRequired
 		return fmt.Errorf("target commit succeeded; retain its success proof and finalize operation %s with explicit upgrade recovery", checkpoint.OperationID)
+	}
+	// Data goes back only when this operation changes the release, and never
+	// under a release that was verified: what was written since is the owner's.
+	changesRelease := record.RepeatableUpgrade()
+	if changesRelease {
+		verified, err := publicUpgradeVerifiedTarget(mutation)
+		if err != nil {
+			return err
+		}
+		if verified != "" {
+			transaction.Rollback.Status = publicUpgradeRollbackCommitRequired
+			return errPublicUpgradeTargetVerified(verified, record)
+		}
 	}
 	if err := removePublicUpgradeCommittedSuccess(
 		controlTransaction, checkpoint.OperationID,
@@ -557,11 +587,58 @@ func rollbackPublicUpgrade(
 	if recovery, ok := mutation.(interface{ RequirePreApplyUpgradeRollback() error }); ok {
 		rollbackAdmission = recovery.RequirePreApplyUpgradeRollback()
 	}
-	if err := rollbackAdmission; err != nil {
-		transaction.Rollback.Status = publicUpgradeRollbackDataRequired
-		return fmt.Errorf("operation %s retains its recovery checkpoint; prior-runtime restart is blocked: %w", checkpoint.OperationID, err)
+	returned, err := priorDataReturned(mutation)
+	if err != nil {
+		return err
 	}
-	if mutation.Record().Phase != lifecyclemutation.PhaseRollbackStarted {
+	options := upgradelifecycle.RecoveryOptions{
+		KeepOpenTofuState: returned,
+		WrittenByTarget: func(current, captured []byte) bool {
+			return servedAwayFrom(workspace, captured, current)
+		},
+		// A change set adopts its candidate StackSpec before its target runs.
+		ReplaceAuthority: record.AdvancedMutation(),
+	}
+	if rollbackAdmission != nil && !changesRelease {
+		transaction.Rollback.Status = publicUpgradeRollbackDataRequired
+		return fmt.Errorf("operation %s retains its recovery checkpoint; prior-runtime restart is blocked: %w", checkpoint.OperationID, rollbackAdmission)
+	}
+	if rollbackAdmission != nil {
+		// The target may have changed the live data. The prior release starts
+		// only after the restore point's data is back. A return that has begun
+		// is finished; starting one later discards what the home wrote since.
+		restorePoint := snapshot.CapturedAt.UTC().Format(time.RFC3339)
+		transaction.Rollback.RestorePointAt = restorePoint
+		if record.UpgradeDataActivation == nil && !dataReturnApproved {
+			transaction.Rollback.Status = publicUpgradeRollbackDataRequired
+			return fmt.Errorf(
+				"returning to %s puts the data from %s back and discards everything written since; nothing was changed. Approve that with stackkit upgrade --recover %s --owner-approve, or finish %s instead with --forward",
+				snapshot.Release.Version, restorePoint, checkpoint.OperationID, record.Target.Version,
+			)
+		}
+		printInfo("Returning to %s with the data from %s.", snapshot.Release.Version, restorePoint)
+		back, err := admitPublicUpgradeDataReturn(ctx, workspace, checkpoint, snapshot, mutation)
+		if err != nil {
+			transaction.Rollback.dataUntouched(record)
+			return fmt.Errorf("operation %s retains its recovery checkpoint; the prior data cannot be returned: %w", checkpoint.OperationID, errors.Join(err, rollbackAdmission))
+		}
+		options.KeepOpenTofuState = true
+		options.BeforeRestore = func(ctx context.Context) error {
+			dataContext, cancelData := context.WithTimeout(ctx, publicUpgradeDataLimit)
+			defer cancelData()
+			emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-return", "started")
+			if err := back.run(dataContext); err != nil {
+				emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-return", "failed")
+				return fmt.Errorf("return the data from before the update: %w", err)
+			}
+			returned = true
+			emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-return", "succeeded")
+			return nil
+		}
+	} else if mutation.Record().Phase != lifecyclemutation.PhaseRollbackStarted {
+		if err := requirePublicUpgradeReplayRoom(mutation); err != nil {
+			return err
+		}
 		if err := mutation.Transition(
 			mutation.Record().Phase, lifecyclemutation.PhaseRollbackStarted,
 		); err != nil {
@@ -572,6 +649,7 @@ func rollbackPublicUpgrade(
 		ctx,
 		workspace,
 		checkpoint.ExecutorStateSnapshotID,
+		options,
 		func(
 			recoveryContext context.Context,
 			priorBinary string,
@@ -580,6 +658,12 @@ func rollbackPublicUpgrade(
 			if recoveredSnapshot.ID != snapshot.ID ||
 				!reflect.DeepEqual(recoveredSnapshot.Release, snapshot.Release) {
 				return errors.New("recovered executor snapshot differs from the pre-target authority")
+			}
+			transaction.Rollback.DataRestored = returned
+			if returned {
+				if err := startPriorRuntimes(recoveryContext, workspace, snapshot); err != nil {
+					return err
+				}
 			}
 			runner := newPublicUpgradeTransactionRunner()
 			common := publicUpgradeCommandPrefix(workspace, requestedSpec)
@@ -719,6 +803,9 @@ func rollbackPublicUpgrade(
 		},
 	)
 	if err != nil {
+		if options.BeforeRestore != nil && mutation.Record().UpgradeDataActivation == nil && !returned {
+			transaction.Rollback.dataUntouched(record)
+		}
 		return err
 	}
 	if recovered.SnapshotID != checkpoint.ExecutorStateSnapshotID ||
@@ -726,6 +813,12 @@ func rollbackPublicUpgrade(
 		return errors.New("completed executor recovery differs from the exact rollback checkpoint")
 	}
 	transaction.Rollback.PriorReleaseVersion = recovered.Release.Version
+	if returned {
+		transaction.Rollback.ContainersNotRestarted, err = restartHeldContainers(ctx, workspace, checkpoint.OperationID)
+		if err != nil {
+			return err
+		}
+	}
 	if err := mutation.Transition(
 		lifecyclemutation.PhaseRollbackVerifyDone,
 		lifecyclemutation.PhaseRollbackSucceeded,
@@ -1140,6 +1233,24 @@ func commitPublicUpgradeSuccess(
 	)
 }
 
+func newPublicUpgradeSuccessProof(
+	operationID string, receipt releaseindex.Receipt, target publicUpgradeExecution, verifiedAt time.Time,
+) publicUpgradeSuccessAuthority {
+	return publicUpgradeSuccessAuthority{
+		APIVersion:         publicUpgradeTransactionAPIVersion,
+		OperationID:        operationID,
+		TargetVersion:      receipt.Version,
+		TargetArchiveHash:  "sha256:" + receipt.ArchiveSHA256,
+		PlanHash:           target.PlanHash,
+		ManifestHash:       target.ManifestHash,
+		ApplyResultHash:    target.ApplyResultHash,
+		EvidenceBundleHash: target.EvidenceBundleHash,
+		OwnerRef:           target.OwnerRef,
+		OwnerBindingHash:   target.OwnerBindingHash,
+		VerifiedAt:         verifiedAt,
+	}
+}
+
 func persistPublicUpgradeApplicationLifecycleResult(
 	workspace string,
 	result publicUpgradeTransaction,
@@ -1294,17 +1405,40 @@ func (err *publicUpgradePhaseError) Unwrap() error {
 	return err.cause
 }
 
+// dataUntouched records a return that ended before it changed anything of the
+// home, so the target can still be finished. A return that already started to
+// copy keeps its failed status: only the return itself can be finished then.
+func (rollback *publicUpgradeRollback) dataUntouched(record lifecyclemutation.Record) {
+	if record.UpgradeDataActivation == nil {
+		rollback.Status = publicUpgradeRollbackDataRequired
+	}
+}
+
+// returned records a verified return to the prior release.
+func (rollback *publicUpgradeRollback) returned() {
+	rollback.Status = publicUpgradeRollbackRestored
+	if rollback.DataRestored {
+		rollback.Status = publicUpgradeRollbackDataRestored
+	}
+	rollback.Verified = true
+}
+
 type publicUpgradeRolledBackError struct {
-	phase string
-	cause error
+	phase   string
+	cause   error
+	data    bool
+	stopped []string
 }
 
 func (err *publicUpgradeRolledBackError) Error() string {
-	return fmt.Sprintf(
-		"upgrade failed during %s; prior runtime was restored and verified while data remains staged: %v",
-		err.phase,
-		err.cause,
-	)
+	outcome := "prior runtime was restored and verified while data remains staged"
+	if err.data {
+		outcome = "the previous release runs again and the data saved before the update was put back and checked"
+	}
+	if len(err.stopped) != 0 {
+		outcome += "; " + notRestartedText(err.stopped)
+	}
+	return fmt.Sprintf("upgrade failed during %s; %s: %v", err.phase, outcome, err.cause)
 }
 
 func (err *publicUpgradeRolledBackError) Unwrap() error {

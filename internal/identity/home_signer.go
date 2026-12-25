@@ -73,6 +73,7 @@ func ServeHomeAuthoritySigner(ctx context.Context, root, socketPath string, peer
 	go KeepHomeEnrollmentTrustCurrent(ctx, absolute)
 	go keepHomeAccountGroupsCurrent(ctx, absolute)
 	go keepHomeLANCertificateCurrent(ctx, absolute)
+	go keepHomeSignInNameClaimed(ctx, absolute)
 	go keepHomePublicCertificateCurrent(ctx, absolute)
 	go keepRecoveryNoticesPublished(ctx, absolute)
 	server := &http.Server{

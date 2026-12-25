@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-immich-lite-runtime",
   "workloadRef": "photos",
   "alternativeRef": "immich",
-  "release": "v3.3.6",
+  "release": "v3.4.3",
   "entryComponent": "immich-server",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -154,8 +154,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/immich-app/immich-server:v3.3.6",
-        "digest": "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"
+        "ref": "ghcr.io/immich-app/immich-server:v3.4.3",
+        "digest": "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
       },
       "dependsOn": [
         "immich-postgres-init",
@@ -217,7 +217,7 @@
           },
           "configuration": {
             "target": "/etc/stackkit/immich.json",
-            "body": "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+            "body": "{\"newVersionCheck\":{\"enabled\":false},\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
           }
         }
       }

@@ -53,7 +53,11 @@ const (
 	custodyDirName         = "kombify-me"
 	registrationName       = "registration.json"
 	enrollmentKeyName      = "enrollment-ed25519.key"
-	maxResponseBytes       = 256 << 10
+	// accountEnrollmentKeyName holds the key of an enrollment that a signed-in
+	// person confirms. It is a file of its own, so that the way by mail neither
+	// replaces nor deletes the only key that can release such an enrollment.
+	accountEnrollmentKeyName = "account-enrollment-ed25519.key"
+	maxResponseBytes         = 256 << 10
 
 	// StatusActive identifies a verified Me registration with an allocated base.
 	StatusActive = "active"
@@ -114,7 +118,15 @@ func enrollmentKeyPath(workspace string) string {
 	return filepath.Join(custodyDir(workspace), enrollmentKeyName)
 }
 
+func accountEnrollmentKeyPath(workspace string) string {
+	return filepath.Join(custodyDir(workspace), accountEnrollmentKeyName)
+}
+
 func saveEnrollmentPrivateKey(workspace string, privateKey ed25519.PrivateKey) error {
+	return savePrivateKeyFile(enrollmentKeyPath(workspace), privateKey)
+}
+
+func savePrivateKeyFile(path string, privateKey ed25519.PrivateKey) error {
 	if len(privateKey) != ed25519.PrivateKeySize {
 		return errors.New("mereach: invalid Ed25519 enrollment private key")
 	}
@@ -126,11 +138,15 @@ func saveEnrollmentPrivateKey(workspace string, privateKey ed25519.PrivateKey) e
 		Type:  "PRIVATE KEY",
 		Bytes: pkcs8,
 	})
-	return writePrivate(enrollmentKeyPath(workspace), block)
+	return writePrivate(path, block)
 }
 
 func loadEnrollmentPrivateKey(workspace string) (ed25519.PrivateKey, error) {
-	raw, err := os.ReadFile(enrollmentKeyPath(workspace))
+	return loadPrivateKeyFile(enrollmentKeyPath(workspace))
+}
+
+func loadPrivateKeyFile(path string) (ed25519.PrivateKey, error) {
+	raw, err := os.ReadFile(path) // #nosec G304 -- a fixed name in this homelab's own custody.
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +166,11 @@ func loadEnrollmentPrivateKey(workspace string) (ed25519.PrivateKey, error) {
 }
 
 func removeEnrollmentPrivateKey(workspace string) error {
-	err := os.Remove(enrollmentKeyPath(workspace))
+	return removePrivateKeyFile(enrollmentKeyPath(workspace))
+}
+
+func removePrivateKeyFile(path string) error {
+	err := os.Remove(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

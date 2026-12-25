@@ -284,6 +284,20 @@ t() {
     ar:summary_core_services) printf 'الخدمات الأساسية' ;;
     zh-Hans:summary_core_services) printf '核心服务' ;;
     *:summary_core_services) printf 'Core services' ;;
+    de:summary_apps) printf 'Deine Apps' ;;
+    es:summary_apps) printf 'Tus aplicaciones' ;;
+    fr:summary_apps) printf 'Vos applications' ;;
+    hi:summary_apps) printf 'आपके ऐप्स' ;;
+    ar:summary_apps) printf 'تطبيقاتك' ;;
+    zh-Hans:summary_apps) printf '您的应用' ;;
+    *:summary_apps) printf 'Your apps' ;;
+    de:summary_files_login) printf 'Dateien hat eine eigene Anmeldung: deine E-Mail-Adresse und das Passwort in %s' "$_t_value" ;;
+    es:summary_files_login) printf 'Archivos tiene su propio inicio de sesión: tu correo y la contraseña en %s' "$_t_value" ;;
+    fr:summary_files_login) printf 'Fichiers a sa propre connexion : votre e-mail et le mot de passe dans %s' "$_t_value" ;;
+    hi:summary_files_login) printf 'फ़ाइलें ऐप का अपना साइन-इन है: आपका ईमेल और %s में दिया पासवर्ड' "$_t_value" ;;
+    ar:summary_files_login) printf 'لتطبيق الملفات تسجيل دخول خاص به: بريدك وكلمة المرور في %s' "$_t_value" ;;
+    zh-Hans:summary_files_login) printf '文件应用使用单独的登录：您的邮箱和 %s 中的密码' "$_t_value" ;;
+    *:summary_files_login) printf 'Files has its own sign-in: your email and the password in %s' "$_t_value" ;;
     de:summary_base_hub) printf 'Basis-Hub' ;;
     es:summary_base_hub) printf 'Hub principal' ;;
     fr:summary_base_hub) printf 'Hub principal' ;;
@@ -1073,14 +1087,21 @@ run_stackkit_step() {
   run_stackkit "$@" || report_stackkit_failure "$@"
 }
 
-# Passwordless sudo is how a non-root Basement install changes the host
-# firewall, sshd and fail2ban. Cloud Kit apply stays with the invoking user.
+# sudo is how a non-root Basement install changes the host firewall, sshd and
+# fail2ban. Cloud Kit apply stays with the invoking user. An expired sudo is
+# asked for again; without it the install stops here instead of applying a plan
+# as the wrong user. Without apply nobody is asked, and generate can go on as
+# the invoking user.
 stackkit_apply_as_root() {
   [ "$(id -u)" -ne 0 ] || return 1
   [ "${SELECTED_KIT:-}" != "cloud-kit" ] || return 1
   command -v sudo >/dev/null 2>&1 || return 1
   command -v stackkit >/dev/null 2>&1 || return 1
-  sudo -n true >/dev/null 2>&1
+  if [ "${STACKKIT_SKIP_APPLY:-}" = "1" ]; then
+    installer_sudo_ready
+    return
+  fi
+  installer_need_sudo || exit 1
 }
 
 # Names sudo must keep for generate, apply, reach and verify. Ubuntu 26.04 ships
@@ -1116,7 +1137,7 @@ stackkit_sudo_preserve_env() {
   printf '%s' "$_sk_preserve_list"
 }
 
-# Run one stackkit command as root when passwordless sudo exists, then give
+# Run one stackkit command as root when sudo exists, then give
 # the workspace files back to the invoking user. The script itself stays that
 # user. Generate uses this whenever apply will, so both resolutions are the
 # same uid and the same preserved environment. Explicit `env HOME=... PATH=...`
@@ -1130,19 +1151,23 @@ run_privileged_stackkit() {
   _sk_preserve=$(stackkit_sudo_preserve_env)
   _rc=0
   if [ -n "$_sk_preserve" ]; then
-    sudo -n --preserve-env="$_sk_preserve" env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
+    sudo --preserve-env="$_sk_preserve" env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
   else
-    sudo -n env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
+    sudo env "HOME=$HOME" "PATH=$PATH" "$_sk_bin" "$@" || _rc=$?
   fi
   # Only what root created goes back. A file owned by a service account, such
   # as the remote-access connector's owner-only token, stays with that account,
   # or the service cannot read it at its next start. GNU chown walks through
   # open directories and checks the owner of the entry it changes; find is only
-  # for a chown without --from.
+  # for a chown without --from. A long apply can outlast sudo's memory.
+  if ! installer_need_sudo; then
+    [ "$_rc" -ne 0 ] || exit 1
+    return "$_rc"
+  fi
   if chown --from=0 --version >/dev/null 2>&1; then
-    sudo -n chown -Rh --from=0 "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
+    sudo ${STACKKIT_SKIP_APPLY:+-n} chown -Rh --from=0 "$(id -un):$(id -gn)" "$PWD" >/dev/null 2>&1 || true
   else
-    sudo -n find "$PWD" -user 0 -exec chown -h "$(id -un):$(id -gn)" {} + >/dev/null 2>&1 || true
+    sudo ${STACKKIT_SKIP_APPLY:+-n} find "$PWD" -user 0 -exec chown -h "$(id -un):$(id -gn)" {} + >/dev/null 2>&1 || true
   fi
   return "$_rc"
 }
@@ -1161,6 +1186,7 @@ ensure_docker() {
     if [ "$(id -u)" -eq 0 ]; then
       curl -fsSL https://get.docker.com | sh || die "Docker installation failed."
     else
+      installer_need_sudo || exit 1
       curl -fsSL https://get.docker.com | sudo sh || die "Docker installation failed."
     fi
   fi
@@ -1199,6 +1225,7 @@ provision_storage_roots() {
     if [ "$(id -u)" -eq 0 ]; then
       install -d -m 0750 "$_root"
     else
+      installer_need_sudo || exit 1
       sudo install -d -m 0750 -o "$(id -un)" -g "$(id -gn)" "$_root"
     fi
   done
@@ -1260,8 +1287,8 @@ if [ "$INSTALL_MODE" = "auto" ] && [ "${STACKKIT_REMEDIATE:-1}" != "0" ]; then
     STACKKIT_BIN="$(command -v stackkit 2>/dev/null)"
     if [ "$(id -u)" -eq 0 ]; then
       stackkit host remediate --auto-reversible --yes
-    elif [ -n "$STACKKIT_BIN" ] && command -v sudo >/dev/null 2>&1; then
-      sudo -n "$STACKKIT_BIN" host remediate --auto-reversible --yes
+    elif [ -n "$STACKKIT_BIN" ] && installer_sudo_ready; then
+      sudo "$STACKKIT_BIN" host remediate --auto-reversible --yes
     fi
     run_stackkit host preflight
     PREFLIGHT_STATUS=$?
@@ -1287,7 +1314,7 @@ fi
 info "Preparing deployment artifacts (stackkit generate)"
 installer_phase generate
 info "This can take a minute with little extra CLI output"
-# Apply below runs as root when passwordless sudo exists. Resolve the plan as
+# Apply below runs as root when sudo exists. Resolve the plan as
 # that same root. A user-side plan does not match a root apply: host facts such
 # as device nodes differ by uid, and Ubuntu 26.04 sudo-rs drops the environment
 # bare `sudo -E` used to keep. Apply then fails with binding_mismatch.
@@ -1340,7 +1367,7 @@ if [ "${SELECTED_KIT:-}" = "cloud-kit" ]; then
 fi
 # Apply configures the host firewall, sshd and fail2ban, which only root can
 # read and change. A non-root run fails there after the port preflight, so hand
-# the one Apply to root when passwordless sudo exists. run_privileged_stackkit
+# the one Apply to root when sudo exists. run_privileged_stackkit
 # keeps the environment named above and gives the workspace files back.
 if [ "$(id -u)" -ne 0 ] && [ "${SELECTED_KIT:-}" != "cloud-kit" ]; then
   if stackkit_apply_as_root; then
@@ -1349,7 +1376,7 @@ if [ "$(id -u)" -ne 0 ] && [ "${SELECTED_KIT:-}" != "cloud-kit" ]; then
     APPLY_STATUS=$?
   else
     warn "Apply configures the host firewall, SSH hardening and fail2ban, which require administrator privileges."
-    echo "  If this step fails without passwordless administrator access, re-run this installer as root or with administrator privileges."
+    echo "  This server has no sudo. If this step fails, re-run this installer as root."
     echo "  Guide: https://docs.kombify.io/stackkits/install-in-10-minutes"
     run_stackkit apply --auto-approve
     APPLY_STATUS=$?
@@ -1533,12 +1560,22 @@ CA_FINGERPRINT=""
 LINUX_PROFILE_SHA256=""
 HUB_URL=""
 SIGN_IN_URL=""
+APP_URLS=""
 if [ -f "$ACCESS_JSON" ]; then
   SETUP_URL=$(grep -o '"setupUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   CA_FINGERPRINT=$(grep -o '"caFingerprint"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   LINUX_PROFILE_SHA256=$(grep -o '"linuxProfileSha256"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   HUB_URL=$(grep -o '"hubUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
   SIGN_IN_URL=$(grep -o '"signInOriginUrl"[[:space:]]*:[[:space:]]*"[^"]*"' "$ACCESS_JSON" | head -1 | sed -E 's/.*:[[:space:]]*"([^"]+)"/\1/' || true)
+  # Only installed applications carry the reference of their own route.
+  APP_URLS=$(awk '
+    /^[[:space:]]*"services"[[:space:]]*:/ { list = 1 }
+    /^[[:space:]]*"runtime_services"[[:space:]]*:/ { list = 0 }
+    !list { next }
+    /^    \{/ { app = 0 }
+    /"routeRef"[[:space:]]*:/ { app = 1 }
+    app && /"url"[[:space:]]*:/ { sub(/^.*"url"[[:space:]]*:[[:space:]]*"/, ""); sub(/".*$/, ""); print }
+  ' "$ACCESS_JSON" 2>/dev/null | sort || true)
 fi
 
 OWNER_ACTIVATION_STATUS=""
@@ -1583,17 +1620,26 @@ fi
 # `backup ensure`: there the installer configures the backup and starts its
 # schedule, unless the owner has stopped it. BACKUP_COMMAND is the command that
 # is left to the person when a step fails.
+# The homelab already runs here, so a sudo that is not available becomes the
+# reason of the missing backup instead of ending before the address is shown.
+privileged_backup_step() {
+  if [ "$(id -u)" -ne 0 ] && [ "${SELECTED_KIT:-}" != "cloud-kit" ] && command -v sudo >/dev/null 2>&1 && ! installer_sudo_ready; then
+    printf 'Error: %s\n' "$(installer_sudo_text "$INSTALLER_SUDO_REASON")" >&2
+    return 1
+  fi
+  run_privileged_stackkit "$@"
+}
 set_up_backup() {
   if run_stackkit backup --help 2>/dev/null | grep -q '^  ensure '; then
     BACKUP_COMMAND="sudo stackkit backup ensure"
-    run_privileged_stackkit backup ensure
+    privileged_backup_step backup ensure
     return
   fi
   BACKUP_COMMAND="sudo stackkit backup configure"
-  run_privileged_stackkit backup configure || return
-  if run_privileged_stackkit backup schedule status --json 2>/dev/null | grep -q '"state": *"not-configured"'; then
+  privileged_backup_step backup configure || return
+  if privileged_backup_step backup schedule status --json 2>/dev/null | grep -q '"state": *"not-configured"'; then
     BACKUP_COMMAND="sudo stackkit backup schedule enable --owner-approve"
-    run_privileged_stackkit backup schedule enable --owner-approve
+    privileged_backup_step backup schedule enable --owner-approve
   fi
 }
 BACKUP_READY=1
@@ -1632,6 +1678,15 @@ if [ -n "$SIGN_IN_URL" ]; then
   echo "    ${SIGN_IN_URL}    $(t summary_sign_in_origin)"
 fi
 echo ""
+if [ -n "$APP_URLS" ]; then
+  echo "  $(t summary_apps):"
+  printf '%s\n' "$APP_URLS" | sed 's/^/    /'
+  _files_login="$HOMELAB_DIR/.stackkit/setup/files-owner.json"
+  if [ -f "$_files_login" ] && grep -q '"password"' "$_files_login" 2>/dev/null; then
+    echo "    $(t summary_files_login "$_files_login")"
+  fi
+  echo ""
+fi
 echo "  $(t summary_passkey_login)"
 if [ -n "${ADMIN_EMAIL:-}" ]; then
   echo "    $(t summary_owner_email): ${ADMIN_EMAIL}"

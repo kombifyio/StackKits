@@ -13,6 +13,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
@@ -297,6 +298,9 @@ func persist(request Request) (result Result, returnErr error) {
 	}
 
 	if result.Outcome != OutcomeAlreadyApplied {
+		if err := localevidence.HandWorkspaceFileToOwner(absoluteRoot, portable); err != nil {
+			return result, err
+		}
 		installed, _, err := transaction.ReadStable(portable)
 		if err != nil {
 			return result, fmt.Errorf("re-read installed canonical StackSpec v2 intent: %w", err)
@@ -333,4 +337,20 @@ func IsCanonicalSHA256(value string) bool {
 		}
 	}
 	return true
+}
+
+// ReplaceHeld replaces the stored intent bytes before with after. Both are
+// validated by the caller, which holds the lifecycle mutation of the
+// workspace; an intent that changed in between stays and is refused.
+func ReplaceHeld(workspace, specPath string, before, after []byte) error {
+	absolute, err := filepath.Abs(workspace)
+	if err != nil {
+		return err
+	}
+	if filepath.IsAbs(specPath) {
+		if specPath, err = filepath.Rel(absolute, specPath); err != nil {
+			return err
+		}
+	}
+	return persistValidatedBasementDomainMigration(absolute, filepath.ToSlash(specPath), before, after)
 }

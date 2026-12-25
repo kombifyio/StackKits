@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-immich-runtime",
   "workloadRef": "photos",
   "alternativeRef": "immich",
-  "release": "v3.3.6",
+  "release": "v3.4.3",
   "entryComponent": "immich-server",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -63,8 +63,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/immich-app/immich-server:v3.3.6",
-        "digest": "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"
+        "ref": "ghcr.io/immich-app/immich-server:v3.4.3",
+        "digest": "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
       },
       "dependsOn": [
         "immich-machine-learning",
@@ -127,7 +127,7 @@
           },
           "configuration": {
             "target": "/etc/stackkit/immich.json",
-            "body": "{\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
+            "body": "{\"newVersionCheck\":{\"enabled\":false},\"oauth\":{\"autoLaunch\":true,\"autoRegister\":true,\"buttonText\":\"Continue with Pocket ID\",\"clientId\":\"{{clientId}}\",\"clientSecret\":\"{{clientSecret}}\",\"enabled\":true,\"issuerUrl\":\"{{issuer}}\",\"mobileOverrideEnabled\":false,\"mobileRedirectUri\":\"\",\"profileSigningAlgorithm\":\"none\",\"roleClaim\":\"immich_role\",\"scope\":\"openid email profile\",\"signingAlgorithm\":\"RS256\",\"tokenEndpointAuthMethod\":\"client_secret_post\"}}"
           }
         }
       }
@@ -138,8 +138,8 @@
       "lifecycle": "daemon",
       "healthFailure": "degraded",
       "image": {
-        "ref": "ghcr.io/immich-app/immich-machine-learning:v3.3.4",
-        "digest": "sha256:1ab8674e7cec41009abb3812de62a16cc1917e73d486233a5471b048d26fc14d"
+        "ref": "ghcr.io/immich-app/immich-machine-learning:v3.4.3",
+        "digest": "sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d"
       },
       "dependsOn": [],
       "environment": {},

@@ -396,9 +396,11 @@ import (
 	publicRoutesDefaultClosed: true
 	lanLocationIsIdentity:     false
 	privilegedStepUpRequired:  true
-	// Server administration, secrets, vault and recovery stay on the LAN
-	// listener (or the network-level VPN add-on) unless the Owner opts in
-	// per access policy (homelab identity target §8, §14.5).
+	// Server administration, secrets, vault and recovery answer at home and
+	// away under the same rules (D-2026-12-24-13): the person, their device,
+	// the group and the Owner's passkey, never the place. The kits write
+	// ownerRemoteOptIn for them, so nobody is asked; a homelab whose person
+	// chose local-only has none.
 	privilegedRemoteReach: "owner-opt-in"
 	deviceEnrollment:      "person" | "none"
 	deviceBoundSessions:   true
@@ -428,9 +430,10 @@ import (
 
 #AccessPrivilegeV2: "user" | "sign-in" | "admin" | "identity" | "secrets" | "vault" | "recovery"
 
-// #AccessLANBoundPrivilegesV2 stay local-only unless the Owner opts in:
-// server administration (admin), identity administration (identity),
-// secrets, vault and recovery. sign-in labels the identity provider's and the
+// #AccessLANBoundPrivilegesV2 carry ownerRemoteOptIn where they answer away
+// from home; the kits write it. The Access Gate does not read it: the exposure
+// says where a route answers, and person, device and group say to whom.
+// sign-in labels the identity provider's and the
 // forward-auth login's own surfaces at the identity origin; sign-in and away
 // enrollment need them on every enabled path, and the Access Gate classifies
 // the identity administration on the identity provider's host as identity.
@@ -2579,7 +2582,8 @@ _stackBrandAccentHexV1: {
 // identity: a request is allowed only for a Homelab account, directly or as
 // the subject an agent acts for, plus an enrolled device of that account
 // where the policy asks for one. User-tier routes default to remote-private;
-// privileged routes stay local-only unless the Owner sets ownerRemoteOptIn.
+// privileged routes ask for the enrolled device and, in a homelab used at home
+// and on the go, answer in both places.
 #ApplicationAudienceV1: {
 	schema:  "stackkit.application-audience/v1"
 	members: "owner" | "household"
@@ -2599,8 +2603,8 @@ _stackBrandAccentHexV1: {
 	// defaults to remote-private, and local-only is a mode the Owner chooses.
 	// Private remote access is for Homelab accounts only; reach without login
 	// is public by definition, which is never a default, so a route without
-	// login defaults to local-only. LAN-bound privileged routes stay
-	// local-only until the Owner sets ownerRemoteOptIn (below).
+	// login defaults to local-only. A privileged policy without
+	// ownerRemoteOptIn (below) is local-only; the kits write it.
 	exposure: "local-only" | "remote-private" | "public"
 	if authentication != "none" {
 		exposure: *"remote-private" | "local-only" | "public"
@@ -2615,9 +2619,9 @@ _stackBrandAccentHexV1: {
 	// human+device.
 	enrolledDeviceRequired: bool
 	ownerStepUpRequired:    bool | *false
-	// The Owner's explicit decision to reach a LAN-bound privileged route
-	// beyond the LAN listener. On a sign-in policy it opts the identity
-	// administration surface on that host in.
+	// Written by the kits on a privileged policy that answers away from home,
+	// and read in stored StackSpecs. Without it such a policy is local-only: the
+	// homelab whose person chose that. It decides nothing at the Access Gate.
 	ownerRemoteOptIn: bool | *false
 	// The Owner's explicit decision that the third-party apps of this service
 	// (the Immich app for Photos) reach it through the remote listener with a
@@ -2649,8 +2653,8 @@ _stackBrandAccentHexV1: {
 	}
 
 	// A sign-in surface performs the person's authentication itself; the
-	// Access Gate admits it on every enabled path and keeps the identity
-	// administration on its host LAN-bound (homelab identity target §8).
+	// Access Gate admits it on every enabled path and asks for an Owner's or
+	// admin's device for the identity administration on its host.
 	if privilege == "sign-in" {
 		authentication:      "human"
 		ownerStepUpRequired: false
@@ -9459,6 +9463,9 @@ _otlpTransportPostureV1: {
 #ResolvedPlan: {
 	#DataProfileRecordV1
 	dataProfile?: string
+	// The person chose a homelab without any path from outside
+	// (#PlacementIntent), whatever its domain.
+	homeOnly?: true
 	if dataProfile != _|_ if dataProfile == "full-local" {
 		sites: [...(#SiteSpec & {kind: "home"})]
 		bridge?: _|_

@@ -22,10 +22,10 @@ PyPI wheels, retaining their licenses/notices alongside this source:
 | joserfc 1.7.0 | `17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224` | BSD-3-Clause |
 
 The extension's imports target these private packages. No global package or
-`sys.path` is replaced. The immutable HA 2026.9.4 image supplies Jinja2 3.1.6 and
-cryptography 48.0.1; startup checks those versions. The extension manifest's
-requirements are emptied to prevent HA's online dependency installer. Upstream
-joserfc 1.7.0 requires cryptography >=45.0.1, satisfied by the pinned image.
+`sys.path` is replaced. The Home Assistant image supplies Jinja2 and cryptography;
+startup checks a minimum (3.1 and 45.0, what joserfc 1.7.0 requires), so an update
+of Home Assistant that brings newer ones keeps the sign-in. The extension manifest's
+requirements are emptied to prevent HA's online dependency installer.
 
 Primary sources:
 

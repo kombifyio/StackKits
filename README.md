@@ -52,10 +52,10 @@ same home network instead.
 
 The standard home-server default is Basement Kit with automatic remote access on
 `<base>.kombify.me` (no kombify account required — just one click on the
-verification link sent to your owner email). User-tier services are reachable
-privately away from home (`remote-private`, identity- and device-bound), while
-privileged routes (admin, identity, secrets, vault, recovery) stay LAN-bound
-unless you explicitly opt in. On a detected public VPS the full installer stops
+verification link sent to your owner email). Services, the password
+vault, administration and recovery are reachable privately away from home
+(`remote-private`) under the same rules as at home: the person, their registered
+device, the group and, where asked, the Owner's passkey. On a detected public VPS the full installer stops
 unless you provide an explicit domain or `STACKKIT_PLACEMENT=cloud`.
 
 | Zone | Addresses | What you get |

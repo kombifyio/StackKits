@@ -1,6 +1,6 @@
 package architecturev2renderer
 
-const cloudreveWorkloadRendererSchema = `stackkit.workload-bundle/v2|CloudreveWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:cloudreve|release:4.18.0|secret-material:not-included|site-url:declared-https-route`
+const cloudreveWorkloadRendererSchema = `stackkit.workload-bundle/v2|CloudreveWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:cloudreve|release:4.20.0|secret-material:not-included|site-url:declared-https-route`
 
 // cloudreveRequiredIngressAuth keeps every Files path behind the TinyAuth
 // gateway. Until the patched Files runtime is admitted
@@ -17,14 +17,15 @@ func requireCloudreveForwardAuthRoute(route *applicationDeliveryRoute, path stri
 
 const (
 	cloudreveWorkloadModuleID = "stackkits-cloudreve-runtime"
-	cloudreveImageRef         = "docker.io/cloudreve/cloudreve:4.18.0"
-	cloudreveImageDigest      = "sha256:f7a464100bf6325e9ba58cb2b0ee60f9a24c58fc2eb90647720bc4b8f3cddd9a"
+	cloudreveImageRef         = "docker.io/cloudreve/cloudreve:4.20.0"
+	cloudreveRelease          = "4.20.0"
+	cloudreveImageDigest      = "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"
 )
 
 func cloudreveWorkload() governedWorkload {
 	return governedWorkload{
 		kind: "CloudreveWorkloadBundle", name: "Cloudreve", slug: "cloudreve", workloadRef: "files",
-		release: "4.18.0", imageRef: cloudreveImageRef, imageDigest: cloudreveImageDigest, schema: cloudreveWorkloadRendererSchema,
+		release: cloudreveRelease, imageRef: cloudreveImageRef, imageDigest: cloudreveImageDigest, schema: cloudreveWorkloadRendererSchema,
 		endpoint:  governedWorkloadEndpoint{port: 5212, dataClasses: []string{"personal"}, ingressAuth: cloudreveRequiredIngressAuth},
 		routeRule: requireCloudreveForwardAuthRoute,
 		originEnv: "CR_SETTING_siteURL", originOptional: true, originUnsetAdmitted: true,

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -80,33 +81,30 @@ func (client TinyAuthZoneClient) paths(workspaceRoot string) (envPath, recordPat
 
 // LoadTinyAuthZoneClientBinding verifies a zone's record and environment and
 // returns the record. ErrTinyAuthZoneClientMissing means neither file exists;
-// anything else that does not verify fails closed.
+// ErrTinyAuthCustodyDamaged means this home's own custody does not verify.
+// Neither is ever used to sign in.
 func LoadTinyAuthZoneClientBinding(workspaceRoot string, client TinyAuthZoneClient) (TinyAuthZoneClientBinding, error) {
 	envPath, recordPath, envRel, err := client.paths(workspaceRoot)
 	if err != nil {
 		return TinyAuthZoneClientBinding{}, err
 	}
+	record, err := loadTinyAuthZoneClientBinding(workspaceRoot, client, envPath, recordPath, envRel)
+	if err != nil {
+		return TinyAuthZoneClientBinding{}, refuseForeignTinyAuthFiles(workspaceRoot, err, filepath.Dir(envPath), recordPath, envPath)
+	}
+	return record, nil
+}
+
+func loadTinyAuthZoneClientBinding(workspaceRoot string, client TinyAuthZoneClient, envPath, recordPath, envRel string) (TinyAuthZoneClientBinding, error) {
 	raw, err := os.ReadFile(recordPath) //nolint:gosec // governed custody path
 	if errors.Is(err, os.ErrNotExist) {
 		if _, statErr := os.Lstat(envPath); errors.Is(statErr, os.ErrNotExist) {
 			return TinyAuthZoneClientBinding{}, ErrTinyAuthZoneClientMissing
 		}
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth environment has no binding record")
+		return TinyAuthZoneClientBinding{}, tinyAuthCustodyDamage("localevidence: owned-zone TinyAuth environment has no binding record")
 	}
 	if err != nil {
 		return TinyAuthZoneClientBinding{}, fmt.Errorf("localevidence: read owned-zone TinyAuth binding: %w", err)
-	}
-	if err := requirePrivateRuntimeFile(recordPath); err != nil {
-		return TinyAuthZoneClientBinding{}, err
-	}
-	var record TinyAuthZoneClientBinding
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&record); err != nil {
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth binding is malformed")
-	}
-	if canonical, err := json.MarshalIndent(record, "", "  "); err != nil || !bytes.Equal(raw, canonical) {
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth binding is not canonical")
 	}
 	owner, err := LoadOwnerCustody(workspaceRoot)
 	if err != nil {
@@ -116,23 +114,41 @@ func LoadTinyAuthZoneClientBinding(workspaceRoot string, client TinyAuthZoneClie
 	if err != nil {
 		return TinyAuthZoneClientBinding{}, err
 	}
+	if tinyAuthRecordOfAnother(raw, owner) {
+		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth binding belongs to another owner")
+	}
+	var record TinyAuthZoneClientBinding
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&record); err != nil {
+		return TinyAuthZoneClientBinding{}, tinyAuthCustodyDamage("localevidence: owned-zone TinyAuth binding is malformed")
+	}
+	if canonical, err := json.MarshalIndent(record, "", "  "); err != nil || !bytes.Equal(raw, canonical) {
+		return TinyAuthZoneClientBinding{}, tinyAuthCustodyDamage("localevidence: owned-zone TinyAuth binding is not canonical")
+	}
 	if record.APIVersion != TinyAuthZoneClientBindingAPIVersion || record.Kind != "TinyAuthZoneClientBinding" ||
 		record.OwnerRef != owner.OwnerRef || record.KeyID != owner.KeyID ||
 		record.ClientID != client.ClientID || record.CallbackURL != client.CallbackURL ||
 		(record.State != TinyAuthZoneClientPending && record.State != TinyAuthZoneClientBound) ||
 		record.BoundAt.IsZero() || record.BoundAt.Location() != time.UTC {
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth binding is not bound to established custody")
+		return TinyAuthZoneClientBinding{}, tinyAuthCustodyDamage("localevidence: owned-zone TinyAuth binding is not bound to established custody")
 	}
 	signature, err := base64.RawStdEncoding.Strict().DecodeString(record.Signature)
 	signingBytes, signingErr := tinyAuthZoneSigningBytes(record)
 	if err != nil || signingErr != nil || len(signature) != ed25519.SignatureSize ||
 		!ed25519.Verify(key.Public(), signingBytes, signature) {
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: owned-zone TinyAuth binding signature does not verify")
+		return TinyAuthZoneClientBinding{}, tinyAuthCustodyDamage("localevidence: owned-zone TinyAuth binding signature does not verify")
 	}
-	env, err := os.ReadFile(envPath) //nolint:gosec // governed custody path
-	if err != nil || requirePrivateRuntimeFile(envPath) != nil ||
-		record.EnvMAC != basementRuntimeFileMAC(key, envRel, env) || !validTinyAuthZoneEnvironment(env, client) {
-		return TinyAuthZoneClientBinding{}, errors.New("localevidence: private owned-zone TinyAuth environment does not verify")
+	const damage = tinyAuthCustodyDamage("localevidence: private owned-zone TinyAuth environment does not verify")
+	env, err := readTinyAuthEnvironment(envPath, damage)
+	if err != nil {
+		return TinyAuthZoneClientBinding{}, err
+	}
+	if record.EnvMAC != basementRuntimeFileMAC(key, envRel, env) || !validTinyAuthZoneEnvironment(env, client) {
+		return TinyAuthZoneClientBinding{}, damage
+	}
+	if requirePrivateRuntimeFile(recordPath) != nil || requirePrivateRuntimeFile(envPath) != nil {
+		return TinyAuthZoneClientBinding{}, ErrTinyAuthCustodyNotPrivate
 	}
 	return record, nil
 }
@@ -140,14 +156,35 @@ func LoadTinyAuthZoneClientBinding(workspaceRoot string, client TinyAuthZoneClie
 // PrepareTinyAuthZoneClientCustody gives every declared zone without custody
 // a pending environment, so its TinyAuth (whose env_file is required) starts
 // and refuses every sign-in until realization binds the issued secret.
-// Existing custody must verify; it is never overwritten here.
+// Custody that verifies is never overwritten here; files that are only not
+// private get their mode back. Damaged custody of this home is renewed by
+// realization, once Pocket ID answers. Until then its environment stays when it
+// is exactly what would be written here except for the secret, as after a
+// rollout cut off between the two files: a secret Pocket ID did not issue signs
+// nobody in. Any other environment is replaced by a pending one.
 func PrepareTinyAuthZoneClientCustody(workspaceRoot string, clients []TinyAuthZoneClient) error {
 	for _, client := range clients {
 		_, err := LoadTinyAuthZoneClientBinding(workspaceRoot, client)
 		if err == nil {
 			continue
 		}
-		if !errors.Is(err, ErrTinyAuthZoneClientMissing) {
+		if errors.Is(err, ErrTinyAuthCustodyNotPrivate) {
+			slog.Warn("the sign-in custody of an additional domain was readable for other accounts; its mode is 0600 again and the client is kept", "client", client.ClientID)
+			if err := makeTinyAuthZoneClientPrivate(workspaceRoot, client); err != nil {
+				return err
+			}
+			continue
+		}
+		if errors.Is(err, ErrTinyAuthCustodyDamaged) {
+			usable, usableErr := tinyAuthZoneEnvironmentUsable(workspaceRoot, client)
+			if usableErr != nil {
+				return usableErr
+			}
+			if usable {
+				continue
+			}
+			slog.Warn("the damaged sign-in custody of an additional domain is replaced; its client is registered again", "client", client.ClientID, "reason", err)
+		} else if !errors.Is(err, ErrTinyAuthZoneClientMissing) {
 			return err
 		}
 		random := make([]byte, 36)
@@ -159,6 +196,37 @@ func PrepareTinyAuthZoneClientCustody(workspaceRoot string, clients []TinyAuthZo
 		}
 	}
 	return nil
+}
+
+func makeTinyAuthZoneClientPrivate(workspaceRoot string, client TinyAuthZoneClient) error {
+	envPath, recordPath, _, err := client.paths(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	return makeTinyAuthFilesPrivate(workspaceRoot,
+		tinyAuthZoneCustodyRelDir+"/"+filepath.Base(envPath), tinyAuthZoneCustodyRelDir+"/"+filepath.Base(recordPath))
+}
+
+// tinyAuthZoneEnvironmentUsable reports an environment of damaged custody that
+// differs from the one written here in nothing but its secret.
+func tinyAuthZoneEnvironmentUsable(workspaceRoot string, client TinyAuthZoneClient) (bool, error) {
+	envPath, _, _, err := client.paths(workspaceRoot)
+	if err != nil {
+		return false, err
+	}
+	raw, err := readTinyAuthEnvironment(envPath, "")
+	if errors.Is(err, ErrTinyAuthCustodyDamaged) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	expiry, err := basementTinyAuthSessionExpiry(workspaceRoot)
+	if err != nil {
+		return false, err
+	}
+	return requirePrivateRuntimeFile(envPath) == nil && validTinyAuthZoneEnvironment(raw, client) &&
+		bytes.HasSuffix(raw, []byte("\nTINYAUTH_AUTH_SESSIONEXPIRY="+strconv.Itoa(expiry)+"\n")), nil
 }
 
 // BindTinyAuthZoneClientSecret records the secret Pocket ID issued for the
@@ -203,7 +271,7 @@ func writeTinyAuthZoneClientCustody(workspaceRoot string, client TinyAuthZoneCli
 		return fmt.Errorf("localevidence: encode owned-zone TinyAuth binding: %w", err)
 	}
 	// The record is written last: an interrupted write leaves an environment
-	// whose MAC no record carries, which fails closed until rewritten here.
+	// whose MAC no record carries, which is damaged custody until rewritten here.
 	for _, file := range []struct {
 		path    string
 		content []byte

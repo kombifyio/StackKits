@@ -51,7 +51,7 @@ var nativeDockerNoImageHealthcheck = map[string]map[string]bool{
 	"stackkits-searxng-runtime":     {"searxng": true},
 	"stackkits-roundcube-runtime":   {"roundcube": true},
 	"stackkits-euro-office-runtime": {"euro-office": true},
-	// cloudreve 4.18.0, navidrome 0.64.2, audiobookshelf 2.36.1, tika
+	// cloudreve 4.20.0, navidrome 0.64.2, audiobookshelf 2.36.1, tika
 	// 4.0.0-1, docling-serve-cpu v1.35.0,
 	// embyserver 4.10.0.40: no HEALTHCHECK; health is the catalog's HTTP probe. esphome 2026.9.0
 	// declares one (curl /version), so its container renders `wait`.

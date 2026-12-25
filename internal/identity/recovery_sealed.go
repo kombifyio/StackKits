@@ -37,14 +37,18 @@ import (
 const (
 	RecoveryEnvelopeSchema    = "stackkit.recovery-envelope/v1"
 	RecoveryEnvelopeAlgorithm = "ECDH-P256+HKDF-SHA256+A256GCM"
+	// RecoveryLinkEnvelopeSchema is the envelope of a passkey registration link;
+	// it names no setup.
+	RecoveryLinkEnvelopeSchema = "stackkit.recovery-link-envelope/v1"
 )
 
-// RecoveryEnvelope carries the recovery key and code encrypted to one browser.
+// RecoveryEnvelope carries the recovery key and code, or the passkey
+// registration link of a finished recovery, encrypted to one browser.
 // Every field is base64url without padding except the names and the setup ID.
 type RecoveryEnvelope struct {
 	Schema       string `json:"schema"`
 	Algorithm    string `json:"algorithm"`
-	SetupID      string `json:"setupId"`
+	SetupID      string `json:"setupId,omitempty"`
 	EphemeralKey string `json:"ephemeralKey"`
 	Nonce        string `json:"nonce"`
 	Ciphertext   string `json:"ciphertext"`
@@ -67,6 +71,26 @@ func ParseRecoveryEnvelopeKey(encoded string) (*ecdh.PublicKey, error) {
 // sealRecoverySecrets encrypts the recovery key and code and the confirmation
 // token to key.
 func sealRecoverySecrets(key *ecdh.PublicKey, secrets RecoverySecrets, confirmation string) (RecoveryEnvelope, error) {
+	return sealRecoveryEnvelope(key, RecoveryEnvelopeSchema, RecoverySetupID(secrets.Recipient), struct {
+		RecoveryKey  string `json:"recoveryKey"`
+		RecoveryCode string `json:"recoveryCode"`
+		Confirmation string `json:"confirmation"`
+	}{secrets.RecoveryKey, secrets.RecoveryCode, confirmation})
+}
+
+// sealRecoveryLink encrypts the passkey registration link to key.
+func sealRecoveryLink(key *ecdh.PublicKey, link RecoveryPasskeyLink) (RecoveryEnvelope, error) {
+	return sealRecoveryEnvelope(key, RecoveryLinkEnvelopeSchema, "", link)
+}
+
+// RecoveryLinkProofID is the ID the device proof of a finishing recovery
+// carries: the digest of the one-time key the link is sealed to.
+func RecoveryLinkProofID(linkKey string) string {
+	digest := sha256.Sum256([]byte("stackkit-recovery-link/v1\x00" + linkKey))
+	return base64.RawURLEncoding.EncodeToString(digest[:])
+}
+
+func sealRecoveryEnvelope(key *ecdh.PublicKey, schema, setupID string, content any) (RecoveryEnvelope, error) {
 	ephemeral, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
 		return RecoveryEnvelope{}, err
@@ -77,7 +101,7 @@ func sealRecoverySecrets(key *ecdh.PublicKey, secrets RecoverySecrets, confirmat
 	}
 	defer clear(shared)
 	sender := ephemeral.PublicKey().Bytes()
-	secret, err := hkdf.Key(sha256.New, shared, append(append([]byte{}, sender...), key.Bytes()...), RecoveryEnvelopeSchema, 32)
+	secret, err := hkdf.Key(sha256.New, shared, append(append([]byte{}, sender...), key.Bytes()...), schema, 32)
 	if err != nil {
 		return RecoveryEnvelope{}, err
 	}
@@ -94,21 +118,16 @@ func sealRecoverySecrets(key *ecdh.PublicKey, secrets RecoverySecrets, confirmat
 	if _, err := rand.Read(nonce); err != nil {
 		return RecoveryEnvelope{}, err
 	}
-	plain, err := json.Marshal(struct {
-		RecoveryKey  string `json:"recoveryKey"`
-		RecoveryCode string `json:"recoveryCode"`
-		Confirmation string `json:"confirmation"`
-	}{secrets.RecoveryKey, secrets.RecoveryCode, confirmation})
+	plain, err := json.Marshal(content)
 	if err != nil {
 		return RecoveryEnvelope{}, err
 	}
 	defer clear(plain)
-	setupID := RecoverySetupID(secrets.Recipient)
 	encode := base64.RawURLEncoding.EncodeToString
 	return RecoveryEnvelope{
-		Schema: RecoveryEnvelopeSchema, Algorithm: RecoveryEnvelopeAlgorithm, SetupID: setupID,
+		Schema: schema, Algorithm: RecoveryEnvelopeAlgorithm, SetupID: setupID,
 		EphemeralKey: encode(sender), Nonce: encode(nonce),
-		Ciphertext: encode(sealer.Seal(nil, nonce, plain, []byte(RecoveryEnvelopeSchema+"\n"+setupID))),
+		Ciphertext: encode(sealer.Seal(nil, nonce, plain, []byte(schema+"\n"+setupID))),
 	}, nil
 }
 

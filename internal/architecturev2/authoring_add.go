@@ -2,6 +2,7 @@ package architecturev2
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -40,7 +41,15 @@ func (s *Service) MaterializeUseCaseChange(raw []byte, slug string, change UseCa
 		return s.configureRetainedUseCase(spec, slug, entry, change)
 	}
 	if !add {
-		return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("use case %q is not selected; add it explicitly first", slug), nil)
+		// The add command can follow only for a use case this kit offers.
+		choice := ChoiceError{Problem: ChoiceNotSelected, Kit: string(current.KitProfile), Subjects: []string{slug},
+			NoDefault: withoutDefault([]string{slug}, s.authority.workloadsByID, nil)}
+		message := choice.Error()
+		groups := pickerWorkloadGroups(s.authority.definitions[current.KitProfile])
+		if !slices.Contains(slices.Concat(groups["required"], groups["defaults"], groups["optional"]), slug) {
+			choice = ChoiceError{Problem: ChoiceUnknownUseCase, Kit: string(current.KitProfile), Value: slug}
+		}
+		return StackSpecValidation{}, resolveError(ErrInvalidStackSpec, message, &choice)
 	}
 	definition := s.authority.definitions[current.KitProfile]
 	overrides := AuthoringOverrides{

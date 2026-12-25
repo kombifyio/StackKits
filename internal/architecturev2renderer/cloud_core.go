@@ -149,7 +149,7 @@ services:
       - /bin/sh
       - -ec
       - |
-        printf '%s\n' '<!doctype html><title>StackKit Cloud Hub</title><h1>StackKit Cloud</h1><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}">PocketID</a></li><li><a href="https://auth.{{STACKKIT_DOMAIN}}">TinyAuth</a></li></ul>' > /usr/share/nginx/html/index.html
+        printf '%s\n' '<!doctype html><title>StackKit Cloud Hub</title><h1>StackKit Cloud</h1><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}/settings/admin/users">People and groups</a></li></ul>' > /usr/share/nginx/html/index.html
         printf '%s\n' '{"status":"ok","service":"cloud-hub"}' > /usr/share/nginx/html/healthz
         exec nginx -g 'daemon off;'
     ports: ["127.0.0.1:8081:80"]

@@ -129,7 +129,7 @@ Whoever wants stepwise control installs the CLI and drives the verbs (P2); this 
 5. `stackkit init basement-kit --catalog-defaults --non-interactive --owner-source=local --owner-email <collected-email>` with the collected `--domain`, `--name`, `--owner-username`, `--use-case`, then `stackkit validate`. Empty use-case input is passed explicitly so it cannot become the default application set.
 6. Bootstraps the container runtime (Docker via get.docker.com when missing, docker group activated for non-root runs). Native `stackkit prepare` only checks prerequisites; the full installer owns bootstrap.
 7. Builds the local FROM-scratch `stackkit-server:local` image with the host CA bundle, falling back to the registry image when Docker or the binary is unavailable.
-8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change. A non-root Basement run with passwordless sudo resolves the plan and applies it as that same root, keeping the installer's environment with `sudo --preserve-env=<names>` (Ubuntu 26.04 sudo-rs ignores bare `sudo -E`), then restores workspace ownership. Without passwordless sudo the installer tells the operator to re-run as root. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
+8. `stackkit host preflight` admits the host read-only; in `auto` mode `stackkit host remediate --auto-reversible --yes` applies undoable fixes (bounded container logs, swap) and re-measures (`STACKKIT_REMEDIATE=0` opts out; a failed fix never stops the install). Then `stackkit generate` and one `stackkit apply --auto-approve`. Apply configures host firewall, sshd and fail2ban, which only root can change. A non-root Basement run with sudo resolves the plan and applies it as that same root, keeping the installer's environment with `sudo --preserve-env=<names>` (Ubuntu 26.04 sudo-rs ignores bare `sudo -E`), then restores workspace ownership. When sudo has forgotten the password, the installer asks for it again on the terminal before the next step that needs root and waits there; it keeps no background process. Without a terminal, without sudo or with an account that may not use sudo it stops before that step and says what to do. With `STACKKIT_SKIP_APPLY=1` it does not ask and resolves the plan as the invoking user. Ports below 1024 are read from the kernel socket table when a non-root bind probe is refused. If the host has less RAM than the services reserve, `generate` names the amount and the remedy. The ResolvedPlan owns execution order, so no platform-app stage exists.
 9. `stackkit verify` runs before the journal completes; for remote installs reach is enabled and verified HTTPS is awaited before the homelab address and one-time Owner passkey link print (with no shell commands on the default success path). A refused host exits 3 untouched; a failed rollout exits non-zero and names the next step in plain words.
 
 Important environment variables (each pre-seeds one decision):
@@ -274,18 +274,22 @@ workspace, even with `--purge --force`. Resolve the reported resource within
 its approved ownership scope, then rerun the same command and data policy.
 
 Whole-install removal does not support `--json` or `--terminal-evidence-json`.
-For a single applied Architecture v2 workload, use its exact workload, Site,
-node and execution-channel refs from the applied plan, in its workspace:
+For a single applied Architecture v2 workload, use its exact workload ref in the
+workspace of the server that runs it:
 
 ```bash
-stackkit remove --workload "$WORKLOAD_REF" \
-  --local-site "$SITE_REF" --local-node "$NODE_REF" \
-  --local-execution-channel "$CHANNEL_REF" --auto-approve --json
+stackkit remove --workload "$WORKLOAD_REF" --auto-approve --json
 ```
+
+The command removes the workload on the server it runs on. `--local-site`,
+`--local-node` and `--local-execution-channel` belong together; a caller that
+passes them must name exactly this server.
 
 Here `--auto-approve` explicitly consents to removing that workload. This
 targeted path also retains application volumes by default; add `--delete-data` only
-to explicitly delete data volumes owned by that exact applied workload. It
+to explicitly delete data volumes owned by that exact applied workload, together
+with the copies an earlier update or restore kept of them. Selecting the workload
+again and running generate and apply starts it with the data that was retained. It
 requires the existing applied plan/generation/Apply authority and does not
 grant permission to remove unrelated workloads or provisioned servers.
 
@@ -349,7 +353,7 @@ stackkit verify --http --json
 
 `stackkit prepare` inspects local host prerequisites (no Docker install, no package changes); run it on the target through the owner-managed channel. Module-local capacity admission uses the attested Inventory and ResolvedPlan. A non-root user needs Docker group access before apply (`sudo usermod -aG docker $USER` and re-login) or lets the full installer activate it.
 
-The separate Linux-target CLI command sets `STACKKIT_PREPARE_HOST=1` to install a missing Docker runtime and require a reachable local daemon and Compose before it finishes, including in `STACKKIT_CLI_ONLY=1` mode. Run it on the target as root or with non-interactive sudo and Docker socket access. Without that opt-in the core installer installs only the toolchain and catalog; native `prepare` remains read-only. Download failures stop before any Docker installer runs.
+The separate Linux-target CLI command sets `STACKKIT_PREPARE_HOST=1` to install a missing Docker runtime and require a reachable local daemon and Compose before it finishes, including in `STACKKIT_CLI_ONLY=1` mode. Run it on the target as root or with sudo and Docker socket access; without a terminal sudo must work without a password. Without that opt-in the core installer installs only the toolchain and catalog; native `prepare` remains read-only. Download failures stop before any Docker installer runs.
 
 The shared installer accepts kit arguments (`sh -s -- basement-kit`, `sh -s -- all`); `all` installs definitions and is not a kit slug for `init`. Modern definitions can be authored and inspected through the admitted standalone preview path; Modern multi-site apply stays Homelab-owned.
 

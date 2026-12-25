@@ -509,11 +509,15 @@
       "group": "reference",
       "usage": "stackkit advanced restore-drill run [flags]",
       "short": "Stage and verify a restore of a backup anchor without activation",
-      "description": "Run a native v2 restore drill as an Advanced operation.\n\nThe drill is admitted only with an offline-verified capability that allows\nrestore.drill, the local Owner-approved issuer trust, and explicit\n--owner-approve. It verifies the current runtime, creates a new snapshot\nanchor (or validates --anchor in local custody), stages a restore of that\nanchor, verifies the staged tree, removes the staging area, and verifies that\nthe live runtime is unchanged. Staged data is never activated.",
+      "description": "Run a native v2 restore drill as an Advanced operation.\n\nThe drill is admitted only with an offline-verified capability that allows\nrestore.drill, the local Owner-approved issuer trust, and explicit\n--owner-approve. It verifies the current runtime, creates a new snapshot\nanchor (or validates --anchor in local custody), checks that the restored copy\nfits, stages a restore of that anchor, verifies the staged tree, removes the\nstaging area, and verifies that the live runtime is unchanged. Staged data is\nnever activated. A drill that fails leaves no copy and no open restore; what a\nkilled one left is removed by the next drill or backup run.\n\nThe Cloud server of a Modern Homelab holds no Owner key and takes no\ncapability. It drills one of its own backups with the approval Home signed for\nit (\"stackkit fleet authorize-member-restore-drill\"): --home-authorization\ntogether with the same --anchor and --operation-id.",
       "runnable": true,
       "examples": [
         {
           "command": "stackkit advanced restore-drill run --capability capability.json --owner-approve --json"
+        },
+        {
+          "command": "stackkit advanced restore-drill run --home-authorization member-restore-drill.json \\\n  --anchor sha256:... --operation-id nightly-drill-1 --owner-approve --json",
+          "description": "On the Cloud server of a Modern Homelab"
         }
       ],
       "flags": [
@@ -527,6 +531,12 @@
           "name": "capability",
           "type": "string",
           "description": "Path to a canonical stackkit.advanced-capability/v1 file that allows restore.drill",
+          "required": false
+        },
+        {
+          "name": "home-authorization",
+          "type": "string",
+          "description": "On a Cloud member: path to Home's signed approval of exactly this drill",
           "required": false
         },
         {
@@ -6683,6 +6693,7 @@
       "subcommands": [
         "stackkit fleet admit-member",
         "stackkit fleet authorize-member-removal",
+        "stackkit fleet authorize-member-restore-drill",
         "stackkit fleet certify-member-key",
         "stackkit fleet import-member-key",
         "stackkit fleet join",
@@ -6791,6 +6802,62 @@
           "name": "workload",
           "type": "string",
           "description": "Exact workload ref of the application to remove",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit fleet authorize-member-restore-drill",
+      "name": "authorize-member-restore-drill",
+      "parent": "stackkit fleet",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit fleet authorize-member-restore-drill [flags]",
+      "short": "Owner-sign one restore drill of a Cloud member's own backup",
+      "description": "Sign, on the Foundation Node, Home's approval of one restore drill on a\nCloud member.\n\nThe member holds no Owner key and no Advanced trust. Home verifies the\nrestore.drill capability against its own Owner-approved trust and signs a grant\nfor exactly this member, the plan Home last admitted it under, one drill ID and\none snapshot anchor of the member's own backup. The grant is valid for 15\nminutes and never longer than the capability. The member runs\n\"stackkit advanced restore-drill run --home-authorization <grant>\" and verifies\nit against the Home key it pinned at fleet join. Home gains no access to the\nmember's backup and the member no right on Home.\n\nRefusals: member_restore_drill_not_admitted, member_not_confirmed (not\nconfirmed at home yet), member_revoked, member_key_pinned.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit fleet authorize-member-restore-drill --node cloud-edge --capability capability.json \\\n  --anchor sha256:... --operation-id nightly-drill-1 --owner-approve --output member-restore-drill.json",
+          "description": "On the Foundation Node; relay member-restore-drill.json to the Cloud host"
+        }
+      ],
+      "flags": [
+        {
+          "name": "anchor",
+          "type": "string",
+          "description": "sha256 snapshot-anchor ID of the member's backup, from its backup status",
+          "required": false
+        },
+        {
+          "name": "capability",
+          "type": "string",
+          "description": "Path to a canonical stackkit.advanced-capability/v1 file that allows restore.drill",
+          "required": false
+        },
+        {
+          "name": "node",
+          "type": "string",
+          "description": "Member node ID the drill runs on",
+          "required": false
+        },
+        {
+          "name": "operation-id",
+          "type": "string",
+          "description": "Lowercase drill ID the member uses (8-100 characters)",
+          "required": false
+        },
+        {
+          "name": "output",
+          "type": "string",
+          "description": "Workspace-confined grant output (default .stackkit/fleet/member-restore-drills/<node>.json)",
+          "required": false
+        },
+        {
+          "name": "owner-approve",
+          "type": "bool",
+          "description": "Explicitly approve the member's drill",
           "required": false
         }
       ],
@@ -7946,7 +8013,7 @@
       "group": "reference",
       "usage": "stackkit host ssh apply [flags]",
       "short": "Apply a sealed SSH CA trust, revocation or host certificate delivery from stdin",
-      "description": "Read one sealed ssh-ca-trust, ssh-ca-revoke or ssh-host-certificate envelope on\nstdin, signed by the pinned delivering authority, and apply it to this server's\nsshd:\n\n  - ssh-ca-trust installs the owner's user CA keys as TrustedUserCAKeys\n    (/etc/ssh/stackkit/trusted_user_ca_keys) and one AuthorizedPrincipalsFile\n    per local user (/etc/ssh/stackkit/principals/<user>). Root is never a\n    target. An empty key list revokes like ssh-ca-revoke.\n  - ssh-ca-revoke removes that trust. Revocations take effect at once and are\n    never rolled back; one sshd cannot reload for is recorded as cleanup\n    pending and finished by 'host security repair'.\n  - ssh-host-certificate installs a host certificate beside the host key it\n    certifies, only if it names every --host-name (default: the system\n    hostname) and is currently valid.\n\nsshd is reloaded only after 'sshd -t' accepts the new configuration. A failed\nobserve grant is reported separately and does not undo valid admin CA trust.\nThe desired state is recorded in owner custody, so\n'host security verify' reports drift and 'host security repair' reinstalls it.",
+      "description": "Read one sealed ssh-ca-trust, ssh-ca-revoke or ssh-host-certificate envelope on\nstdin, signed by the pinned delivering authority, and apply it to this server's\nsshd:\n\n  - ssh-ca-trust installs the owner's user CA keys as TrustedUserCAKeys\n    (/etc/ssh/stackkit/trusted_user_ca_keys) and one AuthorizedPrincipalsFile\n    per local user (/etc/ssh/stackkit/principals/<user>). Root is never a\n    target. An empty key list revokes like ssh-ca-revoke.\n  - ssh-ca-revoke removes that trust. Revocations take effect at once and are\n    never rolled back; one sshd cannot reload for is recorded as cleanup\n    pending and finished by 'host security repair'.\n  - ssh-host-certificate installs a host certificate beside the host key it\n    certifies, only if it names every --host-name (default: the system\n    hostname) and is currently valid.\n\nsshd is reloaded only after 'sshd -t' accepts the new configuration. A failed\nobserve or operate grant is reported separately and does not undo valid admin\nCA trust.\nThe desired state is recorded in owner custody, so\n'host security verify' reports drift and 'host security repair' reinstalls it.",
       "runnable": true,
       "examples": [
         {
@@ -9731,7 +9798,7 @@
       "group": "reference",
       "usage": "stackkit kit upgrade [flags]",
       "short": "Resolve and install a verified StackKit release",
-      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. A failed target transaction\ncan restore and verify the prior executor only before target Apply is admitted.\nAfter Apply, prior-runtime restart is blocked until verified prior-data\nactivation exists; isolated Kopia staging alone does not authorize it.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\n--recover does the same for one named operation; with --forward it finishes\nthe operation, and with --to it does so with a newer verified release.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
+      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
       "runnable": true,
       "examples": [
         {
@@ -9787,7 +9854,7 @@
         {
           "name": "owner-approve",
           "type": "bool",
-          "description": "Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval.",
+          "description": "Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval. With --recover: approve that data written since the restore point is discarded.",
           "required": false
         },
         {
@@ -11343,6 +11410,7 @@
         "stackkit reach registration domain",
         "stackkit reach registration enroll",
         "stackkit reach registration remove",
+        "stackkit reach registration request",
         "stackkit reach registration set"
       ]
     },
@@ -11414,6 +11482,12 @@
           "required": false
         },
         {
+          "name": "enrollment-id",
+          "type": "string",
+          "description": "Finish the enrollment a signed-in kombify account confirmed (see 'reach registration request'); no mail is sent",
+          "required": false
+        },
+        {
           "name": "json",
           "type": "bool",
           "description": "Emit JSON",
@@ -11461,9 +11535,50 @@
       "examples": [],
       "flags": [
         {
+          "name": "api",
+          "type": "string",
+          "default": "https://kombify.me/_kombify/api/v1",
+          "description": "kombify Me API root for --enrollment-id",
+          "required": false
+        },
+        {
+          "name": "enrollment-id",
+          "type": "string",
+          "description": "Revoke this enrollment with the enrollment key alone, without a stored registration",
+          "required": false
+        },
+        {
           "name": "local-only",
           "type": "bool",
           "description": "Delete only local custody files without revoking the enrollment at kombify Me",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit reach registration request",
+      "name": "request",
+      "parent": "stackkit reach registration",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit reach registration request [flags]",
+      "short": "Print a signed enrollment proof for a signed-in kombify account to confirm",
+      "description": "Creates this homelab's Ed25519 enrollment key in Owner custody when it does not exist yet and prints a single-use proof as JSON. A client signed in to the kombify account with the same verified email posts it unchanged to /v1/subdomains/auth/register; 'reach registration enroll --enrollment-id <id>' then finishes on this homelab. The proof holds no secret.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "api",
+          "type": "string",
+          "default": "https://kombify.me/_kombify/api/v1",
+          "description": "kombify Me API root",
+          "required": false
+        },
+        {
+          "name": "email",
+          "type": "string",
+          "description": "Verified email address of the kombify account",
           "required": false
         }
       ],
@@ -13503,7 +13618,7 @@
       "group": "care",
       "usage": "stackkit upgrade [flags]",
       "short": "Resolve and install a verified StackKit release",
-      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. A failed target transaction\ncan restore and verify the prior executor only before target Apply is admitted.\nAfter Apply, prior-runtime restart is blocked until verified prior-data\nactivation exists; isolated Kopia staging alone does not authorize it.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\n--recover does the same for one named operation; with --forward it finishes\nthe operation, and with --to it does so with a newer verified release.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
+      "description": "Resolve a public StackKit release from GitHub, verify its archive,\nSPDX SBOM, GitHub OIDC/Sigstore attestation, and cached trusted root, then\natomically install it under .stackkit/releases/.\n\nWith --dry-run it generates the verified target only in a bounded shadow\nworkspace and reports a canonical plan/artifact diff. Without --dry-run it\nfirst inspects that target, creates a native Kopia snapshot plus an\nowner-signed executor-state recovery checkpoint, stages and verifies the\nrollback data without activating it, and only then installs and executes the\nexact target generate/apply/verify transaction. When the target fails, the home\nreturns by itself to the prior release. After target Apply the data from before\nthe upgrade is copied back and read back first, so the prior release never opens\ndata the target may have changed; what was written after the restore point is\ndiscarded. Data of applications installed through the Marketplace stays as it\nis. A return that cannot start changes nothing, and the same command finishes\nthe target instead. Once a return has begun, the home stays stopped until it is\ncomplete; the same command or --recover finishes it. A target that passed its\nchecks is never returned: if only the end of the upgrade is missing, the same\ncommand or --recover completes it and applies nothing.\nRun the same command again to finish an interrupted upgrade: before target\nApply it is taken back and starts afresh, after it the exact signed target\nApply and Verify run again, or those of a newer requested release.\nA return that was itself interrupted is finished as a return, and the command\nends there: start the upgrade again when you want it.\n--recover returns one named operation to the prior release. After target Apply\nthat puts the data from the restore point back and discards what was written\nsince, so it needs --owner-approve and names the time of the restore point. It\nfirst asks the target whether it works: one that passes its checks is kept, and\none that cannot be asked changes nothing. With --forward recovery\nfinishes the operation instead, and with --to it does so with a newer verified\nrelease. A return that has begun cannot go forward any more.\nA completed target commit keeps its success proof for explicit finalization.\nFresh upgrades require support in the embedded CUE Kit policy, and a kit whose\npolicy requires Owner approval upgrades only with --owner-approve (--dry-run\nneeds none); recovery of an existing operation follows its signed journal and\ncheckpoint.",
       "runnable": true,
       "examples": [
         {
@@ -13559,7 +13674,7 @@
         {
           "name": "owner-approve",
           "type": "bool",
-          "description": "Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval.",
+          "description": "Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval. With --recover: approve that data written since the restore point is discarded.",
           "required": false
         },
         {
@@ -13794,7 +13909,7 @@
       "group": "reference",
       "usage": "stackkit use-cases list [flags]",
       "short": "Compare recommended applications, alternatives and optional add-ons",
-      "description": "Read the bundled catalog without inspecting a host or changing a StackSpec.\nRecommendations follow each workload's default. Kit policy filters workloads.\nResolve and verify a particular selection separately to check its prerequisites.",
+      "description": "Read the bundled catalog without inspecting a host or changing a StackSpec.\nRecommendations follow each workload's default. For a use case without one,\nname an application with --alternative <app> or choose one of its add-ons.\nKit policy filters workloads.\nResolve and verify a particular selection separately to check its prerequisites.",
       "runnable": true,
       "examples": [
         {
@@ -14424,10 +14539,16 @@
       "group": "care",
       "usage": "stackkit user owner migrate-domain [flags]",
       "short": "Prepare the owner-approved identity domain migration (home to lab.home, or lab.home to a public id.<name>)",
-      "description": "Preserve the existing owner, CA, service secrets and users while migrating Basement intent and runtime custody from home to lab.home. Preserve the prior-release CLI, packaged tools and provider mirror before using an isolated target CLI for this command. --quiesce-runtime authorizes the command to capture the exact source Core container identities, converge the identity callback while PocketID is available, then gracefully stop and remove only those containers without deleting volumes, networks or images. Use the prior CLI for generate, apply and verify, then use the target CLI for upgrade --to <exact-release>. The upgrade checkpoint covers the migrated prior release on lab.home; this command creates no original-domain rollback checkpoint. The v0.47.4 bridge awaits real-host qualification. After rollout, enroll client DNS and new passkeys at id.lab.home.",
+      "description": "Preserve the existing owner, CA, service secrets and users while migrating Basement intent and runtime custody from home to lab.home. Preserve the prior-release CLI, packaged tools and provider mirror before using an isolated target CLI for this command. --quiesce-runtime authorizes the command to capture the exact source Core container identities, converge the identity callback while PocketID is available, then gracefully stop and remove only those containers without deleting volumes, networks or images. Use the prior CLI for generate, apply and verify, then use the target CLI for upgrade --to <exact-release>. The upgrade checkpoint covers the migrated prior release on lab.home; this command creates no original-domain rollback checkpoint. The v0.47.4 bridge awaits real-host qualification. After rollout, enroll client DNS and new passkeys at id.lab.home. While a change is not finished, apply, upgrade and rollback are refused. Repeat this command to finish it, also when the containers or the setup file changed in between, or give it up with --abort, which needs no running container. A change that is already made cannot be given up.",
       "runnable": true,
       "examples": [],
       "flags": [
+        {
+          "name": "abort",
+          "type": "bool",
+          "description": "Give up a change that is not finished: the homelab names its domain from before again",
+          "required": false
+        },
         {
           "name": "owner-approve",
           "type": "bool",
@@ -15001,6 +15122,12 @@
         }
       ],
       "flags": [
+        {
+          "name": "me-registration-item",
+          "type": "string",
+          "description": "Store the expected Wallet item as this home's kombify Me registration",
+          "required": false
+        },
         {
           "name": "owner-approve",
           "type": "bool",

@@ -23,8 +23,9 @@ const (
 	publicUpgradeApplyLimit = 3 * time.Hour
 	// publicUpgradeImageLimit covers the download of one image.
 	publicUpgradeImageLimit = 2 * time.Hour
-	// publicUpgradeRollbackLimit covers the replay of the prior release.
-	publicUpgradeRollbackLimit = 4 * time.Hour
+	// publicUpgradeRollbackLimit covers the return of the prior data, which has
+	// the data limit of its own, and the replay of the prior release.
+	publicUpgradeRollbackLimit = publicUpgradeDataLimit + 4*time.Hour
 )
 
 // publicUpgradeDataContext bounds a phase that copies the home's data.
@@ -38,13 +39,14 @@ func publicUpgradeDataContext(ctx context.Context) (context.Context, context.Can
 }
 
 // publicUpgradeRollbackContext detaches a rollback from the failed upgrade's
-// cancellation. A caller that recorded its own command deadline keeps the
-// shorter recovery budget it reserved.
+// cancellation. It ends by the command deadline its caller recorded, so that it
+// reports its outcome instead of being killed.
 func publicUpgradeRollbackContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if _, bounded := lifecyclemutation.CommandDeadline(ctx); bounded {
-		return lifecyclemutation.RecoveryContext(ctx)
+	deadline := time.Now().Add(publicUpgradeRollbackLimit)
+	if command, named := lifecyclemutation.CommandDeadline(ctx); named && command.Before(deadline) {
+		deadline = command
 	}
-	return context.WithTimeout(context.WithoutCancel(ctx), publicUpgradeRollbackLimit)
+	return context.WithDeadline(context.WithoutCancel(ctx), deadline)
 }
 
 // runPublicUpgradeStep runs one release command within its own limit.

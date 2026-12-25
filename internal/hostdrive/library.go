@@ -323,6 +323,72 @@ func RestoreLibraries(ctx context.Context, repositories []string, expected []Lib
 	return restored, err
 }
 
+// ReturnLibraryFiles puts files a library no longer has back from its copy and
+// reports when that copy was made. It never replaces or removes a file, so the
+// application keeps running. Of all copies it reads the first one made after
+// since: it follows the backup run of the data that was brought back. Without
+// one it reads the newest copy before.
+func ReturnLibraryFiles(ctx context.Context, repository string, library Library, since time.Time, passphrase []byte, image string, log io.Writer) (time.Time, error) {
+	folder, err := filepath.EvalSymlinks(library.Folder)
+	if err != nil {
+		return time.Time{}, err
+	}
+	copies, err := bindMount(repository, "/repository", true)
+	if err != nil {
+		return time.Time{}, err
+	}
+	files, err := bindMount(folder, "/live", false)
+	if err != nil {
+		return time.Time{}, err
+	}
+	const connect = "kopia repository connect filesystem --path /repository --readonly --no-persist-credentials >&2\n"
+	kopia := kopiaRun{image: image, passphrase: passphrase, mounts: []string{copies, files}, log: log}
+	listing, err := kopia.run(ctx, connect+"exec kopia snapshot list --all --json")
+	if err != nil {
+		return time.Time{}, fmt.Errorf("read the copy: %w", err)
+	}
+	var snapshots []kopiaSnapshot
+	if err := json.Unmarshal(listing, &snapshots); err != nil {
+		return time.Time{}, errors.New("the snapshot list of the copy could not be read")
+	}
+	var chosen kopiaSnapshot
+	for _, snapshot := range snapshots {
+		if snapshot.Source.Path != librarySourcePrefix+library.Volume || snapshot.Incomplete != "" || !kopiaObjectID.MatchString(snapshot.ID) {
+			continue
+		}
+		after, chosenAfter := !snapshot.EndTime.Before(since), !chosen.EndTime.Before(since)
+		if chosen.ID == "" || (after && (!chosenAfter || snapshot.EndTime.Before(chosen.EndTime))) || (!after && !chosenAfter && snapshot.EndTime.After(chosen.EndTime)) {
+			chosen = snapshot
+		}
+	}
+	if chosen.ID == "" {
+		return time.Time{}, errors.New("there is no finished copy")
+	}
+	size, err := folderBytes(ctx, folder, nil)
+	if err != nil {
+		return time.Time{}, err
+	}
+	free, err := freeBytes(folder)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if missing := chosen.RootEntry.Summary.Size - size; missing > free-serverSpaceReserve {
+		return time.Time{}, fmt.Errorf("the disk of this server has no room for them: they need %s, %s is free", FormatBytes(missing), FormatBytes(free))
+	}
+	// Kopia passes over a file it finds unchanged and stops at one the
+	// application has written since (Immich's own marker files, at every
+	// start). That one stays as it is; every other refusal counts. Files
+	// appear whole or not at all: a later run would pass over half a photo.
+	const restore = `kopia snapshot restore "$1" /live --skip-existing --no-overwrite-files --no-overwrite-symlinks --write-files-atomically --ignore-errors >/work/restore.log 2>&1 ||
+	{ tail -n 3 /work/restore.log >&2; exit 1; }
+! grep 'ignored error' /work/restore.log | grep -v 'it already exists on ' | head -n 3 | grep . >&2
+`
+	if _, err := kopia.run(ctx, connect+restore, chosen.ID); err != nil {
+		return time.Time{}, err
+	}
+	return chosen.EndTime, nil
+}
+
 // LoadLibraryCopies returns what is known about every copied library.
 func LoadLibraryCopies(workspace string) map[string]LibraryCopy {
 	return loadCopies(workspace, libraryRecordFolder, libraryRecordName)

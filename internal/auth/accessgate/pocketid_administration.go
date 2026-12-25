@@ -40,9 +40,9 @@ func isPocketIDAdministration(method, path string) bool {
 	case under(path, "/api/admin"):
 		return true
 	case under(path, "/api/signup/setup"):
-		// First-admin setup happens at home, never through a reach path. It is
-		// public at the API, so it carries no admin scope and the prefix rule
-		// above does not cover it.
+		// First-admin setup is public at the API, so it carries no admin scope
+		// and the prefix rule above does not cover it. Through the gate it takes
+		// an Owner's device, which a home without an admin does not have.
 		return true
 	case under(path, "/api/membership-capabilities"):
 		// The kombify membership CAS capability is written for the managed

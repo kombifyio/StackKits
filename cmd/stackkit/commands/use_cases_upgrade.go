@@ -26,6 +26,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/restoreactivation"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
@@ -169,6 +170,12 @@ standalone node takes no capability.`,
 			case !o.ownerApprove && !o.automatic:
 				return errors.New("--owner-approve is required: the application is stopped while its data is copied")
 			}
+			if err := localowner.RequireNoOpenDomainChange(getWorkDir()); err != nil {
+				if o.apply {
+					return writeApplicationUpdateResult(cmd, *o, applicationUpdateResult{Outcome: updateOutcomeRefused, Reason: updateRefusedDomainChangeOpen, Message: err.Error()}, err)
+				}
+				return err
+			}
 			release, err := applicationrelease.Hold(getWorkDir())
 			if err != nil {
 				if o.apply {
@@ -304,6 +311,7 @@ const (
 	updateRefusedRegistry          = "registry_unresolved"
 	updateRefusedOperationOpen     = "release_operation_open"
 	updateRefusedIntent            = "intent_refused"
+	updateRefusedDomainChangeOpen  = "domain_change_open"
 	updateFailedGenerate           = "generate_failed"
 	updateFailedApply              = "apply_failed"
 	updateFailedVerify             = "verify_failed"

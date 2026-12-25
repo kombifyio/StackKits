@@ -22,6 +22,7 @@ const (
 	tinyAuthPocketIDRecordRelPath     = "binding.json"
 	tinyAuthPocketIDBindingDomain     = "stackkit.tinyauth-pocketid-binding/v1\x00"
 	TinyAuthPocketIDClientID          = "stackkit-tinyauth"
+	tinyAuthPocketIDStagingPrefix     = ".tinyauth-pocketid-"
 )
 
 func TinyAuthPocketIDCallbackURL(address IdentityRuntimeAddress) string {
@@ -29,6 +30,126 @@ func TinyAuthPocketIDCallbackURL(address IdentityRuntimeAddress) string {
 }
 
 var ErrTinyAuthPocketIDBindingMissing = errors.New("localevidence: no TinyAuth PocketID binding")
+
+// ErrTinyAuthCustodyDamaged marks a TinyAuth client record, primary or of an
+// owned zone, that is this home's own and whose content does not verify. It is
+// never used. A rollout may discard it and register the client again. Never
+// this error: a record that names another owner or a joined server's Authority,
+// a file that could not be read, and one that is a link, no plain file or in
+// another account's hands.
+var ErrTinyAuthCustodyDamaged = errors.New("localevidence: TinyAuth client custody is damaged")
+
+// ErrTinyAuthCustodyNotPrivate marks this home's own TinyAuth client custody
+// whose content verifies but whose files are not mode 0600. It is not used as
+// it is; a rollout sets the mode back and keeps the client.
+var ErrTinyAuthCustodyNotPrivate = errors.New("localevidence: TinyAuth client custody verifies, but its files are not private to their account (mode 0600)")
+
+type tinyAuthCustodyDamage string
+
+func (damage tinyAuthCustodyDamage) Error() string        { return string(damage) }
+func (damage tinyAuthCustodyDamage) Is(target error) bool { return target == ErrTinyAuthCustodyDamaged }
+
+// tinyAuthRecordOfAnother reports whether a record names another owner or a
+// joined server's binding. It reads the claim before anything is verified, so
+// that a foreign record is refused as it is and never replaced.
+func tinyAuthRecordOfAnother(raw []byte, owner OwnerCustody) bool {
+	var claim struct {
+		Kind     string `json:"kind"`
+		OwnerRef string `json:"ownerRef"`
+		KeyID    string `json:"keyId"`
+	}
+	return json.Unmarshal(raw, &claim) == nil && (claim.Kind == joinedTinyAuthBindingKind ||
+		claim.OwnerRef != "" && claim.OwnerRef != owner.OwnerRef ||
+		claim.KeyID != "" && claim.KeyID != owner.KeyID)
+}
+
+// readTinyAuthEnvironment reads a private client environment. A missing file
+// is damage; a failed read is not.
+func readTinyAuthEnvironment(path string, damage tinyAuthCustodyDamage) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) || err == nil && !info.Mode().IsRegular() {
+		return nil, damage // refuseForeignTinyAuthFiles names a file that is no plain one.
+	}
+	if err != nil {
+		return nil, fmt.Errorf("localevidence: inspect private TinyAuth environment: %w", err)
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // fixed custody path
+	if err != nil {
+		return nil, fmt.Errorf("localevidence: read private TinyAuth environment: %w", err)
+	}
+	return raw, nil
+}
+
+// refuseForeignTinyAuthFiles keeps a load that failed from being repaired when
+// the files are not this installation's to change: a link, something else than a
+// plain file, or a file of another account. Files that verify pass as before.
+func refuseForeignTinyAuthFiles(workspaceRoot string, loadErr error, directory string, files ...string) error {
+	if !errors.Is(loadErr, ErrTinyAuthCustodyDamaged) && !errors.Is(loadErr, ErrTinyAuthCustodyNotPrivate) &&
+		!errors.Is(loadErr, ErrTinyAuthPocketIDBindingMissing) && !errors.Is(loadErr, ErrTinyAuthZoneClientMissing) {
+		return loadErr
+	}
+	for index, path := range append([]string{directory}, files...) {
+		info, err := os.Lstat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("localevidence: inspect TinyAuth client custody: %w", err)
+		}
+		if index == 0 && !info.IsDir() || index > 0 && !info.Mode().IsRegular() {
+			return fmt.Errorf("localevidence: %s is a link or no plain file or directory, so it was not made by StackKits; it was left as it is, remove it and apply again", path)
+		}
+		if !ownedByInstallation(workspaceRoot, info) {
+			return fmt.Errorf("localevidence: %s belongs to another account of this server; it was left as it is, give it back to the account of this homelab and apply again", path)
+		}
+	}
+	return loadErr
+}
+
+// makeTinyAuthFilesPrivate sets mode 0600 on custody whose content verified.
+// The change stays inside the workspace, whatever a path is swapped for.
+func makeTinyAuthFilesPrivate(workspaceRoot string, relPaths ...string) error {
+	root, err := os.OpenRoot(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	for _, relative := range relPaths {
+		if err := root.Chmod(relative, ownerKeyFileMode); err != nil {
+			return fmt.Errorf("localevidence: make TinyAuth client custody private again: %w", err)
+		}
+	}
+	return nil
+}
+
+// MakeBasementTinyAuthPocketIDBindingPrivate answers
+// ErrTinyAuthCustodyNotPrivate of the primary binding.
+func MakeBasementTinyAuthPocketIDBindingPrivate(workspaceRoot string) error {
+	return makeTinyAuthFilesPrivate(workspaceRoot,
+		tinyAuthPocketIDBindingRelDir+"/"+tinyAuthPocketIDEnvRelPath, tinyAuthPocketIDBindingRelDir+"/"+tinyAuthPocketIDRecordRelPath)
+}
+
+// RemoveTinyAuthPocketIDStaging removes what a bind that was cut off left: a
+// staging directory that may hold an issued secret and that nothing reads. The
+// caller holds the lifecycle mutation lock, so no bind is running.
+func RemoveTinyAuthPocketIDStaging(workspaceRoot string) error {
+	parent, err := confinedCustodyPath(workspaceRoot, filepath.Dir(tinyAuthPocketIDBindingRelDir))
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(parent)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("localevidence: inspect TinyAuth custody staging: %w", err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() && strings.HasPrefix(entry.Name(), tinyAuthPocketIDStagingPrefix) {
+			if err := os.RemoveAll(filepath.Join(parent, entry.Name())); err != nil {
+				return fmt.Errorf("localevidence: remove TinyAuth custody staging: %w", err)
+			}
+		}
+	}
+	return nil
+}
 
 type TinyAuthPocketIDBindingRequest struct {
 	ClientID     string
@@ -125,7 +246,7 @@ func BindBasementTinyAuthPocketID(
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return TinyAuthPocketIDBinding{}, fmt.Errorf("localevidence: create TinyAuth PocketID custody parent: %w", err)
 	}
-	stage, err := os.MkdirTemp(parent, ".tinyauth-pocketid-*")
+	stage, err := os.MkdirTemp(parent, tinyAuthPocketIDStagingPrefix+"*")
 	if err != nil {
 		return TinyAuthPocketIDBinding{}, fmt.Errorf("localevidence: create TinyAuth PocketID transaction: %w", err)
 	}
@@ -166,25 +287,21 @@ func LoadBasementTinyAuthPocketIDBinding(workspaceRoot string) (TinyAuthPocketID
 		return TinyAuthPocketIDBinding{}, err
 	}
 	recordPath := filepath.Join(directory, tinyAuthPocketIDRecordRelPath)
+	envPath := filepath.Join(directory, tinyAuthPocketIDEnvRelPath)
+	record, err := loadBasementTinyAuthPocketIDBinding(workspaceRoot, recordPath, envPath)
+	if err != nil {
+		return TinyAuthPocketIDBinding{}, refuseForeignTinyAuthFiles(workspaceRoot, err, directory, recordPath, envPath)
+	}
+	return record, nil
+}
+
+func loadBasementTinyAuthPocketIDBinding(workspaceRoot, recordPath, envPath string) (TinyAuthPocketIDBinding, error) {
 	raw, err := os.ReadFile(recordPath) //nolint:gosec // fixed custody path
 	if errors.Is(err, os.ErrNotExist) {
 		return TinyAuthPocketIDBinding{}, ErrTinyAuthPocketIDBindingMissing
 	}
 	if err != nil {
 		return TinyAuthPocketIDBinding{}, fmt.Errorf("localevidence: read TinyAuth PocketID binding: %w", err)
-	}
-	if err := requirePrivateRuntimeFile(recordPath); err != nil {
-		return TinyAuthPocketIDBinding{}, err
-	}
-	var record TinyAuthPocketIDBinding
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&record); err != nil {
-		return TinyAuthPocketIDBinding{}, errors.New("localevidence: TinyAuth PocketID binding is malformed")
-	}
-	canonical, err := json.MarshalIndent(record, "", "  ")
-	if err != nil || !bytes.Equal(raw, canonical) {
-		return TinyAuthPocketIDBinding{}, errors.New("localevidence: TinyAuth PocketID binding is not canonical")
 	}
 	address, err := LocalIdentityRuntimeAddress(workspaceRoot)
 	if err != nil {
@@ -198,6 +315,19 @@ func LoadBasementTinyAuthPocketIDBinding(workspaceRoot string) (TinyAuthPocketID
 	if err != nil {
 		return TinyAuthPocketIDBinding{}, err
 	}
+	if tinyAuthRecordOfAnother(raw, owner) {
+		return TinyAuthPocketIDBinding{}, errors.New("localevidence: TinyAuth PocketID binding belongs to another owner or to a joined server")
+	}
+	var record TinyAuthPocketIDBinding
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&record); err != nil {
+		return TinyAuthPocketIDBinding{}, tinyAuthCustodyDamage("localevidence: TinyAuth PocketID binding is malformed")
+	}
+	canonical, err := json.MarshalIndent(record, "", "  ")
+	if err != nil || !bytes.Equal(raw, canonical) {
+		return TinyAuthPocketIDBinding{}, tinyAuthCustodyDamage("localevidence: TinyAuth PocketID binding is not canonical")
+	}
 	record.GroupIDs = normalizeTinyAuthGroupIDs(record.GroupIDs)
 	if record.APIVersion != TinyAuthPocketIDBindingAPIVersion ||
 		record.Kind != "TinyAuthPocketIDBinding" ||
@@ -206,20 +336,25 @@ func LoadBasementTinyAuthPocketIDBinding(workspaceRoot string) (TinyAuthPocketID
 		record.CallbackURL != TinyAuthPocketIDCallbackURL(address) ||
 		len(record.GroupIDs) != 3 || record.BoundAt.IsZero() ||
 		record.BoundAt.Location() != time.UTC {
-		return TinyAuthPocketIDBinding{}, errors.New("localevidence: TinyAuth PocketID binding is not bound to established custody")
+		return TinyAuthPocketIDBinding{}, tinyAuthCustodyDamage("localevidence: TinyAuth PocketID binding is not bound to established custody")
 	}
 	signature, err := base64.RawStdEncoding.Strict().DecodeString(record.Signature)
 	signingBytes, signingErr := tinyAuthPocketIDSigningBytes(record)
 	if err != nil || signingErr != nil || len(signature) != ed25519.SignatureSize ||
 		!ed25519.Verify(key.Public(), signingBytes, signature) {
-		return TinyAuthPocketIDBinding{}, errors.New("localevidence: TinyAuth PocketID binding signature does not verify")
+		return TinyAuthPocketIDBinding{}, tinyAuthCustodyDamage("localevidence: TinyAuth PocketID binding signature does not verify")
 	}
-	envPath := filepath.Join(directory, tinyAuthPocketIDEnvRelPath)
-	env, err := os.ReadFile(envPath) //nolint:gosec // fixed custody path
-	if err != nil || requirePrivateRuntimeFile(envPath) != nil ||
-		record.EnvMAC != basementRuntimeFileMAC(key, tinyAuthPocketIDEnvRelPath, env) ||
+	const damage = tinyAuthCustodyDamage("localevidence: private TinyAuth PocketID environment does not verify")
+	env, err := readTinyAuthEnvironment(envPath, damage)
+	if err != nil {
+		return TinyAuthPocketIDBinding{}, err
+	}
+	if record.EnvMAC != basementRuntimeFileMAC(key, tinyAuthPocketIDEnvRelPath, env) ||
 		!validTinyAuthPocketIDEnvironment(env, address, owner.PocketID.Email, record.ClientID) {
-		return TinyAuthPocketIDBinding{}, errors.New("localevidence: private TinyAuth PocketID environment does not verify")
+		return TinyAuthPocketIDBinding{}, damage
+	}
+	if requirePrivateRuntimeFile(recordPath) != nil || requirePrivateRuntimeFile(envPath) != nil {
+		return TinyAuthPocketIDBinding{}, ErrTinyAuthCustodyNotPrivate
 	}
 	return record, nil
 }

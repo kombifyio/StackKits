@@ -12,7 +12,12 @@ type Reason string
 const (
 	ReasonDBSCEndpoint          Reason = "dbsc_endpoint"
 	ReasonBrowserLaunchRequired Reason = "browser_launch_required"
+	ReasonAppAddressOpened      Reason = "app_address_opened"
 	ReasonBrowserSessionStarted Reason = "browser_session_started"
+	// ReasonApplicationSignIn is the page that signs the person in to the
+	// application they opened.
+	ReasonApplicationSignIn Reason = "application_sign_in"
+	ReasonPageReopened      Reason = "page_reopened"
 )
 
 // Reasons of a refused answer, in the order the decision table reaches them.
@@ -28,7 +33,6 @@ const (
 	ReasonLaunchHostRefused          Reason = "launch_host_refused"
 	ReasonRouteUnknown               Reason = "route_unknown"
 	ReasonRouteLocalOnly             Reason = "route_local_only"
-	ReasonPrivilegedRouteLANOnly     Reason = "privileged_route_lan_only"
 	ReasonMethodNotAllowed           Reason = "method_not_allowed"
 	ReasonAnonymousPrivileged        Reason = "anonymous_privileged"
 	ReasonAnonymousRouteClosed       Reason = "anonymous_route_closed"
@@ -46,6 +50,7 @@ const (
 	ReasonPrincipalExpired           Reason = "principal_expired"
 	ReasonAuthMethodRefused          Reason = "auth_method_refused"
 	ReasonGroupDenied                Reason = "group_denied"
+	ReasonDeviceWaits                Reason = "device_in_undo_window"
 	ReasonGroupMembershipUnverified  Reason = "group_membership_unverified"
 	ReasonBrowserSessionsUnavailable Reason = "browser_sessions_unavailable"
 	ReasonLaunchMalformed            Reason = "launch_malformed"
@@ -67,7 +72,8 @@ var (
 	allowReasons = reasonSet(
 		ReasonDBSCEndpoint,
 		ReasonBrowserLaunchRequired,
-		ReasonBrowserSessionStarted,
+		ReasonBrowserSessionStarted, ReasonAppAddressOpened, ReasonPageReopened,
+		ReasonApplicationSignIn,
 	)
 	// denialReasons is the fixed allowlist of refused-answer reasons; the
 	// denial answer body and log line can carry only a member of this set.
@@ -83,7 +89,6 @@ var (
 		ReasonLaunchHostRefused,
 		ReasonRouteUnknown,
 		ReasonRouteLocalOnly,
-		ReasonPrivilegedRouteLANOnly,
 		ReasonMethodNotAllowed,
 		ReasonAnonymousPrivileged,
 		ReasonAnonymousRouteClosed,
@@ -101,6 +106,7 @@ var (
 		ReasonPrincipalExpired,
 		ReasonAuthMethodRefused,
 		ReasonGroupDenied,
+		ReasonDeviceWaits,
 		ReasonGroupMembershipUnverified,
 		ReasonBrowserSessionsUnavailable,
 		ReasonLaunchMalformed,

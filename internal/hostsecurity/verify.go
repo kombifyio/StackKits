@@ -60,6 +60,16 @@ type Options struct {
 // Engine observes and repairs one node through Host.
 type Engine struct {
 	Host Host
+	// Workspace is this node's StackKits workspace. Its custody is hidden from
+	// repair sessions; the usual locations are hidden without it.
+	Workspace string
+}
+
+func (e Engine) inWorkspace(root string) Engine {
+	if e.Workspace == "" {
+		e.Workspace = root
+	}
+	return e
 }
 
 // EvidencePath is where local evidence for a workspace is written.
@@ -83,6 +93,7 @@ func clampFreshness(value time.Duration) time.Duration {
 // nothing on the host. A control it cannot observe is unknown with a reason,
 // never a failure and never compliant.
 func (e Engine) Verify(ctx context.Context, options Options) Evidence {
+	e = e.inWorkspace(options.WorkspaceRoot)
 	now := e.Host.Now().UTC()
 	freshness := clampFreshness(options.Freshness)
 	if options.Mode == "" {
@@ -100,9 +111,15 @@ func (e Engine) Verify(ctx context.Context, options Options) Evidence {
 	controls := []Control{run.firewall(ctx)}
 	controls = append(controls, run.ssh(ctx)...)
 	controls = append(controls, run.sshAccess(ctx)...)
-	observe, endpoint := run.sshObserve(ctx)
-	if observe.ID != "" {
-		controls = append(controls, observe)
+	endpoints := map[string]*ObserveSSH{}
+	for _, login := range agentLogins {
+		control, endpoint := run.sshLogin(ctx, login)
+		if control.ID != "" {
+			controls = append(controls, control)
+		}
+		if endpoint != nil && control.State == StateCompliant {
+			endpoints[login.user] = endpoint
+		}
 	}
 	controls = append(controls,
 		run.bruteForce(ctx), run.unattendedUpgrades(ctx), run.pendingSecurity(ctx),
@@ -120,8 +137,8 @@ func (e Engine) Verify(ctx context.Context, options Options) Evidence {
 	controls, evidence.Exceptions = applyExceptions(controls, exceptions, now)
 	evidence.Controls = controls
 	evidence.Overall = overall(controls)
-	if endpoint != nil && hasCompliantControl(controls, ControlSSHUserCA) && hasCompliantControl(controls, ControlSSHObserve) {
-		evidence.ObserveSSH = endpoint
+	if hasCompliantControl(controls, ControlSSHUserCA) {
+		evidence.ObserveSSH, evidence.OperateSSH = endpoints[observeUser], endpoints[operateUser]
 	}
 	return evidence
 }

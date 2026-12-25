@@ -1,7 +1,7 @@
 name: stackkit-smart-home-main
 services:
     home-assistant:
-        image: ghcr.io/home-assistant/home-assistant:2026.9.4@sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76
+        image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
         restart: unless-stopped
         logging:
             driver: json-file
@@ -82,7 +82,7 @@ services:
         read_only: true
         security_opt:
             - no-new-privileges:true
-        image: ghcr.io/home-assistant/home-assistant:2026.9.4@sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76
+        image: ghcr.io/home-assistant/home-assistant:2026.12.3@sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae
         restart: unless-stopped
         logging:
             driver: json-file

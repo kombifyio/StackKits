@@ -55,6 +55,22 @@
     },
     "stagingPath": { "type": "string" },
     "stagingRemoved": { "type": "boolean" },
+    "space": {
+      "description": "Measured before staging: the size of the restored files, what stays free for the server beside them, and what the staging volume can take. Absent when it was not measured.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["restoredBytes", "reserveBytes", "freeBytes", "measuredAt"],
+      "properties": {
+        "restoredBytes": { "type": "integer", "minimum": 0 },
+        "reserveBytes": { "type": "integer", "minimum": 0 },
+        "freeBytes": { "type": "integer", "minimum": 0 },
+        "measuredAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "reasonCode": {
+      "description": "Closed reason of a failed drill. restore_drill_no_space and restore_drill_space_unknown: refused before anything was restored. restore_drill_leftovers: something this drill or an earlier one created could not be removed; the next drill and the next backup run try again. Absent for every other failure, which its phases name.",
+      "enum": ["restore_drill_no_space", "restore_drill_space_unknown", "restore_drill_leftovers"]
+    },
     "activated": {
       "description": "A drill never activates staged data.",
       "const": false
@@ -71,6 +87,7 @@
               "verify-runtime",
               "backup",
               "select-anchor",
+              "check-space",
               "stage-restore",
               "verify-staged-restore",
               "recover-isolated-app",

@@ -25,7 +25,9 @@ import (
 // and Verify consume one exact image; the plan verifier rebuilds the same
 // runtime from the bound workload settings. An override at or below the
 // catalog's default release is superseded: the default pin runs and the
-// override is inert. The tested release list is catalog-only data and never
+// override is inert. An untested override the catalog tested later stays valid
+// as it is recorded, so a StackKits update never stops at an application the
+// Owner updated before it. The tested release list is catalog-only data and never
 // enters a resolved plan.
 const componentReleaseSetting = "release"
 
@@ -133,6 +135,13 @@ func EvaluateComponentRelease(choice ComponentReleaseChoice, override ComponentR
 	if !validSHA256Digest(override.Digest) {
 		return "", fmt.Errorf("release digest %q is not a lowercase sha256 OCI digest", override.Digest)
 	}
+	// The default decides first: an update an Owner accepted before the kit
+	// itself reached that release (or passed it) no longer matters, whatever
+	// the kit recorded about it then.
+	later, comparable := ComponentReleaseLater(override.Version, def.Release)
+	if comparable && !later {
+		return ComponentReleaseSuperseded, nil
+	}
 	admitted := false
 	for _, image := range choice.Admitted {
 		if image.Ref != override.Ref {
@@ -143,21 +152,16 @@ func EvaluateComponentRelease(choice ComponentReleaseChoice, override ComponentR
 		}
 		admitted = true
 	}
-	if admitted != override.Tested {
-		if admitted {
-			return "", fmt.Errorf("release %s is a tested catalog release and must be recorded as tested", override.Version)
-		}
+	// A release that was untested when the Owner accepted it may be tested by
+	// now; the pin is the same one.
+	if override.Tested && !admitted {
 		return "", fmt.Errorf("release %s is not a catalog release and must be recorded as untested", override.Version)
 	}
-	later, comparable := ComponentReleaseLater(override.Version, def.Release)
 	if !comparable {
 		if admitted {
 			return ComponentReleaseApplied, nil
 		}
 		return "", fmt.Errorf("release %s is not on the release line of the default %s", override.Version, def.Release)
-	}
-	if !later {
-		return ComponentReleaseSuperseded, nil
 	}
 	if !admitted && !ComponentReleaseInTrack(choice.Track, def.Release, override.Version) {
 		return "", fmt.Errorf("release %s leaves the %s track of %s; a major release moves only with a StackKits release", override.Version, normalizedTrack(choice.Track), def.Release)

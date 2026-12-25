@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"regexp"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
@@ -18,6 +20,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
@@ -40,6 +43,7 @@ const (
 	restoreDrillPhaseVerifyRuntime       = "verify-runtime"
 	restoreDrillPhaseBackup              = "backup"
 	restoreDrillPhaseSelectAnchor        = "select-anchor"
+	restoreDrillPhaseCheckSpace          = "check-space"
 	restoreDrillPhaseStageRestore        = "stage-restore"
 	restoreDrillPhaseVerifyStaged        = "verify-staged-restore"
 	restoreDrillPhaseCleanupStaging      = "cleanup-staging"
@@ -54,6 +58,7 @@ var restoreDrillIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{7,99}$`)
 
 var (
 	advancedRestoreDrillCapability   string
+	advancedRestoreDrillHomeGrant    string
 	advancedRestoreDrillAnchor       string
 	advancedRestoreDrillOperationID  string
 	advancedRestoreDrillWorkload     string
@@ -74,18 +79,31 @@ var advancedRestoreDrillRunCmd = &cobra.Command{
 The drill is admitted only with an offline-verified capability that allows
 restore.drill, the local Owner-approved issuer trust, and explicit
 --owner-approve. It verifies the current runtime, creates a new snapshot
-anchor (or validates --anchor in local custody), stages a restore of that
-anchor, verifies the staged tree, removes the staging area, and verifies that
-the live runtime is unchanged. Staged data is never activated.`,
-	Example: `  stackkit advanced restore-drill run --capability capability.json --owner-approve --json`,
-	Args:    cobra.NoArgs,
-	RunE:    runAdvancedRestoreDrill,
+anchor (or validates --anchor in local custody), checks that the restored copy
+fits, stages a restore of that anchor, verifies the staged tree, removes the
+staging area, and verifies that the live runtime is unchanged. Staged data is
+never activated. A drill that fails leaves no copy and no open restore; what a
+killed one left is removed by the next drill or backup run.
+
+The Cloud server of a Modern Homelab holds no Owner key and takes no
+capability. It drills one of its own backups with the approval Home signed for
+it ("stackkit fleet authorize-member-restore-drill"): --home-authorization
+together with the same --anchor and --operation-id.`,
+	Example: `  stackkit advanced restore-drill run --capability capability.json --owner-approve --json
+
+  # On the Cloud server of a Modern Homelab
+  stackkit advanced restore-drill run --home-authorization member-restore-drill.json \
+    --anchor sha256:... --operation-id nightly-drill-1 --owner-approve --json`,
+	Args: cobra.NoArgs,
+	RunE: runAdvancedRestoreDrill,
 }
 
 func init() {
 	flags := advancedRestoreDrillRunCmd.Flags()
 	flags.StringVar(&advancedRestoreDrillCapability, "capability", "",
 		"Path to a canonical stackkit.advanced-capability/v1 file that allows restore.drill")
+	flags.StringVar(&advancedRestoreDrillHomeGrant, "home-authorization", "",
+		"On a Cloud member: path to Home's signed approval of exactly this drill")
 	flags.StringVar(&advancedRestoreDrillAnchor, "anchor", "",
 		"Existing sha256 snapshot-anchor ID to drill; a new backup anchor is created when omitted")
 	flags.StringVar(&advancedRestoreDrillOperationID, "operation-id", "",
@@ -117,6 +135,8 @@ type restoreDrillReport struct {
 	RestoreResultID     string                      `json:"restoreResultId"`
 	StagingPath         string                      `json:"stagingPath"`
 	StagingRemoved      bool                        `json:"stagingRemoved"`
+	Space               *restoreDrillSpace          `json:"space,omitempty"`
+	ReasonCode          string                      `json:"reasonCode,omitempty"`
 	Activated           bool                        `json:"activated"`
 	Phases              []restoreDrillPhase         `json:"phases"`
 	Verification        []restoreDrillCheck         `json:"verification"`
@@ -162,6 +182,8 @@ type advancedRestoreDrillDependencies struct {
 	scope         func(workspace string) (advancedRestoreDrillScope, error)
 	verifyRuntime func(context.Context, nativeV2BackupAuthority) (backuplifecycle.RestoreVerification, error)
 	loadAnchor    func(workspace, anchorID string) (backuplifecycle.SnapshotAnchor, error)
+	space         func(ctx context.Context, authority nativeV2BackupAuthority, anchorID, operationID string) (backuplifecycle.RestoreSpace, error)
+	discard       func(ctx context.Context, authority nativeV2BackupAuthority, operationID string) error
 	staging       func(ctx context.Context, workspace string, authority nativeV2BackupAuthority, drillID, stagingPath string) (advancedRestoreDrillStaging, error)
 	now           func() time.Time
 }
@@ -170,6 +192,8 @@ var advancedRestoreDrillDeps = advancedRestoreDrillDependencies{
 	scope:         advancedRestoreDrillScopeFromWorkspace,
 	verifyRuntime: verifyRestoreDrillRuntime,
 	loadAnchor:    backuplifecycle.LoadSnapshotAnchor,
+	space:         restoreDrillSpaceFromRuntime,
+	discard:       discardRestoreDrillStaging,
 	staging:       newRestoreDrillStaging,
 	now:           time.Now,
 }
@@ -187,8 +211,26 @@ func runAdvancedRestoreDrill(cmd *cobra.Command, _ []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	// A managed run that is cancelled still ends its restore and cleans up.
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	workspace := getWorkDir()
+	member, err := localevidence.IsFleetMember(workspace)
+	if err != nil {
+		return writeRestoreDrillDenial(cmd, "", err)
+	}
 	capabilityPath := strings.TrimSpace(advancedRestoreDrillCapability)
-	if capabilityPath == "" {
+	homeGrantPath := strings.TrimSpace(advancedRestoreDrillHomeGrant)
+	switch {
+	case member && homeGrantPath == "":
+		return writeRestoreDrillDenial(cmd, "", fleetmember.ErrRestoreDrillRequired)
+	case member && capabilityPath != "":
+		return writeRestoreDrillDenialCode(cmd, "restore_drill_request_invalid",
+			"a Cloud member takes no capability; Home verified it when it signed --home-authorization")
+	case !member && homeGrantPath != "":
+		return writeRestoreDrillDenialCode(cmd, "restore_drill_request_invalid",
+			"--home-authorization is for a Cloud member; this workspace holds its own Owner custody")
+	case !member && capabilityPath == "":
 		// Standard Mode has no capability and is denied like every other
 		// Advanced operation.
 		return writeRestoreDrillDenial(cmd, "", &advancedcapability.Denial{
@@ -215,12 +257,26 @@ func runAdvancedRestoreDrill(cmd *cobra.Command, _ []string) error {
 		return writeRestoreDrillDenialCode(cmd, "restore_drill_request_invalid", err.Error())
 	}
 
-	workspace := getWorkDir()
+	if member && (anchorID == "" || strings.TrimSpace(advancedRestoreDrillOperationID) == "") {
+		return writeRestoreDrillDenialCode(cmd, "restore_drill_request_invalid",
+			"a Cloud member needs the --anchor and --operation-id Home approved")
+	}
+	if workloadRef != "" && (member || restoreDrillOnModernHomelab(workspace)) {
+		return writeRestoreDrillDenialCode(cmd, "restore_drill_request_invalid",
+			"--workload does not run on a Modern Homelab yet; the drill of the whole server does")
+	}
 	now := advancedRestoreDrillDeps.now().UTC().Truncate(time.Second)
-	capabilityFile := resolvePathFromWorkDir(workspace, capabilityPath)
-	// Capability, trust and Owner scope are verified before any backup,
-	// staging, lock or journal side effect.
-	admission, err := admitAdvancedRestoreDrill(workspace, capabilityFile, now)
+	// Capability, trust and Owner scope, or on a Cloud member Home's approval,
+	// are verified before any backup, staging, lock or journal side effect.
+	admit := func(now time.Time) (advancedRestoreDrillAdmission, error) {
+		return admitAdvancedRestoreDrill(workspace, resolvePathFromWorkDir(workspace, capabilityPath), now)
+	}
+	if member {
+		admit = func(now time.Time) (advancedRestoreDrillAdmission, error) {
+			return admitMemberRestoreDrill(workspace, resolvePathFromWorkDir(workspace, homeGrantPath), drillID, anchorID, now)
+		}
+	}
+	admission, err := admit(now)
 	if err != nil {
 		return writeRestoreDrillDenial(cmd, drillID, err)
 	}
@@ -232,12 +288,13 @@ func runAdvancedRestoreDrill(cmd *cobra.Command, _ []string) error {
 		KopiaSnapshotIDs: []string{}, Phases: []restoreDrillPhase{},
 		Verification: []restoreDrillCheck{}, StartedAt: time.Now().UTC(),
 	}
-	drillErr := executeAdvancedRestoreDrill(ctx, workspace, capabilityFile, now, admission, anchorID, workloadRef, &report)
+	drillErr := executeAdvancedRestoreDrill(admitModernHomeBackup(ctx), workspace, admit, admission, anchorID, workloadRef, &report)
 	report.CompletedAt = time.Now().UTC()
 	report.Activated = false
 	if drillErr == nil {
 		report.Status = restoreDrillStatusSucceeded
 	} else {
+		report.ReasonCode = restoreDrillReasonCode(drillErr)
 		drillErr = &restoreDrillFailedError{cause: drillErr}
 	}
 	return writeRestoreDrillReport(cmd, report, drillErr)
@@ -245,8 +302,8 @@ func runAdvancedRestoreDrill(cmd *cobra.Command, _ []string) error {
 
 func executeAdvancedRestoreDrill(
 	ctx context.Context,
-	workspace, capabilityFile string,
-	now time.Time,
+	workspace string,
+	admit func(time.Time) (advancedRestoreDrillAdmission, error),
 	admission advancedRestoreDrillAdmission,
 	anchorID, workloadRef string,
 	report *restoreDrillReport,
@@ -280,7 +337,7 @@ func executeAdvancedRestoreDrill(
 			if !sameNativeV2BackupAuthority(initial, current) {
 				return errors.New("restore drill authority changed while acquiring the output lock")
 			}
-			revalidated, admitErr := admitAdvancedRestoreDrill(workspace, capabilityFile, advancedRestoreDrillDeps.now().UTC())
+			revalidated, admitErr := admit(advancedRestoreDrillDeps.now().UTC())
 			if admitErr != nil {
 				return admitErr
 			}
@@ -296,6 +353,10 @@ func executeAdvancedRestoreDrill(
 				}
 				report.BackupRenewal = revalidated.grant.BackupRenewal
 			}
+			// What a killed drill left would take the room this one measures.
+			if err := settleOpenRestoreDrills(ctx, current); err != nil {
+				return fmt.Errorf("clean up after an earlier interrupted restore drill: %w", err)
+			}
 			return runRestoreDrillPhases(ctx, workspace, current, anchorID, workloadRef, report)
 		})
 	})
@@ -310,7 +371,10 @@ func runRestoreDrillPhases(
 ) error {
 	deps := advancedRestoreDrillDeps
 	drillID := report.DrillID
-	restoreOperationID := drillID + "-restore"
+	restoreOperationID, err := nextRestoreDrillOperation(workspace, drillID)
+	if err != nil {
+		return err
+	}
 	stagingPath := backuplifecycle.RestoreStagingPath(restoreOperationID)
 	report.StagingPath = stagingPath
 
@@ -324,10 +388,10 @@ func runRestoreDrillPhases(
 		return err
 	}); err != nil {
 		if workloadRef != "" {
-			report.skipRemaining(anchorPhase, restoreDrillPhaseStageRestore,
+			report.skipRemaining(anchorPhase, restoreDrillPhaseCheckSpace, restoreDrillPhaseStageRestore,
 				restoreDrillPhaseVerifyStaged, restoreDrillPhaseRecoverIsolated, restoreDrillPhaseCleanupStaging, restoreDrillPhaseVerifyLiveUnchanged)
 		} else {
-			report.skipRemaining(anchorPhase, restoreDrillPhaseStageRestore,
+			report.skipRemaining(anchorPhase, restoreDrillPhaseCheckSpace, restoreDrillPhaseStageRestore,
 				restoreDrillPhaseVerifyStaged, restoreDrillPhaseCleanupStaging, restoreDrillPhaseVerifyLiveUnchanged)
 		}
 		return err
@@ -340,15 +404,27 @@ func runRestoreDrillPhases(
 		return err
 	}); err != nil {
 		if workloadRef != "" {
-			report.skipRemaining(restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseRecoverIsolated, restoreDrillPhaseCleanupStaging)
+			report.skipRemaining(restoreDrillPhaseCheckSpace, restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseRecoverIsolated, restoreDrillPhaseCleanupStaging)
 		} else {
-			report.skipRemaining(restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseCleanupStaging)
+			report.skipRemaining(restoreDrillPhaseCheckSpace, restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseCleanupStaging)
 		}
 		return errors.Join(err, restoreDrillVerifyLive(ctx, workspace, authority, report))
 	}
 	report.AnchorID = anchor.ID
 	report.AnchorSource = map[bool]string{true: "selected", false: "created"}[anchorID != ""]
 	report.addSnapshotID(anchor.Snapshot.SnapshotID)
+
+	// A copy that does not fit is refused before anything is written.
+	if err := restoreDrillRunPhase(report, restoreDrillPhaseCheckSpace, func() error {
+		return checkRestoreDrillSpace(ctx, authority, anchor.ID, restoreOperationID, report)
+	}); err != nil {
+		if workloadRef != "" {
+			report.skipRemaining(restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseRecoverIsolated, restoreDrillPhaseCleanupStaging)
+		} else {
+			report.skipRemaining(restoreDrillPhaseStageRestore, restoreDrillPhaseVerifyStaged, restoreDrillPhaseCleanupStaging)
+		}
+		return errors.Join(err, restoreDrillVerifyLive(ctx, workspace, authority, report))
+	}
 
 	var (
 		staging  advancedRestoreDrillStaging
@@ -359,6 +435,9 @@ func runRestoreDrillPhases(
 		staging, err = deps.staging(ctx, workspace, authority, drillID, stagingPath)
 		if err != nil {
 			return fmt.Errorf("prepare restore drill staging: %w", err)
+		}
+		if err := backuplifecycle.OpenRestoreDrill(workspace, restoreOperationID); err != nil {
+			return fmt.Errorf("record the restore drill before it stages: %w", err)
 		}
 		raw, err := continueNativeV2Backup(ctx, nativeV2BackupRestore, authority, nativeV2BackupRequest{
 			OperationID: restoreOperationID, SnapshotAnchorID: anchor.ID, OwnerApproved: true,
@@ -406,11 +485,20 @@ func runRestoreDrillPhases(
 		cleanupErr = restoreDrillRunPhase(report, restoreDrillPhaseCleanupStaging, func() error {
 			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreDrillCleanupTimeout)
 			defer cancel()
+			if stageErr != nil {
+				// The restore may still be running inside the backup container
+				// and its operation is open: it would block every later backup.
+				if err := settleRestoreDrill(cleanupCtx, authority, restoreOperationID); err != nil {
+					return err
+				}
+				report.StagingRemoved = true
+				return nil
+			}
 			if err := staging.Remove(cleanupCtx); err != nil {
-				return err
+				return fmt.Errorf("%w: %w", errRestoreDrillLeftovers, err)
 			}
 			report.StagingRemoved = true
-			return nil
+			return backuplifecycle.CloseRestoreDrill(workspace, restoreOperationID)
 		})
 	} else {
 		report.skipRemaining(restoreDrillPhaseCleanupStaging)
@@ -459,6 +547,9 @@ func restoreDrillVerifyLive(
 	report *restoreDrillReport,
 ) error {
 	return restoreDrillRunPhase(report, restoreDrillPhaseVerifyLiveUnchanged, func() error {
+		if err := ctx.Err(); err != nil {
+			return err // a cancelled drill says nothing about the live runtime
+		}
 		current, err := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile)
 		if err == nil && !sameNativeV2BackupAuthority(authority, current) {
 			err = errors.New("live applied authority changed during the restore drill")
@@ -642,6 +733,11 @@ func writeRestoreDrillDenial(cmd *cobra.Command, drillID string, err error) erro
 		return machineAwareCommandError(cmd, err)
 	}
 	reason, ok := advancedcapability.Reason(err)
+	if !ok {
+		if code := memberRestoreDrillReason(err); code != "" {
+			reason, ok = advancedcapability.ReasonCode(code), true
+		}
+	}
 	if !ok {
 		now := time.Now().UTC()
 		return writeRestoreDrillReport(cmd, restoreDrillReport{

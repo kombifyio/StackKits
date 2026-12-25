@@ -30,14 +30,11 @@ type ServerConfig struct {
 	BaseDir                           string
 	Version                           string
 	GitCommit                         string
-	APIKey                            string   // If set, all non-health endpoints require X-API-Key header
-	CORSOrigins                       []string // Allowed CORS origins; empty disables browser CORS, "*" allows wildcard
-	RateLimit                         int      // Max requests per IP per minute; 0 = no limit
-	LogDir                            string   // Directory containing deploy log files (.stackkit/logs/)
-	ServiceAuthSecret                 string
-	ServiceAuthSecretNext             string
+	APIKey                            string                          // If set, all non-health endpoints require X-API-Key header
+	CORSOrigins                       []string                        // Allowed CORS origins; empty disables browser CORS, "*" allows wildcard
+	RateLimit                         int                             // Max requests per IP per minute; 0 = no limit
+	LogDir                            string                          // Directory containing deploy log files (.stackkit/logs/)
 	ServiceAuthCallerKeys             map[string]auth.CallerPublicKey // SERVICE_AUTH_ED25519_PUBLIC_KEYS
-	ServiceAuthRequireEd25519         bool                            // SERVICE_AUTH_REQUIRE_ED25519
 	StackActionMode                   string
 	StackActionRestoreVerifierCommand string
 	MCPToken                          string

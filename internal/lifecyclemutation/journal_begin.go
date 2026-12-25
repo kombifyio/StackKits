@@ -393,8 +393,11 @@ func recoveryHint(record Record) string {
 	if record.Kind != KindUpgrade || record.Status != StatusActive {
 		return ""
 	}
+	if record.RepeatableUpgrade() && ForwardRecoveryPhase(record.Phase) {
+		return fmt.Sprintf("; run the same stackkit upgrade again to finish it, or go back to the previous release and its data with stackkit upgrade --recover %s --owner-approve, which discards what was written since the upgrade began", record.OperationID)
+	}
 	if record.RepeatableUpgrade() {
 		return fmt.Sprintf("; run the same stackkit upgrade again to finish it, or settle it with stackkit upgrade --recover %s", record.OperationID)
 	}
-	return fmt.Sprintf("; settle it with stackkit upgrade --recover %s", record.OperationID)
+	return fmt.Sprintf("; run the interrupted command again to take the change back and start it afresh, or only take it back with stackkit upgrade --recover %s", record.OperationID)
 }

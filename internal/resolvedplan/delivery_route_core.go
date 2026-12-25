@@ -88,12 +88,6 @@ func admitJoinedCloudRoute(route map[string]any) error {
 	gateRoute.Exposure, _ = access["policyExposure"].(string)
 	gateRoute.Privilege, _ = access["privilege"].(string)
 	gateRoute.Authentication, _ = access["authentication"].(string)
-	optIn, _ := access["ownerRemoteOptIn"].(bool)
-	if gateRoute.Privilege == accessgatetable.PrivilegeSignIn {
-		gateRoute.AdministrationRemoteOptIn = optIn
-	} else {
-		gateRoute.OwnerRemoteOptIn = optIn
-	}
 	if refusal := accessgatetable.JoinedCloudRouteRefusal(gateRoute); refusal != nil {
 		return &CompileError{Code: ErrProfileMismatch, Path: path + ".access", Message: refusal.Error(), cause: refusal}
 	}

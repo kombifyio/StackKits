@@ -12,6 +12,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/hostcustody"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/installer"
 	"github.com/kombifyio/stackkits/internal/lancert"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -70,6 +71,7 @@ func newReachRegistrationCommand() *cobra.Command {
 	_ = set.MarkFlagRequired("base")
 	_ = set.MarkFlagRequired("key-file")
 	var removeLocalOnly bool
+	var removeEnrollmentID, removeAPI string
 	remove := &cobra.Command{
 		Use: "remove", Short: "Revoke the Me enrollment at kombify Me and delete the registration and Ed25519 key from Owner custody", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -77,14 +79,36 @@ func newReachRegistrationCommand() *cobra.Command {
 				if err := mereach.RemoveRegistration(getWorkDir()); err != nil {
 					return err
 				}
+				opened, err := mereach.ForgetUnusedAccountKey(getWorkDir())
+				if err != nil {
+					return err
+				}
 				fmt.Fprintln(cmd.OutOrStdout(), "Me registration removed locally from Owner custody (remote enrollment untouched).")
+				if opened != "" {
+					fmt.Fprintf(cmd.OutOrStdout(), "The address is still held under the kombify account. Release it when online with 'stackkit reach registration remove --enrollment-id %s'.\n", opened)
+				}
 				return nil
 			}
 			ctx, cancel := context.WithTimeout(commandContext(cmd), 20*time.Second)
 			defer cancel()
+			if removeEnrollmentID != "" {
+				res, err := mereach.ReleaseConfirmed(ctx, getWorkDir(), removeAPI, removeEnrollmentID, nil)
+				if err != nil {
+					return fmt.Errorf("reach: could not revoke enrollment %s at kombify Me: %w", removeEnrollmentID, err)
+				}
+				if res.AlreadyAbsent {
+					fmt.Fprintf(cmd.OutOrStdout(), "kombify Me holds no active enrollment %s with this homelab's key; nothing was left to revoke.\n", removeEnrollmentID)
+					return nil
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "Me enrollment %s revoked at kombify Me.\n", res.EnrollmentID)
+				return nil
+			}
 			res, err := mereach.RevokeAndRemoveRegistration(ctx, getWorkDir(), nil)
 			if err != nil {
 				return fmt.Errorf("reach: could not revoke enrollment at kombify Me (rerun when online, or pass --local-only to clear only local files): %w", err)
+			}
+			if res.AccountKeyKept {
+				fmt.Fprintln(cmd.OutOrStdout(), "This homelab was also prepared for an enrollment under a kombify account. If that was confirmed, release it with 'stackkit reach registration remove --enrollment-id <id>'.")
 			}
 			switch {
 			case res.Legacy:
@@ -100,6 +124,9 @@ func newReachRegistrationCommand() *cobra.Command {
 		},
 	}
 	remove.Flags().BoolVar(&removeLocalOnly, "local-only", false, "Delete only local custody files without revoking the enrollment at kombify Me")
+	remove.Flags().StringVar(&removeEnrollmentID, "enrollment-id", "", "Revoke this enrollment with the enrollment key alone, without a stored registration")
+	remove.Flags().StringVar(&removeAPI, "api", mereach.DefaultAPI, "kombify Me API root for --enrollment-id")
+	remove.MarkFlagsMutuallyExclusive("local-only", "enrollment-id")
 	domain := &cobra.Command{
 		Use: "domain", Short: "Print the verified registration domain, or nothing if not registered", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -137,7 +164,7 @@ func newReachRegistrationCommand() *cobra.Command {
 			return err
 		},
 	}
-	var enrollEmail, enrollName, enrollAPI string
+	var enrollEmail, enrollName, enrollAPI, enrollmentID string
 	var enrollWait, enrollNonInteractive, enrollJSON bool
 	var enrollTimeout time.Duration
 	enroll := &cobra.Command{
@@ -179,7 +206,13 @@ func newReachRegistrationCommand() *cobra.Command {
 				}
 			}
 			lang := installer.ResolveLanguage("")
-			result, err := mereach.Enroll(commandContext(cmd), root, mereach.EnrollOptions{
+			run := func(ctx context.Context, root string, opts mereach.EnrollOptions) (mereach.EnrollResult, error) {
+				if strings.TrimSpace(enrollmentID) != "" {
+					return mereach.EnrollConfirmed(ctx, root, enrollmentID, opts)
+				}
+				return mereach.Enroll(ctx, root, opts)
+			}
+			result, err := run(commandContext(cmd), root, mereach.EnrollOptions{
 				Email:          email,
 				HomelabName:    name,
 				API:            apiRoot,
@@ -214,6 +247,28 @@ func newReachRegistrationCommand() *cobra.Command {
 	enroll.Flags().DurationVar(&enrollTimeout, "timeout", 10*time.Minute, "Maximum time to wait for email verification")
 	enroll.Flags().BoolVar(&enrollNonInteractive, "non-interactive", false, "Fail closed if no verified registration is staged")
 	enroll.Flags().BoolVar(&enrollJSON, "json", false, "Emit JSON")
+	enroll.Flags().StringVar(&enrollmentID, "enrollment-id", "", "Finish the enrollment a signed-in kombify account confirmed (see 'reach registration request'); no mail is sent")
+	var requestEmail, requestAPI string
+	request := &cobra.Command{
+		Use:   "request",
+		Short: "Print a signed enrollment proof for a signed-in kombify account to confirm",
+		Long: "Creates this homelab's Ed25519 enrollment key in Owner custody when it does not exist yet and prints a " +
+			"single-use proof as JSON. A client signed in to the kombify account with the same verified email posts it " +
+			"unchanged to /v1/subdomains/auth/register; 'reach registration enroll --enrollment-id <id>' then finishes " +
+			"on this homelab. The proof holds no secret.",
+		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			proof, err := mereach.RequestAccountEnrollment(commandContext(cmd), getWorkDir(), requestAPI, requestEmail, nil)
+			if err != nil {
+				return err
+			}
+			return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", map[string]any{
+				"email": proof.Email, "public_key": proof.PublicKey, "nonce": proof.Nonce, "signature": proof.Signature,
+			})
+		},
+	}
+	request.Flags().StringVar(&requestEmail, "email", "", "Verified email address of the kombify account")
+	request.Flags().StringVar(&requestAPI, "api", mereach.DefaultAPI, "kombify Me API root")
 	var defaultsField string
 	var defaultsJSON bool
 	defaults := &cobra.Command{
@@ -246,7 +301,7 @@ func newReachRegistrationCommand() *cobra.Command {
 	}
 	defaults.Flags().StringVar(&defaultsField, "field", "address-parent", "Field to print: address-parent, sign-in-parent or me-api")
 	defaults.Flags().BoolVar(&defaultsJSON, "json", false, "Emit JSON")
-	command.AddCommand(set, remove, domain, enroll, defaults)
+	command.AddCommand(set, remove, domain, enroll, request, defaults)
 	return command
 }
 
@@ -359,6 +414,9 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		}
 		client := mereach.Client{Registration: registration}
 		me = client
+		if err := identity.ReleaseForeignSignInName(ctx, root, client); err != nil {
+			return fmt.Errorf("reach: release the earlier sign-in name of %s at kombify Me: %w", domain, err)
+		}
 		if _, err := client.EnableTunnel(ctx); err != nil {
 			var apiErr *mereach.APIError
 			if errors.As(err, &apiErr) && apiErr.IsPlanEntitlementRefusal() {
@@ -398,6 +456,15 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 	if state.Mode != remotereach.ModeKombifyMe {
 		fmt.Fprintf(cmd.OutOrStdout(), "The tunnel's ingress must lead every public hostname of %s to %s.\n", domain, remotereach.ListenerService)
 		return nil
+	}
+	if site, err := identity.ClaimHomeSignInName(ctx, root, me); err != nil {
+		next := "; the identity signer retries within minutes"
+		if !identity.SignInNameClaimRetryable(err) {
+			next = ""
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "Signing in from outside the home does not work yet%s: %v\n", next, err)
+	} else if site != "" {
+		fmt.Fprintf(cmd.OutOrStdout(), "kombify Me serves the sign-in of this homelab at https://%s.\n", site)
 	}
 	republishLANAddress(ctx, cmd, root, domain, me)
 	return nil

@@ -35,8 +35,7 @@ func validateRecord(record Record) error {
 			if err := validateUpgradeDataActivationState(record); err != nil {
 				return err
 			}
-		} else if upgradeDataActivationPhase(record.Phase) &&
-			record.Phase != PhaseRollbackSucceeded {
+		} else if upgradeDataActivationPhase(record.Phase) {
 			return errors.New("upgrade data activation phase lacks its authority")
 		}
 	} else if err := validateRestoreActivationState(record); err != nil {
@@ -131,10 +130,6 @@ func knownPhase(kind, phase string) bool {
 		PhaseRollbackDataQuiesceStarted, PhaseRollbackDataQuiesced,
 		PhaseRollbackDataCopyStarted, PhaseRollbackDataCopySucceeded,
 		PhaseRollbackDataActivationSucceeded,
-		PhaseRollbackPriorRuntimeStartStarted,
-		PhaseRollbackPriorRuntimeStartSucceeded,
-		PhaseRollbackPriorRuntimeVerifyStarted,
-		PhaseRollbackPriorRuntimeVerifySucceeded,
 	} {
 		if phase == candidate {
 			return true
@@ -179,19 +174,7 @@ func allowedTransition(kind, current, next string) bool {
 			PhaseRollbackDataCopyStarted,
 			PhaseRollbackDataActivationSucceeded,
 		},
-		PhaseRollbackDataActivationSucceeded: {
-			PhaseRollbackPriorRuntimeStartStarted,
-		},
-		PhaseRollbackPriorRuntimeStartStarted: {
-			PhaseRollbackPriorRuntimeStartSucceeded,
-		},
-		PhaseRollbackPriorRuntimeStartSucceeded: {
-			PhaseRollbackPriorRuntimeVerifyStarted,
-		},
-		PhaseRollbackPriorRuntimeVerifyStarted: {
-			PhaseRollbackPriorRuntimeVerifySucceeded,
-		},
-		PhaseRollbackPriorRuntimeVerifySucceeded: {PhaseRollbackSucceeded},
+		PhaseRollbackDataActivationSucceeded: {PhaseRollbackStarted},
 	}
 	for _, candidate := range allowed[current] {
 		if candidate == next {

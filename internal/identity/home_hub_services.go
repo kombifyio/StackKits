@@ -20,6 +20,40 @@ type homeHubService struct {
 	Configured bool      `json:"configured"`
 }
 
+// homeHubApp is one application this person may open from the Hub. Open is
+// false only where the Gate would refuse it on the way this request came: an
+// app whose person kept it at home. The application still asks for its own sign-in.
+type homeHubApp struct {
+	Service string `json:"service"`
+	Host    string `json:"host"`
+	Path    string `json:"path"`
+	Open    bool   `json:"open"`
+}
+
+// homeHubApps lists each application once, at an address that opens on this
+// listener if it has one. A person sees what their household groups admit;
+// unknown membership offers only applications without a group ceiling.
+func homeHubApps(table accessgatetable.Table, listener string, owner bool, groups []string) []homeHubApp {
+	result := []homeHubApp{}
+	for _, route := range table.ServiceEntries() {
+		if route.Service == "" || (route.Authentication != accessgatetable.AuthenticationNone && !route.BrowserSessionAllowed(route.Path)) {
+			continue
+		}
+		if !owner && len(route.Groups) != 0 && !slices.ContainsFunc(groups, func(group string) bool { return slices.Contains(route.Groups, group) }) {
+			continue
+		}
+		app := homeHubApp{Service: route.Service, Host: route.Host, Path: route.Path, Open: listener == homeHubListenerUnknown || table.OpensOn(route, listener)}
+		index := slices.IndexFunc(result, func(known homeHubApp) bool { return known.Service == app.Service })
+		switch {
+		case index < 0:
+			result = append(result, app)
+		case app.Open && !result[index].Open:
+			result[index] = app
+		}
+	}
+	return result
+}
+
 // homeHubReach is the Owner's view of the ways to each service address: what the route
 // table allows and when the Gate last let a request through that way. It never
 // sends a probe. A VPN device arrives on the home listener, so the add-on is
@@ -61,6 +95,8 @@ func homeHubServiceReach(table accessgatetable.Table, arrivals *accessgatetable.
 	return result
 }
 
+const homeHubListenerUnknown = "unknown"
+
 // Only the Gate classifies a request. Unstamped, conflicting and unsupported
 // listeners cannot establish LAN or offsite access, and a LAN claim counts
 // only with the router's Hub LAN credential (homeHubLANGated).
@@ -72,14 +108,14 @@ func homeHubListener(r *http.Request, table accessgatetable.Table, credential []
 	case table.LANListener && homeHubLANGated(r, credential):
 		return accessgatetable.ListenerLAN
 	}
-	return "unknown"
+	return homeHubListenerUnknown
 }
 
 func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOptions) {
 	mux.Handle("GET "+homeHubServicesPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, caller HomeAuthentication, person HomeActor) {
 		if options.ServiceRoutes == nil {
 			// A Hub without a Gate has no native service routes to offer.
-			writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"hubListener": "unknown", "services": []homeHubService{}})
+			writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"hubListener": homeHubListenerUnknown, "services": []homeHubService{}})
 			return
 		}
 		table, err := options.ServiceRoutes()
@@ -100,8 +136,10 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 			return
 		}
 		listener := homeHubListener(r, table, options.LANCredential)
-		services := homeHubServices(table, listener, caller, passes, sessions, time.Now())
-		answer := map[string]any{"hubListener": listener, "services": services}
+		now := time.Now()
+		services := homeHubServices(table, listener, caller, passes, sessions, now)
+		groups, _ := HomeAccountGroups(root, caller.Subject, now)
+		answer := map[string]any{"hubListener": listener, "services": services, "apps": homeHubApps(table, listener, person.Owner, groups)}
 		if person.Owner && options.Arrivals != nil {
 			answer["reach"] = homeHubReach{
 				Since: options.Arrivals.Since(), VPN: homeVPNState(root), Services: homeHubServiceReach(table, options.Arrivals),

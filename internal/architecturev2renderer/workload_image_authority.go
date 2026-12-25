@@ -11,6 +11,7 @@ const (
 	OllamaImageDigest    = ollamaImageDigest
 	OllamaRelease        = ollamaRelease
 
+	CloudreveRelease         = cloudreveRelease
 	HomeAssistantImageRef    = homeAssistantImageRef
 	HomeAssistantImageDigest = homeAssistantImageDigest
 	HomeAssistantRelease     = homeAssistantRelease

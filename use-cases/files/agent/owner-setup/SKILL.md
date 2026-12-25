@@ -41,8 +41,17 @@ user and administrator-only readback. A normal user login cannot complete the
 owner setup. Temporary setup sessions are revoked before the signed result is
 saved. If cleanup fails, setup remains incomplete.
 
-Open Files through its declared private route and sign in with the same
-credentials. Configure storage, quotas, registration and sharing in Cloudreve's
+Open Files from the Homelab Hub. The Owner is signed in to it with the
+homelab's own sign-in, at home and away; nobody types the Cloudreve password.
+The Access Gate reads the account this setup verified and hands its session to
+the Owner's own browser only. A household member whose account
+`stackkit user files ensure <username> --owner-approve` prepared opens their own
+Files the same way; everyone else meets Cloudreve's sign-in page. After the
+password is changed inside Cloudreve that page also appears for the Owner:
+put the new password into the credentials file and run setup again. Share links
+and WebDAV keep Cloudreve's own rules.
+
+Configure storage, quotas, registration and sharing in Cloudreve's
 administration screen. Setup does not certify an upload/download, a household
 client connection, backup recovery or those personal storage choices. Files
 does not accept `--complete-onboarding`; its native receipt records the verified

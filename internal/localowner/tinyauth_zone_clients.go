@@ -37,8 +37,9 @@ func (request TinyAuthZoneClientRequest) desired() (pocketid.RegisterClientReque
 }
 
 // EnsureTinyAuthZoneClient registers or converges the zone's confidential
-// PKCE client and binds its secret in zone custody. A bound secret is reused;
-// a pending or missing one is replaced by a freshly issued secret.
+// PKCE client and binds its secret in zone custody. A bound secret is reused.
+// With pending, missing or damaged custody nobody holds a usable secret, so a
+// client Pocket ID already has is removed with its secrets and registered again.
 func (s *Service) EnsureTinyAuthZoneClient(ctx context.Context, request TinyAuthZoneClientRequest) error {
 	desired, err := request.desired()
 	if err != nil {
@@ -59,10 +60,16 @@ func (s *Service) EnsureTinyAuthZoneClient(ctx context.Context, request TinyAuth
 	switch record, loadErr := localevidence.LoadTinyAuthZoneClientBinding(s.workspaceRoot, request.custody()); {
 	case loadErr == nil:
 		bound = record.State == localevidence.TinyAuthZoneClientBound
-	case !errors.Is(loadErr, localevidence.ErrTinyAuthZoneClientMissing):
+	case !errors.Is(loadErr, localevidence.ErrTinyAuthZoneClientMissing) &&
+		!errors.Is(loadErr, localevidence.ErrTinyAuthCustodyDamaged):
 		return loadErr
 	}
 	issued := ""
+	if !bound {
+		if err := removeUnusableTinyAuthClient(ctx, client, request.ClientID); err != nil {
+			return err
+		}
+	}
 	existing, err := client.GetOIDCClient(ctx, request.ClientID)
 	switch {
 	case errors.Is(err, pocketid.ErrNotFound):
@@ -82,11 +89,6 @@ func (s *Service) EnsureTinyAuthZoneClient(ctx context.Context, request TinyAuth
 			}
 			if _, err := updater.UpdateOIDCClient(ctx, request.ClientID, desired); err != nil {
 				return errors.New("localowner: Pocket ID owned-zone TinyAuth client update failed")
-			}
-		}
-		if !bound {
-			if issued, err = client.CreateOIDCClientSecret(ctx, request.ClientID); err != nil || strings.TrimSpace(issued) == "" {
-				return errors.New("localowner: Pocket ID owned-zone TinyAuth client secret issue failed")
 			}
 		}
 	}

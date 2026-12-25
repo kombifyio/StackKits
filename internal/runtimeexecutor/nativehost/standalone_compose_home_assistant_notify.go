@@ -146,11 +146,6 @@ func applyHomeAssistantNotify(
 		// exposing the token.
 		fmt.Fprintf(digest, "%s\x00%d\x00%s", target, len(files[target]), files[target])
 	}
-	label := "sha256:" + hex.EncodeToString(digest.Sum(nil))
-	if existing := service.Labels["io.stackkit.config-digest"]; existing != "" {
-		combined := sha256.Sum256([]byte(existing + "\x00" + label))
-		label = "sha256:" + hex.EncodeToString(combined[:])
-	}
-	service.Labels["io.stackkit.config-digest"] = label
+	addServiceConfigDigest(service, "sha256:"+hex.EncodeToString(digest.Sum(nil)))
 	return nil
 }

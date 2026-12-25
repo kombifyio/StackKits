@@ -158,6 +158,20 @@ func writeAccessSummary(wd string, summary *accessSummary) error {
 	return nil
 }
 
+// attachAccessSignInSite names the address a home signs in at, read from what
+// its Pocket ID serves: its kombifyid.com name, a sign-in domain of its own or
+// id.<domain>. The passkeys are bound to that address, and the plan may still
+// pin a name that this home does not serve.
+func attachAccessSignInSite(wd string, summary *accessSummary) {
+	address, err := localevidence.LocalIdentityRuntimeAddress(wd)
+	if summary == nil || err != nil {
+		return
+	}
+	if address.SignInHost() != "" {
+		summary.SignInOriginURL = address.PocketIDOrigin()
+	}
+}
+
 // attachAccessClientTrust fills the advisory client-trust handoff from the
 // workspace step-ca root: fingerprint, certificate path, enrollment guidance,
 // and the exact resolver state. It never fails the manifest: outside the

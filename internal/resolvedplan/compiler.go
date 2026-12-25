@@ -564,6 +564,9 @@ func (c *Compiler) buildPlan(profile *profileView, spec *specView, resolved *res
 			plan[key] = value
 		}
 	}
+	if placement, _ := spec.originalSpec["placement"].(map[string]any); placement["mode"] == "local-only" {
+		plan["homeOnly"] = true
+	}
 	return c.finalizePlan(plan, spec, resolved, resolvedBridge)
 }
 

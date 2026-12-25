@@ -114,6 +114,31 @@ type HomeStepUpApprover struct {
 // While the Home trust is not current it fails closed.
 func VerifyHomeStepUp(root string, action HomeStepUpAction, approver HomeStepUpApprover, challenge, idToken string, now time.Time) (string, error) {
 	now = now.UTC()
+	subject, err := checkHomeStepUp(root, action, approver, challenge, idToken, now)
+	if err != nil {
+		return "", err
+	}
+	record, err := json.Marshal(struct {
+		Class  HomeStepUpClass `json:"class"`
+		Digest string          `json:"digest"`
+		At     time.Time       `json:"at"`
+	}{action.Class, action.Digest, now})
+	if err != nil {
+		return "", err
+	}
+	// The journal name is the lowercase hex digest of the nonce, so it is
+	// distinct even on a case-insensitive filesystem; writing it no-replace
+	// makes the step-up single use across processes and restarts.
+	used := sha256.Sum256([]byte(action.Nonce(challenge)))
+	if err := writeHomePrivate(root, homeStepUpConsumedDir+"/"+hex.EncodeToString(used[:])+".json", record, true); err != nil {
+		return "", ErrHomeStepUpDenied
+	}
+	return subject, nil
+}
+
+// checkHomeStepUp is VerifyHomeStepUp without recording the step-up as used:
+// it approves nothing by itself.
+func checkHomeStepUp(root string, action HomeStepUpAction, approver HomeStepUpApprover, challenge, idToken string, now time.Time) (string, error) {
 	if !validHomeStepUpClass(action.Class) || !validHomeDigest(action.Digest) || !validHomeStepUpChallenge(challenge) ||
 		approver.Owner == (approver.Account != "") {
 		return "", ErrHomeStepUpDenied
@@ -138,21 +163,6 @@ func VerifyHomeStepUp(root string, action HomeStepUpAction, approver HomeStepUpA
 		return claims, nil
 	})
 	if err != nil {
-		return "", ErrHomeStepUpDenied
-	}
-	record, err := json.Marshal(struct {
-		Class  HomeStepUpClass `json:"class"`
-		Digest string          `json:"digest"`
-		At     time.Time       `json:"at"`
-	}{action.Class, action.Digest, now})
-	if err != nil {
-		return "", err
-	}
-	// The journal name is the lowercase hex digest of the nonce, so it is
-	// distinct even on a case-insensitive filesystem; writing it no-replace
-	// makes the step-up single use across processes and restarts.
-	used := sha256.Sum256([]byte(nonce))
-	if err := writeHomePrivate(root, homeStepUpConsumedDir+"/"+hex.EncodeToString(used[:])+".json", record, true); err != nil {
 		return "", ErrHomeStepUpDenied
 	}
 	return claims.Subject, nil

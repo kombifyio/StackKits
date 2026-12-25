@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/spf13/cobra"
 )
 
@@ -455,6 +457,7 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 	if err := json.Unmarshal(a.Plan.Canonical(), &p); err != nil {
 		return contract.Installation{}, err
 	}
+	exposure := ownApplicationExposure(a)
 	// The route and its issuer come from the signed applied bundle, with no
 	// caller-selected TLS, exposure or daemon endpoint.
 	for _, w := range a.AppliedWorkloads {
@@ -476,13 +479,13 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		if !strings.HasSuffix(route.Host, "."+domain) {
 			continue
 		}
-		return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLSIssuerRef, TLSProfileRef: route.TLSProfileRef, Exposure: route.Exposure}, nil
+		return contract.Installation{Domain: domain, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLSIssuerRef, TLSProfileRef: route.TLSProfileRef, Exposure: exposure}, nil
 	}
 	// A core-only installation still has exact renderer-owned route inputs.
 	for _, raw := range p.Network.Routes {
 		var route struct {
-			Host, ModuleRef, CoreModuleRef, Exposure string
-			TLS                                      struct {
+			Host, ModuleRef, CoreModuleRef string
+			TLS                            struct {
 				Required              bool
 				IssuerRef, ProfileRef string
 			}
@@ -496,9 +499,21 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 		if route.CoreModuleRef != "stackkits-basement-core-lite-runtime" {
 			continue
 		}
-		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: route.Exposure}, nil
+		return contract.Installation{Domain: p.Network.Configuration.Domain.Base, SiteRef: a.Owner.Binding.SiteRef, NodeRef: a.Owner.Binding.NodeRef, CoreModuleRef: route.CoreModuleRef, TLSIssuerRef: route.TLS.IssuerRef, TLSProfileRef: route.TLS.ProfileRef, Exposure: exposure}, nil
 	}
 	return contract.Installation{}, errors.New("own application requires an applied Direct Compose Home core with an existing TLS route")
+}
+
+// ownApplicationExposure is the reach of the home itself: an own application
+// answers away from home when the applied homelab has the remote reach and a
+// path that serves it. No other application decides about it.
+func ownApplicationExposure(a nativeV2AppliedAuthority) string {
+	if planServesAwayFromHome(a.Plan.Canonical()) {
+		if _, err := nativehost.NewOSHomePrivateRemoteAccessOperations(a.WorkspaceRoot).RequireReachPath(context.Background()); err == nil {
+			return "remote-private"
+		}
+	}
+	return "local-only"
 }
 
 func checkOwnApplicationCollisions(a nativeV2AppliedAuthority, name string) error {

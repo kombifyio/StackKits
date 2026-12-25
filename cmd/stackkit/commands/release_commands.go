@@ -17,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
 	"github.com/kombifyio/stackkits/internal/servicecontrol"
 	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
@@ -108,15 +109,28 @@ workspace and reports a canonical plan/artifact diff. Without --dry-run it
 first inspects that target, creates a native Kopia snapshot plus an
 owner-signed executor-state recovery checkpoint, stages and verifies the
 rollback data without activating it, and only then installs and executes the
-exact target generate/apply/verify transaction. A failed target transaction
-can restore and verify the prior executor only before target Apply is admitted.
-After Apply, prior-runtime restart is blocked until verified prior-data
-activation exists; isolated Kopia staging alone does not authorize it.
+exact target generate/apply/verify transaction. When the target fails, the home
+returns by itself to the prior release. After target Apply the data from before
+the upgrade is copied back and read back first, so the prior release never opens
+data the target may have changed; what was written after the restore point is
+discarded. Data of applications installed through the Marketplace stays as it
+is. A return that cannot start changes nothing, and the same command finishes
+the target instead. Once a return has begun, the home stays stopped until it is
+complete; the same command or --recover finishes it. A target that passed its
+checks is never returned: if only the end of the upgrade is missing, the same
+command or --recover completes it and applies nothing.
 Run the same command again to finish an interrupted upgrade: before target
 Apply it is taken back and starts afresh, after it the exact signed target
 Apply and Verify run again, or those of a newer requested release.
---recover does the same for one named operation; with --forward it finishes
-the operation, and with --to it does so with a newer verified release.
+A return that was itself interrupted is finished as a return, and the command
+ends there: start the upgrade again when you want it.
+--recover returns one named operation to the prior release. After target Apply
+that puts the data from the restore point back and discards what was written
+since, so it needs --owner-approve and names the time of the restore point. It
+first asks the target whether it works: one that passes its checks is kept, and
+one that cannot be asked changes nothing. With --forward recovery
+finishes the operation instead, and with --to it does so with a newer verified
+release. A return that has begun cannot go forward any more.
 A completed target commit keeps its success proof for explicit finalization.
 Fresh upgrades require support in the embedded CUE Kit policy, and a kit whose
 policy requires Owner approval upgrades only with --owner-approve (--dry-run
@@ -153,7 +167,7 @@ checkpoint.`,
 	)
 	command.Flags().BoolVar(
 		&publicUpgradeOwnerApprove, "owner-approve", false,
-		"Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval.",
+		"Approve this fresh upgrade; required when the kit's upgrade policy requires Owner approval. With --recover: approve that data written since the restore point is discarded.",
 	)
 	bindRILPrimitive(command, "update-service")
 	command.Flags().BoolVar(
@@ -177,6 +191,11 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 	if publicUpgradeForward && strings.TrimSpace(publicUpgradeRecover) == "" {
 		return errors.New("--forward requires --recover <operation-id>")
 	}
+	if !publicUpgradeDryRun {
+		if err := localowner.RequireNoOpenDomainChange(workspace); err != nil {
+			return machineAwareCommandError(cmd, err)
+		}
+	}
 	if strings.TrimSpace(publicUpgradeRecover) != "" {
 		if publicUpgradeDryRun || (cmd.Flags().Changed("to") && !publicUpgradeForward) {
 			return errors.New("--recover cannot be combined with --dry-run, or with --to without --forward")
@@ -189,11 +208,14 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		}
 		recovery, recoverErr := recoverPublicUpgradeOperation(
 			ctx, workspace, specFile, strings.TrimSpace(publicUpgradeRecover),
-			publicUpgradeForward, retargetTo,
+			publicUpgradeForward, retargetTo, publicUpgradeOwnerApprove,
 		)
 		var serviceErr *servicecontrol.Error
 		if errors.As(recoverErr, &serviceErr) && serviceErr.ReasonCode == servicecontrol.ReasonServiceStopped {
 			return machineAwareCommandError(cmd, recoverErr)
+		}
+		if recoverErr == nil && recovery.Rollback.Status == publicUpgradeRollbackRestored {
+			ensureBackupAfterUpgrade(ctx, workspace, recovery.Rollback.PriorReleaseVersion)
 		}
 		if publicUpgradeJSON {
 			if writeErr := writeCommandResultStatus(
@@ -209,6 +231,9 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				"Recovered lifecycle operation %s: %s\n",
 				recovery.OperationID, recovery.Rollback.Status,
 			)
+			if stopped := recovery.Rollback.ContainersNotRestarted; len(stopped) != 0 {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Containers outside StackKits %s\n", notRestartedText(stopped))
+			}
 		}
 		return recoverErr
 	}
@@ -533,6 +558,17 @@ func failPublicUpgrade(cmd *cobra.Command, result releaseCommandResult, cause er
 	switch result.Transaction.Rollback.Status {
 	case publicUpgradeRollbackDataRequired, publicUpgradeRollbackCommitRequired:
 		_, _ = fmt.Fprintf(out, "Your data is kept. To finish this upgrade, %s.\n", publicUpgradeRepeatHint)
+	case publicUpgradeRollbackDataRestored:
+		_, _ = fmt.Fprintf(out, "%s runs again with the data saved before the update.\n", result.Transaction.Rollback.PriorReleaseVersion)
+		if stopped := result.Transaction.Rollback.ContainersNotRestarted; len(stopped) != 0 {
+			_, _ = fmt.Fprintf(out, "Containers outside StackKits %s\n", notRestartedText(stopped))
+		}
+	case publicUpgradeRollbackFailed:
+		if !result.Transaction.Rollback.begun {
+			_, _ = fmt.Fprintf(out, "The return to the previous release did not start. Your data is kept. To finish this upgrade, %s.\n", publicUpgradeRepeatHint)
+			break
+		}
+		_, _ = fmt.Fprintf(out, "The return to the previous release is not finished, and the home may be stopped until it is. The data from before the update is kept. To finish the return, %s.\n", publicUpgradeRepeatHint)
 	}
 	return cause
 }

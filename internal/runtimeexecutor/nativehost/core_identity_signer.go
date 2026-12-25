@@ -110,6 +110,9 @@ func handCoreCustodyToWorkspaceOwner(workspaceRoot string) error {
 		".stackkit/runtime/basement-core/router-tls", "deploy/.stackkit"); err != nil {
 		return fmt.Errorf("give the core custody to the workspace owner: %w", err)
 	}
+	if err := localevidence.HandWorkspaceFileToOwner(workspaceRoot, "stack-spec.yaml"); err != nil {
+		return fmt.Errorf("give the homelab's description to the workspace owner: %w", err)
+	}
 	return nil
 }
 

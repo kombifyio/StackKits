@@ -66,6 +66,12 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 	if err != nil {
 		return renderPlan{}, err
 	}
+	homeOnly := false
+	if raw, present := top["homeOnly"]; present {
+		if err := json.Unmarshal(raw, &homeOnly); err != nil {
+			return renderPlan{}, wrap(ErrInvalidPlan, "resolvedPlan.homeOnly", "decode the homelab's reach", err)
+		}
+	}
 
 	artifacts, err := parseArtifacts(generation, outputRoot)
 	if err != nil {
@@ -91,7 +97,7 @@ func parsePlanCanonical(canonical []byte) (renderPlan, error) {
 		dataProfile:  dataProfile, offlineBundle: offlineBundle,
 		listenerAddresses: addresses,
 		outputRoot:        outputRoot, networkDomainBase: networkDomainBase, networkSubdomainPrefix: networkSubdomainPrefix,
-		networkOwnedZones: ownedZones, signInHost: signInHost,
+		networkOwnedZones: ownedZones, signInHost: signInHost, homeOnly: homeOnly,
 		artifacts: artifacts,
 		bindings:  make(map[instanceOutputKey]outputBinding),
 	}

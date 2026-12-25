@@ -17,6 +17,12 @@ def subject_hash(issuer, subject):
 
 
 def read_policy():
+    # The Home Assistant image supplies these two; every other dependency is a
+    # private vendored package, with no pip invocation or sys.path changes. A
+    # minimum, because an in-track update of Home Assistant brings newer ones.
+    for name, minimum in (("Jinja2", (3, 1)), ("cryptography", (45, 0))):
+        if tuple(int(part) for part in version(name).split(".")[:2]) < minimum:
+            raise ValueError("Home Assistant is older than its OIDC extension admits")
     with open(POLICY_PATH, encoding="utf-8") as stream:
         policy = json.load(stream)
     if set(policy) != {"issuer", "subject"} or not all(isinstance(v, str) and v for v in policy.values()):
@@ -25,11 +31,6 @@ def read_policy():
 
 
 async def register_binding(hass, provider, config):
-    # Dependencies supplied by the immutable HA image; all extra dependencies
-    # are private vendored packages, with no pip invocation or sys.path changes.
-    for name, expected in (("Jinja2", "3.1.6"), ("cryptography", "48.0.1")):
-        if version(name) != expected:
-            raise ValueError("Home Assistant OIDC dependency differs from its governed pin")
     policy = await hass.async_add_executor_job(read_policy)
     if config.get("discovery_url") != policy["issuer"] + "/.well-known/openid-configuration" or config.get("client_id") != "stackkit-smart-home":
         raise ValueError("Home Assistant OIDC configuration differs from identity custody")

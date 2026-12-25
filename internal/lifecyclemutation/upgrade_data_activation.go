@@ -11,15 +11,13 @@ const (
 	// Upgrade data activation phases are deliberately outside the old
 	// generate/apply/verify join phases. A prior executor cannot be admitted
 	// while the current controller is copying data back into live volumes.
-	PhaseRollbackDataQuiesceStarted          = "rollback-data-quiesce-started"
-	PhaseRollbackDataQuiesced                = "rollback-data-quiesced"
-	PhaseRollbackDataCopyStarted             = "rollback-data-copy-started"
-	PhaseRollbackDataCopySucceeded           = "rollback-data-copy-succeeded"
-	PhaseRollbackDataActivationSucceeded     = "rollback-data-activation-succeeded"
-	PhaseRollbackPriorRuntimeStartStarted    = "rollback-prior-runtime-start-started"
-	PhaseRollbackPriorRuntimeStartSucceeded  = "rollback-prior-runtime-start-succeeded"
-	PhaseRollbackPriorRuntimeVerifyStarted   = "rollback-prior-runtime-verify-started"
-	PhaseRollbackPriorRuntimeVerifySucceeded = "rollback-prior-runtime-verify-succeeded"
+	// After them the operation is at rollback-started, and the prior release
+	// is replayed like after a failure before target Apply.
+	PhaseRollbackDataQuiesceStarted      = "rollback-data-quiesce-started"
+	PhaseRollbackDataQuiesced            = "rollback-data-quiesced"
+	PhaseRollbackDataCopyStarted         = "rollback-data-copy-started"
+	PhaseRollbackDataCopySucceeded       = "rollback-data-copy-succeeded"
+	PhaseRollbackDataActivationSucceeded = "rollback-data-activation-succeeded"
 )
 
 // UpgradeDataActivationAuthority is the immutable, owner-signed binding for
@@ -60,16 +58,24 @@ type UpgradeDataActivationState struct {
 }
 
 // BeginUpgradeDataActivation records the source/target custody binding and
-// enters the quiescence phase under the already-held KindUpgrade lock.
+// enters the quiescence phase under the already-held KindUpgrade lock. It
+// refuses an operation that does not change the release, and one whose target
+// was ever verified: what was written since then belongs to the owner.
 func (session *Session) BeginUpgradeDataActivation(
 	authority UpgradeDataActivationAuthority,
 ) error {
 	if session == nil || session.transaction == nil ||
-		session.record.Kind != KindUpgrade ||
+		!session.record.RepeatableUpgrade() ||
 		session.record.Status != StatusActive ||
 		!upgradeDataActivationStartPhase(session.record.Phase) ||
 		session.record.UpgradeDataActivation != nil {
 		return errors.New("active upgrade session is required before data activation")
+	}
+	if verified, err := session.VerifiedTarget(); err != nil || verified != "" {
+		return errors.Join(errors.New("a verified target keeps its live data"), err)
+	}
+	if admitted, err := session.targetApplyAdmitted(); err != nil || !admitted {
+		return errors.Join(errors.New("no target Apply was admitted; the live data is the prior release's"), err)
 	}
 	state := UpgradeDataActivationState{
 		Authority:       cloneUpgradeDataActivationAuthority(authority),
@@ -88,8 +94,10 @@ func (session *Session) BeginUpgradeDataActivation(
 
 func upgradeDataActivationStartPhase(phase string) bool {
 	switch phase {
-	case PhaseTargetApplyStarted, PhaseTargetApplySucceeded,
-		PhaseTargetVerifyStarted, PhaseTargetVerifySucceeded, PhaseCommitStarted:
+	// A forward retarget generates again after an earlier target's Apply;
+	// BeginUpgradeDataActivation asks the history for that Apply.
+	case PhaseTargetGenerateStarted, PhaseTargetGenerateSucceeded,
+		PhaseTargetApplyStarted, PhaseTargetApplySucceeded, PhaseTargetVerifyStarted:
 		return true
 	default:
 		return false
@@ -125,6 +133,28 @@ func (session *Session) TransitionUpgradeDataActivation(
 	return session.transitionWithUpgradeData(
 		expectedPhase, nextPhase, nil, nil, next,
 	)
+}
+
+// FinishUpgradeDataActivation hands an operation whose prior data is completely
+// back to the replay of the prior release. The state leaves the current record
+// here, because a prior release before this phase order refuses a replay phase
+// that carries it; the signed history keeps it as the proof.
+func (session *Session) FinishUpgradeDataActivation() error {
+	if session == nil || session.transaction == nil ||
+		session.record.Kind != KindUpgrade || session.record.Status != StatusActive ||
+		session.record.Phase != PhaseRollbackDataActivationSucceeded ||
+		session.record.UpgradeDataActivation == nil {
+		return errors.New("completed upgrade data activation is required before the prior release is replayed")
+	}
+	state := session.record.UpgradeDataActivation
+	session.record.UpgradeDataActivation = nil
+	err := session.transitionWithUpgradeData(
+		PhaseRollbackDataActivationSucceeded, PhaseRollbackStarted, nil, nil, nil,
+	)
+	if err != nil && session.record.Phase == PhaseRollbackDataActivationSucceeded {
+		session.record.UpgradeDataActivation = state
+	}
+	return err
 }
 
 func cloneUpgradeDataActivationAuthority(
@@ -196,12 +226,7 @@ func upgradeDataActivationPhase(phase string) bool {
 		PhaseRollbackDataQuiesced,
 		PhaseRollbackDataCopyStarted,
 		PhaseRollbackDataCopySucceeded,
-		PhaseRollbackDataActivationSucceeded,
-		PhaseRollbackPriorRuntimeStartStarted,
-		PhaseRollbackPriorRuntimeStartSucceeded,
-		PhaseRollbackPriorRuntimeVerifyStarted,
-		PhaseRollbackPriorRuntimeVerifySucceeded,
-		PhaseRollbackSucceeded:
+		PhaseRollbackDataActivationSucceeded:
 		return true
 	default:
 		return false
@@ -238,12 +263,7 @@ func validateUpgradeDataActivationStateForPhase(
 		if len(state.CompletedPrefix) == 0 || state.InFlight != nil {
 			return errors.New("upgrade data activation copy completion is invalid")
 		}
-	case PhaseRollbackDataActivationSucceeded,
-		PhaseRollbackPriorRuntimeStartStarted,
-		PhaseRollbackPriorRuntimeStartSucceeded,
-		PhaseRollbackPriorRuntimeVerifyStarted,
-		PhaseRollbackPriorRuntimeVerifySucceeded,
-		PhaseRollbackSucceeded:
+	case PhaseRollbackDataActivationSucceeded:
 		if len(state.CompletedPrefix) != len(state.Authority.LiveVolumes) ||
 			state.InFlight != nil {
 			return errors.New("upgrade data activation is incomplete before runtime use")
@@ -313,24 +333,6 @@ func validateUpgradeDataActivationProgressTransition(
 	case PhaseRollbackDataActivationSucceeded:
 		if currentPhase != PhaseRollbackDataCopySucceeded || !equalProgress() {
 			return errors.New("upgrade data activation completion changed progress")
-		}
-	case PhaseRollbackPriorRuntimeStartStarted,
-		PhaseRollbackPriorRuntimeStartSucceeded,
-		PhaseRollbackPriorRuntimeVerifyStarted,
-		PhaseRollbackPriorRuntimeVerifySucceeded,
-		PhaseRollbackSucceeded:
-		if !equalProgress() {
-			return errors.New("upgrade data activation runtime transition changed progress")
-		}
-		previous := map[string]string{
-			PhaseRollbackPriorRuntimeStartStarted:    PhaseRollbackDataActivationSucceeded,
-			PhaseRollbackPriorRuntimeStartSucceeded:  PhaseRollbackPriorRuntimeStartStarted,
-			PhaseRollbackPriorRuntimeVerifyStarted:   PhaseRollbackPriorRuntimeStartSucceeded,
-			PhaseRollbackPriorRuntimeVerifySucceeded: PhaseRollbackPriorRuntimeVerifyStarted,
-			PhaseRollbackSucceeded:                   PhaseRollbackPriorRuntimeVerifySucceeded,
-		}[nextPhase]
-		if currentPhase != previous {
-			return errors.New("upgrade data activation runtime phase order is invalid")
 		}
 	default:
 		return errors.New("upgrade data activation transition is invalid")

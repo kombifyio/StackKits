@@ -303,9 +303,11 @@ func interfaceHomeSiteNetwork(siteAddress netip.Addr) (homeSiteNetwork, error) {
 // listener, the only attestation of home: a submission it accepts directly
 // from a peer on the site network (see homeSiteNetwork) is enrolled at once.
 // It must run in the host's network namespace on the node site address. It
-// serves only POST HomeEnrollmentPath over TLS 1.3 with a step-ca issued
-// server certificate, binds every proof to the enrollment URL of the node's
-// own custody, never the client's Host, and reads no forwarded header.
+// serves POST HomeEnrollmentPath over TLS 1.3 with a step-ca issued server
+// certificate, binds every proof to the enrollment URL of the node's own
+// custody, never the client's Host, and reads no forwarded header. Behind
+// ListenHomeEnrollment it also answers a browser's presence step
+// (homePresenceHandler) in plain HTTP.
 func NewHomeEnrollmentServer(root, listen string, certificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)) (*http.Server, error) {
 	if _, _, err := net.SplitHostPort(listen); err != nil {
 		return nil, errors.New("identity: enrollment listener needs host:port")
@@ -319,6 +321,7 @@ func NewHomeEnrollmentServer(root, listen string, certificate func(*tls.ClientHe
 	}
 	mux := http.NewServeMux()
 	mux.Handle("POST "+HomeEnrollmentPath, newHomeEnrollmentHandler(absolute, true, func() (homeSiteNetwork, []string, error) { return loadHomeSiteNetwork(absolute) }))
+	mux.Handle("GET "+homePresencePrefix+"{device}", homePresenceHandler(absolute, func() (homeSiteNetwork, []string, error) { return loadHomeSiteNetwork(absolute) }))
 	mux.HandleFunc("OPTIONS "+HomeEnrollmentPath, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	server := &http.Server{
 		Addr: listen, Handler: homeHubCORS(absolute, mux),

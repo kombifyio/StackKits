@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/kombifyio/stackkits/internal/backupcustody"
+	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/hostdrive"
 	"github.com/kombifyio/stackkits/internal/localbackuppolicy"
 )
@@ -274,6 +275,66 @@ func runBackupPhotosRestore(cmd *cobra.Command, target string) error {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s (copy of %s)\n", item.Path, item.SnapshotAt.Local().Format("2006-01-02 15:04"))
 	}
 	return err // what could not be read, next to what was
+}
+
+// returnRestoredPhotos completes a restore. Photo libraries are copied on their
+// own, so the application data that came back can name photos that were deleted
+// since; they return from that copy. The restored data is live already, so a
+// problem here is reported and never undoes the restore.
+func returnRestoredPhotos(ctx context.Context, workspace string, policy localbackuppolicy.Policy, workload, anchorID string, log io.Writer) {
+	libraries := slices.DeleteFunc(separatePhotoLibraries(policy), func(library hostdrive.Library) bool {
+		return workload != "" && library.App != workload
+	})
+	if len(libraries) == 0 {
+		return
+	}
+	_, _ = fmt.Fprintln(log, "Photos deleted since the backup are being put back. With many photos this takes a while.")
+	copies := hostdrive.LoadLibraryCopies(workspace)
+	err := func() error {
+		if err := requireDriveAccess(); err != nil {
+			return err
+		}
+		anchor, err := backuplifecycle.LoadSnapshotAnchor(workspace, anchorID)
+		if err != nil {
+			return err
+		}
+		_, passphrase, err := backupcustody.Load(workspace)
+		if err != nil {
+			return err
+		}
+		defer backupcustody.Clear(passphrase)
+		var failures error
+		for _, library := range libraries {
+			var driveIDs, repositories []string
+			switch item := copies[library.Volume]; item.Place {
+			case hostdrive.PlaceDrive:
+				driveIDs = []string{item.DriveID}
+			case hostdrive.PlaceServer:
+				store, err := hostdrive.ServerLibraryStore(workspace)
+				if err != nil {
+					return err
+				}
+				repositories = []string{store.Repository}
+			default:
+				failures = errors.Join(failures, fmt.Errorf("photos in %s: there is no copy yet", library.Component))
+				continue
+			}
+			err := withPhotoDrives(ctx, driveIDs, repositories, func(repositories []string) error {
+				copiedAt, err := hostdrive.ReturnLibraryFiles(ctx, repositories[0], library, anchor.Snapshot.CreatedAt, passphrase, kopiaImage(), io.Discard)
+				if err == nil {
+					_, _ = fmt.Fprintf(log, "Photos in %s are complete again (copy of %s). No photo was replaced or removed.\n", library.Component, copiedAt.Local().Format("2006-01-02 15:04"))
+				}
+				return err
+			})
+			if err != nil {
+				failures = errors.Join(failures, fmt.Errorf("photos in %s: %w", library.Component, err))
+			}
+		}
+		return failures
+	}()
+	if err != nil {
+		_, _ = fmt.Fprintf(log, "The data is restored, but photos deleted since then may be missing: %v\nWrite the copy into a folder with: stackkit backup photos restore --to <empty folder> --owner-approve\n", err)
+	}
 }
 
 // withPhotoDrives mounts every named drive and reads all repositories at once.

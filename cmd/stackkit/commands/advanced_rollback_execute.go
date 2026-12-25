@@ -55,8 +55,11 @@ type coordinatedRollback struct {
 	tools       terramatehost.Tools
 	changeSetID string
 	rollbackID  string
-	report      advancedrollback.Report
-	verified    architectureV2VerifyReport
+	// reconverge converges every stack of the checkpoint again, because the
+	// files alone do not prove what runs (advancedrollback.Request.Reconverge).
+	reconverge bool
+	report     advancedrollback.Report
+	verified   architectureV2VerifyReport
 }
 
 func newAdvancedRollbackReport(snapshotID, changeSetID string) advancedrollback.Report {
@@ -74,13 +77,17 @@ func advancedRollbackEvent(phase, status string, attributes map[string]string) {
 func (rollback *coordinatedRollback) run(ctx context.Context) error {
 	snapshot := rollback.custody.Snapshot
 	record := rollback.session.Record()
+	restart := !strings.HasPrefix(record.Phase, "rollback-")
 	switch record.Phase {
 	case lifecyclemutation.PhaseCommitSucceeded:
 		return fmt.Errorf("operation %s already committed; roll it back with a new advanced rollback run", record.OperationID)
 	case lifecyclemutation.PhaseRollbackGenerateStarted, lifecyclemutation.PhaseRollbackApplyStarted,
-		lifecyclemutation.PhaseRollbackVerifyStarted:
-		// A joined child's one-use admission may already be consumed.
-		return fmt.Errorf("operation %s stopped inside the joined %s child; finish it with explicit upgrade recovery", record.OperationID, record.Phase)
+		lifecyclemutation.PhaseRollbackVerifyStarted, lifecyclemutation.PhaseRollbackVerifyDone:
+		// The interrupted child consumed its one-use admission, and how far it
+		// got is unknown. Generate, the stacks, Apply and Verify run again. So
+		// they do after a finished Verify, whose report ended with its process:
+		// this run reports only what it verified itself.
+		restart, rollback.reconverge = true, true
 	}
 
 	request := advancedrollback.Request{
@@ -91,7 +98,7 @@ func (rollback *coordinatedRollback) run(ctx context.Context) error {
 		TargetRoots:          advancedRollbackTargetRoots(rollback.custody),
 		Tools:                rollback.tools,
 		Environment:          advancedRollbackStackEnvironment(rollback.workspace),
-		Timeout:              backupLongOperationTimeout,
+		Timeout:              publicUpgradeImageLimit,
 		Event:                advancedRollbackEvent,
 	}
 	if rollback.current != nil {
@@ -108,10 +115,15 @@ func (rollback *coordinatedRollback) run(ctx context.Context) error {
 	}
 	defer rollback.admission.Close()
 	request.Admission = rollback.admission
-	if !strings.HasPrefix(record.Phase, "rollback-") {
+	if restart {
 		if err := rollback.session.Transition(record.Phase, lifecyclemutation.PhaseRollbackStarted); err != nil {
 			return fmt.Errorf("start durable coordinated rollback: %w", err)
 		}
+	}
+	// Past its stacks a rollback only reads their journal.
+	switch rollback.session.Record().Phase {
+	case lifecyclemutation.PhaseRollbackStarted, lifecyclemutation.PhaseRollbackGenerateDone:
+		request.Reconverge = rollback.reconverge
 	}
 
 	advancedRollbackEvent("plan", "started", map[string]string{"targetSnapshotId": snapshot.ID})
@@ -119,9 +131,6 @@ func (rollback *coordinatedRollback) run(ctx context.Context) error {
 	if err != nil {
 		rolloutFailure(advancedRollbackRolloutPrefix+"plan", err)
 		return err
-	}
-	if journal.LifecycleOperationID != request.LifecycleOperationID {
-		return fmt.Errorf("an unfinished rollback %s to this checkpoint belongs to lifecycle operation %s; resume it with advanced rollback run", journal.RollbackID, journal.LifecycleOperationID)
 	}
 	if !resumed && rollback.current == nil {
 		return errors.New("a new coordinated rollback requires the current Terramate host layout")
@@ -154,7 +163,11 @@ func (rollback *coordinatedRollback) run(ctx context.Context) error {
 			}
 			rollback.report.AuthorityRestored = true
 			advancedRollbackEvent("restore-authority", "succeeded", map[string]string{"targetSnapshotId": snapshot.ID})
-			if !advancedRollbackSameRelease(snapshot, rollback.release) {
+			if running, same := runningCheckpointExecutable(snapshot); rollback.release == nil && same {
+				return rollback.phases(recoveryContext, running, snapshot.Release.Version,
+					snapshotVerifyReceipt(snapshot), request, journal, resumed)
+			}
+			if rollback.release == nil || !advancedRollbackSameRelease(snapshot, rollback.release) {
 				// The checkpoint's release differs from the running one: its
 				// captured executable regenerates and verifies, as the
 				// existing upgrade rollback does.
@@ -223,7 +236,7 @@ func (rollback *coordinatedRollback) phases(
 			return err
 		}
 		defer cleanupInventory()
-		if _, err := runner.Run(ctx, binary, append(append(common,
+		if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, append(append(common,
 			lifecycleChildFlags(operationID, lifecyclemutation.PhaseRollbackGenerateStarted, nonce)...), generateCommand...),
 			rollback.workspace); err != nil {
 			rolloutFailure(advancedRollbackRolloutPrefix+"generate", err)
@@ -264,7 +277,7 @@ func (rollback *coordinatedRollback) phases(
 		if err != nil {
 			return fmt.Errorf("authorize rollback apply: %w", err)
 		}
-		if _, err := runner.Run(ctx, binary, append(append(common,
+		if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, append(append(common,
 			lifecycleChildFlags(operationID, lifecyclemutation.PhaseRollbackApplyStarted, nonce)...), "apply", "--auto-approve"),
 			rollback.workspace); err != nil {
 			rolloutFailure(advancedRollbackRolloutPrefix+"apply", err)
@@ -288,7 +301,7 @@ func (rollback *coordinatedRollback) phases(
 		if err != nil {
 			return fmt.Errorf("authorize rollback verify: %w", err)
 		}
-		raw, err := runner.Run(ctx, binary, append(append(common,
+		raw, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, append(append(common,
 			lifecycleChildFlags(operationID, lifecyclemutation.PhaseRollbackVerifyStarted, nonce)...), "verify", "--json"),
 			rollback.workspace)
 		if err != nil {
@@ -384,11 +397,19 @@ func executeAdvancedRollback(
 		workspace: workspace, release: &release, custody: custody, target: target,
 		tools: request.tools, changeSetID: changeSetID, report: report,
 	}
+	// Only the journal of the rollback this call continues is resumed. Every
+	// other interrupted change was settled before this command was admitted.
+	active, resume, err := lifecyclemutation.InterruptedUpgrade(workspace)
+	if err != nil {
+		return report, err
+	}
+	resume = resume && interruptedRollbackTo(active, snapshotID)
 	journal, found, err := advancedrollback.LoadJournal(workspace, snapshotID)
 	if err != nil {
 		return report, err
 	}
-	if !found || !journal.InProgress() {
+	found = found && resume && journal.LifecycleOperationID == active.OperationID
+	if !found {
 		current, layoutErr := currentAdvancedRollbackLayout(workspace, owner.Binding.SiteRef, owner.Binding.NodeRef)
 		if layoutErr != nil {
 			return report, layoutErr
@@ -409,18 +430,25 @@ func executeAdvancedRollback(
 	}
 	defer rollback.admission.Close()
 	var session publicUpgradeLifecycleSession
-	if found && journal.InProgress() {
-		recovered, _, openErr := lifecyclemutation.OpenUpgradeRecovery(workspace, journal.LifecycleOperationID)
+	if resume {
+		recovered, record, openErr := openSettledPublicUpgradeRecovery(ctx, workspace, active.OperationID)
 		if openErr != nil {
-			return report, fmt.Errorf("resume coordinated rollback %s: %w", journal.RollbackID, openErr)
+			return report, fmt.Errorf("resume coordinated rollback %s: %w", active.OperationID, openErr)
 		}
 		session = recovered
-		rollback.rollbackID = journal.RollbackID
-		rollback.changeSetID = journal.ChangeSetID
-		rollback.report.ChangeSetID = journal.ChangeSetID
-		if session.Record().Status != lifecyclemutation.StatusActive {
-			_ = session.Close()
-			return report, fmt.Errorf("coordinated rollback %s has no active lifecycle mutation to resume", journal.RollbackID)
+		if !interruptedRollbackTo(record, snapshotID) {
+			return report, errors.Join(
+				fmt.Errorf("lifecycle mutation %s changed while it was reopened", active.OperationID), session.Close(),
+			)
+		}
+		if err := keepReplacedWorkspaceInputs(workspace, record); err != nil {
+			return report, errors.Join(err, session.Close())
+		}
+		rollback.reconverge = true
+		rollback.rollbackID = active.OperationID
+		if found {
+			rollback.rollbackID, rollback.changeSetID = journal.RollbackID, journal.ChangeSetID
+			rollback.report.ChangeSetID = journal.ChangeSetID
 		}
 	} else {
 		current := *rollback.current
@@ -433,34 +461,26 @@ func executeAdvancedRollback(
 		}); planErr != nil {
 			return report, planErr
 		}
-		rollback.rollbackID = "rollback-" + strings.TrimPrefix(snapshotID, "sha256:")[:16] + "-" +
+		rollback.rollbackID = lifecyclemutation.CoordinatedRollbackOperationPrefix + strings.TrimPrefix(snapshotID, "sha256:")[:16] + "-" +
 			strings.ToLower(request.now.Format("20060102t150405z"))
-		stranded, adopted, strandedErr := openStrandedRollbackMutation(workspace, custody.Snapshot)
-		if strandedErr != nil {
-			return report, strandedErr
+		if err := release.withExecutable(ctx, func(string) error { return nil }); err != nil {
+			return report, err
 		}
-		if adopted {
-			session = stranded
-		} else {
-			if err := release.withExecutable(ctx, func(string) error { return nil }); err != nil {
-				return report, err
-			}
-			begun, beginErr := beginPublicUpgradeMutation(workspace, func() (lifecyclemutation.BeginRequest, error) {
-				return lifecyclemutation.BeginRequest{
-					OperationID: rollback.rollbackID, OwnerRef: custody.Snapshot.OwnerRef,
-					Checkpoint: lifecyclemutation.CheckpointAuthority{
-						ExecutorStateSnapshotID: custody.Snapshot.ID,
-						KopiaAnchorID:           custody.Snapshot.KopiaSnapshotAnchor.ID,
-					},
-					Target: release.journal(release.record.SHA256),
-					Prior:  priorReleaseAuthority(custody.Snapshot),
-				}, nil
-			})
-			if beginErr != nil {
-				return report, beginErr
-			}
-			session = begun
+		begun, beginErr := beginPublicUpgradeMutation(workspace, func() (lifecyclemutation.BeginRequest, error) {
+			return lifecyclemutation.BeginRequest{
+				OperationID: rollback.rollbackID, OwnerRef: custody.Snapshot.OwnerRef,
+				Checkpoint: lifecyclemutation.CheckpointAuthority{
+					ExecutorStateSnapshotID: custody.Snapshot.ID,
+					KopiaAnchorID:           custody.Snapshot.KopiaSnapshotAnchor.ID,
+				},
+				Target: release.journal(release.record.SHA256),
+				Prior:  priorReleaseAuthority(custody.Snapshot),
+			}, nil
+		})
+		if beginErr != nil {
+			return report, beginErr
 		}
+		session = begun
 	}
 	defer func() { _ = session.Close() }()
 	rollback.session = session
@@ -473,52 +493,27 @@ func executeAdvancedRollback(
 	if !equalAdvancedRollbackAdmission(request.admission, revalidated) {
 		return rollback.report, errors.New("advanced rollback authority changed after admission")
 	}
-	// Resumed and stranded operations reopen a prior mutation without
+	// A resumed operation reopens a prior mutation without
 	// running the fresh checkpoint admission.
 	if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
 		return rollback.report, err
 	}
-	operationCtx, cancel := lifecyclemutation.RecoveryContext(ctx)
+	operationCtx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
 	if err := rollback.run(operationCtx); err != nil {
-		return rollback.report, err
+		return rollback.report, fmt.Errorf("%w; %s", err, advancedRepeatHint(session.Record().OperationID))
 	}
 	_ = session.Close()
 	sealAdvancedRollback(ctx, workspace, release.kit, release.resolution(), &rollback.report)
 	return rollback.report, nil
 }
 
-// openStrandedRollbackMutation reopens the upgrade mutation of a coordinated
-// rollback to snapshot that stopped at rollback-started before it had a
-// journal, because its plan did not validate. The resume path finds the
-// mutation through the journal, so without this the active mutation denies
-// every ordinary mutation (drift detection included) and a new rollback cannot
-// begin. Only that exact state is adopted: another active mutation, or one at
-// any other phase, stays denied.
-func openStrandedRollbackMutation(
-	workspace string,
-	snapshot upgradelifecycle.ExecutorStateSnapshot,
-) (publicUpgradeLifecycleSession, bool, error) {
-	active, found, err := lifecyclemutation.ActiveRecord(workspace)
-	if err != nil || !found || !isStrandedRollback(active, snapshot) {
-		return nil, false, err
-	}
-	session, record, err := lifecyclemutation.OpenUpgradeRecovery(workspace, active.OperationID)
-	if err != nil {
-		return nil, false, fmt.Errorf("resume stranded coordinated rollback %s: %w", active.OperationID, err)
-	}
-	if !isStrandedRollback(record, snapshot) {
-		return nil, false, errors.Join(
-			fmt.Errorf("lifecycle mutation %s changed while it was reopened", active.OperationID), session.Close(),
-		)
-	}
-	return session, true, nil
-}
-
-func isStrandedRollback(record lifecyclemutation.Record, snapshot upgradelifecycle.ExecutorStateSnapshot) bool {
-	return record.Kind == lifecyclemutation.KindUpgrade && record.Status == lifecyclemutation.StatusActive &&
-		record.Phase == lifecyclemutation.PhaseRollbackStarted &&
-		record.Checkpoint.ExecutorStateSnapshotID == snapshot.ID
+// interruptedRollbackTo reports the active coordinated rollback to snapshotID,
+// standalone or of a failed change set, that a repeated rollback continues.
+func interruptedRollbackTo(record lifecyclemutation.Record, snapshotID string) bool {
+	return record.AdvancedMutation() && record.Status == lifecyclemutation.StatusActive &&
+		record.Phase != lifecyclemutation.PhaseRollbackSucceeded && strings.HasPrefix(record.Phase, "rollback-") &&
+		record.Checkpoint.ExecutorStateSnapshotID == snapshotID
 }
 
 // sealAdvancedRollback seals a new executor-state checkpoint of the rolled
@@ -606,7 +601,7 @@ func rollbackAdvancedChangeSetCoordinated(
 	if mutation == nil {
 		return &report, errors.New("rollback requires held lifecycle mutation authority")
 	}
-	ctx, cancel := lifecyclemutation.RecoveryContext(ctx)
+	ctx, cancel := publicUpgradeRollbackContext(ctx)
 	defer cancel()
 	if err := removePublicUpgradeCommittedSuccess(control, checkpoint.OperationID); err != nil {
 		return &report, fmt.Errorf("remove stale upgrade success authority before rollback: %w", err)
@@ -628,6 +623,8 @@ func rollbackAdvancedChangeSetCoordinated(
 		workspace: workspace, session: mutation, release: release, custody: custody,
 		current: &current, target: target, tools: tools, changeSetID: verified.record.ChangeSetID,
 		rollbackID: checkpoint.OperationID + "-rollback", report: report,
+		// Drift that was never forced leaves its stack's files untouched.
+		reconverge: verified.baselineLayout != nil,
 	}
 	if err := rollback.run(ctx); err != nil {
 		return &rollback.report, err
@@ -708,6 +705,14 @@ func currentAdvancedRollbackLayout(workspace, siteRef, nodeRef string) (terramat
 	if manifest.Binding != plan.Binding() {
 		return terramatehost.Layout{}, errors.New("the generated artifacts do not belong to the current plan; regenerate before a coordinated rollback")
 	}
+	return generatedAdvancedRollbackLayout(workspace, manifest, siteRef, nodeRef)
+}
+
+// generatedAdvancedRollbackLayout derives the host layout of the generation a
+// manifest names, from artifacts that hold exactly the bytes it records.
+func generatedAdvancedRollbackLayout(
+	workspace string, manifest generationartifact.ArtifactManifest, siteRef, nodeRef string,
+) (terramatehost.Layout, error) {
 	artifacts := make(map[string][]byte, len(manifest.Artifacts))
 	for _, artifact := range manifest.Artifacts {
 		data, err := os.ReadFile(filepath.Join(workspace, filepath.FromSlash(artifact.Path))) // #nosec G304 -- The local generation gate has already admitted the manifest artifact paths.

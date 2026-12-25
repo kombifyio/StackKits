@@ -49,11 +49,14 @@ var homeHubAssets embed.FS
 // homeHubConfig is what the Hub needs before the person signs in. It holds no
 // secret.
 type homeHubConfig struct {
-	Issuer           string `json:"issuer"`
-	ClientID         string `json:"clientId"`
-	RedirectURI      string `json:"redirectUri"`
-	HubOrigin        string `json:"hubOrigin"`
-	HomeEnrollment   string `json:"homeEnrollmentUrl,omitempty"`
+	Issuer         string `json:"issuer"`
+	ClientID       string `json:"clientId"`
+	RedirectURI    string `json:"redirectUri"`
+	HubOrigin      string `json:"hubOrigin"`
+	HomeEnrollment string `json:"homeEnrollmentUrl,omitempty"`
+	// HomePresence is what a browser opens at home, with its device ID, to
+	// finish an enrollment that waits. It is absent on a home without a LAN.
+	HomePresence     string `json:"homePresenceUrl,omitempty"`
 	AwayEnrollment   string `json:"awayEnrollmentUrl"`
 	VAPIDPublicKey   string `json:"vapidPublicKey,omitempty"`
 	CredentialWindow int    `json:"credentialSeconds"`
@@ -114,6 +117,9 @@ type HomeHubOptions struct {
 	// app OIDC sessions (personal Vault routes and away-opened user apps);
 	// the Hub issues app OIDC sessions for these only.
 	AppOIDCHosts []string
+	// AppAddressHosts are those of them whose apps can only be given a server
+	// address (the Bitwarden apps): the Hub also answers a personal address.
+	AppAddressHosts []string
 	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.
 	LaunchHosts []string
@@ -130,7 +136,7 @@ type HomeHubOptions struct {
 	Arrivals *accessgatetable.Arrivals
 	// LANCredential is the per-install Hub LAN credential
 	// (LoadHomeHubLANCredential). Without it no request counts as LAN-gated,
-	// so the LAN-only routes refuse every request.
+	// so the client setup and the reach view know no request from home.
 	LANCredential []byte
 }
 
@@ -187,12 +193,12 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	RegisterHomeIdentityRoutes(mux, root)
 	mux.Handle("POST "+HomeEnrollmentPath, HomeEnrollmentHandler(root))
 	mux.Handle("POST "+HomeDeviceRenewalPath, HomeDeviceRenewalHandler(root))
-	// Recovery and the Owner's approvals stay on the LAN listener (homelab
-	// identity target §8): a readable edge never carries a recovery code, a
-	// passkey registration link or a custody step-up. A home without a LAN
-	// serves the approval of a custody change (homeAwayApprovals). The recovery
-	// state and the Pocket ID admin key are the host's, so the host-side signer
-	// answers the recovery routes; the notices are projected here.
+	// Recovery and the Owner's approvals answer at home and away alike
+	// (D-2026-12-24-13): each asks for the proof of an Owner device. An edge that
+	// reads a remote path sees a recovery code, worth nothing there without the
+	// device key, and the passkey registration link only sealed to the browser
+	// that asked (sealRecoveryLink). The recovery state and the Pocket ID admin
+	// key are the host's, so the host-side signer answers the recovery routes.
 	var recovery http.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		denyHomeIdentity(w, http.StatusServiceUnavailable, "recovery_unavailable", true)
 	})
@@ -200,37 +206,13 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 		recovery = options.Signer.RecoveryHandler()
 	}
 	for _, route := range []string{RecoveryRequestPath, RecoveryCompletePath, RecoveryCancelPath, RecoveryOwnerDevicePath} {
-		mux.Handle("POST "+route, homeLANListenerOnly(options.LANCredential, recovery))
+		mux.Handle("POST "+route, recovery)
 	}
-	mux.Handle("GET "+RecoveryDeviceNoticesPath, homeLANListenerOnly(options.LANCredential, recovery))
+	mux.Handle("GET "+RecoveryDeviceNoticesPath, recovery)
 	registerHomePushRoutes(mux, root)
 	registerHomeAppPassRoutes(mux, root, options.AppHosts)
-	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts)
-	approvals := http.NewServeMux()
-	registerHomeStepUpRequestRoutes(approvals, root)
-	approvalsAtHome := homeLANListenerOnly(options.LANCredential, approvals)
-	approvalRoutes := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if homeAwayApprovals(root) {
-			approvals.ServeHTTP(w, r)
-			return
-		}
-		approvalsAtHome.ServeHTTP(w, r)
-	})
-	mux.Handle(HomeStepUpRequestsPath, approvalRoutes)
-	mux.Handle(HomeStepUpRequestsPath+"/", approvalRoutes)
-}
-
-// homeLANListenerOnly serves a route only for a request the Access Gate
-// admitted on the LAN listener and the router forwarded from its LAN-gated
-// Hub router (homeHubLANGated); a listener claim alone is refused.
-func homeLANListenerOnly(credential []byte, next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !homeHubLANGated(r, credential) {
-			denyHomeIdentity(w, http.StatusForbidden, "lan_only", false)
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
+	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts, options.AppAddressHosts)
+	registerHomeStepUpRequestRoutes(mux, root)
 }
 
 func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, error) {
@@ -257,6 +239,7 @@ func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, erro
 	if bootstrap, bootstrapErr := LoadHomeEnrollmentBootstrap(root); bootstrapErr == nil {
 		config.HomeEnrollment = bootstrap.HubEnrollmentURL
 	}
+	config.HomePresence = homePresenceURL(root)
 	if policy, policyErr := LoadHomeEnrollmentPolicy(root); policyErr == nil {
 		config.FirstDevice = policy.FirstDevice
 	}

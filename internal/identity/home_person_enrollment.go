@@ -130,6 +130,9 @@ type HomeActor struct {
 	Account string
 	Device  string
 	Owner   bool
+	// SteppedUp says that the person approved exactly this act with their
+	// passkey (homeRevocationStepUp).
+	SteppedUp bool
 }
 
 // HomeDeviceEnrollmentNonce is the OIDC nonce of the passkey sign-in that
@@ -604,6 +607,9 @@ func UndoHomeEnrollment(root, noticeID string, actor HomeActor, now time.Time) (
 			}
 			if notice.DeviceID != actor.Device && homeActorInUndoWindow(registry.Devices, actor, now) {
 				return ErrHomeActorInUndoWindow
+			}
+			if err := requireHomeRevocationStepUp(root, notice.DeviceID, actor, now); err != nil {
+				return err
 			}
 			target = notice.DeviceID
 			return nil

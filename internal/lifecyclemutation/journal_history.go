@@ -64,9 +64,11 @@ func loadRecord(
 		return Record{}, "", false, err
 	}
 	if latest.Sequence != record.Sequence || latestDigest != digest {
-		return Record{}, "", false, errors.New(
-			"lifecycle mutation active pointer is stale or replayed",
-		)
+		stale := errors.New("lifecycle mutation active pointer is stale or replayed")
+		if latest.Kind == KindUpgrade {
+			return Record{}, "", false, fmt.Errorf("%w; repair it with stackkit upgrade --recover %s", stale, latest.OperationID)
+		}
+		return Record{}, "", false, stale
 	}
 	active, err := activeHistoryHeads(workspace, transaction)
 	if err != nil {
@@ -126,6 +128,10 @@ func decodeRecord(workspace string, raw []byte) (Record, string, error) {
 	return record, "sha256:" + hex.EncodeToString(sum[:]), nil
 }
 
+// maxHistoryEntries bounds the immutable history of one operation, its directory
+// included. A longer history opens for no release any more.
+const maxHistoryEntries = 257
+
 type historyRecord struct {
 	record Record
 	digest string
@@ -155,7 +161,7 @@ func latestHistoryRecord(
 	if err != nil {
 		return Record{}, "", err
 	}
-	if len(entries) > 257 {
+	if len(entries) > maxHistoryEntries {
 		return Record{}, "", errors.New(
 			"lifecycle mutation history exceeds the bounded phase limit",
 		)

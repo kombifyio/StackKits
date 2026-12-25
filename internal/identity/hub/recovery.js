@@ -5,7 +5,7 @@ const ownerRecovery = (() => {
   const translations = {
     en: {
       title: "Owner recovery",
-      guide: "Use a device you already connected at home. Have your offline recovery code ready. For a household account, ask the Owner to reset your passkey.",
+      guide: "Use a device you already connected. Have your offline recovery code ready. For a household account, ask the Owner to reset your passkey.",
       pin: "Enable recovery with my passkey",
       prepared: "This device can request recovery. Keep your backup and code offline. After a request, wait 24 hours and return here with the same code within the next 72 hours.",
       code: "Recovery code",
@@ -14,22 +14,22 @@ const ownerRecovery = (() => {
       cancel: "Cancel recovery",
       confirm: "Cancel the current recovery for the Owner?",
       cancelled: "Recovery cancelled.",
+      cancelUsed: "This device already cancelled a recovery once. If this one is not yours, remove the other device under your devices, or replace the recovery code at the server.",
       none: "No pending recovery.",
       missing: "Connect this device at home first. If you lost all passkeys, use a previously prepared Owner device or the local console.",
-      lan: "Connect to your home network and try again.",
       denied: "Check your recovery code and device. Avoid repeated attempts. Use the local console if needed.",
       range: "Return to this device between {start} and {end}.",
       format: "Check the 24 characters of your offline code.",
       check: "Check device",
       pending: "A recovery is pending. Use the original device to finish.",
       wait: "The request is not ready yet.",
-      notice: "Check this device at home before entering your code.",
+      notice: "Check this device before entering your code.",
       enable: "This device needs approval with the Owner passkey. Only do this on your own trusted device.",
       offline: "Check your connection. If you already finished, check Pocket ID before trying again.",
     },
     de: {
       title: "Owner-Zugang wiederherstellen",
-      guide: "Nutze ein bereits zu Hause verbundenes Gerät und halte deinen offline aufbewahrten Wiederherstellungscode bereit. Haushaltsmitglieder bitten den Owner, ihren Passkey zurückzusetzen.",
+      guide: "Nutze ein bereits verbundenes Gerät und halte deinen offline aufbewahrten Wiederherstellungscode bereit. Haushaltsmitglieder bitten den Owner, ihren Passkey zurückzusetzen.",
       pin: "Mit meinem Passkey für die Wiederherstellung freigeben",
       prepared: "Dieses Gerät kann eine Wiederherstellung anfordern. Bewahre Sicherung und Code offline auf. Warte nach der Anfrage 24 Stunden und kehre dann innerhalb von 72 Stunden mit demselben Code zurück.",
       code: "Wiederherstellungscode",
@@ -38,22 +38,22 @@ const ownerRecovery = (() => {
       cancel: "Wiederherstellung abbrechen",
       confirm: "Aktuelle Wiederherstellung des Owner-Zugangs abbrechen?",
       cancelled: "Wiederherstellung abgebrochen.",
+      cancelUsed: "Dieses Gerät hat schon einmal eine Wiederherstellung abgebrochen. Ist diese nicht von dir, entferne das andere Gerät bei deinen Geräten oder ersetze den Wiederherstellungscode am Server.",
       none: "Keine offene Wiederherstellung.",
       missing: "Verbinde dieses Gerät zuerst zu Hause. Wenn alle Passkeys fehlen, nutze ein vorbereitetes Owner-Gerät oder die lokale Konsole.",
-      lan: "Verbinde dich mit dem Heimnetz und versuche es erneut.",
       denied: "Prüfe Code und Gerät. Vermeide wiederholte Versuche. Nutze bei Bedarf die lokale Konsole.",
       range: "Kehre zwischen {start} und {end} an dieses Gerät zurück.",
       format: "Prüfe die 24 Zeichen deines Offline-Codes.",
       check: "Gerät prüfen",
       pending: "Eine Wiederherstellung läuft. Schließe sie am ursprünglichen Gerät ab.",
       wait: "Die Wartezeit läuft noch.",
-      notice: "Prüfe dieses Gerät im Heimnetz, bevor du den Code eingibst.",
+      notice: "Prüfe dieses Gerät, bevor du den Code eingibst.",
       enable: "Dieses Gerät muss mit dem Owner-Passkey bestätigt werden. Gib nur ein eigenes, vertrauenswürdiges Gerät frei.",
       offline: "Prüfe die Verbindung. Falls du schon fertig warst, prüfe zuerst Pocket ID.",
     },
     fr: {
       title: "Récupération du compte propriétaire",
-      guide: "Utilisez un appareil déjà connecté chez vous et votre code de récupération hors ligne. Les membres du foyer doivent demander une réinitialisation au propriétaire.",
+      guide: "Utilisez un appareil déjà connecté et votre code de récupération hors ligne. Les membres du foyer doivent demander une réinitialisation au propriétaire.",
       pin: "Activer avec ma clé d’accès",
       prepared: "Cet appareil peut demander une récupération. Gardez sauvegarde et code hors ligne. Après la demande, attendez 24 heures puis revenez dans les 72 heures avec le même code.",
       code: "Code de récupération",
@@ -62,22 +62,22 @@ const ownerRecovery = (() => {
       cancel: "Annuler la récupération",
       confirm: "Annuler la récupération du propriétaire en cours ?",
       cancelled: "Récupération annulée.",
+      cancelUsed: "Cet appareil a déjà annulé une récupération. Si celle-ci ne vient pas de vous, retirez l’autre appareil de vos appareils ou remplacez le code de récupération sur le serveur.",
       none: "Aucune récupération en cours.",
       missing: "Connectez cet appareil chez vous. Si toutes les clés sont perdues, utilisez un appareil du propriétaire déjà préparé ou la console locale.",
-      lan: "Connectez-vous au réseau domestique et réessayez.",
       denied: "Vérifiez le code et l’appareil. Évitez les essais répétés. Utilisez la console locale si nécessaire.",
       range: "Revenez sur cet appareil entre {start} et {end}.",
       format: "Vérifiez les 24 caractères du code hors ligne.",
       check: "Vérifier cet appareil",
       pending: "Récupération en cours. Terminez sur l’appareil d’origine.",
       wait: "Le délai n’est pas encore écoulé.",
-      notice: "Vérifiez cet appareil chez vous avant de saisir le code.",
+      notice: "Vérifiez cet appareil avant de saisir le code.",
       enable: "Confirmez avec la clé d’accès du propriétaire sur votre propre appareil de confiance.",
       offline: "Vérifiez la connexion. Si vous avez terminé, consultez d’abord Pocket ID.",
     },
     es: {
       title: "Recuperación del propietario",
-      guide: "Usa un dispositivo ya conectado en casa y tu código de recuperación guardado sin conexión. Los miembros del hogar deben pedir al propietario que restablezca su llave de acceso.",
+      guide: "Usa un dispositivo ya conectado y tu código de recuperación guardado sin conexión. Los miembros del hogar deben pedir al propietario que restablezca su llave de acceso.",
       pin: "Activar con mi llave de acceso",
       prepared: "Este dispositivo puede solicitar la recuperación. Guarda el código y la copia sin conexión. Tras solicitarla, espera 24 horas y vuelve en las siguientes 72 horas con el mismo código.",
       code: "Código de recuperación",
@@ -86,22 +86,22 @@ const ownerRecovery = (() => {
       cancel: "Cancelar recuperación",
       confirm: "¿Cancelar la recuperación del propietario en curso?",
       cancelled: "Recuperación cancelada.",
+      cancelUsed: "Este dispositivo ya canceló una recuperación. Si esta no es tuya, quita el otro dispositivo de tus dispositivos o cambia el código de recuperación en el servidor.",
       none: "No hay ninguna recuperación en curso.",
       missing: "Conecta este dispositivo en casa. Si perdiste todas las llaves, usa un dispositivo preparado del propietario o la consola local.",
-      lan: "Conéctate a la red doméstica e inténtalo de nuevo.",
       denied: "Comprueba el código y el dispositivo. Evita repetir intentos. Usa la consola local si hace falta.",
       range: "Vuelve a este dispositivo entre {start} y {end}.",
       format: "Comprueba los 24 caracteres del código sin conexión.",
       check: "Comprobar dispositivo",
       pending: "Hay una recuperación en curso. Termina en el dispositivo original.",
       wait: "El plazo de espera no ha terminado.",
-      notice: "Comprueba este dispositivo en casa antes de introducir el código.",
+      notice: "Comprueba este dispositivo antes de introducir el código.",
       enable: "Confirma con la llave de acceso del propietario solo en un dispositivo propio de confianza.",
       offline: "Comprueba la conexión. Si ya terminaste, revisa primero Pocket ID.",
     },
     zh: {
       title: "恢复所有者账户",
-      guide: "请使用已在家中连接的设备并准备好离线保存的恢复码。家庭成员请联系所有者重置通行密钥。",
+      guide: "请使用已连接的设备并准备好离线保存的恢复码。家庭成员请联系所有者重置通行密钥。",
       pin: "使用我的通行密钥启用恢复",
       prepared: "此设备可以请求恢复。请离线保存备份和恢复码。申请后需等待 24 小时，然后在 72 小时内携同一恢复码返回。",
       code: "恢复码",
@@ -110,22 +110,22 @@ const ownerRecovery = (() => {
       cancel: "取消恢复",
       confirm: "要取消当前所有者恢复申请吗？",
       cancelled: "已取消恢复。",
+      cancelUsed: "此设备已取消过一次恢复。如果这次恢复不是你发起的，请在你的设备中移除另一台设备，或在服务器上更换恢复码。",
       none: "没有待处理的恢复。",
       missing: "请先在家中连接此设备。若已丢失所有通行密钥，请使用已准备好的所有者设备或本地控制台。",
-      lan: "请连接家庭网络并重试。",
       denied: "请检查恢复码和设备，避免反复尝试。必要时使用本地控制台。",
       range: "请在 {start} 至 {end} 之间返回此设备。",
       format: "请检查离线恢复码的 24 个字符。",
       check: "检查设备",
       pending: "正在恢复。请在原设备上完成。",
       wait: "仍需等待。",
-      notice: "输入恢复码前请在家中检查此设备。",
+      notice: "输入恢复码前请检查此设备。",
       enable: "请仅在自己信任的设备上使用所有者的通行密钥确认。",
       offline: "请检查网络连接。若已完成，请先查看 Pocket ID。",
     },
     ar: {
       title: "استرداد حساب المالك",
-      guide: "استخدم جهازًا سبق توصيله في المنزل ورمز الاسترداد المحفوظ دون اتصال. يطلب أفراد الأسرة من المالك إعادة ضبط مفتاح المرور.",
+      guide: "استخدم جهازًا سبق توصيله ورمز الاسترداد المحفوظ دون اتصال. يطلب أفراد الأسرة من المالك إعادة ضبط مفتاح المرور.",
       pin: "التفعيل بمفتاح مروري",
       prepared: "يمكن لهذا الجهاز طلب الاسترداد. احفظ النسخة الاحتياطية والرمز دون اتصال. بعد الطلب انتظر 24 ساعة ثم عد خلال 72 ساعة بالرمز نفسه.",
       code: "رمز الاسترداد",
@@ -134,22 +134,22 @@ const ownerRecovery = (() => {
       cancel: "إلغاء الاسترداد",
       confirm: "هل تريد إلغاء طلب استرداد المالك الحالي؟",
       cancelled: "تم إلغاء الاسترداد.",
+      cancelUsed: "ألغى هذا الجهاز استردادًا من قبل. إذا لم يكن هذا الاسترداد منك، فأزل الجهاز الآخر من أجهزتك أو استبدل رمز الاسترداد على الخادم.",
       none: "لا يوجد طلب استرداد قيد الانتظار.",
       missing: "قم بتوصيل هذا الجهاز في المنزل أولًا. إذا فقدت جميع مفاتيح المرور فاستخدم جهاز مالك مُعدًّا مسبقًا أو وحدة التحكم المحلية.",
-      lan: "اتصل بالشبكة المنزلية وأعد المحاولة.",
       denied: "تحقق من الرمز والجهاز وتجنب تكرار المحاولة. استخدم وحدة التحكم المحلية عند الحاجة.",
       range: "عد إلى هذا الجهاز بين {start} و{end}.",
       format: "تحقق من الأحرف الـ 24 لرمز الاسترداد.",
       check: "تحقق من الجهاز",
       pending: "يوجد طلب استرداد قيد الانتظار. أكمله على الجهاز الأصلي.",
       wait: "لم تنته فترة الانتظار بعد.",
-      notice: "تحقق من الجهاز في المنزل قبل إدخال الرمز.",
+      notice: "تحقق من الجهاز قبل إدخال الرمز.",
       enable: "أكد بمفتاح مرور المالك على جهازك الموثوق به فقط.",
       offline: "تحقق من الاتصال. إذا أكملت العملية فراجع Pocket ID أولًا.",
     },
     hi: {
       title: "मालिक का खाता वापस पाएँ",
-      guide: "घर पर पहले से जुड़े डिवाइस और ऑफ़लाइन रखे रिकवरी कोड का उपयोग करें। परिवार के सदस्य पासकी रीसेट करने के लिए मालिक से कहें।",
+      guide: "पहले से जुड़े डिवाइस और ऑफ़लाइन रखे रिकवरी कोड का उपयोग करें। परिवार के सदस्य पासकी रीसेट करने के लिए मालिक से कहें।",
       pin: "मेरी पासकी से रिकवरी चालू करें",
       prepared: "इस डिवाइस से रिकवरी का अनुरोध कर सकते हैं। बैकअप और कोड ऑफ़लाइन रखें। अनुरोध के बाद 24 घंटे रुकें और फिर 72 घंटे के अंदर उसी कोड के साथ वापस आएँ।",
       code: "रिकवरी कोड",
@@ -158,16 +158,16 @@ const ownerRecovery = (() => {
       cancel: "रिकवरी रद्द करें",
       confirm: "मालिक की चालू रिकवरी रद्द करें?",
       cancelled: "रिकवरी रद्द हो गई।",
+      cancelUsed: "यह डिवाइस पहले ही एक रिकवरी रद्द कर चुका है। अगर यह रिकवरी आपकी नहीं है, तो अपने डिवाइसों से दूसरा डिवाइस हटाएँ या सर्वर पर रिकवरी कोड बदलें।",
       none: "कोई रिकवरी लंबित नहीं है।",
       missing: "पहले डिवाइस को घर पर जोड़ें। सभी पासकी खोने पर पहले से तैयार मालिक का डिवाइस या स्थानीय कंसोल इस्तेमाल करें।",
-      lan: "घर के नेटवर्क से जुड़कर फिर कोशिश करें।",
       denied: "कोड और डिवाइस जाँचें। बार-बार कोशिश न करें। ज़रूरत पड़ने पर स्थानीय कंसोल का उपयोग करें।",
       range: "{start} और {end} के बीच इस डिवाइस पर वापस आएँ।",
       format: "अपने ऑफ़लाइन कोड के 24 अक्षर जाँचें।",
       check: "डिवाइस जाँचें",
       pending: "रिकवरी लंबित है। मूल डिवाइस पर पूरी करें।",
       wait: "प्रतीक्षा का समय अभी बाकी है।",
-      notice: "कोड दर्ज करने से पहले घर पर डिवाइस की जाँच करें।",
+      notice: "कोड दर्ज करने से पहले डिवाइस की जाँच करें।",
       enable: "मालिक की पासकी से केवल अपने भरोसेमंद डिवाइस पर पुष्टि करें।",
       offline: "कनेक्शन जाँचें। अगर काम पूरा हो गया है तो पहले Pocket ID जाँचें।",
     },
@@ -223,6 +223,26 @@ const ownerRecovery = (() => {
     const serverTime = Date.parse(response.headers.get('Date'));
     return { ...data, serverTime, now: Number.isFinite(serverTime) ? serverTime : Date.now() };
   }
+  // The registration link comes sealed to a key pair of this one request, so
+  // whatever carries the answer cannot read it (internal/identity/recovery_sealed.go).
+  // The device proof names the public half.
+  async function finishWithCode(code) {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+    const own = new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey));
+    const linkKey = b64u(own);
+    const sealed = await call('complete', {code, linkKey}, await sha256('stackkit-recovery-link/v1\0' + linkKey));
+    const schema = 'stackkit.recovery-link-envelope/v1';
+    if (sealed.schema !== schema) throw new Error('link');
+    const sender = fromB64u(sealed.ephemeralKey);
+    const shared = await crypto.subtle.deriveBits({ name: 'ECDH',
+      public: await crypto.subtle.importKey('raw', sender, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, pair.privateKey, 256);
+    const salt = new Uint8Array([...sender, ...own]);
+    const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode(schema) },
+      await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64u(sealed.nonce), additionalData: enc.encode(schema + '\n') },
+      key, fromB64u(sealed.ciphertext));
+    return { ...JSON.parse(new TextDecoder().decode(plain)), serverTime: sealed.serverTime };
+  }
   async function run(work) {
     if (busy) return;
     busy = true;
@@ -232,9 +252,9 @@ const ownerRecovery = (() => {
     } catch (error) {
       // Neither server error text nor the submitted payload belongs in UI or logs.
       if (error.message === 'device') result.textContent = t.missing;
-      else if (error.reason === 'lan_only') result.textContent = t.lan;
       else if (error.reason === 'recovery_not_yet_eligible') result.textContent = t.wait;
       else if (error.reason === 'recovery_pending') result.textContent = t.pending;
+      else if (error.reason === 'recovery_cancel_used') result.textContent = t.cancelUsed;
       else if (error.status === 429) result.textContent = t.denied;
       else if (error.reason === 'recovery_denied') {
         clear();
@@ -330,7 +350,7 @@ const ownerRecovery = (() => {
     return run(async () => {
       let reply;
       try {
-        reply = await call(action, {code});
+        reply = action === 'complete' ? await finishWithCode(code) : await call(action, {code});
       } catch (error) {
         if (error.reason !== 'recovery_denied') throw error;
         result.textContent = t.denied;

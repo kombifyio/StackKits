@@ -252,7 +252,9 @@ func runApplicationTransferExport(cmd *cobra.Command, _ []string) error {
 			if err != nil {
 				return err
 			}
-			_, err = service.Run(ctx, backuplifecycle.RunInput{OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef, Lineage: authority.Lineage, PolicyArtifact: authority.PolicyArtifact, OperationID: operation, ProtectRecovery: true, Workloads: persistent})
+			_, err = snapshotAfterRestoreDrills(ctx, authority, func() (backuplifecycle.SnapshotAnchor, error) {
+				return service.Run(ctx, backuplifecycle.RunInput{OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef, Lineage: authority.Lineage, PolicyArtifact: authority.PolicyArtifact, OperationID: operation, ProtectRecovery: true, Workloads: persistent})
+			})
 			if errors.Is(err, backuplifecycle.ErrApplicationTransferHeld) && mode == "migrate" && exported.Manifest.ApplicationTransfer != nil {
 				return nil
 			}

@@ -264,16 +264,17 @@ Definition: foundation.#ProductKitDefinition & {
 			route: {exposure: "local", protocol: "https", port: 443, path: "/"}
 			accessPolicies: {
 				user: {exposure: "remote-private", authentication: "human+device", privilege: "user"}
-				// Administrator-only application endpoints (the ntfy live relay).
-				// Server administration and the vault stay on the LAN listener
-				// unless the Owner opts in.
-				admin: {exposure: "local-only", authentication: "human+device", privilege: "admin"}
-				// The vault stays on the LAN listener unless the Owner opts in.
-				vault: {exposure: "local-only", authentication: "human+device", privilege: "vault"}
+				// Administrator-only applications (Workbench, OpenCode, the ntfy live
+				// relay) and the vault open at home and away under the same rules:
+				// person, device, group and, where asked, the Owner's passkey
+				// (D-2026-12-24-13). Only a homelab whose person chose local-only
+				// keeps them at home.
+				admin: {exposure: "remote-private", authentication: "human+device", privilege: "admin", ownerRemoteOptIn: true}
+				vault: {exposure: "remote-private", authentication: "human+device", privilege: "vault", ownerRemoteOptIn: true}
 			}
 			// A workload placed on the Cloud site gets the Cloud Kit shape: a public
 			// route behind the remote Access Gate with an enrolled device. Admin and
-			// vault endpoints have no Cloud policy and stay at home.
+			// vault endpoints have no Cloud policy: they run on the home server.
 			cloudSite: {
 				route: {exposure: "public", protocol: "https", port: 443, path: "/"}
 				accessPolicies: {

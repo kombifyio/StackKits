@@ -257,8 +257,8 @@
           "appAccessAway": false,
           "authentication": "human+device",
           "enrolledDeviceRequired": true,
-          "exposure": "local-only",
-          "ownerRemoteOptIn": false,
+          "exposure": "remote-private",
+          "ownerRemoteOptIn": true,
           "ownerStepUpRequired": true,
           "privilege": "admin"
         },
@@ -275,8 +275,8 @@
           "appAccessAway": false,
           "authentication": "human+device",
           "enrolledDeviceRequired": true,
-          "exposure": "local-only",
-          "ownerRemoteOptIn": false,
+          "exposure": "remote-private",
+          "ownerRemoteOptIn": true,
           "ownerStepUpRequired": true,
           "privilege": "vault"
         }

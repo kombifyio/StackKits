@@ -27,6 +27,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
@@ -186,7 +187,8 @@ func (orchestration *advancedTerramateOrchestration) forceConverge(
 		Environment: func(stack terramatestackgraph.Stack) ([]string, error) {
 			return environment(advancedrollback.Stack{ID: stack.ID, Role: string(stack.Role), RuntimeRoot: stack.RuntimeRoot})
 		},
-		Timeout: backupLongOperationTimeout,
+		// One stack's apply may first download its images.
+		Timeout: publicUpgradeImageLimit,
 		Event: func(phase, status string, attributes map[string]string) {
 			attributes["changeSetId"] = verified.record.ChangeSetID
 			rolloutEvent(advancedChangeSetRolloutPrefix+phase, status, "advanced change-set "+phase+" "+status, attributes)
@@ -335,7 +337,7 @@ func (orchestration *advancedTerramateOrchestration) step(
 		report, err := terramatehost.Converge(ctx, terramatehost.ConvergeRequest{
 			WorkspaceRoot: workspace, ChangeSetID: verified.record.ChangeSetID, Layout: layout,
 			ExpectedManifestSHA256: verified.record.TerramateHostManifestSHA256,
-			AffectedStacks:         stacks, Tools: orchestration.tools,
+			AffectedStacks:         stacks, Tools: orchestration.tools, Timeout: publicUpgradeCheckLimit,
 			RemoteOwnedModules: architectureV2RemoteOwnedModules(workspace),
 			Event: func(phase, status string, attributes map[string]string) {
 				if attributes == nil {
@@ -464,15 +466,20 @@ func runAdvancedMutation(cmd *cobra.Command, request advancedMutationRequest) (a
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	// The dispatcher stops waiting at the command deadline; admission,
-	// checkpoint, target and rollback all finish before it.
-	commandDeadline, err := advancedMutationCommandDeadline(time.Now())
+	ctx, cancelCommand, err := withAdvancedMutationCommandDeadline(ctx, time.Now())
 	if err != nil {
 		return result, err
 	}
-	ctx, cancelCommand := context.WithDeadline(lifecyclemutation.WithCommandDeadline(ctx, commandDeadline), commandDeadline)
 	defer cancelCommand()
 	workspace := getWorkDir()
+	// An interrupted change can hold a half-adopted candidate, which this
+	// admission would refuse as stale. It is taken back first.
+	if err := settleInterruptedAdvancedMutation(ctx, workspace); err != nil {
+		return result, err
+	}
+	if err := localowner.RequireNoOpenDomainChange(workspace); err != nil {
+		return result, err
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	absoluteCapability := resolvePathFromWorkDir(workspace, request.CapabilityPath)
 	absoluteCandidate := resolvePathFromWorkDir(workspace, request.CandidatePath)
@@ -516,7 +523,9 @@ func runAdvancedMutation(cmd *cobra.Command, request advancedMutationRequest) (a
 		// Observation itself can materialize and plan. One complete admission
 		// precedes that callback and survives through repair, then releases before
 		// checkpoint/target children perform their normal executor admission.
-		prepareErr := advanceddrift.PrepareReconcile(ctx, workspace, layouts, func(ctx context.Context, admission *opentofu.GenericRestoreAdmission) error {
+		prepareCtx, cancelPrepare := context.WithTimeout(ctx, publicUpgradeCheckLimit)
+		defer cancelPrepare()
+		prepareErr := advanceddrift.PrepareReconcile(prepareCtx, workspace, layouts, func(ctx context.Context, admission *opentofu.GenericRestoreAdmission) error {
 			before, err := request.ObserveDrift(ctx, admission)
 			if err != nil {
 				return fmt.Errorf("observe drift before the Advanced reconcile: %w", err)
@@ -622,6 +631,9 @@ func runAdvancedMutation(cmd *cobra.Command, request advancedMutationRequest) (a
 		advancedMutationStage("transaction", "completed")
 	} else {
 		advancedMutationStage("transaction", "failed")
+		if record := mutation.Record(); record.Status == lifecyclemutation.StatusActive {
+			transactionErr = fmt.Errorf("%w; %s", transactionErr, advancedRepeatHint(record.OperationID))
+		}
 	}
 	if orchestration != nil {
 		result.ChangeSetResult = orchestration.report
@@ -1030,7 +1042,7 @@ func executeAdvancedMutation(
 			Status: "not-started", RecoverySnapshotID: checkpoint.ExecutorStateSnapshotID,
 		},
 	}
-	operationCtx, cancel, err := advancedTargetContext(ctx, time.Now(), backupLongOperationTimeout)
+	operationCtx, cancel, err := advancedTargetContext(ctx, time.Now())
 	if err != nil {
 		result.Status = "failed"
 		return result, err
@@ -1045,9 +1057,11 @@ func executeAdvancedMutation(
 		}
 		result.Rollback.PriorReleaseVersion = snapshot.Release.Version
 		advancedMutationStage("stage-rollback", "started")
+		stageCtx, cancelStage := publicUpgradeDataContext(operationCtx)
 		staged, stageErr := stagePublicUpgradeRollbackData(
-			operationCtx, workspace, specFile, checkpoint, snapshot,
+			stageCtx, workspace, specFile, checkpoint, snapshot,
 		)
+		cancelStage()
 		if stageErr != nil {
 			return stageErr
 		}
@@ -1055,8 +1069,10 @@ func executeAdvancedMutation(
 		result.Rollback.DataStaged = true
 		result.Rollback.StagedRestoreResultID = staged.ID
 		result.Rollback.Status = publicUpgradeRollbackNotRequired
+		checkCtx, cancelCheck := context.WithTimeout(operationCtx, publicUpgradeCheckLimit)
+		defer cancelCheck()
 		if authorityErr := revalidatePublicUpgradeCurrentAuthority(
-			operationCtx, workspace, specFile, snapshot,
+			checkCtx, workspace, specFile, snapshot,
 		); authorityErr != nil {
 			return authorityErr
 		}
@@ -1066,7 +1082,7 @@ func executeAdvancedMutation(
 		// while the lifecycle lock is held and before target mutation.
 		advancedMutationStage("revalidation", "started")
 		revalidated, verifyErr := verifyAdvancedMutation(
-			operationCtx, workspace, capabilityPath, candidatePath,
+			checkCtx, workspace, capabilityPath, candidatePath,
 			request.ChangeSetID, request.ChangeSetSHA, request.Operation, now,
 		)
 		if verifyErr != nil {
@@ -1100,6 +1116,7 @@ func executeAdvancedMutation(
 				); writeErr != nil {
 					return writeErr
 				}
+				noteHomeOpened(workspace, revalidated.admission.baselineRaw, revalidated.admission.candidateRaw)
 				// Workloads the candidate adds need their governed secret
 				// custody before the target generate and apply resolve them
 				// (bootstrap parity: a change set must come up configured).
@@ -1141,7 +1158,7 @@ func executeAdvancedMutation(
 		rollback := selectAdvancedChangeSetRollback(snapshot, func() error {
 			return rollbackPublicUpgrade(
 				operationCtx, workspace, specFile, checkpoint, snapshot,
-				mutation, control, &result,
+				mutation, control, false, &result,
 			)
 		}, orchestration.coordinatedRollback(func() (*advancedrollback.Report, error) {
 			return rollbackAdvancedChangeSetCoordinated(
@@ -1182,8 +1199,29 @@ func executeAdvancedMutation(
 	})
 	if err != nil && result.Status != "rolled-back" {
 		result.Status = "failed"
+		err = errors.Join(err, releaseFailedAdvancedPreparation(workspace, mutation, &result))
 	}
 	return result, err
+}
+
+// releaseFailedAdvancedPreparation ends an operation whose preparation failed
+// before it changed the home, so the failure blocks nothing.
+func releaseFailedAdvancedPreparation(
+	workspace string, mutation publicUpgradeLifecycleSession, result *publicUpgradeTransaction,
+) error {
+	record := mutation.Record()
+	if record.Status != lifecyclemutation.StatusActive || record.Phase != lifecyclemutation.PhasePrepared {
+		return nil
+	}
+	snapshot, err := loadPublicUpgradeRecoveryCheckpoint(workspace, record.Checkpoint.ExecutorStateSnapshotID)
+	if err != nil {
+		return err
+	}
+	released, err := releaseUnstartedAdvancedMutation(workspace, record, snapshot, mutation)
+	if released {
+		result.Rollback.Status = publicUpgradeRollbackReleasedBeforeTarget
+	}
+	return err
 }
 
 func writeAdvancedCandidateIntent(workspace, requestedSpec string, raw []byte) (returnErr error) {
@@ -1247,7 +1285,7 @@ func executeAdvancedTarget(
 	}
 	result.GenerateInvoked = true
 	advancedMutationStage("target-generate", "started")
-	if _, err := runner.Run(ctx, binary, append(
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, append(
 		append(common, lifecycleChildFlags(operationID, lifecyclemutation.PhaseTargetGenerateStarted, generateNonce)...),
 		generateCommand...,
 	), workspace); err != nil {
@@ -1261,7 +1299,7 @@ func executeAdvancedTarget(
 		return err
 	}
 	advancedMutationStage("target-plan", "started")
-	rawPlan, err := runner.Run(ctx, binary, append(common, "plan", "--json"), workspace)
+	rawPlan, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, append(common, "plan", "--json"), workspace)
 	if err != nil {
 		return err
 	}
@@ -1287,7 +1325,7 @@ func executeAdvancedTarget(
 	}
 	result.ApplyInvoked = true
 	advancedMutationStage("target-apply", "started")
-	if _, err := runner.Run(ctx, binary, append(
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, append(
 		append(common, lifecycleChildFlags(operationID, lifecyclemutation.PhaseTargetApplyStarted, applyNonce)...),
 		"apply", "--auto-approve",
 	), workspace); err != nil {
@@ -1320,7 +1358,7 @@ func executeAdvancedTarget(
 	}
 	result.VerifyInvoked = true
 	advancedMutationStage("target-verify", "started")
-	rawVerify, err := runner.Run(ctx, binary, append(
+	rawVerify, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, append(
 		append(common, lifecycleChildFlags(operationID, lifecyclemutation.PhaseTargetVerifyStarted, verifyNonce)...),
 		"verify", "--json",
 	), workspace)

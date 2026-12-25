@@ -69,9 +69,9 @@ func (p ownerDevicePin) active(now time.Time) bool {
 // pins that key. It runs only in the host-side signer. The ID token is the
 // device sign-in client's token of the Owner subject, with the nonce of the
 // enrollment or of the user verification for exactly this key and this
-// proof, fresh within HomeUserVerificationFreshness. The Home trust it is
-// checked against is the Owner-signed one, so the core can neither forge a
-// token nor widen the pin.
+// proof, fresh within HomeUserVerificationFreshness, and the key is a
+// registered device of the Owner. The Home trust it is checked against is the
+// Owner-signed one, so the core can neither forge a token nor widen the pin.
 func PinOwnerDevice(root string, request RecoveryDeviceRequest, now time.Time) (ownerDevicePin, error) {
 	now = now.UTC()
 	deny := func() (ownerDevicePin, error) { return ownerDevicePin{}, ErrRecoveryDenied }
@@ -114,6 +114,15 @@ func PinOwnerDevice(root string, request RecoveryDeviceRequest, now time.Time) (
 	if !fresh {
 		return deny()
 	}
+	// Only a registered device of the Owner's account is pinned: the passkey
+	// alone, from anywhere, pins no key of a stranger's choice.
+	registry, err := loadHomeDeviceRegistry(root)
+	if err != nil {
+		return ownerDevicePin{}, err
+	}
+	if device, ok := findHomeDevice(registry.Devices, proof.Thumbprint); !ok || !device.Active(now) || device.AccountSubject != owner {
+		return deny()
+	}
 	pin := ownerDevicePin{ID: proof.Thumbprint, Account: owner, PublicKey: proof.Key, PinnedAt: now, VerifiedAt: verified, Via: via}
 	release, err := localevidence.AcquireCustodyLock(root, ownerDevicePinPath, 202)
 	if err != nil {
@@ -149,7 +158,12 @@ func ownerDevicePinFor(root, id, account string, now time.Time) (ownerDevicePin,
 	// The signer learns revocations from the registry but keeps them in its own
 	// host-only pin: a registry that is missing, unreadable or unparsable
 	// refuses recovery outright, and a recorded revocation is never undone by
-	// the registry, only by a fresh Owner-passkey pin admission.
+	// the registry, only by a fresh Owner-passkey pin admission. A key without
+	// a pin, which is all a stranger has, is refused before any lock.
+	known, err := loadOwnerDevicePins(root)
+	if err != nil || !slices.ContainsFunc(known.Devices, func(pin ownerDevicePin) bool { return pin.ID == id }) {
+		return ownerDevicePin{}, false
+	}
 	if _, err := readHomePrivate(root, homeDeviceRegistryPath, homeDeviceRegistryMaxBytes); err != nil {
 		return ownerDevicePin{}, false
 	}

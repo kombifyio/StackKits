@@ -345,12 +345,13 @@ func collectOpenTofuRootState(workspaceRoot, parent, name string) (ExecutorState
 // restoreExecutorStateOpenTofuRoots writes every captured root file back:
 // state and configuration into the root, the Compose payload to the runtime
 // Compose file. All are installed owner-only; the next OpenTofu run restores
-// the configuration mode it renders.
+// the configuration mode it renders. With keepState the state on disk stays.
 func restoreExecutorStateOpenTofuRoots(
 	transaction *confinedfs.Transaction,
 	view confinedfs.View,
 	roots []ExecutorStateOpenTofuRoot,
 	checkpointID string,
+	keepState bool,
 ) ([]string, error) {
 	if err := admitExecutorStateOpenTofuRestore(transaction.Name(), roots); err != nil {
 		return nil, err
@@ -367,7 +368,11 @@ func restoreExecutorStateOpenTofuRoots(
 			blobs = append(blobs, root.Lock)
 		}
 		payloads := make(map[string][]byte)
-		for _, blob := range append(blobs, root.Config, root.State) {
+		blobs = append(blobs, root.Config)
+		if !keepState {
+			blobs = append(blobs, root.State)
+		}
+		for _, blob := range blobs {
 			data, err := readExecutorStateRecoveryBlob(transaction, blob)
 			if err != nil {
 				for _, held := range payloads {

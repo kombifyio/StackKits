@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -298,7 +299,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			DomainBase:           domain,
 			SignInOrigin:         signInOrigin,
 			Platform:             platform,
-			EnableCapabilities:   initEnableCapabilities,
+			EnableCapabilities:   initCapabilities(wd, stackkitName, domain),
 			UseCases:             initUseCases,
 			ComputeTier:          initComputeTier,
 			ModuleProfiles:       moduleProfiles,
@@ -316,6 +317,9 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 			WorkloadSites:        workloadSites,
 			CloudDataConsent:     cloudDataConsent,
 		})
+		if failure, explained := explainChoice(cmd, args, err); explained {
+			return failure
+		}
 		if err != nil {
 			return fmt.Errorf("materialize %s initial StackSpec from CUE authority: %w", stackkitName, err)
 		}
@@ -373,8 +377,13 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 	if err != nil {
 		return err
 	}
+	var replaced []byte
 	if strings.TrimSpace(initCandidateSpec) != "" {
-		if validation, err = initCandidateKeepingSignIn(service, specPath, validation); err != nil {
+		replaced, err = os.ReadFile(specPath) // #nosec G304 -- resolved workspace StackSpec path
+		if err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("read the setup this candidate replaces: %w", err)
+		}
+		if validation, err = initCandidateKeepingHome(service, wd, replaced, validation); err != nil {
 			return err
 		}
 	}
@@ -406,6 +415,7 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 		}
 		return fmt.Errorf("persist canonical Architecture v2 StackSpec: %w", err)
 	}
+	noteHomeOpened(wd, replaced, validation.CanonicalStackSpec)
 	if result.Settlement != nil {
 		refs := make([]string, 0, len(result.Settlement.Policies))
 		for ref := range result.Settlement.Policies {
@@ -750,6 +760,19 @@ func admitArchitectureV2IdentityOrigin(domain, explicitSignInOrigin string) erro
 		}
 	}
 	return nil
+}
+
+// initCapabilities are the capabilities a new home enables: the ones asked for
+// and, at its own registered kombify.me address, its remote reach. With that
+// the applications a person uses are also served to enrolled devices away from
+// home. Any other home has no reach path yet when it is set up for the first
+// time, so its applications start on the LAN.
+func initCapabilities(wd, stackkitName, domain string) []string {
+	capabilities := slices.Clone(initEnableCapabilities)
+	if stackkitName == productkits.Cloud || !homeReachedFromOutside(wd, domain) || slices.Contains(capabilities, architecturev2.PrivateRemoteAccessCapability) {
+		return capabilities
+	}
+	return append(capabilities, architecturev2.PrivateRemoteAccessCapability)
 }
 
 func resolveInitLocalOnlyFlag() (bool, error) {

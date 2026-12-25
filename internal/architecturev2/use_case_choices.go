@@ -46,6 +46,9 @@ func (c CapabilityChoice) Options() []CapabilityOptionChoice {
 	return []CapabilityOptionChoice{c.Default, *c.Alternative}
 }
 
+// WorkloadChoice lists the applications of one workload. Recommended is empty
+// when the catalog names no default application; WorkloadRef is empty too when
+// the use case has no application of its own and is chosen through its add-ons.
 type WorkloadChoice struct {
 	WorkloadRef        string              `json:"workloadRef"`
 	Recommended        string              `json:"recommended"`
@@ -137,6 +140,12 @@ func EmbeddedUseCaseChoices(kit string) ([]UseCaseChoice, error) {
 		return groups == nil || (!slices.Contains(groups["forbidden"], ref) &&
 			(slices.Contains(groups["required"], ref) || slices.Contains(groups["optional"], ref) || slices.Contains(groups["defaults"], ref)))
 	}
+	// A use case without an application of its own, such as the public
+	// Automation entry, is listed while the kit admits one of its add-ons.
+	listed := func(ref string, addOns []usecasecatalog.AuthoringWorkload) bool {
+		return admitted(ref) || authority.workloadsByID[ref] == nil &&
+			slices.ContainsFunc(addOns, func(addOn usecasecatalog.AuthoringWorkload) bool { return admitted(addOn.ID) })
+	}
 	cases := authority.pickerUseCases
 	result := make([]UseCaseChoice, 0, len(cases))
 	for _, entry := range cases {
@@ -147,7 +156,7 @@ func EmbeddedUseCaseChoices(kit string) ([]UseCaseChoice, error) {
 		if ref == "" {
 			ref = entry.ID
 		}
-		if !admitted(ref) {
+		if !listed(ref, entry.AddOns) {
 			continue
 		}
 		names := map[string]string{}
@@ -165,6 +174,9 @@ func EmbeddedUseCaseChoices(kit string) ([]UseCaseChoice, error) {
 		}
 		choices := func(id string) (WorkloadChoice, error) {
 			contract := authority.workloadsByID[id]
+			if contract == nil {
+				return WorkloadChoice{SupportedSiteKinds: []string{}, Alternatives: []ApplicationChoice{}}, nil
+			}
 			recommended, _ := contract["defaultAlternative"].(string)
 			raw, _ := contract["alternatives"].([]any)
 			exclusive, _ := contract["exclusiveNode"].(bool)
@@ -191,8 +203,8 @@ func EmbeddedUseCaseChoices(kit string) ([]UseCaseChoice, error) {
 					InitialRoute: routeSupportForAlt(id, alt),
 				})
 			}
-			if !hasDefault {
-				return out, fmt.Errorf("workload %q lacks an executable default", id)
+			if recommended != "" && !hasDefault {
+				return out, fmt.Errorf("workload %q names a default it does not offer", id)
 			}
 			return out, nil
 		}

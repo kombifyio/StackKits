@@ -199,6 +199,24 @@ func LoadRestoreResult(workspaceRoot, resultID string) (RestoreResult, error) {
 	return result, nil
 }
 
+// LoadRestoreResultForOperation loads the verified staged result of one
+// completed restore operation, whatever release is applied now.
+func LoadRestoreResultForOperation(workspaceRoot, operationID string) (RestoreResult, error) {
+	if !validOperationID(operationID) {
+		return RestoreResult{}, errors.New("backuplifecycle: restore operation identity is invalid")
+	}
+	operation, err := (&Service{workspaceRoot: workspaceRoot}).loadRestoreOperation(
+		restoreOperationDirectory + "/" + operationKey(operationID) + ".json",
+	)
+	if err != nil {
+		return RestoreResult{}, fmt.Errorf("backuplifecycle: read restore operation %s: %w", operationID, err)
+	}
+	if operation.State != "completed" || operation.Result == nil || operation.Result.OperationID != operationID {
+		return RestoreResult{}, fmt.Errorf("backuplifecycle: restore operation %s has no completed staged result", operationID)
+	}
+	return LoadRestoreResult(workspaceRoot, operation.Result.ID)
+}
+
 func (s *Service) loadStoredRestoreResult(resultID string) (RestoreResult, error) {
 	return LoadRestoreResult(s.workspaceRoot, resultID)
 }

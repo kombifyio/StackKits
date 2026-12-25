@@ -12,6 +12,7 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/identity"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/spf13/cobra"
 )
@@ -368,12 +369,29 @@ func writeHouseholdInvitation(cmd *cobra.Command, invited localowner.HouseholdUs
 		invited.Username,
 		invited.SetupURL,
 	)
+	if hub := memberHubURL(cmd); err == nil && hub != "" {
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Afterwards the person finds their applications at %s and signs in with that passkey.\n", hub)
+	}
 	if err == nil && files.Selected {
-		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Files account ready. Reveal its password intentionally with: stackkit user files credential %s --owner-approve\n", invited.Username)
+		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Files is ready and opens with the same passkey. A program that connects over WebDAV asks for a password: stackkit user files credential %s --owner-approve\n", invited.Username)
 	} else if err == nil && status != "success" {
 		_, err = fmt.Fprintf(cmd.OutOrStdout(), "Files account pending. Retry with: stackkit user files ensure %s --owner-approve\n", invited.Username)
 	}
 	return err
+}
+
+// memberHubURL is the page that lists a member's applications. "" leaves the
+// line out: an invitation is complete without it.
+func memberHubURL(cmd *cobra.Command) string {
+	root, err := workspaceRoot(cmd)
+	if err != nil {
+		return ""
+	}
+	address, err := localevidence.LocalIdentityRuntimeAddress(root)
+	if err != nil {
+		return ""
+	}
+	return "https://" + address.ServiceHost("base") + identity.HomeHubPathPrefix
 }
 
 func newFilesCommand(api householdAPI, provisioner FilesProvisioner) *cobra.Command {

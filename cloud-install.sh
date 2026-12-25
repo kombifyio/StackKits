@@ -682,6 +682,7 @@ ensure_docker() {
     if [ "$(id -u)" -eq 0 ]; then
       curl -fsSL https://get.docker.com | sh || die "Docker installation failed."
     else
+      installer_need_sudo || exit 1
       curl -fsSL https://get.docker.com | sudo sh || die "Docker installation failed."
     fi
   fi
@@ -720,6 +721,7 @@ provision_storage_roots() {
     if [ "$(id -u)" -eq 0 ]; then
       install -d -m 0750 "$_root"
     else
+      installer_need_sudo || exit 1
       sudo install -d -m 0750 -o "$(id -un)" -g "$(id -gn)" "$_root"
     fi
   done
@@ -779,8 +781,8 @@ if [ "$INSTALL_MODE" = "auto" ] && [ "${STACKKIT_REMEDIATE:-1}" != "0" ]; then
     STACKKIT_BIN="$(command -v stackkit 2>/dev/null)"
     if [ "$(id -u)" -eq 0 ]; then
       stackkit host remediate --auto-reversible --yes
-    elif [ -n "$STACKKIT_BIN" ] && command -v sudo >/dev/null 2>&1; then
-      sudo -n "$STACKKIT_BIN" host remediate --auto-reversible --yes
+    elif [ -n "$STACKKIT_BIN" ] && installer_sudo_ready; then
+      sudo "$STACKKIT_BIN" host remediate --auto-reversible --yes
     fi
     run_stackkit host preflight
     PREFLIGHT_STATUS=$?

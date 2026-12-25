@@ -37,14 +37,16 @@ type forwardPublicUpgradeSession interface {
 // Inventory the interrupted target sealed. The prior runtime never starts, so
 // live data the target may already have changed is opened only by the same or
 // a newer runtime. A failed step leaves the operation active at its signed
-// phase for another attempt. It does not repeat an Advanced change set's
-// Terramate stack convergence.
+// phase for another attempt. An Advanced operation never gets here: its
+// recovery only takes it back. With commitOnly the target already runs: nothing
+// is applied, its live verification runs again and the commit is written.
 func completePublicUpgradeForward(
 	ctx context.Context,
 	workspace, requestedSpec string,
 	record lifecyclemutation.Record,
 	mutation publicUpgradeLifecycleSession,
 	retargetTo string,
+	commitOnly bool,
 	result *publicUpgradeTransaction,
 ) error {
 	forwarder, ok := mutation.(forwardPublicUpgradeSession)
@@ -116,7 +118,7 @@ func completePublicUpgradeForward(
 			}
 			return runPublicUpgradeForward(
 				ctx, workspace, requestedSpec, binary, executableDigest,
-				record, snapshot, receipt, retarget, mutation, forwarder, control, result,
+				record, snapshot, receipt, retarget, commitOnly, mutation, forwarder, control, result,
 			)
 		})
 	})
@@ -171,6 +173,7 @@ func runPublicUpgradeForward(
 	snapshot upgradelifecycle.ExecutorStateSnapshot,
 	receipt releaseindex.Receipt,
 	retarget *lifecyclemutation.ReleaseAuthority,
+	commitOnly bool,
 	mutation publicUpgradeLifecycleSession,
 	forwarder forwardPublicUpgradeSession,
 	control *confinedfs.Transaction,
@@ -244,77 +247,21 @@ func runPublicUpgradeForward(
 	result.Target.ManifestHash = plan.Manifest.Hash
 	result.Target.PlanVerified = true
 
-	images, err := upgradelifecycle.ReadGeneratedImages(workspace, plan.OutputRoot, plan.Manifest.Artifacts)
-	if err == nil {
-		err = downloadPublicUpgradeImages(ctx, images)
-	}
-	if err != nil {
-		return &publicUpgradePhaseError{phase: "target-images", cause: err}
-	}
-
 	checkpointed, checkpointedRaw, err := forwardCheckpointedOwnerBinding(workspace, snapshot)
 	if err != nil {
 		return err
 	}
-	undoReinstatement, err := reinstateForwardOwnerBinding(
-		workspace, targetVersion, snapshot, checkpointed, checkpointedRaw,
-	)
-	if err != nil {
-		return err
+	verifyArgs := append(common, "verify", "--json")
+	if !commitOnly {
+		if verifyArgs, err = applyPublicUpgradeForward(
+			ctx, workspace, binary, executableDigest, targetVersion, operationID, common, withInventory,
+			plan, snapshot, checkpointed, checkpointedRaw, retarget != nil, mutation, forwarder, result,
+		); err != nil {
+			return err
+		}
 	}
-	applyErr := func(cause error) error { return errors.Join(cause, undoReinstatement()) }
-
-	result.Target.ApplyInvoked = true
-	emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "started")
-	var applyNonce string
-	if retarget != nil {
-		applyNonce, err = mutation.BeginJoin(
-			lifecyclemutation.PhaseTargetGenerateSucceeded,
-			lifecyclemutation.PhaseTargetApplyStarted,
-			"apply", targetVersion, executableDigest,
-		)
-	} else {
-		applyNonce, err = forwarder.BeginForwardRecoveryJoin(
-			mutation.Record().Phase, targetVersion, executableDigest,
-		)
-	}
-	if err != nil {
-		return applyErr(&publicUpgradePhaseError{phase: "target-apply-journal", cause: err})
-	}
-	applyArgs := append(
-		append(common, lifecycleChildFlags(
-			operationID, lifecyclemutation.PhaseTargetApplyStarted, applyNonce,
-		)...),
-		"apply", "--auto-approve",
-	)
-	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, withInventory(applyArgs), workspace); err != nil {
-		emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "failed")
-		return applyErr(&publicUpgradePhaseError{phase: "target-apply", cause: err})
-	}
-	if err := mutation.Transition(
-		lifecyclemutation.PhaseTargetApplyStarted,
-		lifecyclemutation.PhaseTargetApplySucceeded,
-	); err != nil {
-		return &publicUpgradePhaseError{phase: "target-apply-journal", cause: err}
-	}
-	emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "succeeded")
-
 	result.Target.VerifyInvoked = true
 	emitPublicUpgradeTransactionEvent(operationID, "forward-verify", "started")
-	verifyNonce, err := mutation.BeginJoin(
-		lifecyclemutation.PhaseTargetApplySucceeded,
-		lifecyclemutation.PhaseTargetVerifyStarted,
-		"verify", targetVersion, executableDigest,
-	)
-	if err != nil {
-		return &publicUpgradePhaseError{phase: "target-verify-journal", cause: err}
-	}
-	verifyArgs := append(
-		append(common, lifecycleChildFlags(
-			operationID, lifecyclemutation.PhaseTargetVerifyStarted, verifyNonce,
-		)...),
-		"verify", "--json",
-	)
 	rawVerify, err := runPublicUpgradeStep(ctx, runner, publicUpgradeCheckLimit, binary, withInventory(verifyArgs), workspace)
 	if err != nil {
 		emitPublicUpgradeTransactionEvent(operationID, "forward-verify", "failed")
@@ -342,6 +289,9 @@ func runPublicUpgradeForward(
 		{lifecyclemutation.PhaseTargetVerifyStarted, lifecyclemutation.PhaseTargetVerifySucceeded},
 		{lifecyclemutation.PhaseTargetVerifySucceeded, lifecyclemutation.PhaseCommitStarted},
 	} {
+		if mutation.Record().Phase != phase[0] {
+			continue // a run before this one already signed it
+		}
 		if err := mutation.Transition(phase[0], phase[1]); err != nil {
 			return &publicUpgradePhaseError{phase: "commit-journal", cause: err}
 		}
@@ -355,19 +305,7 @@ func runPublicUpgradeForward(
 		}
 	}
 	now := time.Now().UTC()
-	proof := publicUpgradeSuccessAuthority{
-		APIVersion:         publicUpgradeTransactionAPIVersion,
-		OperationID:        operationID,
-		TargetVersion:      receipt.Version,
-		TargetArchiveHash:  "sha256:" + receipt.ArchiveSHA256,
-		PlanHash:           result.Target.PlanHash,
-		ManifestHash:       result.Target.ManifestHash,
-		ApplyResultHash:    result.Target.ApplyResultHash,
-		EvidenceBundleHash: result.Target.EvidenceBundleHash,
-		OwnerRef:           result.Target.OwnerRef,
-		OwnerBindingHash:   result.Target.OwnerBindingHash,
-		VerifiedAt:         now,
-	}
+	proof := newPublicUpgradeSuccessProof(operationID, receipt, result.Target, now)
 	if err := commitPublicUpgradeSuccess(control, proof); err != nil {
 		return &publicUpgradePhaseError{phase: "commit", cause: fmt.Errorf("commit verified upgrade authority: %w", err)}
 	}
@@ -384,6 +322,89 @@ func runPublicUpgradeForward(
 	result.SuccessProof = &proof
 	emitPublicUpgradeTransactionEvent(operationID, "upgrade", "succeeded")
 	return nil
+}
+
+// applyPublicUpgradeForward runs the target Apply again and returns the
+// arguments of the journaled Verify that has to follow it.
+func applyPublicUpgradeForward(
+	ctx context.Context,
+	workspace, binary, executableDigest, targetVersion, operationID string,
+	common []string,
+	withInventory func([]string) []string,
+	plan generationartifact.PlanInspection,
+	snapshot upgradelifecycle.ExecutorStateSnapshot,
+	checkpointed *localevidence.OwnerRuntimeBinding,
+	checkpointedRaw []byte,
+	retargeted bool,
+	mutation publicUpgradeLifecycleSession,
+	forwarder forwardPublicUpgradeSession,
+	result *publicUpgradeTransaction,
+) ([]string, error) {
+	runner := newPublicUpgradeTransactionRunner()
+	images, err := upgradelifecycle.ReadGeneratedImages(workspace, plan.OutputRoot, plan.Manifest.Artifacts)
+	if err == nil {
+		err = downloadPublicUpgradeImages(ctx, images)
+	}
+	if err != nil {
+		return nil, &publicUpgradePhaseError{phase: "target-images", cause: err}
+	}
+	undoReinstatement, err := reinstateForwardOwnerBinding(
+		workspace, targetVersion, snapshot, checkpointed, checkpointedRaw,
+	)
+	if err != nil {
+		return nil, err
+	}
+	applyErr := func(cause error) ([]string, error) { return nil, errors.Join(cause, undoReinstatement()) }
+
+	result.Target.ApplyInvoked = true
+	emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "started")
+	var applyNonce string
+	if retargeted {
+		applyNonce, err = mutation.BeginJoin(
+			lifecyclemutation.PhaseTargetGenerateSucceeded,
+			lifecyclemutation.PhaseTargetApplyStarted,
+			"apply", targetVersion, executableDigest,
+		)
+	} else {
+		applyNonce, err = forwarder.BeginForwardRecoveryJoin(
+			mutation.Record().Phase, targetVersion, executableDigest,
+		)
+	}
+	if err != nil {
+		return applyErr(&publicUpgradePhaseError{phase: "target-apply-journal", cause: err})
+	}
+	applyArgs := append(
+		append(common, lifecycleChildFlags(
+			operationID, lifecyclemutation.PhaseTargetApplyStarted, applyNonce,
+		)...),
+		"apply", "--auto-approve",
+	)
+	if _, err := runPublicUpgradeStep(ctx, runner, publicUpgradeApplyLimit, binary, withInventory(applyArgs), workspace); err != nil {
+		emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "failed")
+		return applyErr(&publicUpgradePhaseError{phase: "target-apply", cause: err})
+	}
+	if err := mutation.Transition(
+		lifecyclemutation.PhaseTargetApplyStarted,
+		lifecyclemutation.PhaseTargetApplySucceeded,
+	); err != nil {
+		return nil, &publicUpgradePhaseError{phase: "target-apply-journal", cause: err}
+	}
+	emitPublicUpgradeTransactionEvent(operationID, "forward-apply", "succeeded")
+
+	verifyNonce, err := mutation.BeginJoin(
+		lifecyclemutation.PhaseTargetApplySucceeded,
+		lifecyclemutation.PhaseTargetVerifyStarted,
+		"verify", targetVersion, executableDigest,
+	)
+	if err != nil {
+		return nil, &publicUpgradePhaseError{phase: "target-verify-journal", cause: err}
+	}
+	return append(
+		append(common, lifecycleChildFlags(
+			operationID, lifecyclemutation.PhaseTargetVerifyStarted, verifyNonce,
+		)...),
+		"verify", "--json",
+	), nil
 }
 
 // forwardPublicUpgradeTargetReceipt re-verifies the workspace release cache

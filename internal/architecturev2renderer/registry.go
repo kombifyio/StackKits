@@ -214,6 +214,7 @@ type RenderUnit struct {
 	networkSubdomainPrefix     string
 	networkOwnedZones          []string
 	signInHost                 string
+	homeOnly                   bool
 	accelerator                *ModuleAccelerator
 }
 
@@ -345,6 +346,9 @@ func (u RenderUnit) NetworkOwnedZones() []string {
 	return append([]string(nil), u.networkOwnedZones...)
 }
 
+// HomeOnly reports a homelab whose person chose no path from outside.
+func (u RenderUnit) HomeOnly() bool { return u.homeOnly }
+
 // SignInHost is the homelab's compiled Pocket ID host (identity.signIn.host).
 func (u RenderUnit) SignInHost() (string, bool) { return optionalAccessor(u.signInHost) }
 
@@ -459,6 +463,7 @@ func renderProjection(ctx context.Context, projection renderPlan, canonical []by
 				unit.dataProfile = projection.dataProfile
 				unit.networkOwnedZones = append([]string(nil), projection.networkOwnedZones...)
 				unit.signInHost = projection.signInHost
+				unit.homeOnly = projection.homeOnly
 				unit.localNetwork = projection.localNetwork
 				unit.offlineBundle = projection.offlineBundle
 				if err := unit.bindSiteListeners(projection.listenerAddresses); err != nil {

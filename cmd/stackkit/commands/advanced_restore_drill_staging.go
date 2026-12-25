@@ -45,8 +45,9 @@ func newRestoreDrillStaging(
 }
 
 // restoreDrillStagingForPlan derives the drill's recovery graph from the kit
-// core backup source of the verified Plan (Basement or Cloud) and binds it to
-// the runtime that verifies and removes the staged tree.
+// core backup source this server runs under the verified Plan and binds it to
+// the runtime that verifies and removes the staged tree. On a Modern Homelab
+// that is the part of the Plan on Home or on the Cloud server.
 func restoreDrillStagingForPlan(
 	workspace string,
 	authority nativeV2BackupAuthority,
@@ -58,7 +59,8 @@ func restoreDrillStagingForPlan(
 	if plan.Binding() != authority.Lineage.Binding {
 		return nil, errors.New("restore drill Plan differs from the current Apply authority")
 	}
-	graph, err := restoreactivation.DeriveRuntimeRecoveryGraph(workspace, plan, manifest, drillID)
+	target := authority.Policy.Target
+	graph, err := restoreactivation.DeriveNodeRuntimeRecoveryGraph(workspace, plan, manifest, drillID, target.SiteRef, target.NodeRef)
 	if err != nil {
 		return nil, err
 	}
@@ -113,10 +115,14 @@ func (staging *dockerRestoreDrillStaging) Verify(
 	}
 	var authority restoreactivation.Authority
 	if err := step("recovery-graph-binding", func() error {
-		var err error
-		authority, err = restoreactivation.DeriveAuthority(
-			staging.workspace, staging.plan, staging.manifest, result, staging.drillID,
+		target := staging.authority.Policy.Target
+		graph, err := restoreactivation.DeriveNodeRuntimeRecoveryGraph(
+			staging.workspace, staging.plan, staging.manifest, staging.drillID, target.SiteRef, target.NodeRef,
 		)
+		if err != nil {
+			return err
+		}
+		authority, err = restoreactivation.BindRuntimeRecoveryGraph(graph, result)
 		return err
 	}); err != nil {
 		return checks, err

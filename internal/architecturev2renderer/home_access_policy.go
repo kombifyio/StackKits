@@ -538,9 +538,8 @@ func validateHomeLocalAccess(access homeLocalAccessDecision, originSiteRef strin
 // enforces on a Home listener (homelab identity target §7, §8): a local route
 // carries a local-only or remote-private policy; device proof is asked exactly
 // by human+device; a route without login serves anonymous content only;
-// privileged routes need human+device or agent with the Owner's step-up; and
-// server administration, secrets, vault and recovery stay local-only unless
-// the Owner opted in.
+// privileged routes need human+device or agent with the Owner's step-up; and a
+// privileged route away from home carries the kit's ownerRemoteOptIn.
 func validateHomeLocalAccessDecision(policyExposure, authentication, privilege string, enrolledDevice, ownerStepUp, ownerRemoteOptIn bool, path string) error {
 	if policyExposure != "local-only" && policyExposure != "remote-private" {
 		return fail(ErrInvalidPlan, path+".policyExposure", "local policy exposure must be local-only or remote-private")

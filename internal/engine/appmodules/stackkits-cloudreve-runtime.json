@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-cloudreve-runtime",
   "workloadRef": "files",
   "alternativeRef": "cloudreve",
-  "release": "4.18.0",
+  "release": "4.20.0",
   "entryComponent": "cloudreve",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -53,8 +53,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "docker.io/cloudreve/cloudreve:4.18.0",
-        "digest": "sha256:f7a464100bf6325e9ba58cb2b0ee60f9a24c58fc2eb90647720bc4b8f3cddd9a"
+        "ref": "docker.io/cloudreve/cloudreve:4.20.0",
+        "digest": "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"
       },
       "dependsOn": [],
       "environment": {},

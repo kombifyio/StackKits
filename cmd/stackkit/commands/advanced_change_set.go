@@ -75,6 +75,9 @@ func admitAdvancedChangeSetOperation(
 	if candidateRaw, err = candidateKeepingSignInKey(baselineRaw, candidateRaw); err != nil {
 		return advancedChangeSetAdmission{}, err
 	}
+	if candidateRaw, err = candidateServedAwayFromHome(nil, workspace, baselineRaw, candidateRaw); err != nil {
+		return advancedChangeSetAdmission{}, err
+	}
 	inventory, err := readArchitectureV2Inventory(workspace, "")
 	if err != nil {
 		return advancedChangeSetAdmission{}, err
@@ -168,7 +171,7 @@ func admitAdvancedChangeSetOperation(
 		workspace: workspace, service: service,
 		baselineCurrent: baselineCurrent, candidateCurrent: candidateCurrent,
 		baselinePlanHash: baseline.PlanHash, candidate: candidate, grant: grant,
-		capabilityRaw: bytes.Clone(capabilityRaw), candidateRaw: bytes.Clone(candidateRaw),
+		capabilityRaw: bytes.Clone(capabilityRaw), baselineRaw: bytes.Clone(baselineRaw), candidateRaw: bytes.Clone(candidateRaw),
 		owner: owner, trustSHA256: trust.BundleSHA256, candidateBackup: candidateBackup, candidateExternal: candidateExternal,
 	}, nil
 }

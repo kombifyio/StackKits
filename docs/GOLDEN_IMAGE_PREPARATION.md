@@ -3,7 +3,7 @@
 ## Mini-PC USB installer
 
 AP17.2 consumes the AP17.1 Ubuntu 26.04 candidate; it does not bake another
-system. The release-matrix workflow's `mini-pc-installer` job assembles a hybrid
+system. `homelab/scripts/os-compat/mini-pc-installer.py` assembles a hybrid
 USB ISO using the pinned Ubuntu Server 26.04.1 installer. Ubuntu's existing
 screens own network, local OS login, disk selection and erase confirmation.
 The added payload is restricted to StackKits, the signed Guard binary and the
@@ -79,7 +79,7 @@ Terramate and immutable core container images before a machine image is captured
 `stackkit image` owns this neutral cache boundary. Homelab owns VM construction,
 OS sysprep, publication and per-clone Guard enrollment.
 
-Every published kit release carries a ready image for Ubuntu 26.04 and 24.04
+Some kit releases carry a ready image for Ubuntu 26.04 and 24.04, the newest is v0.67.8,
 that imports as a Proxmox VE template: see "Release images", "Import into Proxmox
 VE" and "First boot of a Proxmox clone" below. The sections before them describe
 preparing an image by hand.
@@ -194,9 +194,9 @@ access. Cache verification is separate from running-stack and public live proof.
 
 ## Release images
 
-Every published kit release carries a ready image, so a person does not prepare
-one by hand. After each release, the release pipeline's KVM lane on kombify's
-own hardware bakes the `cloud-core-compose` profile for Ubuntu 26.04 and 24.04:
+Some kit releases carry a ready image, so a person does not prepare
+one by hand. A release has one when its assets include the `SHA256SUMS` file below. An image is baked
+by hand since December 2026, not with every release: a KVM machine of kombify bakes the `cloud-core-compose` profile for Ubuntu 26.04 and 24.04:
 the exact kit release, a verified published Guard release, the neutral host
 baseline, logical sanitation, offline inspection and two clone boots with
 distinct identities. A

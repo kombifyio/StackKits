@@ -26,10 +26,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -104,6 +106,9 @@ var (
 	ErrRecoveryDenied  = errors.New("identity: recovery code or Owner device proof refused")
 	ErrRecoveryNotYet  = errors.New("identity: a device recovery becomes eligible 24 hours after it was requested")
 	ErrRecoveryPending = errors.New("identity: another Owner device recovery is pending; cancel it first")
+	// ErrRecoveryCancelUsed refuses a device's second cancellation of another
+	// device's recovery under one recovery code.
+	ErrRecoveryCancelUsed = errors.New("identity: this device already cancelled a recovery; remove the other device, or replace the recovery code with `stackkit break-glass code`")
 	// ErrRecoverySetupReplaced refuses a confirmation of a key and code that a
 	// later setup replaced: whoever confirms holds secrets that recover nothing.
 	ErrRecoverySetupReplaced = errors.New("identity: this recovery key and code were replaced by a later setup")
@@ -208,12 +213,19 @@ type RecoveryDeviceRequest struct {
 	// IDToken is the Owner's passkey sign-in that pins the proof's key
 	// (RecoveryOwnerDevicePath only).
 	IDToken string
+	// LinkKey is the browser's one-time public key the registration link is
+	// sealed to (RecoveryCompletePath only). The device proof names it
+	// (RecoveryLinkProofID), so nobody on the way can put in their own.
+	LinkKey string
 }
 
 type recoveryCodeRecord struct {
 	Verifier   string     `json:"verifier"`
 	IssuedAt   time.Time  `json:"issuedAt"`
 	ConsumedAt *time.Time `json:"consumedAt,omitempty"`
+	// CancelledBy are the devices that cancelled another device's recovery
+	// under this code.
+	CancelledBy []string `json:"cancelledBy,omitempty"`
 }
 
 type recoveryState struct {
@@ -222,11 +234,13 @@ type recoveryState struct {
 	ConfiguredAt time.Time `json:"configuredAt"`
 	// SetAuthKey authenticates the sets this Authority writes. It is derived
 	// one-way from the recovery key and cannot decrypt a set (bundle.go).
-	SetAuthKey     []byte             `json:"setAuthKey"`
-	Code           recoveryCodeRecord `json:"code"`
-	Pending        *RecoveryRequest   `json:"pending,omitempty"`
-	DeviceFailures []time.Time        `json:"deviceFailures,omitempty"`
-	Notices        []RecoveryNotice   `json:"notices"`
+	SetAuthKey []byte             `json:"setAuthKey"`
+	Code       recoveryCodeRecord `json:"code"`
+	Pending    *RecoveryRequest   `json:"pending,omitempty"`
+	// DeviceFailures is only read, so that the recovery of a home with a wrong
+	// code on record survives its update. The notices count them per device now.
+	DeviceFailures []time.Time      `json:"deviceFailures,omitempty"`
+	Notices        []RecoveryNotice `json:"notices"`
 	// LastSet records the last recovery set written (its time and identity
 	// origin); it holds no secret.
 	LastSet *recoverySetRecord `json:"lastSet,omitempty"`
@@ -384,6 +398,26 @@ func ListRecoveryNotices(root string) ([]RecoveryNotice, error) {
 	return notices, nil
 }
 
+// deviceRecoveryPending reports whether deviceID started a recovery that no
+// later notice ended. The Hub's process reads only the published notices.
+func deviceRecoveryPending(root, deviceID string, now time.Time) (bool, error) {
+	notices, err := ListRecoveryNotices(root)
+	if err != nil {
+		return false, err
+	}
+	ended := map[string]bool{}
+	for _, notice := range notices { // newest first
+		switch {
+		case notice.Kind == RecoveryNoticeCodeRejected || notice.RequestID == "":
+		case notice.Kind != RecoveryNoticeRequested:
+			ended[notice.RequestID] = true
+		case notice.Origin == "device:"+deviceID && !ended[notice.RequestID] && notice.ExpiresAt != nil && now.Before(*notice.ExpiresAt):
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // SyncRecoveryNoticeProjection publishes the notices of the recovery state when
 // the projection does not hold exactly them, and the public recovery key for
 // joined servers (host only); without a state there is nothing to project.
@@ -532,14 +566,19 @@ func RequestDeviceRecovery(root string, request RecoveryDeviceRequest, now time.
 
 // CompleteDeviceRecovery finishes a pending device recovery: the same device
 // key, the same valid code, no earlier than 24 hours after the request and
-// before it expired. The code is consumed only after the link exists.
-func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDeviceRequest, issue RecoveryPasskeyIssuer, now time.Time) (RecoveryPasskeyLink, error) {
+// before it expired. The link leaves only sealed to the key the proof names.
+// The code is consumed only after the sealed link exists.
+func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDeviceRequest, issue RecoveryPasskeyIssuer, now time.Time) (RecoveryEnvelope, error) {
 	now = now.UTC()
 	device, subject, err := verifyRecoveryDeviceProof(root, request, http.MethodPost, RecoveryCompletePath, now)
 	if err != nil {
-		return RecoveryPasskeyLink{}, err
+		return RecoveryEnvelope{}, err
 	}
-	var link RecoveryPasskeyLink
+	key, err := ParseRecoveryEnvelopeKey(request.LinkKey)
+	if err != nil {
+		return RecoveryEnvelope{}, ErrRecoveryDenied
+	}
+	var link RecoveryEnvelope
 	err = updateRecoveryState(root, false, func(state *recoveryState, _ bool) error {
 		// Re-read the registry under the state lock: a revocation that raced
 		// the proof check ends the request here.
@@ -558,7 +597,9 @@ func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDe
 		if err != nil {
 			return err
 		}
-		link = issued
+		if link, err = sealRecoveryLink(key, issued); err != nil {
+			return err
+		}
 		consumed := now
 		state.Code.ConsumedAt = &consumed
 		state.Pending = nil
@@ -574,7 +615,10 @@ func CancelRecoveryAtConsole(root string, now time.Time) (bool, error) {
 }
 
 // CancelDeviceRecovery ends a pending device recovery from any enrolled Owner
-// device; no code is needed to stop a recovery.
+// device; no code is needed to stop a recovery. A device stops the recovery of
+// another one once per recovery code, so a stolen device cannot keep the Owner
+// out. An Owner who did not start the recovery removes that device or replaces
+// the code, which ends it for good; the console always cancels.
 func CancelDeviceRecovery(root string, request RecoveryDeviceRequest, now time.Time) (bool, error) {
 	now = now.UTC()
 	device, _, err := verifyRecoveryDeviceProof(root, request, http.MethodPost, RecoveryCancelPath, now)
@@ -631,6 +675,12 @@ func cancelRecovery(root, origin string, now time.Time) (bool, error) {
 		if state.Pending == nil {
 			return nil
 		}
+		if device, ok := strings.CutPrefix(origin, "device:"); ok && device != state.Pending.Device {
+			if slices.Contains(state.Code.CancelledBy, device) {
+				return ErrRecoveryCancelUsed
+			}
+			state.Code.CancelledBy = append(state.Code.CancelledBy, device)
+		}
 		ended := state.Pending
 		state.Pending, cancelled = nil, true
 		addRecoveryNotice(root, state, RecoveryNoticeCancelled, origin, ended, now)
@@ -664,14 +714,16 @@ func LocalRecoveryPasskeyIssuer(root string) RecoveryPasskeyIssuer {
 
 // RecoveryDeviceHandler serves the device recovery routes. The DPoP proof in
 // the "DPoP" header is the authentication (no node API key); the body is
-// {"code": "..."} for request and complete, {"idToken": "..."} for the Owner
-// device pin, empty for cancel, and the notices route is a GET.
+// {"code": "..."} for request, the same with "linkKey" for complete (the answer
+// is the link in a RecoveryEnvelope), {"idToken": "..."} for the Owner device
+// pin, empty for cancel, and the notices route is a GET.
 func RecoveryDeviceHandler(root string, issue RecoveryPasskeyIssuer) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		proofs := r.Header.Values("DPoP")
 		var body struct {
 			Code    string `json:"code"`
 			IDToken string `json:"idToken"`
+			LinkKey string `json:"linkKey"`
 		}
 		method := http.MethodPost
 		if r.URL.Path == RecoveryDeviceNoticesPath {
@@ -682,7 +734,7 @@ func RecoveryDeviceHandler(root string, issue RecoveryPasskeyIssuer) http.Handle
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_recovery_request", false)
 			return
 		}
-		request := RecoveryDeviceRequest{Method: r.Method, Proof: proofs[0], Code: body.Code, IDToken: body.IDToken}
+		request := RecoveryDeviceRequest{Method: r.Method, Proof: proofs[0], Code: body.Code, IDToken: body.IDToken, LinkKey: body.LinkKey}
 		now := time.Now()
 		var result any
 		var err error
@@ -713,6 +765,9 @@ func RecoveryDeviceHandler(root string, issue RecoveryPasskeyIssuer) http.Handle
 			return
 		case errors.Is(err, ErrRecoveryPending):
 			denyHomeIdentity(w, http.StatusConflict, "recovery_pending", true)
+			return
+		case errors.Is(err, ErrRecoveryCancelUsed):
+			denyHomeIdentity(w, http.StatusConflict, "recovery_cancel_used", false)
 			return
 		case errors.Is(err, ErrRecoveryDenied), errors.Is(err, ErrHomeAccessDenied), errors.Is(err, ErrRecoveryNotConfigured):
 			denyHomeIdentity(w, http.StatusUnauthorized, "recovery_denied", false)
@@ -856,23 +911,23 @@ func (s *recoveryState) endInactivePending(root string, now time.Time) {
 }
 
 // deviceCodeMatches is codeMatches for the device path: at most five wrong
-// codes per hour reach the verifier, and every wrong code notifies the Owner
-// devices.
+// codes per hour and device reach the verifier, so a lost device never keeps
+// the Owner's other one out, and every wrong code notifies the Owner devices.
+// That notice is the count.
 func (s *recoveryState) deviceCodeMatches(root, code, origin string, now time.Time) bool {
-	recent := s.DeviceFailures[:0]
-	for _, at := range s.DeviceFailures {
-		if now.Sub(at) < recoveryDeviceFailureWindow {
-			recent = append(recent, at)
+	failures := 0
+	for _, notice := range s.Notices {
+		if notice.Kind == RecoveryNoticeCodeRejected && notice.Origin == origin &&
+			!notice.CreatedAt.Before(s.Code.IssuedAt) && now.Sub(notice.CreatedAt) < recoveryDeviceFailureWindow {
+			failures++
 		}
 	}
-	s.DeviceFailures = recent
-	if len(s.DeviceFailures) >= recoveryDeviceFailureLimit {
+	if failures >= recoveryDeviceFailureLimit {
 		return false
 	}
 	if s.codeMatches(code) {
 		return true
 	}
-	s.DeviceFailures = append(s.DeviceFailures, now)
 	addRecoveryNotice(root, s, RecoveryNoticeCodeRejected, origin, s.Pending, now)
 	return false
 }
@@ -884,6 +939,9 @@ func verifyRecoveryDeviceProof(root string, request RecoveryDeviceRequest, metho
 	deny := func() (HomeDevice, string, error) { return HomeDevice{}, "", ErrRecoveryDenied }
 	proof, err := parseHomeDeviceProof(request.Proof, now)
 	if err != nil || request.Method != method || proof.Method != method || !homeIdentityOriginAdmitted(root, proof.Target, path) {
+		return deny()
+	}
+	if path == RecoveryCompletePath && proof.ID != RecoveryLinkProofID(request.LinkKey) {
 		return deny()
 	}
 	verifier, err := HomeVerifierFor(root)
@@ -942,8 +1000,12 @@ func addRecoveryNotice(root string, state *recoveryState, kind, origin string, r
 		}
 	}
 	state.Notices = append(state.Notices, notice)
-	if extra := len(state.Notices) - recoveryNoticeLimit; extra > 0 {
-		state.Notices = slices.Delete(state.Notices, 0, extra)
+	// The notice of the pending recovery stays, however many wrong codes follow.
+	for len(state.Notices) > recoveryNoticeLimit {
+		oldest := slices.IndexFunc(state.Notices, func(notice RecoveryNotice) bool {
+			return state.Pending == nil || notice.Kind != RecoveryNoticeRequested || notice.RequestID != state.Pending.ID
+		})
+		state.Notices = slices.Delete(state.Notices, oldest, oldest+1)
 	}
 }
 
@@ -1035,6 +1097,11 @@ func writeRecoveryState(root string, state recoveryState) error {
 	}
 	if err := publishRecoveryRecipient(root, state); err != nil {
 		slog.Warn("the recovery change is committed, but joined servers do not learn the key yet", "error", err)
+	}
+	// The command runs as root, the identity signer that serves a recovery and
+	// the server's Hub as the owner of the workspace.
+	if err := localevidence.HandCoreCustodyToWorkspaceOwner(root, path.Dir(recoveryStatePath), path.Dir(homeVerifierStatePath)); err != nil {
+		return fmt.Errorf("identity: give the recovery state to the owner of the homelab: %w", err)
 	}
 	return nil
 }

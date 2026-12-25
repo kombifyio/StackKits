@@ -1948,6 +1948,7 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 			labels["traefik.http.routers."+remote+".service"] = router
 		}
 	}
+	accessgatetable.AddAppAddressRouters(labels, module.ModuleRef, router)
 	if module.ModuleRef == EntePhotosModuleRef {
 		origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
 			Host:        route.Host,
@@ -2010,6 +2011,7 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 			}
 		}
 	}
+	accessgatetable.AddFirstPageRouters(labels, module.ModuleRef)
 	if accessgatetable.ApplicationToolPage(module.ModuleRef) {
 		appModuleResponseHeaderLabels(labels, router, "tool-frame", map[string]string{
 			"X-Frame-Options": accessgatetable.ApplicationToolFrameOptions,

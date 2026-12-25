@@ -39,6 +39,9 @@ type Principal struct {
 	Groups      []string
 	GroupsKnown bool
 	ExpiresAt   time.Time
+	// CustodyFrom is when the device may first open a page that decides who
+	// belongs to the homelab or holds its secrets; zero for now.
+	CustodyFrom time.Time
 }
 
 // DeviceProof is the per-request proof a kombify client carries, as the
@@ -273,24 +276,34 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	if !found {
 		return deny(http.StatusForbidden, ReasonRouteUnknown)
 	}
-
-	privilege, optIn := route.Privilege, route.OwnerRemoteOptIn
-	authentication := route.Authentication
-	if route.IdentityAdministration == IdentityAdministrationPocketID && isPocketIDAdministration(method, path) {
-		// Identity administration on the sign-in host is its own privileged
-		// route: LAN-bound unless the Owner opted in, device-bound always, and
-		// for owners and admins only.
-		privilege, optIn, authentication = PrivilegeIdentity, route.AdministrationRemoteOptIn, AuthenticationHumanDevice
-		route.Privilege, route.Authentication = privilege, authentication
-		route.Groups = []string{"owners", "admins"}
+	// The router sends everything below AppAddressPrefix past TinyAuth, so on
+	// this host nothing there is decided without the credential in the address.
+	if route.AppAddressAllowed() && !request.RequireKombifySession && strings.HasPrefix(path, accessgatetable.AppAddressPrefix) {
+		if isNavigation(request.Header, method) {
+			// A person who opens the address in a browser gets the vault's page
+			// and its sign-in; the credential stays out of that page.
+			return Decision{Status: http.StatusFound, Reason: ReasonAppAddressOpened, Redirect: "https://" + route.Host + "/"}
+		}
+		if request, path, ok = appAddressRequest(request); !ok {
+			return deny(http.StatusUnauthorized, ReasonAppOIDCSessionRefused)
+		}
+		if route, found = g.table.Lookup(host, path); !found {
+			return deny(http.StatusForbidden, ReasonRouteUnknown)
+		}
 	}
+
+	// Identity administration on the sign-in host is its own privileged route.
+	if administration, ok := route.IdentityAdministrationRoute(); ok && isPocketIDAdministration(method, path) {
+		route = administration
+	}
+	privilege, authentication := route.Privilege, route.Authentication
 	if remote {
 		route.AppAccessHome = false
 		if route.Exposure == ExposureLocalOnly {
 			return deny(http.StatusForbidden, ReasonRouteLocalOnly)
 		}
-		if slices.Contains(LANBoundPrivileges, privilege) && !optIn {
-			return deny(http.StatusForbidden, ReasonPrivilegedRouteLANOnly)
+		if reopen, ok := g.reopenAdministration(ctx, request, route, host, method, path); ok {
+			return reopen
 		}
 	}
 	if len(route.AllowedMethods) != 0 && !slices.Contains(route.AllowedMethods, method) {
@@ -298,6 +311,12 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	}
 	headers := http.Header{}
 	headers.Set(HeaderListener, request.Listener)
+	if route.ApplicationPageSignIn() && path == accessgatetable.ApplicationServiceWorkerPath && method == http.MethodGet {
+		// The router sends this path to the gate's own script. A browser whose
+		// session ended needs it most: the application's worker hides the way
+		// back to the Hub.
+		return Decision{Allow: true, Status: http.StatusOK, Reason: ReasonApplicationSignIn, Headers: headers}
+	}
 	// The router strips Authorization before the backend sees the request. A
 	// credential of another scheme belongs to the endpoint, so the gate hands
 	// it back; a DPoP device credential is the gate's own and never reaches a
@@ -390,10 +409,9 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		principal, reason := g.deviceProof(ctx, method, routeOrigin, request)
 		hasAppOIDCHeader := len(request.Header.Values(HeaderAppOIDC)) != 0
 		// A Hub-issued Pocket ID app OIDC session or browser launch session
-		// stands for the device proof on admitted personal routes (such as
-		// personal Vault), never administration (/admin) and never masking a
-		// present DPoP proof. Device-less kombify-account sessions are never
-		// consulted here.
+		// stands for the device proof on admitted routes, never masking a
+		// present DPoP proof. The app session opens no administration, and
+		// device-less kombify-account sessions are never consulted here.
 		if reason == ReasonDeviceProofRequired && !hasDPoPAuthorization(request.Header) {
 			if hasAppOIDCHeader {
 				session, ok := g.appOIDCSession(ctx, route, host, path, request.Header)
@@ -406,7 +424,7 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 				if !ok {
 					return g.sendToHub(request, host, method, reason)
 				}
-				if route.ApplicationTool && !ownPageRequest(request.Header, method, routeOrigin) {
+				if route.AdministrationPage(path) && !ownPageRequest(request.Header, method, routeOrigin) {
 					refused := deny(http.StatusUnauthorized, ReasonBrowserSessionCrossSite)
 					refused.Reopen = serviceWorkerNavigation(request.Header, method)
 					return refused
@@ -428,7 +446,13 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		// header is present.
 		// A LANGateSession host has no TinyAuth next in the chain, so the gate
 		// enforces the groups itself.
-		decision := g.admit(route, path, principal, headers, !hasAppOIDCHeader && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
+		// The vault's own administration is narrower than the route TinyAuth
+		// checks, so the gate checks its groups as well.
+		vaultAdministration := route.Privilege == PrivilegeVault && accessgatetable.IsVaultAdminPath(path)
+		if vaultAdministration {
+			route.Groups = accessgatetable.AdministratorGroups()
+		}
+		decision := g.admit(route, path, principal, headers, !hasAppOIDCHeader && !vaultAdministration && !remote && route.IngressAuth == IngressForwardAuth && !route.LANGateSession)
 		if decision.Allow && route.ApplicationSignIn != "" && g.appSignIns != nil {
 			// The person proved who they are; the application's own password is
 			// the gate's to present and replaces whatever the page sent.
@@ -525,6 +549,9 @@ func (g *Gate) admit(route Route, path string, principal Principal, headers http
 	}
 	if !authMethodAllowed(route, path, principal) {
 		return deny(http.StatusForbidden, ReasonAuthMethodRefused)
+	}
+	if route.CustodyPage(path) && g.now().Before(principal.CustodyFrom) {
+		return deny(http.StatusForbidden, ReasonDeviceWaits)
 	}
 	if len(route.Groups) != 0 {
 		switch {

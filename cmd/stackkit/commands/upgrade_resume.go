@@ -64,8 +64,7 @@ func resumeInterruptedPublicUpgrade(
 		}, result)
 	}
 	if !record.RepeatableUpgrade() {
-		// Beginning the upgrade refuses and names the command that settles it.
-		return false, nil
+		return false, settleInterruptedAdvancedMutation(ctx, workspace)
 	}
 	requested := architectureV2ComponentVersion(resolution.Asset.Version)
 	newer := semver.Compare("v"+requested, "v"+record.Target.Version)
@@ -78,7 +77,7 @@ func resumeInterruptedPublicUpgrade(
 		switch {
 		case newer < 0:
 			return false, fmt.Errorf(
-				"an interrupted upgrade already started to install %s here, and its data cannot go back to %s; finish it with stackkit upgrade --to v%s --owner-approve",
+				"an interrupted upgrade already started to install %s here, so %s cannot be installed now; finish it with stackkit upgrade --to v%s --owner-approve",
 				record.Target.Version, requested, record.Target.Version,
 			)
 		case newer > 0:
@@ -89,15 +88,24 @@ func resumeInterruptedPublicUpgrade(
 		printInfo("An upgrade to %s was interrupted. Settling it first.", record.Target.Version)
 	}
 	transaction, err := recoverPublicUpgradeOperation(
-		ctx, workspace, requestedSpec, record.OperationID, forward, retargetTo,
+		ctx, workspace, requestedSpec, record.OperationID, forward, retargetTo, false,
 	)
 	if err != nil {
-		if forward {
+		if forward && transaction.Rollback.Status != publicUpgradeRollbackCommitRequired {
 			transaction.Rollback.Status = publicUpgradeRollbackDataRequired
 		}
 		result.Transaction = &transaction
 		result.ApplyInvoked = transaction.Target.ApplyInvoked
 		return false, fmt.Errorf("settle the interrupted upgrade %s: %w; %s", record.OperationID, err, publicUpgradeRepeatHint)
+	}
+	if transaction.Rollback.DataRestored {
+		// This run finished a return. The owner reads that first; the release
+		// that just failed is not installed again in the same command.
+		result.Transaction = &transaction
+		return false, &publicUpgradeRolledBackError{
+			phase: "an earlier run", cause: errors.New("the interrupted return is complete; start the upgrade again when you want it"),
+			data: true, stopped: transaction.Rollback.ContainersNotRestarted,
+		}
 	}
 	if transaction.Status != "succeeded" || (newer != 0 && retargetTo == "") {
 		// The home runs one consistent release again; upgrade it from there.
@@ -210,12 +218,12 @@ func openSettledPublicUpgradeRecovery(
 		}
 		if time.Now().After(deadline) {
 			return nil, lifecyclemutation.Record{}, errors.Join(errors.New(
-				"the interrupted upgrade still works on this server; wait until it has ended, then "+publicUpgradeRepeatHint,
+				"the interrupted command still works on this server; wait until it has ended, then run this command again",
 			), err)
 		}
 		if !announced {
 			announced = true
-			printInfo("The interrupted upgrade is still working on this server. Waiting for it to end.")
+			printInfo("The interrupted command is still working on this server. Waiting for it to end.")
 		}
 		select {
 		case <-ctx.Done():
@@ -280,7 +288,7 @@ func settleInterruptedUpgradeSnapshot(ctx context.Context, workspace, kit string
 	if !found || !interrupted.Blocking && !anyContainerStopped(ctx, interrupted.Stopped) {
 		return nil
 	}
-	printInfo("An upgrade was interrupted while it saved the data. Finishing that first.")
+	printInfo("An earlier upgrade or change was interrupted while it saved the data. Finishing that first.")
 	dataContext, cancel := publicUpgradeDataContext(ctx)
 	defer cancel()
 	err = lifecyclemutation.WithSnapshotMutationContext(
@@ -295,7 +303,9 @@ func settleInterruptedUpgradeSnapshot(ctx context.Context, workspace, kit string
 				return err
 			}
 			return withGameServersHeld(leased, authority.WorkspaceRoot, false, func() error {
-				_, err := service.Run(leased, publicUpgradeSnapshotInput(authority, interrupted.OperationID))
+				_, err := snapshotAfterRestoreDrills(leased, authority, func() (backuplifecycle.SnapshotAnchor, error) {
+					return service.Run(leased, publicUpgradeSnapshotInput(authority, interrupted.OperationID))
+				})
 				return err
 			})
 		},
@@ -303,7 +313,7 @@ func settleInterruptedUpgradeSnapshot(ctx context.Context, workspace, kit string
 	if err == nil {
 		return nil
 	}
-	err = fmt.Errorf("finish the interrupted upgrade's data snapshot %s: %w", interrupted.OperationID, err)
+	err = fmt.Errorf("finish the interrupted data snapshot %s: %w", interrupted.OperationID, err)
 	_, found, stillErr := backuplifecycle.FindInterruptedSnapshot(workspace, publicUpgradeSnapshotPrefix+"upgrade-")
 	if ctx.Err() != nil || stillErr != nil || found || errors.Is(err, confinedfs.ErrOutputLockBusy) {
 		// Its applications may still be down, and a new snapshot would take

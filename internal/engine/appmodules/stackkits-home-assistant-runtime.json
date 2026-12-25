@@ -3,7 +3,7 @@
   "moduleRef": "stackkits-home-assistant-runtime",
   "workloadRef": "smart-home",
   "alternativeRef": "home-assistant",
-  "release": "2026.9.4",
+  "release": "2026.12.3",
   "entryComponent": "home-assistant",
   "delivery": {
     "contract": "opentofu-stage1",
@@ -68,8 +68,8 @@
       "lifecycle": "daemon",
       "healthFailure": "blocking",
       "image": {
-        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
-        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3",
+        "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
       },
       "entrypoint": [
         "/bin/sh",
@@ -109,7 +109,7 @@
           "sha256": "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd",
           "artifacts": {
             "patch": "stackkit-owner-binding-v1",
-            "patchSHA256": "sha256:052c4e0b85b962a5fad74e395f250f4d5cf9eff63fa5be68fc1c4494535d1a8a",
+            "patchSHA256": "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756",
             "aiofilesSHA256": "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695",
             "joserfcSHA256": "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224"
           }
@@ -142,8 +142,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "matter-server",
       "image": {
-        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
-        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3",
+        "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
       },
       "command": [
         "/bin/sh",
@@ -248,8 +248,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "homekit-bridge-ip",
       "image": {
-        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
-        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3",
+        "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
       },
       "dependsOn": [
         "home-assistant"
@@ -310,8 +310,8 @@
       "healthFailure": "blocking",
       "enabledBySetting": "lan-discovery",
       "image": {
-        "ref": "ghcr.io/home-assistant/home-assistant:2026.9.4",
-        "digest": "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
+        "ref": "ghcr.io/home-assistant/home-assistant:2026.12.3",
+        "digest": "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
       },
       "dependsOn": [
         "home-assistant"

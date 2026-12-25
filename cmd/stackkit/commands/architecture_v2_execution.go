@@ -29,6 +29,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/hostpreflight"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -77,6 +78,11 @@ type architectureV2ExecutionCLIOptions struct {
 	outputRoot        string
 	context           context.Context
 	inventoryReadOnly bool
+
+	// keepStoredSpec generates exactly the stored setup. An application
+	// transfer binds its admitted candidate to the generated plan; the next
+	// ordinary generate opens the applications away from home.
+	keepStoredSpec bool
 
 	// runtimeInventoryData is the Inventory as it stands on this host. The
 	// execution channels are bound from it, so the digest of the operations
@@ -468,17 +474,41 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 			options.executionScope = local.scope
 		}
 	}
-	currentResolution, err := authority.ResolveCurrent(architecturev2.ResolveInput{StackSpec: rawSpec, Inventory: inventory})
+	resolve := func(spec []byte) (architecturev2.CurrentResolution, architecturev2.Result, generationartifact.VerifiedPlan, error) {
+		resolution, err := authority.ResolveCurrent(architecturev2.ResolveInput{StackSpec: spec, Inventory: inventory})
+		if err != nil {
+			return architecturev2.CurrentResolution{}, architecturev2.Result{}, generationartifact.VerifiedPlan{}, err
+		}
+		result, err := resolution.Result()
+		if err != nil {
+			return architecturev2.CurrentResolution{}, architecturev2.Result{}, generationartifact.VerifiedPlan{}, err
+		}
+		plan, err := authority.VerifyCanonicalPlan(result.CanonicalPlan)
+		return resolution, result, plan, err
+	}
+	currentResolution, resolved, current, err := resolve(rawSpec)
 	if err != nil {
 		return err
 	}
-	resolved, err := currentResolution.Result()
-	if err != nil {
-		return err
-	}
-	current, err := authority.VerifyCanonicalPlan(resolved.CanonicalPlan)
-	if err != nil {
-		return err
+	// A home that is reached from outside serves its applications there, also
+	// when its setup was written before that. Generate resolves the plan for
+	// it; every other command follows the plan that was generated. An upgrade
+	// restores the prior release only over the unchanged setup, so its Generate
+	// leaves the file alone and its Apply stores it.
+	storedSpec, storeSpec := rawSpec, false
+	if served, changed := intentServedAwayFromHome(nil, wd, rawSpec); changed && !options.keepStoredSpec {
+		resolution, result, plan, servedErr := resolve(served)
+		if servedErr == nil && (mode == architectureV2Generate || generatedPlanUses(authority, wd, options, plan)) {
+			currentResolution, resolved, current, rawSpec, storeSpec = resolution, result, plan, served, true
+			options.stackSpecData = append([]byte(nil), served...)
+		} else {
+			if servedErr != nil && mode == architectureV2Generate {
+				printWarning("The applications of this homelab stay at home: its setup does not resolve with them open away from home. %v", servedErr)
+			}
+			if currentResolution, resolved, current, err = resolve(rawSpec); err != nil {
+				return err
+			}
+		}
 	}
 	if mode == architectureV2Apply || options.requireAppliedTarget {
 		target, err := upgradelifecycle.GenerationTargetForPlan(current)
@@ -638,11 +668,19 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		if err := persisted.RequireReady(phase); err != nil {
 			return err
 		}
+		if storeSpec && mode == architectureV2Apply {
+			if err := storeIntentServedAwayFromHome(wd, storedSpec, rawSpec); err != nil {
+				return err
+			}
+		}
 		return g.continueV2Execution(wd, mode, options, authority, currentResolution, persisted, currentCanonical, defaultManifestPath, defaultReceiptPath, transaction, outputLock)
 	}
 	if mode == architectureV2Generate {
 		return withLifecycleMutation(wd, "generate", func() error {
-			return execute(nil, nil)
+			if err := execute(nil, nil); err != nil || !storeSpec || strings.TrimSpace(lifecycleJoinOperation) != "" {
+				return err
+			}
+			return storeIntentServedAwayFromHome(wd, storedSpec, rawSpec)
 		})
 	}
 	if mode == architectureV2Verify {
@@ -667,6 +705,14 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 			return execute(transaction, outputLock)
 		})
 	})
+}
+
+// generatedPlanUses reports whether the generated plan was resolved from the
+// same setup as plan.
+func generatedPlanUses(authority architectureV2ExecutionAuthority, wd string, options architectureV2ExecutionCLIOptions, plan generationartifact.VerifiedPlan) bool {
+	defaultPlanPath, _, _ := plan.MetadataPaths(wd)
+	generated, err := authority.ReadCanonicalPlan(architectureV2MetadataPath(wd, options.planPath, defaultPlanPath))
+	return err == nil && generated.Binding().SpecHash == plan.Binding().SpecHash
 }
 
 func (g architectureV2ExecutionGate) openV2Authority(wd string, mode architectureV2ExecutionMode, options architectureV2ExecutionCLIOptions) (architectureV2ExecutionAuthority, error) {
@@ -1175,6 +1221,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		)
 	}
 	attachAccessClientTrust(wd, access)
+	attachAccessSignInSite(wd, access)
 	if err := writeAccessSummary(wd, access); err != nil {
 		return requireArchitectureV2ApplicationLifecycleRecovery(
 			wd, lifecycleRuns, "Product Apply completed but its service access manifest could not be persisted",
@@ -1269,6 +1316,11 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	})
 	ledger := scopeApplyLedger(options, applyledger.Applied(persisted.ApplyRequirements(), persisted.Binding().PlanHash, result.Summary().AppliedAt))
 	persistApplyLedger(ledger)
+	if local.member == nil && planServesAwayFromHome(persisted.Canonical()) {
+		if err := identity.RecordHomeServedAway(wd, now()); err != nil {
+			printWarning("The Hub cannot tell that the applications now open away from home too: %v", err)
+		}
+	}
 	receiptKind := "owner-apply-result-receipt"
 	if local.member != nil {
 		receiptKind = "member-apply-result-receipt"

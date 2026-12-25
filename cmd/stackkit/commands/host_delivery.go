@@ -14,6 +14,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/hostcustody"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/pkg/hostdelivery"
 	"github.com/spf13/cobra"
 )
@@ -186,7 +187,7 @@ func newWalletItemCommand() *cobra.Command {
 }
 
 func newWalletItemImportCommand() *cobra.Command {
-	var tenantRef, wikiRegistryItem, paperworkRegistryItem, paperworkMoveItem string
+	var tenantRef, wikiRegistryItem, paperworkRegistryItem, paperworkMoveItem, meRegistrationItem string
 	var approved bool
 	cmd := &cobra.Command{
 		Use:   "import",
@@ -202,7 +203,13 @@ names the reference and version only.`,
 			if !approved || tenantRef == "" {
 				return errors.New("wallet-item import requires --tenant-ref and --owner-approve")
 			}
-			if (wikiRegistryItem != "" && paperworkRegistryItem != "") || (paperworkMoveItem != "" && (wikiRegistryItem != "" || paperworkRegistryItem != "")) {
+			purposes := 0
+			for _, item := range []string{wikiRegistryItem, paperworkRegistryItem, paperworkMoveItem, meRegistrationItem} {
+				if item != "" {
+					purposes++
+				}
+			}
+			if purposes > 1 {
 				return errors.New("wallet-item import takes only one purpose item")
 			}
 			if paperworkMoveItem != "" && os.Getenv("STACKKIT_PAPERWORK_MOVE_ENABLED") != "true" {
@@ -251,6 +258,15 @@ names the reference and version only.`,
 					receipt := hostcustody.WalletItemReceipt{TenantRef: tenantRef, ItemRef: item, Version: delivery.Context.ItemVersion}
 					return writeCommandResult(cmd, cmd.CommandPath(), receipt)
 				}
+				if meRegistrationItem != "" {
+					if delivery.Context.DeliveryRef != meRegistrationItem {
+						return errors.New("kombify Me registration delivery does not match the requested item")
+					}
+					if _, err := mereach.SaveDeliveredRegistration(workspace, delivery.Plaintext); err != nil {
+						return err
+					}
+					return writeCommandResult(cmd, cmd.CommandPath(), hostcustody.WalletItemReceipt{TenantRef: tenantRef, ItemRef: meRegistrationItem, Version: delivery.Context.ItemVersion})
+				}
 				if paperworkMoveItem != "" && delivery.Context.DeliveryRef != paperworkMoveItem {
 					return errors.New("move delivery item differs from admitted reference")
 				}
@@ -268,6 +284,7 @@ names the reference and version only.`,
 	cmd.Flags().StringVar(&tenantRef, "tenant-ref", "", "Tenant the sealed delivery must be addressed to")
 	cmd.Flags().StringVar(&wikiRegistryItem, "wiki-registry-item", "", "Bind the expected Wallet item to the Wiki registry pull slot")
 	cmd.Flags().StringVar(&paperworkRegistryItem, "paperwork-registry-item", "", "Bind the expected Wallet item to the Paperwork registry pull slot")
+	cmd.Flags().StringVar(&meRegistrationItem, "me-registration-item", "", "Store the expected Wallet item as this home's kombify Me registration")
 	cmd.Flags().StringVar(&paperworkMoveItem, "paperwork-move-item", "", "Run or resume the admitted Paperwork move from this sealed Wallet item")
 	cmd.Flags().BoolVar(&approved, "owner-approve", false, "Authorize storing this Wallet item")
 	return cmd
@@ -353,7 +370,11 @@ type sshApplyResult struct {
 	HostCertificatePath string   `json:"hostCertificatePath,omitempty"`
 	CleanupPending      []string `json:"cleanupPending,omitempty"`
 	ObserveFailure      string   `json:"observeFailure,omitempty"`
-	Changes             []string `json:"changes,omitempty"`
+	OperateFailure      string   `json:"operateFailure,omitempty"`
+	// AgentLogins are the agent logins this node installed and proved. A release
+	// that does not know a login lists it under users only.
+	AgentLogins []string `json:"agentLogins,omitempty"`
+	Changes     []string `json:"changes,omitempty"`
 }
 
 func newHostSSHApplyCommand() *cobra.Command {
@@ -379,7 +400,8 @@ sshd:
     hostname) and is currently valid.
 
 sshd is reloaded only after 'sshd -t' accepts the new configuration. A failed
-observe grant is reported separately and does not undo valid admin CA trust.
+observe or operate grant is reported separately and does not undo valid admin
+CA trust.
 The desired state is recorded in owner custody, so
 'host security verify' reports drift and 'host security repair' reinstalls it.`,
 		Example: `  sudo stackkit host ssh apply --tenant-ref "$TENANT" --owner-approve < envelope.json`,
@@ -394,7 +416,7 @@ The desired state is recorded in owner custody, so
 			}
 			workspace := getWorkDir()
 			return withLifecycleMutation(workspace, "host ssh apply", func() error {
-				result, err := applySSHDelivery(cmd, workspace, raw, tenantRef, hostNames, hostsecurity.Engine{Host: hostsecurity.LocalHost{}})
+				result, err := applySSHDelivery(cmd, workspace, raw, tenantRef, hostNames, hostsecurity.Engine{Host: hostsecurity.LocalHost{}, Workspace: workspace})
 				if err != nil {
 					return err
 				}
@@ -500,17 +522,21 @@ func applySSHDelivery(cmd *cobra.Command, workspace string, raw []byte, tenantRe
 		}
 	}
 	result.State, result.TrustedCAKeys, result.Changes, result.CleanupPending = "trusted", len(keys), applied.Changes, applied.CleanupPending
-	result.ObserveFailure = applied.ObserveFailure
+	result.ObserveFailure, result.OperateFailure = applied.ObserveFailure, applied.OperateFailure
 	if len(keys) == 0 {
 		result.State = "revoked"
 	}
 	for user := range principals {
-		if user == hostsecurity.SSHObserveUser && applied.ObserveFailure != "" {
+		if applied.Withheld(user) {
 			continue
 		}
 		result.Users = append(result.Users, user)
+		if hostsecurity.IsAgentLogin(user) {
+			result.AgentLogins = append(result.AgentLogins, user)
+		}
 	}
 	sort.Strings(result.Users)
+	sort.Strings(result.AgentLogins)
 	return result, nil
 }
 

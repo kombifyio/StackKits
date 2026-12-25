@@ -37,6 +37,23 @@ case "$0" in
 esac
 # END STACKKIT_BOOTSTRAP_SOURCE
 
+# Installer notices follow the person's language: KOMBIFY_LANG, then LC_ALL,
+# LC_MESSAGES, LANG, else English. The value is case-insensitive and its
+# language part ends at "_", ".", "-" or "@".
+installer_msg_lang() {
+  _locale=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')
+  case "$_locale" in
+    zh|zh_cn*|zh_sg*|zh-hans*|zh_hans*) printf 'zh-Hans'; return 0 ;;
+    zh_tw*|zh_hk*|zh_mo*|zh-hant*) printf 'en'; return 0 ;;
+  esac
+  _lang=${_locale%%[_.@-]*}
+  case "$_lang" in
+    en|de|es|fr|hi|ar) printf '%s' "$_lang" ;;
+    *) printf 'en' ;;
+  esac
+}
+KOMBIFY_MSG_LANG=$(installer_msg_lang "${KOMBIFY_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}")
+
 # KIT_NAME controls which kit definitions are downloaded alongside the binary.
 # ""             → CLI + catalog, then ask to install a StackKit (default yes)
 # "basement-kit" → CLI + basement-kit definitions
@@ -502,6 +519,7 @@ if [ "$(id -u)" -eq 0 ]; then
   fi
 else
   echo "  -> Need sudo to install to $INSTALL_DIR"
+  installer_need_sudo || exit 1
   sudo install -m 755 "$TMP/stackkit" "$INSTALL_DIR/stackkit"
   sudo install -m 755 "$TMP/tofu" "$INSTALL_DIR/tofu"
   if [ -f "$TMP/terramate" ]; then
@@ -698,23 +716,6 @@ print_cli_chain() {
 can_prompt() {
   [ -t 1 ] && [ -r /dev/tty ] && [ -w /dev/tty ]
 }
-
-# Installer notices follow the person's language: KOMBIFY_LANG, then LC_ALL,
-# LC_MESSAGES, LANG, else English. The value is case-insensitive and its
-# language part ends at "_", ".", "-" or "@".
-installer_msg_lang() {
-  _locale=$(printf '%s' "${1:-}" | tr '[:upper:]' '[:lower:]')
-  case "$_locale" in
-    zh|zh_cn*|zh_sg*|zh-hans*|zh_hans*) printf 'zh-Hans'; return 0 ;;
-    zh_tw*|zh_hk*|zh_mo*|zh-hant*) printf 'en'; return 0 ;;
-  esac
-  _lang=${_locale%%[_.@-]*}
-  case "$_lang" in
-    en|de|es|fr|hi|ar) printf '%s' "$_lang" ;;
-    *) printf 'en' ;;
-  esac
-}
-KOMBIFY_MSG_LANG=$(installer_msg_lang "${KOMBIFY_LANG:-${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}}")
 
 # t KEY prints one localized installer notice.
 t() {

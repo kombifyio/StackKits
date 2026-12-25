@@ -65,11 +65,11 @@ func EnsureStackKitServerCredentials(workspaceRoot string) (StackKitServerCreden
 	}, nil
 }
 
-// stackKitServerHubLANCredentialFile is the Basement core's Hub LAN
+// StackKitServerHubLANCredentialFile is the Basement core's Hub LAN
 // credential: the core router presents it only on its LAN-gated Hub router,
 // and the Hub's LAN-only routes refuse a request without it (StackKits
 // platform-c0udeo). The server reads it through --hub-lan-credential-file.
-const stackKitServerHubLANCredentialFile = "hub-lan-credential"
+const StackKitServerHubLANCredentialFile = "hub-lan-credential"
 
 // HomeHubLANRouterPolicyRelDir and HomeHubLANRouterPolicyFile locate the
 // router's copy of the credential: the file-provider middleware Apply writes
@@ -93,7 +93,7 @@ func EnsureHomeHubLANCredential(workspaceRoot string) (credential []byte, minted
 	if err := ensurePrivateCustodyDirectory(directory); err != nil {
 		return nil, false, err
 	}
-	credential, minted, err = ensureServerReadableSecret(directory, stackKitServerHubLANCredentialFile)
+	credential, minted, err = ensureServerReadableSecret(directory, StackKitServerHubLANCredentialFile)
 	if err != nil {
 		return nil, false, fmt.Errorf("localevidence: Hub LAN credential: %w", err)
 	}
@@ -135,6 +135,18 @@ const ApplicationSignInDir = "application-sign-in"
 // returns it. An existing one is kept, so neither a re-apply nor an upgrade
 // signs anybody out.
 func EnsureApplicationSignIn(workspaceRoot, name string) (string, error) {
+	directory, err := ensureApplicationSignInDirectory(workspaceRoot)
+	if err != nil {
+		return "", err
+	}
+	password, _, err := ensureServerReadableSecret(directory, name)
+	if err != nil {
+		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
+	}
+	return string(password), nil
+}
+
+func ensureApplicationSignInDirectory(workspaceRoot string) (string, error) {
 	custody, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir)
 	if err != nil {
 		return "", err
@@ -148,11 +160,7 @@ func EnsureApplicationSignIn(workspaceRoot, name string) (string, error) {
 	if err := chownToCustodyOwner(custody, directory); err != nil {
 		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
 	}
-	password, _, err := ensureServerReadableSecret(directory, name)
-	if err != nil {
-		return "", fmt.Errorf("localevidence: application sign-in: %w", err)
-	}
-	return string(password), nil
+	return directory, nil
 }
 
 // LoadApplicationSignIn returns the password Apply minted, or "" before it did.

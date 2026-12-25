@@ -1371,6 +1371,7 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			}
 		}
 	}
+	accessgatetable.AddAppAddressRouters(labels, route.ModuleRef, router)
 	if route.ModuleRef == enteorigins.ModuleRef {
 		if origins, err := enteorigins.ValidateRoute(enteorigins.RouteInput{
 			Host:        route.Host,
@@ -1410,6 +1411,7 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 			}
 		}
 	}
+	accessgatetable.AddFirstPageRouters(labels, route.ModuleRef)
 	if accessgatetable.ApplicationToolPage(route.ModuleRef) {
 		// A tool that runs commands on the server is never framed, whatever
 		// its presentation says.

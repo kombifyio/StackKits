@@ -63,6 +63,9 @@ type domainRuntimeHandoff struct {
 
 type domainRuntimeHandoffRuntime interface {
 	Capture(ctx context.Context, workspace, sourceDomain string) (domainRuntimeHandoff, error)
+	// Recapture records the governed containers that run now, for a change
+	// whose first capture no longer matches. None is an empty list.
+	Recapture(ctx context.Context, workspace, sourceDomain string) (domainRuntimeHandoff, error)
 	VerifySource(context.Context, string, domainRuntimeHandoff) error
 	Quiesce(context.Context, string, domainRuntimeHandoff) error
 }
@@ -146,6 +149,60 @@ func (h *domainRuntimeHost) Capture(ctx context.Context, workspace, sourceDomain
 	}
 	result.ComposeSHA256 = composeDigest
 	return result, nil
+}
+
+// Recapture does not repeat Capture's proof that every container is the one the
+// current Compose inputs would create: between the steps of a started change
+// those inputs name two domains, and a service may be gone or recreated. It
+// admits every container of this workspace's own Core project and refuses any
+// other, so Quiesce still touches nothing that is not governed here.
+func (h *domainRuntimeHost) Recapture(ctx context.Context, workspace, sourceDomain string) (domainRuntimeHandoff, error) {
+	result := domainRuntimeHandoff{
+		Phase: "captured", SourceDomain: sourceDomain,
+		Project: domainRuntimeProject, RuntimeDir: domainRuntimeDir,
+	}
+	if h == nil || h.docker == nil {
+		return result, errors.New("localowner: domain runtime handoff is unavailable")
+	}
+	digest, err := domainRuntimeComposeDigest(workspace)
+	if err != nil {
+		return result, err
+	}
+	result.ComposeSHA256 = digest
+	containers, err := h.projectContainers(ctx)
+	if err != nil {
+		return result, err
+	}
+	services := make([]string, 0, len(containers))
+	for _, container := range containers {
+		services = append(services, container.Config.Labels["com.docker.compose.service"])
+	}
+	for _, container := range containers {
+		labels := container.Config.Labels
+		record := domainRuntimeContainer{
+			ID: container.ID, Name: container.Name,
+			Service: labels["com.docker.compose.service"], ConfigHash: labels["com.docker.compose.config-hash"],
+			ImageID: container.Image, SourceImage: container.Config.Image,
+			WasRunning: container.State.Running, Mounts: normalizedDomainRuntimeMounts(container.Mounts),
+		}
+		if !domainContainerMatches(workspace, container, record) {
+			return result, errors.New("localowner: the running Core project contains a container this home did not start")
+		}
+		// Compose records "service:condition:restart" for each dependency.
+		for _, dependency := range strings.Split(labels["com.docker.compose.depends_on"], ",") {
+			name, _, _ := strings.Cut(dependency, ":")
+			if name != record.Service && slices.Contains(services, name) && !slices.Contains(record.DependsOn, name) {
+				record.DependsOn = append(record.DependsOn, name)
+			}
+		}
+		sort.Strings(record.DependsOn)
+		result.Containers = append(result.Containers, record)
+	}
+	sort.Slice(result.Containers, func(i, j int) bool { return result.Containers[i].Service < result.Containers[j].Service })
+	if len(result.Containers) == 0 {
+		return result, nil
+	}
+	return result, validateDomainRuntimeHandoff(result)
 }
 
 func (h *domainRuntimeHost) VerifySource(ctx context.Context, workspace string, captured domainRuntimeHandoff) error {
@@ -402,20 +459,28 @@ func domainRuntimeStopOrder(containers []domainRuntimeContainer) ([]domainRuntim
 }
 
 func verifyDomainRuntimeCompose(workspace, expected string) error {
-	path := filepath.Join(workspace, filepath.FromSlash(domainRuntimeCompose))
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 8<<20 {
-		return errors.New("localowner: captured source Core Compose file is unavailable")
-	}
-	raw, err := os.ReadFile(path)
+	digest, err := domainRuntimeComposeDigest(workspace)
 	if err != nil {
-		return errors.New("localowner: read captured source Core Compose file")
+		return err
 	}
-	digest := sha256.Sum256(raw)
-	if hex.EncodeToString(digest[:]) != expected {
+	if digest != expected {
 		return errors.New("localowner: captured source Core Compose file changed")
 	}
 	return nil
+}
+
+func domainRuntimeComposeDigest(workspace string) (string, error) {
+	path := filepath.Join(workspace, filepath.FromSlash(domainRuntimeCompose))
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 || info.Size() > 8<<20 {
+		return "", errors.New("localowner: captured source Core Compose file is unavailable")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", errors.New("localowner: read captured source Core Compose file")
+	}
+	digest := sha256.Sum256(raw)
+	return hex.EncodeToString(digest[:]), nil
 }
 
 func (osDomainRuntimeComposeResolver) Resolve(ctx context.Context, workspace string) (map[string]domainResolvedService, string, error) {

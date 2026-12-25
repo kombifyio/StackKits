@@ -57,12 +57,24 @@ func accessGateAppOIDCHosts(table accessgate.Table) []string {
 	return hosts
 }
 
-// accessGateLaunchHosts are the hosts with a personal user/Vault route a browser session
-// opens; the Hub signs launch proofs for these only.
+// accessGateAppAddressHosts are the hosts whose apps take a personal server
+// address instead of a request header.
+func accessGateAppAddressHosts(table accessgate.Table) []string {
+	hosts := []string{}
+	for _, route := range table.Routes {
+		if route.AppAddressAllowed() && !slices.Contains(hosts, route.Host) {
+			hosts = append(hosts, route.Host)
+		}
+	}
+	return hosts
+}
+
+// accessGateLaunchHosts are the hosts a browser session opens; the Hub signs
+// launch proofs for these only.
 func accessGateLaunchHosts(table accessgate.Table) []string {
 	hosts := []string{}
 	for _, route := range table.Routes {
-		if route.BrowserSessionAllowed(route.Path) && !slices.Contains(hosts, route.Host) {
+		if route.LaunchHostRoute() && !slices.Contains(hosts, route.Host) {
 			hosts = append(hosts, route.Host)
 		}
 	}

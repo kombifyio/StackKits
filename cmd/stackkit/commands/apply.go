@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/spf13/cobra"
@@ -119,6 +120,9 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	)
 	defer stopHeartbeat()
 	wd := getWorkDir()
+	if err := localowner.RequireNoOpenDomainChange(wd); err != nil {
+		return err
+	}
 	if applyNoRecreate {
 		options := applyOptions
 		options.context = cmd.Context()

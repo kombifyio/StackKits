@@ -305,6 +305,40 @@ func rebindOpenTofuRoots(workspace, mirror string) error {
 	return nil
 }
 
+// OpenTofuRootDir is one OpenTofu root that exists on disk, applied or not. A
+// root whose marker was not written yet has none.
+type OpenTofuRootDir struct {
+	Root   string
+	Marker *opentofu.RootMarker
+}
+
+// ListOpenTofuRootDirs lists the roots of a workspace by directory and marker
+// only. An Apply killed in the middle leaves roots without state, lock or
+// Compose file.
+func ListOpenTofuRootDirs(workspace string) ([]OpenTofuRootDir, error) {
+	roots, err := governedOpenTofuRoots(filepath.Join(workspace, ".stackkit", "runtime"))
+	if err != nil {
+		return nil, err
+	}
+	found := make([]OpenTofuRootDir, 0, len(roots))
+	for _, root := range roots {
+		portable, err := filepath.Rel(workspace, root)
+		if err != nil {
+			return nil, err
+		}
+		entry := OpenTofuRootDir{Root: filepath.ToSlash(portable)}
+		marker, err := opentofu.ReadRootMarker(root)
+		switch {
+		case err == nil:
+			entry.Marker = &marker
+		case !errors.Is(err, os.ErrNotExist):
+			return nil, fmt.Errorf("%s: %w", entry.Root, err)
+		}
+		found = append(found, entry)
+	}
+	return found, nil
+}
+
 // governedOpenTofuRoots lists .stackkit/runtime/<dir>/opentofu and
 // .stackkit/runtime/{applications,modules}/<dir>/opentofu plain directories.
 func governedOpenTofuRoots(runtimeRoot string) ([]string, error) {

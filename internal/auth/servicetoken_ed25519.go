@@ -15,12 +15,8 @@ import (
 // kombify-go-common/servicecall (kept inline for the same reason the shared
 // service-token vocabulary is kept inline). A receiver holds only public keys,
 // each bound to one caller service, so it can neither mint tokens nor let one
-// caller speak for another. HS256 stays accepted until
-// SERVICE_AUTH_REQUIRE_ED25519=true.
-const (
-	EnvEd25519PublicKeys = "SERVICE_AUTH_ED25519_PUBLIC_KEYS"
-	EnvRequireEd25519    = "SERVICE_AUTH_REQUIRE_ED25519"
-)
+// caller speak for another.
+const EnvEd25519PublicKeys = "SERVICE_AUTH_ED25519_PUBLIC_KEYS"
 
 // ErrInvalidKeyMaterial reports a malformed public key set.
 var ErrInvalidKeyMaterial = errors.New("auth: invalid Ed25519 key material")
@@ -32,20 +28,26 @@ type CallerPublicKey struct {
 }
 
 // ParseCallerPublicKeys parses "<svc>:<kid>=<base64url key>,...". A malformed
-// entry or a duplicate kid fails the whole set, so a typo never silently
+// entry (including empty CSV segments, extra colons, padding or non-canonical
+// base64url) or a duplicate kid fails the whole set, so a typo never silently
 // disables verification.
 func ParseCallerPublicKeys(raw string) (map[string]CallerPublicKey, error) {
 	keys := map[string]CallerPublicKey{}
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return keys, nil
+	}
 	for _, entry := range strings.Split(raw, ",") {
-		entry = strings.TrimSpace(entry)
-		if entry == "" {
-			continue
-		}
-		binding, encoded, ok := strings.Cut(entry, "=")
+		binding, encoded, ok := strings.Cut(strings.TrimSpace(entry), "=")
 		service, kid, bound := strings.Cut(binding, ":")
 		service, kid = strings.ToLower(strings.TrimSpace(service)), strings.TrimSpace(kid)
-		key, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(strings.TrimSpace(encoded), "="))
-		if !ok || !bound || service == "" || !validKeyID(kid) || err != nil || len(key) != ed25519.PublicKeySize {
+		encoded = strings.TrimSpace(encoded)
+		// 43 characters encode exactly 32 bytes; validKeyID refuses a further colon.
+		if !ok || !bound || service == "" || !validKeyID(kid) || len(encoded) != 43 {
+			return nil, ErrInvalidKeyMaterial
+		}
+		key, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
+		if err != nil || len(key) != ed25519.PublicKeySize {
 			return nil, ErrInvalidKeyMaterial
 		}
 		if _, dup := keys[kid]; dup {
@@ -56,18 +58,18 @@ func ParseCallerPublicKeys(raw string) (map[string]CallerPublicKey, error) {
 	return keys, nil
 }
 
-// LoadEd25519FromEnv reads SERVICE_AUTH_ED25519_PUBLIC_KEYS and
-// SERVICE_AUTH_REQUIRE_ED25519. Absent variables yield no keys and false.
-func LoadEd25519FromEnv() (map[string]CallerPublicKey, bool, error) {
-	var keys map[string]CallerPublicKey
-	if raw := strings.TrimSpace(os.Getenv(EnvEd25519PublicKeys)); raw != "" {
-		parsed, err := ParseCallerPublicKeys(raw)
-		if err != nil {
-			return nil, false, fmt.Errorf("%s: %w", EnvEd25519PublicKeys, err)
-		}
-		keys = parsed
+// LoadEd25519FromEnv reads SERVICE_AUTH_ED25519_PUBLIC_KEYS. An absent
+// variable yields no keys, so no caller is accepted.
+func LoadEd25519FromEnv() (map[string]CallerPublicKey, error) {
+	raw := strings.TrimSpace(os.Getenv(EnvEd25519PublicKeys))
+	if raw == "" {
+		return nil, nil
 	}
-	return keys, strings.EqualFold(strings.TrimSpace(os.Getenv(EnvRequireEd25519)), "true"), nil
+	keys, err := ParseCallerPublicKeys(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", EnvEd25519PublicKeys, err)
+	}
+	return keys, nil
 }
 
 // SignServiceTokenEd25519 mints an EdDSA service token with the caller's own

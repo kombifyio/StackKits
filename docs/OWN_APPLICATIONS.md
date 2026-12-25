@@ -49,10 +49,20 @@ previous successful reference **and its recorded digest**, even if a tag moved.
 
 Sign-in is on by default. The Access Gate uses the existing Hub's device-bound
 Homelab browser session on LAN and remote routes. Owners, admins and household
-members can open the application. Set `"signIn": false` to serve anonymous
-content through the installation's existing reach; this does not establish a
-new tunnel or public listener. TLS remains required. The container's HTTP port
-is never published on the host, including loopback.
+members can open the application. An own application follows the reach of the
+home, like every other application: it answers away from home when the applied
+homelab has a way in from outside, and at home only when it has none. One that
+already runs when the homelab opens takes over the new reach with its next
+`--action update`; the same document is enough.
+
+**`"signIn": false` means that the application answers on the home network
+only, also on a homelab that opens away from home.** Without a sign-in nobody
+who opens it is identified, and only identified people get anything from
+outside. The command says so in `networkNotice`. To open the application away
+from home, create it with the sign-in.
+
+TLS remains required. The container's HTTP port is never published on the host,
+including loopback.
 
 Plain `environment` values are single-line strings. Each secret environment key
 `K` must reference exactly `secret://own-<name>/K`; other namespaces, another
@@ -458,7 +468,7 @@ registry at that digest.
   Random host ports, IPv6-only bindings and TCP 80/443 (the router owns them) are
   dropped and shown. Kept ports stay exactly as reachable and as unauthenticated
   as they were; the new `own-<name>` hostname route requires Homelab sign-in
-  (`signIn: true` is written explicitly) and follows the installation exposure.
+  (`signIn: true` is written explicitly) and follows the reach of the home.
 - Outbound Internet: kept when the original had it, through the managed host
   firewall of v2 with all of its prerequisites. `--no-outbound` adopts without
   Internet and **keeps the published ports**: they run on the same firewall

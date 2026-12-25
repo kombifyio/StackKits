@@ -240,11 +240,6 @@ func resolveUseCaseWorkloadSelections(
 			}
 		}
 	}
-	declaredIDs := make([]string, 0, len(declared))
-	for id := range declared {
-		declaredIDs = append(declaredIDs, id)
-	}
-	sort.Strings(declaredIDs)
 
 	workloadsByID, err := indexCatalogWorkloads(catalog)
 	if err != nil {
@@ -257,7 +252,7 @@ func resolveUseCaseWorkloadSelections(
 			continue
 		}
 		if !declared[useCase] {
-			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("use case %q is not declared by %s; declared workloads: %s", useCase, profile, strings.Join(declaredIDs, ", ")), nil)
+			return nil, choiceError(ChoiceError{Problem: ChoiceUnknownUseCase, Kit: string(profile), Value: useCase})
 		}
 		contract := workloadsByID[useCase]
 		alternativeID := ""

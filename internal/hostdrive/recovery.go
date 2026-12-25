@@ -89,7 +89,8 @@ type kopiaSnapshot struct {
 	Incomplete string    `json:"incomplete"`
 	RootEntry  struct {
 		Summary struct {
-			Failed int `json:"numFailed"`
+			Failed int   `json:"numFailed"`
+			Size   int64 `json:"size"`
 		} `json:"summ"`
 	} `json:"rootEntry"`
 }

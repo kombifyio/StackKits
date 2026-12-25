@@ -30,6 +30,9 @@ restricted to the governed owners, admins and household groups. The exact HTTPS
 callbacks are `/sso/OID/redirect/pocketid` and `/sso/OID/r/pocketid` on the Media
 origin. The application uses the existing home identity network access and a
 public-plus-private CA bundle; issuer, endpoint and TLS checks remain enabled.
+Opening Media leads straight to this sign-in: the Gate answers the first page and
+sends a browser without a stored Jellyfin session there. When Jellyfin does not
+offer the provider, its own sign-in page opens.
 
 For selected Media workloads, Apply, change-set apply and Advanced reconcile run
 the admitted Go setup automatically, including startup completion and SSO binding.
@@ -53,8 +56,10 @@ so their initial display usernames may be subject identifiers. Existing househol
 accounts can use the plugin's authenticated account-linking flow to keep history.
 No shared account or generated personal decryption key is introduced.
 
-Use `https://<media-origin>/sso/OID/start/pocketid` for browser sign-in after owner
-setup. App-local owner credentials remain the recovery path. Setup does not reset
+The sign-in page of Media shows the button **Passkey**, which opens
+`https://<media-origin>/sso/OID/start/pocketid`. Owner setup writes the button into
+Jellyfin's login disclaimer and names the server `Media`, only while the owner has
+set neither. App-local owner credentials remain the recovery path. Setup does not reset
 passwords or promote unrelated Pocket ID users. A setup retry reads back converged
 settings without rewriting them. For a changed established provider configuration,
 quiesce Media sign-in while running owner setup: the upstream API replaces a whole

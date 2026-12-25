@@ -263,8 +263,7 @@ keys are never user-sync fields.
 | `--trusted-proxies` | `STACKKITS_TRUSTED_PROXIES` | empty | Trusted proxy IPs/CIDRs for `X-Forwarded-For`. |
 | `--log-dir` | `STACKKITS_LOG_DIR` | `<base-dir>/.stackkit/logs` | Deploy log directory. |
 | `--log-level` | n/a | `info` | `debug`, `info`, `warn`, or `error`. |
-| n/a | `SERVICE_AUTH_SECRET` | empty | Shared HS256 secret required for Homelab internal StackAction calls. |
-| n/a | `SERVICE_AUTH_SECRET_NEXT` | empty | Optional rotated service-auth secret accepted alongside the current secret. |
+| n/a | `SERVICE_AUTH_ED25519_PUBLIC_KEYS` | empty | Public keys of the services allowed to call the internal StackActions (`<svc>:<kid>=<base64url key>,...`); only caller `homelab` is accepted, with a token that lives at most 5 minutes. Without a key those routes answer 503. A malformed list (an empty entry, an extra colon, padding, a repeated key id) stops the start. |
 | n/a | `STACKKITS_STACK_ACTION_MODE` | `dry-run` | `dry-run` validates the handoff; `apply` executes local OpenTofu rollout/verification commands. |
 | n/a | `STACKKITS_RESTORE_DRILL_COMMAND` | empty | Optional restore verifier command for `restore_drill` in `apply` mode; receives `STACKKIT_STACK_ACTION`, `STACKKIT_STACK_ID`, `STACKKIT_STACK_NAME`, `STACKKIT_STACKKIT`, `STACKKIT_TOFU_DIR`, and `STACKKIT_UNIFIED_PATH`. |
 

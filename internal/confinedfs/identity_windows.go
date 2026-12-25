@@ -27,3 +27,6 @@ func platformFileIdentity(file *os.File) (Identity, error) {
 	fileID := uint64(information.FileIndexHigh)<<32 | uint64(information.FileIndexLow)
 	return Identity{Scheme: "windows-volume-fileid", Volume: uint64(information.VolumeSerialNumber), File: fileID}, nil
 }
+
+// keepOwner does nothing here: the platform has no POSIX owner to keep.
+func keepOwner(*os.File, os.FileInfo) error { return nil }

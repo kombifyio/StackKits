@@ -431,7 +431,7 @@ func generateApplicationTransferIntentFrom(ctx context.Context, workspace, inven
 	machineOutputCommandActive = true
 	defer func() { machineOutputCommandActive = previous }()
 	gate := newArchitectureV2ExecutionGate()
-	handled, err := gate.preflight(workspace, specFile, architectureV2Generate, architectureV2ExecutionCLIOptions{context: ctx, inventoryPath: inventoryPath})
+	handled, err := gate.preflight(workspace, specFile, architectureV2Generate, architectureV2ExecutionCLIOptions{context: ctx, inventoryPath: inventoryPath, keepStoredSpec: true})
 	if err != nil {
 		return err
 	}

@@ -2,6 +2,95 @@
 # Inlined into all website entrypoints; sourced beside explicitly invoked local
 # scripts. Shell journals never replace native Apply recovery or node custody.
 
+# installer_sudo_text KEY prints one sudo notice in the person's language.
+installer_sudo_text() {
+  case "${KOMBIFY_MSG_LANG:-en}:$1" in
+    de:ask) printf 'Die nächsten Schritte brauchen Administratorrechte. Drücke Enter und gib dann das Passwort ein, das du auf diesem Server für sudo nutzt.' ;;
+    es:ask) printf 'Los siguientes pasos necesitan permisos de administrador. Pulsa Intro y escribe la contraseña que usas para sudo en este servidor.' ;;
+    fr:ask) printf 'Les étapes suivantes demandent des droits d’administrateur. Appuyez sur Entrée, puis tapez le mot de passe que vous utilisez pour sudo sur ce serveur.' ;;
+    hi:ask) printf 'अगले चरणों के लिए एडमिन अधिकार चाहिए। Enter दबाएँ, फिर वह पासवर्ड लिखें जो आप इस सर्वर पर sudo के लिए इस्तेमाल करते हैं।' ;;
+    ar:ask) printf 'تحتاج الخطوات التالية إلى صلاحيات المسؤول. اضغط Enter ثم اكتب كلمة المرور التي تستخدمها مع sudo على هذا الخادم.' ;;
+    zh-Hans:ask) printf '接下来的步骤需要管理员权限。请按 Enter，然后输入你在此服务器上用于 sudo 的密码。' ;;
+    *:ask) printf 'The next steps need administrator rights. Press Enter, then type the password you use for sudo on this server.' ;;
+    de:no_terminal) printf 'Der nächste Schritt braucht Administratorrechte, aber hier gibt es kein Terminal, um nach deinem Passwort zu fragen. Melde dich auf diesem Server an, öffne ein Terminal und starte dort denselben Installationsbefehl noch einmal. Er macht da weiter, wo er aufgehört hat.' ;;
+    es:no_terminal) printf 'El siguiente paso necesita permisos de administrador, pero aquí no hay un terminal para pedirte la contraseña. Inicia sesión en este servidor, abre un terminal y ejecuta allí el mismo comando de instalación. Continúa donde se detuvo.' ;;
+    fr:no_terminal) printf 'L’étape suivante demande des droits d’administrateur, mais aucun terminal ne permet ici de vous demander le mot de passe. Connectez-vous à ce serveur, ouvrez un terminal et relancez-y la même commande d’installation. Elle reprend là où elle s’est arrêtée.' ;;
+    hi:no_terminal) printf 'अगले चरण के लिए एडमिन अधिकार चाहिए, लेकिन यहाँ पासवर्ड पूछने के लिए कोई टर्मिनल नहीं है। इस सर्वर पर साइन इन करें, टर्मिनल खोलें और वही इंस्टॉल कमांड वहाँ फिर चलाएँ। वह वहीं से आगे बढ़ेगी जहाँ रुकी थी।' ;;
+    ar:no_terminal) printf 'تحتاج الخطوة التالية إلى صلاحيات المسؤول، لكن لا توجد هنا طرفية لطلب كلمة المرور. سجّل الدخول إلى هذا الخادم وافتح طرفية وشغّل فيها أمر التثبيت نفسه مرة أخرى. سيتابع من حيث توقف.' ;;
+    zh-Hans:no_terminal) printf '下一步需要管理员权限，但这里没有可用来询问密码的终端。请登录此服务器，打开终端并再次运行同一条安装命令。它会从停止的地方继续。' ;;
+    *:no_terminal) printf 'The next step needs administrator rights, but there is no terminal here to ask for your password. Sign in to this server, open a terminal and run the same install command there. It continues where it stopped.' ;;
+    de:missing) printf 'Der nächste Schritt braucht Administratorrechte, und auf diesem Server gibt es kein sudo. Melde dich als root an und starte dort denselben Installationsbefehl.' ;;
+    es:missing) printf 'El siguiente paso necesita permisos de administrador y este servidor no tiene sudo. Inicia sesión como root y ejecuta allí el mismo comando de instalación.' ;;
+    fr:missing) printf 'L’étape suivante demande des droits d’administrateur, et ce serveur n’a pas sudo. Connectez-vous en tant que root et lancez-y la même commande d’installation.' ;;
+    hi:missing) printf 'अगले चरण के लिए एडमिन अधिकार चाहिए और इस सर्वर पर sudo नहीं है। root के रूप में साइन इन करें और वही इंस्टॉल कमांड वहाँ चलाएँ।' ;;
+    ar:missing) printf 'تحتاج الخطوة التالية إلى صلاحيات المسؤول، ولا يوجد sudo على هذا الخادم. سجّل الدخول بحساب root وشغّل أمر التثبيت نفسه هناك.' ;;
+    zh-Hans:missing) printf '下一步需要管理员权限，但此服务器上没有 sudo。请以 root 身份登录，然后运行同一条安装命令。' ;;
+    *:missing) printf 'The next step needs administrator rights, and this server has no sudo. Sign in as root and run the same install command there.' ;;
+    de:not_allowed) printf 'Der nächste Schritt braucht Administratorrechte, aber dieses Konto darf sudo nicht nutzen. Melde dich als root oder mit einem Konto an, das sudo nutzen darf, und starte dort denselben Installationsbefehl.' ;;
+    es:not_allowed) printf 'El siguiente paso necesita permisos de administrador, pero esta cuenta no puede usar sudo. Inicia sesión como root o con una cuenta que pueda usar sudo y ejecuta allí el mismo comando de instalación.' ;;
+    fr:not_allowed) printf 'L’étape suivante demande des droits d’administrateur, mais ce compte ne peut pas utiliser sudo. Connectez-vous en tant que root ou avec un compte autorisé à utiliser sudo, puis lancez-y la même commande d’installation.' ;;
+    hi:not_allowed) printf 'अगले चरण के लिए एडमिन अधिकार चाहिए, लेकिन इस खाते को sudo इस्तेमाल करने की अनुमति नहीं है। root के रूप में या ऐसे खाते से साइन इन करें जो sudo इस्तेमाल कर सकता है, और वही इंस्टॉल कमांड वहाँ चलाएँ।' ;;
+    ar:not_allowed) printf 'تحتاج الخطوة التالية إلى صلاحيات المسؤول، لكن لا يُسمح لهذا الحساب باستخدام sudo. سجّل الدخول بحساب root أو بحساب يُسمح له باستخدام sudo، وشغّل أمر التثبيت نفسه هناك.' ;;
+    zh-Hans:not_allowed) printf '下一步需要管理员权限，但此账户不能使用 sudo。请以 root 身份或使用可以使用 sudo 的账户登录，然后运行同一条安装命令。' ;;
+    *:not_allowed) printf 'The next step needs administrator rights, but this account may not use sudo. Sign in as root or with an account that may use sudo, and run the same install command there.' ;;
+    de:refused) printf 'sudo hat das Passwort nicht angenommen. Starte denselben Installationsbefehl noch einmal. Er macht da weiter, wo er aufgehört hat.' ;;
+    es:refused) printf 'sudo no aceptó la contraseña. Ejecuta otra vez el mismo comando de instalación. Continúa donde se detuvo.' ;;
+    fr:refused) printf 'sudo n’a pas accepté le mot de passe. Relancez la même commande d’installation. Elle reprend là où elle s’est arrêtée.' ;;
+    hi:refused) printf 'sudo ने पासवर्ड नहीं माना। वही इंस्टॉल कमांड फिर चलाएँ। वह वहीं से आगे बढ़ेगी जहाँ रुकी थी।' ;;
+    ar:refused) printf 'لم يقبل sudo كلمة المرور. شغّل أمر التثبيت نفسه مرة أخرى. سيتابع من حيث توقف.' ;;
+    zh-Hans:refused) printf 'sudo 未接受密码。请再次运行同一条安装命令。它会从停止的地方继续。' ;;
+    *:refused) printf 'sudo did not accept the password. Run the same install command again. It continues where it stopped.' ;;
+  esac
+}
+
+# installer_sudo_denied OUTPUT succeeds when sudo said that the account may not
+# use it, in the words of sudo or of the sudo-rs in Ubuntu 26.04.
+installer_sudo_denied() {
+  case "$1" in
+    *"may not run sudo"*|*"not in the sudoers"*|*"is not allowed to"*|*"m afraid I can't do that"*) return 0 ;;
+  esac
+  return 1
+}
+
+# Succeeds when sudo works right now. sudo forgets the password after a few
+# minutes, and one image download takes longer, so every step that needs root
+# asks here first. It waits for Enter before sudo starts its own time limit:
+# nobody has to watch the installer, and nothing runs in the background.
+# With STACKKIT_SKIP_APPLY=1 it never asks, because nothing is applied.
+# On failure INSTALLER_SUDO_REASON names the notice to show. LC_ALL=C keeps the
+# words of sudo readable for installer_sudo_denied.
+installer_sudo_ready() {
+  [ "$(id -u)" -ne 0 ] || return 0
+  INSTALLER_SUDO_REASON=missing
+  command -v sudo >/dev/null 2>&1 || return 1
+  _sudo_said=$(LC_ALL=C sudo -n true 2>&1) && return 0
+  INSTALLER_SUDO_REASON=not_allowed
+  ! installer_sudo_denied "$_sudo_said" || return 1
+  INSTALLER_SUDO_REASON=no_terminal
+  [ "${STACKKIT_SKIP_APPLY:-}" != "1" ] || return 1
+  (: </dev/tty >/dev/tty) 2>/dev/null || return 1
+  printf '\n%s ' "$(installer_sudo_text ask)" >/dev/tty
+  read -r _sudo_enter </dev/tty || return 1
+  # What sudo says is shown at once and kept, its exit status travels on fd 3.
+  _sudo_said=$({ { LC_ALL=C sudo -v 2>&1 || printf 'sudo_failed\n' >&3; } | tee /dev/tty; } 3>&1) || true
+  case "$_sudo_said" in
+    *sudo_failed*) ;;
+    *) return 0 ;;
+  esac
+  INSTALLER_SUDO_REASON=refused
+  ! installer_sudo_denied "$_sudo_said" || INSTALLER_SUDO_REASON=not_allowed
+  return 1
+}
+
+# The same for a step that cannot go on without root: says what to do. With
+# STACKKIT_SKIP_APPLY=1 it leaves the step to sudo, which has its own time limit.
+installer_need_sudo() {
+  installer_sudo_ready && return 0
+  [ "$INSTALLER_SUDO_REASON" != no_terminal ] || [ "${STACKKIT_SKIP_APPLY:-}" != "1" ] || return 0
+  printf '%s\n' "$(installer_sudo_text "$INSTALLER_SUDO_REASON")" >&2
+  return 1
+}
+
 # Explicit opt-in for the published CLI path on a fresh Linux target. CLI-only
 # still stops before kit installation; prepare and apply keep their own contracts.
 prepare_install_runtime() (
@@ -12,11 +101,8 @@ prepare_install_runtime() (
   }
   _runtime_root=""
   if [ "$(id -u)" -ne 0 ]; then
-    command -v sudo >/dev/null 2>&1 && sudo -n true || {
-      printf 'Host preparation needs root or non-interactive sudo on the target.\n' >&2
-      exit 1
-    }
-    _runtime_root='sudo -n'
+    installer_need_sudo || exit 1
+    _runtime_root="sudo ${STACKKIT_SKIP_APPLY:+-n}"
   fi
   if ! command -v docker >/dev/null 2>&1; then
     _runtime_script=$(mktemp) || exit 1
@@ -425,7 +511,9 @@ run_stackkit_host_prepare() {
     (cd "$HOMELAB_DIR" && stackkit host prepare)
   elif command -v sudo >/dev/null 2>&1; then
     _stackkit_bin=$(command -v stackkit 2>/dev/null)
-    [ -n "$_stackkit_bin" ] && (cd "$HOMELAB_DIR" && sudo -n "$_stackkit_bin" host prepare)
+    [ -n "$_stackkit_bin" ] || return 1
+    installer_need_sudo || return 1
+    (cd "$HOMELAB_DIR" && sudo ${STACKKIT_SKIP_APPLY:+-n} "$_stackkit_bin" host prepare)
   fi
 }
 

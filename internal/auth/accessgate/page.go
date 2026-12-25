@@ -57,10 +57,12 @@ type denialPageText struct{ Title, Text string }
 // denialPageKind is the next step a person has after a refusal.
 func denialPageKind(reason Reason) string {
 	switch reason {
-	case ReasonRouteLocalOnly, ReasonPrivilegedRouteLANOnly, ReasonAnonymousRouteClosed:
+	case ReasonRouteLocalOnly, ReasonAnonymousRouteClosed:
 		return "home"
 	case ReasonGroupDenied, ReasonAuthMethodRefused:
 		return "access"
+	case ReasonDeviceWaits:
+		return "waiting"
 	case ReasonGroupMembershipUnverified, ReasonAnonymousRateLimited, ReasonDeviceVerifierUnavailable:
 		return "wait"
 	case ReasonRemoteProofRequired, ReasonDeviceProofRequired, ReasonDeviceProofUnverified, ReasonBrowserSessionsUnavailable,
@@ -90,13 +92,13 @@ var denialPageTexts = map[string]map[string]denialPageText{
 		"zh": {"请先连接此浏览器", "此浏览器尚未连接到你的 homelab，或其会话已结束。Hub 会用你的通行密钥连接它。"},
 	},
 	"home": {
-		"en": {"Not open over the internet", "This page opens only on the home network or over the VPN of your homelab. The Hub shows what you can open from here."},
-		"de": {"Nicht über das Internet geöffnet", "Diese Seite öffnet sich nur im Heimnetz oder über das VPN deines Homelabs. Der Hub zeigt, was du von hier öffnen kannst."},
-		"fr": {"Pas ouvert sur Internet", "Cette page s’ouvre seulement sur le réseau domestique ou par le VPN de votre homelab. Le Hub montre ce que vous pouvez ouvrir d’ici."},
-		"es": {"No está abierta en internet", "Esta página solo se abre en la red de casa o por la VPN de tu homelab. El Hub muestra lo que puedes abrir desde aquí."},
-		"ar": {"غير متاحة عبر الإنترنت", "تفتح هذه الصفحة في الشبكة المنزلية أو عبر VPN الخاصة بمختبرك المنزلي فقط. يعرض Hub ما يمكنك فتحه من هنا."},
-		"hi": {"इंटरनेट पर खुला नहीं है", "यह पेज केवल घर के नेटवर्क पर या आपके होमलैब के VPN से खुलता है। Hub दिखाता है कि आप यहाँ से क्या खोल सकते हैं।"},
-		"zh": {"未对互联网开放", "此页面只能在家庭网络中或通过你的 homelab 的 VPN 打开。Hub 会显示你可以从这里打开什么。"},
+		"en": {"Not open over the internet", "Your homelab is set to open this page only on the home network or over its VPN. The Hub shows what you can open from here."},
+		"de": {"Nicht über das Internet geöffnet", "Dein Homelab ist so eingestellt, dass sich diese Seite nur im Heimnetz oder über sein VPN öffnet. Der Hub zeigt, was du von hier öffnen kannst."},
+		"fr": {"Pas ouvert sur Internet", "Votre homelab est réglé pour ouvrir cette page seulement sur le réseau domestique ou par son VPN. Le Hub montre ce que vous pouvez ouvrir d’ici."},
+		"es": {"No está abierta en internet", "Tu homelab está configurado para abrir esta página solo en la red de casa o por su VPN. El Hub muestra lo que puedes abrir desde aquí."},
+		"ar": {"غير متاحة عبر الإنترنت", "مختبرك المنزلي مضبوط على فتح هذه الصفحة في الشبكة المنزلية أو عبر VPN الخاصة به فقط. يعرض Hub ما يمكنك فتحه من هنا."},
+		"hi": {"इंटरनेट पर खुला नहीं है", "आपका होमलैब इस पेज को केवल घर के नेटवर्क पर या अपने VPN से खोलने के लिए सेट है। Hub दिखाता है कि आप यहाँ से क्या खोल सकते हैं।"},
+		"zh": {"未对互联网开放", "你的 homelab 设置为只在家庭网络中或通过其 VPN 打开此页面。Hub 会显示你可以从这里打开什么。"},
 	},
 	"access": {
 		"en": {"No access with this account", "Ask the Owner of this homelab for access. The Hub shows what you can open."},
@@ -106,6 +108,15 @@ var denialPageTexts = map[string]map[string]denialPageText{
 		"ar": {"لا وصول بهذا الحساب", "اطلب الوصول من مالك هذا المختبر المنزلي. يعرض Hub ما يمكنك فتحه."},
 		"hi": {"इस खाते से पहुँच नहीं है", "इस होमलैब के मालिक से पहुँच माँगें। Hub दिखाता है कि आप क्या खोल सकते हैं।"},
 		"zh": {"此账号没有访问权限", "请向此 homelab 的所有者申请访问权限。Hub 会显示你可以打开什么。"},
+	},
+	"waiting": {
+		"en": {"This device has to wait 24 hours", "It joined your homelab with a passkey alone. Until then, manage people and passwords on a device you had before."},
+		"de": {"Dieses Gerät muss 24 Stunden warten", "Es kam allein mit einem Passkey in dein Homelab. Verwalte Personen und Passwörter bis dahin auf einem Gerät, das du schon vorher hattest."},
+		"fr": {"Cet appareil doit attendre 24 heures", "Il a rejoint votre homelab avec une clé d’accès seule. D’ici là, gérez les personnes et les mots de passe sur un appareil que vous aviez déjà."},
+		"es": {"Este dispositivo debe esperar 24 horas", "Entró en tu homelab solo con una clave de acceso. Hasta entonces, gestiona las personas y las contraseñas en un dispositivo que ya tenías."},
+		"ar": {"على هذا الجهاز الانتظار 24 ساعة", "انضم إلى مختبرك المنزلي بمفتاح مرور فقط. حتى ذلك الحين، أدر الأشخاص وكلمات المرور من جهاز كان لديك من قبل."},
+		"hi": {"इस डिवाइस को 24 घंटे इंतज़ार करना होगा", "यह केवल एक पासकी से आपके होमलैब में जुड़ा। तब तक लोगों और पासवर्ड को अपने किसी पहले से जुड़े डिवाइस पर प्रबंधित करें।"},
+		"zh": {"此设备需要等待 24 小时", "它仅凭通行密钥加入了你的 homelab。在此之前，请在你原有的设备上管理成员和密码。"},
 	},
 	"wait": {
 		"en": {"One moment", "Your access is being checked. This page loads again by itself."},
@@ -125,6 +136,28 @@ var denialPageTexts = map[string]map[string]denialPageText{
 		"hi": {"इस पते पर कुछ नहीं खुलता", "Hub आपके होमलैब के वे ऐप दिखाता है जिन्हें आप खोल सकते हैं।"},
 		"zh": {"此地址没有可打开的内容", "Hub 会显示你的 homelab 中可以打开的应用。"},
 	},
+}
+
+// sessionEndedText is what Pocket ID's page tells a person whose session ended
+// while it was open. A page load leads through the Hub and back.
+var sessionEndedText = map[string]string{
+	"en": "Your session has ended. Reload this page to go on.",
+	"de": "Deine Sitzung ist beendet. Lade diese Seite neu, um weiterzumachen.",
+	"fr": "Votre session est terminée. Rechargez cette page pour continuer.",
+	"es": "Tu sesión ha terminado. Vuelve a cargar esta página para continuar.",
+	"ar": "انتهت جلستك. أعد تحميل هذه الصفحة للمتابعة.",
+	"hi": "आपका सत्र समाप्त हो गया है। आगे बढ़ने के लिए यह पेज फिर से लोड करें।",
+	"zh": "你的会话已结束。请重新加载此页面以继续。",
+}
+
+// administrationText is the refusal of an administration request in the
+// person's language.
+func administrationText(reason Reason, acceptLanguage string) string {
+	kind, language := denialPageKind(reason), PersonLanguage(acceptLanguage)
+	if kind == "connect" {
+		return sessionEndedText[language]
+	}
+	return denialPageTexts[kind][language].Text
 }
 
 const denialPageStyle = `:root{color-scheme:light dark;--ink:#172e30;--paper:#eff3f2;--card:#fff;--line:#c9d6d3;--accent:#1f6f66}
@@ -157,7 +190,8 @@ var (
 {{if .Hub}}<a href="{{.Hub}}">{{.Button}}</a>
 {{end}}<small dir="ltr">{{.Reason}}</small>
 </main>
-</body>
+{{if .Script}}<script>{{.Script}}</script>
+{{end}}</body>
 </html>
 `))
 )
@@ -180,17 +214,34 @@ func (g *Gate) writeDenialPage(w http.ResponseWriter, header http.Header, status
 	case kind == "wait":
 		reload = "4"
 	}
+	return writePersonPage(w, status, denialPage{
+		Language: language, Title: text.Title, Text: text.Text, Hub: hub, Button: denialPageButton[language], Reason: string(reason), Reload: reload,
+	})
+}
+
+type denialPage struct {
+	Language, Title, Text, Hub, Button, Reason, Reload string
+	Style                                              template.CSS
+	Script                                             template.JS
+}
+
+// writePersonPage renders one page of the gate. Its policy admits the page's
+// own style, its own script and nothing else.
+func writePersonPage(w http.ResponseWriter, status int, content denialPage) bool {
+	content.Style = template.CSS(denialPageStyle) //nolint:gosec // A constant of this package.
+	policy := "default-src 'none'; style-src 'sha256-" + denialPageStyleHash + "'; "
+	if content.Script != "" {
+		digest := sha256.Sum256([]byte(content.Script))
+		policy += "script-src 'sha256-" + base64.StdEncoding.EncodeToString(digest[:]) + "'; connect-src 'self'; "
+	}
 	var page bytes.Buffer
-	if err := denialPageTemplate.Execute(&page, struct {
-		Language, Title, Text, Hub, Button, Reason, Reload string
-		Style                                              template.CSS
-	}{language, text.Title, text.Text, hub, denialPageButton[language], string(reason), reload, template.CSS(denialPageStyle)}); err != nil { //nolint:gosec // A constant of this package.
+	if err := denialPageTemplate.Execute(&page, content); err != nil {
 		return false
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'sha256-"+denialPageStyleHash+"'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	w.Header().Set("Content-Security-Policy", policy+"base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	w.WriteHeader(status)
 	_, _ = w.Write(page.Bytes())
 	return true

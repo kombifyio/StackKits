@@ -55,6 +55,9 @@ func (session *Session) RequirePreApplyUpgradeRollback() error {
 	if session == nil || session.transaction == nil {
 		return ErrUpgradeDataActivationRequired
 	}
+	if session.record.AdvancedMutation() {
+		return session.requireAdvancedTakeBack()
+	}
 	recordAdmits := session.record.RequirePreApplyUpgradeRollback() == nil
 	if !recordAdmits &&
 		(session.claimLock == nil || session.record.Kind != KindUpgrade || session.record.Status != StatusActive ||
@@ -82,6 +85,51 @@ func (session *Session) RequirePreApplyUpgradeRollback() error {
 	return nil
 }
 
+// requireAdvancedTakeBack admits the return of an Advanced mutation to its
+// checkpoint from every phase before its commit is signed. Its target is the
+// release of the checkpoint, so no newer runtime ever opened the data and the
+// same rollback that runs when its target fails may also run after an
+// interruption. A replay that a child had claimed restarts only while explicit
+// recovery proves that child gone.
+func (session *Session) requireAdvancedTakeBack() error {
+	record := session.record
+	if record.Status != StatusActive || record.UpgradeDataActivation != nil {
+		return ErrUpgradeDataActivationRequired
+	}
+	if !priorReleaseReplayPhase(record.Phase) {
+		switch record.Phase {
+		case PhasePrepared, PhaseTargetGenerateStarted, PhaseTargetGenerateSucceeded, PhaseRollbackStarted:
+			return nil
+		}
+		if ForwardRecoveryPhase(record.Phase) {
+			return nil
+		}
+		return ErrUpgradeDataActivationRequired
+	}
+	if session.claimLock == nil {
+		return errors.New("lifecycle mutation: an interrupted rollback restarts only through explicit recovery")
+	}
+	if joinPhase(record.Phase) && !session.claimantGone {
+		claimed, _, err := session.transaction.Exists(joinClaimPath(record))
+		if err != nil {
+			return err
+		}
+		if claimed {
+			return ErrRecoveryClaimantAlive
+		}
+	}
+	return nil
+}
+
+// TargetApplyAdmitted reports whether the complete signed history of the
+// operation ever admitted its target Apply.
+func (session *Session) TargetApplyAdmitted() (bool, error) {
+	if session == nil || session.transaction == nil || session.record.Kind != KindUpgrade {
+		return false, errors.New("lifecycle mutation: an active upgrade session is required")
+	}
+	return session.targetApplyAdmitted()
+}
+
 // ForwardRecoveryAdmitted reports whether forward completion may resume from
 // the current phase: after target Apply admission, or at the target Generate
 // that a forward retarget signed after target Apply had been admitted.
@@ -100,23 +148,80 @@ func (session *Session) ForwardRecoveryAdmitted() (bool, error) {
 	return session.targetApplyAdmitted()
 }
 
+// PriorDataReturned reports whether the signed history of the operation proves
+// that the data from before the target Apply is completely back in the live
+// volumes. Nothing of the target can run after that: a data activation only
+// leads to the replay of the prior release.
+func (session *Session) PriorDataReturned() (bool, error) {
+	returned := false
+	err := session.walkUpgradeHistory(func(record Record) bool {
+		returned = record.Phase == PhaseRollbackDataActivationSucceeded
+		return returned
+	})
+	return returned, err
+}
+
+// VerifiedTarget returns the target version whose live verification the signed
+// history of the operation records, or "" when no target passed. From then on
+// the home runs that release for its owner, whatever happens to the rest of the
+// operation, also after a retarget to a newer one.
+func (session *Session) VerifiedTarget() (string, error) {
+	version := ""
+	err := session.walkUpgradeHistory(func(record Record) bool {
+		if record.Phase == PhaseTargetVerifySucceeded {
+			version = record.Target.Version
+		}
+		return version != ""
+	})
+	return version, err
+}
+
+// RecordRoom returns how many more signed records the operation can take.
+func (session *Session) RecordRoom() (int, error) {
+	if session == nil || session.transaction == nil {
+		return 0, errors.New("active lifecycle mutation session is required")
+	}
+	entries, err := session.transaction.Walk(operationsRoot + "/" + session.record.OperationID)
+	return maxHistoryEntries - len(entries), err
+}
+
 // targetApplyAdmitted reads the operation's complete signed history and
-// reports whether any phase beyond target Generate and the pre-Apply rollback
-// was ever recorded, so target Apply may have run. The rollback's own replay of
-// the prior release is no such phase: it starts only without target Apply, and
-// a history that has both still names the target Apply. A history that is not
-// the session's exact current record fails closed.
+// reports whether the live data may be the target's: any phase beyond target
+// Generate and the pre-Apply rollback was recorded, so target Apply may have
+// run, and the prior data was not completely returned since. The rollback's own
+// replay of the prior release is no such phase: it starts only on prior data.
+// A history that is not the session's exact current record fails closed.
 func (session *Session) targetApplyAdmitted() (bool, error) {
+	admitted, returned := false, false
+	err := session.walkUpgradeHistory(func(record Record) bool {
+		switch record.Phase {
+		case PhasePrepared, PhaseTargetGenerateStarted, PhaseTargetGenerateSucceeded, PhaseRollbackStarted, PhaseRollbackSucceeded:
+		case PhaseRollbackDataActivationSucceeded:
+			returned = true
+		default:
+			admitted = admitted || !priorReleaseReplayPhase(record.Phase)
+		}
+		return returned
+	})
+	return admitted && !returned, err
+}
+
+// walkUpgradeHistory gives every signed record of the operation to visit until
+// it returns true. It requires the session's current record to be the latest.
+func (session *Session) walkUpgradeHistory(visit func(Record) bool) error {
+	if session == nil || session.transaction == nil {
+		return ErrUpgradeDataActivationRequired
+	}
 	latest, digest, err := latestHistoryRecord(session.workspace, session.transaction, session.record.OperationID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	if latest.Sequence != session.record.Sequence || digest != session.recordDigest {
-		return false, ErrUpgradeDataActivationRequired
+		return ErrUpgradeDataActivationRequired
 	}
 	entries, err := session.transaction.Walk(operationsRoot + "/" + session.record.OperationID)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, entry := range entries {
 		if entry.Info.IsDir() || strings.HasPrefix(filepath.Base(filepath.FromSlash(entry.Path)), ".stackkit-tmp-") {
@@ -124,21 +229,17 @@ func (session *Session) targetApplyAdmitted() (bool, error) {
 		}
 		data, _, err := session.transaction.ReadStable(entry.Path)
 		if err != nil {
-			return false, err
+			return err
 		}
 		record, _, err := decodeRecord(session.workspace, data)
 		if err != nil {
-			return false, err
+			return err
 		}
-		switch record.Phase {
-		case PhasePrepared, PhaseTargetGenerateStarted, PhaseTargetGenerateSucceeded, PhaseRollbackStarted, PhaseRollbackSucceeded:
-		default:
-			if !priorReleaseReplayPhase(record.Phase) {
-				return true, nil
-			}
+		if visit(record) {
+			return nil
 		}
 	}
-	return false, nil
+	return nil
 }
 
 // PreparedReleaseAdmitted reports whether the operation is an upgrade whose
@@ -198,11 +299,28 @@ func (session *Session) CompletePreparedRelease() error {
 	return session.Complete(StatusRecovered)
 }
 
+// CoordinatedRollbackOperationPrefix starts the operation ID of a standalone
+// coordinated rollback. Its checkpoint belongs to an earlier operation.
+const CoordinatedRollbackOperationPrefix = "rollback-"
+
+// CoordinatedRollback reports a standalone coordinated rollback.
+func (record Record) CoordinatedRollback() bool {
+	return record.Kind == KindUpgrade && strings.HasPrefix(record.OperationID, CoordinatedRollbackOperationPrefix)
+}
+
+// AdvancedMutation reports a mutation that shares the upgrade journal without
+// installing another release: an Advanced change set or drift reconcile, whose
+// target is the release already executing, or a standalone coordinated rollback.
+func (record Record) AdvancedMutation() bool {
+	return record.Kind == KindUpgrade &&
+		(record.Target.Authority != "" || record.Target.Version == record.Prior.Version || record.CoordinatedRollback())
+}
+
 // RepeatableUpgrade reports whether repeating the upgrade command settles this
-// operation: its target is another release of the verified workspace cache. A
-// same-release mutation shares the journal but belongs to its own command.
+// operation: its target is another release of the verified workspace cache. An
+// Advanced mutation shares the journal but belongs to its own command.
 func (record Record) RepeatableUpgrade() bool {
-	return record.Kind == KindUpgrade && record.Target.Authority == "" && record.Target.Version != record.Prior.Version
+	return record.Kind == KindUpgrade && !record.AdvancedMutation()
 }
 
 // CompletedUpgrade returns the latest lifecycle mutation of the workspace when

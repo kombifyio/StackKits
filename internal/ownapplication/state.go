@@ -434,6 +434,15 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 			return out, err
 		}
 	}
+	switch {
+	case req.Application != nil && !req.Application.Protected():
+		// Without a sign-in nobody who opens the application is identified,
+		// so it answers on the home network only.
+		i.Exposure = "local-only"
+	case req.Application == nil && exists:
+		// Only a reviewed document takes over a new reach of the home.
+		i.Exposure = current.Bundle.Installation.Exposure
+	}
 	b := current.Bundle
 	if req.Application != nil {
 		if req.Action != "create" && req.Action != "update" && req.Action != "render" {
@@ -657,6 +666,9 @@ func execute(ctx context.Context, workspace string, i contract.Installation, req
 		policyDigest = ownappfirewall.DefinitionDigest()
 		out.FirewallPolicyDigest = policyDigest
 		out.NetworkNotice = firewallNotice(b.Application)
+	}
+	if !b.Application.Protected() {
+		out.NetworkNotice += "; without a sign-in it answers on the home network only, also when the homelab opens away from home"
 	}
 	if b.Application.IsProject() {
 		out.ReviewDigest = hash(struct {

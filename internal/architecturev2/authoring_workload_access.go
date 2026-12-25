@@ -46,6 +46,10 @@ const (
 	InitialRouteUnsupported = "unsupported"
 )
 
+// PrivateRemoteAccessCapability is the kit capability of a home whose
+// applications enrolled devices also reach away from home.
+const PrivateRemoteAccessCapability = "private-remote-access"
+
 // InitialRouteSupport describes whether a kit's automatic initial route
 // template is compatible with a workload alternative's catalog endpoint.
 type InitialRouteSupport struct {
@@ -270,6 +274,7 @@ func projectInitialWorkloadAccess(spec, authoring map[string]any, selections map
 		// placement was refused above for such a homelab.
 		if !onCloud && isLocalOnlySpec(spec, domain) && policy["exposure"] == "remote-private" {
 			policy["exposure"] = "local-only"
+			delete(policy, "ownerRemoteOptIn")
 			if policy["privilege"] == "user" && policy["authentication"] == "human+device" {
 				policy["authentication"] = "human"
 				policy["enrolledDeviceRequired"] = false
@@ -314,12 +319,16 @@ func projectInitialWorkloadAccess(spec, authoring map[string]any, selections map
 			}
 		}
 		policyRef := service + "-initial-access"
-		if !retainInitialAccessPolicy(spec, policyRef, policy) {
+		policy, retained := retainInitialAccessPolicy(spec, policyRef, policy)
+		if !retained {
 			return fmt.Errorf("workload %q initial access policy conflicts with existing intent", id)
 		}
 		route := maps.Clone(template)
 		route["serviceRef"], route["moduleRef"] = service, selection.ModuleRef
 		route["host"], route["accessPolicyRef"] = service+"."+domain, policyRef
+		if !onCloud && servesAwayFromHome(spec, endpoint, policy) && route["exposure"] == "local" {
+			route["exposure"] = "remote-private"
+		}
 		routeRef := service + "-initial-https"
 		if _, exists := routes[routeRef]; exists {
 			return fmt.Errorf("workload %q initial route conflicts with existing intent", id)
@@ -341,25 +350,43 @@ func projectInitialWorkloadAccess(spec, authoring map[string]any, selections map
 	return refuseUnplacedCloudChoices(spec, placement, cloudRouted, consumed)
 }
 
+// servesAwayFromHome reports whether an application's home route also belongs
+// on the remote listener: the homelab has selected its remote reach, the
+// access rule admits enrolled devices from outside and the module allows it.
+// Without the selected capability the route stays on the LAN, because a
+// remote-private route is refused on a node without a reach path.
+func servesAwayFromHome(spec map[string]any, endpoint, policy map[string]any) bool {
+	capabilities, _ := spec["capabilities"].(map[string]any)
+	return policy["exposure"] == "remote-private" &&
+		slices.Contains(planStrings(endpoint["allowedExposures"]), "remote-private") &&
+		slices.Contains(planStrings(capabilities["enable"]), PrivateRemoteAccessCapability)
+}
+
 // retainInitialAccessPolicy adds the Kit's initial access policy, or keeps a
-// retained one that still carries every required field.
-func retainInitialAccessPolicy(spec map[string]any, policyRef string, policy map[string]any) bool {
+// retained one that still carries every required field. A retained policy that
+// only keeps the service on the home network is narrower than the Kit's and
+// stays as it is. It returns the policy that applies.
+func retainInitialAccessPolicy(spec map[string]any, policyRef string, policy map[string]any) (map[string]any, bool) {
 	access := initialAuthoringObject(spec, "access")
 	existing, exists := access[policyRef]
 	if !exists {
 		access[policyRef] = maps.Clone(policy)
-		return true
+		return policy, true
 	}
 	retained, ok := existing.(map[string]any)
 	if !ok {
-		return false
+		return nil, false
 	}
+	homeOnly := retained["exposure"] == "local-only"
 	for key, required := range policy {
+		if homeOnly && (key == "exposure" || key == "ownerRemoteOptIn") {
+			continue
+		}
 		if !reflect.DeepEqual(retained[key], required) {
-			return false
+			return nil, false
 		}
 	}
-	return true
+	return retained, true
 }
 
 func initialAuthoringObject(parent map[string]any, field string) map[string]any {

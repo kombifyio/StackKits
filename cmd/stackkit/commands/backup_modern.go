@@ -94,11 +94,12 @@ func workspaceKitForSpec(workspace, requestedSpec string) (string, error) {
 
 // modernHomeBackupAdmission marks a backup caller that a Modern Homelab admits
 // explicitly. On Home those are ensure, configure, run, status, schedule,
-// staged restore and its abandonment, the photo copy that belongs to every
-// backup run, the reading callers (stackkit status, Verify, the backup
+// staged restore and its abandonment, the restore drill, the photo copy that
+// belongs to every backup run, the reading callers (stackkit status, Verify, the backup
 // digest), and attaching Home's own off-site store, copying to it and reading
 // that store. On the Cloud member they are the local backup, its schedule and
-// status, a staged restore, the attached store and the copy. On both it is
+// status, a staged restore, the restore drill Home approved, the attached
+// store and the copy. On both it is
 // also the move of an application between them. Every other caller stays
 // refused (closed by default), restore activation on both.
 type modernHomeBackupAdmission struct{}

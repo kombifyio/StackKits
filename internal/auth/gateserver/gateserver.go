@@ -141,6 +141,12 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 	// carry; a router per gated host sends them here (identity.HomeDBSCHandler).
 	mux.Handle(identity.HomeDBSCRegisterPath, identity.HomeDBSCHandler(baseDir))
 	mux.Handle(identity.HomeDBSCRefreshPath, identity.HomeDBSCHandler(baseDir))
+	firstPages{
+		table: table, gate: baseGate, lanCredential: serverCustodyDir + "/" + localevidence.StackKitServerHubLANCredentialFile,
+	}.register(mux)
+	sessions := applicationSessions{gate: baseGate, table: table, accounts: applicationSignInDir}
+	mux.HandleFunc(accessgate.ApplicationSessionPath, sessions.serveSession)
+	mux.HandleFunc(accessgatetable.ApplicationServiceWorkerPath, sessions.serveWorker)
 	passkeyguard.New(baseDir, localowner.PocketIDLocalAPI()).Register(mux)
 	return mux, nil
 }
@@ -177,6 +183,7 @@ func (v identityDeviceVerifier) VerifyDeviceProof(_ context.Context, proof acces
 	}
 	return withHouseholdGroups(v.root, accessgate.Principal{
 		Subject: result.Subject, Device: result.Device, AuthMethod: accessgate.AuthMethodDeviceProof, ExpiresAt: result.ExpiresAt,
+		CustodyFrom: verifier.CustodyFrom(result.Device),
 	}), nil
 }
 
@@ -205,6 +212,7 @@ func (s identityBrowserSessions) VerifyBrowserSession(_ context.Context, host st
 	}
 	return withHouseholdGroups(s.root, accessgate.Principal{
 		Subject: session.Account, Device: session.Device, AuthMethod: accessgate.AuthMethodHomelabPasskey, ExpiresAt: session.ExpiresAt,
+		CustodyFrom: verifier.CustodyFrom(session.Device),
 	}), nil
 }
 
@@ -351,7 +359,10 @@ func (a identityAgentEnvelopes) VerifyAgentEnvelope(_ context.Context, request a
 
 // applicationSignInDir is where the core mounts the application passwords
 // Apply mints (localevidence.EnsureApplicationSignIn), read-only.
-const applicationSignInDir = "/run/stackkit-server/" + localevidence.ApplicationSignInDir
+const applicationSignInDir = serverCustodyDir + "/" + localevidence.ApplicationSignInDir
+
+// serverCustodyDir is the stackkit-server custody as the core mounts it.
+const serverCustodyDir = "/run/stackkit-server"
 
 // custodyAppSignIns reads an application's password at each use, so a password
 // Apply minted after this server started counts without a restart.

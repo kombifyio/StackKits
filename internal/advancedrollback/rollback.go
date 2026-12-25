@@ -48,6 +48,12 @@ type Request struct {
 	// around its own `tofu apply`; nil runs none.
 	Native  NativeSteps
 	Timeout time.Duration
+	// Reconverge distrusts what an earlier run or the files alone say about the
+	// running stacks: a stack whose files equal the checkpoint is forced to
+	// converge like a restored one, and a journal of this operation whose
+	// stacks had converged converges them again. Checkpoint files a stack
+	// already holds are never written twice.
+	Reconverge bool
 	// Event receives `stack` progress with the per-stack status.
 	Event func(phase, status string, attributes map[string]string)
 	Now   func() time.Time
@@ -69,11 +75,12 @@ func (request Request) now() time.Time {
 	return time.Now().UTC()
 }
 
-// Prepare returns the unfinished journal of the rollback to the target
-// checkpoint (resumed), or plans a new rollback and persists its journal
-// before any runtime side effect. The plan is computed once: a resumed
+// Prepare returns the journal of the requested lifecycle operation's rollback
+// to the target checkpoint (resumed), or plans a new rollback and persists its
+// journal before any runtime side effect. The plan is computed once: a resumed
 // rollback executes the original plan, so a stack destroyed by the first
-// invocation is never classified again.
+// invocation is never classified again. Only one lifecycle operation is active
+// at a time, so a journal another operation left behind is replaced.
 func Prepare(request Request) (_ Journal, _ bool, returnErr error) {
 	existing, found, err := LoadJournal(request.WorkspaceRoot, request.TargetSnapshotID)
 	if err != nil {
@@ -88,7 +95,16 @@ func Prepare(request Request) (_ Journal, _ bool, returnErr error) {
 			returnErr = errors.Join(returnErr, admission.Close())
 		}
 	}()
-	if found && existing.InProgress() {
+	if found && existing.InProgress() && request.LifecycleOperationID == "" {
+		return existing, true, nil
+	}
+	if found && existing.LifecycleOperationID == request.LifecycleOperationID && existing.LifecycleOperationID != "" {
+		if request.Reconverge && reconverge(request, &existing) {
+			existing.UpdatedAt = request.now()
+			if err := SaveJournal(request.WorkspaceRoot, existing); err != nil {
+				return Journal{}, false, err
+			}
+		}
 		return existing, true, nil
 	}
 	if strings.TrimSpace(request.RollbackID) == "" || strings.TrimSpace(request.LifecycleOperationID) == "" {
@@ -98,17 +114,73 @@ func Prepare(request Request) (_ Journal, _ bool, returnErr error) {
 	if err != nil {
 		return Journal{}, false, err
 	}
+	results := map[string]StepResult{}
+	if request.Reconverge {
+		forceUnchanged(request, steps, results)
+	}
 	now := request.now()
 	journal := Journal{
 		SchemaVersion: JournalSchemaVersion, RollbackID: request.RollbackID,
 		TargetSnapshotID: request.TargetSnapshotID, ChangeSetID: request.ChangeSetID,
 		LifecycleOperationID: request.LifecycleOperationID, Status: journalRunning,
-		Steps: steps, Results: map[string]StepResult{}, CreatedAt: now, UpdatedAt: now,
+		Steps: steps, Results: results, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := SaveJournal(request.WorkspaceRoot, journal); err != nil {
 		return Journal{}, false, err
 	}
 	return journal, false, nil
+}
+
+// forceUnchanged turns every applied stack whose files already equal the
+// checkpoint into a restored one that keeps its files.
+func forceUnchanged(request Request, steps []Step, results map[string]StepResult) bool {
+	captured := make(map[string]bool, len(request.TargetRoots))
+	for _, root := range request.TargetRoots {
+		captured[root.RuntimeRoot] = true
+	}
+	changed := false
+	for index, step := range steps {
+		if step.Action != ActionUnchanged || step.Role == hostRole || !captured[step.RuntimeRoot] {
+			continue
+		}
+		if applied, err := hasAppliedRoot(request.WorkspaceRoot, step.RuntimeRoot); err != nil || !applied {
+			continue
+		}
+		steps[index].Action = ActionRestored
+		results[step.RuntimeRoot] = StepResult{FilesRestored: true}
+		changed = true
+	}
+	return changed
+}
+
+// reconverge reopens a journal for one more convergence of its stacks. A
+// journal still in progress keeps the stacks it already converged, so a
+// rollback that is interrupted again and again still ends.
+func reconverge(request Request, journal *Journal) bool {
+	changed := forceUnchanged(request, journal.Steps, journal.Results)
+	if journal.InProgress() {
+		return changed
+	}
+	journal.Status = journalRunning
+	for _, step := range journal.Steps {
+		result := journal.Results[step.RuntimeRoot]
+		if result.Status == StackConverged && step.Action != ActionDestroyed {
+			journal.Results[step.RuntimeRoot] = StepResult{FilesRestored: result.FilesRestored}
+		}
+	}
+	return true
+}
+
+// RootsUnchanged reports whether every captured root of a checkpoint still
+// holds exactly the files the checkpoint captured. It only reads.
+func RootsUnchanged(workspaceRoot string, roots []TargetRoot) (bool, error) {
+	for _, root := range roots {
+		equal, err := rootEquals(workspaceRoot, root.RuntimeRoot, root.Files)
+		if err != nil || !equal {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // Materialize places scaffolding only for steps that will still execute.

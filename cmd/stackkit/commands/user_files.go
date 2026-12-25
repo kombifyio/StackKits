@@ -136,5 +136,10 @@ func ensureNativeFilesHouseholdAccount(ctx context.Context, workspace string, me
 	if observed.UserID == "" || !strings.EqualFold(observed.Email, strings.TrimSpace(member.Email)) || observed.Nickname != strings.TrimSpace(member.Username) || observed.GroupID != 2 {
 		return user.FilesAccount{}, errors.New("Cloudreve did not verify the exact non-admin household identity")
 	}
+	if member.Subject != "" {
+		if err := keepFilesSignIn(authority.WorkspaceRoot, deployment, member.Subject, observed.Email, householdPassword); err != nil {
+			printWarning("the Files account is ready, but its page will ask this person to sign in: %v", err)
+		}
+	}
 	return user.FilesAccount{Selected: true, AccountRef: observed.UserID, Email: observed.Email}, nil
 }

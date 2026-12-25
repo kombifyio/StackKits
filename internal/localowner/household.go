@@ -16,6 +16,8 @@ const householdGroupName = "household"
 
 // HouseholdUser is one non-owner PocketID subject in the household group.
 type HouseholdUser struct {
+	// Subject is the member's Pocket ID subject.
+	Subject     string
 	Username    string
 	Email       string
 	DisplayName string
@@ -110,7 +112,7 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 		} else if migrated {
 			return s.ActivateHouseholdUser(ctx, username)
 		}
-		user := HouseholdUser{Username: username, Email: email, DisplayName: displayName, Status: status, Access: effectiveAccess}
+		user := HouseholdUser{Subject: existing[0].ID, Username: username, Email: email, DisplayName: displayName, Status: status, Access: effectiveAccess}
 		if status == "pending" {
 			// A member who never enrolled a passkey gets a fresh one-time setup
 			// link on a re-sent invite, exactly like the first one: an earlier
@@ -175,7 +177,7 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 	}
 	expiresAt := s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
 	return HouseholdUser{
-		Username: readback.Username, Email: readback.Email, DisplayName: effectiveDisplayName(*readback),
+		Subject: readback.ID, Username: readback.Username, Email: readback.Email, DisplayName: effectiveDisplayName(*readback),
 		Status: "pending", ExpiresAt: expiresAt, Access: access,
 		SetupURL: pocketid.ActivationURL(address.PocketIDOrigin(), token),
 	}, nil
@@ -226,7 +228,7 @@ func (s *Service) ListHouseholdUsers(ctx context.Context) ([]HouseholdUser, erro
 			access = householdAccessOf(user)
 		}
 		result = append(result, HouseholdUser{
-			Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: status, Access: access,
+			Subject: user.ID, Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: status, Access: access,
 		})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Username < result[j].Username })
@@ -362,7 +364,7 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	result := HouseholdUser{Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: "active", Access: householdAccessOf(user)}
+	result := HouseholdUser{Subject: user.ID, Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: "active", Access: householdAccessOf(user)}
 	if active && !reset {
 		return result, nil
 	}

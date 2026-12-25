@@ -80,10 +80,8 @@ func accessGateRouteFromAccess(id, host, path, serviceRef, ingressAuth string, a
 	if access.Privilege == accessgatetable.PrivilegeSignIn {
 		if serviceRef == "id" {
 			route.IdentityAdministration = accessgatetable.IdentityAdministrationPocketID
-			route.AdministrationRemoteOptIn = access.OwnerRemoteOptIn
 		}
 	} else {
-		route.OwnerRemoteOptIn = access.OwnerRemoteOptIn
 		if groups, ok := applicationAudienceGroups(access, serviceRef); ok {
 			route.Groups = strings.Split(groups, ",")
 		}
@@ -92,20 +90,21 @@ func accessGateRouteFromAccess(id, host, path, serviceRef, ingressAuth string, a
 }
 
 // homeCoreDefaultAccess is the fixed access of a Home core endpoint the plan
-// routes no explicit policy to: server administration stays on the LAN
-// listener, Pocket ID's sign-in surface is on every enabled path of a homelab
-// with a public identity origin, and TinyAuth's login stays on the LAN
-// listener because its cookie is no remote credential. A reserved name
-// (lab.home included) has no remote path. A Cloud core has no LAN listener and
-// no default: without its plan route an endpoint stays closed.
+// routes no explicit policy to: server administration and Pocket ID are on
+// every enabled path of a homelab with a public identity origin, at home and
+// away under the same rules (D-2026-12-24-13). TinyAuth's login stays on the
+// LAN listener because its cookie is no remote credential: it has no function
+// away. A homelab whose person chose local-only, and a reserved name (lab.home
+// included), have no remote path. A Cloud core has no LAN listener and no
+// default: without its plan route an endpoint stays closed.
 func homeCoreDefaultAccess(unit RenderUnit, endpoint rawModuleServiceEndpoint) rawPublicRouteAccessV2 {
 	access := rawPublicRouteAccessV2{PolicyExposure: accessgatetable.ExposureLocalOnly, Privilege: endpoint.RequiredPrivilege, Authentication: accessgatetable.AuthenticationHumanDevice}
 	if endpoint.RequiredPrivilege == accessgatetable.PrivilegeSignIn {
 		access.Authentication = accessgatetable.AuthenticationHuman
-		domain, _ := unit.NetworkDomainBase()
-		if endpoint.ServiceRef == "id" && isHomeCoreModule(unit.ModuleID()) && !homelabReservedName(domain) {
-			access.PolicyExposure = accessgatetable.ExposureRemotePrivate
-		}
+	}
+	domain, _ := unit.NetworkDomainBase()
+	if endpoint.ServiceRef != "auth" && isHomeCoreModule(unit.ModuleID()) && !unit.HomeOnly() && !homelabReservedName(domain) {
+		access.PolicyExposure = accessgatetable.ExposureRemotePrivate
 	}
 	return access
 }
@@ -164,8 +163,12 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			return accessgatetable.Table{}, fail(ErrInvalidPlan, path, "core service %q route privilege differs from its endpoint", endpoint.ServiceRef)
 		}
 		route := accessGateRouteFromAccess("core-"+endpoint.ServiceRef, host, "/", endpoint.ServiceRef, ingressAuth, *access)
+		overview := endpoint.ServiceRef == "basement-hub" || endpoint.ServiceRef == "base"
+		// The overview is a page a person opens in a browser.
+		route.ApplicationTool = overview && route.IngressAuth == accessgatetable.IngressForwardAuth &&
+			route.Privilege == accessgatetable.PrivilegeAdmin && route.Authentication == accessgatetable.AuthenticationHumanDevice
 		table.Routes = append(table.Routes, route)
-		if endpoint.ServiceRef == "basement-hub" || endpoint.ServiceRef == "base" {
+		if overview {
 			hub := route
 			hubRoute = &hub
 			names, err := cloudHubAddresses(unit)
@@ -181,6 +184,14 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		if endpoint.ServiceRef == "id" {
 			signIn := route
 			signInRoute = &signIn
+			// The homelab's own sign-in host is the same Pocket ID under the
+			// same access: the gate decides a request on it like one on
+			// id.<domain>, on both listeners.
+			if host := ownSignInHost(unit); host != "" && isHomeCoreModule(unit.ModuleID()) {
+				site := route
+				site.ID, site.Host = route.ID+accessgatetable.OwnSignInHostSuffix, host
+				table.Routes = append(table.Routes, site)
+			}
 		}
 	}
 	if hubRoute == nil && !joined {
@@ -188,17 +199,17 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 	}
 	// The node /mcp of a Home core is behind the gate's agent class (homelab
 	// identity target §7, §10): a Gateway-signed envelope mapped to an Owner
-	// or admin Homelab account, and on the LAN listener the Owner's local
+	// or admin Homelab account on both listeners, and on the LAN listener the Owner's local
 	// agents with the dedicated MCP token, which the endpoint verifies. A
 	// Cloud core has no LAN listener; its /mcp keeps the native token only.
 	if !joined {
 		mcp := accessgatetable.Route{
 			ID: "core-mcp", Host: hubRoute.Host, Path: "/mcp", ExactPath: true,
 			Exposure: hubRoute.Exposure, Privilege: hubRoute.Privilege, Authentication: accessgatetable.AuthenticationWorkload,
-			IngressAuth: accessgatetable.IngressNative, OwnerRemoteOptIn: hubRoute.OwnerRemoteOptIn,
+			IngressAuth: accessgatetable.IngressNative,
 		}
 		if isHomeCoreModule(unit.ModuleID()) {
-			mcp.Authentication, mcp.Groups = accessgatetable.AuthenticationAgent, []string{"owners", "admins"}
+			mcp.Authentication, mcp.Groups = accessgatetable.AuthenticationAgent, accessgatetable.AdministratorGroups()
 		}
 		table.Routes = append(table.Routes, mcp)
 	}
@@ -259,6 +270,11 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 		}
 		for _, target := range projected {
 			next := accessGateRouteFromAccess(target.id, target.host, routePath, route.ServiceRef, ingressAuth, route.Access)
+			// The Hub names the application by the plan's service; Ente's sibling
+			// origins are parts of one app, not further apps.
+			if target.id == route.ID || route.ModuleRef != entePhotosWorkloadModuleID {
+				next.Service = route.ServiceRef
+			}
 			// A host no TinyAuth zone serves takes the gate's own LAN session
 			// (#ResolvedServiceRouteV2.lanSignIn); the table refuses the marker
 			// on anything but a forward-auth route a person signs in to.
@@ -270,6 +286,16 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 				next.Authentication == accessgatetable.AuthenticationHumanDevice && accessgatetable.ApplicationToolPage(route.ModuleRef)
 			if next.ApplicationTool {
 				next.ApplicationSignIn = accessgatetable.ApplicationToolSignIn(route.ModuleRef)
+			}
+			if signIn := accessgatetable.PersonApplicationSignIn(route.ModuleRef); signIn != "" {
+				page := next
+				page.ApplicationSignIn = signIn
+				if page.ApplicationPageSignIn() {
+					if route.LANSignInZone != "" && !page.LANGateSession {
+						page.LANSignInService = tinyAuthZoneInstancePrefix + TinyAuthZoneHash(route.LANSignInZone)
+					}
+					next = page
+				}
 			}
 			duplicate := false
 			for _, existing := range table.Routes {

@@ -1,12 +1,14 @@
 package localevidence
 
 import (
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -49,6 +51,23 @@ func (k OwnerKey) Public() ed25519.PublicKey {
 		return nil
 	}
 	return k.private.Public().(ed25519.PublicKey)
+}
+
+// Signer signs with the Owner key where a protocol needs a proof of its
+// possession (mereach.ClaimSignInName). It never hands out the key itself.
+func (k OwnerKey) Signer() (crypto.Signer, error) {
+	if len(k.private) != ed25519.PrivateKeySize {
+		return nil, ErrOwnerKeyMissing
+	}
+	return ownerKeySigner{key: k.private}, nil
+}
+
+type ownerKeySigner struct{ key ed25519.PrivateKey }
+
+func (s ownerKeySigner) Public() crypto.PublicKey { return s.key.Public() }
+
+func (s ownerKeySigner) Sign(random io.Reader, message []byte, options crypto.SignerOpts) ([]byte, error) {
+	return s.key.Sign(random, message, options)
 }
 
 // RequireCurrentOwnerKey guards read-only operations before they enter the

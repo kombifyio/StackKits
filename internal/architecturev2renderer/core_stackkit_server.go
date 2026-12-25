@@ -164,10 +164,11 @@ const (
 	StackKitServerMCPRouter = "stackkit-mcp"
 	// HubLANListenerMiddleware is the core router's file-provider middleware
 	// that presents the per-install Hub LAN credential. Apply writes it into
-	// the router's private policy directory; only the LAN-gated Hub router
-	// names it, so the Hub's LAN-only routes refuse every other caller of the
-	// Hub listener, including the host and core-network peers.
-	HubLANListenerMiddleware = "stackkit-hub-lan-listener"
+	// the router's private policy directory. Only LAN-gated routers that end at
+	// stackkit-server name it (the Hub's and the first page of an
+	// application), so both refuse every other caller, including the host and
+	// core-network peers.
+	HubLANListenerMiddleware = accessgatetable.HubLANListenerMiddleware
 )
 
 const (

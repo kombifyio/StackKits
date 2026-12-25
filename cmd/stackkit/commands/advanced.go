@@ -170,6 +170,7 @@ type advancedChangeSetAdmission struct {
 	candidate        architecturev2.Result
 	grant            advancedcapability.Grant
 	capabilityRaw    []byte
+	baselineRaw      []byte
 	candidateRaw     []byte
 	owner            localevidence.OwnerCustody
 	trustSHA256      string
@@ -247,8 +248,22 @@ func runAdvancedChangeSetCreate(cmd *cobra.Command, _ []string) error {
 	if capabilityPath == "" || candidatePath == "" {
 		return errors.New("advanced change-set create requires --capability and --candidate-spec")
 	}
-	now := advancedChangeSetDeps.now().UTC().Truncate(time.Second)
 	workspace := getWorkDir()
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx, cancelCommand, err := withAdvancedMutationCommandDeadline(ctx, time.Now())
+	if err != nil {
+		return err
+	}
+	defer cancelCommand()
+	// The set compares against the home as it stands, so an interrupted change
+	// is taken back before anything is read.
+	if err := settleInterruptedAdvancedMutation(ctx, workspace); err != nil {
+		return writeAdvancedChangeSetDenial(cmd, err)
+	}
+	now := advancedChangeSetDeps.now().UTC().Truncate(time.Second)
 	admitted, err := admitAdvancedChangeSetFingerprint(cmd.Context(), workspace, capabilityPath, candidatePath, now)
 	if err != nil {
 		return writeAdvancedChangeSetDenial(cmd, err)

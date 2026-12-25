@@ -527,7 +527,6 @@ func basementRuntimeEnvironments(owner OwnerCustody, address IdentityRuntimeAddr
 type IdentityRuntimeAddress struct {
 	Domain          string
 	SubdomainPrefix string
-	SignInOrigin    string
 	// SignInSite is the compiled identity.signIn.host of a Basement homelab
 	// (platform-ko3uj5 slice 4): the key-bound h<hash>.kombifyid.com site or
 	// the expert-override id.<domain>. When set, Pocket ID serves there.
@@ -545,14 +544,10 @@ func (a IdentityRuntimeAddress) ServiceHost(service string) string {
 }
 
 // SignInHost returns the homelab's Pocket ID sign-in host via ResolveIdentityOrigin,
-// honoring an explicit SignInOrigin when present or the flat subdomain prefix layout.
+// honoring the flat subdomain prefix layout.
 func (a IdentityRuntimeAddress) SignInHost() string {
 	if site := strings.TrimSpace(a.SignInSite); site != "" {
 		return site
-	}
-	if explicit := strings.TrimSpace(a.SignInOrigin); explicit != "" {
-		host, _ := resolvedplan.ResolveIdentityOrigin(a.Domain, explicit)
-		return host
 	}
 	if a.SubdomainPrefix != "" {
 		return a.ServiceHost("id")
@@ -609,6 +604,8 @@ func (a IdentityRuntimeAddress) valid() bool {
 // LocalIdentityRuntimeAddress returns the address of the one owner-signed
 // runtime custody that carries this workspace's PocketID and TinyAuth inputs.
 // Basement and Cloud install the same identity pair, each from its own custody.
+// The setup file has no say here: identity.signInOrigin may only repeat the
+// host this address gives, and Pocket ID serves what its custody names.
 func LocalIdentityRuntimeAddress(workspaceRoot string) (IdentityRuntimeAddress, error) {
 	address, _, err := localIdentityRuntime(workspaceRoot)
 	return address, err
@@ -631,33 +628,12 @@ func localIdentityRuntime(workspaceRoot string) (address IdentityRuntimeAddress,
 		if err != nil {
 			return IdentityRuntimeAddress{}, "", err
 		}
-		return IdentityRuntimeAddress{
-			Domain: basement.Domain, SignInOrigin: readWorkspaceSignInOrigin(workspaceRoot),
-			SignInSite: signInSite,
-		}, basementRuntimeCustodyRelDir, nil
+		return IdentityRuntimeAddress{Domain: basement.Domain, SignInSite: signInSite}, basementRuntimeCustodyRelDir, nil
 	case cloudErr == nil:
-		addr := cloud.IdentityAddress()
-		addr.SignInOrigin = readWorkspaceSignInOrigin(workspaceRoot)
-		return addr, cloudRuntimeCustodyRelDir, nil
+		return cloud.IdentityAddress(), cloudRuntimeCustodyRelDir, nil
 	default:
 		return IdentityRuntimeAddress{}, "", basementErr
 	}
-}
-
-func readWorkspaceSignInOrigin(workspaceRoot string) string {
-	raw, err := os.ReadFile(filepath.Join(workspaceRoot, "stack-spec.yaml"))
-	if err != nil || len(raw) == 0 || len(raw) > 256<<10 {
-		return ""
-	}
-	var spec struct {
-		Identity struct {
-			SignInOrigin string `yaml:"signInOrigin" json:"signInOrigin"`
-		} `yaml:"identity" json:"identity"`
-	}
-	if err := yaml.Unmarshal(raw, &spec); err != nil {
-		return ""
-	}
-	return strings.TrimSpace(spec.Identity.SignInOrigin)
 }
 
 // readWorkspaceSignInSite compiles the sign-in host a new custody is made for

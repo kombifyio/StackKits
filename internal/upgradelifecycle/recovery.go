@@ -12,10 +12,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/hostconformance"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/ownapplication"
 	"github.com/kombifyio/stackkits/internal/releaseindex"
@@ -73,10 +75,23 @@ type RecoveryOptions struct {
 	// candidate StackSpec before its target runs, so the current StackSpec
 	// is expected to differ.
 	ReplaceAuthority bool
+	// WrittenByTarget reports whether the release being returned wrote the
+	// current StackSpec itself, from the captured one. Its Apply may do that,
+	// and nobody's decision is lost when the captured one comes back.
+	WrittenByTarget func(current, captured []byte) bool
 	// SkipOpenTofuRoots leaves the OpenTofu roots to the caller. The
 	// coordinated rollback restores and converges them per stack, and a
 	// second restore here would overwrite the state its forced apply wrote.
 	SkipOpenTofuRoots bool
+	// KeepOpenTofuState restores the files of every captured OpenTofu root
+	// except its state. After a target Apply the state on disk says what runs,
+	// so the prior release plans its way back from there. The captured state
+	// would name the prior payload already and plan nothing.
+	KeepOpenTofuState bool
+	// BeforeRestore runs once every check of the checkpoint, its release and
+	// its destinations has passed and before the first workspace file changes.
+	// Its error leaves the workspace files as they are.
+	BeforeRestore func(context.Context) error
 	// Attestations verifies the prior release's archive in workspace release
 	// custody. An OpenTofu generation captured from a verified release
 	// recovers on the OpenTofu and provider mirror of that archive, and
@@ -321,14 +336,16 @@ func (store ExecutorStateStore) prepareExecutorStateRecovery(
 	}
 	if !options.ReplaceAuthority {
 		if err := requireExecutorStateRecoveryInputUnchanged(
-			transaction, snapshot.StackSpec, stackSpec, nil,
+			transaction, snapshot.StackSpec, stackSpec, options.WrittenByTarget,
 		); err != nil {
 			return "", nil, err
 		}
 		if snapshot.Inventory != nil {
 			if err := requireExecutorStateRecoveryInputUnchanged(
 				transaction, *snapshot.Inventory, inventory,
-				inventoryEquivalentIgnoringFreeSpace,
+				func(current, captured []byte) bool {
+					return inventoryEquivalentIgnoringFreeSpace(current, captured, measuredInventoryNode(transaction.Name()))
+				},
 			); err != nil {
 				return "", nil, err
 			}
@@ -377,6 +394,11 @@ func (store ExecutorStateStore) prepareExecutorStateRecovery(
 	// function returns before RecoverWith invokes the governed child; that
 	// child must acquire its normal manager admission rather than inherit locks.
 	defer func() { returnErr = errors.Join(returnErr, admission.Close()) }()
+	if options.BeforeRestore != nil {
+		if err := options.BeforeRestore(ctx); err != nil {
+			return "", nil, err
+		}
+	}
 	// Inventory is installed before the StackSpec, which remains the recovery
 	// authority commit point for a workspace that uses both files.
 	if snapshot.Inventory != nil {
@@ -391,7 +413,7 @@ func (store ExecutorStateStore) prepareExecutorStateRecovery(
 	// roots are restored before the StackSpec commit point so the recovered
 	// release plans against the checkpoint's state.
 	if executorStateTargetExecutesOpenTofu(snapshot.GenerationTarget) && !options.SkipOpenTofuRoots {
-		roots, err := restoreExecutorStateOpenTofuRoots(transaction, view, snapshot.RuntimeOpenTofu, snapshot.ID)
+		roots, err := restoreExecutorStateOpenTofuRoots(transaction, view, snapshot.RuntimeOpenTofu, snapshot.ID, options.KeepOpenTofuState)
 		if err != nil {
 			return "", nil, err
 		}
@@ -457,6 +479,58 @@ func requireExecutorStateRecoveryInputUnchanged(
 		)
 	}
 	return nil
+}
+
+// ChangedWorkspaceInput is a StackSpec or Inventory that differs from the
+// snapshot. Data is empty when the file is gone.
+type ChangedWorkspaceInput struct {
+	Path string
+	Data []byte
+}
+
+// ChangedWorkspaceInputs returns the StackSpec and Inventory of the workspace
+// that are no longer those the snapshot captured. It only reads.
+func (store ExecutorStateStore) ChangedWorkspaceInputs(workspaceRoot, snapshotID string) (changed []ChangedWorkspaceInput, returnErr error) {
+	root, err := confinedfs.Open(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, root.Close()) }()
+	transaction, err := root.BeginTransaction()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { returnErr = errors.Join(returnErr, transaction.Close()) }()
+	snapshot, err := store.loadWithTransaction(workspaceRoot, transaction, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	compare := func(blob ExecutorStateBlob, equivalent func(current, captured []byte) bool) error {
+		captured, err := readExecutorStateRecoveryBlob(transaction, blob)
+		if err != nil {
+			return err
+		}
+		if requireExecutorStateRecoveryInputUnchanged(transaction, blob, captured, equivalent) == nil {
+			return nil
+		}
+		current, _, err := transaction.ReadStable(blob.Path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("executor state: read current recovery input %s: %w", blob.ID, err)
+		}
+		changed = append(changed, ChangedWorkspaceInput{Path: blob.Path, Data: current})
+		return nil
+	}
+	if err := compare(snapshot.StackSpec, nil); err != nil {
+		return nil, err
+	}
+	if snapshot.Inventory != nil {
+		if err := compare(*snapshot.Inventory, func(current, captured []byte) bool {
+			return inventoryEquivalentIgnoringFreeSpace(current, captured, measuredInventoryNode(workspaceRoot))
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return changed, nil
 }
 
 func materializeExecutorStateRecoveryExecutable(
@@ -614,11 +688,14 @@ func (store ExecutorStateStore) LoadRollbackCustody(
 
 // inventoryEquivalentIgnoringFreeSpace reports whether two Inventory
 // documents carry the same operator authority. Every lifecycle command
-// re-attests each node's measured storageCapacity.freeGiB into the workspace
-// file (YAML), while the checkpoint seals the stable projection the current
-// plan was generated from (JSON). Neither the encoding nor that measured
-// sample is operator authority; every other field must be identical.
-func inventoryEquivalentIgnoringFreeSpace(current, captured []byte) bool {
+// re-attests the measured facts of the node it runs on into the workspace file
+// (YAML), while the checkpoint seals the stable projection the current plan was
+// generated from (JSON). That projection names every top-level collection, also
+// an empty one. On measuredNode the closed list of facts StackKits measures may
+// therefore differ, for example after a restart with a new address. Neither
+// that, nor the encoding, nor the measured storageCapacity.freeGiB is operator
+// authority; every other added, changed or removed value is an owner's edit.
+func inventoryEquivalentIgnoringFreeSpace(current, captured []byte, measuredNode string) bool {
 	normalize := func(raw []byte) (any, bool) {
 		var decoded any
 		if err := yaml.Unmarshal(raw, &decoded); err != nil {
@@ -631,6 +708,11 @@ func inventoryEquivalentIgnoringFreeSpace(current, captured []byte) bool {
 		var document map[string]any
 		if err := json.Unmarshal(encoded, &document); err != nil || document == nil {
 			return nil, false
+		}
+		for key, value := range document {
+			if collection, ok := value.(map[string]any); ok && len(collection) == 0 {
+				delete(document, key)
+			}
 		}
 		if nodes, ok := document["nodes"].(map[string]any); ok {
 			for _, node := range nodes {
@@ -648,7 +730,36 @@ func inventoryEquivalentIgnoringFreeSpace(current, captured []byte) bool {
 		return false
 	}
 	right, ok := normalize(captured)
-	return ok && reflect.DeepEqual(left, right)
+	if !ok {
+		return false
+	}
+	currentDocument, capturedDocument := left.(map[string]any), right.(map[string]any)
+	currentNodes, _ := currentDocument["nodes"].(map[string]any)
+	capturedNodes, _ := capturedDocument["nodes"].(map[string]any)
+	if measuredNode == "" && len(capturedNodes) == 1 {
+		for node := range capturedNodes {
+			measuredNode = node
+		}
+	}
+	measured, isNode := currentNodes[measuredNode].(map[string]any)
+	recorded, wasNode := capturedNodes[measuredNode].(map[string]any)
+	if isNode && wasNode {
+		if !hostconformance.OnlyMeasuredFactsDiffer(measured, recorded) {
+			return false
+		}
+		currentNodes[measuredNode] = recorded
+	}
+	return reflect.DeepEqual(currentDocument, capturedDocument)
+}
+
+// measuredInventoryNode is the node whose facts the commands on this server
+// measure, or "" when no owner binding names it.
+func measuredInventoryNode(workspaceRoot string) string {
+	custody, err := localevidence.LoadOwnerCustody(workspaceRoot)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(custody.Binding.NodeRef)
 }
 
 // PrepareRollbackRecreatedRoots is the checkpoint-to-current-executor handoff

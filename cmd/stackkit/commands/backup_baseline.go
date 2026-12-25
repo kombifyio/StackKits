@@ -168,7 +168,14 @@ func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
 		// release. The upgrade itself ensures the backup through the installed one.
 		return
 	}
-	result, err := ensureBackupBaseline(ctx, workspace)
+	// The timer of the backup set up earlier may run a backup right now. It is
+	// no reason to tell the owner that this server has none.
+	var result backupBaselineResult
+	wait := automaticOwnerSetupLockWait
+	err := waitForNodeWriter(ctx, "the local backup", &wait, func() (err error) {
+		result, err = ensureBackupBaseline(ctx, workspace)
+		return err
+	})
 	reportBackupBaseline(result, err)
 }
 
@@ -178,7 +185,8 @@ func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
 // upgraded homelab, so only a running command of the target release can bind
 // it. A command of the previous release cannot read the new generation: the
 // upgrade names the steps that update it and start the backup instead. A
-// failure is reported and the next Apply or timer run tries again.
+// failure is reported and the next Apply or timer run tries again. A change
+// taken back needs the same, because its rollback applied anew.
 func ensureBackupAfterUpgrade(ctx context.Context, workspace, target string) {
 	if !runningRelease(target) {
 		return

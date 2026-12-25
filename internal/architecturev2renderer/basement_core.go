@@ -218,8 +218,9 @@ services:
       - traefik.http.routers.pocketid.tls=true
       - traefik.http.routers.pocketid.tls.certresolver=` + basementCoreRouteCertResolver + `
       - traefik.http.routers.pocketid.middlewares=stackkit-passkey-guard@docker
-      # The sign-in surface on the remote listener; the Access Gate keeps
-      # the identity administration on this host LAN-bound.
+      # The sign-in surface on the remote listener; for the identity
+      # administration on this host the Access Gate asks for the browser
+      # session or proof of an Owner's or admin's device.
       - traefik.http.routers.pocketid-remote.rule=Host(` + "`id.{{STACKKIT_DOMAIN}}`" + `)
       - traefik.http.routers.pocketid-remote.entrypoints=remote
       - traefik.http.routers.pocketid-remote.middlewares=stackkit-passkey-guard@docker
@@ -378,7 +379,7 @@ services:
       - /bin/sh
       - -ec
       - |
-        printf '%s\n' '<!doctype html><title>StackKit Basement Hub</title><h1>StackKit Basement</h1><p>Adding a phone or laptop? Public-domain and kombify.me names use this HTTPS Hub directly without custom DNS or CA setup; enroll each device at <a href="/device/">/device/</a> to reach private apps. For explicit local-only home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions.</p><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}">PocketID</a></li><li><a href="https://auth.{{STACKKIT_DOMAIN}}">TinyAuth</a></li></ul>' > /usr/share/nginx/html/index.html
+        printf '%s\n' '<!doctype html><title>StackKit Basement Hub</title><h1>StackKit Basement</h1><p>Adding a phone or laptop? Public-domain and kombify.me names use this HTTPS Hub directly without custom DNS or CA setup; enroll each device at <a href="/device/">/device/</a> to reach private apps. For explicit local-only home names, <a href="/device/setup">open second-device setup</a> for the LAN address and DNS/CA instructions.</p><ul><li><a href="https://id.{{STACKKIT_DOMAIN}}/settings/admin/users">People and groups</a></li></ul>' > /usr/share/nginx/html/index.html
         printf '%s\n' '{"status":"ok","service":"basement-hub"}' > /usr/share/nginx/html/healthz
         printf '%s\n' '{"apiVersion":"stackkit.service-verification/v1","status":"pending","authority":"stackkit verify"}' > /usr/share/nginx/html/verification
         exec nginx -g 'daemon off;'
@@ -389,6 +390,12 @@ services:
       - traefik.http.routers.hub.tls=true
       - traefik.http.routers.hub.tls.certresolver=` + basementCoreRouteCertResolver + `
       - traefik.http.routers.hub.middlewares=stackkit-access-gate-lan@docker,stackkit-forward-auth@docker
+      # Server administration away from home: the Access Gate of the remote
+      # entrypoint asks for the same person, device and group.
+      - traefik.http.routers.hub-remote.rule=Host(` + "`base.{{STACKKIT_DOMAIN}}`" + `)
+      - traefik.http.routers.hub-remote.entrypoints=remote
+      - traefik.http.routers.hub-remote.service=hub
+      - io.stackkit.remote-listener=true
       - traefik.http.services.hub.loadbalancer.server.port=80
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz | grep '\"status\":\"ok\"'"]

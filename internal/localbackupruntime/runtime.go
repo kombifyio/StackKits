@@ -232,37 +232,44 @@ func (r *Runtime) Status(ctx context.Context, scope backuplifecycle.RepositorySc
 }
 
 func (r *Runtime) LookupSnapshot(ctx context.Context, request backuplifecycle.RepositorySnapshotRequest) (backuplifecycle.RepositorySnapshotReceipt, bool, error) {
+	receipt, _, found, err := r.LookupSnapshotSize(ctx, request)
+	return receipt, found, err
+}
+
+// LookupSnapshotSize is LookupSnapshot together with what a restore of that
+// snapshot writes, read from the same manifest.
+func (r *Runtime) LookupSnapshotSize(ctx context.Context, request backuplifecycle.RepositorySnapshotRequest) (backuplifecycle.RepositorySnapshotReceipt, *backuplifecycle.RestoredSize, bool, error) {
 	if err := r.ready(ctx); err != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, err
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, err
 	}
 	engineRequest, err := r.snapshotRequest(request)
 	if err != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, err
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, err
 	}
 	policy, err := r.sourcePolicy(ctx, request.OwnerRef, request.AuthorityRef, request.Lineage, r.sourceProjection())
 	if err != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, err
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, err
 	}
 	if !policy.Exact {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, errors.New("localbackupruntime: snapshot denied because the effective Kopia policy has drifted")
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, errors.New("localbackupruntime: snapshot denied because the effective Kopia policy has drifted")
 	}
 	secret, err := r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.Lineage)
 	if err != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, fmt.Errorf("localbackupruntime: load backup custody for snapshot lookup: %w", err)
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, fmt.Errorf("localbackupruntime: load backup custody for snapshot lookup: %w", err)
 	}
 	snapshot, found, engineErr := r.newEngine().FindSnapshot(ctx, engineRequest, secret)
 	backupcustody.Clear(secret)
 	if engineErr != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, snapshotFailure("localbackupruntime: snapshot lookup failed", engineErr)
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, snapshotFailure("localbackupruntime: snapshot lookup failed", engineErr)
 	}
 	if !found {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, nil
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, nil
 	}
 	receipt, err := snapshotReceipt(request, engineRequest, snapshot)
 	if err != nil {
-		return backuplifecycle.RepositorySnapshotReceipt{}, false, err
+		return backuplifecycle.RepositorySnapshotReceipt{}, nil, false, err
 	}
-	return receipt, true, nil
+	return receipt, restoredSize(snapshot), true, nil
 }
 
 func (r *Runtime) CreateSnapshot(ctx context.Context, request backuplifecycle.RepositorySnapshotRequest) (backuplifecycle.RepositorySnapshotReceipt, error) {
@@ -1012,68 +1019,9 @@ func (r *Runtime) RestoreSnapshot(
 	ctx context.Context,
 	request backuplifecycle.RepositoryRestoreRequest,
 ) (backuplifecycle.RepositoryRestoreReceipt, error) {
-	if err := r.ready(ctx); err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, err
-	}
-	if err := r.validateAuthority(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage); err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, err
-	}
-	currentSourceDigest, err := localbackuppolicy.SourceDigest(r.sourceProjection())
-	if err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, fmt.Errorf("localbackupruntime: digest held restore source: %w", err)
-	}
-	if request.SnapshotSourceDigest != currentSourceDigest {
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: snapshot volume selection differs from the held Plan policy")
-	}
-	if request.RepositoryID != r.repositoryID() ||
-		request.SnapshotAnchorID == "" ||
-		request.SnapshotRequest.RepositoryID != r.repositoryID() ||
-		request.SnapshotReceipt.RepositoryID != r.repositoryID() ||
-		request.SnapshotReceipt.SnapshotID == "" ||
-		request.SnapshotReceipt.RequestDigest != backuplifecycle.RepositorySnapshotRequestDigest(request.SnapshotRequest) ||
-		request.OperationID == "" ||
-		request.StagingPath != backuplifecycle.RestoreStagingPath(request.OperationID) {
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: restore request differs from the fixed owner-authorized staging contract")
-	}
-	engineSnapshotRequest, err := r.historicalSnapshotRequest(request.SnapshotRequest)
+	snapshot, err := r.observeRestoreSnapshot(ctx, request)
 	if err != nil {
 		return backuplifecycle.RepositoryRestoreReceipt{}, err
-	}
-	policy, err := r.sourcePolicy(
-		ctx,
-		request.OwnerRef,
-		request.AuthorityRef,
-		request.AuthorizationLineage,
-		r.sourceProjection(),
-	)
-	if err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, err
-	}
-	if !policy.Exact {
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: restore denied because the effective Kopia policy has drifted")
-	}
-
-	secret, err := r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage)
-	if err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, fmt.Errorf("localbackupruntime: load backup custody for restore lookup: %w", err)
-	}
-	snapshot, found, engineErr := r.newEngine().FindSnapshot(ctx, engineSnapshotRequest, secret)
-	backupcustody.Clear(secret)
-	if engineErr != nil {
-		if diagnostic, safe := backupexec.SafeDiagnostic(engineErr); safe {
-			return backuplifecycle.RepositoryRestoreReceipt{}, fmt.Errorf("localbackupruntime: exact restore snapshot lookup failed: %s", diagnostic)
-		}
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: exact restore snapshot lookup failed")
-	}
-	if !found {
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: selected restore snapshot is absent from the governed repository")
-	}
-	observedReceipt, err := snapshotReceipt(request.SnapshotRequest, engineSnapshotRequest, snapshot)
-	if err != nil {
-		return backuplifecycle.RepositoryRestoreReceipt{}, err
-	}
-	if !reflect.DeepEqual(observedReceipt, request.SnapshotReceipt) {
-		return backuplifecycle.RepositoryRestoreReceipt{}, errors.New("localbackupruntime: selected repository snapshot differs from its owner-signed anchor receipt")
 	}
 
 	engineRestore := backupexec.RestoreRequest{
@@ -1084,7 +1032,7 @@ func (r *Runtime) RestoreSnapshot(
 	if len(snapshot.Members) > 0 {
 		engineRestore.Snapshot = &snapshot
 	}
-	secret, err = r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage)
+	secret, err := r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage)
 	if err != nil {
 		return backuplifecycle.RepositoryRestoreReceipt{}, fmt.Errorf("localbackupruntime: load backup custody for restore staging: %w", err)
 	}
@@ -1113,6 +1061,78 @@ func (r *Runtime) RestoreSnapshot(
 		RepositoryContentVerified: true,
 		CompletedAt:               time.Now().UTC(),
 	}, nil
+}
+
+// observeRestoreSnapshot proves that a restore request still names one snapshot
+// of the governed repository and returns it as the repository holds it.
+func (r *Runtime) observeRestoreSnapshot(
+	ctx context.Context,
+	request backuplifecycle.RepositoryRestoreRequest,
+) (backupexec.Snapshot, error) {
+	if err := r.ready(ctx); err != nil {
+		return backupexec.Snapshot{}, err
+	}
+	if err := r.validateAuthority(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage); err != nil {
+		return backupexec.Snapshot{}, err
+	}
+	currentSourceDigest, err := localbackuppolicy.SourceDigest(r.sourceProjection())
+	if err != nil {
+		return backupexec.Snapshot{}, fmt.Errorf("localbackupruntime: digest held restore source: %w", err)
+	}
+	if request.SnapshotSourceDigest != currentSourceDigest {
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: snapshot volume selection differs from the held Plan policy")
+	}
+	if request.RepositoryID != r.repositoryID() ||
+		request.SnapshotAnchorID == "" ||
+		request.SnapshotRequest.RepositoryID != r.repositoryID() ||
+		request.SnapshotReceipt.RepositoryID != r.repositoryID() ||
+		request.SnapshotReceipt.SnapshotID == "" ||
+		request.SnapshotReceipt.RequestDigest != backuplifecycle.RepositorySnapshotRequestDigest(request.SnapshotRequest) ||
+		request.OperationID == "" ||
+		request.StagingPath != backuplifecycle.RestoreStagingPath(request.OperationID) {
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: restore request differs from the fixed owner-authorized staging contract")
+	}
+	engineSnapshotRequest, err := r.historicalSnapshotRequest(request.SnapshotRequest)
+	if err != nil {
+		return backupexec.Snapshot{}, err
+	}
+	policy, err := r.sourcePolicy(
+		ctx,
+		request.OwnerRef,
+		request.AuthorityRef,
+		request.AuthorizationLineage,
+		r.sourceProjection(),
+	)
+	if err != nil {
+		return backupexec.Snapshot{}, err
+	}
+	if !policy.Exact {
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: restore denied because the effective Kopia policy has drifted")
+	}
+
+	secret, err := r.loadAuthorizedSecret(request.OwnerRef, request.AuthorityRef, request.AuthorizationLineage)
+	if err != nil {
+		return backupexec.Snapshot{}, fmt.Errorf("localbackupruntime: load backup custody for restore lookup: %w", err)
+	}
+	snapshot, found, engineErr := r.newEngine().FindSnapshot(ctx, engineSnapshotRequest, secret)
+	backupcustody.Clear(secret)
+	if engineErr != nil {
+		if diagnostic, safe := backupexec.SafeDiagnostic(engineErr); safe {
+			return backupexec.Snapshot{}, fmt.Errorf("localbackupruntime: exact restore snapshot lookup failed: %s", diagnostic)
+		}
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: exact restore snapshot lookup failed")
+	}
+	if !found {
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: selected restore snapshot is absent from the governed repository")
+	}
+	observedReceipt, err := snapshotReceipt(request.SnapshotRequest, engineSnapshotRequest, snapshot)
+	if err != nil {
+		return backupexec.Snapshot{}, err
+	}
+	if !reflect.DeepEqual(observedReceipt, request.SnapshotReceipt) {
+		return backupexec.Snapshot{}, errors.New("localbackupruntime: selected repository snapshot differs from its owner-signed anchor receipt")
+	}
+	return snapshot, nil
 }
 
 func (r *Runtime) snapshotRequest(request backuplifecycle.RepositorySnapshotRequest) (backupexec.SnapshotRequest, error) {

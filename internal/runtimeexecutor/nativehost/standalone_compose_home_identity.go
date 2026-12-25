@@ -293,12 +293,7 @@ func applyPocketIDClientEnvironment(
 		configFiles[rel] = []byte(value)
 		service.Volumes = append(service.Volumes, "./"+rel+":"+configuration.Target+":ro")
 		digest := sha256.Sum256([]byte(configuration.Target + "\x00" + value))
-		label := "sha256:" + hex.EncodeToString(digest[:])
-		if existing := service.Labels["io.stackkit.config-digest"]; existing != "" {
-			combined := sha256.Sum256([]byte(existing + "\x00" + label))
-			label = "sha256:" + hex.EncodeToString(combined[:])
-		}
-		service.Labels["io.stackkit.config-digest"] = label
+		addServiceConfigDigest(service, "sha256:"+hex.EncodeToString(digest[:]))
 	}
 	return nil
 }

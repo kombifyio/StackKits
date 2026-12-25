@@ -30,6 +30,7 @@ type renderPlan struct {
 	networkSubdomainPrefix string
 	networkOwnedZones      []string
 	signInHost             string
+	homeOnly               bool
 	modules                []renderModule
 	artifacts              map[string]artifactContract
 	bindings               map[instanceOutputKey]outputBinding

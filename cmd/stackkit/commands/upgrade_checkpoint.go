@@ -292,9 +292,11 @@ func createPublicUpgradeSnapshot(
 	var anchor backuplifecycle.SnapshotAnchor
 	err = withGameServersHeld(ctx, authority.WorkspaceRoot, false, func() error {
 		var runErr error
-		anchor, runErr = service.Run(
-			snapshotContext, publicUpgradeSnapshotInput(authority, publicUpgradeSnapshotPrefix+operationID),
-		)
+		anchor, runErr = snapshotAfterRestoreDrills(ctx, authority, func() (backuplifecycle.SnapshotAnchor, error) {
+			return service.Run(
+				snapshotContext, publicUpgradeSnapshotInput(authority, publicUpgradeSnapshotPrefix+operationID),
+			)
+		})
 		return runErr
 	})
 	cancelSnapshot()

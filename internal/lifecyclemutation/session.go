@@ -235,7 +235,7 @@ func (session *Session) transitionWithUpgradeData(
 		return errors.New("upgrade data activation state must use its transition API")
 	}
 	if session.record.Kind == KindUpgrade && upgradeDataActivation == nil &&
-		upgradeDataActivationPhase(next) && next != PhaseRollbackSucceeded {
+		upgradeDataActivationPhase(next) {
 		return errors.New("upgrade data activation phase requires its transition API")
 	}
 	if upgradeDataActivation != nil && join != nil {

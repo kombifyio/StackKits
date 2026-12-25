@@ -2,8 +2,6 @@ package auth
 
 import (
 	"crypto/ed25519"
-	"crypto/hmac"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -11,24 +9,23 @@ import (
 	"time"
 )
 
+// clockSkewTolerance is the accepted difference between the caller's and this
+// server's clock when iat is checked, as in go-common servicecall.
+const clockSkewTolerance = 30 * time.Second
+
 // VerifyOptions configures service-auth JWT verification for inbound calls.
 type VerifyOptions struct {
 	Target         string
-	Secrets        []string
 	AllowedCallers []string
 	Now            func() time.Time
-	Leeway         time.Duration
 	// CallerPublicKeys verifies EdDSA tokens by kid; each key speaks only for
 	// its bound caller service (SERVICE_AUTH_ED25519_PUBLIC_KEYS).
 	CallerPublicKeys map[string]CallerPublicKey
-	// RequireEd25519 rejects HS256 tokens (SERVICE_AUTH_REQUIRE_ED25519).
-	RequireEd25519 bool
 }
 
 // VerifyServiceToken verifies a service-auth JWT minted by
 // SignServiceTokenEd25519 or kombify-go-common/servicecall.IssueToken: EdDSA
-// against the caller-bound public keys, HS256 against the shared secrets
-// unless RequireEd25519 is set.
+// against the caller-bound public keys, and nothing else.
 func VerifyServiceToken(token string, opts VerifyOptions) (*Claims, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
@@ -44,22 +41,13 @@ func VerifyServiceToken(token string, opts VerifyOptions) (*Claims, error) {
 		return nil, fmt.Errorf("auth: malformed service-auth token")
 	}
 
-	alg, kid, err := verifyJWTHeader(parts[0])
+	kid, err := verifyJWTHeader(parts[0])
 	if err != nil {
 		return nil, err
 	}
-	var keyService string
-	switch {
-	case alg == "EdDSA":
-		if keyService, err = verifyEd25519Signature(parts[0]+"."+parts[1], parts[2], kid, opts.CallerPublicKeys); err != nil {
-			return nil, err
-		}
-	case opts.RequireEd25519:
-		return nil, fmt.Errorf("auth: HS256 service-auth token rejected, Ed25519 is required")
-	default:
-		if err := verifyJWTSignature(parts[0]+"."+parts[1], parts[2], opts.Secrets); err != nil {
-			return nil, err
-		}
+	keyService, err := verifyEd25519Signature(parts[0]+"."+parts[1], parts[2], kid, opts.CallerPublicKeys)
+	if err != nil {
+		return nil, err
 	}
 
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
@@ -81,8 +69,8 @@ func VerifyServiceToken(token string, opts VerifyOptions) (*Claims, error) {
 	if claims.Svc == "" {
 		return nil, fmt.Errorf("auth: caller service claim is empty")
 	}
-	// The key, not the claim, names an EdDSA caller.
-	if keyService != "" && !strings.EqualFold(claims.Svc, keyService) {
+	// The key, not the claim, names the caller.
+	if !strings.EqualFold(claims.Svc, keyService) {
 		return nil, fmt.Errorf("auth: signing key belongs to %q, not %q", keyService, claims.Svc)
 	}
 	if claims.Iss != "kombify-"+claims.Svc {
@@ -96,19 +84,30 @@ func VerifyServiceToken(token string, opts VerifyOptions) (*Claims, error) {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
-	leeway := opts.Leeway
-	if leeway <= 0 {
-		leeway = 30 * time.Second
-	}
-	now := nowFn()
-	if claims.Exp <= now.Add(-leeway).Unix() {
-		return nil, fmt.Errorf("auth: service-auth token expired")
-	}
-	if claims.Iat > now.Add(leeway).Unix() {
-		return nil, fmt.Errorf("auth: service-auth token issued in the future")
+	if err := validateLifetime(claims, nowFn()); err != nil {
+		return nil, err
 	}
 
 	return &claims, nil
+}
+
+// validateLifetime applies the limits of go-common validateClaims: exp and iat
+// are required, exp is after iat and at most DefaultTokenTTL later, so a key
+// holder cannot mint a token that stays valid.
+func validateLifetime(claims Claims, now time.Time) error {
+	if claims.Exp <= 0 || claims.Iat <= 0 {
+		return fmt.Errorf("auth: service-auth token needs exp and iat")
+	}
+	if claims.Exp <= claims.Iat || claims.Exp-claims.Iat > int64(DefaultTokenTTL/time.Second) {
+		return fmt.Errorf("auth: service-auth token lifetime must be positive and at most %s", DefaultTokenTTL)
+	}
+	if now.Unix() > claims.Exp {
+		return fmt.Errorf("auth: service-auth token expired")
+	}
+	if claims.Iat > now.Add(clockSkewTolerance).Unix() {
+		return fmt.Errorf("auth: service-auth token issued in the future")
+	}
+	return nil
 }
 
 func rejectRoleAssertion(payload []byte) error {
@@ -131,10 +130,10 @@ func rejectRoleAssertion(payload []byte) error {
 	return nil
 }
 
-func verifyJWTHeader(encoded string) (alg, kid string, err error) {
+func verifyJWTHeader(encoded string) (kid string, err error) {
 	raw, err := base64.RawURLEncoding.DecodeString(encoded)
 	if err != nil {
-		return "", "", fmt.Errorf("auth: decode header: %w", err)
+		return "", fmt.Errorf("auth: decode header: %w", err)
 	}
 	var header struct {
 		Alg string `json:"alg"`
@@ -142,12 +141,12 @@ func verifyJWTHeader(encoded string) (alg, kid string, err error) {
 		Typ string `json:"typ"`
 	}
 	if err := json.Unmarshal(raw, &header); err != nil {
-		return "", "", fmt.Errorf("auth: decode header: %w", err)
+		return "", fmt.Errorf("auth: decode header: %w", err)
 	}
-	if (header.Alg != "HS256" && header.Alg != "EdDSA") || header.Typ != "JWT" {
-		return "", "", fmt.Errorf("auth: unsupported JWT header")
+	if header.Alg != "EdDSA" || header.Typ != "JWT" {
+		return "", fmt.Errorf("auth: unsupported JWT header")
 	}
-	return header.Alg, header.Kid, nil
+	return header.Kid, nil
 }
 
 // verifyEd25519Signature checks an EdDSA signature against the key named by
@@ -167,29 +166,7 @@ func verifyEd25519Signature(signingInput, encodedSig, kid string, keys map[strin
 	return caller.Service, nil
 }
 
-func verifyJWTSignature(signingInput, encodedSig string, secrets []string) error {
-	got, err := base64.RawURLEncoding.DecodeString(encodedSig)
-	if err != nil {
-		return fmt.Errorf("auth: decode signature: %w", err)
-	}
-	for _, secret := range secrets {
-		secret = strings.TrimSpace(secret)
-		if secret == "" {
-			continue
-		}
-		mac := hmac.New(sha256.New, []byte(secret))
-		mac.Write([]byte(signingInput))
-		if hmac.Equal(got, mac.Sum(nil)) {
-			return nil
-		}
-	}
-	return fmt.Errorf("auth: invalid service-auth signature")
-}
-
 func callerAllowed(caller string, allowed []string) bool {
-	if len(allowed) == 0 {
-		return true
-	}
 	for _, candidate := range allowed {
 		if strings.TrimSpace(candidate) == caller {
 			return true

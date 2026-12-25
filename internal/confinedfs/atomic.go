@@ -39,6 +39,17 @@ func (v View) WriteAtomic0644(relative string, data []byte) (result AtomicWriteR
 	return v.writeAtomic(relative, data, true, 0o644)
 }
 
+// ReplaceAtomic replaces an existing file as WriteAtomic0600 does and keeps its
+// permissions and, when root writes, its owner. It is for a file the person
+// owns and edits, which a command run through sudo must not take away.
+func (v View) ReplaceAtomic(relative string, data []byte) (AtomicWriteResult, error) {
+	existing, err := v.Lstat(relative)
+	if err != nil {
+		return AtomicWriteResult{}, err
+	}
+	return v.writeAtomicOwned(relative, data, true, existing.Mode().Perm(), existing)
+}
+
 // WriteAtomic0600NoReplace publishes a fully written 0600 file through a
 // same-parent hard link. The link is the atomic commit point and fails if the
 // destination appeared concurrently; an existing file is never replaced.
@@ -46,7 +57,11 @@ func (v View) WriteAtomic0600NoReplace(relative string, data []byte) (result Ato
 	return v.writeAtomic(relative, data, false, 0o600)
 }
 
-func (v View) writeAtomic(relative string, data []byte, replace bool, mode os.FileMode) (result AtomicWriteResult, returnErr error) {
+func (v View) writeAtomic(relative string, data []byte, replace bool, mode os.FileMode) (AtomicWriteResult, error) {
+	return v.writeAtomicOwned(relative, data, replace, mode, nil)
+}
+
+func (v View) writeAtomicOwned(relative string, data []byte, replace bool, mode os.FileMode, owner os.FileInfo) (result AtomicWriteResult, returnErr error) {
 	full, release, err := v.begin("atomic-write", relative, false)
 	if err != nil {
 		return result, err
@@ -78,6 +93,11 @@ func (v View) writeAtomic(relative string, data []byte, replace bool, mode os.Fi
 	// A failed write deliberately preserves the unpredictable 0600 temporary
 	// name. Portable deletion by identity is unavailable; recovery owns it.
 	defer func() { _ = temporary.Close() }()
+	if owner != nil {
+		if err := keepOwner(temporary, owner); err != nil {
+			return result, wrap(ErrIO, "atomic-write", full, "keep the owner of the replaced file", err)
+		}
+	}
 	openedInfo, permissionsVerified, err := writeSyncCloseTemporary(path.Join(parent, temporaryName), temporary, data, mode)
 	if err != nil {
 		return result, err

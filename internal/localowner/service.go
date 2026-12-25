@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -375,6 +376,10 @@ var errPocketIDRuntimeLost = errors.New("localowner: PocketID no longer holds th
 // that as work to redo rather than as a reason to refuse, so re-running an
 // install rebuilds the owner from the custody that survived on disk.
 func (s *Service) Realize(ctx context.Context) (Result, error) {
+	// An open domain change owns the custody until it is finished.
+	if err := RequireNoOpenDomainChange(s.workspaceRoot); err != nil {
+		return Result{}, err
+	}
 	// A resumed route transition must never reach owner/client recreation.
 	owner, client, err := s.ready(ctx)
 	if err != nil {
@@ -385,6 +390,9 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 			return Result{}, localevidence.CloudSessionRoutingDiagnostic(errors.New("cloud_session_transition_pending: resume stackkit address session-zone with the original zone"))
 		}
 		binding, err := s.Verify(ctx)
+		if err == nil {
+			s.recordConfirmedOwnerEmail(ctx, client, owner, binding.PocketIDSubject)
+		}
 		return Result{Binding: binding}, err
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return Result{}, err
@@ -399,6 +407,7 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	case loadErr == nil:
 		result, realizeErr := s.realizeBoundOwner(ctx, client, owner, recorded)
 		if realizeErr == nil {
+			s.recordConfirmedOwnerEmail(ctx, client, owner, recorded.PocketIDSubject)
 			return result, nil
 		}
 		if !errors.Is(realizeErr, errPocketIDRuntimeLost) {
@@ -461,7 +470,7 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	if err := validatePocketIDOwner(owner, *readback); err != nil {
 		return Result{}, err
 	}
-	if err := s.ensureTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
+	if err := s.realizeTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
 		return Result{}, err
 	}
 	token, err := passkeylink.Issue(ctx, s.workspaceRoot, client, subject, ownerEnrollmentTTL)
@@ -498,6 +507,7 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 		return Result{}, err
 	}
+	s.recordConfirmedOwnerEmail(ctx, client, owner, subject)
 	return Result{Binding: binding, EnrollmentPath: enrollmentPath}, nil
 }
 
@@ -518,7 +528,7 @@ func (s *Service) realizeBoundOwner(
 	if err != nil {
 		return Result{}, err
 	}
-	if err := s.ensureTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
+	if err := s.realizeTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
 		return Result{}, err
 	}
 	// Households that predate per-app grants keep their access: the open group
@@ -578,6 +588,71 @@ func (s *Service) verifyBoundOwnerRuntime(
 		return err
 	}
 	return s.verifyTinyAuthPocketIDBindingPolicy(ctx, client, owner, groupIDs, requirePKCE)
+}
+
+// realizeTinyAuthPocketIDBinding is ensureTinyAuthPocketIDBinding for a
+// rollout, which recreates TinyAuth afterwards and may therefore renew its
+// credential. Without a record that verifies nobody holds a usable secret, and
+// damaged custody never blocks the rollout for good: a client this home's own
+// Pocket ID still has goes with every secret it had, what is left of the
+// custody is discarded, and both are made again. Pocket ID has accepted this
+// home's admin key and holds its exact owner by then. Custody that verifies but
+// is not private gets its mode back and keeps the client. Custody of another
+// owner, another account or a joined server is refused and stays.
+func (s *Service) realizeTinyAuthPocketIDBinding(
+	ctx context.Context,
+	client pocketIDOwnerClient,
+	owner localevidence.OwnerCustody,
+	groupIDs []string,
+) error {
+	if err := localevidence.RemoveTinyAuthPocketIDStaging(s.workspaceRoot); err != nil {
+		return err
+	}
+	_, loadErr := localevidence.LoadBasementTinyAuthPocketIDBinding(s.workspaceRoot)
+	if errors.Is(loadErr, localevidence.ErrTinyAuthCustodyNotPrivate) {
+		slog.Warn("the sign-in custody was readable for other accounts; its mode is 0600 again and the client is kept", "client", localevidence.TinyAuthPocketIDClientID)
+		if err := localevidence.MakeBasementTinyAuthPocketIDBindingPrivate(s.workspaceRoot); err != nil {
+			return err
+		}
+	}
+	damaged := errors.Is(loadErr, localevidence.ErrTinyAuthCustodyDamaged)
+	if damaged || errors.Is(loadErr, localevidence.ErrTinyAuthPocketIDBindingMissing) {
+		if damaged {
+			slog.Warn("the damaged sign-in custody is discarded", "client", localevidence.TinyAuthPocketIDClientID, "reason", loadErr)
+		}
+		if err := removeUnusableTinyAuthClient(ctx, client, localevidence.TinyAuthPocketIDClientID); err != nil {
+			return err
+		}
+		if err := localevidence.DiscardBasementTinyAuthPocketIDBinding(s.workspaceRoot); err != nil {
+			return err
+		}
+	}
+	// A domain change that ended while Pocket ID did not answer left it the
+	// address of the other domain. What this cannot settle is refused below.
+	_ = s.settlePendingCallback(ctx)
+	if err := s.ensureTinyAuthPocketIDBinding(ctx, client, owner, groupIDs); err != nil {
+		return err
+	}
+	return s.removeWorkspaceFile(pendingCallbackPath)
+}
+
+// removeUnusableTinyAuthClient deletes a client whose secret this home holds no
+// verified copy of, so that none of its secrets stays valid.
+func removeUnusableTinyAuthClient(ctx context.Context, client pocketIDOwnerClient, clientID string) error {
+	if _, err := client.GetOIDCClient(ctx, clientID); errors.Is(err, pocketid.ErrNotFound) {
+		return nil
+	} else if err != nil {
+		return errors.New("localowner: Pocket ID TinyAuth client readback failed")
+	}
+	remover, ok := client.(oidcClientRemover)
+	if !ok {
+		return errors.New("localowner: Pocket ID cannot remove a TinyAuth client without a usable secret")
+	}
+	slog.Warn("a TinyAuth sign-in client without a usable secret is removed from Pocket ID and registered again", "client", clientID)
+	if err := remover.DeleteOIDCClient(ctx, clientID); err != nil {
+		return errors.New("localowner: Pocket ID did not remove a TinyAuth client without a usable secret")
+	}
+	return nil
 }
 
 func (s *Service) ensureTinyAuthPocketIDBinding(
@@ -728,7 +803,10 @@ func ownerMembershipGroupIDs(ctx context.Context, client pocketIDOwnerClient) ([
 	result := make([]string, 0, 2)
 	for _, name := range []string{"admins", "owners"} {
 		id, err := client.GetGroupIDByName(ctx, name)
-		if err != nil || strings.TrimSpace(id) == "" {
+		if err != nil {
+			return nil, errors.New("localowner: PocketID did not answer the question for its groups; try again when the server is less busy")
+		}
+		if strings.TrimSpace(id) == "" {
 			return nil, errors.New("localowner: required PocketID group is missing")
 		}
 		result = append(result, id)
@@ -741,7 +819,10 @@ func exactRequiredGroupIDs(ctx context.Context, client pocketIDOwnerClient) ([]s
 	result := make([]string, 0, 3)
 	for _, name := range []string{"admins", "owners", "household"} {
 		id, err := client.GetGroupIDByName(ctx, name)
-		if err != nil || strings.TrimSpace(id) == "" {
+		if err != nil {
+			return nil, errors.New("localowner: PocketID did not answer the question for its groups; try again when the server is less busy")
+		}
+		if strings.TrimSpace(id) == "" {
 			return nil, errors.New("localowner: required PocketID group is missing")
 		}
 		result = append(result, id)

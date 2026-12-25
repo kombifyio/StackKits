@@ -142,3 +142,18 @@ func defaultMemberRemovalPlacement(workspace string, options *architectureV2Exec
 	options.localSiteRef, options.localNodeRef, options.localChannelRef = custody.Binding.SiteRef, custody.Binding.NodeRef, custody.Binding.ChannelRef
 	return nil
 }
+
+// defaultOwnerRemovalPlacement names the server the homelab's Owner custody
+// belongs to when the person named none, the way Apply does: an application is
+// removed on the server the command runs on.
+func defaultOwnerRemovalPlacement(workspace string, options *architectureV2ExecutionCLIOptions) error {
+	if options.localSiteRef != "" || options.localNodeRef != "" || options.localChannelRef != "" {
+		return nil
+	}
+	owner, err := localevidence.LoadOwnerCustody(workspace)
+	if err != nil {
+		return err
+	}
+	options.localSiteRef, options.localNodeRef, options.localChannelRef = owner.Binding.SiteRef, owner.Binding.NodeRef, owner.Binding.ChannelRef
+	return nil
+}

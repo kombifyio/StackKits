@@ -148,6 +148,17 @@ type Snapshot struct {
 	EndTime     time.Time        `json:"endTime"`
 	TotalSize   int64            `json:"totalSize"`
 	Members     []SnapshotMember `json:"members,omitempty"`
+	// Restored is what a restore of this snapshot writes; nil when the manifest
+	// does not say. It is no part of the encoded snapshot, whose digest signed
+	// receipts already carry.
+	Restored *RestoredSize `json:"-"`
+}
+
+// RestoredSize is the data a restore writes: the bytes of all files, and how
+// many files and directories they are in.
+type RestoredSize struct {
+	Bytes   int64
+	Entries int64
 }
 
 // SnapshotRequest is the closed native-v2 snapshot input. OperationID is
@@ -1220,8 +1231,10 @@ type snapshotJSONRow struct {
 		TotalSize int64 `json:"totalSize"`
 	} `json:"stats"`
 	RootEntry struct {
-		Summary struct {
-			Size int64 `json:"size"`
+		Summary *struct {
+			Size  int64 `json:"size"`
+			Files int64 `json:"files"`
+			Dirs  int64 `json:"dirs"`
 		} `json:"summ"`
 	} `json:"rootEntry"`
 	// Incomplete is Kopia's reason why a snapshot does not hold its whole source.
@@ -1236,8 +1249,14 @@ func (row snapshotJSONRow) snapshot() (Snapshot, error) {
 		return Snapshot{}, fmt.Errorf("snapshot is incomplete")
 	}
 	totalSize := row.Stats.TotalSize
-	if totalSize == 0 {
-		totalSize = row.RootEntry.Summary.Size
+	var restored *RestoredSize
+	if summary := row.RootEntry.Summary; summary != nil {
+		if totalSize == 0 {
+			totalSize = summary.Size
+		}
+		if summary.Size >= 0 && summary.Files >= 0 && summary.Dirs >= 0 {
+			restored = &RestoredSize{Bytes: summary.Size, Entries: summary.Files + summary.Dirs}
+		}
 	}
 	return Snapshot{
 		ID:          row.ID,
@@ -1249,6 +1268,7 @@ func (row snapshotJSONRow) snapshot() (Snapshot, error) {
 		StartTime:   row.StartTime,
 		EndTime:     row.EndTime,
 		TotalSize:   totalSize,
+		Restored:    restored,
 	}, nil
 }
 

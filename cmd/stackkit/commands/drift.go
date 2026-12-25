@@ -462,6 +462,23 @@ func printDriftReport(output io.Writer, report driftReport) error {
 }
 
 func runDriftReconcile(cmd *cobra.Command, _ []string) error {
+	// An interrupted reconcile is settled by its own repetition, once the
+	// request itself is admitted.
+	if advanced := strings.EqualFold(strings.TrimSpace(driftReconcileMode), "advanced"); advanced && strings.TrimSpace(driftAdvancedCapability) != "" ||
+		!advanced && driftReconcileOwnerApprove {
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		ctx, cancelCommand, err := withAdvancedMutationCommandDeadline(ctx, time.Now())
+		if err != nil {
+			return err
+		}
+		defer cancelCommand()
+		if err := settleInterruptedAdvancedMutation(ctx, getWorkDir()); err != nil {
+			return err
+		}
+	}
 	if err := admitLifecycleMutationBeforeObservability(
 		getWorkDir(), "drift-reconcile", true,
 	); err != nil {

@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -403,6 +404,10 @@ func standaloneComposeVolumeDeclarations(
 ) (named []standaloneComposeOwnedVolume, hostPaths []standaloneComposeOwnedVolume) {
 	for _, component := range bundle.Components {
 		for _, volume := range component.Volumes {
+			if volume.SharedFromComponent != "" {
+				// The component that owns the volume declares it.
+				continue
+			}
 			declared := standaloneComposeOwnedVolume{
 				Key: component.ID + "-" + volume.ID, ComponentID: component.ID, VolumeID: volume.ID,
 				Target: volume.Target, HostPath: volume.HostPath,
@@ -1144,8 +1149,40 @@ func (r standaloneComposeRemover) deleteOwnedVolumes(
 			return fmt.Errorf("delete owned standalone Compose volume %q: %w", key, err)
 		}
 	}
+	for _, key := range keys {
+		if err := r.deleteRetainedCopies(ctx, custody[key].Name); err != nil {
+			return err
+		}
+	}
+	// The accounts went with the data; the gate keeps no password of them.
+	if application := accessgatetable.PersonApplicationSignIn(project.bundle.Route.ModuleRef); application != "" {
+		return localevidence.ForgetApplicationAccounts(r.ops.workspaceRoot, application, "")
+	}
 	return nil
 }
+
+// deleteRetainedCopies deletes what an update or a restore of the application
+// kept beside the live volume. The person asked for the data to go, and a copy
+// of a password vault or of somebody's files is that data.
+func (r standaloneComposeRemover) deleteRetainedCopies(ctx context.Context, live string) error {
+	raw, err := r.dockerCLI().Run(ctx, []string{"volume", "ls", "--filter", retainedCopyFilter + live, "--format", "{{.Name}}"})
+	if err != nil {
+		return fmt.Errorf("list the retained copies of %q: %w", live, err)
+	}
+	for _, name := range strings.Fields(string(raw)) {
+		if !strings.HasPrefix(name, live+"-rollback-") {
+			return fmt.Errorf("volume %q names %q as its source but is not one of its retained copies", name, live)
+		}
+		if _, err := r.dockerCLI().Run(ctx, []string{"volume", "rm", name}); err != nil {
+			return fmt.Errorf("delete the retained copy %q: %w", name, err)
+		}
+	}
+	return nil
+}
+
+// retainedCopyFilter is the label internal/restoreactivation puts on every
+// copy of a live volume.
+const retainedCopyFilter = "label=io.stackkit.restore.source="
 
 func (r standaloneComposeRemover) withdrawOrigin(request workloadremoval.Request, project standaloneComposeProject) error {
 	if project.bundle.Route.ServiceRef == "" {
@@ -1302,6 +1339,9 @@ func validateStandaloneComposeDockerArgs(args []string) error {
 		if len(args) >= 2 && args[1] == "ls" {
 			if len(args) != 6 || args[2] != "--filter" || args[4] != "--format" || args[5] != "{{.Name}}" {
 				return errors.New("standalone Compose volume listing is outside the closed contract")
+			}
+			if live, retained := strings.CutPrefix(args[3], retainedCopyFilter); retained && validStandaloneComposeVolumeName(live) {
+				return nil
 			}
 			if _, err := parseExactVolumeNameFilter(args[3]); err != nil {
 				return err

@@ -2,7 +2,7 @@
 // Hub service worker: makes the Hub installable, keeps its shell and shows the
 // Authority notices by Web Push. Only shell assets enter this cache.
 // The worker never handles identity endpoints.
-const SHELL = 'stackkit-hub-shell-v9';
+const SHELL = 'stackkit-hub-shell-v11';
 const ASSETS = ['/device/', '/device/app.js', '/device/recovery.js', '/device/app.css', '/device/manifest.webmanifest', '/device/icon-192.png', '/device/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -32,17 +32,64 @@ self.addEventListener('fetch', (event) => {
   }));
 });
 
-const TEXT = {
-  'enrolled-at-home': (n) => ['New device at home', `${n.deviceName || 'A device'} was connected at home. Open the Hub to undo it within 24 hours.`],
-  'enrolled-by-passkey': (n) => ['New device connected', `${n.deviceName || 'A device'} was connected with the Owner passkey. Open the Hub to undo it within 24 hours.`],
-  'enrollment-pending': (n) => ['Confirm a new device', `${n.deviceName || 'A device'} asks to join your account. Open the Hub to confirm or decline it.`],
-  'recovery-public-certificate-renewal-failing': () => ['Public certificate not renewed', 'The public certificate of your homelab expires within 14 days and its renewal keeps failing. Check the DNS token, then run stackkit reach public-certificate issue.'],
+// Each kind has a title and a text in the person's language.
+const TEXTS = {
+  en: {
+    'enrolled-at-home': ["New device at home", "{name} was connected at home. Open the Hub to undo it within 24 hours."],
+    'enrolled-by-passkey': ["New device connected", "{name} was connected with the Owner passkey. Open the Hub to undo it within 24 hours."],
+    'enrollment-pending': ["Confirm a new device", "{name} asks to join your account. Open the Hub to confirm or decline it."],
+    'recovery-public-certificate-renewal-failing': ["Public certificate not renewed", "The public certificate of your homelab expires within 14 days and its renewal keeps failing. Check the DNS token, then run stackkit reach public-certificate issue."],
+    device: "A device", homelab: "Your homelab", recovery: "An Owner recovery event happened. Open the Hub for details.", details: "Open the Hub for details.",
+  },
+  de: {
+    'enrolled-at-home': ["Neues Gerät zuhause", "{name} wurde zuhause verbunden. Im Hub kannst du das 24 Stunden lang rückgängig machen."],
+    'enrolled-by-passkey': ["Neues Gerät verbunden", "{name} wurde mit dem Owner-Passkey verbunden. Im Hub kannst du das 24 Stunden lang rückgängig machen."],
+    'enrollment-pending': ["Neues Gerät bestätigen", "{name} möchte zu deinem Konto gehören. Öffne den Hub, um es zu bestätigen oder abzulehnen."],
+    'recovery-public-certificate-renewal-failing': ["Öffentliches Zertifikat nicht erneuert", "Das öffentliche Zertifikat deines Homelabs läuft in weniger als 14 Tagen ab und lässt sich nicht erneuern. Prüfe das DNS-Token und führe dann stackkit reach public-certificate issue aus."],
+    device: "Ein Gerät", homelab: "Dein Homelab", recovery: "Bei der Wiederherstellung des Owner-Zugangs ist etwas passiert. Öffne den Hub für Einzelheiten.", details: "Öffne den Hub für Einzelheiten.",
+  },
+  fr: {
+    'enrolled-at-home': ["Nouvel appareil à la maison", "{name} a été connecté à la maison. Ouvrez le Hub pour annuler pendant 24 heures."],
+    'enrolled-by-passkey': ["Nouvel appareil connecté", "{name} a été connecté avec la clé d’accès du propriétaire. Ouvrez le Hub pour annuler pendant 24 heures."],
+    'enrollment-pending': ["Confirmer un nouvel appareil", "{name} demande à rejoindre votre compte. Ouvrez le Hub pour accepter ou refuser."],
+    'recovery-public-certificate-renewal-failing': ["Certificat public non renouvelé", "Le certificat public de votre homelab expire dans moins de 14 jours et son renouvellement échoue. Vérifiez le jeton DNS, puis exécutez stackkit reach public-certificate issue."],
+    device: "Un appareil", homelab: "Votre homelab", recovery: "Un événement concerne la récupération du compte propriétaire. Ouvrez le Hub pour en savoir plus.", details: "Ouvrez le Hub pour en savoir plus.",
+  },
+  es: {
+    'enrolled-at-home': ["Nuevo dispositivo en casa", "{name} se conectó en casa. Abre el Hub para deshacerlo durante 24 horas."],
+    'enrolled-by-passkey': ["Nuevo dispositivo conectado", "{name} se conectó con la clave de acceso del propietario. Abre el Hub para deshacerlo durante 24 horas."],
+    'enrollment-pending': ["Confirma un nuevo dispositivo", "{name} pide unirse a tu cuenta. Abre el Hub para confirmarlo o rechazarlo."],
+    'recovery-public-certificate-renewal-failing': ["Certificado público sin renovar", "El certificado público de tu homelab caduca en menos de 14 días y su renovación falla. Revisa el token de DNS y ejecuta stackkit reach public-certificate issue."],
+    device: "Un dispositivo", homelab: "Tu homelab", recovery: "Hay una novedad en la recuperación del propietario. Abre el Hub para ver los detalles.", details: "Abre el Hub para ver los detalles.",
+  },
+  ar: {
+    'enrolled-at-home': ["جهاز جديد في المنزل", "تم توصيل {name} في المنزل. افتح Hub للتراجع عن ذلك خلال 24 ساعة."],
+    'enrolled-by-passkey': ["تم توصيل جهاز جديد", "تم توصيل {name} بمفتاح مرور المالك. افتح Hub للتراجع عن ذلك خلال 24 ساعة."],
+    'enrollment-pending': ["أكّد جهازًا جديدًا", "يطلب {name} الانضمام إلى حسابك. افتح Hub لتأكيده أو رفضه."],
+    'recovery-public-certificate-renewal-failing': ["لم تُجدَّد الشهادة العامة", "تنتهي الشهادة العامة لـ homelab خلال 14 يومًا ويفشل تجديدها. تحقق من رمز DNS ثم شغّل stackkit reach public-certificate issue."],
+    device: "جهاز", homelab: "homelab الخاص بك", recovery: "حدث أمر يتعلق باسترداد حساب المالك. افتح Hub لمعرفة التفاصيل.", details: "افتح Hub لمعرفة التفاصيل.",
+  },
+  hi: {
+    'enrolled-at-home': ["घर पर नया डिवाइस", "{name} घर पर जोड़ा गया। 24 घंटे के अंदर इसे वापस लेने के लिए Hub खोलें।"],
+    'enrolled-by-passkey': ["नया डिवाइस जुड़ा", "{name} मालिक की पासकी से जोड़ा गया। 24 घंटे के अंदर इसे वापस लेने के लिए Hub खोलें।"],
+    'enrollment-pending': ["नए डिवाइस की पुष्टि करें", "{name} आपके खाते से जुड़ना चाहता है। पुष्टि या मना करने के लिए Hub खोलें।"],
+    'recovery-public-certificate-renewal-failing': ["सार्वजनिक सर्टिफ़िकेट का नवीनीकरण नहीं हुआ", "आपके होमलैब का सार्वजनिक सर्टिफ़िकेट 14 दिन के अंदर खत्म हो जाएगा और उसका नवीनीकरण नहीं हो पा रहा। DNS टोकन जाँचें, फिर stackkit reach public-certificate issue चलाएँ।"],
+    device: "एक डिवाइस", homelab: "आपका होमलैब", recovery: "मालिक के खाते की रिकवरी में कुछ हुआ है। जानकारी के लिए Hub खोलें।", details: "जानकारी के लिए Hub खोलें।",
+  },
+  zh: {
+    'enrolled-at-home': ["家中有新设备", "{name} 已在家中连接。可在 24 小时内打开 Hub 撤销。"],
+    'enrolled-by-passkey': ["已连接新设备", "{name} 已用所有者的通行密钥连接。可在 24 小时内打开 Hub 撤销。"],
+    'enrollment-pending': ["确认新设备", "{name} 请求加入你的账户。请打开 Hub 确认或拒绝。"],
+    'recovery-public-certificate-renewal-failing': ["公共证书未续期", "你的 homelab 的公共证书将在 14 天内到期，且续期一直失败。请检查 DNS 令牌，然后运行 stackkit reach public-certificate issue。"],
+    device: "一台设备", homelab: "你的 homelab", recovery: "所有者恢复有新动态。请打开 Hub 查看详情。", details: "请打开 Hub 查看详情。",
+  },
 };
+const TEXT = TEXTS[navigator.language.split('-')[0].toLowerCase()] || TEXTS.en;
 self.addEventListener('push', (event) => {
   let notice = {};
   try { notice = event.data ? event.data.json() : {}; } catch { notice = {}; }
-  const make = TEXT[notice.kind] || (() => ['Homelab identity', notice.kind && notice.kind.startsWith('recovery-') ? 'An Owner recovery event happened. Open the Hub for details.' : 'Open the Hub for details.']);
-  const [title, body] = make(notice);
+  const known = Array.isArray(TEXT[notice.kind]) ? TEXT[notice.kind] : [TEXT.homelab, notice.kind && notice.kind.startsWith('recovery-') ? TEXT.recovery : TEXT.details];
+  const [title, body] = known.map((text) => text.replace('{name}', () => notice.deviceName || TEXT.device));
   event.waitUntil(self.registration.showNotification(title, { body, tag: notice.noticeId || 'hub', icon: '/device/icon-192.png', data: { url: '/device/' } }));
 });
 self.addEventListener('notificationclick', (event) => {

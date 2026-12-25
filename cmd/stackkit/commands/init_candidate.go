@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2"
+	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/stackspecmigration"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -56,18 +57,37 @@ func readArchitectureV2InitCandidate(cmd *cobra.Command, service *architecturev2
 	return validation, nil
 }
 
-// initCandidateKeepingSignIn gives a candidate that replaces the setup in this
-// workspace the sign-in key of that setup.
-func initCandidateKeepingSignIn(service *architecturev2.Service, specPath string, candidate architecturev2.StackSpecValidation) (architecturev2.StackSpecValidation, error) {
-	current, err := os.ReadFile(specPath) // #nosec G304 -- resolved workspace StackSpec path
-	if os.IsNotExist(err) {
-		return candidate, nil
+// initCandidateKeepingHome gives a candidate what belongs to this home and not
+// to whoever wrote the candidate: the sign-in key of the setup it replaces and,
+// on a home reached from outside, its applications away from home. An access
+// policy the candidate closes is recorded as the Owner's decision, so that no
+// later generation or update opens it.
+func initCandidateKeepingHome(service *architecturev2.Service, wd string, current []byte, candidate architecturev2.StackSpecValidation) (architecturev2.StackSpecValidation, error) {
+	kept := candidate.CanonicalStackSpec
+	var err error
+	if len(current) > 0 {
+		if kept, err = candidateKeepingSignInKey(current, kept); err != nil {
+			return candidate, err
+		}
+		closed, err := policiesClosedBy(current, kept)
+		if err == nil && len(closed) > 0 {
+			err = identity.KeepPoliciesHome(wd, closed)
+		}
+		if err != nil {
+			return candidate, fmt.Errorf("record what stays on the home network: %w", err)
+		}
+		validation, err := service.ValidateStackSpec(kept)
+		if err != nil {
+			return candidate, fmt.Errorf("validate init candidate: %w", err)
+		}
+		// A candidate that repeats the current setup changes nothing, and one
+		// for a setup this release refuses may only settle what it refuses. The
+		// next generation opens the applications.
+		if held, err := service.ValidateStackSpec(current); err != nil || held.SpecHash == validation.SpecHash {
+			return validation, nil
+		}
 	}
-	if err != nil {
-		return candidate, fmt.Errorf("read the current setup's sign-in key: %w", err)
-	}
-	kept, err := candidateKeepingSignInKey(current, candidate.CanonicalStackSpec)
-	if err != nil {
+	if kept, err = candidateServedAwayFromHome(service, wd, current, kept); err != nil {
 		return candidate, err
 	}
 	validation, err := service.ValidateStackSpec(kept)

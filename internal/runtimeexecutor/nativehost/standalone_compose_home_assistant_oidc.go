@@ -3,8 +3,6 @@ package nativehost
 import (
 	"encoding/json"
 	"errors"
-	"maps"
-	"slices"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/hassoidc"
@@ -42,13 +40,5 @@ func applyHomeAssistantOIDC(workspace, coreModuleRef string, extension *architec
 	for name, body := range assets {
 		targets[hassoidc.TargetDirectory+"/"+name] = body
 	}
-	for _, target := range slices.Sorted(maps.Keys(targets)) {
-		rel := architecturev2renderer.StandaloneComposeConfigRelPath(target)
-		if _, exists := files[rel]; exists {
-			return errors.New("Home Assistant OIDC shadows a governed runtime file")
-		}
-		files[rel] = targets[target]
-		service.Volumes = append(service.Volumes, "./"+rel+":"+target+":ro")
-	}
-	return nil
+	return mountServiceFiles(service, files, targets, "Home Assistant OIDC shadows a governed runtime file")
 }

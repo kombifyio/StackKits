@@ -353,7 +353,7 @@ func New() Catalog {
 			},
 			{
 				Operation: advancedcapability.OperationRestoreDrill, Status: StatusAvailable, SinceRelease: SincePending,
-				Summary: "Stage and verify a restore of a new or given backup anchor without activation; the live runtime is verified unchanged.",
+				Summary: "Stage and verify a restore of a new or given backup anchor without activation; the live runtime is verified unchanged. A copy that does not fit is refused before staging, and a failed drill leaves no copy and no open restore. On a Modern Homelab this is the drill of the Home server.",
 				Command: "stackkit advanced restore-drill run",
 				Argv:    []string{"advanced", "restore-drill", "run", "--capability", "{capabilityFile}", "--owner-approve", "--json"},
 				OptionalArgs: []OptionalArgs{
@@ -429,7 +429,7 @@ func New() Catalog {
 			applicationRelocationCandidateEntry(), applicationRelocationAdmitEntry(), applicationRelocationRetireEntry(), applicationRelocationAbortEntry(),
 			applicationUpdateInspectionEntry(), applicationReleaseObservationEntry(),
 			applicationReleaseUpdateEntry(advancedcapability.OperationApplicationReleaseUpdate),
-			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic), applicationReleaseDatabaseMoveEntry()), append(append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...), applicationRelocationMemberOperations()...)...)...),
+			applicationReleaseUpdateEntry(OperationApplicationReleaseAutomatic), applicationReleaseDatabaseMoveEntry()), append(append(append(applicationReleaseCloseEntries(), monitoringReconcileEntry()), ownApplicationOperations()...), append(applicationRelocationMemberOperations(), memberRestoreDrillOperations()...)...)...)...),
 	}
 	slices.SortFunc(catalog.Operations, func(a, b Operation) int { return cmp.Compare(a.Operation, b.Operation) })
 	return catalog
@@ -522,6 +522,7 @@ func placeholders() []Placeholder {
 		{Name: "memberAdmissionFile", Description: "Path to Home's signed admission of the joined Cloud server."},
 		{Name: "memberKeyRequestFile", Description: "Path to the member evidence key request the joined Cloud server wrote."},
 		{Name: "memberRemovalGrantFile", Description: "Path to Home's removal grant for one application on the joined Cloud server."},
+		{Name: "memberRestoreDrillFile", Description: "Path to Home's approval of one restore drill on the joined Cloud server."},
 		{Name: "sourceOwnerRef", Description: "Signer reference of the source node: its local Owner reference, or member:<site>/<node> of the joined Cloud server.", Pattern: `^(owner/local/[0-9a-f]{32}|member:[a-z0-9][a-z0-9-]{0,62}/[a-z0-9][a-z0-9-]{0,62})$`},
 		{Name: "sourceReceiptFile", Description: "Path to the source Owner-signed transfer export receipt."},
 		{Name: "transferId", Description: "Content address of the signed application transfer.", Pattern: sha},
@@ -549,6 +550,9 @@ func reasonCodes() []ReasonCode {
 		{"origin_certificate_invalid", "The origin certificate request or delivered certificate is invalid (hostname outside the managed zone, no pending request, or a certificate that does not match the node key)."},
 		{"owner_approval_required", "The operation requires --owner-approve."},
 		{"restore_drill_request_invalid", "The restore-drill request is invalid (anchor, operation ID or workspace state)."},
+		{"member_restore_drill_authorization_required", "A Cloud member runs a restore drill only with Home's signed approval."},
+		{"member_restore_drill_authorization", "Home's approval is not signed by the pinned Home key, expired, or for another member, backup or drill; Home signs a new one."},
+		{"member_restore_drill_plan_changed", "Home's approval is for another plan than the one the Cloud member holds; update the member, then ask again."},
 		{"advanced_rollback_request_invalid", "The rollback request is invalid (--to is not a sha256 snapshot or change-set ID)."},
 		{"terramate_tool_missing", "The packaged Terramate or OpenTofu binary is absent."},
 		{"invalid_reconcile_mode", "drift reconcile --mode is neither standard nor advanced."},

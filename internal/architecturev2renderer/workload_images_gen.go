@@ -4,15 +4,15 @@
 package architecturev2renderer
 
 const (
-	homeAssistantImageRef           = "ghcr.io/home-assistant/home-assistant:2026.9.4"
-	homeAssistantImageDigest        = "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"
-	homeAssistantRelease            = "2026.9.4"
+	homeAssistantImageRef           = "ghcr.io/home-assistant/home-assistant:2026.12.3"
+	homeAssistantImageDigest        = "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"
+	homeAssistantRelease            = "2026.12.3"
 	jellyfinImageRef                = "docker.io/jellyfin/jellyfin:12.4"
 	jellyfinImageDigest             = "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"
 	jellyfinRelease                 = "12.4"
-	vaultwardenImageRef             = "ghcr.io/dani-garcia/vaultwarden:1.37.5"
-	vaultwardenImageDigest          = "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"
-	vaultwardenRelease              = "1.37.5"
+	vaultwardenImageRef             = "ghcr.io/dani-garcia/vaultwarden:1.38.0"
+	vaultwardenImageDigest          = "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"
+	vaultwardenRelease              = "1.38.0"
 	privateAIImageRef               = "ghcr.io/open-webui/open-webui:v0.14.3"
 	privateAIImageDigest            = "sha256:49abb55aed2a250949a39c37078a997b8ab3df6a4dee1affc3e52f706349d076"
 	privateAIRelease                = "v0.14.3"
@@ -75,9 +75,9 @@ const (
 	zigbee2mqttImageRef             = "ghcr.io/koenkk/zigbee2mqtt:2.14.1"
 	zigbee2mqttImageDigest          = "sha256:fef0de769dcd04c27b3a6d277b61046eb96284bdd4198dcb1687c3a01b3020f3"
 	zigbee2mqttRelease              = "2.14.1"
-	immichServerImageRef            = "ghcr.io/immich-app/immich-server:v3.3.6"
-	immichServerImageDigest         = "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"
-	immichServerRelease             = "v3.3.6"
+	immichServerImageRef            = "ghcr.io/immich-app/immich-server:v3.4.3"
+	immichServerImageDigest         = "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"
+	immichServerRelease             = "v3.4.3"
 	immichPublicProxyImageRef       = "ghcr.io/alangrainger/immich-public-proxy:3.4.0"
 	immichPublicProxyImageDigest    = "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"
 	immichPublicProxyRelease        = "3.4.0"
@@ -291,7 +291,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "alpine", Ref: "docker.io/library/nginx:alpine", Digest: "sha256:4a73073bd557c65b759505da037898b61f1be6cbcc3c2c3aeac22d2a470c1752"},
 	}},
 	"stackkits-cloudreve-runtime": {Component: "cloudreve", Images: []workloadReleaseImage{
-		{Release: "4.18.0", Ref: "docker.io/cloudreve/cloudreve:4.18.0", Digest: "sha256:f7a464100bf6325e9ba58cb2b0ee60f9a24c58fc2eb90647720bc4b8f3cddd9a"},
+		{Release: "4.20.0", Ref: "docker.io/cloudreve/cloudreve:4.20.0", Digest: "sha256:a71c51548f8c6795cd4d9a7a069768a3ffccf7494003bd05594f683a25232deb"},
 	}},
 	"stackkits-comfyui-runtime": {Component: "comfyui", Images: []workloadReleaseImage{
 		{Release: "comfy0.35.0-torch2.13.0-cuda13.0-runtime", Ref: "ghcr.io/saladtechnologies/comfyui-api:comfy0.35.0-torch2.13.0-cuda13.0-runtime", Digest: "sha256:5cc4f79f21e61b9da46e94286c29ef8185520117452027a6f5574cf6125c0ff8"},
@@ -330,13 +330,13 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "v2026.9.24", Ref: "docker.io/nousresearch/hermes-agent:v2026.9.24", Digest: "sha256:fca358f12efd65bfaaca05884166f15c0e2788375ca30d77061ac1ebc96452b7"},
 	}},
 	"stackkits-home-assistant-runtime": {Component: "home-assistant", Images: []workloadReleaseImage{
-		{Release: "2026.9.4", Ref: "ghcr.io/home-assistant/home-assistant:2026.9.4", Digest: "sha256:3e6710a7ab2a61311d9d899b719f6c3657791c63e8f4942cec4ebc42401d6b76"},
+		{Release: "2026.12.3", Ref: "ghcr.io/home-assistant/home-assistant:2026.12.3", Digest: "sha256:fa89e5dd48140095bf5294949a4c8fdf5fd1bcf25bd2ef5b94638a68a140bbae"},
 	}},
 	"stackkits-immich-kiosk-runtime": {Component: "immich-kiosk", Images: []workloadReleaseImage{
 		{Release: "0.45.0", Ref: "ghcr.io/damongolding/immich-kiosk:0.45.0", Digest: "sha256:49d04d67d3cb313124bcb041a0113878c7e91f3f01eca663a3f5ba2646ec0b51"},
 	}},
 	"stackkits-immich-lite-runtime": {Component: "immich-server", Images: []workloadReleaseImage{
-		{Release: "v3.3.6", Ref: "ghcr.io/immich-app/immich-server:v3.3.6", Digest: "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"},
+		{Release: "v3.4.3", Ref: "ghcr.io/immich-app/immich-server:v3.4.3", Digest: "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"},
 	}},
 	"stackkits-immich-power-tools-runtime": {Component: "immich-power-tools", Images: []workloadReleaseImage{
 		{Release: "0.24.0", Ref: "ghcr.io/immich-power-tools/immich-power-tools:0.24.0", Digest: "sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"},
@@ -345,7 +345,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "3.4.0", Ref: "ghcr.io/alangrainger/immich-public-proxy:3.4.0", Digest: "sha256:b442829bb99e25f39e2979bb45bb12a6db991d98a1cd90938799b84ab262692a"},
 	}},
 	"stackkits-immich-runtime": {Component: "immich-server", Images: []workloadReleaseImage{
-		{Release: "v3.3.6", Ref: "ghcr.io/immich-app/immich-server:v3.3.6", Digest: "sha256:e1981983b1c13f6024b57d72e7ecae3342eed1581201ab09fb248932d86c593a"},
+		{Release: "v3.4.3", Ref: "ghcr.io/immich-app/immich-server:v3.4.3", Digest: "sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440"},
 	}},
 	"stackkits-jellyfin-runtime": {Component: "jellyfin", Images: []workloadReleaseImage{
 		{Release: "12.4", Ref: "docker.io/jellyfin/jellyfin:12.4", Digest: "sha256:fea863d0cd9ec445985d9c75fc6ed64e38a1d2766cf0c250a33d553f4fc1b771"},
@@ -432,7 +432,7 @@ var workloadEntryReleases = map[string]workloadEntryRelease{
 		{Release: "4.0.0-1", Ref: "docker.io/apache/tika:4.0.0-1", Digest: "sha256:a8b442501f601fb15015de974f9afe13dd242b0f14e49a2b144fadcb214a555b"},
 	}},
 	"stackkits-vaultwarden-runtime": {Component: "vaultwarden", Images: []workloadReleaseImage{
-		{Release: "1.37.5", Ref: "ghcr.io/dani-garcia/vaultwarden:1.37.5", Digest: "sha256:4fe17f415f90087377d37c755e0ea3cf189dcc6794e49cdd2a9adbb4937d9e1f"},
+		{Release: "1.38.0", Ref: "ghcr.io/dani-garcia/vaultwarden:1.38.0", Digest: "sha256:56a42f2a8c00a9cdc4ba9e4bcbbe752799d2fa602544b380aa487ca1013ff950"},
 	}},
 	"stackkits-wiki-runtime": {Component: "wiki", Images: []workloadReleaseImage{
 		{Release: "git-092c18ccacfaa36acfa7cefa424c1136c0092481", Ref: "api.kombify.io/kombiverselabs/kombify-knowledge-node:git-092c18ccacfaa36acfa7cefa424c1136c0092481", Digest: "sha256:cd0cbd69cf48dd03530d9054d1c2831f7b03c7b724f4fce593c8283a9a78699b"},

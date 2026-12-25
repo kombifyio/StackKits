@@ -44,7 +44,9 @@ func newUseCasesListCommand() *cobra.Command {
 		Use:   "list",
 		Short: "Compare recommended applications, alternatives and optional add-ons",
 		Long: `Read the bundled catalog without inspecting a host or changing a StackSpec.
-Recommendations follow each workload's default. Kit policy filters workloads.
+Recommendations follow each workload's default. For a use case without one,
+name an application with --alternative <app> or choose one of its add-ons.
+Kit policy filters workloads.
 Resolve and verify a particular selection separately to check its prerequisites.`,
 		Example: `  stackkit use-cases list --kit basement-kit
   stackkit use-cases list --json`,
@@ -85,6 +87,13 @@ Resolve and verify a particular selection separately to check its prerequisites.
 						label += " (" + tag + ")"
 					}
 					choices = append(choices, label)
+				}
+				if row.Recommended == "" {
+					note := "no default application, choose one with --alternative <app>"
+					if len(row.Alternatives) == 0 {
+						note = "no default application, choose an add-on below"
+					}
+					choices = append(choices, note)
 				}
 				summary := strings.Join(choices, ", ")
 				if len(row.SupportedSiteKinds) == 1 {

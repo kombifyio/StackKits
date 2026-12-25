@@ -87,11 +87,22 @@ type SSHAccessState struct {
 type SSHAccessResult struct {
 	Changes        []string `json:"changes,omitempty"`
 	ObserveFailure string   `json:"observeFailure,omitempty"`
+	OperateFailure string   `json:"operateFailure,omitempty"`
 	// CleanupPending names a revocation effect that could not be completed;
 	// the revocation itself already holds (the CA keys file is empty).
 	CleanupPending []string `json:"cleanupPending,omitempty"`
 	// HostCertificatePath is where the host certificate was installed.
 	HostCertificatePath string `json:"hostCertificatePath,omitempty"`
+}
+
+// IsAgentLogin reports whether a local user is one of the reserved agent accounts.
+func IsAgentLogin(user string) bool {
+	return slices.ContainsFunc(agentLogins, func(login agentLogin) bool { return login.user == user })
+}
+
+// Withheld reports that a delivered agent login was not installed.
+func (r SSHAccessResult) Withheld(user string) bool {
+	return (user == observeUser && r.ObserveFailure != "") || (user == operateUser && r.OperateFailure != "")
 }
 
 // NormalizeSSHUserCATrust validates CA keys and principals and returns their
@@ -125,12 +136,14 @@ func NormalizeSSHUserCATrust(caKeys []string, principals map[string][]string) ([
 		if !sshUserName.MatchString(user) || user == "root" {
 			return nil, nil, fmt.Errorf("local user %q cannot accept CA-signed logins (a valid non-root user name is required)", user)
 		}
-		if user == observeUser && (len(names) != 1 || !observePrincipalPattern.MatchString(names[0])) {
-			return nil, nil, errors.New("the observe account requires exactly one generation-bound observe principal")
+		for _, login := range agentLogins {
+			if user == login.user && login.granted(principals) == "" {
+				return nil, nil, fmt.Errorf("the %s account requires exactly one generation-bound %s principal", login.name, login.name)
+			}
 		}
 		var list []string
 		for _, name := range names {
-			if !sshPrincipal.MatchString(name) || (user != observeUser && strings.HasPrefix(strings.ToLower(name), observePrefix)) {
+			if !sshPrincipal.MatchString(name) || reservedPrincipal(user, name) {
 				return nil, nil, fmt.Errorf("principal %q of user %s is not a plain principal name", name, user)
 			}
 			list = append(list, name)
@@ -143,6 +156,11 @@ func NormalizeSSHUserCATrust(caKeys []string, principals map[string][]string) ([
 		normalized[user] = list
 	}
 	return keys, normalized, nil
+}
+
+// reservedPrincipal reports a principal that belongs to another agent login.
+func reservedPrincipal(user, name string) bool {
+	return slices.ContainsFunc(agentLogins, func(login agentLogin) bool { return user != login.user && login.reserved.MatchString(name) })
 }
 
 func acceptableCAKey(key ssh.PublicKey) error {
@@ -300,14 +318,33 @@ func (f *sshFiles) remove(path string) error {
 	return f.engine.Host.Remove(path)
 }
 
+// removeInstalled removes a file that may already be gone.
+func (f *sshFiles) removeInstalled(path string) error {
+	if _, err := f.engine.Host.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return f.remove(path)
+}
+
+// distrust empties the CA keys file, which denies every CA-signed login at once.
+func (f *sshFiles) distrust() error {
+	if _, err := f.engine.Host.Stat(SSHTrustedUserCAKeysPath); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return f.write(SSHTrustedUserCAKeysPath, renderCAKeys(nil), 0o644)
+}
+
 // writePrincipals makes the principals directory hold exactly the given users.
+// Withdrawing goes first and one that fails does not keep the others.
 func (f *sshFiles) writePrincipals(installed, desired map[string][]string) error {
+	var withdrawn error
 	for user := range installed {
 		if _, keep := desired[user]; !keep {
-			if err := f.remove(SSHPrincipalsDir + "/" + user); err != nil {
-				return err
-			}
+			withdrawn = errors.Join(withdrawn, f.remove(SSHPrincipalsDir+"/"+user))
 		}
+	}
+	if withdrawn != nil {
+		return withdrawn
 	}
 	users := make([]string, 0, len(desired))
 	for user := range desired {
@@ -385,35 +422,19 @@ func (e Engine) convergeUserCA(ctx context.Context, caKeys []string, principals 
 	if apply && !e.isRoot() {
 		return SSHAccessResult{}, blocked("%s", rootHint("change the sshd CA trust"))
 	}
+	files := &sshFiles{engine: e, apply: apply}
+	if len(keys) == 0 {
+		return e.revokeUserCA(ctx, files)
+	}
 	installed, err := e.readUserCA()
 	if err != nil {
-		return SSHAccessResult{}, fmt.Errorf("read the installed SSH CA trust: %w", err)
-	}
-	files := &sshFiles{engine: e, apply: apply}
-	principal := observePrincipal(wanted)
-	delete(wanted, observeUser)
-	if _, err := e.Host.Stat(observePrincipalPath); err == nil {
-		if err := files.remove(observePrincipalPath); err != nil {
-			return SSHAccessResult{Changes: files.changes}, err
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return SSHAccessResult{}, err
+		// What must be withdrawn is unknown, so nothing stays trusted.
+		return SSHAccessResult{Changes: files.changes}, errors.Join(fmt.Errorf("read the installed SSH CA trust: %w", err), files.distrust())
 	}
 	keptKeys, keptPrincipals := intersectKeys(installed.keys, keys), intersectPrincipals(installed.principals, wanted)
-	if apply && (len(keptKeys) < len(installed.keys) || !samePrincipals(keptPrincipals, installed.principals)) {
-		if installed.hasKeys {
-			if err := files.write(SSHTrustedUserCAKeysPath, renderCAKeys(keptKeys), 0o644); err != nil {
-				return SSHAccessResult{Changes: files.changes}, err
-			}
-		}
-		if err := files.writePrincipals(installed.principals, keptPrincipals); err != nil {
-			return SSHAccessResult{Changes: files.changes}, err
-		}
-		installed.principals = keptPrincipals
-	}
-
-	if len(keys) == 0 {
-		return e.revokeUserCA(ctx, files, installed)
+	grants, pending, err := e.withdrawChanged(ctx, files, &installed, wanted, keptKeys, keptPrincipals)
+	if err != nil {
+		return SSHAccessResult{Changes: files.changes}, err
 	}
 
 	rollback := func() {
@@ -448,12 +469,16 @@ func (e Engine) convergeUserCA(ctx context.Context, caKeys []string, principals 
 			return SSHAccessResult{Changes: files.changes}, err
 		}
 	}
-	result := SSHAccessResult{Changes: files.changes}
+	result := SSHAccessResult{Changes: files.changes, CleanupPending: pending}
 	if !apply {
-		if principal != "" {
-			err := e.stageObserve(ctx, files, principal)
-			return SSHAccessResult{Changes: files.changes}, err
+		for _, login := range agentLogins {
+			if principal := grants[login.user]; principal != "" {
+				if err := e.stageLogin(ctx, files, login, principal); err != nil {
+					return SSHAccessResult{Changes: files.changes}, err
+				}
+			}
 		}
+		result.Changes = files.changes
 		return result, nil
 	}
 	if err := e.testSSHD(ctx); err != nil {
@@ -477,61 +502,104 @@ func (e Engine) convergeUserCA(ctx context.Context, caKeys []string, principals 
 		_ = e.reloadSSHD(ctx)
 		return result, errors.New("another sshd setting overrides TrustedUserCAKeys or AuthorizedPrincipalsFile; remove it so the StackKits drop-in takes effect")
 	}
-	if principal != "" {
-		if err := e.stageObserve(ctx, files, principal); err != nil {
-			result.ObserveFailure = err.Error()
+	for _, login := range agentLogins {
+		principal := grants[login.user]
+		if principal == "" {
+			continue
 		}
-		result.Changes = files.changes
-	}
-	return result, nil
-}
-
-// revokeUserCA removes the CA trust. The keys file is emptied first, which
-// already denies every CA-signed login; the drop-in is then removed and sshd
-// reloaded. When that cannot finish, the revocation still holds and the
-// remaining cleanup is reported instead of an error.
-func (e Engine) revokeUserCA(ctx context.Context, files *sshFiles, installed installedUserCA) (SSHAccessResult, error) {
-	if !installed.any() {
-		return SSHAccessResult{Changes: files.changes}, nil
-	}
-	if installed.hasKeys {
-		if err := files.write(SSHTrustedUserCAKeysPath, renderCAKeys(nil), 0o644); err != nil {
-			return SSHAccessResult{Changes: files.changes}, err
-		}
-	}
-	if err := files.writePrincipals(installed.principals, nil); err != nil {
-		return SSHAccessResult{Changes: files.changes}, err
-	}
-	if installed.hasDropIn {
-		if err := files.remove(SSHUserCADropIn); err != nil {
-			return SSHAccessResult{Changes: files.changes}, err
-		}
-	}
-	result := SSHAccessResult{Changes: files.changes}
-	if !files.apply {
-		if installed.hasKeys {
-			result.Changes = append(result.Changes, "remove "+SSHTrustedUserCAKeysPath)
-		}
-		return result, nil
-	}
-	if installed.hasDropIn {
-		if err := e.testSSHD(ctx); err != nil {
-			// The restored drop-in names the emptied keys file, so no CA is trusted.
-			_ = e.Host.WriteFile(SSHUserCADropIn, installed.dropIn, 0o600)
-			result.CleanupPending = append(result.CleanupPending, "sshd rejected its configuration without the CA trust drop-in, so the drop-in was kept and names the emptied CA keys file: "+err.Error())
-			return result, nil
-		}
-		if err := e.reloadSSHD(ctx); err != nil {
-			result.CleanupPending = append(result.CleanupPending, "sshd could not be reloaded; the running daemon still names the emptied CA keys file: "+err.Error())
-			return result, nil
-		}
-	}
-	if installed.hasKeys {
-		if err := files.remove(SSHTrustedUserCAKeysPath); err != nil {
-			result.CleanupPending = append(result.CleanupPending, "the emptied CA keys file could not be removed: "+err.Error())
+		if err := e.stageLogin(ctx, files, login, principal); err != nil {
+			if login.user == operateUser {
+				result.OperateFailure = err.Error()
+			} else {
+				result.ObserveFailure = err.Error()
+			}
 		}
 	}
 	result.Changes = files.changes
+	return result, nil
+}
+
+// withdrawChanged takes away every key, principal and agent login the new trust
+// does not keep, before anything is granted. When one of them cannot be taken
+// away, a certificate for it would still be accepted under a kept CA key, so the
+// CA keys file is emptied instead: no CA-signed login works until a repair or a
+// new delivery succeeds. Plain public-key logins are not affected.
+func (e Engine) withdrawChanged(ctx context.Context, files *sshFiles, installed *installedUserCA, wanted map[string][]string, keptKeys []string, keptPrincipals map[string][]string) (map[string]string, []string, error) {
+	grants := map[string]string{}
+	var failed error
+	for _, login := range agentLogins {
+		grants[login.user] = login.granted(wanted)
+		delete(wanted, login.user)
+		failed = errors.Join(failed, files.removeInstalled(login.principalPath))
+	}
+	if files.apply && (len(keptKeys) < len(installed.keys) || !samePrincipals(keptPrincipals, installed.principals)) {
+		if installed.hasKeys {
+			failed = errors.Join(failed, files.write(SSHTrustedUserCAKeysPath, renderCAKeys(keptKeys), 0o644))
+		}
+		failed = errors.Join(failed, files.writePrincipals(installed.principals, keptPrincipals))
+		installed.principals = keptPrincipals
+	}
+	if failed != nil {
+		return nil, nil, fmt.Errorf("a withdrawn SSH access could not be removed, so no CA key is trusted until it is: %w", errors.Join(failed, files.distrust()))
+	}
+	if grants[operateUser] != "" {
+		return grants, nil, nil
+	}
+	// The principal is gone, so what is left of the root side admits nobody.
+	return grants, e.withdrawOperateUnits(ctx, files), nil
+}
+
+// revokeUserCA removes the CA trust. The keys file is emptied before anything
+// else is read or removed: sshd, both launchers and the repair root side read it
+// at every use, so that alone denies every CA-signed login. Each further step is
+// tried whatever the others did; what is left is reported as pending cleanup,
+// which host security repair retries.
+func (e Engine) revokeUserCA(ctx context.Context, files *sshFiles) (SSHAccessResult, error) {
+	var pending []string
+	leave := func(what string, err error) {
+		if err != nil {
+			pending = append(pending, what+": "+err.Error())
+		}
+	}
+	_, statErr := e.Host.Stat(SSHTrustedUserCAKeysPath)
+	hasKeys := !errors.Is(statErr, fs.ErrNotExist)
+	var trusted error
+	if hasKeys {
+		if trusted = files.distrust(); trusted != nil {
+			// Without the file nothing is trusted either.
+			if trusted = files.remove(SSHTrustedUserCAKeysPath); trusted == nil {
+				hasKeys = false
+			}
+		}
+	}
+	for _, login := range agentLogins {
+		leave("the "+login.name+" grant could not be removed", files.removeInstalled(login.principalPath))
+	}
+	pending = append(pending, e.withdrawOperateUnits(ctx, files)...)
+	installed, err := e.readUserCA()
+	leave("the installed SSH access cannot be read", err)
+	leave("principals could not be removed", files.writePrincipals(installed.principals, nil))
+	if installed.hasDropIn {
+		leave("the CA trust drop-in could not be removed", files.remove(SSHUserCADropIn))
+	}
+	if files.apply && installed.hasDropIn {
+		if err := e.testSSHD(ctx); err != nil {
+			// The restored drop-in names the emptied keys file, so no CA is trusted.
+			_ = e.Host.WriteFile(SSHUserCADropIn, installed.dropIn, 0o600)
+			leave("sshd rejected its configuration without the CA trust drop-in, so the drop-in was kept and names the emptied CA keys file", err)
+			hasKeys = false
+		} else if err := e.reloadSSHD(ctx); err != nil {
+			leave("sshd could not be reloaded; the running daemon still names the emptied CA keys file", err)
+			hasKeys = false
+		}
+	}
+	if hasKeys && trusted == nil {
+		leave("the emptied CA keys file could not be removed", files.remove(SSHTrustedUserCAKeysPath))
+	}
+	result := SSHAccessResult{Changes: files.changes, CleanupPending: pending}
+	if trusted != nil {
+		return result, fmt.Errorf("the SSH CA trust could not be taken away: %w", trusted)
+	}
 	return result, nil
 }
 
@@ -781,7 +849,9 @@ func (o *observation) sshUserCA(ctx context.Context, state SSHAccessState) (Cont
 		c.Remediation = Remediation{Capability: RemediationManual, Action: "deliver the SSH CA trust again (ssh-ca-trust)"}
 		return o.finish(c, StateDrifted, "the recorded SSH CA trust is invalid", normalizeErr.Error()), true
 	}
-	delete(principals, observeUser)
+	for _, login := range agentLogins {
+		delete(principals, login.user)
+	}
 	if len(state.CleanupPending) > 0 {
 		c.ReasonCode = ReasonSSHCleanupPending
 		return o.finish(c, StateDrifted, "an SSH CA revocation is not fully cleaned up", strings.Join(state.CleanupPending, "; ")), true
@@ -925,6 +995,9 @@ func (r *repairer) repairSSHUserCA(ctx context.Context, control string) error {
 	}
 	if control == ControlSSHObserve && result.ObserveFailure != "" {
 		return errors.New(result.ObserveFailure)
+	}
+	if control == ControlSSHOperate && result.OperateFailure != "" {
+		return errors.New(result.OperateFailure)
 	}
 	if len(result.CleanupPending) > 0 {
 		return errors.New(strings.Join(result.CleanupPending, "; "))

@@ -11,6 +11,8 @@ import (
 
 	"github.com/kombifyio/stackkits/internal/advancedcapability"
 	"github.com/kombifyio/stackkits/internal/advancedrollback"
+	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/terramatehost"
 	"github.com/spf13/cobra"
 )
@@ -129,6 +131,9 @@ func runAdvancedRollback(cmd *cobra.Command, _ []string) error {
 			"--to must be a sha256:<hex> executor-state snapshot ID or change-set ID")
 	}
 	workspace := getWorkDir()
+	if err := localowner.RequireNoOpenDomainChange(workspace); err != nil {
+		return writeAdvancedRollbackDenial(cmd, err)
+	}
 	now := advancedRollbackDeps.now().UTC().Truncate(time.Second)
 	capabilityFile := resolvePathFromWorkDir(workspace, capabilityPath)
 	// Capability, trust and Owner scope are verified before any lock,
@@ -141,6 +146,23 @@ func runAdvancedRollback(cmd *cobra.Command, _ []string) error {
 	tools, err := advancedRollbackDeps.tools()
 	if err != nil {
 		return writeAdvancedRollbackDenial(cmd, err)
+	}
+	ctx, cancelCommand, err := withAdvancedMutationCommandDeadline(ctx, time.Now())
+	if err != nil {
+		return writeAdvancedRollbackDenial(cmd, err)
+	}
+	defer cancelCommand()
+	// Everything interrupted but the rollback this command continues is taken
+	// back before its target is resolved.
+	active, interrupted, err := lifecyclemutation.InterruptedUpgrade(workspace)
+	if err != nil {
+		return writeAdvancedRollbackDenial(cmd, err)
+	}
+	target, _, targetErr := resolveAdvancedRollbackTarget(workspace, to)
+	if !interrupted || targetErr != nil || !interruptedRollbackTo(active, target) {
+		if err := settleInterruptedAdvancedMutation(ctx, workspace); err != nil {
+			return writeAdvancedRollbackDenial(cmd, err)
+		}
 	}
 	report, err := advancedRollbackDeps.execute(ctx, cmd, advancedRollbackRequest{
 		workspace: workspace, capabilityPath: capabilityFile, to: to, now: now,

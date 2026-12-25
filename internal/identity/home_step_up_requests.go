@@ -143,9 +143,9 @@ func awaitHomeOwnerStepUp(ctx context.Context, root string, request HomeOwnerSte
 //	GET  HomeStepUpRequestsPath        open requests (without any token)
 //	POST HomeStepUpRequestsPath/{id}   {"stepUp": "<ID token>"} for one request
 //
-// Both need an active device of the Owner's account and its proof. On a home
-// without a LAN they carry custody changes only, and a device that came back
-// by passkey alone waits out its undo window first (approvableFrom).
+// Both need an active device of the Owner's account and its proof, at home and
+// away alike. A device that came back by passkey alone waits out its undo
+// window first (approvableFrom).
 func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 	mux.Handle("GET "+HomeStepUpRequestsPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, _ *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
 		if !actor.Owner {
@@ -159,23 +159,19 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 		}
 		// An answered request only waits for its console to act.
 		requests = slices.DeleteFunc(requests, func(request HomeOwnerStepUpRequest) bool { return request.IDToken != "" })
-		answer := map[string]any{}
-		if homeAwayApprovals(root) {
-			requests = slices.DeleteFunc(requests, func(request HomeOwnerStepUpRequest) bool { return !homeAwayApprovable(request) })
-			from, err := homeAwayApprovableFrom(root, actor, time.Now())
-			if errors.Is(err, ErrHomeAccessDenied) {
-				denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)
-				return
-			}
-			if err != nil {
-				denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
-				return
-			}
-			if !from.IsZero() {
-				answer["approvableFrom"] = from
-			}
+		answer := map[string]any{"requests": requests}
+		from, err := homeApprovableFrom(root, actor, time.Now())
+		if errors.Is(err, ErrHomeAccessDenied) {
+			denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)
+			return
 		}
-		answer["requests"] = requests
+		if err != nil {
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+			return
+		}
+		if !from.IsZero() {
+			answer["approvableFrom"] = from
+		}
 		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
 	mux.Handle("POST "+HomeStepUpRequestsPath+"/{id}", homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, _ *HomeVerifier, _ HomeAuthentication, actor HomeActor) {
@@ -196,24 +192,24 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 			denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
 			return
 		}
-		if homeAwayApprovals(root) {
-			if !homeAwayApprovable(request) {
-				denyHomeIdentity(w, http.StatusNotFound, "not_found", false)
-				return
-			}
-			from, err := homeAwayApprovableFrom(root, actor, time.Now())
-			if errors.Is(err, ErrHomeAccessDenied) {
-				denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)
-				return
-			}
-			if err != nil {
-				denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
-				return
-			}
-			if !from.IsZero() {
-				denyHomeIdentity(w, http.StatusForbidden, "acting_device_in_undo_window", false)
-				return
-			}
+		from, err := homeApprovableFrom(root, actor, time.Now())
+		if errors.Is(err, ErrHomeAccessDenied) {
+			denyHomeIdentity(w, http.StatusUnauthorized, "current_device_proof_unavailable", false)
+			return
+		}
+		if err != nil {
+			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
+			return
+		}
+		if !from.IsZero() {
+			denyHomeIdentity(w, http.StatusForbidden, "acting_device_in_undo_window", false)
+			return
+		}
+		// Only a sign-in the console will accept answers the request. Anything
+		// else leaves it open, so nothing can use up the Owner's approval.
+		if _, err := checkHomeStepUp(root, request.Action, HomeStepUpApprover{Account: actor.Account}, request.Challenge, body.StepUp, time.Now().UTC()); err != nil {
+			denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
+			return
 		}
 		request.IDToken = body.StepUp
 		raw, err := json.Marshal(request)
@@ -228,35 +224,30 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 	}))
 }
 
-// homeAwayApprovals reports a home whose Owner approves away from any LAN: a
-// standalone Cloud home, where the enrollment policy Apply recorded attests no
-// "at home" (the rule that also admits the Owner's first device). Without the
-// approval there, an Owner whose recovery code is used or replaced by a restore
-// could never get another one. The edge of such a home sees an ID token that
-// approves exactly one action once; the recovery code itself appears only on
-// the console. A home with a LAN and a server that joined another home are not
-// among them, and neither is one whose policy cannot be read or names another
-// home.
-func homeAwayApprovals(root string) bool {
-	policy, err := LoadHomeEnrollmentPolicy(root)
-	if err != nil || !policy.FirstDevice || homeJoined(root) {
-		return false
+// custodyFrom is when a device may first act on who belongs to the homelab,
+// zero for now. A device that came back by passkey alone waits while the
+// Owner's other devices can still undo it.
+func (d HomeDevice) custodyFrom(now time.Time) time.Time {
+	if until := d.EnrolledAt.Add(HomeEnrollmentUndoWindow); d.Approval.Mode == HomeApprovalOwnerReturn && now.Before(until) {
+		return until.UTC()
 	}
-	authority, err := homeAuthority(root)
-	return err == nil && policy.AuthoritySiteRef == authority.SiteRef
+	return time.Time{}
 }
 
-// homeAwayApprovable: away, the Owner approves a change of recovery key or
-// code. Joining servers, client registrations and agent links stay at home.
-func homeAwayApprovable(request HomeOwnerStepUpRequest) bool {
-	return request.Action.Class == HomeStepUpCustodyChange
+// CustodyFrom is when an enrolled device may first open identity
+// administration, zero for now. A joined server serves none, and its state of
+// the Authority names no enrollment.
+func (v *HomeVerifier) CustodyFrom(id string) time.Time {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.snapshot == nil || v.snapshot.joined {
+		return time.Time{}
+	}
+	return v.snapshot.devices[id].custodyFrom(v.now().UTC())
 }
 
-// homeAwayApprovableFrom returns when the acting device may approve, zero for
-// now. A device that came back by passkey alone approves nothing while the
-// Owner's other devices can still undo it (ConfirmEnrollmentFromDevice has the
-// same rule for bringing in further devices).
-func homeAwayApprovableFrom(root string, actor HomeActor, now time.Time) (time.Time, error) {
+// homeApprovableFrom returns when the acting device may approve, zero for now.
+func homeApprovableFrom(root string, actor HomeActor, now time.Time) (time.Time, error) {
 	registry, err := loadHomeDeviceRegistry(root)
 	if err != nil {
 		return time.Time{}, err
@@ -265,10 +256,7 @@ func homeAwayApprovableFrom(root string, actor HomeActor, now time.Time) (time.T
 	if !ok || !device.Active(now) || device.AccountSubject != actor.Account {
 		return time.Time{}, ErrHomeAccessDenied
 	}
-	if homeActorInUndoWindow(registry.Devices, actor, now) {
-		return device.EnrolledAt.Add(HomeEnrollmentUndoWindow).UTC(), nil
-	}
-	return time.Time{}, nil
+	return device.custodyFrom(now), nil
 }
 
 func loadHomeOwnerStepUpRequest(root, id string) (HomeOwnerStepUpRequest, error) {

@@ -253,6 +253,9 @@ attempt; an older result, a future timestamp or a damaged journal cannot.
 Completed history is verified independently of the current source topology.
 An incompatible active restore remains blocked until an explicit owner-owned
 terminal decision; this guard never deletes journals or changes repository pins.
+A restore drill ends its own operation: when it fails or was killed, the drill,
+the next one or the next backup run abandons exactly the operation the drill
+recorded as its own ([restore drill](BACKUP-RESILIENCE.md#restore-drill)).
 
 Every native spec also normalizes a closed `stackkit.drift-policy/v1` into
 `ResolvedPlan.driftPolicy`. The policy carries only an enabled bit, structured
@@ -1013,13 +1016,13 @@ bearer credential minted from a fresh single-use Pocket ID passkey ID token on
 an enrolled device, stripped by the router before Vaultwarden while keeping
 Vaultwarden's own `Authorization: Bearer` JWT intact, and revoked immediately
 with its session, enrolled device, or account; unlike DPoP it is not
-possession-bound per request). Both paths keep Vault LAN/VPN-only unless the
-Owner opts in, keep Vault administration (`/admin`) excluded, enforce the Vault
+possession-bound per request). Both paths work away from home unless
+the homelab is local-only, keep Vault administration (`/admin`) excluded, enforce the Vault
 household group ceiling (`owners`/`admins`) fail-closed, preserve DPoP
 precedence, and retain Owner step-up for privileged actions. Stock Bitwarden
-Desktop, Mobile, and Browser Extension builds without custom request-header UI
-have no supported native client path today; the Web Vault through the Hub
-launch is the supported client route. This is a
+Desktop, Mobile, and Browser Extension builds send no custom header; they carry
+the same session in a personal server address from the Hub
+(`https://<vault host>/stackkit-app/<session>`, program interfaces only). This is a
 contract and admission guarantee. Replay prevention, revocation enforcement,
 session issuance, and the live access decision remain unclaimed until the exact
 typed enforcer consumes the artifact and returns fresh bound Health/evidence.
@@ -2106,6 +2109,19 @@ of `stackkit advanced change-set apply` runs the same path.
   host layout, and its `runtimeOpenTofu` roots give each stack's
   `terraform.tfstate`, `main.tf`, `compose.yaml` and workload `.env`
   (`upgradelifecycle.ExecutorStateStore.LoadRollbackCustody`).
+- Interruption: every step has its own time limit; a limit for the whole command
+  exists only when the caller names one in `STACKKIT_COMMAND_DEADLINE`, as the
+  Homelab agent does. A change then ends 30 minutes before it, so that its
+  rollback still fits. The
+  same command continues its journal from the first step that is not done, and
+  `stackkit upgrade --recover <operation-id>` or any other Advanced command
+  finishes it. An interrupted change set or drift reconcile is taken back by
+  the same rollback. What an interrupted run did is read from the home: the
+  roots are compared with the checkpoint's bytes, and a root that matches is
+  still applied again, because its containers can be those of the change. A
+  StackSpec or Inventory that differs from the checkpoint, through the change or
+  by hand, is copied to `.stackkit/advanced/replaced-inputs/<operation-id>/`
+  and named before the rollback of an interrupted run replaces it.
 - Plan (`internal/advancedrollback`): the current generation's host layout is
   compared with the checkpoint's by runtime root. Stacks of the current graph
   run first in reverse run order: absent from the checkpoint graph is

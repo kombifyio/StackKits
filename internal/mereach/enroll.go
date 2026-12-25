@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -366,6 +367,15 @@ func (c Client) AccountStatus(ctx context.Context) (AccountProfile, error) {
 	return profile, nil
 }
 
+// ConfirmsAddress reports whether Me activated this very enrollment key, which
+// it does only after the link in its mail to email was opened. A suspended
+// account, a key without its own confirmation and another address do not count.
+func (p AccountProfile) ConfirmsAddress(email, publicKey string) bool {
+	return p.Enrollment != nil && !p.Enrollment.IsLegacy && p.effectiveEnrollmentStatus() == "active" &&
+		publicKey != "" && p.Enrollment.PublicKey == publicKey &&
+		strings.TrimSpace(email) != "" && strings.EqualFold(strings.TrimSpace(p.Email), strings.TrimSpace(email))
+}
+
 // AutoRegisterBase idempotently allocates the self-hosted base
 // sh-<homelab_name>-<key_label>.<Zone> for the authenticated enrollment key.
 // Me derives the label from the enrolled Ed25519 key (or legacy binding);
@@ -408,7 +418,10 @@ type RevokeEnrollmentResult struct {
 	BaseDeletedName string          `json:"-"`
 	BaseDeleted     bool            `json:"-"`
 	AlreadyAbsent   bool            `json:"-"`
-	Legacy          bool            `json:"-"`
+	// AccountKeyKept reports the key of an account enrollment without a stored
+	// registration: only its enrollment id can release that one.
+	AccountKeyKept bool `json:"-"`
+	Legacy         bool `json:"-"`
 }
 
 func (r *RevokeEnrollmentResult) resolveBaseDeleted() {
@@ -483,13 +496,24 @@ func RevokeAndRemoveRegistration(ctx context.Context, workspace string, httpClie
 		if rmErr := RemoveRegistration(workspace); rmErr != nil {
 			return RevokeEnrollmentResult{}, rmErr
 		}
-		return RevokeEnrollmentResult{AlreadyAbsent: true}, nil
+		_, keyErr := os.Stat(accountEnrollmentKeyPath(workspace))
+		return RevokeEnrollmentResult{AlreadyAbsent: true, AccountKeyKept: keyErr == nil}, nil
 	}
 	if err != nil {
 		return RevokeEnrollmentResult{}, err
 	}
-	client := Client{Registration: reg, HTTP: httpClient}
-	res, err := client.RevokeEnrollment(ctx)
+	// Of an account enrollment the stored key may be dead: an interrupted run
+	// replaced it at kombify Me. Its account key still releases it.
+	accountEnrollment, err := isAccountEnrollment(workspace, reg)
+	if err != nil {
+		return RevokeEnrollmentResult{}, err
+	}
+	var res RevokeEnrollmentResult
+	if accountEnrollment {
+		res, err = ReleaseConfirmed(ctx, workspace, reg.API, reg.EnrollmentID, httpClient)
+	} else {
+		res, err = Client{Registration: reg, HTTP: httpClient}.RevokeEnrollment(ctx)
+	}
 	if err != nil {
 		return RevokeEnrollmentResult{}, err
 	}

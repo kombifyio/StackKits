@@ -15,15 +15,15 @@ var ErrJoinedCloudRouteRefused = errors.New("the joined Cloud core serves only p
 // JoinedCloudRouteRefusal is the one admission rule for routes bound to the
 // joined Cloud core, shared by the plan compiler and the renderer. Until the
 // member identity join installs joined trust the remote gate must answer no
-// route with Allow. An anonymous, workload, agent or sign-in route, or an
-// administration route opted in to remote access, is decided without a
+// route with Allow. An anonymous, workload, agent, sign-in or
+// administration route is decided without a
 // Homelab browser session, so it would be reachable before the join. A
 // Modern Homelab's Cloud origins are public only. Admitted: a public user
-// route a browser session opens (human or human+device), without a remote
-// opt-in, identity administration or device proof endpoint.
+// route a browser session opens (human or human+device), without identity
+// administration or device proof endpoint.
 func JoinedCloudRouteRefusal(route Route) error {
 	if route.Exposure == ExposurePublic && route.Privilege == PrivilegeUser && route.BrowserSessionAllowed(route.Path) &&
-		route.IdentityAdministration == "" && !route.AdministrationRemoteOptIn && !route.DeviceProofEndpoint && !route.OwnerRemoteOptIn {
+		route.IdentityAdministration == "" && !route.DeviceProofEndpoint {
 		return nil
 	}
 	return fmt.Errorf("%w: route %q has exposure %q, authentication %q and privilege %q",

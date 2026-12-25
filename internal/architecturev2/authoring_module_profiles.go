@@ -2,6 +2,8 @@ package architecturev2
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -71,13 +73,16 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 	for _, raw := range overrides.UseCases {
 		id := strings.TrimSpace(raw)
 		if id == "" || !allowed[id] {
-			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("use case %q is not declared by %s", id, profile), nil)
+			return nil, choiceError(ChoiceError{Problem: ChoiceUnknownUseCase, Kit: string(profile), Value: id})
 		}
 		selected[id] = true
 	}
 	for id := range overrides.UseCaseAlternatives {
+		if !allowed[id] && !selected[id] {
+			return nil, choiceError(ChoiceError{Problem: ChoiceUnknownUseCase, Kit: string(profile), Value: id})
+		}
 		if !selected[id] {
-			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("alternative for unselected use case %q requires --use-case", id), nil)
+			return nil, choiceError(ChoiceError{Problem: ChoiceNotSelected, Kit: string(profile), Subjects: []string{id}})
 		}
 	}
 	ids := make([]string, 0, len(selected))
@@ -93,24 +98,33 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 	if err != nil {
 		return nil, resolveError(ErrAuthorityLoad, err.Error(), err)
 	}
-	result := make(map[string]useCaseWorkloadSelection, len(ids))
-	selectedModules := make(map[string]bool, len(ids))
+	// A kit's seeded alternative is the kit's choice; the workload's catalog
+	// default applies only where the kit seeds none (the Modern joined Cloud
+	// core is not the cloud-core default).
+	chosen := make(map[string]string, len(ids))
+	var missing []string
 	for _, id := range ids {
 		alternativeID := strings.TrimSpace(overrides.UseCaseAlternatives[id])
-		contract := workloadsByID[id]
-		var alternative map[string]any
-		// A kit's seeded alternative is the kit's choice; the workload's
-		// catalog default applies only where the kit seeds none (the Modern
-		// joined Cloud core is not the cloud-core default).
 		if alternativeID == "" && overrides.CatalogDefaults {
 			alternativeID = strings.TrimSpace(seededAlternatives[id])
 		}
 		if alternativeID == "" && overrides.CatalogDefaults {
-			alternativeID, _ = contract["defaultAlternative"].(string)
+			alternativeID, _ = workloadsByID[id]["defaultAlternative"].(string)
 		}
 		if alternativeID == "" {
-			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("native v2alpha2 requires --use-case-alternative %s=<alternative>", id), nil)
+			missing = append(missing, id)
 		}
+		chosen[id] = alternativeID
+	}
+	if len(missing) != 0 {
+		return nil, choiceError(ChoiceError{Problem: ChoiceMissing, Kit: string(profile), Subjects: missing, NoDefault: withoutDefault(missing, workloadsByID, seededAlternatives)})
+	}
+	result := make(map[string]useCaseWorkloadSelection, len(ids))
+	selectedModules := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		alternativeID := chosen[id]
+		contract := workloadsByID[id]
+		var alternative map[string]any
 		alternatives, _ := contract["alternatives"].([]any)
 		for _, raw := range alternatives {
 			candidate, _ := raw.(map[string]any)
@@ -120,7 +134,7 @@ func resolveNativeSelectedWorkloads(profile stackspecmigration.KitProfile, defin
 			}
 		}
 		if alternative == nil {
-			return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("use case %q does not declare alternative %q", id, alternativeID), nil)
+			return nil, choiceError(ChoiceError{Problem: ChoiceUnknownApplication, Kit: string(profile), Subjects: []string{id}, Value: alternativeID, Options: workloadApplications(contract)})
 		}
 		moduleID, _ := alternative["moduleRef"].(string)
 		moduleOverride := overrides.ModuleProfiles[moduleID]
@@ -299,11 +313,11 @@ func nativeAuthoringProfile(module map[string]any, moduleID, field, selected str
 		return nil, nil
 	}
 	if selected == "" {
-		return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("module %q requires an explicit %s selection", moduleID, field), nil)
+		return nil, choiceError(ChoiceError{Problem: ChoiceProfileMissing, Field: field, Subjects: []string{moduleID}, Options: slices.Sorted(maps.Keys(profiles))})
 	}
 	value, exists := profiles[selected].(map[string]any)
 	if !declared || !exists {
-		return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("module %q does not declare %s profile %q", moduleID, field, selected), nil)
+		return nil, choiceError(ChoiceError{Problem: ChoiceUnknownProfile, Field: field, Subjects: []string{moduleID}, Value: selected, Options: slices.Sorted(maps.Keys(profiles))})
 	}
 	return value, nil
 }

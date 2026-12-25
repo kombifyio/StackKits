@@ -60,6 +60,15 @@ func validHomeHubLANCredential(credential []byte) error {
 	return nil
 }
 
+// HomeRouterLANGated reports a request a LAN-gated router of the core sent to
+// another listener of stackkit-server. credentialFile is read at each use, so
+// a credential Apply minted later counts without a restart; without one (a
+// Cloud core) no request is.
+func HomeRouterLANGated(r *http.Request, credentialFile string) bool {
+	credential, err := LoadHomeHubLANCredential(credentialFile)
+	return err == nil && homeHubLANGated(r, credential)
+}
+
 // homeHubLANGated is true only for a request the router forwarded from its
 // LAN-gated Hub router: exactly one LAN listener claim and exactly one
 // credential equal to the install's. The comparison runs over digests, so

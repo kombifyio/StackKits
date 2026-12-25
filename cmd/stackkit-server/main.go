@@ -125,7 +125,7 @@ func main() {
 			"listen", listen,
 			"upstream", parsedUpstream.String(),
 		)
-		runServer(scrubberServer)
+		runServer(scrubberServer, nil)
 		return
 	case "federation-dataplane":
 		// Only the relay: no API, custody, signer, MCP, workspace or Docker
@@ -233,6 +233,7 @@ func main() {
 		}
 	}
 	appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts := []string{}, []string{}, []string{}, []string{}
+	appAddressHosts := []string{}
 	var additionalLaunchHosts func() ([]string, error)
 	var additionalKombifyLaunchHosts func() ([]string, error)
 	var serviceRoutes func() (accessgatetable.Table, error)
@@ -244,6 +245,7 @@ func main() {
 			os.Exit(1)
 		}
 		appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts = accessGateAppHosts(table), accessGateAppOIDCHosts(table), accessGateLaunchHosts(table), accessGateKombifyLaunchHosts(table)
+		appAddressHosts = accessGateAppAddressHosts(table)
 		serviceRoutes = func() (accessgatetable.Table, error) {
 			return ownapplication.AccessTable(identityRoot, table)
 		}
@@ -279,7 +281,7 @@ func main() {
 			os.Exit(1)
 		}
 		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{
-			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts,
+			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts, AppAddressHosts: appAddressHosts,
 			LaunchHosts: launchHosts, KombifyLaunchHosts: kombifyLaunchHosts,
 			AdditionalLaunchHosts: additionalLaunchHosts, AdditionalKombifyLaunchHosts: additionalKombifyLaunchHosts,
 			ServiceRoutes: serviceRoutes, Arrivals: arrivals, LANCredential: hubLANCredential,
@@ -298,7 +300,7 @@ func main() {
 		}
 		servePlainListener("joined-state", joinedStateServer)
 	}
-	runServer(httpServer, originServer, controlServer, edgeServer, enrollServer)
+	runServer(httpServer, enrollServer, originServer, controlServer, edgeServer)
 }
 
 // runFederationDataplane is --mode=federation-dataplane. The mode takes no
@@ -436,16 +438,11 @@ func resolveConfig(port int, baseDir, apiKey, corsOrigins string, rateLimit int,
 		slog.Warn("StackKits MCP write tools are enabled")
 	}
 
-	// Per-caller Ed25519 service identity; a malformed key stops startup
-	// instead of leaving the shared HS256 secret in charge. Requiring Ed25519
-	// without any caller public keys likewise stops startup instead of booting
-	// with an uncallable StackActions auth gate.
-	serviceAuthKeys, serviceAuthRequireEd25519, err := auth.LoadEd25519FromEnv()
+	// Per-caller Ed25519 service identity; a malformed key stops startup.
+	// Without keys the StackActions answer 503.
+	serviceAuthKeys, err := auth.LoadEd25519FromEnv()
 	if err != nil {
 		return api.ServerConfig{}, err
-	}
-	if serviceAuthRequireEd25519 && len(serviceAuthKeys) == 0 {
-		return api.ServerConfig{}, fmt.Errorf("%s=true requires %s", auth.EnvRequireEd25519, auth.EnvEd25519PublicKeys)
 	}
 
 	return api.ServerConfig{
@@ -459,10 +456,7 @@ func resolveConfig(port int, baseDir, apiKey, corsOrigins string, rateLimit int,
 		RateLimit:                         rl,
 		LogDir:                            ld,
 		TrustedProxies:                    proxies,
-		ServiceAuthSecret:                 strings.TrimSpace(os.Getenv("SERVICE_AUTH_SECRET")),
-		ServiceAuthSecretNext:             strings.TrimSpace(os.Getenv("SERVICE_AUTH_SECRET_NEXT")),
 		ServiceAuthCallerKeys:             serviceAuthKeys,
-		ServiceAuthRequireEd25519:         serviceAuthRequireEd25519,
 		StackActionMode:                   resolveStackActionMode(),
 		StackActionRestoreVerifierCommand: strings.TrimSpace(os.Getenv("STACKKITS_RESTORE_DRILL_COMMAND")),
 		MCPToken:                          mcpTok,
@@ -681,7 +675,9 @@ func resolveRateLimit(flagVal int) int {
 	return rl
 }
 
-func runServer(httpServer *http.Server, originServers ...*http.Server) {
+// runServer serves until a signal ends it. enrollServer, when set, listens on
+// the home network for TLS and the browsers' plain presence step.
+func runServer(httpServer, enrollServer *http.Server, originServers ...*http.Server) {
 	done := make(chan os.Signal, 1)
 	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(done)
@@ -695,6 +691,19 @@ func runServer(httpServer *http.Server, originServers ...*http.Server) {
 				done <- syscall.SIGTERM
 			}
 		}(origin)
+	}
+
+	if enrollServer != nil {
+		go func() {
+			listener, err := identity.ListenHomeEnrollment(enrollServer)
+			if err == nil {
+				err = enrollServer.Serve(listener)
+			}
+			if !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("home enrollment listener failed", "error", err)
+				done <- syscall.SIGTERM
+			}
+		}()
 	}
 
 	go func() {
@@ -711,7 +720,7 @@ func runServer(httpServer *http.Server, originServers ...*http.Server) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, origin := range originServers {
+	for _, origin := range append(originServers, enrollServer) {
 		if origin != nil {
 			_ = origin.Shutdown(ctx)
 		}

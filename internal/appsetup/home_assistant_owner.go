@@ -93,8 +93,8 @@ func BootstrapHomeAssistantOwner(
 	if expectedVersion == "" {
 		return result, errors.New("Home Assistant owner setup requires an expected application version")
 	}
-	if request.CompleteOnboarding && expectedVersion != HomeAssistantPinnedVersion {
-		return result, errors.New("Home Assistant onboarding completion requires the governed application version")
+	if request.CompleteOnboarding && !homeAssistantVersionAdmitted(expectedVersion) {
+		return result, errors.New("Home Assistant onboarding completion requires a release the Smart Home workload may run")
 	}
 	baseURL, err := normalizeHomeAssistantBaseURL(baseURL)
 	if err != nil {
@@ -271,8 +271,8 @@ func BootstrapHomeAssistantOwner(
 	if err != nil {
 		return result, err
 	}
-	if finalOnboarding.notFound && expectedVersion == HomeAssistantPinnedVersion && containsHomeAssistantComponent(config.Components, "onboarding") {
-		// HA 2026.9.4 stops registering onboarding views after every step is
+	if finalOnboarding.notFound && homeAssistantVersionAdmitted(expectedVersion) && containsHomeAssistantComponent(config.Components, "onboarding") {
+		// Home Assistant stops registering onboarding views after every step is
 		// complete. An authenticated running config with the loaded component
 		// is the required second signal for that 404 startup state.
 		finalOnboarding.complete = true

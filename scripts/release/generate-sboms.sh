@@ -3,7 +3,7 @@ set -euo pipefail
 
 dist_dir="${1:-dist}"
 image_ref="${2:-}"
-readonly max_jobs=4
+readonly max_jobs="${STACKKIT_SBOM_JOBS:-4}"
 
 command -v syft >/dev/null 2>&1 || {
   echo "syft is required to generate SBOMs" >&2

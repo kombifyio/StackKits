@@ -112,10 +112,6 @@ const DeviceProofEndpointPath = "/api/v1/identity/"
 // serves the Pocket ID administration surface.
 const IdentityAdministrationPocketID = "pocketid"
 
-// LANBoundPrivileges stay on the LAN listener (or the VPN add-on) unless the
-// Owner opts in (#AccessLANBoundPrivilegesV2).
-var LANBoundPrivileges = []string{PrivilegeAdmin, PrivilegeIdentity, PrivilegeSecrets, PrivilegeVault, PrivilegeRecovery}
-
 // RateLimit is the anonymous request budget of a public route without login.
 type RateLimit struct {
 	Requests      int `json:"requests"`
@@ -126,20 +122,22 @@ type RateLimit struct {
 // mirror the router rule: an exact host and a Traefik PathPrefix (plain
 // string prefix) or, with ExactPath, a Path rule.
 type Route struct {
-	ID                        string     `json:"id"`
-	Host                      string     `json:"host"`
-	Path                      string     `json:"path"`
-	ExactPath                 bool       `json:"exactPath,omitempty"`
-	Exposure                  string     `json:"exposure"`
-	Privilege                 string     `json:"privilege"`
-	Authentication            string     `json:"authentication"`
-	IngressAuth               string     `json:"ingressAuth"`
-	OwnerRemoteOptIn          bool       `json:"ownerRemoteOptIn,omitempty"`
-	Groups                    []string   `json:"groups,omitempty"`
-	AllowedMethods            []string   `json:"allowedMethods,omitempty"`
-	IdentityAdministration    string     `json:"identityAdministration,omitempty"`
-	AdministrationRemoteOptIn bool       `json:"administrationRemoteOptIn,omitempty"`
-	AnonymousRateLimit        *RateLimit `json:"anonymousRateLimit,omitempty"`
+	ID string `json:"id"`
+	// Service is the application a person opens at this address (files,
+	// photos, a name the Owner chose for an own application). The Hub lists
+	// exactly the routes that carry one; it decides nothing at the gate.
+	Service                string     `json:"service,omitempty"`
+	Host                   string     `json:"host"`
+	Path                   string     `json:"path"`
+	ExactPath              bool       `json:"exactPath,omitempty"`
+	Exposure               string     `json:"exposure"`
+	Privilege              string     `json:"privilege"`
+	Authentication         string     `json:"authentication"`
+	IngressAuth            string     `json:"ingressAuth"`
+	Groups                 []string   `json:"groups,omitempty"`
+	AllowedMethods         []string   `json:"allowedMethods,omitempty"`
+	IdentityAdministration string     `json:"identityAdministration,omitempty"`
+	AnonymousRateLimit     *RateLimit `json:"anonymousRateLimit,omitempty"`
 	// AppAccessAway is the Owner's decision that the service's third-party
 	// apps reach this route on the remote listener with a per-device app pass
 	// issued by the Hub (homelab identity target §6.3); only a user route a
@@ -163,18 +161,23 @@ type Route struct {
 	// enforces the route's groups itself instead of deferring to TinyAuth,
 	// which is not chained for that host.
 	LANGateSession bool `json:"lanGateSession,omitempty"`
-	// ApplicationTool marks the page of an application only administrators
-	// reach (OpenCode, Pi-hole, a test machine). A person opens it in a
-	// browser, whose page load carries no device proof, so it takes the Hub's
-	// device-bound browser session like a user route. Everything else about the
-	// privilege stays: the route's groups, the LAN listener without the Owner's
-	// opt-in, no kombify-account session. The homelab's own administration
-	// (the Hub host, the identity provider) never carries it.
+	// ApplicationTool marks a page only administrators reach: an application
+	// (OpenCode, Pi-hole, a test machine) or the homelab's overview. A person
+	// opens it in a browser, whose page load carries no device proof, so it takes
+	// the Hub's device-bound browser session like a user route. Everything else
+	// about the privilege stays: the route's groups and no kombify-account
+	// session. The identity provider's administration is no route of its own
+	// (IdentityAdministrationRoute).
 	ApplicationTool bool `json:"applicationTool,omitempty"`
 	// ApplicationSignIn names the sign-in the gate presents to an application
-	// tool whose own password nobody is given (ApplicationToolSignIn). The
-	// password is minted on the server and never part of this table.
+	// tool whose own password nobody is given (ApplicationToolSignIn), or the
+	// one a person's page takes from the gate (ApplicationPageSignIn). The
+	// password is kept on the server and never part of this table.
 	ApplicationSignIn string `json:"applicationSignIn,omitempty"`
+	// LANSignInService is the TinyAuth instance of the host's own zone, when it
+	// is not the homelab's first one. The gate asks it who a browser at home is
+	// before it hands that person their application session.
+	LANSignInService string `json:"lanSignInService,omitempty"`
 }
 
 // Table is the complete route table of one server.
@@ -192,6 +195,8 @@ var (
 	HostPattern   = regexp.MustCompile(`^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$`)
 	groupPattern  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,63}$`)
 	routeIDFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,127}$`)
+	// signInServiceFormat is a zone's TinyAuth instance name.
+	signInServiceFormat = regexp.MustCompile(`^stackkit-tinyauth-[0-9a-f]{16}$`)
 	// HTTPMethods are the request methods a route can serve, WebDAV, CalDAV
 	// and CardDAV included.
 	HTTPMethods = []string{
@@ -249,6 +254,9 @@ func (r Route) validate() error {
 	if !routeIDFormat.MatchString(r.ID) {
 		return errors.New("route id is not a contract id")
 	}
+	if r.Service != "" && !routeIDFormat.MatchString(r.Service) {
+		return errors.New("service is not a contract id")
+	}
 	if !HostPattern.MatchString(r.Host) {
 		return errors.New("host is not a lowercase DNS name")
 	}
@@ -278,12 +286,7 @@ func (r Route) validate() error {
 			return errors.New("unknown HTTP method")
 		}
 	}
-	lanBound := slices.Contains(LANBoundPrivileges, r.Privilege)
 	switch {
-	case lanBound && !r.OwnerRemoteOptIn && r.Exposure != ExposureLocalOnly:
-		return errors.New("a LAN-bound privilege is local-only without the Owner's opt-in")
-	case !lanBound && r.OwnerRemoteOptIn:
-		return errors.New("only a LAN-bound privilege carries the Owner's remote opt-in")
 	case r.Authentication == AuthenticationNone && r.Privilege != PrivilegeUser:
 		return errors.New("a route without login serves anonymous user content only")
 	case r.Exposure == ExposureRemotePrivate && r.Authentication == AuthenticationNone:
@@ -310,15 +313,15 @@ func (r Route) validate() error {
 		return errors.New("a privileged route a person or an agent reaches needs its group ceiling")
 	case r.IdentityAdministration != "" && (r.IdentityAdministration != IdentityAdministrationPocketID || r.Privilege != PrivilegeSignIn):
 		return errors.New("identity administration is classified only on the Pocket ID sign-in surface")
-	case r.AdministrationRemoteOptIn && r.IdentityAdministration == "":
-		return errors.New("identity administration opt-in needs the identity administration surface")
 	case r.LANGateSession && (r.IngressAuth != IngressForwardAuth ||
 		(r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice)):
 		return errors.New("only a forward-auth route a person signs in to takes the gate's LAN session")
 	case r.ApplicationTool && (r.Privilege != PrivilegeAdmin || r.Authentication != AuthenticationHumanDevice || r.IngressAuth != IngressForwardAuth):
 		return errors.New("only a forward-auth administrator route with device proof is an application tool")
-	case r.ApplicationSignIn != "" && (!r.ApplicationTool || r.ApplicationSignIn != OpenCodeSignIn):
-		return errors.New("only a known application tool takes a sign-in from the gate")
+	case r.ApplicationSignIn != "" && (!r.ApplicationTool || r.ApplicationSignIn != OpenCodeSignIn) && !r.ApplicationPageSignIn():
+		return errors.New("only a known application takes a sign-in from the gate")
+	case r.LANSignInService != "" && (!r.ApplicationPageSignIn() || r.LANGateSession || !signInServiceFormat.MatchString(r.LANSignInService)):
+		return errors.New("only an application whose page takes its sign-in from the gate names its LAN sign-in service")
 	case r.DeviceProofEndpoint && (r.Privilege != PrivilegeSignIn || r.IngressAuth != IngressNative || r.IdentityAdministration != "" ||
 		r.ExactPath || r.Path != DeviceProofEndpointPath):
 		return errors.New("only the Authority's device identity routes verify device proofs at their endpoint")
@@ -372,22 +375,63 @@ func HasDotSegment(path string) bool {
 	return false
 }
 
-func isVaultAdminPath(requestPath string) bool {
+// IsVaultAdminPath reports the vault application's own administration page.
+func IsVaultAdminPath(requestPath string) bool {
 	cleaned := strings.ToLower(path.Clean(requestPath))
 	return cleaned == "/admin" || strings.HasPrefix(cleaned, "/admin/")
 }
 
-// BrowserSessionAllowed is the §6.3 browser path for personal services and
-// application tools. Vault administration remains a device-proof/Owner step-up
-// surface, and so does every other privileged route.
+// AdministratorGroups are the household groups of every administration page.
+func AdministratorGroups() []string { return []string{"owners", "admins"} }
+
+// BrowserSessionAllowed is the §6.3 browser path for personal services, the
+// vault and every administration page a person opens. Any other privileged
+// route takes the per-request device proof.
 func (r Route) BrowserSessionAllowed(requestPath string) bool {
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
 	}
-	if r.Privilege == PrivilegeUser || (r.Privilege == PrivilegeAdmin && r.ApplicationTool) {
-		return true
+	return r.Privilege == PrivilegeUser || r.Privilege == PrivilegeVault || r.AdministrationPage(requestPath)
+}
+
+// AdministrationPage reports a page only administrators open in a browser: an
+// application tool or the overview, the vault's own administration, or the
+// people, groups and sign-in clients of the identity provider
+// (Route.IdentityAdministrationRoute). It takes the device-bound browser
+// session, and only for requests of the page itself.
+func (r Route) AdministrationPage(requestPath string) bool {
+	return r.Privilege == PrivilegeAdmin && r.ApplicationTool || r.CustodyPage(requestPath)
+}
+
+// CustodyPage reports an administration page that decides who belongs to the
+// homelab or administers its secrets. A device that came back by passkey alone
+// waits out its undo window first.
+func (r Route) CustodyPage(requestPath string) bool {
+	return r.Privilege == PrivilegeVault && IsVaultAdminPath(requestPath) ||
+		r.Privilege == PrivilegeIdentity && r.IdentityAdministration == IdentityAdministrationPocketID
+}
+
+// PeoplePagePath is where the identity provider's administration opens: its
+// users. A page load of it passes the Gate, which a click inside the identity
+// provider's own pages does not.
+const PeoplePagePath = "/settings/admin/users"
+
+// IdentityAdministrationRoute is the route of the administration served on a
+// Pocket ID sign-in host: its own privilege, always with the person's device,
+// for owners and admins only. False for any other route.
+func (r Route) IdentityAdministrationRoute() (Route, bool) {
+	if r.IdentityAdministration != IdentityAdministrationPocketID {
+		return r, false
 	}
-	return r.Privilege == PrivilegeVault && !isVaultAdminPath(requestPath)
+	r.Privilege, r.Authentication, r.Groups, r.Path = PrivilegeIdentity, AuthenticationHumanDevice, AdministratorGroups(), PeoplePagePath
+	return r, true
+}
+
+// LaunchHostRoute reports a route whose host takes the Hub's browser session:
+// for the route itself, or for the administration on a sign-in host away from
+// home. At home no Gate stands before the identity provider.
+func (r Route) LaunchHostRoute() bool {
+	return r.BrowserSessionAllowed(r.Path) || r.IdentityAdministration != "" && r.Exposure != ExposureLocalOnly
 }
 
 // KombifySessionAllowed reports whether a device-less kombify-account browser
@@ -400,14 +444,14 @@ func (r Route) KombifySessionAllowed(_ string) bool {
 
 // AppOIDCSessionAllowed is the §6.3 device-bound Pocket ID app OIDC session
 // path for native clients (such as Bitwarden clients against Vaultwarden),
-// Owner-opened away user apps and mobile apps at home. Vault administration
-// (/admin) remains a per-request device-proof/Owner step-up surface.
+// Owner-opened away user apps and mobile apps at home. It never
+// opens the vault's administration (/admin).
 func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
 	}
 	if r.Privilege == PrivilegeVault {
-		return !isVaultAdminPath(requestPath)
+		return !IsVaultAdminPath(requestPath)
 	}
 	return r.Privilege == PrivilegeUser && (r.AppAccessAway || r.AppAccessHome)
 }
@@ -419,11 +463,124 @@ func AppCredentialRouter(moduleRef string) bool {
 	return moduleRef == "stackkits-immich-runtime" || moduleRef == "stackkits-immich-lite-runtime"
 }
 
+// HubLANListenerMiddleware is the core router's file-provider middleware that
+// presents the per-install Hub LAN credential (written by Apply into the
+// router's private policy directory).
+const HubLANListenerMiddleware = "stackkit-hub-lan-listener"
+
+// FirstPageModule names the modules that would ask a person who has just
+// signed in at the home to sign in once more, although that needs nothing
+// from them: Jellyfin waits on its own sign-in page for a press on the
+// passkey. The gate answers their first page and opens the session there
+// (gateserver).
+func FirstPageModule(moduleRef string) bool {
+	return moduleRef == "stackkits-jellyfin-runtime"
+}
+
+// AddFirstPageRouters gives every router of such an application a second one
+// for "/". It has the same sign-in in front and ends at the gate, which leads
+// on to the application. On the LAN listener it also presents the Hub LAN
+// credential, so the gate can tell the router's headers from those of a
+// container on the core network. No space follows a comma, so the labels read
+// back byte for byte.
+func AddFirstPageRouters(labels map[string]string, moduleRef string) {
+	if !FirstPageModule(moduleRef) {
+		return
+	}
+	const prefix = "traefik.http.routers."
+	rules := map[string]string{}
+	for key, rule := range labels {
+		if name, found := strings.CutPrefix(key, prefix); found {
+			if name, found = strings.CutSuffix(name, ".rule"); found {
+				rules[name] = rule
+			}
+		}
+	}
+	for router, rule := range rules {
+		first := prefix + router + "-first"
+		for _, setting := range []string{".entrypoints", ".tls", ".tls.certresolver", ".middlewares"} {
+			if value, set := labels[prefix+router+setting]; set {
+				labels[first+setting] = value
+			}
+		}
+		labels[first+".rule"] = rule + " && Path(`/`)"
+		labels[first+".service"] = "stackkit-gate@docker"
+		// Above the router it stands for (1400 for a kombify session, else the
+		// rule's length) and below the gate's own paths.
+		labels[first+".priority"] = "1350"
+		if labels[prefix+router+".priority"] != "" {
+			labels[first+".priority"] = "1450"
+		}
+		if chain := labels[first+".middlewares"]; strings.HasPrefix(chain, "stackkit-access-gate-lan") {
+			labels[first+".middlewares"] = chain + "," + HubLANListenerMiddleware + "@file"
+		}
+	}
+}
+
 // AppCredentialRule narrows a host rule to requests that carry one of the
 // Hub's app credentials. No space follows a comma, so the rule reads back
 // byte for byte.
 func AppCredentialRule(rule string) string {
 	return rule + " && (HeaderRegexp(`" + HeaderAppOIDC + "`,`.+`) || HeaderRegexp(`" + HeaderAppPass + "`,`.+`))"
+}
+
+// AppAddressPrefix starts the personal server address of an app that can only be
+// given an address and no request header (the Bitwarden apps and browser
+// extension): https://<host>/stackkit-app/<app OIDC session>. The gate checks
+// the credential in it like the one in Stackkit-App-OIDC.
+const AppAddressPrefix = "/stackkit-app/"
+
+// appAddressPaths are the program interfaces an app reaches through its
+// personal address, never the web page or the administration.
+var appAddressPaths = []string{"/api/", "/identity/", "/icons/", "/notifications/", "/events/"}
+
+// AppAddressAllowed reports a route whose apps get a personal address: the
+// password vault. Its credential works for programs only.
+func (r Route) AppAddressAllowed() bool {
+	return r.Privilege == PrivilegeVault && r.IngressAuth == IngressForwardAuth && r.Authentication == AuthenticationHumanDevice
+}
+
+// AppAddressPath reports a path an app may call through its personal address.
+func AppAddressPath(path string) bool {
+	return slices.ContainsFunc(appAddressPaths, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
+}
+
+// AppAddressSuffix ends the names of the routers of a personal app address.
+const AppAddressSuffix = "-app-address"
+
+// AddAppAddressRouters gives the Vaultwarden router a second one for personal
+// app addresses. The gate decides on the full address first; the address part
+// is taken off afterwards, so the application never sees the credential. The
+// LAN router has the gate alone in front (the app has no TinyAuth cookie), and
+// the gate checks the household groups. A Cloud home's only router carries the
+// remote gate. On the remote listener the gate already stands before every router. No space follows a comma, so the labels read back
+// byte for byte.
+func AddAppAddressRouters(labels map[string]string, moduleRef, router string) {
+	base := "traefik.http.routers." + router
+	gate, _, _ := strings.Cut(labels[base+".middlewares"], ",")
+	hostRule := strings.HasPrefix(strings.TrimPrefix(labels[base+".rule"], "("), "Host(")
+	if moduleRef != "stackkits-vaultwarden-runtime" || !hostRule || !strings.HasPrefix(gate, "stackkit-access-gate-") {
+		return
+	}
+	name := router + AppAddressSuffix
+	strip := name + "-strip@docker," + name + "-clean@docker"
+	labels["traefik.http.middlewares."+name+"-strip.stripprefixregex.regex"] = "^" + AppAddressPrefix + "[^/]+"
+	labels["traefik.http.middlewares."+name+"-clean.headers.customrequestheaders.X-Forwarded-Prefix"] = ""
+	add := func(source, target, middlewares string) {
+		labels[target+".rule"] = labels[source+".rule"] + " && PathPrefix(`" + AppAddressPrefix + "`)"
+		labels[target+".priority"] = "1500"
+		labels[target+".middlewares"] = middlewares
+		labels[target+".service"] = router
+		for _, setting := range []string{".entrypoints", ".tls", ".tls.certresolver"} {
+			if value, set := labels[source+setting]; set {
+				labels[target+setting] = value
+			}
+		}
+	}
+	add(base, "traefik.http.routers."+name, gate+","+strip)
+	if labels[base+"-remote.rule"] != "" {
+		add(base+"-remote", "traefik.http.routers."+name+"-remote", strip)
+	}
 }
 
 // ApplicationToolPage names the modules whose administrator route is a page a
@@ -459,4 +616,34 @@ func ApplicationToolSignIn(moduleRef string) string {
 		return OpenCodeSignIn
 	}
 	return ""
+}
+
+// CloudreveSignIn is the sign-in of Files. Cloudreve has no OIDC and keeps its
+// session in the browser, so its page takes the session from the gate.
+const CloudreveSignIn = "cloudreve"
+
+// ApplicationServiceWorkerPath is where Cloudreve publishes its service worker.
+// That worker answers every page load from its cache, so the gate would never
+// be asked again; the gate serves one in its place that only removes it.
+const ApplicationServiceWorkerPath = "/sw.js"
+
+// ApplicationSessionPath answers the page that signs a person in to such an
+// application, on the gate's own listener.
+const ApplicationSessionPath = "/.well-known/stackkit/application-session"
+
+// PersonApplicationSignIn is the sign-in a module's page takes from the gate
+// for the person who opens it, or "".
+func PersonApplicationSignIn(moduleRef string) string {
+	if moduleRef == "stackkits-cloudreve-runtime" {
+		return CloudreveSignIn
+	}
+	return ""
+}
+
+// ApplicationPageSignIn reports a user route whose page takes the person's own
+// application session from the gate.
+func (r Route) ApplicationPageSignIn() bool {
+	return r.ApplicationSignIn == CloudreveSignIn && r.Privilege == PrivilegeUser &&
+		(r.Authentication == AuthenticationHuman || r.Authentication == AuthenticationHumanDevice) &&
+		r.IngressAuth == IngressForwardAuth && r.Path == "/" && !r.ExactPath
 }

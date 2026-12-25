@@ -27,6 +27,15 @@ import (
 // `stackkit setup` budget for an owner account.
 const automaticOwnerSetupTimeout = 3 * time.Minute
 
+// automaticOwnerSetupLockWait bounds the wait for another writer of this node.
+// The first scheduled backup starts right after the first Apply and holds the
+// lifecycle lock for minutes; giving up at once would leave an application
+// without its owner account.
+const (
+	automaticOwnerSetupLockWait = 15 * time.Minute
+	automaticOwnerSetupLockPoll = 5 * time.Second
+)
+
 // Outcomes of the automatic owner setup (Tier 2) of one workload.
 const (
 	automaticSetupSucceeded           = "succeeded"
@@ -174,6 +183,9 @@ type automaticOwnerSetup struct {
 	workloadFilter string
 	onlyDegraded   bool
 	execute        func(ctx context.Context, workload string, options nativeSetupOptions) error
+	// keepFilesSignIn gives the Access Gate the kept owner account of a Files
+	// that an earlier version already set up.
+	keepFilesSignIn func(credentialsFile string) error
 }
 
 // runAutomaticOwnerSetup runs Tier-2 application setup after a converged
@@ -284,17 +296,58 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 			supports[contract.WorkloadRef] = adapter
 		}
 	}
+	lockWait := automaticOwnerSetupLockWait // of all applications together
 	return &automaticOwnerSetup{
 		workspace: authority.WorkspaceRoot, owner: authority.Owner.PocketID, contracts: contracts, plan: plan,
 		supports: supports, levels: levels,
 		execute: func(ctx context.Context, workload string, options nativeSetupOptions) error {
-			ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
-			defer cancel()
 			options.automaticPlanBinding = &appliedBinding
-			_, err := executeNativeSetup(ctx, workspace, workload, options)
-			return err
+			return waitForNodeWriter(ctx, workload, &lockWait, func() error {
+				ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
+				defer cancel()
+				_, err := executeNativeSetup(ctx, workspace, workload, options)
+				return err
+			})
+		},
+		keepFilesSignIn: func(credentialsFile string) error {
+			credentials, err := readFilesOwnerCredentials(authority.WorkspaceRoot, credentialsFile)
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			deployment, err := nativeAppliedWorkloadDeployment(authority, "files")
+			if err != nil {
+				return err
+			}
+			return refreshFilesOwnerSignIn(ctx, authority.WorkspaceRoot, deployment, credentials)
 		},
 	}, nil
+}
+
+// waitForNodeWriter repeats one owner setup while another writer of this node,
+// such as a running backup, holds the lock the setup needs. Any other error,
+// and a writer that outlasts the wait, is returned unchanged. left is what
+// remains of the wait; callers that share it wait for that long together.
+func waitForNodeWriter(ctx context.Context, workload string, left *time.Duration, setup func() error) error {
+	for announced := false; ; announced = true {
+		attempt := time.Now()
+		err := setup()
+		if err == nil || !errors.Is(err, confinedfs.ErrOutputLockBusy) || *left <= 0 {
+			return err
+		}
+		if !announced {
+			printInfo("%s waits for the running backup or change on this server", workload)
+			rolloutEvent("owner-setup.workload", "started", workload+" waits for the running backup or change on this server", map[string]string{"workloadRef": workload})
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(automaticOwnerSetupLockPoll):
+			*left -= time.Since(attempt)
+		}
+	}
 }
 
 // declared reports whether any workload declares a native owner setup.
@@ -364,6 +417,11 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			continue
 		} else if done {
+			if action == "cloudreve-owner-bootstrap" && s.keepFilesSignIn != nil {
+				if err := s.keepFilesSignIn(description.CredentialsFile); err != nil {
+					printWarning("Files stays as it is, but its page will ask the owner to sign in: %v", err)
+				}
+			}
 			outcome.Status = automaticSetupAlreadyDone
 			outcomes = append(outcomes, outcome)
 			continue

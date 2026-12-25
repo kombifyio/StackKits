@@ -94,18 +94,17 @@ func ownProjectDescriptor(b ownapplication.Bundle) (ApplicationDeliveryBundleDes
 
 // OwnApplicationAccessRoute uses the existing Hub's device-bound browser
 // session on both listeners; no arbitrary image is trusted to authenticate.
+// Without that sign-in nobody who opens the application is identified, so it
+// answers on the home network only, whatever reach its bundle names.
 func OwnApplicationAccessRoute(b ownapplication.Bundle) accessgatetable.Route {
 	a := b.Application
-	r := accessgatetable.Route{ID: a.WorkloadRef(), Host: a.Hostname, Path: "/", Exposure: b.Installation.Exposure, Privilege: accessgatetable.PrivilegeUser, Authentication: accessgatetable.AuthenticationNone, IngressAuth: accessgatetable.IngressNone}
+	r := accessgatetable.Route{ID: a.WorkloadRef(), Service: a.WorkloadRef(), Host: a.Hostname, Path: "/", Exposure: b.Installation.Exposure, Privilege: accessgatetable.PrivilegeUser, Authentication: accessgatetable.AuthenticationNone, IngressAuth: accessgatetable.IngressNone}
 	if a.Protected() {
 		r.Authentication = accessgatetable.AuthenticationHumanDevice
 		r.IngressAuth = accessgatetable.IngressNative
 		r.Groups = []string{"owners", "admins", "household"}
-	} else if r.Exposure == accessgatetable.ExposureRemotePrivate {
-		r.Exposure = accessgatetable.ExposurePublic
-	}
-	if !a.Protected() && r.Exposure == accessgatetable.ExposurePublic {
-		r.AnonymousRateLimit = &accessgatetable.RateLimit{Requests: 60, WindowSeconds: 60}
+	} else {
+		r.Exposure = accessgatetable.ExposureLocalOnly
 	}
 	return r
 }

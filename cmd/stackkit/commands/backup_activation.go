@@ -28,6 +28,11 @@ import (
 
 var restoreActivationOperationPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{7,127}$`)
 
+// restoredPhotosMachineBudget is when, counted from the start of the command,
+// a caller that reads JSON stops waiting for photos. Homelab ends an activation
+// after 15 minutes and would report one that is already live as failed.
+const restoredPhotosMachineBudget = 12 * time.Minute
+
 func runNativeV2RestoreActivationCommand(
 	cmd *cobra.Command,
 	restoreResultID, requestedOperationID string,
@@ -54,6 +59,7 @@ func runNativeV2RestoreActivationCommand(
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	started := time.Now()
 	workspace := getWorkDir()
 	workload := ""
 	if cmd.Flags().Lookup("workload") != nil {
@@ -185,15 +191,17 @@ func runNativeV2RestoreActivationCommand(
 				snapshotContext context.Context,
 				childOperationID string,
 			) (backuplifecycle.SnapshotAnchor, error) {
-				return backupService.Run(snapshotContext, backuplifecycle.RunInput{
-					OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
-					Lineage: authority.Lineage,
-					PolicyArtifact: append(
-						[]byte(nil), authority.PolicyArtifact...,
-					),
-					OperationID:     childOperationID,
-					ProtectRecovery: true,
-				})
+				return snapshotAfterRestoreDrills(snapshotContext, authority, func() (backuplifecycle.SnapshotAnchor, error) {
+					return backupService.Run(snapshotContext, backuplifecycle.RunInput{
+						OwnerRef: authority.OwnerRef, AuthorityRef: authority.AuthorityRef,
+						Lineage: authority.Lineage,
+						PolicyArtifact: append(
+							[]byte(nil), authority.PolicyArtifact...,
+						),
+						OperationID:     childOperationID,
+						ProtectRecovery: true,
+					})
+				}, restoreResult.OperationID)
 			},
 			VerifyLive: nativeV2RestoreActivationVerifier(
 				workspace, restoreResult, nativeRestoreActivationScope{OperationID: operationID, WorkloadRef: workload, MarketplaceService: storeService},
@@ -242,7 +250,17 @@ func runNativeV2RestoreActivationCommand(
 			err,
 		)
 	}
-	return emitRestoreActivationResult(cmd, result)
+	// The data is live: say so before the photos, which can take long.
+	err = emitRestoreActivationResult(cmd, result)
+	if storeService == "" && result.Status == "activated" {
+		if backupOutputJSON {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithDeadline(ctx, started.Add(restoredPhotosMachineBudget))
+			defer cancel()
+		}
+		returnRestoredPhotos(ctx, workspace, authority.Policy, workload, restoreResult.SnapshotAnchorID, cmd.ErrOrStderr())
+	}
+	return err
 }
 
 func runNativeV2RestoreRecoveryCommand(
@@ -395,6 +413,11 @@ func runNativeV2RestoreRecoveryCommand(
 	})
 	if err != nil {
 		return err
+	}
+	if recoveryStoreService == "" && result.Status == "activated" {
+		if current, authorityErr := inspectNativeV2BackupAuthorityForRequest(ctx, workspace, specFile); authorityErr == nil {
+			returnRestoredPhotos(ctx, workspace, current.Policy, recoveryWorkload, recoveryRestoreResult.SnapshotAnchorID, cmd.ErrOrStderr())
+		}
 	}
 	return emitRestoreActivationResult(cmd, result)
 }

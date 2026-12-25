@@ -19,10 +19,18 @@ func (r Route) OpensInBrowser() bool {
 
 // ServiceEntries are the addresses a person can open, one per route, sorted by
 // host and path. A route whose own address another rule serves (an exact path
-// over a prefix) is left out: opening it would reach that other rule.
+// over a prefix) is left out: opening it would reach that other rule. The
+// identity provider is listed with its people page, at the one address its
+// passkeys work on.
 func (t Table) ServiceEntries() []Route {
 	var entries []Route
 	for _, route := range t.Routes {
+		if administration, ok := route.IdentityAdministrationRoute(); ok {
+			if !slices.ContainsFunc(t.Routes, func(other Route) bool { return other.ID == route.ID+OwnSignInHostSuffix }) {
+				entries = append(entries, administration)
+			}
+			continue
+		}
 		if served, ok := t.Lookup(route.Host, route.Path); ok && served.ExactPath == route.ExactPath && route.OpensInBrowser() {
 			entries = append(entries, route)
 		}
@@ -33,11 +41,15 @@ func (t Table) ServiceEntries() []Route {
 	return entries
 }
 
+// OwnSignInHostSuffix ends the ID of the identity provider's route on the
+// homelab's own sign-in host. Its passkeys belong to that host then.
+const OwnSignInHostSuffix = "-sign-in-site"
+
 // OpensOn reports whether the Gate lets a person reach a service entry on a
 // listener at all; each request still needs its own sign-in or proof.
 func (t Table) OpensOn(route Route, listener string) bool {
 	if listener == ListenerRemote {
-		return route.Exposure != ExposureLocalOnly && (!slices.Contains(LANBoundPrivileges, route.Privilege) || route.OwnerRemoteOptIn)
+		return route.Exposure != ExposureLocalOnly
 	}
 	return t.LANListener && (route.Authentication != AuthenticationHuman || route.IngressAuth != IngressNone)
 }

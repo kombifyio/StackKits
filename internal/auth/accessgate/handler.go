@@ -49,6 +49,9 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	w.Header().Set("Cache-Control", "no-store")
 	if decision.Allow {
+		if g.writeApplicationSignIn(w, r.Header, decision) {
+			return
+		}
 		g.recordArrival(listener, decision, r.Header)
 		for name, values := range decision.Headers {
 			w.Header()[name] = values
@@ -84,29 +87,47 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(decision.Status)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	answer := map[string]any{
 		"error_code":    "access_gate_denied",
 		"reason_code":   string(reason),
 		"retryable":     decision.Status == http.StatusTooManyRequests,
 		"user_guidance": guidance(reason),
-	})
+	}
+	if route, path, ok := g.requestedRoute(r.Header); ok && route.IdentityAdministration != "" && under(collapseSlashes(path), "/api/admin") {
+		// Pocket ID's page shows this field to the person.
+		answer["detail"] = administrationText(reason, r.Header.Get("Accept-Language"))
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(decision.Status)
+	_ = json.NewEncoder(w).Encode(answer)
+}
+
+// requestedRoute is the table's route of the forwarded request.
+func (g *Gate) requestedRoute(header http.Header) (Route, string, bool) {
+	host, hostOK := canonicalHost(singleHeader(header, "X-Forwarded-Host"))
+	path, pathOK := canonicalPath(singleHeader(header, "X-Forwarded-Uri"))
+	if !hostOK || !pathOK {
+		return Route{}, "", false
+	}
+	route, ok := g.table.Lookup(host, path)
+	return route, path, ok
 }
 
 // recordArrival notes an admitted request to a route a person can open. The
 // gate's own session endpoints, the sign-in surfaces and the machine endpoints
 // that share a host with a service are no visit to it.
 func (g *Gate) recordArrival(listener string, decision Decision, header http.Header) {
-	if g.arrivals == nil || decision.Reason == ReasonDBSCEndpoint {
+	if g.arrivals == nil || decision.Reason == ReasonDBSCEndpoint || decision.Reason == ReasonApplicationSignIn {
 		return
 	}
-	host, hostOK := canonicalHost(singleHeader(header, "X-Forwarded-Host"))
-	path, pathOK := canonicalPath(singleHeader(header, "X-Forwarded-Uri"))
-	if !hostOK || !pathOK {
+	route, path, ok := g.requestedRoute(header)
+	if !ok {
 		return
 	}
-	if route, ok := g.table.Lookup(host, path); ok && route.OpensInBrowser() {
+	if administration, ok := route.IdentityAdministrationRoute(); ok && isPocketIDAdministration(singleHeader(header, "X-Forwarded-Method"), path) {
+		route = administration
+	}
+	if route.OpensInBrowser() {
 		g.arrivals.Record(route, listener, g.now())
 	}
 }
@@ -138,7 +159,7 @@ func singleHeader(header http.Header, name string) string {
 
 func guidance(reason Reason) string {
 	switch reason {
-	case ReasonRouteLocalOnly, ReasonPrivilegedRouteLANOnly:
+	case ReasonRouteLocalOnly:
 		return "This service is reachable only from your home network or the VPN add-on."
 	case ReasonRemoteProofRequired, ReasonDeviceProofRequired, ReasonDeviceProofUnverified, ReasonDeviceVerifierUnavailable:
 		return "Open this service from the Homelab Hub or a kombify app on a device enrolled to your Homelab account."
@@ -156,6 +177,8 @@ func guidance(reason Reason) string {
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
 	case ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite:
 		return "Your browser session for this service is no longer valid; open the service again from the Homelab Hub on an enrolled device."
+	case ReasonDeviceWaits:
+		return "This device was added with a passkey alone and may administer the homelab 24 hours later. Use a device you had before."
 	case ReasonGroupMembershipUnverified:
 		return "Your household membership could not be checked right now; try again shortly."
 	default:

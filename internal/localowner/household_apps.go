@@ -313,5 +313,5 @@ func (s *Service) SetHouseholdUserApps(ctx context.Context, username string, acc
 	if err := s.applyHouseholdAccess(ctx, client, user, access); err != nil {
 		return HouseholdUser{}, err
 	}
-	return HouseholdUser{Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Access: access}, nil
+	return HouseholdUser{Username: user.Username, Subject: user.ID, Email: user.Email, DisplayName: effectiveDisplayName(user), Access: access}, nil
 }

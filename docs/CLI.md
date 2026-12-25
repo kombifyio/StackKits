@@ -950,8 +950,14 @@ before Generate, Apply and Verify. Advanced requires an offline-verifiable
 capability, the exact candidate, an Owner-signed change-set and its matching
 digest; it re-renders and executes the approved candidate through the same
 checkpointed transaction. Missing approval, authority or evidence stops the
-operation. A failure after Apply requires verified data activation before any
-prior-runtime restart. After an Advanced reconcile the result carries the
+operation. Each phase has its own time limit, so a home with much data gets the
+time it needs. When a reconcile, a change set or its rollback was interrupted,
+the same command again settles it first and then starts afresh: the services and
+settings go back to the checkpoint sealed before the change, and the live data
+stays as it is, because both sides run the same StackKits release. A StackSpec or
+Inventory edited since then is kept as a copy, whose path is printed. When taking
+the change back outlasts the capability, the repetition needs a new one. `stackkit
+upgrade --recover <operation-id>` does only the first half. After an Advanced reconcile the result carries the
 post-reconcile drift report as `driftReport`; a report that is not `clean`
 fails the command. `drift detect` never mutates the runtime.
 
@@ -1007,7 +1013,10 @@ custodied one is refused.
 
 Capability denial is emitted as `stackkit.operation-denial/v1` with a stable
 public reason code. Creating a change set does not invoke Terramate, OpenTofu,
-Docker, Homelab, or a network service.
+Docker, Homelab, or a network service, unless an earlier Advanced change was
+interrupted: create compares against the home as it stands, so it takes that
+change back first. A repeated create then needs a capability that is still
+valid at its end.
 
 `stackkit advanced change-set apply` runs the approved candidate through the
 checkpointed generate, plan, apply and verify transaction. Before the target
@@ -1353,10 +1362,16 @@ request capsule bound to the verified prior Apply. Custody reads are read-only;
 retaining an expired execution window does not renew execution permission.
 Retained files are not automatically activated by executor-only
 recovery. The target runs `generate -> plan -> apply -> verify`.
-Executor-only rollback is allowed before target Apply; after Apply admission,
-`data-activation-required,dataStaged` blocks old-runtime restart until verified
-prior-data activation exists, and running the same `stackkit upgrade` again
-finishes the operation with its exact target Apply and Verify instead
+A failed target returns the home to the prior release by itself. After Apply
+admission the data from before the upgrade is copied back and read back first
+(`runtime-restored,data-restored`). A return that cannot start changes nothing
+(`data-activation-required,dataStaged`); once it has begun, the home stays
+stopped until `stackkit upgrade --recover <operation-id>` or the same command
+finishes it (`rollback-failed,dataStaged`). A target that passed its checks is
+never returned: when only the end of the upgrade could not be recorded
+(`commit-finalization-required`), either command completes it. An upgrade interrupted after Apply
+admission is finished with its exact target Apply and Verify by running the same
+`stackkit upgrade` again
 (`stackkit upgrade --recover <operation-id> --forward` does the same for one
 named operation). An upgrade that stopped earlier is taken back by the same
 repetition and then starts afresh. Each phase has its own time limit, and the
@@ -1383,7 +1398,7 @@ Common commands:
 - `stackkit backup target restore --preview | --owner-approve [--copy ID] [--key-file FILE] [--nothing-removed-since]` builds a lost home again on an empty server from its off-site copy. Standard input takes the target JSON of `backup target import`; a read-only key is enough. Leave `passphrase` empty and pass the recovery key with `--key-file` when the copies are encrypted with the lost server's own key. `--preview` shows the date and content of the copy and changes nothing. Afterwards every device connects again with a passkey, and people other than the Owner stay suspended until `stackkit user activate`; `--nothing-removed-since` keeps both as they were. After the restore run `stackkit generate` and `stackkit apply`.
 - `stackkit backup restore sha256:<snapshot-anchor-id> --owner-approve [--operation-id ID] [--json]` verifies and extracts one signed snapshot into isolated CUE-owned staging. Reusing the operation ID returns the existing exact result.
 - `stackkit backup restore abandon <restore-operation-id> --owner-approve --json` signs terminal abandonment of an exact pending or staged restore journal without invoking Docker/Kopia or changing repository data or live volumes. It is idempotent and requires a new operation ID for any later restore.
-- `stackkit backup restore activate sha256:<restore-result-id> --owner-approve [--workload REF] [--operation-id ID] [--json]` creates the mandatory safety snapshot, activates the exact Plan-owned volume set, restarts the runtime, and verifies Owner binding and services.
+- `stackkit backup restore activate sha256:<restore-result-id> --owner-approve [--workload REF] [--operation-id ID] [--json]` creates the mandatory safety snapshot, activates the exact Plan-owned volume set, restarts the runtime, and verifies Owner binding and services. Photos that are missing on the server afterwards come back from the separate copy of the library.
 - `stackkit backup restore recover <activation-operation-id> --owner-approve --rollback [--json]` resumes the signed activation journal. Before commit it rolls back and verifies the prior runtime; after commit it preserves activated data and finishes cleanup and application evidence. A completed retry returns the original signed result.
 - `stackkit backup emergency-export --recipient age1PUBLIC_RECIPIENT --source config=/opt/stacks --source documents=/srv/documents --target /backup/emergency-export --json` writes an encrypted portable archive, checksummed manifest, and restore runbook. The target must not exist. Use `--large-media-mode manifest-only|include|exclude` for explicitly selected `large-media` sources.
 - `stackkit backup emergency-restore --archive /backup/emergency-export/stackkit-emergency.tar.gz.age --identity-file /recovery/private/age-key.txt --target /recovery/staged --json` verifies the entire encrypted archive and publishes a new private staging directory. The identity file must have owner-only permissions. `--max-bytes` bounds decompressed input, including metadata (default 512 GiB).
@@ -1554,9 +1569,10 @@ Native builds reject raw v1 operational commands and have no v1 generator; after
 Remote reach of a home server's Basement core (root; `IDENTITY-STACKKITS.md` "Remote reach and LAN names"). Remote reach is the default; only a homelab in the explicitly chosen local-only mode (`lab.home`) has none until the Owner switches it with the Owner-approved `stackkit user owner migrate-domain`.
 
 - `reach registration enroll [--email <email>] [--name <name>] [--wait] [--non-interactive] [--json]` starts or resumes self-hosted kombify Me enrollment with Ed25519 proof of possession (`POST /auth/challenge` -> signed `POST /auth/register`, no kombify account required), stores the Ed25519 enrollment key `0600` in Owner custody, polls `GET /auth/me` until `enrollment.status` is `active` (refreshing the verification mail on interactive resume, or automatically starting a fresh enrollment on 401/410/expired/revoked), allocates `<base>.kombify.me`, and prints the verified install domain. `reach registration remove` revokes the key-bound enrollment at kombify Me (`DELETE /auth/enrollments/{id}`) before deleting both the registration and its Ed25519 enrollment key from Owner custody (`--local-only` skips remote revocation).
+- `reach registration request --email <email>` prints the signed proof of this workspace's enrollment key without sending it to kombify Me's registration. A signed-in kombify client confirms it under the person's account; `reach registration enroll --enrollment-id <id> --email <email> --name <name>` then fetches the address and key with the same enrollment key, and `reach registration remove --enrollment-id <id>` releases it again. The enrollment key is a file of its own beside the one of the way by mail, so neither way touches the other's. Homelab uses this for a server that is set up from kombify Cloud.
 - `reach registration defaults [--field address-parent|sign-in-parent|me-api] [--json]` prints the compiled managed address parent, managed sign-in parent, and kombify Me API base from the foundation authority.
 - `reach registration set --base <base> --key-file <file>` stages an existing kombify Me registration key in Owner custody; `reach registration domain` verifies a saved registration; `reach registration remove` revokes and deletes it.
-- `reach enable --kombify-me | --wallet-item <tenant>/<item> | --owner-token-file <file>` runs the Cloudflare Tunnel connector on `stackkit-remote-connector`, which reaches only `http://stackkit-remote-listener.internal:8000`. It refuses to start unless that network holds only the remote router and the Home firewall isolates its bridge. With `--kombify-me` Me's tunnel must lead exactly to the remote listener, and the token arrives sealed to this node.
+- `reach enable --kombify-me | --wallet-item <tenant>/<item> | --owner-token-file <file>` runs the Cloudflare Tunnel connector on `stackkit-remote-connector`, which reaches only `http://stackkit-remote-listener.internal:8000`. It refuses to start unless that network holds only the remote router and the Home firewall isolates its bridge. With `--kombify-me` Me's tunnel must lead exactly to the remote listener, and the token arrives sealed to this node. It also claims the homelab's `kombifyid.com` sign-in name at Me with a proof by the Owner key, so that signing in works from outside.
 - `reach status [--json]` shows the connector and Me's Cloudflare read-back; `reach disable` stops the connector, deletes its token and, in tunnel mode, has Me remove tunnel and DNS records; a node that holds the LAN certificate then publishes its LAN address again.
 - `reach lan-certificate issue --issuer zerossl|gts --eab-kid <kid> --eab-hmac-file <file>` first publishes the node's private site address for `lan.<base>.kombify.me` at Me (DNS-only, read back before anything is ordered; never a public address), then obtains the certificate through Me's DNS-01 responder, with the key generated and kept on the node. `status` shows it; `remove` deletes it and has Me remove the LAN address. The identity signer renews it and republishes the address, which Me removes with every tunnel teardown and with the base; a refused or unpublished address stops issuance and renewal before anything is ordered.
 
@@ -1714,7 +1730,9 @@ baseline itself is described in [SECURITY.md](SECURITY.md#host-security-baseline
   `tls.certificate_expiry` (step-ca custody, Traefik ACME). Once SSH access was
   delivered (`host ssh apply`), `ssh.user_ca_trust` and `ssh.host_certificate`
   judge the installed CA trust and host certificate against the recorded
-  delivery (`--host-name` names what the host certificate must carry). The envelope carries
+  delivery (`--host-name` names what the host certificate must carry), and
+  `ssh.observe_isolation` and `ssh.operate_fence` prove the agent logins it
+  granted. The envelope carries
   `kit`, `mode`, `site_kind`, `baseline_version`, `observed_at`, `expires_at`
   (the `--freshness` budget) and `overall`. `unknown` never counts as compliant,
   and a control that cannot be observed (no root, a missing tool) is `unknown`
@@ -1818,7 +1836,8 @@ pinned authority, and, once an authority is pinned, any unsigned delivery
   stores a `wallet-item-import` or `wallet-item-rotate` delivery encrypted under
   the local custody key. Versions are immutable; a rotation removes every older
   version. `wallet-item status` lists tenant, item reference, versions and
-  rotation mark only.
+  rotation mark only. `--me-registration-item <ref>` stores the delivery as this
+  home's kombify Me registration instead.
 - `wallet-item remove --tenant-ref <tenant> --owner-approve < envelope.json`
   opens a signed `wallet-item-remove` delivery (plaintext `{}`) and deletes
   every version of the item it names from local custody; an item not held is
@@ -1828,9 +1847,14 @@ pinned authority, and, once an authority is pinned, any unsigned delivery
 - `host ssh apply --tenant-ref <tenant> [--host-name <name>]... --owner-approve < envelope.json`
   applies `ssh-ca-trust`, `ssh-ca-revoke` or `ssh-host-certificate` to sshd
   (`TrustedUserCAKeys`, one `AuthorizedPrincipalsFile` per local user, or
-  `HostCertificate` beside the matching host key), reloads sshd only after
+  `HostCertificate` beside the matching host key), and the two agent logins
+  `stackkit-observe` and `stackkit-operate` when the delivery names them (one
+  that cannot be proven is withheld and named in `observeFailure` or
+  `operateFailure`, one that is installed and proven is listed in
+  `agentLogins`), reloads sshd only after
   `sshd -t` and rolls a failed change back. Revocations take effect first and
-  are never undone; one sshd cannot reload for reports `cleanupPending`. Run as
+  are never undone: they empty the CA keys first, and whatever cannot be removed
+  after that is reported in `cleanupPending` for `host security repair`. Run as
   root.
 
 `backup target recipient` and `backup target import --sealed` use the same

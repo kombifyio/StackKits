@@ -17,7 +17,7 @@ import (
 
 const (
 	Version         = "1.2.1"
-	PatchSHA256     = "sha256:052c4e0b85b962a5fad74e395f250f4d5cf9eff63fa5be68fc1c4494535d1a8a"
+	PatchSHA256     = "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756"
 	PatchVersion    = "stackkit-owner-binding-v1"
 	SHA256          = "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
 	SourceURL       = "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.2.1/hass-oidc-auth.zip"

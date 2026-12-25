@@ -44,6 +44,25 @@ func chownToCustodyOwner(directory, file string) error {
 	return handEntryOver(root, filepath.Base(file), uid, gid)
 }
 
+// ownedByInstallation reports whether an entry belongs to the account that runs
+// this command or to the owner of the workspace, the two accounts StackKits
+// writes custody as.
+func ownedByInstallation(workspaceRoot string, info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	if int(stat.Uid) == os.Geteuid() {
+		return true
+	}
+	workspace, err := os.Stat(workspaceRoot)
+	if err != nil {
+		return false
+	}
+	owner, ok := workspace.Sys().(*syscall.Stat_t)
+	return ok && owner.Uid == stat.Uid
+}
+
 // HandCoreCustodyToWorkspaceOwner gives the files a root Apply created below
 // the named workspace paths, and the directories that lead to them, to the
 // account that owns the workspace root. The installer applies through sudo and
@@ -109,6 +128,29 @@ func HandCoreCustodyToWorkspaceOwner(workspaceRoot string, relPaths ...string) e
 		if err != nil {
 			return fmt.Errorf("hand %s to the workspace owner: %w", rel, err)
 		}
+	}
+	return nil
+}
+
+// HandWorkspaceFileToOwner gives a file root wrote into the workspace, such as
+// the homelab's description after `sudo stackkit use-cases upgrade`, to the
+// account that owns the workspace. The identity signer runs as that account and
+// reads the sign-in address there. A file that is missing or already belongs to
+// somebody else stays as it is.
+func HandWorkspaceFileToOwner(workspaceRoot, name string) error {
+	if os.Geteuid() != 0 {
+		return nil
+	}
+	workspace, uid, gid, err := openOwnedRoot(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = workspace.Close() }()
+	if uid == 0 {
+		return nil
+	}
+	if err := handEntryOver(workspace, name, uid, gid); err != nil {
+		return fmt.Errorf("hand %s to the workspace owner: %w", name, err)
 	}
 	return nil
 }

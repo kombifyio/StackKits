@@ -551,6 +551,9 @@ func executeNativeOwnerSetupAction(ctx context.Context, client *http.Client, bas
 		if !observed.UserIsAdmin || observed.Version != release {
 			return nativeOwnerSetupObservation{}, errors.New("Cloudreve did not verify the administrator of the admitted application version")
 		}
+		if err := keepFilesOwnerSignIn(workspace, deployment, credentials); err != nil {
+			printWarning("Files is set up, but its page will ask the owner to sign in: %v", err)
+		}
 		return nativeOwnerSetupObservation{AccountRef: observed.UserID, Initialized: observed.ServerInitialized, AdminLoginVerified: observed.UserIsAdmin, OnboardingComplete: observed.ServerInitialized && observed.UserIsAdmin}, nil
 	case "immich-owner-bootstrap":
 		var credentials struct {

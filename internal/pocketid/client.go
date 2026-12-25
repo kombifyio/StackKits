@@ -523,6 +523,36 @@ func (c *Client) EnableUser(ctx context.Context, userID string) (*User, error) {
 	return c.GetUser(ctx, user.ID)
 }
 
+// MarkEmailVerified records that email, the account's current address, is
+// confirmed, and returns the server readback. Every other profile field keeps
+// its value; groups are not part of this request.
+func (c *Client) MarkEmailVerified(ctx context.Context, userID, email string) (*User, error) {
+	user, err := c.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if email == "" || user.Email != email {
+		return nil, errors.New("mark email verified: the account has another address")
+	}
+	if user.EmailVerified {
+		return user, nil
+	}
+	var profile map[string]any
+	if err := c.do(ctx, http.MethodGet, "/api/admin/users/"+user.ID, nil, &profile); err != nil {
+		return nil, fmt.Errorf("mark email verified %q: %w", user.ID, err)
+	}
+	body := map[string]any{"emailVerified": true}
+	for _, field := range []string{"username", "email", "firstName", "lastName", "displayName", "isAdmin", "locale", "disabled"} {
+		if value, ok := profile[field]; ok {
+			body[field] = value
+		}
+	}
+	if err := c.do(ctx, http.MethodPut, "/api/admin/users/"+user.ID, body, nil); err != nil {
+		return nil, fmt.Errorf("mark email verified %q: %w", user.ID, err)
+	}
+	return c.GetUser(ctx, user.ID)
+}
+
 // userCreateResp tolerates email being either string, null, or absent.
 type userCreateResp struct {
 	ID          string  `json:"id"`

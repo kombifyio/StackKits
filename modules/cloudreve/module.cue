@@ -241,7 +241,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-cloudreve-runtime"
 	workloadRef:    "files"
 	alternativeRef: "cloudreve"
-	release:        "4.18.0"
+	release:        "4.20.0"
 	entryComponent: "cloudreve"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: optionalAppsetupRef: "setup/cloudreve-owner-bootstrap"

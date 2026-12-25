@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/netmove"
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
@@ -272,6 +273,10 @@ func runNetworkRebind(cmd *cobra.Command, options *networkRebindOptions) (result
 		_ = netmove.SaveState(wd, state)
 	}()
 
+	// The rebind signs custody again, generates and applies.
+	if err := localowner.RequireNoOpenDomainChange(wd); err != nil {
+		return result, fmt.Errorf("network rebind: %w", err)
+	}
 	printInfo("This server moved: %s -> %s. Re-binding the stack.", orDash(result.PreviousAddress), result.CurrentAddress)
 	if report.CustodyAddress != "" && report.CustodyAddress != report.CurrentAddress {
 		address, err := netip.ParseAddr(report.CurrentAddress)

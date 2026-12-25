@@ -128,6 +128,7 @@ func aggregateSnapshot(request SnapshotRequest, members []SnapshotMember, hostna
 	if request.ProtectRecovery {
 		result.Pins = []string{snapshotRecoveryPin(request.OperationID)}
 	}
+	restored := &RestoredSize{}
 	for i, member := range members {
 		wanted := memberSnapshotRequest(request, request.Sources[i])
 		snapshot := member.Snapshot
@@ -144,7 +145,14 @@ func aggregateSnapshot(request SnapshotRequest, members []SnapshotMember, hostna
 			return Snapshot{}, fmt.Errorf("class snapshot byte total overflows")
 		}
 		result.TotalSize += snapshot.TotalSize
+		if restored == nil || snapshot.Restored == nil || snapshot.Restored.Bytes > math.MaxInt64-restored.Bytes {
+			restored = nil // one unknown part leaves the whole unknown
+			continue
+		}
+		restored.Bytes += snapshot.Restored.Bytes
+		restored.Entries += snapshot.Restored.Entries
 	}
+	result.Restored = restored
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return Snapshot{}, err

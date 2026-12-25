@@ -347,3 +347,18 @@ type setupRoundTripper func(*http.Request) (*http.Response, error)
 func (r setupRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
 	return r(request)
 }
+
+// StandaloneComposeCoreAddress is where the core's own services reach the entry
+// component of a routed standalone workload: its container name on the core
+// network, which no other container can take. Another workload manager names
+// its containers itself.
+func StandaloneComposeCoreAddress(deployment SelectedPaaSWorkloadDeployment) (string, error) {
+	if deployment.RuntimeAdapter.ID != standaloneComposeAdapterRef {
+		return "", errors.New("this workload manager gives the application no fixed address on the core network")
+	}
+	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
+	if err != nil {
+		return "", fmt.Errorf("validate standalone workload bundle: %w", err)
+	}
+	return fmt.Sprintf("http://%s-%s-1:%d", standaloneComposeProjectName(bundle), bundle.EntryComponent, bundle.Route.TargetPort), nil
+}

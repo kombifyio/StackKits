@@ -1,18 +1,15 @@
 // Package auth provides shared authentication primitives for the stackkit
 // CLI and supporting libraries: the service-auth token vocabulary (header
-// name, claim shape, default lifetime), the per-caller EdDSA signer and the
-// HS256/EdDSA verifier for inbound service-to-service calls.
-//
-// The HS256 signer was removed with the dead SignServiceToken path: no
-// production caller minted a token with it, and every caller now signs with
-// its own Ed25519 key (SignServiceTokenEd25519) or through
-// kombify-go-common/servicecall. The verifier still accepts HS256 tokens, so
-// a deployment that keeps SERVICE_AUTH_SECRET keeps working.
+// name, claim shape, default lifetime), the per-caller EdDSA signer and
+// the EdDSA verifier for inbound service-to-service calls. A shared secret
+// neither signs nor verifies here.
 //
 // Wire-format mirrors kombify-go-common/servicecall.IssueToken byte-for-byte
 // so admin's tryServiceAuth verifier accepts our tokens. Kept inline (not
-// pulled from go-common) because servicekit cannot import go-common as a
-// module without changing the repo's external-dependency posture.
+// pulled from go-common) because the public export carries only the go-common
+// packages listed in scripts/public/go-common-v2-contract-projection.json, and
+// servicecall is not one of them. Claim limits and the public key format follow
+// go-common validateClaims and ParseCallerPublicKeys.
 package auth
 
 import "time"

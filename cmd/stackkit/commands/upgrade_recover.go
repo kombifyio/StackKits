@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"path"
 	"strings"
 	"time"
@@ -28,6 +29,7 @@ func recoverPublicUpgradeOperation(
 	workspace, requestedSpec, operationID string,
 	forward bool,
 	retargetTo string,
+	ownerApproved bool,
 ) (result publicUpgradeTransaction, returnErr error) {
 	result = publicUpgradeTransaction{
 		APIVersion:  publicUpgradeTransactionAPIVersion,
@@ -54,8 +56,17 @@ func recoverPublicUpgradeOperation(
 			result.Rollback.Status = publicUpgradeRollbackReleasedBeforeTarget
 			return result, nil
 		}
-		result.Rollback.Status = publicUpgradeRollbackRestored
-		result.Rollback.Verified = true
+		if result.Rollback.DataRestored, err = priorDataReturned(mutation); err != nil {
+			result.Status = "failed"
+			return result, err
+		}
+		result.Rollback.returned()
+		if result.Rollback.DataRestored {
+			if result.Rollback.ContainersNotRestarted, err = restartHeldContainers(ctx, workspace, operationID); err != nil {
+				result.Status = "failed"
+				return result, err
+			}
+		}
 		return result, nil
 	case lifecyclemutation.StatusSucceeded:
 		result.Status = "succeeded"
@@ -75,6 +86,34 @@ func recoverPublicUpgradeOperation(
 		result.Rollback.Status = publicUpgradeRollbackNotRequired
 		return result, nil
 	}
+	if record.AdvancedMutation() && record.Phase != lifecyclemutation.PhaseRollbackSucceeded {
+		// Forward completion repeats neither the Terramate convergence nor the
+		// forced stacks of such an operation, so it could only claim success.
+		if forward {
+			result.Status = "failed"
+			return result, fmt.Errorf(
+				"lifecycle operation %s installs no other release, so there is nothing to finish forward; take it back with stackkit upgrade --recover %s, then run the change again",
+				operationID, operationID,
+			)
+		}
+		if err := takeBackAdvancedMutation(ctx, workspace, requestedSpec, record, mutation, &result); err != nil {
+			result.Status = "failed"
+			return result, err
+		}
+		result.Status = "recovered"
+		return result, nil
+	}
+	if record.RepeatableUpgrade() && retargetTo == "" {
+		done, err := finishVerifiedPublicUpgrade(ctx, workspace, requestedSpec, record, mutation, forward, &result)
+		if err != nil {
+			result.Status = "failed"
+			return result, err
+		}
+		if done {
+			return result, nil
+		}
+		record = mutation.Record()
+	}
 	if forward {
 		admission, ok := mutation.(interface{ ForwardRecoveryAdmitted() (bool, error) })
 		if !ok {
@@ -83,6 +122,12 @@ func recoverPublicUpgradeOperation(
 		}
 		if admitted, err := admission.ForwardRecoveryAdmitted(); err != nil || !admitted {
 			result.Status = "failed"
+			if err == nil && strings.HasPrefix(record.Phase, "rollback-") {
+				return result, fmt.Errorf(
+					"lifecycle operation %s is on its way back to %s (phase %s) and cannot go forward any more; finish the return with stackkit upgrade --recover %s",
+					operationID, record.Prior.Version, record.Phase, operationID,
+				)
+			}
 			return result, errors.Join(fmt.Errorf(
 				"lifecycle operation %s stopped at phase %s and its signed history never admitted target Apply; recover it without --forward",
 				operationID, record.Phase,
@@ -93,9 +138,12 @@ func recoverPublicUpgradeOperation(
 			return result, err
 		}
 		if err := completePublicUpgradeForward(
-			ctx, workspace, requestedSpec, record, mutation, retargetTo, &result,
+			ctx, workspace, requestedSpec, record, mutation, retargetTo, false, &result,
 		); err != nil {
 			result.Status = "failed"
+			if record.RepeatableUpgrade() && result.Target.Verified {
+				result.Rollback.Status = publicUpgradeRollbackCommitRequired
+			}
 			return result, err
 		}
 		result.Status = "succeeded"
@@ -127,8 +175,17 @@ func recoverPublicUpgradeOperation(
 			return result, fmt.Errorf("complete already restored lifecycle operation: %w", err)
 		}
 		result.Status = "recovered"
-		result.Rollback.Status = publicUpgradeRollbackRestored
-		result.Rollback.Verified = true
+		if result.Rollback.DataRestored, err = priorDataReturned(mutation); err != nil {
+			result.Status = "failed"
+			return result, err
+		}
+		result.Rollback.returned()
+		if result.Rollback.DataRestored {
+			if result.Rollback.ContainersNotRestarted, err = restartHeldContainers(ctx, workspace, operationID); err != nil {
+				result.Status = "failed"
+				return result, err
+			}
+		}
 		return result, nil
 	}
 	if !explicitRollbackStartPhase(record.Phase) {
@@ -173,7 +230,7 @@ func recoverPublicUpgradeOperation(
 			}
 			return rollbackPublicUpgrade(
 				ctx, workspace, requestedSpec, checkpoint, snapshot, mutation,
-				controlTransaction, &result,
+				controlTransaction, ownerApproved, &result,
 			)
 		},
 	)
@@ -182,9 +239,116 @@ func recoverPublicUpgradeOperation(
 		return result, err
 	}
 	result.Status = "recovered"
-	result.Rollback.Status = publicUpgradeRollbackRestored
-	result.Rollback.Verified = true
+	result.Rollback.returned()
 	return result, nil
+}
+
+// publicUpgradeVerifiedTarget returns the target version the signed history
+// proves to have passed its live verification, or "".
+func publicUpgradeVerifiedTarget(mutation publicUpgradeLifecycleSession) (string, error) {
+	session, ok := mutation.(interface{ VerifiedTarget() (string, error) })
+	if !ok {
+		return "", nil
+	}
+	return session.VerifiedTarget()
+}
+
+func errPublicUpgradeTargetVerified(verified string, record lifecyclemutation.Record) error {
+	return fmt.Errorf(
+		"%s was verified on this homelab, so operation %s keeps the data written since; %s",
+		verified, record.OperationID, publicUpgradeRepeatHint,
+	)
+}
+
+// publicUpgradeVerdictPatience is how long recovery asks a target again that
+// does not pass: after a restart its applications may still be starting.
+const (
+	publicUpgradeVerdictPatience = 10 * time.Minute
+	publicUpgradeVerdictInterval = 20 * time.Second
+)
+
+// publicUpgradeTargetRefused reports whether err is the verdict of the target's
+// own Verify: it ran to its end and said no. Everything else, such as a missing
+// release, a plan or lock error, a limit or a cancelled command, says nothing
+// about the target.
+func publicUpgradeTargetRefused(ctx context.Context, err error) bool {
+	var phase *publicUpgradePhaseError
+	var child *exec.ExitError
+	return ctx.Err() == nil && errors.As(err, &phase) && phase.phase == "target-verify" &&
+		errors.As(err, &child) && child.Exited()
+}
+
+// finishVerifiedPublicUpgrade completes an upgrade whose target runs and only
+// lacks its signed end. It applies nothing: the live verification runs again and
+// the commit is written. An operation that stopped inside the target's Verify
+// may have died right after it passed, and the home may have been used since, so
+// the target is asked first there too. Only its own refusal lets the caller go
+// on, forward with another Apply or back; any other error ends the recovery and
+// changes nothing.
+func finishVerifiedPublicUpgrade(
+	ctx context.Context,
+	workspace, requestedSpec string,
+	record lifecyclemutation.Record,
+	mutation publicUpgradeLifecycleSession,
+	forward bool,
+	result *publicUpgradeTransaction,
+) (bool, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	verified, err := publicUpgradeVerifiedTarget(mutation)
+	if err != nil {
+		return false, err
+	}
+	switch record.Phase {
+	case lifecyclemutation.PhaseTargetVerifyStarted,
+		lifecyclemutation.PhaseTargetVerifySucceeded, lifecyclemutation.PhaseCommitStarted:
+	default:
+		if verified == "" || forward {
+			return false, nil
+		}
+		result.Rollback.Status = publicUpgradeRollbackCommitRequired
+		return false, errPublicUpgradeTargetVerified(verified, record)
+	}
+	if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
+		return false, err
+	}
+	for patience := time.Now().Add(publicUpgradeVerdictPatience); ; {
+		err = completePublicUpgradeForward(ctx, workspace, requestedSpec, record, mutation, "", true, result)
+		if err == nil {
+			result.Status = "succeeded"
+			result.FailedPhase = ""
+			result.Rollback.Status = publicUpgradeRollbackNotRequired
+			return true, nil
+		}
+		// Forward applies the target again anyway; that needs no patience.
+		if forward || !publicUpgradeTargetRefused(ctx, err) || time.Now().After(patience) {
+			break
+		}
+		printInfo("%s does not pass its checks yet. Asking again.", record.Target.Version)
+		select {
+		case <-ctx.Done():
+		case <-time.After(publicUpgradeVerdictInterval):
+		}
+	}
+	// Forward applies the target again whatever the reason was; that opens the
+	// data with the same release only.
+	if ctx.Err() == nil && !result.Target.Verified && (forward || verified == "" && publicUpgradeTargetRefused(ctx, err)) {
+		printInfo("%s did not pass its checks: %v", record.Target.Version, err)
+		result.Target = publicUpgradeExecution{}
+		result.FailedPhase = "explicit-recovery"
+		return false, nil
+	}
+	if verified == "" && !result.Target.Verified {
+		// Nothing is known about the target, so nothing is decided.
+		result.Rollback.Status = publicUpgradeRollbackDataRequired
+		return false, fmt.Errorf("%s could not be asked whether it works, so nothing was changed: %w", record.Target.Version, err)
+	}
+	if verified == "" {
+		verified = record.Target.Version
+	}
+	result.Rollback.Status = publicUpgradeRollbackCommitRequired
+	return false, errors.Join(errPublicUpgradeTargetVerified(verified, record), err)
 }
 
 func explicitRollbackStartPhase(phase string) bool {
@@ -203,7 +367,12 @@ func explicitRollbackStartPhase(phase string) bool {
 		lifecyclemutation.PhaseRollbackApplyStarted,
 		lifecyclemutation.PhaseRollbackApplyDone,
 		lifecyclemutation.PhaseRollbackVerifyStarted,
-		lifecyclemutation.PhaseRollbackVerifyDone:
+		lifecyclemutation.PhaseRollbackVerifyDone,
+		lifecyclemutation.PhaseRollbackDataQuiesceStarted,
+		lifecyclemutation.PhaseRollbackDataQuiesced,
+		lifecyclemutation.PhaseRollbackDataCopyStarted,
+		lifecyclemutation.PhaseRollbackDataCopySucceeded,
+		lifecyclemutation.PhaseRollbackDataActivationSucceeded:
 		return true
 	default:
 		return false
@@ -215,7 +384,7 @@ func validateExplicitRecoveryAuthority(
 	snapshot upgradelifecycle.ExecutorStateSnapshot,
 ) error {
 	if snapshot.ID != record.Checkpoint.ExecutorStateSnapshotID ||
-		snapshot.OperationID != record.OperationID ||
+		(snapshot.OperationID != record.OperationID && !record.CoordinatedRollback()) ||
 		snapshot.KopiaSnapshotAnchor.ID != record.Checkpoint.KopiaAnchorID ||
 		snapshot.OwnerRef != record.OwnerRef ||
 		architectureV2ComponentVersion(snapshot.Release.Version) != record.Prior.Version ||

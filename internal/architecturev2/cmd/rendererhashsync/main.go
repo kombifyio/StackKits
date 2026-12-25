@@ -2,7 +2,7 @@
 // contract hashes in step with the renderers compiled into this build.
 //
 // Several workload renderers bind their image release into the contract
-// schema, so an image bump (tool-update-pr.yml, stackkit-publisher module
+// schema, so an image bump (stackkit-publisher module
 // bump) changes the renderer's contract hash. The catalog records that hash
 // per render unit; a stale one makes every generation of the module fail with
 // "renderer contract ... is not registered exactly" (vaultwarden after #5733).

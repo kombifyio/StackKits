@@ -18,6 +18,13 @@ func stackKitServerCredentialOwner(directory string) (string, bool) {
 // root (stackKitServerCredentialOwner).
 func chownToCustodyOwner(_, _ string) error { return nil }
 
+// ownedByInstallation has nothing to compare on Windows.
+func ownedByInstallation(_ string, _ os.FileInfo) bool { return true }
+
 // HandCoreCustodyToWorkspaceOwner has nothing to do on Windows, where the
 // server runs as root (stackKitServerCredentialOwner).
 func HandCoreCustodyToWorkspaceOwner(_ string, _ ...string) error { return nil }
+
+// HandWorkspaceFileToOwner has nothing to do on Windows, where the server runs
+// as root (stackKitServerCredentialOwner).
+func HandWorkspaceFileToOwner(_, _ string) error { return nil }

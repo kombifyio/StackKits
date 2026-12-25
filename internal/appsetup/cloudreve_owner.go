@@ -9,13 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	skerrors "github.com/kombifyio/stackkits/internal/errors"
 )
 
 const (
-	// CloudrevePinnedVersion is the version admitted by the native Files
-	// workload. The server ping is checked before any owner mutation.
-	CloudrevePinnedVersion              = "4.18.0"
+	// CloudrevePinnedVersion is the default of the native Files workload. The
+	// server ping is checked before any owner mutation.
+	CloudrevePinnedVersion              = architecturev2renderer.CloudreveRelease
 	cloudreveOwnerSessionCleanupTimeout = 5 * time.Second
 )
 

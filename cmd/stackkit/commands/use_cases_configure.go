@@ -128,7 +128,7 @@ func runUseCaseChange(cmd *cobra.Command, slug string, o useCaseChangeOptions, a
 	}
 	change := architecturev2.UseCaseChange{Alternative: o.alternative, RuntimeAdapterRef: o.platform, NodeRef: o.node,
 		Profiles: architecturev2.ModuleProfileOverride{ComputeProfile: o.compute, StorageProfile: o.storage, AcceleratorProfile: o.accelerator}, Settings: settings, SecretRefs: refs}
-	return authorRetainedIntent(cmd, o.intentChangeOptions, func(service *architecturev2.Service, raw []byte) (architecturev2.StackSpecValidation, error) {
+	err = authorRetainedIntent(cmd, o.intentChangeOptions, func(service *architecturev2.Service, raw []byte) (architecturev2.StackSpecValidation, error) {
 		// A database or cache moves only through the guided upgrade, which moves
 		// its data with it; before the first Apply the catalog default runs.
 		if _, companions := settings[resolvedplan.ComponentReleasesSetting]; companions {
@@ -149,6 +149,8 @@ func runUseCaseChange(cmd *cobra.Command, slug string, o useCaseChangeOptions, a
 		}
 		return service.MaterializeUseCaseChange(raw, slug, change, add)
 	}, strings.TrimSpace(slug), refs)
+	failure, _ := explainChoice(cmd, []string{slug}, err)
+	return failure
 }
 
 func authorRetainedIntent(cmd *cobra.Command, o intentChangeOptions, author func(*architecturev2.Service, []byte) (architecturev2.StackSpecValidation, error), workload string, suppliedRefs map[string]string) error {

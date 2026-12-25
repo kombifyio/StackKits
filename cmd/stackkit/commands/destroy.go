@@ -254,6 +254,11 @@ func runRemove(cmd *cobra.Command, args []string) error {
 	if err := defaultMemberRemovalPlacement(wd, &removeV2ExecutionOptions); err != nil {
 		return err
 	}
+	if classified && sourceVersion.IsV2() {
+		if err := defaultOwnerRemovalPlacement(wd, &removeV2ExecutionOptions); err != nil {
+			return err
+		}
+	}
 	removeV2ExecutionOptions.removalOutput = cmd.OutOrStdout()
 	retirement, err := prepareRemovedUseCaseIntent(wd, removeWorkloadRef, removeV2ExecutionOptions.inventoryPath)
 	if err != nil {
@@ -409,6 +414,13 @@ func dockerFallbackCleanup(ctx context.Context, deleteVolumes, purge bool) error
 		if err != nil {
 			return fmt.Errorf("list owned data volumes before deletion: %w", err)
 		}
+		// What an update or a restore kept beside a live volume is the same
+		// data (internal/restoreactivation labels every copy).
+		copies, err := dockerClient.ListVolumesByLabel(ctx, "io.stackkit.restore.role=rollback")
+		if err != nil {
+			return fmt.Errorf("list the retained copies before deletion: %w", err)
+		}
+		volumes = append(volumes, copies...)
 	}
 	if len(volumes) > 0 {
 		printInfo("Removing %d volume(s)...", len(volumes))

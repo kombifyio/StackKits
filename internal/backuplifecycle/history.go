@@ -25,7 +25,18 @@ type History struct {
 	RecoveryPoints     []EvidenceAge                 `json:"recoveryPoints,omitempty"`
 	StagedRestore      EvidenceAge                   `json:"stagedRestore"`
 	Availability       *SnapshotAvailability         `json:"availability,omitempty"`
+	RestoreSize        *RestoreSize                  `json:"restoreSize,omitempty"`
 	RecoveryObjectives []RecoveryObjectiveAssessment `json:"recoveryObjectives,omitempty"`
+}
+
+// RestoreSize is how much data a restore of the newest snapshot writes: the
+// size of its files, not the smaller, compressed and shared size they take in
+// the repository. It is read together with Availability and absent whenever
+// that snapshot was not read or does not say.
+type RestoreSize struct {
+	Bytes      int64     `json:"bytes"`
+	EvidenceID string    `json:"evidenceId"`
+	MeasuredAt time.Time `json:"measuredAt"`
 }
 
 type EvidenceAge struct {
@@ -128,11 +139,11 @@ func (s *Service) history(ctx context.Context, configuration Configuration, now 
 	})
 	result.Snapshot.CurrentPlan = result.Snapshot.PlanHash != "" && result.Snapshot.PlanHash == configuration.Lineage.Binding.PlanHash
 	result.StagedRestore.CurrentPlan = result.StagedRestore.PlanHash != "" && result.StagedRestore.PlanHash == configuration.Lineage.Binding.PlanHash
-	availability, err := s.snapshotAvailability(ctx, configuration, result.Snapshot, now, repositoryReady)
+	availability, restoreSize, err := s.snapshotAvailability(ctx, configuration, result.Snapshot, now, repositoryReady)
 	if err != nil {
 		return History{}, err
 	}
-	result.Availability = &availability
+	result.Availability, result.RestoreSize = &availability, restoreSize
 	for i := range result.PhotoLibraries {
 		row := &result.PhotoLibraries[i]
 		row.ObservedAt = availability.ObservedAt
