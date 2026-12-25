@@ -23,6 +23,7 @@ import (
 	"cuelang.org/go/cue/load"
 	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/enteorigins"
+	"github.com/kombifyio/stackkits/internal/originca"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"gopkg.in/yaml.v3"
 )
@@ -1802,22 +1803,40 @@ func appModuleKombifySessionEligible(moduleRef string) bool {
 // entry component. It covers the generic application route; the own
 // application and multi-host companion routes stay with the standalone
 // Compose owner until they migrate.
+func appModuleHostRule(hosts []string, path string) string {
+	if len(hosts) == 0 {
+		return "PathPrefix(`" + path + "`)"
+	}
+	rule := "Host(`" + hosts[0] + "`)"
+	if len(hosts) > 1 {
+		for _, host := range hosts[1:] {
+			rule += " || Host(`" + host + "`)"
+		}
+		rule = "(" + rule + ")"
+	}
+	if path != "" && path != "/" {
+		rule += " && PathPrefix(`" + path + "`)"
+	}
+	return rule
+}
+
 func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwork string, originServed bool) (map[string]string, error) {
 	endpoint := module.Route
 	router := "stackkit-" + endpoint.ServiceRef
-	rule := "PathPrefix(`" + route.Path + "`)"
+	var primaryHosts, acmeAdditionalHosts []string
 	if route.Host != "" {
-		rule = "Host(`" + route.Host + "`)"
-		if len(route.AdditionalHosts) != 0 {
-			for _, host := range route.AdditionalHosts {
-				rule += " || Host(`" + host + "`)"
+		primaryHosts = append(primaryHosts, route.Host)
+		splitACME := !HomeCore(route.CoreModuleRef) && route.TLSRequired && route.TLSIssuerRef != "" &&
+			originServed && originca.ManagedHost(route.Host)
+		for _, host := range route.AdditionalHosts {
+			if splitACME && !originca.ManagedHost(host) {
+				acmeAdditionalHosts = append(acmeAdditionalHosts, host)
+				continue
 			}
-			rule = "(" + rule + ")"
-		}
-		if route.Path != "" && route.Path != "/" {
-			rule += " && PathPrefix(`" + route.Path + "`)"
+			primaryHosts = append(primaryHosts, host)
 		}
 	}
+	rule := appModuleHostRule(primaryHosts, route.Path)
 	entrypoint := "web"
 	if route.TLSRequired {
 		entrypoint = "websecure"
@@ -1854,6 +1873,15 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 	}
 	if !HomeCore(route.CoreModuleRef) {
 		labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-remote@docker"
+		if len(acmeAdditionalHosts) != 0 {
+			acmeRouter := router + "-acme"
+			labels["traefik.http.routers."+acmeRouter+".entrypoints"] = entrypoint
+			labels["traefik.http.routers."+acmeRouter+".rule"] = appModuleHostRule(acmeAdditionalHosts, route.Path)
+			labels["traefik.http.routers."+acmeRouter+".tls"] = "true"
+			labels["traefik.http.routers."+acmeRouter+".tls.certresolver"] = "stackkits"
+			labels["traefik.http.routers."+acmeRouter+".middlewares"] = "stackkit-access-gate-remote@docker"
+			labels["traefik.http.routers."+acmeRouter+".service"] = router
+		}
 	} else {
 		if endpoint.IngressAuth == "forward-auth" && route.LANGateSession {
 			labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-lan@docker"
@@ -1876,20 +1904,6 @@ func appModuleRouteLabels(module AppModuleV3, route AppModuleRoute, routingNetwo
 					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
 					if route.TLSIssuerRef != "" && !originServed {
 						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
-					}
-				}
-			}
-			if route.Host != "" && endpoint.RequiredPrivilege == "user" && accessgatetable.AppCredentialRouter(module.ModuleRef) {
-				appRouter := router + "-app-credential"
-				labels["traefik.http.routers."+appRouter+".entrypoints"] = entrypoint
-				labels["traefik.http.routers."+appRouter+".rule"] = accessgatetable.AppCredentialRule(rule)
-				labels["traefik.http.routers."+appRouter+".priority"] = "1500"
-				labels["traefik.http.routers."+appRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
-				labels["traefik.http.routers."+appRouter+".service"] = router
-				if route.TLSRequired {
-					labels["traefik.http.routers."+appRouter+".tls"] = "true"
-					if route.TLSIssuerRef != "" && !originServed {
-						labels["traefik.http.routers."+appRouter+".tls.certresolver"] = "stackkits"
 					}
 				}
 			}

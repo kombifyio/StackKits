@@ -31508,7 +31508,7 @@
             "entrypoint": [
               "/bin/sh",
               "-ec",
-              "if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem \u003e /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout \u0026\u0026 exec /entrypoint.sh apache2-foreground"
+              "echo '\u003c?php $a=$_SERVER[\"HTTP_X_FORWARDED_PREFIX\"]??\"\"; $u=strtok($_SERVER[\"REQUEST_URI\"]??\"\",\"?\"); if(preg_match(\"~^/stackkit-app/[A-Za-z0-9_-]+$~D\",$a)\u0026\u0026!str_contains($u,\"/files_sharing/\")){putenv(\"NC_overwritewebroot=$a\"); if(str_ends_with($u,\"/login/v2/poll\")){unset($_SERVER[\"HTTP_ACCEPT_ENCODING\"]); ob_start(function($o)use($a){$d=json_decode($o); if(!isset($d-\u003eserver))return $o; header_remove(\"Content-Length\"); $d-\u003eserver.=$a; return json_encode($d);});}}' \u003e /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php \u003e /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem \u003e\u003e /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout \u0026\u0026 exec /entrypoint.sh apache2-foreground"
             ],
             "environment": {
               "NEXTCLOUD_ADMIN_USER": "owner",

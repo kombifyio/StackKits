@@ -172,6 +172,17 @@ func admitBackupChangeSettlement(
 		if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
 			return forward, backupChangeRefused(record, forward, "cannot be settled now", err)
 		}
+		snapshot, err := loadPublicUpgradeRecoveryCheckpoint(workspace, record.Checkpoint.ExecutorStateSnapshotID)
+		if err != nil {
+			return forward, backupChangeRefused(record, forward, "cannot be settled now", err)
+		}
+		requireOperations := requireRecoveredOperationsExecutables
+		if forward {
+			requireOperations = requireForwardOperationsExecutables
+		}
+		if err := requireOperations(workspace, snapshot); err != nil {
+			return forward, backupChangeRefused(record, forward, "cannot be settled now", err)
+		}
 		if err := requireBackupSettlementRoom(mutation, forward); err != nil {
 			return forward, backupChangeRefused(record, forward, "is not settled by a backup", err)
 		}

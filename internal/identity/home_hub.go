@@ -117,11 +117,10 @@ type HomeHubOptions struct {
 	// (the Access Gate's table); the Hub issues app passes for these only.
 	AppHosts []string
 	// AppOIDCHosts are the hosts that accept Hub-issued, device-bound Pocket ID
-	// app OIDC sessions (personal Vault routes and away-opened user apps);
-	// the Hub issues app OIDC sessions for these only.
+	// app OIDC sessions; the Hub issues app OIDC sessions for these only.
 	AppOIDCHosts []string
-	// AppAddressHosts are those of them whose apps can only be given a server
-	// address (the Bitwarden apps): the Hub also answers a personal address.
+	// AppAddressHosts are those of them whose phone and desktop apps open the
+	// service with one personal server address, which the Hub then answers.
 	AppAddressHosts []string
 	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.

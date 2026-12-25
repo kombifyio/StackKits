@@ -16,6 +16,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/hostconformance"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"gopkg.in/yaml.v3"
 )
 
@@ -109,16 +110,14 @@ var measuredCapacityFacts = []string{"cpuCores", "ramGB", "storageGB"}
 // identity verification and leaves out a fact the plan never recorded: a newer
 // CLI measures facts the release that wrote the Inventory did not know, and
 // after an upgrade that is no change of this host. The next generate records
-// it. Every other current fact remains an input to CUE; the independently
-// observed resolution still governs current Apply readiness.
+// it. It also retains the recorded digest of the operations executable, which
+// the node agent refreshes after each of its own updates: that is no change of
+// the home, and the execution channels are bound from runtimeInventoryData, so
+// the current digest is still checked against the file. Every other current
+// fact remains an input to CUE; the independently observed resolution still
+// governs current Apply readiness.
 func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options architectureV2ExecutionCLIOptions, plan generationartifact.VerifiedPlan) ([]byte, bool, error) {
 	if options.inventoryPath != "" {
-		return inventory, false, nil
-	}
-	member := architectureV2WorkspaceIsMember(wd)
-	if member && !options.retainMeasuredCapacity {
-		// A member never re-measures facts into the shared Inventory, so the
-		// admitted document is already the stable projection.
 		return inventory, false, nil
 	}
 	var snapshot struct {
@@ -126,7 +125,7 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 			Inventory struct {
 				Document struct {
 					Nodes             map[string]map[string]any `json:"nodes"`
-					ExecutionChannels map[string]map[string]any `json:"executionChannels"`
+					ExecutionChannels map[string]any            `json:"executionChannels"`
 				} `json:"document"`
 			} `json:"inventory"`
 		} `json:"source"`
@@ -139,7 +138,9 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 		return nil, false, err
 	}
 	changed := false
-	if !member {
+	// A member never re-measures facts into the shared Inventory, so its nodes
+	// already are the stable projection.
+	if !architectureV2WorkspaceIsMember(wd) {
 		nodeRef, _, err := localInventoryNode(wd, rawSpec, options)
 		if err != nil {
 			return nil, false, err
@@ -174,7 +175,8 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 			}
 		}
 	}
-	if options.retainMeasuredCapacity && retainRecordedExecutionChannelDigests(document, snapshot.Source.Inventory.Document.ExecutionChannels) {
+	channels, _ := document["executionChannels"].(map[string]any)
+	if upgradelifecycle.CopyExecutionChannelDigests(channels, snapshot.Source.Inventory.Document.ExecutionChannels) {
 		changed = true
 	}
 	if !changed {
@@ -182,56 +184,6 @@ func inventoryForGeneratedPlan(wd string, rawSpec, inventory []byte, options arc
 	}
 	encoded, err := json.Marshal(document)
 	return encoded, err == nil, err
-}
-
-// retainRecordedExecutionChannelDigests keeps the plan-recorded operations
-// executable digest for remove/verify plan-identity comparison when the Guard
-// refreshed only executableSha256 after an update. Any change in channelRef,
-// siteRef, nodeRef, contract fields or executable path is left untouched so
-// resolution verification still refuses it.
-func retainRecordedExecutionChannelDigests(document map[string]any, recordedChannels map[string]map[string]any) bool {
-	currentChannels, _ := document["executionChannels"].(map[string]any)
-	if len(currentChannels) == 0 || len(recordedChannels) == 0 {
-		return false
-	}
-	changed := false
-	for channelRef, rawCurrent := range currentChannels {
-		curChannel, _ := rawCurrent.(map[string]any)
-		recChannel := recordedChannels[channelRef]
-		if curChannel == nil || recChannel == nil {
-			continue
-		}
-		sameIdentity := true
-		for _, field := range []string{"apiVersion", "kind", "channelRef", "siteRef", "nodeRef", "operationClass"} {
-			curVal, curOK := curChannel[field].(string)
-			recVal, recOK := recChannel[field].(string)
-			if !curOK || !recOK || curVal == "" || curVal != recVal {
-				sameIdentity = false
-				break
-			}
-		}
-		if !sameIdentity {
-			continue
-		}
-		curProc, _ := curChannel["operationsProcess"].(map[string]any)
-		recProc, _ := recChannel["operationsProcess"].(map[string]any)
-		if curProc == nil || recProc == nil {
-			continue
-		}
-		curExec, curExecOK := curProc["executable"].(string)
-		recExec, recExecOK := recProc["executable"].(string)
-		if !curExecOK || !recExecOK || curExec == "" || curExec != recExec {
-			continue
-		}
-		curDigest, curDigestOK := curProc["executableSha256"].(string)
-		recDigest, recDigestOK := recProc["executableSha256"].(string)
-		if !curDigestOK || !recDigestOK || curDigest == "" || recDigest == "" || curDigest == recDigest {
-			continue
-		}
-		curProc["executableSha256"] = recDigest
-		changed = true
-	}
-	return changed
 }
 
 // inventoryForPersistedGeneration applies inventoryForGeneratedPlan for
@@ -262,12 +214,54 @@ func inventoryForPersistedGeneration(service *architecturev2.Service, wd string,
 	return stable, err
 }
 
-// materializePlanInventory writes the Inventory document a canonical
-// ResolvedPlan was resolved from to a private temporary file. A child command
-// given that file with --inventory resolves exactly that plan instead of a
-// freshly re-measured local free-space sample; an explicit Inventory is never
-// re-attested. An empty path means the plan recorded no Inventory document.
-func materializePlanInventory(canonicalPlan []byte) (path string, cleanup func(), err error) {
+// withCurrentOperationsDigests returns an Inventory document sealed earlier with
+// the operations executable digests the workspace Inventory names now, and
+// whether they differ. Everything else stays sealed.
+func withCurrentOperationsDigests(wd string, sealed []byte) ([]byte, bool, error) {
+	current, _, err := locateArchitectureV2Inventory(wd, "")
+	if err != nil {
+		return nil, false, err
+	}
+	return upgradelifecycle.ProjectExecutionChannelDigests(sealed, current)
+}
+
+// requireOperationsExecutables refuses an Inventory document whose execution
+// channels no Apply on this host could bind, before a step that an Apply has to
+// follow.
+func requireOperationsExecutables(inventory []byte) error {
+	_, err := architectureV2ProductExecutionChannels(architectureV2ExecutionCLIOptions{inventoryData: inventory})
+	return err
+}
+
+// requireCurrentOperationsExecutables is requireOperationsExecutables for the
+// workspace Inventory.
+func requireCurrentOperationsExecutables(wd string) error {
+	current, _, err := locateArchitectureV2Inventory(wd, "")
+	if err != nil {
+		return err
+	}
+	return requireOperationsExecutables(current)
+}
+
+// currentOperationsInventory returns the Inventory document an earlier plan or
+// checkpoint sealed as a target or prior release has to apply it now, with the
+// digests of withCurrentOperationsDigests, and refuses it when an Apply could
+// not bind its channels. The sealed document is checked and not the workspace
+// one, which can be missing or name other channels. Only without a sealed
+// document does the Apply read the workspace one.
+func currentOperationsInventory(wd string, sealed []byte) (document []byte, refreshed bool, err error) {
+	if len(sealed) == 0 {
+		return nil, false, requireCurrentOperationsExecutables(wd)
+	}
+	if document, refreshed, err = withCurrentOperationsDigests(wd, sealed); err != nil {
+		return nil, false, err
+	}
+	return document, refreshed, requireOperationsExecutables(document)
+}
+
+// sealedPlanInventory returns the Inventory document a canonical ResolvedPlan
+// was resolved from, or nil when the plan recorded none.
+func sealedPlanInventory(canonicalPlan []byte) ([]byte, error) {
 	var plan struct {
 		Source struct {
 			Inventory struct {
@@ -276,27 +270,29 @@ func materializePlanInventory(canonicalPlan []byte) (path string, cleanup func()
 		} `json:"source"`
 	}
 	if err := json.Unmarshal(canonicalPlan, &plan); err != nil {
-		return "", nil, err
+		return nil, err
 	}
 	var document map[string]json.RawMessage
 	if json.Unmarshal(plan.Source.Inventory.Document, &document) != nil || len(document) == 0 {
-		return "", func() {}, nil
+		return nil, nil
 	}
-	directory, err := os.MkdirTemp("", "stackkit-plan-inventory-*")
+	return plan.Source.Inventory.Document, nil
+}
+
+// materializePlanInventory writes the Inventory document a canonical
+// ResolvedPlan was resolved from to a private temporary file. A child command
+// given that file with --inventory resolves exactly that plan instead of a
+// freshly re-measured local free-space sample; an explicit Inventory is never
+// re-attested. An empty path means the plan recorded no Inventory document.
+func materializePlanInventory(canonicalPlan []byte) (path string, cleanup func(), err error) {
+	document, err := sealedPlanInventory(canonicalPlan)
 	if err != nil {
 		return "", nil, err
 	}
-	cleanup = func() { _ = os.RemoveAll(directory) }
-	path = filepath.Join(directory, "inventory.json")
-	if err := os.Chmod(directory, 0o700); err != nil { // #nosec G302 -- Mode 0700 gives access only to the owner; directories and verified binaries require execute permission.
-		cleanup()
-		return "", nil, err
+	if document == nil {
+		return "", func() {}, nil
 	}
-	if err := os.WriteFile(path, plan.Source.Inventory.Document, 0o600); err != nil {
-		cleanup()
-		return "", nil, err
-	}
-	return path, cleanup, nil
+	return writePrivateInventoryDocument(document)
 }
 
 func attestLocalInventoryFacts(

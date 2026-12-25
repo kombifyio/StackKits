@@ -48,7 +48,9 @@ func newUseCasesUpgradeCommand() *cobra.Command {
 		Use:   "upgrade [slug]",
 		Short: "Move one application to a newer release of its entry image, keeping its prior data for a rollback",
 		Long: `Move one selected application to a newer release of its entry image, without
-touching unrelated applications or the StackKits release. --to names a tested
+touching unrelated applications or the StackKits release. <slug> is a use case
+and means its main application; an application added to a use case has a name
+of its own, for example media-music next to media. --to names a tested
 release the catalog admits; --to with --digest sha256:... names an untested
 stable upstream release of the same image inside the module's release track
 (same major; a "patch" track also keeps the minor), which needs
@@ -103,8 +105,8 @@ accepted (or after the rollback was applied). A new forward change of the same
 application accepts the release it moves from: an open, completed checkpoint
 whose target release is applied is finalized under the same lock, after the new
 change is admitted and before its own checkpoint starts. --rollback and
---finalize take the use case slug as an optional expectation and refuse a
-record of another use case. --status reads a record and says whether the
+--finalize take the same name as an optional expectation and refuse a
+record of another application. --status reads a record and says whether the
 application runs, which release, and what goes on from here.
 
 On a node Homelab manages, a forward change also needs --capability: the
@@ -443,7 +445,7 @@ func startApplicationReleaseCheckpoint(ctx context.Context, slug string, o useCa
 	if err != nil {
 		return applicationrelease.Record{}, nil, err
 	}
-	workloads, err := service.SelectedUseCaseWorkloads(applied.Plan, slug)
+	workloads, err := service.SelectedApplicationWorkloads(applied.Plan, slug)
 	if err != nil {
 		return applicationrelease.Record{}, nil, err
 	}

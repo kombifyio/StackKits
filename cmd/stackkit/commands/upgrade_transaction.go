@@ -599,6 +599,14 @@ func rollbackPublicUpgrade(
 		// A change set adopts its candidate StackSpec before its target runs.
 		ReplaceAuthority: record.AdvancedMutation(),
 	}
+	if err := requireRecoveredOperationsExecutables(workspace, snapshot); err != nil {
+		// The prior release's Apply would be refused, after its applications
+		// were stopped for it.
+		if rollbackAdmission != nil {
+			transaction.Rollback.dataUntouched(record)
+		}
+		return fmt.Errorf("operation %s retains its recovery checkpoint; nothing was changed: %w", checkpoint.OperationID, err)
+	}
 	if rollbackAdmission != nil && !changesRelease {
 		transaction.Rollback.Status = publicUpgradeRollbackDataRequired
 		return fmt.Errorf("operation %s retains its recovery checkpoint; prior-runtime restart is blocked: %w", checkpoint.OperationID, rollbackAdmission)
@@ -672,14 +680,14 @@ func rollbackPublicUpgrade(
 				return fmt.Errorf("hash recovered prior executable: %w", runErr)
 			}
 			priorVersion := architectureV2ComponentVersion(snapshot.Release.Version)
-			frozenInventory, cleanupInventory, runErr := materializeRecoveredUpgradeInventory(workspace, snapshot)
+			recoveredInventory, runErr := materializeRecoveredUpgradeInventory(workspace, snapshot)
 			if runErr != nil {
 				return runErr
 			}
-			defer cleanupInventory()
+			defer recoveredInventory.cleanup()
 			withInventory := func(args []string) []string {
-				if frozenInventory != "" {
-					return append(args, "--inventory", frozenInventory)
+				if recoveredInventory.path != "" {
+					return append(args, "--inventory", recoveredInventory.path)
 				}
 				return args
 			}
@@ -701,15 +709,16 @@ func rollbackPublicUpgrade(
 			)
 			// The prior release regenerates from the checkpoint's sealed
 			// Inventory, which the checkpoint verified resolves to the
-			// captured plan. A plain generate would re-measure free disk
+			// captured plan, with the digest of the operations executable that is
+			// installed now. A plain generate would re-measure free disk
 			// (staged restore data changes it) and never match.
-			if frozenInventory != "" {
+			if recoveredInventory.path != "" {
 				generateArgs = withInventory(generateArgs)
-			} else if recoveredInventory, inventoryErr := upgradelifecycle.SnapshotInventoryBlobPath(snapshot); inventoryErr != nil {
+			} else if blob, inventoryErr := upgradelifecycle.SnapshotInventoryBlobPath(snapshot); inventoryErr != nil {
 				return inventoryErr
-			} else if recoveredInventory != "" {
+			} else if blob != "" {
 				generateArgs = append(generateArgs, "--inventory",
-					filepath.Join(workspace, filepath.FromSlash(recoveredInventory)))
+					filepath.Join(workspace, filepath.FromSlash(blob)))
 			}
 			if _, runErr := runPublicUpgradeStep(
 				recoveryContext, runner, publicUpgradeCheckLimit, priorBinary, generateArgs, workspace,
@@ -732,7 +741,7 @@ func rollbackPublicUpgrade(
 			if runErr := decodeUpgradeExactJSON(rawPlan, &plan); runErr != nil {
 				return fmt.Errorf("decode prior release plan: %w", runErr)
 			}
-			if runErr := validateRecoveredUpgradePlan(plan, snapshot); runErr != nil {
+			if runErr := recoveredInventory.validatePlan(workspace, plan, snapshot); runErr != nil {
 				return runErr
 			}
 			applyNonce, runErr := mutation.BeginJoin(
@@ -785,7 +794,7 @@ func rollbackPublicUpgrade(
 				return fmt.Errorf("prior release verify: %w", runErr)
 			}
 			report, runErr := decodeAndValidateVerifyReport(
-				rawVerify, snapshot.Lineage.Binding.PlanHash, snapshotVerifyReceipt(snapshot),
+				rawVerify, plan.Binding.PlanHash, snapshotVerifyReceipt(snapshot),
 				snapshot.OwnerRef, snapshot.Lineage.OwnerBindingDigest,
 			)
 			if runErr != nil {

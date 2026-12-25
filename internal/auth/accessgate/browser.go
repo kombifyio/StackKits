@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -452,24 +453,67 @@ func (g *Gate) appOIDCSession(ctx context.Context, route Route, host, path strin
 	return principal, err == nil && principal.Subject != "" && principal.Device != ""
 }
 
-// appAddressRequest reads the credential from a personal app address and
-// returns the request the application answers: the same one with the credential
-// in Stackkit-App-OIDC and the path behind the address. Only an exact address
-// of a program interface counts, and only without another gate credential.
-func appAddressRequest(request Request) (Request, string, bool) {
-	address, found := strings.CutPrefix(request.URI, accessgatetable.AppAddressPrefix)
-	secret, rest, split := strings.Cut(address, "/")
-	if !found || !split || secret == "" || strings.ContainsAny(secret, "%?,") || hasAppCredential(request.Header) || hasDPoPAuthorization(request.Header) {
-		return Request{}, "", false
+// appAddress decides a request to a personal app address: the credential in it,
+// the application's paths an app may call and the household groups, on either
+// listener alike. route is the one that serves the address; the application
+// behind it must be the one the address was made for.
+func (g *Gate) appAddress(ctx context.Context, request Request, route Route, method string, remote bool) Decision {
+	refused := deny(http.StatusUnauthorized, ReasonAppOIDCSessionRefused)
+	if route.AppAddress == "" {
+		return refused
 	}
-	request.URI = "/" + rest
-	path, ok := canonicalPath(request.URI)
-	if !ok || !accessgatetable.AppAddressPath(path) {
-		return Request{}, "", false
+	if remote && route.Exposure == ExposureLocalOnly {
+		return deny(http.StatusForbidden, ReasonRouteLocalOnly)
 	}
-	request.Header = request.Header.Clone()
-	request.Header.Set(HeaderAppOIDC, secret)
-	return request, path, true
+	secret, uri, path, ok := splitAppAddress(request.URI)
+	principal, admitted := Principal{}, false
+	if ok && g.appOIDC != nil && !hasAppCredential(request.Header) && !hasDPoPAuthorization(request.Header) {
+		verified, err := g.appOIDC.VerifyAppOIDCSession(ctx, route.Host, secret)
+		principal, admitted = verified, err == nil && verified.Subject != "" && verified.Device != ""
+		principal.AuthMethod = AuthMethodAppAddress
+	}
+	if isNavigation(request.Header, method) && !(admitted && route.AppAddressPage(path)) {
+		if start := route.AppAddressStart(); admitted && start != "" && path == "/" {
+			return Decision{Status: http.StatusFound, Reason: ReasonAppAddressOpened, Redirect: "https://" + route.Host + accessgatetable.AppAddressPrefix + secret + start}
+		}
+		// A person opened the address, or an app its page, in a browser: the same
+		// page with its own sign-in, and the credential stays out of it.
+		if !ok {
+			uri = "/"
+		}
+		return Decision{Status: http.StatusFound, Reason: ReasonAppAddressOpened, Redirect: "https://" + route.Host + uri}
+	}
+	if !admitted || !route.AppAddressOpen(method, path) {
+		return refused
+	}
+	if behind, found := g.table.Lookup(route.Host, path); !found || behind.ID != route.ID {
+		return deny(http.StatusForbidden, ReasonRouteUnknown)
+	}
+	if len(route.AllowedMethods) != 0 && !slices.Contains(route.AllowedMethods, method) {
+		return deny(http.StatusForbidden, ReasonMethodNotAllowed)
+	}
+	headers := http.Header{}
+	headers.Set(HeaderListener, request.Listener)
+	if authorization := request.Header.Values(HeaderAuthorization); len(authorization) != 0 {
+		headers[HeaderAuthorization] = append([]string(nil), authorization...)
+	}
+	return g.admit(route, path, principal, headers, false)
+}
+
+// splitAppAddress takes a personal app address apart: the credential, and the
+// request behind it as the application sees it.
+func splitAppAddress(address string) (secret, uri, path string, ok bool) {
+	rest, found := strings.CutPrefix(address, accessgatetable.AppAddressPrefix)
+	end := strings.IndexAny(rest, "/?")
+	if end < 0 {
+		end = len(rest)
+	}
+	secret, uri = rest[:end], rest[end:]
+	if !strings.HasPrefix(uri, "/") {
+		uri = "/" + uri
+	}
+	path, ok = canonicalPath(uri)
+	return secret, uri, path, ok && found && secret != "" && !strings.ContainsAny(secret, "%,")
 }
 
 // hasAppCredential reports a request that carries a Hub-issued app credential,

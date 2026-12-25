@@ -66,10 +66,9 @@ quiesce Media sign-in while running owner setup: the upstream API replaces a who
 provider object and offers no compare-and-swap operation. Verification and backups
 do not mutate plugin configuration.
 
-TinyAuth admission remains in front of Media. Browser SSO does not establish native
-TV/mobile client compatibility through that perimeter. Quick Connect is the
-application's intended device-linking path, but each client still needs verified
-network access through the existing route; no automatic TV login is claimed.
+TinyAuth admission remains in front of Media. Jellyfin's own apps pass it with the
+person's address from the Homelab Hub (**Phone app** next to Media) and link
+themselves with Quick Connect. No automatic TV login is claimed.
 
 ## Mandatory existing-install acceptance lane
 

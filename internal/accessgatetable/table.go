@@ -143,12 +143,10 @@ type Route struct {
 	// issued by the Hub (homelab identity target §6.3); only a user route a
 	// person signs in to, reachable away from home, carries it.
 	AppAccessAway bool `json:"appAccessAway,omitempty"`
-	// AppAccessHome marks a user route whose own mobile app reaches it on the
-	// LAN listener with a credential the Hub issued to an enrolled device. The
-	// app keeps no TinyAuth browser cookie, so the compiler renders a LAN
-	// router for that credential next to the forward-auth one. It opens
-	// nothing on the remote listener.
-	AppAccessHome bool `json:"appAccessHome,omitempty"`
+	// AppAddress names the application whose own phone and desktop apps open
+	// this route with a personal server address (AppAddressModule), at home and
+	// away. It carries no more than the route's own exposure and groups allow.
+	AppAddress string `json:"appAddress,omitempty"`
 	// DeviceProofEndpoint marks the Authority's own device identity routes
 	// (the Hub host's /api/v1/identity/): their endpoint verifies the device
 	// credential and DPoP proof itself, so the gate hands both through. Every
@@ -238,9 +236,6 @@ func (t Table) Validate() error {
 		if err := route.validate(); err != nil {
 			return fmt.Errorf("%w: routes[%d] %q: %v", ErrInvalidTable, index, route.ID, err)
 		}
-		if route.AppAccessHome && !t.LANListener {
-			return fmt.Errorf("%w: routes[%d] %q: app access at home needs the LAN listener", ErrInvalidTable, index, route.ID)
-		}
 		key := route.Host + "\x00" + route.Path + "\x00" + fmt.Sprint(route.ExactPath)
 		if seen[key] {
 			return fmt.Errorf("%w: routes[%d] duplicates host %q path %q", ErrInvalidTable, index, route.Host, route.Path)
@@ -298,9 +293,8 @@ func (r Route) validate() error {
 	case r.AppAccessAway && (r.Privilege != PrivilegeUser || r.Authentication != AuthenticationHuman ||
 		(r.Exposure != ExposureRemotePrivate && r.Exposure != ExposurePublic) || r.DeviceProofEndpoint || r.IdentityAdministration != ""):
 		return errors.New("app access away exists only on a user route a person signs in to away from home")
-	case r.AppAccessHome && (r.Privilege != PrivilegeUser || r.IngressAuth != IngressForwardAuth ||
-		(r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice)):
-		return errors.New("app access at home exists only on a forward-auth user route a person signs in to")
+	case r.AppAddress != "" && !r.appAddressRoute():
+		return errors.New("a personal app address exists only on the root of a known application a person signs in to")
 	case r.Privilege == PrivilegeSignIn && (r.Authentication != AuthenticationHuman || r.IngressAuth == IngressForwardAuth):
 		return errors.New("a sign-in surface authenticates natively")
 	case r.Privilege != PrivilegeUser && r.Privilege != PrivilegeSignIn &&
@@ -443,9 +437,9 @@ func (r Route) KombifySessionAllowed(_ string) bool {
 }
 
 // AppOIDCSessionAllowed is the §6.3 device-bound Pocket ID app OIDC session
-// path for native clients (such as Bitwarden clients against Vaultwarden),
-// Owner-opened away user apps and mobile apps at home. It never
-// opens the vault's administration (/admin).
+// path for native clients that send the credential in a request header:
+// Bitwarden clients against Vaultwarden and Owner-opened away user apps. It
+// never opens the vault's administration (/admin).
 func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
 	if r.Authentication != AuthenticationHuman && r.Authentication != AuthenticationHumanDevice {
 		return false
@@ -453,14 +447,7 @@ func (r Route) AppOIDCSessionAllowed(requestPath string) bool {
 	if r.Privilege == PrivilegeVault {
 		return !IsVaultAdminPath(requestPath)
 	}
-	return r.Privilege == PrivilegeUser && (r.AppAccessAway || r.AppAccessHome)
-}
-
-// AppCredentialRouter reports whether the module's own mobile app can send a
-// custom request header and therefore gets a LAN router for the Hub's app
-// credentials (Immich: Settings, Advanced, custom proxy headers).
-func AppCredentialRouter(moduleRef string) bool {
-	return moduleRef == "stackkits-immich-runtime" || moduleRef == "stackkits-immich-lite-runtime"
+	return r.Privilege == PrivilegeUser && r.AppAccessAway
 }
 
 // HubLANListenerMiddleware is the core router's file-provider middleware that
@@ -481,8 +468,9 @@ func FirstPageModule(moduleRef string) bool {
 // for "/". It has the same sign-in in front and ends at the gate, which leads
 // on to the application. On the LAN listener it also presents the Hub LAN
 // credential, so the gate can tell the router's headers from those of a
-// container on the core network. No space follows a comma, so the labels read
-// back byte for byte.
+// container on the core network. A personal app address has its own first page
+// (AppAddressStart). No space follows a comma, so the labels read back byte for
+// byte.
 func AddFirstPageRouters(labels map[string]string, moduleRef string) {
 	if !FirstPageModule(moduleRef) {
 		return
@@ -491,7 +479,7 @@ func AddFirstPageRouters(labels map[string]string, moduleRef string) {
 	rules := map[string]string{}
 	for key, rule := range labels {
 		if name, found := strings.CutPrefix(key, prefix); found {
-			if name, found = strings.CutSuffix(name, ".rule"); found {
+			if name, found = strings.CutSuffix(name, ".rule"); found && !strings.Contains(rule, AppAddressPrefix) {
 				rules[name] = rule
 			}
 		}
@@ -514,72 +502,6 @@ func AddFirstPageRouters(labels map[string]string, moduleRef string) {
 		if chain := labels[first+".middlewares"]; strings.HasPrefix(chain, "stackkit-access-gate-lan") {
 			labels[first+".middlewares"] = chain + "," + HubLANListenerMiddleware + "@file"
 		}
-	}
-}
-
-// AppCredentialRule narrows a host rule to requests that carry one of the
-// Hub's app credentials. No space follows a comma, so the rule reads back
-// byte for byte.
-func AppCredentialRule(rule string) string {
-	return rule + " && (HeaderRegexp(`" + HeaderAppOIDC + "`,`.+`) || HeaderRegexp(`" + HeaderAppPass + "`,`.+`))"
-}
-
-// AppAddressPrefix starts the personal server address of an app that can only be
-// given an address and no request header (the Bitwarden apps and browser
-// extension): https://<host>/stackkit-app/<app OIDC session>. The gate checks
-// the credential in it like the one in Stackkit-App-OIDC.
-const AppAddressPrefix = "/stackkit-app/"
-
-// appAddressPaths are the program interfaces an app reaches through its
-// personal address, never the web page or the administration.
-var appAddressPaths = []string{"/api/", "/identity/", "/icons/", "/notifications/", "/events/"}
-
-// AppAddressAllowed reports a route whose apps get a personal address: the
-// password vault. Its credential works for programs only.
-func (r Route) AppAddressAllowed() bool {
-	return r.Privilege == PrivilegeVault && r.IngressAuth == IngressForwardAuth && r.Authentication == AuthenticationHumanDevice
-}
-
-// AppAddressPath reports a path an app may call through its personal address.
-func AppAddressPath(path string) bool {
-	return slices.ContainsFunc(appAddressPaths, func(prefix string) bool { return strings.HasPrefix(path, prefix) })
-}
-
-// AppAddressSuffix ends the names of the routers of a personal app address.
-const AppAddressSuffix = "-app-address"
-
-// AddAppAddressRouters gives the Vaultwarden router a second one for personal
-// app addresses. The gate decides on the full address first; the address part
-// is taken off afterwards, so the application never sees the credential. The
-// LAN router has the gate alone in front (the app has no TinyAuth cookie), and
-// the gate checks the household groups. A Cloud home's only router carries the
-// remote gate. On the remote listener the gate already stands before every router. No space follows a comma, so the labels read back
-// byte for byte.
-func AddAppAddressRouters(labels map[string]string, moduleRef, router string) {
-	base := "traefik.http.routers." + router
-	gate, _, _ := strings.Cut(labels[base+".middlewares"], ",")
-	hostRule := strings.HasPrefix(strings.TrimPrefix(labels[base+".rule"], "("), "Host(")
-	if moduleRef != "stackkits-vaultwarden-runtime" || !hostRule || !strings.HasPrefix(gate, "stackkit-access-gate-") {
-		return
-	}
-	name := router + AppAddressSuffix
-	strip := name + "-strip@docker," + name + "-clean@docker"
-	labels["traefik.http.middlewares."+name+"-strip.stripprefixregex.regex"] = "^" + AppAddressPrefix + "[^/]+"
-	labels["traefik.http.middlewares."+name+"-clean.headers.customrequestheaders.X-Forwarded-Prefix"] = ""
-	add := func(source, target, middlewares string) {
-		labels[target+".rule"] = labels[source+".rule"] + " && PathPrefix(`" + AppAddressPrefix + "`)"
-		labels[target+".priority"] = "1500"
-		labels[target+".middlewares"] = middlewares
-		labels[target+".service"] = router
-		for _, setting := range []string{".entrypoints", ".tls", ".tls.certresolver"} {
-			if value, set := labels[source+setting]; set {
-				labels[target+setting] = value
-			}
-		}
-	}
-	add(base, "traefik.http.routers."+name, gate+","+strip)
-	if labels[base+"-remote.rule"] != "" {
-		add(base+"-remote", "traefik.http.routers."+name+"-remote", strip)
 	}
 }
 

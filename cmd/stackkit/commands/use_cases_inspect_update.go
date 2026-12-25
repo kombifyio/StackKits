@@ -138,7 +138,7 @@ func readApplicationUpdateSample(ctx context.Context, wd, slug string) (applicat
 	if err != nil {
 		return zero, "intent_unavailable"
 	}
-	workloads, err := service.SelectedUseCaseWorkloads(applied.Plan, slug)
+	workloads, err := service.SelectedApplicationWorkloads(applied.Plan, slug)
 	if err != nil {
 		return zero, "use_case_unavailable"
 	}

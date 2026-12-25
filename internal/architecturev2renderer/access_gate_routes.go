@@ -279,9 +279,11 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			// (#ResolvedServiceRouteV2.lanSignIn); the table refuses the marker
 			// on anything but a forward-auth route a person signs in to.
 			next.LANGateSession = route.LANSignIn == foundation.LANSignInGateSession
-			next.AppAccessHome = accessgatetable.AppCredentialRouter(route.ModuleRef) && isHomeCoreModule(unit.ModuleID()) &&
-				next.Privilege == accessgatetable.PrivilegeUser && next.IngressAuth == accessgatetable.IngressForwardAuth &&
-				(next.Authentication == accessgatetable.AuthenticationHuman || next.Authentication == accessgatetable.AuthenticationHumanDevice)
+			// The Hub that makes a personal app address is the identity
+			// authority's; a joined server's gate could not verify one.
+			if !joined {
+				next = next.WithAppAddress(route.ModuleRef)
+			}
 			next.ApplicationTool = next.Privilege == accessgatetable.PrivilegeAdmin && next.IngressAuth == accessgatetable.IngressForwardAuth &&
 				next.Authentication == accessgatetable.AuthenticationHumanDevice && accessgatetable.ApplicationToolPage(route.ModuleRef)
 			if next.ApplicationTool {

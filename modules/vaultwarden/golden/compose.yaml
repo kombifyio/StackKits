@@ -55,7 +55,7 @@ services:
             traefik.http.routers.stackkit-vault-app-address-remote.rule: Host(`vault.home.example`) && PathPrefix(`/stackkit-app/`)
             traefik.http.routers.stackkit-vault-app-address-remote.service: stackkit-vault
             traefik.http.routers.stackkit-vault-app-address.entrypoints: websecure
-            traefik.http.routers.stackkit-vault-app-address.middlewares: stackkit-access-gate-lan@docker,stackkit-vault-app-address-strip@docker,stackkit-vault-app-address-clean@docker
+            traefik.http.routers.stackkit-vault-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-vault-app-address-strip@docker,stackkit-vault-app-address-clean@docker
             traefik.http.routers.stackkit-vault-app-address.priority: "1500"
             traefik.http.routers.stackkit-vault-app-address.rule: Host(`vault.home.example`) && PathPrefix(`/stackkit-app/`)
             traefik.http.routers.stackkit-vault-app-address.service: stackkit-vault

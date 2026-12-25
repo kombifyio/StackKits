@@ -82,6 +82,31 @@ func (s *Service) SelectedUseCaseWorkloads(plan generationartifact.VerifiedPlan,
 	return selected, nil
 }
 
+// SelectedApplicationWorkloads returns the workloads a release change names. A
+// selected workload's own ID names exactly that application: the workload that
+// is called like its use case is the main one, every other one an add-on (a
+// music server next to media). Otherwise ref is a use case and names its
+// selected members.
+func (s *Service) SelectedApplicationWorkloads(plan generationartifact.VerifiedPlan, ref string) ([]string, error) {
+	ref = strings.TrimSpace(ref)
+	contract := s.authority.workloadsByID[ref]
+	useCase, _ := contract["useCaseRef"].(string)
+	if useCase == "" {
+		return s.SelectedUseCaseWorkloads(plan, ref)
+	}
+	selected, err := s.SelectedUseCaseWorkloads(plan, useCase)
+	if err != nil {
+		return nil, err
+	}
+	if slices.Contains(selected, ref) {
+		return []string{ref}, nil
+	}
+	if useCase == ref {
+		return selected, nil
+	}
+	return nil, resolveError(ErrInvalidStackSpec, fmt.Sprintf("application %q is not selected in this plan", ref), nil)
+}
+
 // OrderWorkloadRemovals projects the current module dependencies and declared
 // peer-network consumers onto an exact selected workload set. Consumers are
 // stopped before the workload whose network or module they still use.

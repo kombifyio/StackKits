@@ -172,7 +172,7 @@ func guidance(reason Reason) string {
 	case ReasonAppPassRefused:
 		return "This app pass is not valid for this service. Create a new one in the Homelab Hub on an enrolled device."
 	case ReasonAppOIDCSessionRefused:
-		return "This app OIDC session is not valid for this service. Create a new device-bound session in the Homelab Hub on an enrolled device."
+		return "This app's server address is not valid for this service. Get a new one in the Homelab Hub on an enrolled device."
 	case ReasonLaunchStateMismatch, ReasonLaunchRefused, ReasonLaunchMalformed, ReasonBrowserSessionsUnavailable:
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
 	case ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite:

@@ -311,6 +311,7 @@ func prepareBasementDomainMigration(root string, tx *confinedfs.Transaction, to 
 			options.SignIn = slices.DeleteFunc(options.SignIn, func(name string) bool {
 				return name == to || strings.HasSuffix(name, "."+to)
 			})
+			options.Cloud = nil // names under the old domain
 			after, err = buildLANDNSRecords(to, address, options)
 		case originConfigPath:
 			var config map[string]json.RawMessage

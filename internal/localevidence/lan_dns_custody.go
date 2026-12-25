@@ -31,6 +31,10 @@ type LANDNSOptions struct {
 	// name is a redirect zone to that server's LAN address, so every member
 	// device that asks this resolver reaches every server.
 	Zone []LANDNSZoneRecord
+	// Cloud holds the names under this domain that the Cloud server of a
+	// Modern Homelab answers: each is a redirect zone to that server's public
+	// address, or the domain record would lead them to this node.
+	Cloud []LANDNSZoneRecord
 	// SignIn are names served by this node itself on the LAN
 	// (platform-ko3uj5 slice 4): the homelab's sign-in host (the key-bound
 	// h<hash>.kombifyid.com site) and every owned zone with its own TinyAuth.
@@ -49,6 +53,7 @@ type LANDNSZoneRecord struct {
 
 const (
 	lanDNSZoneMarker      = "# stackkit-homelab-zone"
+	lanDNSCloudMarker     = "# stackkit-cloud-server-names"
 	lanDNSSignInMarker    = "# stackkit-sign-in-names"
 	lanDNSFullLocalMarker = "# stackkit-full-local-dns"
 	lanDNSZoneMaxRecords  = 256
@@ -75,14 +80,14 @@ func buildLANDNSRecords(domain string, address netip.Addr, options ...LANDNSOpti
 			return nil, err
 		}
 		zone.WriteString(lanDNSZoneMarker + "\n")
-		for _, record := range options[0].Zone {
-			kind := "A"
-			if record.Address.Is6() {
-				kind = "AAAA"
-			}
-			fmt.Fprintf(&zone, "  local-zone: %q redirect\n", record.Name+".")
-			fmt.Fprintf(&zone, "  local-data: \"%s. IN %s %s\"\n", record.Name, kind, record.Address.String())
+		writeLANDNSZoneRecords(&zone, options[0].Zone)
+	}
+	if len(options) > 0 && len(options[0].Cloud) > 0 {
+		if err := validLANDNSCloudNames(domain, options[0].Cloud, options[0].Zone); err != nil {
+			return nil, err
 		}
+		zone.WriteString(lanDNSCloudMarker + "\n")
+		writeLANDNSZoneRecords(&zone, options[0].Cloud)
 	}
 	if len(options) > 0 && len(options[0].SignIn) > 0 {
 		if err := validLANDNSSignInNames(domain, options[0].SignIn); err != nil {
@@ -114,6 +119,17 @@ func buildLANDNSRecords(domain string, address netip.Addr, options ...LANDNSOpti
 	return []byte(zone.String()), nil
 }
 
+func writeLANDNSZoneRecords(zone *strings.Builder, records []LANDNSZoneRecord) {
+	for _, record := range records {
+		kind := "A"
+		if record.Address.Is6() {
+			kind = "AAAA"
+		}
+		fmt.Fprintf(zone, "  local-zone: %q redirect\n", record.Name+".")
+		fmt.Fprintf(zone, "  local-data: \"%s. IN %s %s\"\n", record.Name, kind, record.Address.String())
+	}
+}
+
 func lanDNSOptions(raw []byte) LANDNSOptions {
 	lines := strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n")
 	options := LANDNSOptions{}
@@ -123,20 +139,25 @@ func lanDNSOptions(raw []byte) LANDNSOptions {
 			continue
 		}
 		switch line {
-		case lanDNSZoneMarker, lanDNSSignInMarker, lanDNSFullLocalMarker:
+		case lanDNSZoneMarker, lanDNSCloudMarker, lanDNSSignInMarker, lanDNSFullLocalMarker:
 			section = line
 			options.FullLocal = options.FullLocal || line == lanDNSFullLocalMarker
 			continue
 		}
 		switch section {
-		case lanDNSZoneMarker:
+		case lanDNSZoneMarker, lanDNSCloudMarker:
 			// The record lines follow their redirect lines; the canonical
 			// rebuild in parseLANDNSRecords rejects anything else.
 			record := strings.TrimPrefix(strings.TrimSuffix(line, `"`), `  local-data: "`)
 			fields := strings.Fields(record)
 			if len(fields) == 4 && fields[1] == "IN" {
 				if address, err := netip.ParseAddr(fields[3]); err == nil {
-					options.Zone = append(options.Zone, LANDNSZoneRecord{Name: strings.TrimSuffix(fields[0], "."), Address: address})
+					held := LANDNSZoneRecord{Name: strings.TrimSuffix(fields[0], "."), Address: address}
+					if section == lanDNSCloudMarker {
+						options.Cloud = append(options.Cloud, held)
+					} else {
+						options.Zone = append(options.Zone, held)
+					}
 				}
 			}
 		case lanDNSSignInMarker:
@@ -167,6 +188,20 @@ func validLANDNSZone(domain string, records []LANDNSZoneRecord) error {
 		}
 		if !record.Address.IsValid() || record.Address.IsLoopback() || record.Address.IsUnspecified() || record.Address.IsMulticast() || record.Address != record.Address.Unmap() {
 			return errors.New("localevidence: a homelab zone record needs a LAN address")
+		}
+	}
+	return nil
+}
+
+// validLANDNSCloudNames admits sorted, unique names under this server's domain,
+// and none a joined server of the homelab zone answers.
+func validLANDNSCloudNames(domain string, records, zone []LANDNSZoneRecord) error {
+	if err := validLANDNSZone(domain, records); err != nil {
+		return err
+	}
+	for _, record := range records {
+		if !strings.HasSuffix(record.Name, "."+domain) || slices.ContainsFunc(zone, func(held LANDNSZoneRecord) bool { return held.Name == record.Name }) {
+			return errors.New("localevidence: a Cloud server name lies under this server's domain and belongs to no joined server")
 		}
 	}
 	return nil
@@ -241,6 +276,46 @@ func InstallBasementLANDNSZone(workspaceRoot string, records []LANDNSZoneRecord)
 	return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: after})
 }
 
+// BasementLANDNSCloudNames returns the names the LAN resolver of this home
+// leads to its Cloud server.
+func BasementLANDNSCloudNames(workspaceRoot string) ([]LANDNSZoneRecord, error) {
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := parseLANDNSRecords(custody.Domain, raw); err != nil {
+		return nil, err
+	}
+	return lanDNSOptions(raw).Cloud, nil
+}
+
+// InstallBasementLANDNSCloudNames replaces the names the LAN resolver leads to
+// the Cloud server of a Modern Homelab. It reports whether the resolver file
+// changed; the lan-dns container reads it at its next start.
+func InstallBasementLANDNSCloudNames(workspaceRoot string, records []LANDNSZoneRecord) (bool, error) {
+	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
+		return false, err
+	}
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return false, err
+	}
+	address, err := parseLANDNSRecords(custody.Domain, raw)
+	if err != nil {
+		return false, err
+	}
+	options := lanDNSOptions(raw)
+	if slices.Equal(options.Cloud, records) {
+		return false, nil
+	}
+	options.Cloud = slices.Clone(records)
+	after, err := buildLANDNSRecords(custody.Domain, address, options)
+	if err != nil {
+		return false, err
+	}
+	return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: after})
+}
+
 // BasementLANDNSSite returns this server's own domain and the LAN address its
 // resolver answers for it, both from verified custody.
 func BasementLANDNSSite(workspaceRoot string) (string, netip.Addr, error) {
@@ -261,10 +336,10 @@ func VerifyBasementLANDNSPolicy(workspace string, expected LANDNSOptions) error 
 	if err != nil {
 		return err
 	}
-	// The homelab zone and the sign-in names are installed separately; the
-	// policy covers the rest.
-	expected.Zone = lanDNSOptions(raw).Zone
-	expected.SignIn = lanDNSOptions(raw).SignIn
+	// The homelab zone, the Cloud server's names and the sign-in names are
+	// installed separately; the policy covers the rest.
+	held := lanDNSOptions(raw)
+	expected.Zone, expected.Cloud, expected.SignIn = held.Zone, held.Cloud, held.SignIn
 	want, err := buildLANDNSRecords(custody.Domain, address, expected)
 	if err != nil {
 		return err

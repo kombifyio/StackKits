@@ -34,12 +34,15 @@ type forwardPublicUpgradeSession interface {
 // the owner approves a newer verified release instead, for a signed target
 // whose own Apply cannot finish: that release is installed like a fresh
 // upgrade's target, becomes the signed target and regenerates from the
-// Inventory the interrupted target sealed. The prior runtime never starts, so
-// live data the target may already have changed is opened only by the same or
-// a newer runtime. A failed step leaves the operation active at its signed
-// phase for another attempt. An Advanced operation never gets here: its
-// recovery only takes it back. With commitOnly the target already runs: nothing
-// is applied, its live verification runs again and the commit is written.
+// Inventory the interrupted target sealed. The signed target regenerates too
+// when the node agent has updated its operations executable since: the sealed
+// plan names one that is gone, and its Apply would be refused. The prior
+// runtime never starts, so live data the target may already have changed is
+// opened only by the same or a newer runtime. A failed step leaves the
+// operation active at its signed phase for another attempt. An Advanced
+// operation never gets here: its recovery only takes it back. With commitOnly
+// the target already runs: nothing is applied, its live verification runs again
+// and the commit is written.
 func completePublicUpgradeForward(
 	ctx context.Context,
 	workspace, requestedSpec string,
@@ -186,10 +189,28 @@ func runPublicUpgradeForward(
 		return err
 	}
 	// The target Generate sealed its Inventory into the plan it wrote; a
-	// retarget Generate, Apply and Verify resolve exactly that document again.
-	inventoryPath, cleanupInventory, err := materializePlanInventory(livePlan)
+	// retarget Generate, Apply and Verify resolve exactly that document again,
+	// with the digest of the operations executable that is installed now.
+	inventory, err := sealedPlanInventory(livePlan)
 	if err != nil {
-		return fmt.Errorf("materialize the target plan's sealed Inventory: %w", err)
+		return fmt.Errorf("read the target plan's sealed Inventory: %w", err)
+	}
+	if !commitOnly {
+		projected, refreshed, err := currentOperationsInventory(workspace, inventory)
+		if err != nil {
+			return fmt.Errorf("nothing was changed: %w", err)
+		}
+		if refreshed && retarget == nil {
+			signed := record.Target
+			retarget = &signed
+		}
+		inventory = projected
+	}
+	inventoryPath, cleanupInventory := "", func() {}
+	if len(inventory) > 0 {
+		if inventoryPath, cleanupInventory, err = writePrivateInventoryDocument(inventory); err != nil {
+			return fmt.Errorf("materialize the target plan's sealed Inventory: %w", err)
+		}
 	}
 	defer cleanupInventory()
 	withInventory := func(args []string) []string {
@@ -563,6 +584,21 @@ func forwardVerifiedOwnerBindingDigest(
 		}
 	}
 	return "", errors.New("target verify reported an Owner runtime binding other than the live one")
+}
+
+// requireForwardOperationsExecutables refuses what runPublicUpgradeForward would
+// refuse for the operations executables, without changing anything.
+func requireForwardOperationsExecutables(workspace string, snapshot upgradelifecycle.ExecutorStateSnapshot) error {
+	livePlan, err := forwardPublicUpgradeLivePlan(workspace, snapshot)
+	if err != nil {
+		return err
+	}
+	inventory, err := sealedPlanInventory(livePlan)
+	if err != nil {
+		return fmt.Errorf("read the target plan's sealed Inventory: %w", err)
+	}
+	_, _, err = currentOperationsInventory(workspace, inventory)
+	return err
 }
 
 // forwardPublicUpgradeLivePlan reads the canonical ResolvedPlan the target

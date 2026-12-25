@@ -118,7 +118,9 @@ func BindZone(canonical []byte, zone string) ([]byte, error) {
 		if serviceKey == "" {
 			return nil, fmt.Errorf("public route %q has no service", routeID)
 		}
-		route["host"] = serviceKey + "." + zoneDomain
+		newHost := serviceKey + "." + zoneDomain
+		route["host"] = newHost
+		syncPrimaryRouteAddressHost(route, newHost)
 		bound++
 	}
 	if bound == 0 {
@@ -159,11 +161,34 @@ func BindPrefix(canonical []byte, prefix string) ([]byte, error) {
 		if serviceKey == "" {
 			return nil, fmt.Errorf("public route %q has no service", routeID)
 		}
-		route["host"] = prefix + "-" + serviceKey + "." + domain
+		newHost := prefix + "-" + serviceKey + "." + domain
+		route["host"] = newHost
+		syncPrimaryRouteAddressHost(route, newHost)
 		bound++
 	}
 	if bound == 0 {
 		return nil, fmt.Errorf("canonical StackSpec has no public service routes")
 	}
 	return json.Marshal(spec)
+}
+
+// syncPrimaryRouteAddressHost keeps routes.<id>.addresses[primary].host equal
+// to routes.<id>.host when BindZone or BindPrefix rewrites a route host so
+// multi-address routes remain valid for the compiler (platform-do1401).
+func syncPrimaryRouteAddressHost(route map[string]any, newHost string) {
+	addresses, ok := route["addresses"].([]any)
+	if !ok || len(addresses) == 0 {
+		return
+	}
+	for index, entry := range addresses {
+		obj, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		if primary, _ := obj["primary"].(bool); primary {
+			obj["host"] = newHost
+			addresses[index] = obj
+		}
+	}
+	route["addresses"] = addresses
 }

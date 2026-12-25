@@ -28,6 +28,9 @@ type homeHubApp struct {
 	Host    string `json:"host"`
 	Path    string `json:"path"`
 	Open    bool   `json:"open"`
+	// PhoneApp is the app this person can open the application with, given the
+	// one address the Hub makes for it.
+	PhoneApp string `json:"phoneApp,omitempty"`
 }
 
 // homeHubApps lists each application once, at an address that opens on this
@@ -42,7 +45,8 @@ func homeHubApps(table accessgatetable.Table, listener string, owner bool, group
 		if !owner && len(route.Groups) != 0 && !slices.ContainsFunc(groups, func(group string) bool { return slices.Contains(route.Groups, group) }) {
 			continue
 		}
-		app := homeHubApp{Service: route.Service, Host: route.Host, Path: route.Path, Open: listener == homeHubListenerUnknown || table.OpensOn(route, listener)}
+		app := homeHubApp{Service: route.Service, Host: route.Host, Path: route.Path, Open: listener == homeHubListenerUnknown || table.OpensOn(route, listener),
+			PhoneApp: route.AppAddressName()}
 		index := slices.IndexFunc(result, func(known homeHubApp) bool { return known.Service == app.Service })
 		switch {
 		case index < 0:
@@ -171,7 +175,8 @@ func homeHubServices(table accessgatetable.Table, listener string, caller HomeAu
 		}
 		// Native grants are issued separately. Recheck their applicability
 		// on the current signed route, including dynamic route changes.
-		if (oidc && !route.AppOIDCSessionAllowed("/")) || (!oidc && !route.AppAccessAway) {
+		// The Hub lists a personal app address on its own.
+		if (oidc && (route.AppAddress != "" || !route.AppOIDCSessionAllowed("/"))) || (!oidc && !route.AppAccessAway) {
 			return
 		}
 		known := listener == accessgatetable.ListenerLAN || listener == accessgatetable.ListenerRemote

@@ -1,11 +1,16 @@
 # Changelog
 
+- Fixed: an update of StackKits works again after Homelab updated its Guard on the server. A homelab records the checksum of the Guard's operations program, and each update of the Guard replaces that program. The update of StackKits still ran with the old checksum: it stopped while installing with "executable digest does not match Inventory", could not go back, and left the homelab unfinished. `stackkit upgrade`, its `--recover`, with and without `--forward`, and the settlement in `stackkit backup run` now take that checksum, and nothing else, from the homelab's current Inventory, and only for the same connection, server and program path. A homelab that such an update left unfinished completes with the next approved update, which keeps its data. Where the program does not match, the commands refuse before they stop or change anything. Backups, `stackkit plan` and `stackkit apply` go on after an update of the Guard without a new `stackkit generate` (platform-7rni.10.99.3).
+- Fixed: on a Cloud Kit homelab with a managed `kombify.me` address, custom domains added beside it (`routes.<id>.addresses`) now obtain ACME HTTPS certificates for both application routers and Access Gate launch routers while the `kombify.me` hosts continue using the delivered Origin CA certificate (platform-do1401).
 - Fixed: a homelab whose upgrade was interrupted, for example by a power cut, has its nightly backup again. Until now every backup refused until somebody ran the next command. `stackkit backup run`, also the nightly one, now settles such an upgrade first when nothing works on it any more. When it stopped before it began to install the new release, the homelab goes back to where it was; only the previous release ever ran. When the installation had begun, the backup finishes it with the release the owner approved, because going back would discard what was written since. When that release does not pass its checks, the homelab stays as it is, and the backup refuses and names the commands to choose from. The limits are those of an interrupted repair: one try per upgrade, within seven days of its last step. A try is no longer used up while Docker does not answer yet, as right after a power cut. `changeReturn` in the JSON result and `stackkit backup schedule status` name a finished upgrade with `finishedAt` and `finishedRelease`. An upgrade whose return to the earlier data had begun is not touched (platform-7rni.10.99.10).
 - Fixed: on a managed homelab with a kombify.me address, applications with their own sign-in reach the homelab's sign-in again. The vault's "Use single sign-on" ended on a page with "Failed to discover OpenID provider", and photos, documents, files and media ask for the sign-in the same way. These applications talk to the router inside the server, which shows the certificate Cloudflare trusts there, and nobody had told them to trust it. A homelab that already runs gets this with its next `stackkit generate` and `stackkit apply` (platform-7rni.10.99.9).
+- Added: the phone and desktop apps of the applications open with one address, at home and away. In the Homelab Hub a person chooses "Phone app" next to an application, confirms with the passkey and copies the address into the app: Immich, Jellyfin, Nextcloud, Audiobookshelf, the Bitwarden apps, Paperless Mobile and the Subsonic apps for Navidrome. It is the same for the Owner and for invited household members, and nothing has to be switched on. Immich uploads photos from anywhere, also in the background; until now it needed a request header typed by hand and opened at home only. An address belongs to one person, one device and one application, opens no administration, and ends with the person, the device or a tap on "Revoke". It no longer runs out after 30 days while the app is in use; that repairs the Bitwarden apps too. Which other apps cannot use such an address, and why, is in the identity guide (platform-41zuen).
+- Fixed: an application can be updated when its use case has several, for example Jellyfin and Navidrome in Media, or Files with a document archive. `stackkit use-cases upgrade` refused with "the use case selects no single application with a release choice", for each of them. The use case now names its main application, and an added one is named by itself: `stackkit use-cases upgrade media-music --to …` (platform-boxllx).
 - Fixed: the public `stackkit` command can be published again. The page that sets up a phone or computer took its choice of language from a private part of StackKits, and the release refuses that.
 - Fixed: a homelab that Homelab manages is backed up again while its server already has the `stackkit` command of another release, for example after an update that went back to the previous version. The backup then relies on the last signed Apply, but it opened the wrong file of it and refused with "the plan of the retained Apply differs from its signed result", so the nightly backup failed until the next update (platform-7rni.10.99.7).
 - Fixed: a homelab whose repair or change set was interrupted, for example by a power cut, has its nightly backup again. Until now every backup refused until somebody ran the next command. `stackkit backup run`, also the nightly one, now takes such a change back first when nothing works on it any more: services and settings return to where they were before it, and what the applications wrote since stays and is in the backup. A backup tries that once per change and only within seven days of its last step; after that it refuses and names the command that helps. The JSON result and `stackkit backup schedule status` name the change and the folder with the settings the return replaced. The nightly run has the time a return needs; the backup itself still ends after 14 minutes. An interrupted upgrade is not touched (platform-7rni.10.99.8).
 - Changed: the password vault opens away from home, like Files and Photos, on a homelab that is used at home and on the go. Until now Vaultwarden stayed on the home network. A person signs in with the passkey on an enrolled device; who may open the vault stays as it is. A homelab that is used at home only keeps the vault at home. A vault that somebody keeps at home no longer stops `stackkit use-cases add` (platform-7rni.10.105).
+- Added: in a Modern Homelab (not released) the names of the applications on the Cloud server lead to that server, also when the homelab has its own kombify.me address. The homelab's address leads to the home; `stackkit apply` on the home server gives each application of the Cloud server that server's public address, at kombify Me and in the home network, before the Cloud server applies and gets its certificates. Until now these names led to the home, inside the home network also with an own domain. Nobody sets up a DNS record at kombify.me; under an own domain the DNS records for the internet stay with the owner. The public address of the Cloud server is visible in DNS. Needs the matching release of kombify Me (platform-zfxjx0.11).
 - The Hub names the two ways to a service by the network a request took, home network or internet. A device at home that used the public address was shown as away. The second-device setup is offered only where names work at home alone; everywhere else its page answered with an error.
 - The vault opens from the Hub directly at the sign-in with the homelab passkey. It asked for an e-mail address first. The master password stays, because it encrypts the vault.
 - Changed: the homelab no longer asks for permission to open its own applications. The page "Allow access" stood between the passkey and the Hub, Photos, the password vault and every other application the homelab set up itself. A homelab that already runs loses the page with its next `stackkit apply` or update. Clients the Owner adds in Pocket ID and the link to a kombify account still ask (platform-7rni.10.105).
@@ -842,6 +847,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.70.16 (2026-12-25)
+
+### Fixed
+
+* **release:** the public documentation links only to pages that are public
+
+## 0.70.15 (2026-12-25)
+
+### Fixed
+
+* **upgrade,guard:** refresh Guard executable digest across upgrades and recovery
+
+## 0.70.14 (2026-12-25)
+
+### Added
+
+* **access:** the phone app of a service opens with one address, at home and away
+* **homelab,stackkits:** allow additional custom domains beside a set-up homelab primary address
+* **homelab:** a Modern Homelab gets its kombify.me address by itself
+
+### Fixed
+
+* **homelab:** run the full Postgres tenant-isolation suite and refresh the release lock
+* **use-cases:** one application of a use case with several can be updated
 
 ## 0.70.13 (2026-12-25)
 

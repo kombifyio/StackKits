@@ -46,6 +46,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-media-app-address-clean.headers.customrequestheaders.X-Forwarded-Prefix: ""
+            traefik.http.middlewares.stackkit-media-app-address-strip.stripprefixregex.regex: ^/stackkit-app/[^/]+
+            traefik.http.routers.stackkit-media-app-address-remote.entrypoints: remote
+            traefik.http.routers.stackkit-media-app-address-remote.middlewares: stackkit-media-app-address-strip@docker,stackkit-media-app-address-clean@docker
+            traefik.http.routers.stackkit-media-app-address-remote.priority: "1500"
+            traefik.http.routers.stackkit-media-app-address-remote.rule: Host(`media.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-media-app-address-remote.service: stackkit-media
+            traefik.http.routers.stackkit-media-app-address.entrypoints: websecure
+            traefik.http.routers.stackkit-media-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-media-app-address-strip@docker,stackkit-media-app-address-clean@docker
+            traefik.http.routers.stackkit-media-app-address.priority: "1500"
+            traefik.http.routers.stackkit-media-app-address.rule: Host(`media.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-media-app-address.service: stackkit-media
+            traefik.http.routers.stackkit-media-app-address.tls: "true"
+            traefik.http.routers.stackkit-media-app-address.tls.certresolver: stackkits
             traefik.http.routers.stackkit-media-first.entrypoints: websecure
             traefik.http.routers.stackkit-media-first.middlewares: stackkit-access-gate-lan@docker,stackkit-forward-auth@docker,stackkit-hub-lan-listener@file
             traefik.http.routers.stackkit-media-first.priority: "1350"

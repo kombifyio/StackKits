@@ -650,6 +650,42 @@ func (c Client) RemoveLANAddress(ctx context.Context) error {
 	return nil
 }
 
+// SetServerAddresses declares every name directly under this registration's
+// base that the homelab's Cloud server answers itself, each with that server's
+// public IPv4 address: Me publishes one DNS-only A record per name beside the
+// wildcard that leads to this node, and removes every other one. It checks Me's
+// read-back.
+func (c Client) SetServerAddresses(ctx context.Context, addresses map[string]netip.Addr) error {
+	suffix, body := "."+c.Registration.Base+"."+Zone, make(map[string]string, len(addresses))
+	for name, address := range addresses {
+		label, ok := strings.CutSuffix(name, suffix)
+		if !ok || label == "" || strings.Contains(label, ".") {
+			return fmt.Errorf("mereach: %s is not a name directly under %s", name, strings.TrimPrefix(suffix, "."))
+		}
+		body[label] = address.String()
+	}
+	var answer struct {
+		Records []LANAddressRecord `json:"records"`
+	}
+	if err := c.do(ctx, http.MethodPut, "/server-addresses", map[string]any{"addresses": body}, &answer); err != nil {
+		return err
+	}
+	if len(answer.Records) != len(addresses) {
+		return ErrServerAddressReadBack
+	}
+	for _, record := range answer.Records {
+		if address, ok := addresses[record.Name]; !ok || record.Type != "A" || record.Address != address.String() ||
+			record.Proxied == nil || *record.Proxied {
+			return ErrServerAddressReadBack
+		}
+	}
+	return nil
+}
+
+// ErrServerAddressReadBack reports a Me answer that does not read back the
+// Cloud server's names as they were sent.
+var ErrServerAddressReadBack = errors.New("mereach: kombify Me's read-back of the Cloud server's names differs from what was sent")
+
 // SetChallenge publishes one DNS-01 value for a name under the base.
 func (c Client) SetChallenge(ctx context.Context, identifier, value string) error {
 	return c.do(ctx, http.MethodPut, "/acme-challenges", map[string]string{"identifier": identifier, "value": value}, nil)

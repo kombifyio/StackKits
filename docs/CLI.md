@@ -282,6 +282,9 @@ A zero exit status means the observation completed. Check the result itself.
 
 ### `stackkit use-cases upgrade <slug> --to <release>`
 
+`<slug>` is a use case and means its main application. An application added to a use case
+has a name of its own, for example `media-music` (Navidrome) next to `media` (Jellyfin).
+
 Move one selected application to a newer release of its entry image, with a
 rollback that restores the prior release and its data, independent of StackKits
 releases. Unrelated applications and their data are not touched. It applies to
@@ -1574,6 +1577,7 @@ Remote reach of a home server's Basement core (root; `IDENTITY-STACKKITS.md` "Re
 - `reach registration set --base <base> --key-file <file>` stages an existing kombify Me registration key in Owner custody; `reach registration domain` verifies a saved registration; `reach registration remove` revokes and deletes it.
 - `reach enable --kombify-me | --wallet-item <tenant>/<item> | --owner-token-file <file>` runs the Cloudflare Tunnel connector on `stackkit-remote-connector`, which reaches only `http://stackkit-remote-listener.internal:8000`. It refuses to start unless that network holds only the remote router and the Home firewall isolates its bridge. With `--kombify-me` Me's tunnel must lead exactly to the remote listener, and the token arrives sealed to this node. It also claims the homelab's `kombifyid.com` sign-in name at Me with a proof by the Owner key, so that signing in works from outside.
 - `reach status [--json]` shows the connector and Me's Cloudflare read-back; `reach disable` stops the connector, deletes its token and, in tunnel mode, has Me remove tunnel and DNS records; a node that holds the LAN certificate then publishes its LAN address again. It stays off when the install command runs again; `reach status --json` reports that as `switchedOff`.
+- In a Modern Homelab at a `<base>.kombify.me` address, `stackkit apply` on the home server publishes one DNS-only A record per application of the Cloud server at Me, with that server's public IPv4 address, so these names do not go through the home's tunnel. The LAN resolver of the home gives the same answer. The Cloud server gets its own certificates; its address is public in DNS. An Apply on the home server fails when a new set of names cannot be published, because the Cloud server could not get certificates for them.
 - `reach lan-certificate issue --issuer zerossl|gts --eab-kid <kid> --eab-hmac-file <file>` first publishes the node's private site address for `lan.<base>.kombify.me` at Me (DNS-only, read back before anything is ordered; never a public address), then obtains the certificate through Me's DNS-01 responder, with the key generated and kept on the node. `status` shows it; `remove` deletes it and has Me remove the LAN address. The identity signer renews it and republishes the address, which Me removes with every tunnel teardown and with the base; a refused or unpublished address stops issuance and renewal before anything is ordered.
 
 ### `stackkit connect`

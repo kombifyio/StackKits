@@ -46,6 +46,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-media-audiobooks-app-address-clean.headers.customrequestheaders.X-Forwarded-Prefix: ""
+            traefik.http.middlewares.stackkit-media-audiobooks-app-address-strip.stripprefixregex.regex: ^/stackkit-app/[^/]+
+            traefik.http.routers.stackkit-media-audiobooks-app-address-remote.entrypoints: remote
+            traefik.http.routers.stackkit-media-audiobooks-app-address-remote.middlewares: stackkit-media-audiobooks-app-address-strip@docker,stackkit-media-audiobooks-app-address-clean@docker
+            traefik.http.routers.stackkit-media-audiobooks-app-address-remote.priority: "1500"
+            traefik.http.routers.stackkit-media-audiobooks-app-address-remote.rule: Host(`media-audiobooks.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-media-audiobooks-app-address-remote.service: stackkit-media-audiobooks
+            traefik.http.routers.stackkit-media-audiobooks-app-address.entrypoints: websecure
+            traefik.http.routers.stackkit-media-audiobooks-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-media-audiobooks-app-address-strip@docker,stackkit-media-audiobooks-app-address-clean@docker
+            traefik.http.routers.stackkit-media-audiobooks-app-address.priority: "1500"
+            traefik.http.routers.stackkit-media-audiobooks-app-address.rule: Host(`media-audiobooks.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-media-audiobooks-app-address.service: stackkit-media-audiobooks
+            traefik.http.routers.stackkit-media-audiobooks-app-address.tls: "true"
+            traefik.http.routers.stackkit-media-audiobooks-app-address.tls.certresolver: stackkits
             traefik.http.routers.stackkit-media-audiobooks-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-media-audiobooks-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-media-audiobooks-kombify-session.priority: "1400"

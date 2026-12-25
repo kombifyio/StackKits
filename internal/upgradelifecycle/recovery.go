@@ -400,8 +400,13 @@ func (store ExecutorStateStore) prepareExecutorStateRecovery(
 		}
 	}
 	// Inventory is installed before the StackSpec, which remains the recovery
-	// authority commit point for a workspace that uses both files.
+	// authority commit point for a workspace that uses both files. The digest of
+	// the operations executable stays the current one: the captured digest names
+	// a file that an update of the node agent has replaced since.
 	if snapshot.Inventory != nil {
+		if inventory, err = inventoryWithCurrentOperationsDigests(transaction, snapshot.Inventory.Path, inventory); err != nil {
+			return "", nil, err
+		}
 		if _, err := view.WriteAtomic0600(snapshot.Inventory.Path, inventory); err != nil {
 			return "", nil, fmt.Errorf(
 				"executor state: atomically restore Inventory: %w", err,
@@ -456,6 +461,24 @@ func readExecutorStateRecoveryBlob(
 		)
 	}
 	return append([]byte(nil), data...), nil
+}
+
+// inventoryWithCurrentOperationsDigests is the captured Inventory with the
+// operations executable digests of the one at name. Whether the restore may
+// replace that one was decided before.
+func inventoryWithCurrentOperationsDigests(transaction *confinedfs.Transaction, name string, captured []byte) ([]byte, error) {
+	current, _, err := transaction.ReadStable(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return captured, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("executor state: read the current Inventory before its restore: %w", err)
+	}
+	projected, _, err := ProjectExecutionChannelDigests(captured, current)
+	if err != nil {
+		return nil, fmt.Errorf("executor state: keep the current operations executable digests: %w", err)
+	}
+	return projected, nil
 }
 
 func requireExecutorStateRecoveryInputUnchanged(
@@ -694,7 +717,9 @@ func (store ExecutorStateStore) LoadRollbackCustody(
 // an empty one. On measuredNode the closed list of facts StackKits measures may
 // therefore differ, for example after a restart with a new address. Neither
 // that, nor the encoding, nor the measured storageCapacity.freeGiB is operator
-// authority; every other added, changed or removed value is an owner's edit.
+// authority, nor is the digest of the operations executable in an otherwise
+// equal execution channel, which the node agent refreshes after its own update;
+// every other added, changed or removed value is an owner's edit.
 func inventoryEquivalentIgnoringFreeSpace(current, captured []byte, measuredNode string) bool {
 	normalize := func(raw []byte) (any, bool) {
 		var decoded any
@@ -749,6 +774,9 @@ func inventoryEquivalentIgnoringFreeSpace(current, captured []byte, measuredNode
 		}
 		currentNodes[measuredNode] = recorded
 	}
+	currentChannels, _ := currentDocument["executionChannels"].(map[string]any)
+	capturedChannels, _ := capturedDocument["executionChannels"].(map[string]any)
+	CopyExecutionChannelDigests(currentChannels, capturedChannels)
 	return reflect.DeepEqual(currentDocument, capturedDocument)
 }
 

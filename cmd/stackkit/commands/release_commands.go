@@ -2,7 +2,6 @@ package commands
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -680,6 +679,12 @@ func inspectVerifiedPublicUpgradeTarget(
 	if err != nil {
 		return upgradelifecycle.Inspection{}, err
 	}
+	// The node agent may have updated its operations executable since that plan.
+	// The target's plan names the current one, and an executable that is another
+	// one still ends the upgrade here, before anything changed.
+	if pinned, _, err = currentOperationsInventory(workspace, pinned); err != nil {
+		return upgradelifecycle.Inspection{}, fmt.Errorf("nothing was changed: %w", err)
+	}
 	ctx, cancel := context.WithTimeout(ctx, publicUpgradeCheckLimit)
 	defer cancel()
 	return (upgradelifecycle.Inspector{
@@ -691,9 +696,9 @@ func inspectVerifiedPublicUpgradeTarget(
 
 // currentPlanInventoryDocument returns the Inventory document the persisted
 // current plan was generated from, or nil when the plan recorded none. The
-// upgrade's target execution resolves from the checkpoint's stable projection
-// of exactly this document, so the shadow inspection must too: the workspace
-// file carries the latest re-attested free-space sample instead.
+// shadow inspection and the target execution resolve this document, with only the
+// current digests of the operations executables: the workspace file carries the
+// latest re-attested free-space sample instead.
 func currentPlanInventoryDocument(workspace, outputRoot string) ([]byte, error) {
 	root := strings.TrimSpace(outputRoot)
 	if root == "" {
@@ -703,21 +708,11 @@ func currentPlanInventoryDocument(workspace, outputRoot string) ([]byte, error) 
 	if err != nil {
 		return nil, fmt.Errorf("read the current persisted plan for the pinned upgrade Inventory: %w", err)
 	}
-	var plan struct {
-		Source struct {
-			Inventory struct {
-				Document json.RawMessage `json:"document"`
-			} `json:"inventory"`
-		} `json:"source"`
-	}
-	if err := json.Unmarshal(raw, &plan); err != nil {
+	document, err := sealedPlanInventory(raw)
+	if err != nil {
 		return nil, fmt.Errorf("decode the current persisted plan Inventory: %w", err)
 	}
-	var document map[string]json.RawMessage
-	if json.Unmarshal(plan.Source.Inventory.Document, &document) != nil || len(document) == 0 {
-		return nil, nil
-	}
-	return append([]byte(nil), plan.Source.Inventory.Document...), nil
+	return document, nil
 }
 
 func currentUpgradeInspection(ctx context.Context, workspace, requestedSpec string) (generationartifact.PlanInspection, error) {

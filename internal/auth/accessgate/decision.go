@@ -23,6 +23,7 @@ const (
 	AuthMethodHomelabPasskey AuthMethod = "homelab_passkey"
 	AuthMethodDeviceProof    AuthMethod = "device_proof"
 	AuthMethodAppOIDC        AuthMethod = "app_oidc"
+	AuthMethodAppAddress     AuthMethod = "app_address"
 	AuthMethodAppPass        AuthMethod = "app_pass"
 	AuthMethodAgentEnvelope  AuthMethod = "agent_envelope"
 	AuthMethodKombifyAccount AuthMethod = "kombify_account"
@@ -276,20 +277,10 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	if !found {
 		return deny(http.StatusForbidden, ReasonRouteUnknown)
 	}
-	// The router sends everything below AppAddressPrefix past TinyAuth, so on
-	// this host nothing there is decided without the credential in the address.
-	if route.AppAddressAllowed() && !request.RequireKombifySession && strings.HasPrefix(path, accessgatetable.AppAddressPrefix) {
-		if isNavigation(request.Header, method) {
-			// A person who opens the address in a browser gets the vault's page
-			// and its sign-in; the credential stays out of that page.
-			return Decision{Status: http.StatusFound, Reason: ReasonAppAddressOpened, Redirect: "https://" + route.Host + "/"}
-		}
-		if request, path, ok = appAddressRequest(request); !ok {
-			return deny(http.StatusUnauthorized, ReasonAppOIDCSessionRefused)
-		}
-		if route, found = g.table.Lookup(host, path); !found {
-			return deny(http.StatusForbidden, ReasonRouteUnknown)
-		}
+	// The router sends everything below AppAddressPrefix past TinyAuth and takes
+	// the address off, so nothing there is decided without the credential in it.
+	if strings.HasPrefix(path, accessgatetable.AppAddressPrefix) {
+		return g.appAddress(ctx, request, route, method, remote)
 	}
 
 	// Identity administration on the sign-in host is its own privileged route.
@@ -298,7 +289,6 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	}
 	privilege, authentication := route.Privilege, route.Authentication
 	if remote {
-		route.AppAccessHome = false
 		if route.Exposure == ExposureLocalOnly {
 			return deny(http.StatusForbidden, ReasonRouteLocalOnly)
 		}
@@ -330,17 +320,6 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 	target := (&url.URL{Scheme: "https", Host: route.Host, Path: path}).String()
 
 	if request.RequireKombifySession {
-		// The LAN router for app credentials skips TinyAuth as well, so it also
-		// calls this path: only a verified credential passes, with the route's
-		// groups enforced here. Every other route ignores the credential and
-		// stays on the kombify sign-in below.
-		if route.AppAccessHome && hasAppCredential(request.Header) {
-			principal, reason := g.appCredential(ctx, route, host, path, request.Header)
-			if reason != "" {
-				return deny(http.StatusUnauthorized, reason)
-			}
-			return g.admit(route, path, principal, headers, false)
-		}
 		if !route.KombifySessionAllowed(path) {
 			return deny(http.StatusForbidden, ReasonAuthMethodRefused)
 		}
@@ -576,6 +555,10 @@ func (g *Gate) admit(route Route, path string, principal Principal, headers http
 // refused. A kombify-account session is admitted only on AuthenticationHuman
 // PrivilegeUser routes and never carries a device.
 func authMethodAllowed(route Route, path string, principal Principal) bool {
+	if principal.AuthMethod == AuthMethodAppAddress {
+		// Only Gate.appAddress sets it, after it checked the path.
+		return principal.Device != "" && route.AppAddress != ""
+	}
 	switch route.Authentication {
 	case AuthenticationAgent:
 		return principal.AuthMethod == AuthMethodAgentEnvelope && principal.Device == ""

@@ -292,14 +292,14 @@ func optionalUseCaseSlug(args []string) string {
 }
 
 // expectApplicationReleaseUseCase reads one release operation and, when the
-// caller named a use case, refuses a record of another one before anything
-// changes.
+// caller named a use case or application, refuses a record of another one
+// before anything changes.
 func expectApplicationReleaseUseCase(wd, operation, slug string) (applicationrelease.Record, error) {
 	record, err := applicationrelease.Read(wd, operation)
 	if err != nil {
 		return record, err
 	}
-	if slug != "" && record.UseCaseRef != slug {
+	if slug != "" && record.UseCaseRef != slug && record.WorkloadRef != slug {
 		return record, fmt.Errorf("release operation %s belongs to use case %s, not %s; nothing was changed", record.OperationID, record.UseCaseRef, slug)
 	}
 	return record, nil

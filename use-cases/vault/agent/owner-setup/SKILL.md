@@ -294,12 +294,12 @@ Native Vault clients that can attach a per-host request header can reach the
 personal Vault route (never `/admin`) while keeping Hub enrollment and
 revocation enforced at the Access Gate:
 
-1. In the Homelab Hub on an enrolled device, open **App OIDC sessions**, pick
-   the exact Vault host, and confirm with a fresh Pocket ID passkey assertion.
-   The Hub issues a host-scoped bearer credential tied to that enrolled device
-   and host (30 days, shown once as `skao1_...`, stored only as a SHA-256 hash;
-   unlike DPoP it is not possession-bound per request, so treat it as a secret
-   and revoke it if compromised).
+1. In the Homelab Hub on an enrolled device, choose **Phone app** next to the
+   vault and confirm with the passkey. The Hub issues a host-scoped bearer
+   credential tied to that enrolled device and host, shown once as the last part
+   of the address (`skao1_...`), stored only as a SHA-256 hash. It ends 30 days
+   after its last use. Unlike DPoP it is not possession-bound per request, so
+   treat it as a secret and revoke it if compromised.
 2. Send that token in the `Stackkit-App-OIDC` header toward the Vault host;
    the router strips `Stackkit-App-OIDC` before Vaultwarden while preserving
    Vaultwarden's own `Authorization: Bearer` JWT. Sign in through Vaultwarden's
@@ -310,11 +310,11 @@ revocation enforced at the Access Gate:
    (`owners`/`admins`) is enforced fail-closed, and revoking the session, the
    enrolled device, or the account ends access immediately.
 4. Stock Bitwarden Desktop, Mobile, and Browser Extension builds take a server
-   address instead of a header. For the Vault host the Hub shows one,
-   `https://<vault host>/stackkit-app/skao1_...`; the owner enters it on the
+   address instead of a header: the whole address the Hub shows,
+   `https://<vault host>/stackkit-app/skao1_...`. The person enters it on the
    same device as the self-hosted server URL and signs in with the Vault e-mail
-   and master password. The address is a secret of that device. After 30 days,
-   or once revoked, the app needs a new one. Attachments and single sign-on open
+   and master password. The address is a secret of that device. Once revoked, or
+   after 30 days without use, the app needs a new one. Attachments and single sign-on open
    in the Web Vault only. Passbolt's own apps have no supported path.
 
 Never put a master password, recovery code, encrypted private key,

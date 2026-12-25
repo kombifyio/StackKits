@@ -192,7 +192,7 @@ async function finishSignIn() {
     await renew(idToken, flow.jti);
     if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state, flow.then.launch.page);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
-    if (flow.then && flow.then.appOidc) return startAppOidcSession(flow.then.appOidc.host, flow.then.appOidc.name);
+    if (flow.then && flow.then.phoneApp) return requestPhoneApp(flow.then.phoneApp);
     return status(copy.passkeyConfirmed);
   }
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
@@ -209,16 +209,8 @@ async function finishSignIn() {
     return status(copy.otherConfirmed);
   }
   if (flow.action === 'app-oidc') {
-    const { secret, header, address } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
-    $('#app-oidc-secret').value = address || header + ': ' + secret;
-    $('#app-oidc-created').hidden = false;
-    // The Bitwarden apps take a server address, no header.
-    const label = $('#app-oidc-created label');
-    label.dataset.header ??= label.textContent;
-    label.dir = 'auto';
-    label.textContent = address ? copy.appAddress : label.dataset.header;
-    if (address) return status(copy.appAddress);
-    return status(copy.sessionCreated);
+    const { address } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
+    return showPhoneApp(flow, address);
   }
   throw new Error(copy.unknownStep);
 }
@@ -458,20 +450,51 @@ async function createAppPass(host, name) {
   }
 }
 
-// ---- device-bound app OIDC sessions ---------------------------------------
-// Native apps that authenticate through Pocket ID OIDC (such as Bitwarden
-// against Vaultwarden) bind a per-device credential with a fresh passkey
-// sign-in whose nonce names this device, the target host and a single-use jti.
-async function startAppOidcSession(host, name) {
-  afterVerification = { appOidc: { host, name } };
+// ---- phone and desktop apps -------------------------------------------------
+// An application's own app is given one server address and nothing else. The
+// address carries a credential bound to this person, this device and that one
+// application; a fresh passkey sign-in whose nonce names all three makes it.
+async function requestPhoneApp(app) {
+  afterVerification = { phoneApp: app };
   try {
     await currentCredential();
   } finally {
-    if (afterVerification && afterVerification.appOidc) afterVerification = null;
+    if (afterVerification && afterVerification.phoneApp) afterVerification = null;
   }
   const jti = random();
-  const nonce = await sha256('stackkit-app-oidc-session/v1\0' + await thumbprint(await deviceKey()) + '\0' + host + '\0' + jti);
-  await signIn({ action: 'app-oidc', host, name, jti }, nonce);
+  const nonce = await sha256('stackkit-app-oidc-session/v1\0' + await thumbprint(await deviceKey()) + '\0' + app.host + '\0' + jti);
+  await signIn({ action: 'app-oidc', host: app.host, name: app.service, phoneApp: app.phoneApp, jti }, nonce);
+}
+function showPhoneApp(app, address) {
+  const section = document.createElement('section');
+  section.id = 'phone-app';
+  section.className = 'card';
+  section.innerHTML = '<h2></h2><label for="phone-app-address"></label><input id="phone-app-address" dir="ltr" readonly><button type="button"></button>';
+  section.querySelector('h2').textContent = appName(app.name) + ' · ' + app.phoneApp;
+  section.querySelector('label').textContent = copy.phoneAppHelp.replace('{app}', app.phoneApp);
+  const field = section.querySelector('input');
+  field.value = address;
+  const button = section.querySelector('button');
+  button.textContent = copy.copyAddress;
+  button.addEventListener('click', () => {
+    // Without the clipboard the selected address is still there to copy.
+    field.select();
+    navigator.clipboard?.writeText(address).then(() => { button.textContent = copy.copied; }, () => {});
+  });
+  // Jellyfin keeps no password for a person who signs in with the passkey; its
+  // app shows a code instead, which that person confirms in Jellyfin.
+  if (app.phoneApp === 'Jellyfin') {
+    const confirm = document.createElement('a');
+    confirm.href = 'https://' + app.host + '/web/#/quickconnect';
+    // The Hub stays open: Jellyfin forgets the code's page when the person
+    // signs in there first.
+    confirm.target = '_blank';
+    confirm.rel = 'noreferrer';
+    confirm.textContent = copy.quickConnect;
+    section.append(confirm);
+  }
+  $('#phone-app')?.remove();
+  homeApps.before(section);
 }
 
 // ---- notices and push ----------------------------------------------------
@@ -586,8 +609,12 @@ const messages = {
     reachVpnUnknown: "Could not read whether the VPN is on.",
     lastUsed: "Last used",
     passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
-    oidcHelp: "For Bitwarden and other supported apps with their own sign-in. Sign in with your passkey and copy the address or header shown into the app. Renew access before it expires.",
-    appAddress: "Server address for your Bitwarden app (shown only once)",
+    phoneApp: "Phone app",
+    phoneAppHelp: "Enter this as the server address in the {app} app. It works at home and away. It is yours alone and is shown only once.",
+    copyAddress: "Copy address",
+    copied: "Copied.",
+    phoneApps: "Phone and desktop apps",
+    quickConnect: "Choose Quick Connect in the app and enter its code here",
     connectHint: "This device connects with your homelab passkey, because that passkey protects administration, the vault and recovery.",
     connectHintFirst: "This first device connects at once with your homelab passkey, because that passkey protects administration, the vault and recovery. Each further device is confirmed on a connected one.",
     connectFirst: "Connect this device with your passkey to open",
@@ -629,10 +656,6 @@ const messages = {
     createPass: "Create app pass",
     passHeader: "Add this header in the app (shown once)",
     passCreated: "App pass created. Enter it in the app now; it is shown only once.",
-    oidcTitle: "Sign-ins for native apps",
-    createSession: "Create app sign-in",
-    sessionHeader: "Add this header in an app that supports custom request headers (shown once; it works only for this service and ends with this device)",
-    sessionCreated: "App sign-in created. Enter it in the app now; it is shown only once.",
     self: "this device",
     revoked: "revoked",
     waiting: "waiting",
@@ -708,8 +731,12 @@ const messages = {
     reachVpnUnknown: "Ob das VPN an ist, ließ sich nicht lesen.",
     lastUsed: "Zuletzt genutzt",
     passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
-    oidcHelp: "Für Bitwarden und andere unterstützte Apps mit eigener Anmeldung. Melde dich per Passkey an und kopiere die angezeigte Adresse oder den Header in die App. Erneuere den Zugang vor Ablauf.",
-    appAddress: "Server-Adresse für deine Bitwarden-App (nur einmal sichtbar)",
+    phoneApp: "Handy-App",
+    phoneAppHelp: "Trage das in der {app}-App als Serveradresse ein. Sie gilt zuhause und unterwegs. Sie gehört nur dir und wird nur einmal gezeigt.",
+    copyAddress: "Adresse kopieren",
+    copied: "Kopiert.",
+    phoneApps: "Apps auf Handy und Computer",
+    quickConnect: "Wähle in der App Quick Connect und gib ihren Code hier ein",
     connectHint: "Dieses Gerät verbindet sich mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt.",
     connectHintFirst: "Dieses erste Gerät verbindet sich sofort mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt. Jedes weitere Gerät bestätigst du auf einem verbundenen.",
     connectFirst: "Verbinde dieses Gerät mit deinem Passkey und öffne",
@@ -751,10 +778,6 @@ const messages = {
     createPass: "App-Pass erstellen",
     passHeader: "Trage diesen Header in der App ein (wird nur einmal gezeigt)",
     passCreated: "App-Pass erstellt. Trage ihn jetzt in der App ein, er wird nur einmal gezeigt.",
-    oidcTitle: "Anmeldungen für native Apps",
-    createSession: "App-Anmeldung erstellen",
-    sessionHeader: "Trage diesen Header in einer App ein, die eigene HTTP-Header erlaubt (wird nur einmal gezeigt; er gilt nur für diesen Dienst und endet mit diesem Gerät)",
-    sessionCreated: "App-Anmeldung erstellt. Trage sie jetzt in der App ein, sie wird nur einmal gezeigt.",
     self: "dieses Gerät",
     revoked: "entfernt",
     waiting: "wartet",
@@ -830,8 +853,12 @@ const messages = {
     reachVpnUnknown: "Impossible de lire si le VPN est activé.",
     lastUsed: "Dernière utilisation",
     passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
-    oidcHelp: "Pour Bitwarden et les autres applications compatibles qui ont leur propre connexion. Utilisez votre clé d’accès et copiez l’adresse ou l’en-tête affiché dans l’application. Renouvelez l’accès avant son expiration.",
-    appAddress: "Adresse du serveur pour votre application Bitwarden (affichée une seule fois)",
+    phoneApp: "Application mobile",
+    phoneAppHelp: "Saisissez ceci comme adresse du serveur dans l’application {app}. Elle fonctionne à la maison et ailleurs. Elle n’est que pour vous et ne s’affiche qu’une fois.",
+    copyAddress: "Copier l’adresse",
+    copied: "Copiée.",
+    phoneApps: "Applications sur téléphone et ordinateur",
+    quickConnect: "Choisissez Quick Connect dans l’application et saisissez son code ici",
     connectHint: "Cet appareil se connecte avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération.",
     connectHintFirst: "Ce premier appareil se connecte aussitôt avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération. Chaque autre appareil est confirmé sur un appareil connecté.",
     connectFirst: "Connectez cet appareil avec votre clé d’accès pour ouvrir",
@@ -873,10 +900,6 @@ const messages = {
     createPass: "Créer un pass d’application",
     passHeader: "Ajoutez cet en-tête dans l’application (affiché une seule fois)",
     passCreated: "Pass d’application créé. Saisissez-le maintenant dans l’application, il n’est affiché qu’une fois.",
-    oidcTitle: "Connexions des applications natives",
-    createSession: "Créer une connexion d’application",
-    sessionHeader: "Ajoutez cet en-tête dans une application qui accepte les en-têtes personnalisés (affiché une seule fois ; il ne vaut que pour ce service et prend fin avec cet appareil)",
-    sessionCreated: "Connexion d’application créée. Saisissez-la maintenant dans l’application, elle n’est affichée qu’une fois.",
     self: "cet appareil",
     revoked: "retiré",
     waiting: "en attente",
@@ -952,8 +975,12 @@ const messages = {
     reachVpnUnknown: "No se pudo leer si la VPN está activada.",
     lastUsed: "Último uso",
     passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
-    oidcHelp: "Para Bitwarden y otras aplicaciones compatibles con inicio de sesión propio. Usa tu clave de acceso y copia en la aplicación la dirección o el encabezado que aparece. Renueva el acceso antes de que caduque.",
-    appAddress: "Dirección del servidor para tu aplicación Bitwarden (solo se muestra una vez)",
+    phoneApp: "App del móvil",
+    phoneAppHelp: "Escribe esto como dirección del servidor en la aplicación {app}. Funciona en casa y fuera. Es solo tuya y se muestra una sola vez.",
+    copyAddress: "Copiar dirección",
+    copied: "Copiada.",
+    phoneApps: "Aplicaciones en el móvil y el ordenador",
+    quickConnect: "Elige Quick Connect en la aplicación y escribe su código aquí",
     connectHint: "Este dispositivo se conecta con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación.",
     connectHintFirst: "Este primer dispositivo se conecta al momento con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación. Cada dispositivo más se confirma en uno conectado.",
     connectFirst: "Conecta este dispositivo con tu clave de acceso para abrir",
@@ -995,10 +1022,6 @@ const messages = {
     createPass: "Crear pase de aplicación",
     passHeader: "Añade este encabezado en la aplicación (se muestra una sola vez)",
     passCreated: "Pase de aplicación creado. Escríbelo ahora en la aplicación; se muestra una sola vez.",
-    oidcTitle: "Accesos de aplicaciones nativas",
-    createSession: "Crear acceso de aplicación",
-    sessionHeader: "Añade este encabezado en una aplicación que permita encabezados personalizados (se muestra una sola vez; solo vale para este servicio y termina con este dispositivo)",
-    sessionCreated: "Acceso de aplicación creado. Escríbelo ahora en la aplicación; se muestra una sola vez.",
     self: "este dispositivo",
     revoked: "retirado",
     waiting: "en espera",
@@ -1074,8 +1097,12 @@ const messages = {
     reachVpnUnknown: "تعذّرت قراءة حالة شبكة VPN.",
     lastUsed: "آخر استخدام",
     passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
-    oidcHelp: "لتطبيق Bitwarden والتطبيقات المتوافقة الأخرى التي لها تسجيل دخول خاص بها. استخدم مفتاح المرور وانسخ العنوان أو الترويسة المعروضة إلى التطبيق. جدّد الوصول قبل انتهاء صلاحيته.",
-    appAddress: "عنوان الخادم لتطبيق Bitwarden (يظهر مرة واحدة فقط)",
+    phoneApp: "تطبيق الهاتف",
+    phoneAppHelp: "أدخل هذا كعنوان الخادم في تطبيق {app}. يعمل في المنزل وخارجه. إنه لك وحدك ويظهر مرة واحدة فقط.",
+    copyAddress: "نسخ العنوان",
+    copied: "تم النسخ.",
+    phoneApps: "تطبيقات الهاتف والكمبيوتر",
+    quickConnect: "اختر Quick Connect في التطبيق وأدخل رمزه هنا",
     connectHint: "يتصل هذا الجهاز بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة.",
     connectHintFirst: "يتصل هذا الجهاز الأول فورًا بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة. ويُؤكَّد كل جهاز آخر من جهاز متصل.",
     connectFirst: "وصّل هذا الجهاز بمفتاح مرورك لفتح",
@@ -1117,10 +1144,6 @@ const messages = {
     createPass: "إنشاء تصريح للتطبيق",
     passHeader: "أضف هذه الترويسة في التطبيق (تظهر مرة واحدة)",
     passCreated: "تم إنشاء تصريح التطبيق. أدخله في التطبيق الآن؛ فهو يظهر مرة واحدة فقط.",
-    oidcTitle: "عمليات دخول التطبيقات الأصلية",
-    createSession: "إنشاء دخول للتطبيق",
-    sessionHeader: "أضف هذه الترويسة في تطبيق يدعم الترويسات المخصصة (تظهر مرة واحدة؛ تعمل لهذه الخدمة فقط وتنتهي مع هذا الجهاز)",
-    sessionCreated: "تم إنشاء دخول التطبيق. أدخله في التطبيق الآن؛ فهو يظهر مرة واحدة فقط.",
     self: "هذا الجهاز",
     revoked: "تمت إزالته",
     waiting: "في الانتظار",
@@ -1196,8 +1219,12 @@ const messages = {
     reachVpnUnknown: "VPN चालू है या नहीं, यह पढ़ा नहीं जा सका।",
     lastUsed: "अंतिम बार इस्तेमाल",
     passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
-    oidcHelp: "Bitwarden और अपने अलग साइन-इन वाले अन्य समर्थित ऐप के लिए। पासकी से साइन इन करें और दिखाया गया पता या हेडर ऐप में कॉपी करें। समय सीमा से पहले पहुँच फिर से चालू करें।",
-    appAddress: "आपके Bitwarden ऐप के लिए सर्वर का पता (केवल एक बार दिखाया जाता है)",
+    phoneApp: "फ़ोन ऐप",
+    phoneAppHelp: "{app} ऐप में सर्वर के पते की जगह यह डालें। यह घर पर और बाहर दोनों जगह काम करता है। यह सिर्फ़ आपका है और सिर्फ़ एक बार दिखता है।",
+    copyAddress: "पता कॉपी करें",
+    copied: "कॉपी हो गया।",
+    phoneApps: "फ़ोन और कंप्यूटर के ऐप",
+    quickConnect: "ऐप में Quick Connect चुनें और उसका कोड यहाँ डालें",
     connectHint: "यह डिवाइस आपके होमलैब की पासकी से जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है।",
     connectHintFirst: "यह पहला डिवाइस आपके होमलैब की पासकी से तुरंत जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। हर अगले डिवाइस की पुष्टि किसी जुड़े डिवाइस पर होती है।",
     connectFirst: "इसे खोलने के लिए इस डिवाइस को अपनी पासकी से जोड़ें:",
@@ -1239,10 +1266,6 @@ const messages = {
     createPass: "ऐप पास बनाएँ",
     passHeader: "यह हेडर ऐप में डालें (सिर्फ़ एक बार दिखेगा)",
     passCreated: "ऐप पास बन गया। इसे अभी ऐप में डालें; यह सिर्फ़ एक बार दिखता है।",
-    oidcTitle: "नेटिव ऐप के साइन इन",
-    createSession: "ऐप साइन इन बनाएँ",
-    sessionHeader: "यह हेडर ऐसे ऐप में डालें जो कस्टम हेडर ले सकता है (सिर्फ़ एक बार दिखेगा; यह सिर्फ़ इसी सेवा के लिए है और इस डिवाइस के साथ खत्म होता है)",
-    sessionCreated: "ऐप साइन इन बन गया। इसे अभी ऐप में डालें; यह सिर्फ़ एक बार दिखता है।",
     self: "यह डिवाइस",
     revoked: "हटाया गया",
     waiting: "इंतज़ार में",
@@ -1318,8 +1341,12 @@ const messages = {
     reachVpnUnknown: "无法读取 VPN 是否开启。",
     lastUsed: "上次使用",
     passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
-    oidcHelp: "适用于 Bitwarden 和其他自带登录的受支持应用。使用通行密钥登录，并将显示的地址或请求头复制到应用中。请在到期前续期。",
-    appAddress: "Bitwarden 应用的服务器地址（仅显示一次）",
+    phoneApp: "手机应用",
+    phoneAppHelp: "在 {app} 应用中将此填写为服务器地址。在家和外出都可使用。它只属于你，且仅显示一次。",
+    copyAddress: "复制地址",
+    copied: "已复制。",
+    phoneApps: "手机和电脑上的应用",
+    quickConnect: "在应用中选择 Quick Connect，并在此输入其代码",
     connectHint: "此设备使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。",
     connectHintFirst: "此第一台设备会立即使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。之后的每台设备都在已连接的设备上确认。",
     connectFirst: "请用通行密钥连接此设备以打开",
@@ -1361,10 +1388,6 @@ const messages = {
     createPass: "创建应用通行证",
     passHeader: "将此请求头添加到应用中（仅显示一次）",
     passCreated: "应用通行证已创建。请立即在应用中输入，它只显示一次。",
-    oidcTitle: "原生应用登录",
-    createSession: "创建应用登录",
-    sessionHeader: "将此请求头添加到支持自定义请求头的应用中（仅显示一次；只适用于此服务，并随此设备一起失效）",
-    sessionCreated: "应用登录已创建。请立即在应用中输入，它只显示一次。",
     self: "此设备",
     revoked: "已移除",
     waiting: "等待中",
@@ -1422,7 +1445,6 @@ $('#restart').textContent = copy.restart;
 $('#reach-title').textContent = copy.reachTitle;
 $('#check-approval').textContent = copy.check;
 $('#pass-help').textContent = copy.passHelp;
-$('#oidc-help').textContent = copy.oidcHelp;
 $('#connect-hint').textContent = copy.connectHint;
 $('#kombify-signin-title').textContent = copy.kombifyTitle;
 $('#kombify-signin-hint').textContent = copy.kombifyHint;
@@ -1606,6 +1628,14 @@ function showApps(apps) {
       tile.append(note);
     }
     row.append(tile);
+    if (typeof app.phoneApp === 'string') {
+      const phone = document.createElement('button');
+      phone.type = 'button';
+      phone.textContent = copy.phoneApp;
+      phone.setAttribute('aria-label', copy.phoneApp + ' · ' + app.name);
+      phone.addEventListener('click', () => requestPhoneApp({ host: app.host, service: app.service, phoneApp: app.phoneApp }).catch(fail));
+      row.append(phone);
+    }
     return row;
   }));
 }
@@ -1865,12 +1895,10 @@ async function render() {
   )));
   const oidcList = await deviceRequest('GET', paths.appOidcSessions);
   const oidcSessions = oidcList.sessions ?? [];
-  const oidcHosts = oidcList.hosts ?? [];
-  $('#app-oidc').hidden = !oidcHosts.length;
-  $('#app-oidc-section').hidden = oidcHosts.length === 0 && oidcSessions.length === 0;
-  $('#app-oidc-host').replaceChildren(...oidcHosts.map((host) => { const option = document.createElement('option'); option.value = host; option.textContent = host; return option; }));
+  $('#app-oidc-section').hidden = oidcSessions.length === 0;
+  const deviceNames = new Map((devices ?? []).map(device => [device.id, device.name]));
   $('#app-oidc-sessions').replaceChildren(...oidcSessions.map((session) => item(
-    [own(session.name), ' - ', own(session.host), ' - ' + (session.revokedAt ? copy.revoked : copy.until + ' ' + day(session.expiresAt))],
+    [own(appName(session.name)), ' - ', own(deviceNames.get(session.device) || session.host), ' - ' + (session.revokedAt ? copy.revoked : copy.until + ' ' + day(session.expiresAt))],
     session.revokedAt ? [] : [[copy.revoke, () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
   )));
   // A slow route read must not delay the Owner's approval queue.
@@ -1920,7 +1948,6 @@ $('#renew').addEventListener('click', () => ensureConfig().then(() => renew()).t
 $('#push').addEventListener('click', () => ensureConfig().then(enablePush).catch(fail));
 $('#refresh').addEventListener('click', () => ensureConfig().then(render).catch(fail));
 $('#app-pass').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => createAppPass($('#app-host').value, $('#app-name').value)).then(render).catch(fail); });
-$('#app-oidc').addEventListener('submit', (event) => { event.preventDefault(); ensureConfig().then(() => startAppOidcSession($('#app-oidc-host').value, $('#app-oidc-name').value)).catch(fail); });
 
 async function start() {
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/device/sw.js', { scope: '/device/' }).catch(() => {});

@@ -87,7 +87,7 @@ type architectureV2ExecutionCLIOptions struct {
 	// runtimeInventoryData is the Inventory as it stands on this host. The
 	// execution channels are bound from it, so the digest of the operations
 	// executable is always checked against the current one, also when
-	// inventoryData reads as the generated plan recorded it.
+	// inventoryData reads as the generated or an earlier plan recorded it.
 	runtimeInventoryData []byte
 
 	// retainMeasuredCapacity reads a removal's or a verify's RAM, CPU and disk
@@ -444,6 +444,14 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	}
 	options.inventoryData = append([]byte(nil), inventory...)
 	options.runtimeInventoryData = append([]byte(nil), inventory...)
+	if options.inventoryPath != "" && strings.TrimSpace(lifecycleJoinOperation) != "" {
+		// A lifecycle operation hands its children the Inventory an earlier plan
+		// sealed. That document decides what is resolved; the operations
+		// executable it names may have been updated since.
+		if options.runtimeInventoryData, _, err = withCurrentOperationsDigests(wd, options.runtimeInventoryData); err != nil {
+			return err
+		}
+	}
 	options.stackSpecData = append([]byte(nil), rawSpec...)
 	if mode == architectureV2Apply {
 		if err := refuseUnqualifiedAcceleratorHost(ctx, wd, rawSpec, options); err != nil {
@@ -1201,6 +1209,13 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		if proofErr := checkpoint.retainFailedReleaseApply(executionContext, persisted, err, ledger); proofErr != nil {
 			err = errors.Join(err, fmt.Errorf("retain failed release apply: %w", proofErr))
 		}
+		// A home whose core runs goes on to its Cloud server although one
+		// application is unfinished: the names there must not wait for it.
+		if local.member == nil && ledger != nil && ledger.Overall == applyledger.OverallCompletedDegraded {
+			if namesErr := publishCloudServerNames(executionContext, wd, persisted.Canonical()); namesErr != nil {
+				err = errors.Join(err, namesErr)
+			}
+		}
 		return failArchitectureV2ApplicationLifecycles(
 			wd, lifecycleRuns, "Product Apply failed before owner evidence was persisted", now().UTC(), err,
 		)
@@ -1319,6 +1334,11 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 	if local.member == nil && planServesAwayFromHome(persisted.Canonical()) {
 		if err := identity.RecordHomeServedAway(wd, now()); err != nil {
 			printWarning("The Hub cannot tell that the applications now open away from home too: %v", err)
+		}
+	}
+	if local.member == nil {
+		if err := publishCloudServerNames(executionContext, wd, persisted.Canonical()); err != nil {
+			return err
 		}
 	}
 	receiptKind := "owner-apply-result-receipt"

@@ -153,13 +153,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
-            traefik.http.routers.stackkit-photos-app-credential.entrypoints: websecure
-            traefik.http.routers.stackkit-photos-app-credential.middlewares: stackkit-access-gate-lan-session@docker
-            traefik.http.routers.stackkit-photos-app-credential.priority: "1500"
-            traefik.http.routers.stackkit-photos-app-credential.rule: Host(`photos.home.example`) && (HeaderRegexp(`Stackkit-App-OIDC`,`.+`) || HeaderRegexp(`Stackkit-App-Pass`,`.+`))
-            traefik.http.routers.stackkit-photos-app-credential.service: stackkit-photos
-            traefik.http.routers.stackkit-photos-app-credential.tls: "true"
-            traefik.http.routers.stackkit-photos-app-credential.tls.certresolver: stackkits
+            traefik.http.middlewares.stackkit-photos-app-address-clean.headers.customrequestheaders.X-Forwarded-Prefix: ""
+            traefik.http.middlewares.stackkit-photos-app-address-strip.stripprefixregex.regex: ^/stackkit-app/[^/]+
+            traefik.http.routers.stackkit-photos-app-address-remote.entrypoints: remote
+            traefik.http.routers.stackkit-photos-app-address-remote.middlewares: stackkit-photos-app-address-strip@docker,stackkit-photos-app-address-clean@docker
+            traefik.http.routers.stackkit-photos-app-address-remote.priority: "1500"
+            traefik.http.routers.stackkit-photos-app-address-remote.rule: Host(`photos.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-photos-app-address-remote.service: stackkit-photos
+            traefik.http.routers.stackkit-photos-app-address.entrypoints: websecure
+            traefik.http.routers.stackkit-photos-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-photos-app-address-strip@docker,stackkit-photos-app-address-clean@docker
+            traefik.http.routers.stackkit-photos-app-address.priority: "1500"
+            traefik.http.routers.stackkit-photos-app-address.rule: Host(`photos.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-photos-app-address.service: stackkit-photos
+            traefik.http.routers.stackkit-photos-app-address.tls: "true"
+            traefik.http.routers.stackkit-photos-app-address.tls.certresolver: stackkits
             traefik.http.routers.stackkit-photos-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-photos-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-photos-kombify-session.priority: "1400"

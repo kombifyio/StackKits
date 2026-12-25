@@ -18,7 +18,7 @@ services:
         entrypoint:
             - /bin/sh
             - -ec
-            - if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem > /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground
+            - echo '<?php $$a=$$_SERVER["HTTP_X_FORWARDED_PREFIX"]??""; $$u=strtok($$_SERVER["REQUEST_URI"]??"","?"); if(preg_match("~^/stackkit-app/[A-Za-z0-9_-]+$$~D",$$a)&&!str_contains($$u,"/files_sharing/")){putenv("NC_overwritewebroot=$$a"); if(str_ends_with($$u,"/login/v2/poll")){unset($$_SERVER["HTTP_ACCEPT_ENCODING"]); ob_start(function($$o)use($$a){$$d=json_decode($$o); if(!isset($$d->server))return $$o; header_remove("Content-Length"); $$d->server.=$$a; return json_encode($$d);});}}' > /usr/local/etc/php/app-address.php; echo auto_prepend_file=/usr/local/etc/php/app-address.php > /usr/local/etc/php/conf.d/zz-stackkit.ini; if test -s /etc/stackkit/ca-bundle.pem; then echo curl.cainfo=/etc/stackkit/ca-bundle.pem >> /usr/local/etc/php/conf.d/zz-stackkit.ini || exit 1; fi; busybox crond -L /dev/stdout && exec /entrypoint.sh apache2-foreground
         depends_on:
             nextcloud-postgres:
                 condition: service_healthy
@@ -65,6 +65,19 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-files-app-address-strip.stripprefixregex.regex: ^/stackkit-app/[^/]+
+            traefik.http.routers.stackkit-files-app-address-remote.entrypoints: remote
+            traefik.http.routers.stackkit-files-app-address-remote.middlewares: stackkit-files-app-address-strip@docker
+            traefik.http.routers.stackkit-files-app-address-remote.priority: "1500"
+            traefik.http.routers.stackkit-files-app-address-remote.rule: Host(`files.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-files-app-address-remote.service: stackkit-files
+            traefik.http.routers.stackkit-files-app-address.entrypoints: websecure
+            traefik.http.routers.stackkit-files-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-files-app-address-strip@docker
+            traefik.http.routers.stackkit-files-app-address.priority: "1500"
+            traefik.http.routers.stackkit-files-app-address.rule: Host(`files.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-files-app-address.service: stackkit-files
+            traefik.http.routers.stackkit-files-app-address.tls: "true"
+            traefik.http.routers.stackkit-files-app-address.tls.certresolver: stackkits
             traefik.http.routers.stackkit-files-remote.entrypoints: remote
             traefik.http.routers.stackkit-files-remote.rule: Host(`files.home.example`)
             traefik.http.routers.stackkit-files-remote.service: stackkit-files

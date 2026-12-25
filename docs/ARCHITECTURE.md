@@ -1022,7 +1022,8 @@ household group ceiling (`owners`/`admins`) fail-closed, preserve DPoP
 precedence, and retain Owner step-up for privileged actions. Stock Bitwarden
 Desktop, Mobile, and Browser Extension builds send no custom header; they carry
 the same session in a personal server address from the Hub
-(`https://<vault host>/stackkit-app/<session>`, program interfaces only). This is a
+(`https://<vault host>/stackkit-app/<session>`, program interfaces only), like the
+phone and desktop apps of other applications (`IDENTITY-STACKKITS.md`). This is a
 contract and admission guarantee. Replay prevention, revocation enforcement,
 session issuance, and the live access decision remain unclaimed until the exact
 typed enforcer consumes the artifact and returns fresh bound Health/evidence.

@@ -208,6 +208,7 @@ func renderCloudGateLaunchRouters(table accessgatetable.Table, compose []byte) (
 	match := anchors[0]
 	indent := string(compose[match[2]:match[3]])
 	resolver := cloudCoreCertResolverLabel.Match(compose)
+	originCert := bytes.Contains(compose, []byte(":/origin-tls:ro"))
 	var lines strings.Builder
 	for _, host := range gateLaunchHosts(table) {
 		if !basementDomainPattern.MatchString(host) || host != strings.ToLower(host) {
@@ -219,7 +220,7 @@ func renderCloudGateLaunchRouters(table accessgatetable.Table, compose []byte) (
 			"rule=" + gateLaunchRule(table, host, false),
 			fmt.Sprintf("priority=%d", gateLaunchPriority), "entrypoints=websecure", "tls=true",
 		}
-		if resolver {
+		if resolver || (originCert && !managedOriginCertificateDomain(host)) {
 			labels = append(labels, "tls.certresolver=stackkits")
 		}
 		for _, label := range append(labels, "middlewares=stackkit-access-gate-remote@docker", "service=stackkit-gate") {

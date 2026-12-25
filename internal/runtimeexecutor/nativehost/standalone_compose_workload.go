@@ -1172,25 +1172,42 @@ func standaloneComposeKombifySessionEligible(moduleRef string) bool {
 	}
 }
 
+func standaloneComposeHostRule(hosts []string, path string) string {
+	if len(hosts) == 0 {
+		return "PathPrefix(`" + path + "`)"
+	}
+	rule := "Host(`" + hosts[0] + "`)"
+	if len(hosts) > 1 {
+		// Every address of the service (#ServiceRouteAddressV1) is grouped so a
+		// further condition binds to all of them.
+		for _, host := range hosts[1:] {
+			rule += " || Host(`" + host + "`)"
+		}
+		rule = "(" + rule + ")"
+	}
+	if path != "" && path != "/" {
+		rule += " && PathPrefix(`" + path + "`)"
+	}
+	return rule
+}
+
 func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDeliveryRouteDescriptor, originServed bool) map[string]string {
 	routingNetwork, _ := standaloneComposeCoreNetwork(route.CoreModuleRef) // validated before render or readback
 	router := "stackkit-" + route.ServiceRef
-	rule := "PathPrefix(`" + route.Path + "`)"
+	var primaryHosts, acmeAdditionalHosts []string
 	if route.Host != "" {
-		rule = "Host(`" + route.Host + "`)"
-		if len(route.AdditionalHosts) != 0 {
-			// Every address of the service (#ServiceRouteAddressV1) is one
-			// router: the primary first, grouped so a further condition binds
-			// to all of them.
-			for _, host := range route.AdditionalHosts {
-				rule += " || Host(`" + host + "`)"
+		primaryHosts = append(primaryHosts, route.Host)
+		splitACME := !standaloneComposeHomeCore(route.CoreModuleRef) && route.TLSRequired && route.TLSIssuerRef != "" &&
+			originServed && originca.ManagedHost(route.Host)
+		for _, host := range route.AdditionalHosts {
+			if splitACME && !originca.ManagedHost(host) {
+				acmeAdditionalHosts = append(acmeAdditionalHosts, host)
+				continue
 			}
-			rule = "(" + rule + ")"
-		}
-		if route.Path != "" && route.Path != "/" {
-			rule += " && PathPrefix(`" + route.Path + "`)"
+			primaryHosts = append(primaryHosts, host)
 		}
 	}
+	rule := standaloneComposeHostRule(primaryHosts, route.Path)
 	entrypoint := "web"
 	if route.TLSRequired {
 		entrypoint = "websecure"
@@ -1236,6 +1253,18 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 		// one, so the remote Access Gate is in front of every route and
 		// TinyAuth's parent-domain cookie is never consulted.
 		labels["traefik.http.routers."+router+".middlewares"] = "stackkit-access-gate-remote@docker"
+		if len(acmeAdditionalHosts) != 0 {
+			// Additional custom-domain hosts on a managed kombify.me home are not
+			// covered by the delivered Origin CA certificate; give them their own
+			// ACME router behind the same remote Access Gate and backend service.
+			acmeRouter := router + "-acme"
+			labels["traefik.http.routers."+acmeRouter+".entrypoints"] = entrypoint
+			labels["traefik.http.routers."+acmeRouter+".rule"] = standaloneComposeHostRule(acmeAdditionalHosts, route.Path)
+			labels["traefik.http.routers."+acmeRouter+".tls"] = "true"
+			labels["traefik.http.routers."+acmeRouter+".tls.certresolver"] = "stackkits"
+			labels["traefik.http.routers."+acmeRouter+".middlewares"] = "stackkit-access-gate-remote@docker"
+			labels["traefik.http.routers."+acmeRouter+".service"] = router
+		}
 	} else {
 		// LAN listener: the Access Gate decides first, then TinyAuth checks the
 		// session and the route's groups. A native endpoint authenticates itself.
@@ -1273,25 +1302,6 @@ func standaloneComposeRouteLabels(route architecturev2renderer.ApplicationDelive
 					labels["traefik.http.routers."+kombifyRouter+".tls"] = "true"
 					if route.TLSIssuerRef != "" && !originServed {
 						labels["traefik.http.routers."+kombifyRouter+".tls.certresolver"] = "stackkits"
-					}
-				}
-			}
-			// The Immich app sends a Hub-issued app credential in a custom
-			// header and has no TinyAuth cookie. Its requests go to the
-			// fail-closed lan-session middleware, which verifies the
-			// credential, its device and the route's groups; a stackkit-server
-			// that does not know app credentials there refuses them.
-			if route.Host != "" && accessgatetable.AppCredentialRouter(route.ModuleRef) {
-				appRouter := router + "-app-credential"
-				labels["traefik.http.routers."+appRouter+".entrypoints"] = entrypoint
-				labels["traefik.http.routers."+appRouter+".rule"] = accessgatetable.AppCredentialRule(rule)
-				labels["traefik.http.routers."+appRouter+".priority"] = "1500"
-				labels["traefik.http.routers."+appRouter+".middlewares"] = "stackkit-access-gate-lan-session@docker"
-				labels["traefik.http.routers."+appRouter+".service"] = router
-				if route.TLSRequired {
-					labels["traefik.http.routers."+appRouter+".tls"] = "true"
-					if route.TLSIssuerRef != "" && !originServed {
-						labels["traefik.http.routers."+appRouter+".tls.certresolver"] = "stackkits"
 					}
 				}
 			}

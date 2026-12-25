@@ -64,6 +64,20 @@ services:
             io.stackkit.route.upstream-protocol: http
             traefik.docker.network: stackkit-basement-core
             traefik.enable: "true"
+            traefik.http.middlewares.stackkit-documents-app-address-clean.headers.customrequestheaders.X-Forwarded-Prefix: ""
+            traefik.http.middlewares.stackkit-documents-app-address-strip.stripprefixregex.regex: ^/stackkit-app/[^/]+
+            traefik.http.routers.stackkit-documents-app-address-remote.entrypoints: remote
+            traefik.http.routers.stackkit-documents-app-address-remote.middlewares: stackkit-documents-app-address-strip@docker,stackkit-documents-app-address-clean@docker
+            traefik.http.routers.stackkit-documents-app-address-remote.priority: "1500"
+            traefik.http.routers.stackkit-documents-app-address-remote.rule: Host(`documents.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-documents-app-address-remote.service: stackkit-documents
+            traefik.http.routers.stackkit-documents-app-address.entrypoints: websecure
+            traefik.http.routers.stackkit-documents-app-address.middlewares: stackkit-access-gate-lan-session@docker,stackkit-documents-app-address-strip@docker,stackkit-documents-app-address-clean@docker
+            traefik.http.routers.stackkit-documents-app-address.priority: "1500"
+            traefik.http.routers.stackkit-documents-app-address.rule: Host(`documents.home.example`) && PathPrefix(`/stackkit-app/`)
+            traefik.http.routers.stackkit-documents-app-address.service: stackkit-documents
+            traefik.http.routers.stackkit-documents-app-address.tls: "true"
+            traefik.http.routers.stackkit-documents-app-address.tls.certresolver: stackkits
             traefik.http.routers.stackkit-documents-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-documents-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-documents-kombify-session.priority: "1400"

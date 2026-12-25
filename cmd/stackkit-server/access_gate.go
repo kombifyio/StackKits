@@ -44,12 +44,12 @@ func accessGateAppHosts(table accessgate.Table) []string {
 }
 
 // accessGateAppOIDCHosts are the hosts with a route that admits Hub-issued,
-// device-bound Pocket ID app OIDC sessions (personal Vault routes and
-// Owner-opened away user apps); the Hub issues app OIDC sessions for these only.
+// device-bound Pocket ID app OIDC sessions, in the app's personal server
+// address or in a request header; the Hub issues app OIDC sessions for these only.
 func accessGateAppOIDCHosts(table accessgate.Table) []string {
 	hosts := []string{}
 	for _, route := range table.Routes {
-		if route.AppOIDCSessionAllowed(route.Path) && !slices.Contains(hosts, route.Host) {
+		if (route.AppAddress != "" || route.AppOIDCSessionAllowed(route.Path)) && !slices.Contains(hosts, route.Host) {
 			hosts = append(hosts, route.Host)
 		}
 	}
@@ -58,11 +58,11 @@ func accessGateAppOIDCHosts(table accessgate.Table) []string {
 }
 
 // accessGateAppAddressHosts are the hosts whose apps take a personal server
-// address instead of a request header.
+// address.
 func accessGateAppAddressHosts(table accessgate.Table) []string {
 	hosts := []string{}
 	for _, route := range table.Routes {
-		if route.AppAddressAllowed() && !slices.Contains(hosts, route.Host) {
+		if route.AppAddress != "" && !slices.Contains(hosts, route.Host) {
 			hosts = append(hosts, route.Host)
 		}
 	}

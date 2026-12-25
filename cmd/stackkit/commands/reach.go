@@ -469,6 +469,7 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		fmt.Fprintf(cmd.OutOrStdout(), "kombify Me serves the sign-in of this homelab at https://%s.\n", site)
 	}
 	republishLANAddress(ctx, cmd, root, domain, me)
+	republishCloudServerNames(ctx, cmd, root, me)
 	return nil
 }
 
@@ -520,6 +521,7 @@ func newReachDisableCommand() *cobra.Command {
 				if domain, err := reachDomain(root); err == nil {
 					if base, ok := mereach.BaseOf(domain); ok && base == registration.Base {
 						republishLANAddress(ctx, cmd, root, domain, me)
+						republishCloudServerNames(ctx, cmd, root, me)
 					}
 				}
 			}

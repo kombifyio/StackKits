@@ -66,7 +66,7 @@
         <label for="app-host" data-text="service">Service</label>
         <select id="app-host" dir="ltr" name="host" required></select>
         <label for="app-name" data-text="appName">App name</label>
-        <input id="app-name" dir="ltr" name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="immich-phone" autocomplete="off">
+        <input id="app-name" dir="ltr" name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="webdav-laptop" autocomplete="off">
         <button type="submit" data-text="createPass">Create app pass</button>
       </form>
       <div id="app-pass-created" hidden>
@@ -75,20 +75,8 @@
       </div>
     </div>
     <div id="app-oidc-section" hidden>
-      <h3 data-text="oidcTitle">Sign-ins for native apps</h3>
-      <p id="oidc-help"></p>
+      <h3 data-text="phoneApps">Phone and desktop apps</h3>
       <ul id="app-oidc-sessions"></ul>
-      <form id="app-oidc">
-        <label for="app-oidc-host" data-text="service">Service</label>
-        <select id="app-oidc-host" dir="ltr" name="host" required></select>
-        <label for="app-oidc-name" data-text="appName">App name</label>
-        <input id="app-oidc-name" dir="ltr" name="name" required maxlength="63" pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" placeholder="bitwarden-laptop" autocomplete="off">
-        <button type="submit" data-text="createSession">Create app sign-in</button>
-      </form>
-      <div id="app-oidc-created" hidden>
-        <label for="app-oidc-secret" data-text="sessionHeader">Add this header in an app that supports custom request headers (shown once; it works only for this service and ends with this device)</label>
-        <input id="app-oidc-secret" dir="ltr" readonly>
-      </div>
     </div>
     <div id="approvals-section" hidden>
       <h3>Owner approvals</h3>

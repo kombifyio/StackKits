@@ -105,9 +105,10 @@ library before resuming the scan.
 
 - **Household access** — Pocket ID SSO binds `owners` and `admins` to admin
   roles and `household` to regular users, with per-app household grants managed
-  through `stackkit user apps <username> --app media --owner-approve`. Native
-  TV and mobile clients that do not use browser OIDC sign in with separate
-  non-admin Jellyfin accounts.
+  through `stackkit user apps <username> --app media --owner-approve`. For the
+  Jellyfin app the person chooses **Phone app** next to Media in the Homelab
+  Hub, enters that address in the app, chooses Quick Connect there and
+  confirms its code in Jellyfin.
 - **Backups and recovery** — StackKits backs up `/config` (`jellyfin/config`,
   `config` class). Both `/cache` and `/media` are excluded from StackKits
   backups and need an independent recovery source for media bytes. Check

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -25,13 +26,16 @@ import (
 // owns its own Authorization: Bearer token (such as Bitwarden clients against
 // Vaultwarden), the Hub binds a per-device credential to an active enrolled
 // device and a fresh Pocket ID passkey OIDC assertion (single-use nonce over
-// device thumbprint, host and jti). The credential travels in
-// HomeAppOIDCHeader, which the router strips before the backend; the Access
+// device thumbprint, host and jti). The credential is part of the app's personal
+// server address (accessgatetable.AppAddressPrefix) or travels in
+// HomeAppOIDCHeader; the router strips either before the backend. The Access
 // Gate admits it only on admitted personal routes (never Vault /admin) while
 // the session and its device remain active, so revoking the device ends native
-// app access. The Authority keeps only a hash of each credential.
+// app access. An app in use keeps its address: use extends the session. The
+// Authority keeps only a hash of each credential.
 const (
-	HomeAppOIDCHeader          = "Stackkit-App-OIDC"
+	HomeAppOIDCHeader = "Stackkit-App-OIDC"
+	// HomeAppOIDCSessionLifetime is how long a session outlives its last use.
 	HomeAppOIDCSessionLifetime = 30 * 24 * time.Hour
 	// HomeAppOIDCSessionsPath lists (GET) and issues (POST) the caller's
 	// device-bound app OIDC sessions; POST HomeAppOIDCSessionsPath/{id}/revoke
@@ -47,6 +51,10 @@ const (
 	homeAppOIDCSessionsCacheTTL = 2 * time.Second
 	homeAppOIDCRetentionRevoke  = 7 * 24 * time.Hour
 	homeAppOIDCReplayRetention  = HomeUserVerificationFreshness + HomeClockLeeway + time.Second
+	// Use is recorded about once a day; a write that failed is tried again
+	// after a minute, never on every request.
+	homeAppOIDCRenewAfter = 24 * time.Hour
+	homeAppOIDCRenewRetry = time.Minute
 )
 
 // ErrHomeAppOIDCAssertionInvalid reports that issuing a device-bound app OIDC
@@ -108,7 +116,7 @@ func validHomeAppOIDCJTI(value string) bool {
 	return true
 }
 
-// newHomeAppOIDCSecret makes the credential of a session. A Bitwarden app sends
+// newHomeAppOIDCSecret makes the credential of a session. An app sends
 // it in the address, which passes Cloudflare on the way to the home. Cloudflare
 // masks a long value in its request logs only when it holds at least two upper
 // case letters, two lower case letters and two digits; the rare value without
@@ -285,7 +293,7 @@ func revokeHomeAppOIDCSessionsOfDevices(root string, devices []string, now time.
 
 // VerifyHomeAppOIDCSession admits a credential only for its bound host, before
 // expiry, unrevoked, and while its enrolled device remains active for its
-// Homelab account.
+// Homelab account. The use renews both the session and its device's entry.
 func (v *HomeVerifier) VerifyHomeAppOIDCSession(secret, host string) (HomeAppOIDCSession, error) {
 	if homeJoined(v.root) || !strings.HasPrefix(secret, homeAppOIDCPrefix) || len(secret) > 128 {
 		return HomeAppOIDCSession{}, ErrHomeAccessDenied
@@ -303,9 +311,50 @@ func (v *HomeVerifier) VerifyHomeAppOIDCSession(secret, host string) (HomeAppOID
 		if record.Host != host || record.RevokedAt != nil || !now.Before(record.ExpiresAt) || !v.activeDevice(record.Device, record.Account, now) {
 			return HomeAppOIDCSession{}, ErrHomeAccessDenied
 		}
+		v.renewHomeAppOIDCSession(record.HomeAppOIDCSession, now)
 		return record.HomeAppOIDCSession, nil
 	}
 	return HomeAppOIDCSession{}, ErrHomeAccessDenied
+}
+
+var homeAppOIDCRenewals sync.Map
+
+// renewHomeAppOIDCSession lets a used session last another lifetime. The phone
+// may never open the Hub again, so the use also keeps its device's entry from
+// lapsing. Both only ever extend what is still active; when a write fails, the
+// session stays valid until its present end.
+func (v *HomeVerifier) renewHomeAppOIDCSession(session HomeAppOIDCSession, now time.Time) {
+	if session.ExpiresAt.Sub(now) > HomeAppOIDCSessionLifetime-homeAppOIDCRenewAfter {
+		return
+	}
+	key := v.root + "\x00" + session.ID
+	if tried, ok := homeAppOIDCRenewals.Swap(key, now); ok && now.Sub(tried.(time.Time)).Abs() < homeAppOIDCRenewRetry {
+		homeAppOIDCRenewals.Store(key, tried)
+		return
+	}
+	err := updateHomeDeviceRegistry(v.root, func(registry *homeDeviceRegistry) error {
+		for index := range registry.Devices {
+			if device := &registry.Devices[index]; device.ID == session.Device && device.AccountSubject == session.Account && device.Active(now) {
+				device.LastUsedAt = now
+				return nil
+			}
+		}
+		return ErrHomeAccessDenied
+	})
+	if err == nil {
+		err = updateHomeAppOIDCSessions(v.root, func(sessions *homeAppOIDCSessions) error {
+			for index := range sessions.Sessions {
+				if record := &sessions.Sessions[index]; record.ID == session.ID && record.RevokedAt == nil && now.Before(record.ExpiresAt) {
+					record.ExpiresAt = now.Truncate(time.Second).Add(HomeAppOIDCSessionLifetime)
+					return nil
+				}
+			}
+			return ErrHomeAccessDenied
+		})
+	}
+	if err != nil {
+		slog.Warn("the use of an app's personal address was not recorded; it is tried again", "error", err)
+	}
 }
 
 // registerHomeAppOIDCSessionRoutes mounts the device-authenticated app OIDC
