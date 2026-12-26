@@ -1,7 +1,7 @@
 {
   "documentHashes": {
-    "catalog.json": "sha256:b62d5184a842e745ff273d34ede20814aebe6f69eb872c3aa03a1a8419af6185",
-    "compute-tier-fits.json": "sha256:a2968e925bab4e62fb6c01f082eb70a56efd7b42929eff6e377ceed7cdf9d669",
+    "catalog.json": "sha256:76a902e4ea95212feb27ba188d41da322777a04fc23f6de6def3de82f66a79b6",
+    "compute-tier-fits.json": "sha256:1d6bd5df0b7674fea054d54a5e0d00cf7bb0dcc1f054b603f6de5557ac6bde36",
     "definitions/basement-kit.json": "sha256:5c241b14e4a13e953bb492709fd0b0cec2addc2f94e9d0769ba4a31c5a3c68d1",
     "definitions/cloud-kit.json": "sha256:235607f34580328e81335ce25eb46a910ea000b86862357c31616c6121b0351b",
     "definitions/modern-homelab.json": "sha256:91bb6ff2cf96c6200d2da9916366a1e9cd50010d9e9def9ffbe27f6ab3403aad",
@@ -30,7 +30,7 @@
     "foundation/architecture_v2_adguard_home.cue": "sha256:b6ef9b137bb3fcd9bd0dd9e3c9473213c5e0e0e38859aef9ba1c01b6e1ccdc88",
     "foundation/architecture_v2_application_choices.cue": "sha256:897d523d50bf5a574716df7e3b3f86c348aa0fa6e77b50f8e3fec5ebcba7d5cc",
     "foundation/architecture_v2_backup.cue": "sha256:b2fd5aa8bf7b97f7e5e8bd46172f87c28ab79ac7fd60fbce98cf9d4b2484a83c",
-    "foundation/architecture_v2_catalog.cue": "sha256:9ad156c08ef4f4e2bff54842afd813c8332d869fadaff7f1ab3006c1fce8b18c",
+    "foundation/architecture_v2_catalog.cue": "sha256:95a0fbd9fda85e45126e83d9c09a3476da5f6d2dbce6a46edca324776e5c9200",
     "foundation/architecture_v2_cloud_core.cue": "sha256:3efcade13e27d8643c9fb3b373267da6ff30eb7d6c9faadc40986fea38ac6038",
     "foundation/architecture_v2_definition_binding.cue": "sha256:a4af8adb34097cbdf1c6f034937ec9b94b8f253aa5ed4e93c8d071e7a6e8c2cd",
     "foundation/architecture_v2_dev_ci.cue": "sha256:3733078031661fa8a64c32913431baba333d40be767e26e8837010b010d00175",
@@ -48,7 +48,7 @@
     "foundation/architecture_v2_smart_home.cue": "sha256:3b570fb719b18d9d1f14d8123e3494279c3baa491906eb606c0851e1065e3fa8",
     "foundation/architecture_v2_storage.cue": "sha256:16991ed128af7038c62ca2e77d4c3dce1f9e429f6c8bf29413a1e13b531bfcd2",
     "foundation/architecture_v2_wiki.cue": "sha256:2834fc9e99c8525b9924108a4ab861da41d19140a00e3535654c28cdeb2de308",
-    "foundation/architecture_v2_workbench_host.cue": "sha256:1bf13d1169efd543c0669fe344ef7d466a2315e975af1ccd20ae7f29db37a2f7",
+    "foundation/architecture_v2_workbench_host.cue": "sha256:a0f175f2e4b86a9396cad7d55124e878afed679555a0b527771736822d1455c3",
     "foundation/image_preparation.cue": "sha256:339dd9ee01a0f47705473fd9bff387dbf93c6a05025f66e0106a6bda59212866",
     "foundation/placement.cue": "sha256:dc8b4e7feb05168bb9e6270a98ee1f8c48fcf8040d01627ca9cee8440d341048",
     "foundation/platform_catalog.cue": "sha256:63e69de03077033e37ad16ad323b36ed288ac4bef8f43749d5d5077b8a3477ee",

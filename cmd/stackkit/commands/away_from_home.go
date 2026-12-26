@@ -13,15 +13,25 @@ import (
 	"github.com/kombifyio/stackkits/internal/identity"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/mereach"
+	"github.com/kombifyio/stackkits/internal/remotereach"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"gopkg.in/yaml.v3"
 )
 
-// homeReachedFromOutside reports whether this workspace is a home at its own
-// registered kombify.me address. That registration is the way in from outside
-// the remote reach owner accepts, so a remote-private route is never written
-// for a home whose Apply would refuse it.
+// homeReachedFromOutside reports whether this workspace is a home with a way in
+// from outside that opens its applications: one at its own registered
+// kombify.me address, or one on its own domain whose Owner switched that way in
+// on and whose connectors were started. The remote reach owner accepts both, so
+// a remote-private route is never written for a home whose Apply would refuse
+// it. A home on its own domain that runs a tunnel without that decision, as an
+// earlier release started it, keeps its applications as they are.
 func homeReachedFromOutside(wd, domain string) bool {
+	return homeAtRegisteredAddress(wd, domain) || remotereach.Host{Workspace: wd}.Opens(domain)
+}
+
+// homeAtRegisteredAddress reports whether domain is the kombify.me address
+// kombify Me registered for this home.
+func homeAtRegisteredAddress(wd, domain string) bool {
 	registration, err := mereach.LoadRegistration(wd)
 	return err == nil && strings.EqualFold(strings.Trim(strings.TrimSpace(domain), "."), registration.Base+"."+stackspecintent.KombifyMeParentDomain)
 }

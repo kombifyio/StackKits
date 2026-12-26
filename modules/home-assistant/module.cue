@@ -283,8 +283,8 @@ AppModuleV3: foundation.#AppModuleV3 & {
 				version: "1.2.1"
 				sha256:  "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
 				artifacts: {
-					patch:          "stackkit-owner-binding-v1"
-					patchSHA256:    "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756"
+					patch:          "stackkit-owner-binding-v2"
+					patchSHA256:    "sha256:3195bc60c0520d871cf76517338818872a6c873f3bee70140f8a1f96d884ea50"
 					aiofilesSHA256: "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695"
 					joserfcSHA256:  "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224"
 				}

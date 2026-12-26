@@ -642,10 +642,12 @@ func endHomeJoinedClients(ctx context.Context, root string, server HomeJoinServe
 }
 
 // ReconcileHomeJoinedClients runs with every apply of an Authority: Pocket ID
-// keeps application sign-ins only for servers the registry holds as joined. It
-// finishes a removal Pocket ID did not confirm, and after a restore, which
-// brings no registry back, it ends the applications of servers that must join
-// again. An expired join keeps its clients; only a removal ends them.
+// keeps application sign-ins only for servers the registry holds as joined, and
+// existing joined servers' TinyAuth clients converge SkipConsent/PKCE without
+// re-running join. It finishes a removal Pocket ID did not confirm, and after a
+// restore, which brings no registry back, it ends the applications of servers
+// that must join again. An expired join keeps its clients; only a removal ends
+// them.
 //
 // A TinyAuth client of a joined server carries the same kind of id as one of
 // this server's own sign-in zones. zoneClients are the clients of the applied
@@ -661,24 +663,30 @@ func ReconcileHomeJoinedClients(ctx context.Context, root string, zoneClients []
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	refs, removed, current := []string{}, map[string]bool{}, map[string]bool{}
+	refs, removed, current, currentIDs := []string{}, map[string]bool{}, map[string]bool{}, []string{}
 	for _, entry := range servers.Servers {
+		id := HomeJoinClientID(entry.Server)
 		if entry.Removed {
-			removed[HomeJoinClientID(entry.Server)] = true
+			removed[id] = true
 		} else {
 			refs = append(refs, entry.Server.OwnerRef)
-			current[HomeJoinClientID(entry.Server)] = true
+			if !current[id] {
+				current[id] = true
+				currentIDs = append(currentIDs, id)
+			}
 		}
 	}
 	service, err := localowner.NewService(root)
 	if err != nil {
 		return err
 	}
-	_, err = service.RemoveUnlistedJoinedClients(ctx, refs, func(id string) bool {
+	if _, err = service.RemoveUnlistedJoinedClients(ctx, refs, func(id string) bool {
 		if current[id] || slices.Contains(zoneClients, id) {
 			return false
 		}
 		return removed[id] || (zoneClients != nil && homeJoinTinyAuthClient.MatchString(id))
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	return service.ConvergeJoinedTinyAuthSkipConsent(ctx, currentIDs)
 }

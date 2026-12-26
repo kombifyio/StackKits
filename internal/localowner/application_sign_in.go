@@ -287,7 +287,7 @@ func (s *Service) EnsureJoinedApplicationOIDCClient(ctx context.Context, serverR
 	}
 	observed, err := client.GetOIDCClient(ctx, clientID)
 	if err != nil || observed == nil || observed.ID != clientID || observed.IsPublic != request.Public || !observed.PkceEnabled ||
-		!observed.IsGroupRestricted || (request.Audience != nil && observed.Description != desired.Description) || !slices.Equal(observed.CallbackURLs, callbackURLs) || !samePocketIDGroupIDs(observed.AllowedUserGroups, groupIDs) {
+		!observed.IsGroupRestricted || !observed.SkipConsent || (request.Audience != nil && observed.Description != desired.Description) || !slices.Equal(observed.CallbackURLs, callbackURLs) || !samePocketIDGroupIDs(observed.AllowedUserGroups, groupIDs) {
 		return "", nil, errors.New("localowner: joined application client admission readback differs")
 	}
 	if workloadRef == "photos" {
@@ -339,7 +339,92 @@ func (s *Service) JoinedApplicationWorkloads(ctx context.Context, serverRef stri
 
 // joinedServerClientID matches an application client of a joined server; the
 // group is the digest of the server's owner reference.
-var joinedServerClientID = regexp.MustCompile(`^stackkit-joined-([0-9a-f]{16})-.+$`)
+var (
+	joinedServerClientID   = regexp.MustCompile(`^stackkit-joined-([0-9a-f]{16})-.+$`)
+	joinedTinyAuthClientID = regexp.MustCompile(`^stackkit-tinyauth-[0-9a-f]{16}$`)
+)
+
+// ConvergeJoinedTinyAuthSkipConsent ensures already-joined servers' TinyAuth
+// Pocket ID clients skip the consent page (and keep PKCE enabled) during
+// Authority Apply, without rotating secrets or requiring the join to run again.
+// Clients that do not yet exist in Pocket ID are skipped; clients outside the
+// joined TinyAuth namespace are refused fail-closed, and clients whose policy
+// shape does not match a joined TinyAuth client are left untouched.
+func (s *Service) ConvergeJoinedTinyAuthSkipConsent(ctx context.Context, clientIDs []string) error {
+	if len(clientIDs) == 0 {
+		return nil
+	}
+	unique := make([]string, 0, len(clientIDs))
+	seen := make(map[string]bool, len(clientIDs))
+	for _, id := range clientIDs {
+		if !joinedTinyAuthClientID.MatchString(id) {
+			return fmt.Errorf("localowner: %q is not a joined server TinyAuth client id", id)
+		}
+		if !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	slices.Sort(unique)
+	_, client, err := s.ready(ctx)
+	if err != nil {
+		return err
+	}
+	if err := verifyPocketIDAdmin(ctx, client); err != nil {
+		return err
+	}
+	updater, ok := client.(oidcClientUpdater)
+	if !ok {
+		return errors.New("localowner: Pocket ID client cannot converge a joined server's sign-in")
+	}
+	for _, id := range unique {
+		existing, err := client.GetOIDCClient(ctx, id)
+		if errors.Is(err, pocketid.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if existing == nil || existing.ID != id {
+			return errors.New("localowner: joined server TinyAuth client readback differs")
+		}
+		if existing.SkipConsent && existing.PkceEnabled {
+			continue
+		}
+		if !isJoinedTinyAuthClientShape(existing) {
+			continue
+		}
+		settings := existing.Settings()
+		settings.PkceEnabled = true
+		settings.SkipConsent = true
+		if _, err := updater.UpdateOIDCClient(ctx, existing.ID, settings); err != nil {
+			return errors.New("localowner: joined server TinyAuth SkipConsent update failed")
+		}
+		observed, err := client.GetOIDCClient(ctx, existing.ID)
+		if err != nil || observed == nil || observed.ID != id || !observed.SkipConsent || !observed.PkceEnabled {
+			return errors.New("localowner: joined server TinyAuth SkipConsent readback differs")
+		}
+	}
+	return nil
+}
+
+func isJoinedTinyAuthClientShape(client *pocketid.OIDCClient) bool {
+	if client == nil || client.IsPublic || !client.IsGroupRestricted ||
+		!strings.HasPrefix(client.Name, "StackKits TinyAuth ") || len(client.CallbackURLs) == 0 {
+		return false
+	}
+	for _, callback := range client.CallbackURLs {
+		rest, ok := strings.CutPrefix(callback, "https://")
+		if !ok {
+			return false
+		}
+		host, ok := strings.CutSuffix(rest, "/api/oauth/callback/pocketid")
+		if !ok || host == "" || strings.ContainsAny(host, "/?# \t\r\n") {
+			return false
+		}
+	}
+	return true
+}
 
 // RemoveUnlistedJoinedClients deletes every application client of a joined
 // server that is not one of serverRefs, and every further client also names.

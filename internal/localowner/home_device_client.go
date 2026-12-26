@@ -64,6 +64,7 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 	if err != nil {
 		return HomeDeviceTrust{}, err
 	}
+	hubLaunchURL := "https://" + address.ServiceHost("base") + "/"
 	callbacks := []string{hubCallback, HomeDeviceKombifyCallback}
 	// The lock lives in the custody directory, so the host CLI and the core
 	// server (which sees custody through a bind mount) exclude each other.
@@ -80,7 +81,8 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 	if errors.Is(err, pocketid.ErrNotFound) {
 		registered, err = client.RegisterOIDCClient(ctx, pocketid.RegisterClientRequest{
 			ID: HomeDeviceClientID, Name: "StackKits device sign-in", CallbackURLs: callbacks,
-			IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
+			LaunchURL: &hubLaunchURL,
+			IsPublic:  true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
 		})
 		if err != nil {
 			return HomeDeviceTrust{}, ErrStepUpRejected
@@ -92,15 +94,19 @@ func (s *Service) PrepareHomeDeviceTrust(ctx context.Context) (HomeDeviceTrust, 
 	if updater, ok := client.(interface {
 		UpdateOIDCClient(context.Context, string, pocketid.RegisterClientRequest) (*pocketid.OIDCClient, error)
 	}); ok && err == nil && registered != nil && slices.Equal(registered.CallbackURLs, []string{hubCallback}) {
-		registered, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, pocketid.RegisterClientRequest{
-			Name: registered.Name, CallbackURLs: callbacks, IsPublic: true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
-		})
+		settings := registered.Settings()
+		settings.CallbackURLs = callbacks
+		settings.IsPublic, settings.PkceEnabled, settings.RequiresReauthentication, settings.IsGroupRestricted, settings.SkipConsent = true, true, true, true, true
+		if settings.LaunchURL == nil || *settings.LaunchURL == "" {
+			settings.LaunchURL = &hubLaunchURL
+		}
+		registered, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, settings)
 		if err == nil {
 			registered, err = client.GetOIDCClient(ctx, HomeDeviceClientID)
 		}
 	}
 	if err == nil && registered != nil && registered.ID == HomeDeviceClientID && slices.Equal(registered.CallbackURLs, callbacks) {
-		registered, err = withoutConsentPage(ctx, client, registered)
+		registered, err = convergeHomeDeviceDefaults(ctx, client, registered, hubLaunchURL)
 	}
 	if err == nil && registered != nil && len(registered.AllowedUserGroups) == 0 {
 		// First registration, or the resume of an interrupted one: the same
@@ -134,6 +140,29 @@ func withoutConsentPage(ctx context.Context, client pocketIDOwnerClient, registe
 	}
 	settings := registered.Settings()
 	settings.SkipConsent = true
+	if _, err := updater.UpdateOIDCClient(ctx, registered.ID, settings); err != nil {
+		return nil, err
+	}
+	return client.GetOIDCClient(ctx, registered.ID)
+}
+
+// convergeHomeDeviceDefaults brings an earlier home's device sign-in client
+// up to current UX defaults: skip the redundant consent screen (the passkey is
+// the person's answer) and point Pocket ID's My Apps launch tile at the Home
+// Hub when no custom LaunchURL is set. Every other setting stays as it is, so a
+// client with another policy is still refused by its caller.
+func convergeHomeDeviceDefaults(ctx context.Context, client pocketIDOwnerClient, registered *pocketid.OIDCClient, hubLaunchURL string) (*pocketid.OIDCClient, error) {
+	needsSkipConsent := !registered.SkipConsent
+	needsLaunchURL := registered.LaunchURL == nil || *registered.LaunchURL == ""
+	updater, ok := client.(oidcClientUpdater)
+	if !ok || (!needsSkipConsent && !needsLaunchURL) {
+		return registered, nil
+	}
+	settings := registered.Settings()
+	settings.SkipConsent = true
+	if needsLaunchURL {
+		settings.LaunchURL = &hubLaunchURL
+	}
 	if _, err := updater.UpdateOIDCClient(ctx, registered.ID, settings); err != nil {
 		return nil, err
 	}

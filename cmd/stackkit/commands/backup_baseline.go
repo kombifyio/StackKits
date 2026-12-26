@@ -66,12 +66,30 @@ func (e *backupBaselineScheduleError) Unwrap() error { return e.cause }
 // longer binds. Owner, authority and repository stay the same, no owner secret
 // is needed, and a schedule the Owner stopped stays stopped.
 func ensureBackupBaseline(ctx context.Context, workspace string) (backupBaselineResult, error) {
+	return ensureBackupBaselineWithAuthority(ctx, workspace, nil)
+}
+
+func ensureBackupBaselineWithAuthority(ctx context.Context, workspace string, preVerified *nativeV2AppliedAuthority) (backupBaselineResult, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	result := backupBaselineResult{APIVersion: backupBaselineAPIVersion, Repository: backupBaselineNoSource, Schedule: backupBaselineNoSource}
 	ctx = admitModernHomeBackup(ctx)
-	initial, err := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+	var (
+		initial nativeV2BackupAuthority
+		err     error
+	)
+	if preVerified != nil {
+		if reqErr := requireModernBackupSource(workspace, specFile); reqErr != nil {
+			err = reqErr
+		} else if built, buildErr := buildNativeV2BackupAuthorityFromApplied(workspace, *preVerified); buildErr == nil {
+			initial = built
+		} else {
+			initial, err = inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+		}
+	} else {
+		initial, err = inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+	}
 	if errors.Is(err, errBackupSourceAbsent) {
 		return result, nil
 	}
@@ -79,8 +97,17 @@ func ensureBackupBaseline(ctx context.Context, workspace string) (backupBaseline
 		return result, err
 	}
 	err = withLifecycleMutation(workspace, "backup ensure", func() error {
-		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
-			current, inspectErr := inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(tx *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
+			var (
+				current    nativeV2BackupAuthority
+				inspectErr error
+			)
+			if initial.AppliedAuthority != nil &&
+				verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, *initial.AppliedAuthority, nativeV2InspectionOptions{requireApply: true, backup: modernHomeBackupAdmitted(ctx)}) == nil {
+				current, inspectErr = buildNativeV2BackupAuthorityFromApplied(workspace, *initial.AppliedAuthority)
+			} else {
+				current, inspectErr = inspectHomeBackupAuthorityForRequest(ctx, workspace, specFile)
+			}
 			if inspectErr != nil {
 				return inspectErr
 			}
@@ -164,6 +191,10 @@ func ensureBackupSchedule(ctx context.Context, current nativeV2BackupAuthority) 
 // the converged runtime: it is reported with its remedy, `stackkit status`
 // repeats it, and the next Apply or timer run tries again.
 func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
+	runAutomaticBackupBaselineWithAuthority(ctx, workspace, nil)
+}
+
+func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace string, preVerified *nativeV2AppliedAuthority) {
 	if strings.TrimSpace(lifecycleJoinOperation) != "" {
 		// A joined child of an upgrade runs from a temporary copy of the target
 		// release. The upgrade itself ensures the backup through the installed one.
@@ -174,7 +205,7 @@ func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
 	var result backupBaselineResult
 	wait := automaticOwnerSetupLockWait
 	err := waitForNodeWriter(ctx, "the local backup", &wait, func() (err error) {
-		result, err = ensureBackupBaseline(ctx, workspace)
+		result, err = ensureBackupBaselineWithAuthority(ctx, workspace, preVerified)
 		return err
 	})
 	reportBackupBaseline(result, err)

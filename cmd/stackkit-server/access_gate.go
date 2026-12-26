@@ -69,6 +69,12 @@ func accessGateAppAddressHosts(table accessgate.Table) []string {
 	return hosts
 }
 
+// accessGateAppHostServices are the routes of the services whose apps get a
+// personal host name.
+func accessGateAppHostServices(table accessgate.Table) []accessgate.Route {
+	return slices.DeleteFunc(slices.Clone(table.Routes), func(route accessgate.Route) bool { return route.AppHost == "" })
+}
+
 // accessGateLaunchHosts are the hosts a browser session opens; the Hub signs
 // launch proofs for these only.
 func accessGateLaunchHosts(table accessgate.Table) []string {

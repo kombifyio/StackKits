@@ -36,7 +36,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "immich-power-tools"
 		type:     "application"
 		image:    "ghcr.io/immich-power-tools/immich-power-tools"
-		tag:      "0.26.0@sha256:a089be108f86d157ac8e078ddf47de2a2564dcb09b3d4bdd8c91f0074f25bef8"
+		tag:      "0.24.0@sha256:0bb87c70270ee7a95848a5b8ecbd90cd850e7bdacc0f64b70e33e4524f123fa4"
 		required: false
 		status:   "implemented"
 

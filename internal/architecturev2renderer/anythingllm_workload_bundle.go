@@ -2,7 +2,7 @@ package architecturev2renderer
 
 import (
 	"maps"
-	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -69,7 +69,9 @@ func validateAnythingLLMRuntimeComponents(components []selectedPaaSRuntimeCompon
 	if len(components) != len(expected) {
 		return fail(ErrInvalidPlan, path, "requires AnythingLLM and Ollama")
 	}
-	for index, actual := range components {
+	normalized := slices.Clone(components)
+	for index := range normalized {
+		actual := &normalized[index]
 		want := expected[index]
 		if actual.ID != want.ID {
 			return fail(ErrInvalidPlan, path, "AI runtime component order differs from the closed AnythingLLM contract")
@@ -96,16 +98,16 @@ func validateAnythingLLMRuntimeComponents(components []selectedPaaSRuntimeCompon
 			actual.Environment = maps.Clone(want.Environment)
 			actual.SecretEnvironment = maps.Clone(want.SecretEnvironment)
 		case "ollama":
-			if !validPrivateAIOllamaImage(actual) {
+			if !validPrivateAIOllamaImage(*actual) {
 				return fail(ErrInvalidPlan, path, "Ollama runtime must not implicitly download models")
 			}
 			actual.Image, actual.Accelerator = want.Image, nil
 		}
-		if !reflect.DeepEqual(actual, want) {
-			return fail(ErrInvalidPlan, path, "%s runtime identity differs from the closed AnythingLLM contract", actual.ID)
-		}
 	}
-	return nil
+	return governedComponentGraph{
+		moduleID: anythingLLMWorkloadModuleID, name: "AnythingLLM", release: anythingLLMRelease,
+		components: expected,
+	}.validate(normalized, path)
 }
 
 func anythingLLMWorkload() governedWorkload {

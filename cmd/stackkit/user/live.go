@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/identity"
@@ -27,6 +28,7 @@ func (h liveHousehold) ProjectHouseholdUser(ctx context.Context, request localow
 			_, revokeErr := h.revokeMember(subject)
 			return revokeErr
 		})
+		h.showGroupChange(ctx, err)
 		return err
 	})
 	return member, err
@@ -53,9 +55,21 @@ func (h liveHousehold) SetHouseholdUserApps(ctx context.Context, username string
 			return err
 		}
 		member, err = service.SetHouseholdUserApps(ctx, username, access)
+		h.showGroupChange(ctx, err)
 		return err
 	})
 	return member, err
+}
+
+// showGroupChange lets the gates learn of changed groups now. Without it they do
+// with the signer's next refresh, within a minute, so a failure is only logged.
+func (h liveHousehold) showGroupChange(ctx context.Context, changeErr error) {
+	if changeErr != nil {
+		return
+	}
+	if err := identity.RefreshHomeAccountGroupsNow(ctx, h.workspace); err != nil {
+		slog.Warn("the changed household groups reach the applications within a minute", "error", err)
+	}
 }
 
 func (h liveHousehold) ListHouseholdUsers(ctx context.Context) ([]localowner.HouseholdUser, error) {

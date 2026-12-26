@@ -1,10 +1,10 @@
 {
   "repository": "kombify-AI-Platform",
-  "commit": "be25578c1fbe60e3345143365a853b16b1669c09",
+  "commit": "88c9235ccfb03398db321b883bc5942ce6f1ae3e",
   "path": "speechkit/homeassistant/custom_components/kombify",
   "files": {
     "__init__.py": "sha256:6ea71da53c34fd96df3771507fea2d4e9219c68d11dde4a1fb956773bbe49b71",
-    "api.py": "sha256:45bb36465059a8acbc1031b5fec91a1701d7dfef8302f45cb2786554682bbdd8",
+    "api.py": "sha256:745557f72e7d3916531fda12a4b9975016a727e1eec40deb2cf3a4773b85b1fa",
     "assistant.py": "sha256:6071bf54900f9da78878b87c208dda23c03b6ba062719d2d8377ca100e493dac",
     "auth.py": "sha256:9b922feaf20139df25aa7fe4840622f88307676fffc7da1367116fa35e352e4c",
     "brand/icon.png": "sha256:1b2b11134775910d95f44eecd9bca64bf42ed75a777e1b62afa02e0d5e00977b",
@@ -16,7 +16,7 @@
     "entity.py": "sha256:fe7c4fe8df8cbf3dcae72f958ac020afe03a0580246687646bdd271c42d8a94d",
     "home.py": "sha256:2c2fb46836c004e370907417b1acd095bd01b5db9deda41369a865f30f098407",
     "home_link.py": "sha256:8577c81b1ae51427f29323b3bc00579cf65b12becfbcd3f0bf09c56a6d6ac84f",
-    "manifest.json": "sha256:a0b5e890530edee732a4404c2d97d6dae230c99023e1e53f8f73bf2951e9794c",
+    "manifest.json": "sha256:562cae4e22140a151c45cabd3a92f62d3f189fe67658a358ef2be267e6e7404a",
     "media.py": "sha256:4aedb46984960c2317e02d63ad7e3b0c5af15228c537b38836c82f1e82da2f60",
     "stt.py": "sha256:e5e666f788f1c2455480c48290e817153138c7c8fb84de7bd70c267668bda067",
     "support.py": "sha256:ca4426c5fb8feaeaeae74e2e707c0991b19e5a076ad4e5d76e4a7566585907cd",

@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/kombifyio/stackkits/internal/fleetmember"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -69,6 +70,11 @@ const (
 	homeJoinMaxBytes       = 64 << 10
 	homeJoinMaxServers     = 64
 	homeJoinRequestMaxAge  = 24 * time.Hour
+	// homeJoinEarlierKeyPath keeps the state-read key of the join a server left,
+	// until it has joined again.
+	homeJoinEarlierKeyPath = homeJoinDir + "/earlier-client-key.json"
+	homeJoinSameServer     = "stackkit-join-same-server/v1\x00"
+	homeJoinNonceRandom    = 24
 )
 
 var (
@@ -164,6 +170,7 @@ func PrepareHomeJoin(root string, hostnames []string, authorityRoot string, now 
 		ClientKey:             jose.JSONWebKey{Key: client, KeyID: thumbprint, Algorithm: string(jose.EdDSA), Use: "sig"},
 		RequestedAt:           now.UTC().Truncate(time.Second), Nonce: first + second,
 	}
+	earlier := earlierHomeJoinKey(root)
 	if !validHomeJoinRequest(request) || len(HomeJoinSummary(request)) > homeStepUpSummaryMax {
 		return HomeJoinRequest{}, errors.New("identity: a join request needs the Authority's root fingerprint (64 hex characters), this server's owner, site and node references and 1 to 32 lowercase hostnames that fit the Owner's approval text")
 	}
@@ -182,6 +189,9 @@ func PrepareHomeJoin(root string, hostnames []string, authorityRoot string, now 
 			}
 		}
 	}
+	if earlier != nil {
+		request.Nonce = signHomeJoinSameServer(earlier, request)
+	}
 	if err := writeHomeJoinKey(root, homeJoinKeyPath, "intermediate-ca", intermediate); err != nil {
 		return HomeJoinRequest{}, err
 	}
@@ -194,6 +204,128 @@ func PrepareHomeJoin(root string, hostnames []string, authorityRoot string, now 
 	}
 	return request, writeHomePrivate(root, homeJoinRequestPath, raw, false)
 }
+
+// earlierHomeJoinKey is the state-read key of the join this server left, if it
+// had one. The key in place belongs to that join as long as no request is
+// pending; a request repeated before it was answered finds it kept aside.
+func earlierHomeJoinKey(root string) ed25519.PrivateKey {
+	if key, err := loadHomeJoinKey(root, homeJoinEarlierKeyPath, "state-read"); err == nil {
+		private, _ := key.(ed25519.PrivateKey)
+		return private
+	}
+	if _, err := readHomePrivate(root, homeJoinRequestPath, homeJoinMaxBytes); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	key, err := loadHomeJoinKey(root, homeJoinClientKeyPath, "state-read")
+	if err != nil {
+		return nil
+	}
+	private, ok := key.(ed25519.PrivateKey)
+	if !ok || writeHomeJoinKey(root, homeJoinEarlierKeyPath, "state-read", private) != nil {
+		return nil
+	}
+	return private
+}
+
+// homeJoinSameServerBytes are what a server that joined before signs with the key
+// of that join: the whole request, its new keys and names included, with the
+// random part of the nonce.
+func homeJoinSameServerBytes(request HomeJoinRequest) []byte {
+	request.Nonce = request.Nonce[:homeJoinNonceRandom]
+	raw, _ := json.Marshal(request)
+	return append([]byte(homeJoinSameServer), raw...)
+}
+
+// signHomeJoinSameServer returns the nonce of a request that proves the server
+// was joined before: the random part and the signature. An Authority on an earlier
+// release reads requests strictly and would refuse another field; to it this is a
+// nonce like any other.
+func signHomeJoinSameServer(key ed25519.PrivateKey, request HomeJoinRequest) string {
+	return request.Nonce[:homeJoinNonceRandom] + base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, homeJoinSameServerBytes(request)))
+}
+
+// provesSameHomeJoinServer reports a request signed with the state-read key the
+// Owner approved for entry. The owner reference alone proves nothing: every joined
+// server reads those of all others in its state.
+func provesSameHomeJoinServer(entry homeJoinedServer, request HomeJoinRequest) bool {
+	key, ok := entry.ClientKey.Key.(ed25519.PublicKey)
+	if !ok || len(key) != ed25519.PublicKeySize || len(request.Nonce) <= homeJoinNonceRandom {
+		return false
+	}
+	signature, err := base64.RawURLEncoding.Strict().DecodeString(request.Nonce[homeJoinNonceRandom:])
+	return err == nil && len(signature) == ed25519.SignatureSize && ed25519.Verify(key, homeJoinSameServerBytes(request), signature)
+}
+
+// homeJoinReplacement is what an approval does to an entry that is still joined
+// under the same owner reference.
+type homeJoinReplacement struct {
+	// Entry names the replaced approval, Text its server as the Owner reads it.
+	Entry, Text string
+	// Same is true only with proof that it is the same server.
+	Same bool
+	// Apps is what happens to the phone apps with a personal address there: "",
+	// "go on" or "must be set up again".
+	Apps string
+}
+
+// homeJoinReplaces returns what recording server would replace, or nothing. same
+// decides whether the entry's own server asks.
+func homeJoinReplaces(root string, server HomeJoinServer, same func(homeJoinedServer) bool, now time.Time) (homeJoinReplacement, error) {
+	servers, err := loadHomeJoinedServers(root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return homeJoinReplacement{}, nil
+	}
+	if err != nil {
+		return homeJoinReplacement{}, err
+	}
+	index := slices.IndexFunc(servers.Servers, func(entry homeJoinedServer) bool {
+		return !entry.Removed && entry.Server.OwnerRef == server.OwnerRef
+	})
+	if index < 0 {
+		return homeJoinReplacement{}, nil
+	}
+	entry := servers.Servers[index]
+	replaced := homeJoinReplacement{
+		Entry: entry.IntermediateSerial + "\x00" + entry.ClientKey.KeyID, Text: homeJoinServerText(entry.Server), Same: same(entry),
+		Apps: homeJoinedAppAddressesAfter(root, entry, server, same(entry), now),
+	}
+	return replaced, nil
+}
+
+// homeJoinServerText names a joined server by what tells it from others: every
+// Basement server is node main.
+func homeJoinServerText(server HomeJoinServer) string {
+	text := server.NodeRef
+	if server.LANAddress != "" {
+		text += " at " + server.LANAddress
+	}
+	if names := strings.Join(server.Hostnames, ", "); len(server.Hostnames) > 1 && len(names) > homeStepUpSummaryMax {
+		text += fmt.Sprintf(" as %s +%d", server.Hostnames[0], len(server.Hostnames)-1)
+	} else if names != "" {
+		text += " as " + names
+	}
+	return text
+}
+
+// withHomeJoinReplacement adds to an approval text which joined server the
+// approval replaces, before the request code that ends it.
+func withHomeJoinReplacement(summary string, replaced homeJoinReplacement) string {
+	if replaced.Entry == "" {
+		return summary
+	}
+	text := "; replaces " + replaced.Text + ", not shown to be the same server"
+	if replaced.Same {
+		text = "; replaces " + replaced.Text + ", the same server"
+	}
+	if replaced.Apps != "" {
+		text += "; phone apps " + replaced.Apps
+	}
+	at := strings.LastIndex(summary, " (request ")
+	return summary[:at] + text + summary[at:]
+}
+
+// errHomeJoinReplacementChanged ends an approval whose text was no longer true.
+var errHomeJoinReplacementChanged = errors.New("identity: the server this join replaces changed while the Owner was approving; approve the request again")
 
 // HomeJoinRequestCode is the short digest of a request both consoles show:
 // the joining server when it writes the request and the Hub in the Owner's
@@ -230,6 +362,11 @@ func HomeJoinAction(root string, request HomeJoinRequest) (HomeStepUpAction, err
 
 // homeStepUpSummaryMax is the longest text a step-up request carries.
 const homeStepUpSummaryMax = 200
+
+// homeStepUpTextMax is the longest text the Owner is shown: a summary and the
+// joined server its approval replaces. The longest node, address and host name fit
+// with everything the Owner has to know, so nothing of it is ever cut.
+const homeStepUpTextMax = 4 * homeStepUpSummaryMax
 
 // HomeJoinSummary is the text the Hub shows the Owner for the step-up: the
 // server, every hostname and the request code. A request whose text does
@@ -292,9 +429,17 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 		if loadErr != nil && !errors.Is(loadErr, fs.ErrNotExist) {
 			return loadErr
 		}
+		if err := refuseHomeMemberRef(root, servers, request.Server.OwnerRef); err != nil {
+			return err
+		}
 		return homeJoinHostnamesAllowed(request.Server.OwnerRef, request.Server.Hostnames, address, reserved, servers, now)
 	}
 	if err := check(); err != nil {
+		return HomeTrustBundle{}, err
+	}
+	same := func(entry homeJoinedServer) bool { return provesSameHomeJoinServer(entry, request) }
+	replaced, err := homeJoinReplaces(root, request.Server, same, now)
+	if err != nil {
 		return HomeTrustBundle{}, err
 	}
 	action, err := HomeJoinAction(root, request)
@@ -304,7 +449,7 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 	if approve == nil {
 		return HomeTrustBundle{}, ErrHomeStepUpDenied
 	}
-	if err := approve(ctx, action, HomeJoinSummary(request)); err != nil {
+	if err := approve(ctx, action, withHomeJoinReplacement(HomeJoinSummary(request), replaced)); err != nil {
 		return HomeTrustBundle{}, err
 	}
 	// The approval took up to five minutes; another join may have taken a
@@ -316,6 +461,12 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 	defer release()
 	if err := check(); err != nil {
 		return HomeTrustBundle{}, err
+	}
+	// The Owner approved what the text said.
+	if current, currentErr := homeJoinReplaces(root, request.Server, same, now); currentErr != nil {
+		return HomeTrustBundle{}, currentErr
+	} else if current != replaced {
+		return HomeTrustBundle{}, errHomeJoinReplacementChanged
 	}
 	// A removed server whose sign-in clients could not be deleted then does not
 	// return with them: they end before it is current again.
@@ -358,6 +509,26 @@ func ApproveHomeJoin(ctx context.Context, root string, request HomeJoinRequest, 
 		return HomeTrustBundle{}, err
 	}
 	return bundle, nil
+}
+
+// refuseHomeMemberRef refuses the reference of a Cloud member, joined, removed or
+// only pinned: a member joins with its own pinned key and never this way. Its
+// reference is <StackInstance>/<node>; an ordinary server's may hold a slash too, so
+// only the record of a member decides.
+func refuseHomeMemberRef(root string, servers homeJoinedServers, ref string) error {
+	refused := errors.New("identity: the request names a Cloud server of this homelab as itself")
+	if slices.ContainsFunc(servers.Servers, func(entry homeJoinedServer) bool { return entry.MemberKeyID != "" && entry.Server.OwnerRef == ref }) {
+		return refused
+	}
+	cut := strings.LastIndex(ref, "/")
+	if cut < 0 || !fleetmember.ValidMemberRef(ref[cut+1:]) {
+		return nil
+	}
+	pin, err := fleetmember.ReadMemberKeyPin(root, ref[cut+1:])
+	if errors.Is(err, fleetmember.ErrMemberUnpinned) || err == nil && pin.StackID != ref[:cut] {
+		return nil
+	}
+	return errors.Join(refused, err)
 }
 
 // homeJoinIdentityNames are the Authority's identity names a further

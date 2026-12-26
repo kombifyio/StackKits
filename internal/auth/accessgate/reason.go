@@ -42,6 +42,13 @@ const (
 	ReasonRemoteProofRequired        Reason = "remote_proof_required"
 	ReasonAppOIDCSessionRefused      Reason = "app_oidc_session_refused"
 	ReasonAppPassRefused             Reason = "app_pass_refused"
+	ReasonAppHostUnknown             Reason = "app_host_unknown"
+	ReasonAppHostPathClosed          Reason = "app_host_path_closed"
+	ReasonAppSignInClosed            Reason = "app_sign_in_closed"
+	ReasonAppTokenRefused            Reason = "app_token_refused"
+	ReasonAppWebhookUnknown          Reason = "app_webhook_unknown" //nolint:gosec // A reason code.
+	ReasonAppTokenUnchecked          Reason = "app_token_unchecked" //nolint:gosec // A reason code.
+	ReasonAppRateLimited             Reason = "app_rate_limited"
 	ReasonDeviceProofRequired        Reason = "device_proof_required"
 	ReasonDeviceVerifierUnavailable  Reason = "device_verifier_unavailable"
 	ReasonDeviceProofUnverified      Reason = "device_proof_unverified"
@@ -98,6 +105,13 @@ var (
 		ReasonRemoteProofRequired,
 		ReasonAppOIDCSessionRefused,
 		ReasonAppPassRefused,
+		ReasonAppHostUnknown,
+		ReasonAppHostPathClosed,
+		ReasonAppSignInClosed,
+		ReasonAppTokenRefused,
+		ReasonAppWebhookUnknown,
+		ReasonAppTokenUnchecked,
+		ReasonAppRateLimited,
 		ReasonDeviceProofRequired,
 		ReasonDeviceVerifierUnavailable,
 		ReasonDeviceProofUnverified,

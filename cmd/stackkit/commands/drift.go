@@ -520,8 +520,14 @@ func runDriftReconcile(cmd *cobra.Command, _ []string) error {
 			// Reconcile re-applies every workload; one without its owner
 			// gets it, as after a Standard install, and the local backup
 			// follows the re-signed Apply.
-			runAutomaticBackupBaseline(cmd.Context(), getWorkDir())
-			runAutomaticOwnerSetup(cmd.Context(), getWorkDir())
+			wd := getWorkDir()
+			var preVerified *nativeV2AppliedAuthority
+			if authority, inspectErr := inspectNativeV2PostApplyAuthority(cmd.Context(), wd, specFile); inspectErr == nil {
+				preVerified = &authority
+			}
+			runAutomaticBackupBaselineWithAuthority(cmd.Context(), wd, preVerified)
+			runAutomaticOwnerSetupWithAuthority(cmd.Context(), wd, automaticOwnerSetupOptions{}, preVerified)
+			convergeConnector(cmd.Context())
 			// Post-reconcile proof: the same drift report, including the
 			// per-stack detailed-exitcode plans, observed after the mutation.
 			ctx := cmd.Context()

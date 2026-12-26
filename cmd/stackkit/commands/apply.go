@@ -4,10 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
+	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/applyoutcome"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/rollout"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
+	"github.com/kombifyio/stackkits/internal/stackspecintent"
 	"github.com/spf13/cobra"
 )
 
@@ -76,8 +80,14 @@ func init() {
 func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	machineResultWritten := false
 	var finishCheckpoint func() error
+	var convergedAuthority *nativeV2AppliedAuthority
 	applyOptions := applyV2ExecutionOptions
+	applyOptions.requestedSpecPath = specFile
 	applyOptions.afterApply = func(finish func() error) { finishCheckpoint = finish }
+	applyOptions.appliedAuthoritySink = func(authority nativeV2AppliedAuthority) {
+		snapshot := authority
+		convergedAuthority = &snapshot
+	}
 	var pendingResult *architectureV2ApplyCommandResult
 	applyOptions.applySink = nil
 	if applyJSON {
@@ -96,7 +106,7 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 		if retErr != nil {
 			if applyJSON && !machineResultWritten {
 				retErr = writeMachineCommandFailure(cmd, retErr, applyFailureGuidance()...)
-			} else {
+			} else if diag, ok := actionableerror.FromError(retErr); !ok || diag.ReasonCode != string(applyoutcome.ClassRootRequired) {
 				printApplyFailureEnvelope()
 			}
 			rolloutFailure("apply", retErr)
@@ -158,9 +168,9 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	})
 	if handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Apply, applyOptions); handled {
 		if err == nil && !applyDeferFollowUp {
-			ownerOutcomes := followConvergedApply(cmd.Context(), wd)
+			ownerOutcomes, levels := followConvergedApplyWithAuthority(cmd.Context(), wd, convergedAuthority)
 			if pendingResult != nil {
-				pendingResult.Lifecycle = buildLifecycleTiersReport(wd, ownerOutcomes)
+				pendingResult.Lifecycle = buildLifecycleTiersReportWithAuthority(wd, ownerOutcomes, levels, convergedAuthority)
 			}
 		}
 		if err == nil && finishCheckpoint != nil {
@@ -184,18 +194,33 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 // backup is set up, or follows the re-signed Apply (an upgraded CLI re-signs it
 // even for an unchanged spec), and the owner is set up in every application, as
 // on every other execution path. No step fails the Apply it follows.
-func followConvergedApply(ctx context.Context, wd string) (ownerOutcomes []automaticOwnerSetupOutcome) {
+func followConvergedApply(ctx context.Context, wd string) (ownerOutcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) {
+	return followConvergedApplyWithAuthority(ctx, wd, nil)
+}
+
+func followConvergedApplyWithAuthority(ctx context.Context, wd string, preVerified *nativeV2AppliedAuthority) (ownerOutcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) {
+	// Reuse the authority already verified by Apply when supplied, or inspect
+	// once across backup-baseline and owner-setup (each hook still re-verifies
+	// exact file/custody digests under its own output lock instead of
+	// recompiling CUE). Skip inspection when running inside a joined lifecycle
+	// operation because both hooks return immediately on lifecycleJoinOperation != "".
+	if preVerified == nil && strings.TrimSpace(lifecycleJoinOperation) == "" {
+		if authority, err := inspectNativeV2PostApplyAuthority(ctx, wd, specFile); err == nil {
+			preVerified = &authority
+		}
+	}
 	runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
-		runAutomaticBackupBaseline(ctx, wd)
+		runAutomaticBackupBaselineWithAuthority(ctx, wd, preVerified)
 	})
 	runApplyPostHook("owner-setup", "Setting up application owners", func() {
-		ownerOutcomes = runAutomaticOwnerSetup(ctx, wd)
+		ownerOutcomes, levels = runAutomaticOwnerSetupWithAuthority(ctx, wd, automaticOwnerSetupOptions{}, preVerified)
 	})
+	convergeConnector(ctx)
 	// A server carried to another network recovers by itself.
 	runApplyPostHook("network-watch", "Configuring network recovery", func() {
 		runAutomaticNetworkWatch(ctx, wd)
 	})
-	return ownerOutcomes
+	return ownerOutcomes, levels
 }
 
 // Completion means the hook returned, not that its best-effort work succeeded.

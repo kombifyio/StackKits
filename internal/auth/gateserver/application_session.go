@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"mime"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -207,6 +209,7 @@ func (s applicationSessions) session(ctx context.Context, route accessgate.Route
 	ctx, cancel := context.WithTimeout(ctx, applicationSessionTimeout)
 	defer cancel()
 	client := appsetup.NewCloudreveHTTPClient()
+	client.Transport = &http.Transport{Proxy: nil, DialContext: applicationDialer{lookup: net.DefaultResolver.LookupNetIP, interfaces: net.InterfaceAddrs, dial: (&net.Dialer{}).DialContext}.connect}
 	defer client.CloseIdleConnections()
 	session, login, apiErr := appsetup.CloudreveLogin(ctx, client, account.Address, account.Email, account.Password)
 	if apiErr != nil || !strings.EqualFold(login.User.Email, account.Email) || login.Token.RefreshToken == "" {
@@ -214,6 +217,47 @@ func (s applicationSessions) session(ctx context.Context, route accessgate.Route
 		return nil
 	}
 	return session
+}
+
+// applicationDialer connects to the container the kept address names, and only
+// on a network this server is attached to itself. Docker hands a name it does
+// not know to the node's resolver, so after a removal the answer could be a
+// machine outside the homelab, and the kept password must not reach it.
+//
+// This server runs in a container that every core attaches to the core network
+// alone (core_stackkit_server.go), so its networks are the core network. Run
+// anywhere else, for example on a host, they would include that host's own.
+type applicationDialer struct {
+	lookup     func(ctx context.Context, network, host string) ([]netip.Addr, error)
+	interfaces func() ([]net.Addr, error)
+	dial       func(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+func (d applicationDialer) connect(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	// The final dot keeps the node's search domains out of the lookup.
+	answers, err := d.lookup(ctx, "ip", strings.TrimSuffix(host, ".")+".")
+	if err != nil {
+		return nil, err
+	}
+	interfaces, err := d.interfaces()
+	if err != nil {
+		return nil, err
+	}
+	var attached []netip.Prefix
+	for _, entry := range interfaces {
+		if prefix, err := netip.ParsePrefix(entry.String()); err == nil {
+			attached = append(attached, prefix)
+		}
+	}
+	server, err := accessgate.ApplicationServer(answers, attached)
+	if err != nil {
+		return nil, err
+	}
+	return d.dial(ctx, network, net.JoinHostPort(server.String(), port))
 }
 
 // applicationWorker replaces the application's service worker in a browser that

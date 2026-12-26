@@ -102,6 +102,7 @@
         "port_conflict",
         "registry_rate_limited",
         "registry_unreachable",
+        "root_required",
         "secret_unavailable",
         "spec_fetch_failed",
         "target_inspect_failed",

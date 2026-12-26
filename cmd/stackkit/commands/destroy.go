@@ -13,7 +13,9 @@ import (
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
 	"github.com/kombifyio/stackkits/internal/docker"
+	"github.com/kombifyio/stackkits/internal/localbackupschedule"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/workloadremoval"
 	"github.com/spf13/cobra"
 )
@@ -327,6 +329,9 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 	if !client.IsRunning(ctx) {
 		return errors.New("docker daemon is not running; cannot uninstall the running stack")
 	}
+	if err := checkHostCoreSystemdRemovalAccess(ctx, wd, true); err != nil {
+		return err
+	}
 	discovered, err := client.ListComposeProjects(ctx)
 	if err != nil {
 		return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("list local Compose projects: %w", err))
@@ -345,6 +350,7 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 	if err := dockerFallbackCleanup(ctx, deleteVolumes, purge); err != nil {
 		failed = append(failed, err.Error())
 	}
+	failed = append(failed, removeHostCoreSystemdUnits(ctx, wd, true, true)...)
 	if len(failed) > 0 {
 		return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("remove incomplete: %s", strings.Join(failed, "; ")))
 	}
@@ -357,6 +363,44 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 		printInfo("Named runtime volumes deleted; external backups and host bind mounts are outside this deletion scope")
 	}
 	return nil
+}
+
+func checkHostCoreSystemdRemovalAccess(ctx context.Context, workspace string, removeSigner bool) error {
+	var errs []error
+	if err := localbackupschedule.New(localbackupschedule.Options{}).CheckRemoveAccess(ctx, workspace); err != nil {
+		errs = append(errs, fmt.Errorf("local backup timer: %w", err))
+	}
+	if removeSigner {
+		if err := nativehost.CheckRemoveCoreIdentitySignerAccess(workspace); err != nil {
+			errs = append(errs, fmt.Errorf("identity signer: %w", err))
+		}
+		if err := newConnectorHost().CheckRemoveAccess(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func removeHostCoreSystemdUnits(ctx context.Context, workspace string, removeSigner, removeSignerBinary bool) []string {
+	var failed []string
+	if err := localbackupschedule.New(localbackupschedule.Options{}).Remove(ctx, workspace); err != nil {
+		failed = append(failed, "local backup timer: "+err.Error())
+	} else if record, loadErr := localbackupschedule.LoadAuthorization(workspace); loadErr == nil && record.State != "disabled" {
+		if _, revokeErr := localbackupschedule.DisableAuthorization(workspace, true); revokeErr != nil {
+			failed = append(failed, "local backup schedule authorization: "+revokeErr.Error())
+		}
+	}
+	if removeSigner {
+		if err := nativehost.RemoveCoreIdentitySigner(ctx, workspace, removeSignerBinary); err != nil {
+			failed = append(failed, "identity signer: "+err.Error())
+		}
+		if kept, err := newConnectorHost().RemoveService(ctx); err != nil {
+			failed = append(failed, "kombify connector: "+err.Error())
+		} else if kept {
+			printInfo("The kombify connector is off and its pairing is kept; `sudo stackkit connector remove` deletes it")
+		}
+	}
+	return failed
 }
 
 // dockerFallbackCleanup removes StackKit resources directly via Docker CLI.

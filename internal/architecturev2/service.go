@@ -525,6 +525,10 @@ type Result struct {
 	Plan          resolvedplan.ResolvedPlan
 	CanonicalPlan []byte
 	PlanHash      string
+	// RetiredStackSpecFields names the fields the stored StackSpec still
+	// carries although this release retired them, sorted; the plan was resolved
+	// without them (resolvedplan.RetiredStackSpecFields).
+	RetiredStackSpecFields []string
 }
 
 // StackSpecValidation is spec-only governed evidence. It deliberately makes
@@ -668,7 +672,7 @@ func (s *Service) Resolve(input ResolveInput) (Result, error) {
 	if !ok || !strings.HasPrefix(planHash, "sha256:") {
 		return Result{}, resolveError(ErrResolveFailed, "compiler returned no canonical planHash", nil)
 	}
-	return Result{Plan: plan, CanonicalPlan: canonical, PlanHash: planHash}, nil
+	return Result{Plan: plan, CanonicalPlan: canonical, PlanHash: planHash, RetiredStackSpecFields: resolvedplan.RetiredStackSpecFields(specDocument)}, nil
 }
 
 func validateCompiledPlanRendererContracts(plan resolvedplan.ResolvedPlan, registry *architecturev2renderer.Registry) error {

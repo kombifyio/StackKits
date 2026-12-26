@@ -7,6 +7,7 @@ package stackspecretired
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -19,6 +20,13 @@ const (
 	retiredLANStepDownField    = "lanStepDown"
 	retiredApplicationDefault  = "install.platform.setupPolicy.applicationDefault"
 	missingBootstrapLevelField = "install.bootstrapLevel"
+
+	// The Workbench host read its archive with a release read credential until
+	// it started from the public archive. Authoring wrote that required slot
+	// into every StackSpec that selected the alternative.
+	retiredReleaseTokenWorkload    = "dev-workbench"
+	retiredReleaseTokenAlternative = "workbench-host"
+	retiredReleaseTokenSlot        = "release-token"
 )
 
 // BootstrapLevelMigration is the result of one transform. Spec is the
@@ -76,6 +84,57 @@ func WithoutRetiredSettings(spec map[string]any) (map[string]any, []string, erro
 	}
 	slices.Sort(fields)
 	return migration.Spec, fields, nil
+}
+
+// RetiredWorkloadSecretSlot reports whether slot is a secret input of the
+// workload's selected alternative that a later release retired. The only one is
+// release-token of the workbench-host alternative of dev-workbench; no other
+// workload, alternative or slot is retired.
+func RetiredWorkloadSecretSlot(workload, alternative, slot string) bool {
+	return workload == retiredReleaseTokenWorkload && alternative == retiredReleaseTokenAlternative && slot == retiredReleaseTokenSlot
+}
+
+// WithoutRetiredWorkloadInputs returns the stored selection of one workload
+// (spec.workloads.<workload>) without the inputs a later release retired, and
+// the StackSpec fields it left out, sorted. The stored selection is never
+// changed, so the document and its hashes stay as they are; custody that still
+// holds a value for a retired slot is not touched.
+func WithoutRetiredWorkloadInputs(workload string, selection map[string]any) (map[string]any, []string) {
+	alternative, _ := selection["alternative"].(string)
+	refs, _ := selection["secretRefs"].(map[string]any)
+	var fields []string
+	for slot := range refs {
+		if RetiredWorkloadSecretSlot(workload, alternative, slot) {
+			fields = append(fields, "workloads."+workload+".secretRefs."+slot)
+		}
+	}
+	if len(fields) == 0 {
+		return selection, nil
+	}
+	current := maps.Clone(selection)
+	kept := maps.Clone(refs)
+	maps.DeleteFunc(kept, func(slot string, _ any) bool { return RetiredWorkloadSecretSlot(workload, alternative, slot) })
+	// A selection without secret inputs carries no secretRefs member.
+	delete(current, "secretRefs")
+	if len(kept) > 0 {
+		current["secretRefs"] = kept
+	}
+	slices.Sort(fields)
+	return current, fields
+}
+
+// RetiredWorkloadInputFields names every field WithoutRetiredWorkloadInputs
+// leaves out of the workload selections of spec, sorted.
+func RetiredWorkloadInputFields(spec map[string]any) []string {
+	workloads, _ := spec["workloads"].(map[string]any)
+	var fields []string
+	for workload, raw := range workloads {
+		selection, _ := raw.(map[string]any)
+		_, retired := WithoutRetiredWorkloadInputs(workload, selection)
+		fields = append(fields, retired...)
+	}
+	slices.Sort(fields)
+	return fields
 }
 
 // MigrateBootstrapLevel applies the bootstrap-level mapping to spec in place. The

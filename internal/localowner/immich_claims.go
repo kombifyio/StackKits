@@ -36,6 +36,9 @@ func (s *Service) EnsureImmichUserClaims(ctx context.Context) error {
 	if len(photos) == 0 {
 		return errors.New("localowner: Immich claims require the confidential restricted Photos client")
 	}
+	if err := client.DisableOwnAccountEdit(ctx); err != nil {
+		return errors.New("localowner: PocketID own-account-edit policy update failed")
+	}
 	updater, ok := client.(userClaimsUpdater)
 	if !ok {
 		return errors.New("localowner: Pocket ID client cannot reconcile per-user claims")

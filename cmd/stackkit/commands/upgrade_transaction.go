@@ -214,6 +214,7 @@ func runPublicUpgradeTransaction(
 			}
 			result.Rollback.PriorReleaseVersion = snapshot.Release.Version
 			emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-stage", "started")
+			reportUpgradeStep("Staging and verifying the rollback data copy.")
 
 			return withPublicUpgradeInstalledExecutable(
 				ctx,
@@ -352,6 +353,7 @@ func runPublicUpgradeTransaction(
 						)
 					}
 					result.Rollback.Status = publicUpgradeRollbackFailed
+					reportUpgradeStep("The target release did not pass its checks. Returning to the previous release.")
 					rollbackErr := rollbackPublicUpgrade(
 						ctx,
 						workspace,
@@ -407,6 +409,7 @@ func executePublicUpgradeRelease(
 	common := publicUpgradeCommandPrefix(workspace, requestedSpec)
 	result.GenerateInvoked = true
 	emitPublicUpgradeTransactionEvent(operationID, "target-generate", "started")
+	reportUpgradeStep("Generating the target release.")
 	generateNonce, err := mutation.BeginJoin(
 		lifecyclemutation.PhasePrepared,
 		lifecyclemutation.PhaseTargetGenerateStarted,
@@ -437,6 +440,7 @@ func executePublicUpgradeRelease(
 	}
 	emitPublicUpgradeTransactionEvent(operationID, "target-generate", "succeeded")
 
+	reportUpgradeStep("Checking the target plan.")
 	planArgs := append(common, "plan", "--json")
 	if inventoryPath != "" {
 		planArgs = append(planArgs, "--inventory", inventoryPath)
@@ -459,6 +463,7 @@ func executePublicUpgradeRelease(
 
 	result.ApplyInvoked = true
 	emitPublicUpgradeTransactionEvent(operationID, "target-apply", "started")
+	reportUpgradeStep("Applying the target release. Applications restart one after another.")
 	applyNonce, err := mutation.BeginJoin(
 		lifecyclemutation.PhaseTargetGenerateSucceeded,
 		lifecyclemutation.PhaseTargetApplyStarted,
@@ -491,6 +496,7 @@ func executePublicUpgradeRelease(
 
 	result.VerifyInvoked = true
 	emitPublicUpgradeTransactionEvent(operationID, "target-verify", "started")
+	reportUpgradeStep("Checking the upgraded release.")
 	verifyNonce, err := mutation.BeginJoin(
 		lifecyclemutation.PhaseTargetApplySucceeded,
 		lifecyclemutation.PhaseTargetVerifyStarted,
@@ -624,7 +630,7 @@ func rollbackPublicUpgrade(
 				snapshot.Release.Version, restorePoint, checkpoint.OperationID, record.Target.Version,
 			)
 		}
-		printInfo("Returning to %s with the data from %s.", snapshot.Release.Version, restorePoint)
+		reportUpgradeStep("Returning to %s with the data from %s.", snapshot.Release.Version, restorePoint)
 		back, err := admitPublicUpgradeDataReturn(ctx, workspace, checkpoint, snapshot, mutation)
 		if err != nil {
 			transaction.Rollback.dataUntouched(record)
@@ -635,6 +641,7 @@ func rollbackPublicUpgrade(
 			dataContext, cancelData := context.WithTimeout(ctx, publicUpgradeDataLimit)
 			defer cancelData()
 			emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-return", "started")
+			reportUpgradeStep("Stopping the applications and restoring the data from before the update.")
 			if err := back.run(dataContext); err != nil {
 				emitPublicUpgradeTransactionEvent(checkpoint.OperationID, "rollback-data-return", "failed")
 				return fmt.Errorf("return the data from before the update: %w", err)

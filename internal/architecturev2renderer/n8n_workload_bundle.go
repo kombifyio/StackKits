@@ -1,7 +1,5 @@
 package architecturev2renderer
 
-import "reflect"
-
 const (
 	n8nWorkloadModuleID = "stackkits-n8n-runtime"
 	n8nWorkloadRef      = "automation-workflows"
@@ -36,40 +34,27 @@ func n8nExpectedEnvironment(routeHost, webhookURL string) map[string]string {
 }
 
 func validateN8nRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 2 {
-		return fail(ErrInvalidPlan, path, "requires n8n and PostgreSQL")
-	}
-	seen := map[string]bool{}
-	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || len(c.Entrypoint) != 0 || len(c.Command) != 0 || len(c.OwnerEnvironment) != 0 ||
-			!exactStringList(c.NetworkRefs, []string{"n8n-internal"}) || c.HomeIdentityAccess != nil || c.PocketIDClient != nil ||
-			len(c.SecretFiles) != 0 || len(c.RestoreActivationEnvironment) != 0 {
-			return fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
-		}
-		seen[c.ID] = true
-		switch c.ID {
-		case "n8n":
-			if c.Role != "application" || !c.Egress || c.Image.Ref != n8nImageRef || c.Image.Digest != n8nImageDigest ||
-				!exactStringList(c.DependsOn, []string{"n8n-postgres"}) ||
-				!reflect.DeepEqual(c.Environment, n8nExpectedEnvironment("", "")) ||
-				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"DB_POSTGRESDB_PASSWORD": "database-password", "N8N_ENCRYPTION_KEY": "encryption-key"}) ||
-				c.Health.Kind != "http" || c.Health.Path != "/healthz/readiness" || c.Health.Port != n8nHTTPPort || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "data", "/home/node/.n8n", true) {
-				return fail(ErrInvalidPlan, path, "n8n image, encryption key, telemetry, database or persistence differs")
-			}
-		case "n8n-postgres":
-			if c.Role != "database" || c.Egress || c.Image.Ref != n8nPostgresImageRef || c.Image.Digest != n8nPostgresImageDigest || len(c.DependsOn) != 0 ||
-				!reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "n8n", "POSTGRES_USER": "n8n"}) ||
-				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password"}) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "n8n", "-d", "n8n"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql", true) {
-				return fail(ErrInvalidPlan, path, "PostgreSQL image, credentials or persistent data differs")
-			}
-		default:
-			return fail(ErrInvalidPlan, path, "unknown n8n component")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: n8nWorkloadModuleID, name: "n8n", release: n8nRelease,
+		allowAnyResources: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "n8n", Role: "application", Lifecycle: "daemon", Egress: true,
+				Image:             selectedPaaSRuntimeImage{Ref: n8nImageRef, Digest: n8nImageDigest},
+				DependsOn:         []string{"n8n-postgres"},
+				NetworkRefs:       []string{"n8n-internal"},
+				Environment:       n8nExpectedEnvironment("", ""),
+				SecretEnvironment: map[string]string{"DB_POSTGRESDB_PASSWORD": "database-password", "N8N_ENCRYPTION_KEY": "encryption-key"},
+				Volumes:           []selectedPaaSRuntimeVolume{governedVolume("data", "/home/node/.n8n", true)},
+				Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/healthz/readiness", Port: n8nHTTPPort},
+			},
+			governedPostgresComponent(postgresSidecarSpec{
+				id: "n8n-postgres", network: "n8n-internal",
+				imageRef: n8nPostgresImageRef, imageDigest: n8nPostgresImageDigest,
+				db: "n8n", user: "n8n",
+			}),
+		},
+	}.validate(components, path)
 }
 
 func init() {
@@ -79,6 +64,7 @@ func init() {
 		"n8n":          {FileSuffix: true},
 		"n8n-postgres": {FileSuffix: true},
 	}
+	registerGovernedApplication(n8nWorkload)
 }
 
 func n8nWorkload() governedWorkload {
@@ -117,5 +103,3 @@ func n8nWorkload() governedWorkload {
 func ParseN8nWorkloadBundle(data []byte) (WorkloadBundleDescriptor, error) {
 	return n8nWorkload().parse(data)
 }
-
-func init() { registerGovernedApplication(n8nWorkload) }

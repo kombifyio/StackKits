@@ -55,7 +55,7 @@ Access Gate (`coolify-cookie-scrubber` strips auth cookies); unapproved new
 public exposure fails closed (`D-2026-11-20-06`).
 
 Pinned API contracts:
-[Gitea 1.27.3 current user](https://github.com/go-gitea/gitea/blob/v1.27.3/routers/api/v1/user/user.go)
+[Gitea 28.5.0 current user](https://github.com/go-gitea/gitea/blob/v28.5.0/routers/api/v1/user/user.go)
 and [Forgejo 16.0.5 current user](https://codeberg.org/forgejo/forgejo/src/tag/v16.0.5/routers/api/v1/user/user.go).
 Both return the authenticated user's ID, login, email, active/admin status and
 login prohibition. Authentication policy remains owned by the application.

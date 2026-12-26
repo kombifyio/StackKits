@@ -18,9 +18,21 @@ import (
 // update and its upgrade is in this state, and its upgrade waits until the
 // owner has started a stopped service again.
 func sourceReleaseServiceAction(action string, cause error) bool {
-	detail, ok := actionableerror.FromError(cause)
-	return ok && (detail.ReasonCode == "stored_plan_invalid" || detail.ReasonCode == "stored_plan_regenerate_required") &&
-		(action == servicecontrol.ActionStart || action == servicecontrol.ActionStop)
+	if action != servicecontrol.ActionStart && action != servicecontrol.ActionStop {
+		return false
+	}
+	detail, ok := actionableerror.FromError(sourceReleaseActionCause(cause))
+	return ok && (detail.ReasonCode == "stored_plan_invalid" || detail.ReasonCode == "stored_plan_regenerate_required")
+}
+
+// sourceReleaseActionCause unwraps a retained-Apply fallback wrapper so the
+// source-release recovery path still sees the underlying generation refusal.
+func sourceReleaseActionCause(cause error) error {
+	var unavailable *retainedServiceUnavailableError
+	if errors.As(cause, &unavailable) && unavailable.current != nil {
+		return unavailable.current
+	}
+	return cause
 }
 
 // mutateServiceWithSourceRelease runs one service action with the verified

@@ -24,6 +24,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
+	"github.com/kombifyio/stackkits/internal/accessgatetable"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -101,6 +102,9 @@ type homeJoinedStateClaims struct {
 	// homelab, as the host wrote it. Its reader checks the Owner's signature:
 	// the issuer key of this state is not enough to redirect a backup.
 	RecoveryRecipient json.RawMessage `json:"recoveryRecipient,omitempty"`
+	// AppAddresses are the personal app addresses of the server this state is
+	// for, and of no other, as hashes (home_joined_app_address.go).
+	AppAddresses []homeJoinedStateAddress `json:"appAddresses,omitempty"`
 }
 
 // homeJoinedStateServer is one current joined server in the state: its
@@ -114,6 +118,10 @@ type homeJoinProofClaims struct {
 	jwt.Claims
 	Method string `json:"htm"`
 	Target string `json:"htu"`
+	// AppAddresses says that this server's gate verifies personal app addresses.
+	// Report is the digest of the homeJoinReportHeader sent along, if any.
+	AppAddresses bool   `json:"appAddresses,omitempty"`
+	Report       string `json:"report,omitempty"`
 }
 
 // homeJoinReplay keeps every state-read proof the Authority accepted until
@@ -159,12 +167,25 @@ func rememberHomeJoinProof(key, proofID string, until, now time.Time) bool {
 func registerHomeJoinedStateRoute(mux *http.ServeMux, root string) {
 	mux.HandleFunc("GET "+HomeJoinedStatePath, func(w http.ResponseWriter, r *http.Request) {
 		now := time.Now().UTC()
-		server, ok := authenticateHomeJoinProof(root, r, now)
+		server, proof, ok := authenticateHomeJoinProof(root, r, now)
 		if !ok {
 			denyHomeIdentity(w, http.StatusUnauthorized, homeJoinProofRefused, false)
 			return
 		}
-		state, err := signHomeJoinedState(root, server, now)
+		takeHomeJoinReport(root, server, proof, r.Header, now)
+		addresses := []homeJoinedStateAddress{}
+		if proof.AppAddresses && server.MemberKeyID == "" {
+			var addressErr error
+			if addresses, addressErr = homeJoinedStateAddresses(root, server, now); addressErr != nil {
+				slog.Warn("the personal addresses of a joined server are unreadable; its state names none", "error", addressErr)
+			}
+		}
+		state, err := signHomeJoinedState(root, server, now, addresses...)
+		if err == nil && len(state) > homeJoinedStateMax && len(addresses) > 0 {
+			// The joined server takes no larger state, and it needs the rest.
+			slog.Warn("the verification state is too large for the personal addresses of a joined server; it names none")
+			state, err = signHomeJoinedState(root, server, now)
+		}
 		if err != nil {
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 			return
@@ -225,46 +246,48 @@ func HomeJoinedStateRefusal(status int, body []byte) bool {
 // authenticateHomeJoinProof admits a proof signed by the state-read key of a
 // current joined server, for GET on exactly the Authority's state route, at
 // most homeJoinProofWindow old and used once.
-func authenticateHomeJoinProof(root string, r *http.Request, now time.Time) (homeJoinedServer, bool) {
+//
+//nolint:gocyclo // One ordered list of independent refusals.
+func authenticateHomeJoinProof(root string, r *http.Request, now time.Time) (homeJoinedServer, homeJoinProofClaims, bool) {
 	values := r.Header.Values(homeJoinProofHeader)
 	if len(values) != 1 || len(values[0]) > homeDeviceMaxTokenBytes {
-		return homeJoinedServer{}, false
+		return homeJoinedServer{}, homeJoinProofClaims{}, false
 	}
 	token, err := jwt.ParseSigned(values[0], []jose.SignatureAlgorithm{jose.EdDSA})
 	if err != nil || len(token.Headers) != 1 || token.Headers[0].JSONWebKey != nil || token.Headers[0].ExtraHeaders[jose.HeaderType] != homeJoinProofType {
-		return homeJoinedServer{}, false
+		return homeJoinedServer{}, homeJoinProofClaims{}, false
 	}
 	servers, err := loadHomeJoinedServers(root)
 	address, addressErr := homeIdentityAddress(root)
 	if err != nil || addressErr != nil {
-		return homeJoinedServer{}, false
+		return homeJoinedServer{}, homeJoinProofClaims{}, false
 	}
 	for _, entry := range servers.Servers {
-		if entry.Removed || !now.Before(entry.ExpiresAt) || entry.ClientKey.KeyID != token.Headers[0].KeyID {
+		if !entry.current(now) || entry.ClientKey.KeyID != token.Headers[0].KeyID {
 			continue
 		}
 		var claims homeJoinProofClaims
 		if token.Claims(entry.ClientKey.Key, &claims) != nil || claims.Issuer != entry.Server.NodeRef || claims.Method != http.MethodGet ||
 			claims.Target != "https://"+address.ServiceHost("base")+HomeJoinedStatePath || claims.IssuedAt == nil || len(claims.ID) < 22 {
-			return homeJoinedServer{}, false
+			return homeJoinedServer{}, homeJoinProofClaims{}, false
 		}
 		issued := claims.IssuedAt.Time()
 		if issued.After(now.Add(HomeClockLeeway)) || now.Sub(issued) > homeJoinProofWindow+HomeClockLeeway {
-			return homeJoinedServer{}, false
+			return homeJoinedServer{}, homeJoinProofClaims{}, false
 		}
 		if !rememberHomeJoinProof(entry.ClientKey.KeyID, claims.ID, issued.Add(homeJoinProofWindow+2*HomeClockLeeway), now) {
-			return homeJoinedServer{}, false
+			return homeJoinedServer{}, homeJoinProofClaims{}, false
 		}
-		return entry, true
+		return entry, claims, true
 	}
-	return homeJoinedServer{}, false
+	return homeJoinedServer{}, homeJoinProofClaims{}, false
 }
 
 // signHomeJoinedState signs the current verification state for one joined
 // server: revoked registry entries (kept 24 hours, beyond every credential's
 // life), removed and revoked accounts, and the household groups while their
-// projection is current.
-func signHomeJoinedState(root string, server homeJoinedServer, now time.Time) (string, error) {
+// projection is current. addresses are the personal app addresses of this server.
+func signHomeJoinedState(root string, server homeJoinedServer, now time.Time, addresses ...homeJoinedStateAddress) (string, error) {
 	issuer, err := loadHomeDeviceIssuer(root)
 	if err != nil {
 		return "", err
@@ -277,7 +300,7 @@ func signHomeJoinedState(root string, server homeJoinedServer, now time.Time) (s
 		Claims: jwt.Claims{Issuer: issuer.issuer, Audience: jwt.Audience{server.Server.OwnerRef}, Subject: server.Server.SiteRef,
 			IssuedAt: jwt.NewNumericDate(now), ID: base64.RawURLEncoding.EncodeToString(randomHomeJoinBytes())},
 		RevokedDevices: []string{}, RevokedAccounts: append([]string{}, registry.RemovedAccounts...), Groups: map[string][]string{},
-		Servers: map[string]homeJoinedStateServer{},
+		Servers: map[string]homeJoinedStateServer{}, AppAddresses: addresses,
 	}
 	// A Cloud member serves no LAN zone, so its state names no other server.
 	if joined, joinedErr := loadHomeJoinedServers(root); joinedErr == nil && server.MemberKeyID == "" {
@@ -361,18 +384,28 @@ func RefreshHomeJoinedState(ctx context.Context, root string, now time.Time) err
 	if err != nil {
 		return err
 	}
-	return readHomeJoinedState(ctx, root, bundle, homeJoinedStateClient(bundle), "", now)
+	return readHomeJoinedState(ctx, root, bundle, homeJoinedStateClient(bundle), "", nil, now)
+}
+
+// reportHomeJoinedState is one read with this server's report.
+func reportHomeJoinedState(ctx context.Context, root string, table []accessgatetable.Route, now time.Time) error {
+	bundle, err := LoadHomeJoinedTrust(root)
+	if err != nil {
+		return err
+	}
+	report := newHomeJoinReport(root, table)
+	return readHomeJoinedState(ctx, root, bundle, homeJoinedStateClient(bundle), "", &report, now)
 }
 
 // readHomeJoinedState is one read over client. With relay (host:port) the
 // request goes to that relay in plain HTTP; the proof still names the
 // Authority's own route, and only the Authority's signature on the answer
-// counts. A failed read is a homeJoinedStateReadError.
-func readHomeJoinedState(ctx context.Context, root string, bundle HomeTrustBundle, client *http.Client, relay string, now time.Time) error {
+// counts. report, if any, goes along. A failed read is a homeJoinedStateReadError.
+func readHomeJoinedState(ctx context.Context, root string, bundle HomeTrustBundle, client *http.Client, relay string, report *homeJoinReport, now time.Time) error {
 	failed := func(outcome string, err error) error {
 		return &homeJoinedStateReadError{outcome: outcome, err: err}
 	}
-	request, err := newHomeJoinedStateRequest(ctx, root, bundle, now)
+	request, err := newHomeJoinedStateRequest(ctx, root, bundle, now, report)
 	if err != nil {
 		return failed(homeJoinedStateReadUnverified, err)
 	}
@@ -402,6 +435,9 @@ func readHomeJoinedState(ctx context.Context, root string, bundle HomeTrustBundl
 		}
 		return failed(outcome, err)
 	}
+	if report != nil {
+		homeJoinedAppUses.reported(root, report.Used)
+	}
 	return nil
 }
 
@@ -416,8 +452,9 @@ func homeJoinProofClockOff(ahead time.Duration) bool {
 var errHomeJoinedStateClock = errors.New("identity: the clocks of the Authority and this server differ")
 
 // newHomeJoinedStateRequest is one state read, signed by the state-read key
-// for GET on exactly the bundle's state route.
-func newHomeJoinedStateRequest(ctx context.Context, root string, bundle HomeTrustBundle, now time.Time) (*http.Request, error) {
+// for GET on exactly the bundle's state route. A report travels in a header of
+// its own, which an earlier release ignores, and the proof names its digest.
+func newHomeJoinedStateRequest(ctx context.Context, root string, bundle HomeTrustBundle, now time.Time, reports ...*homeJoinReport) (*http.Request, error) {
 	key, err := loadHomeJoinKey(root, homeJoinClientKeyPath, "state-read")
 	if err != nil {
 		return nil, err
@@ -431,9 +468,16 @@ func newHomeJoinedStateRequest(ctx context.Context, root string, bundle HomeTrus
 	if err != nil {
 		return nil, err
 	}
+	report, digest := "", ""
+	if len(reports) == 1 && reports[0] != nil {
+		if report, err = reports[0].encode(); err != nil {
+			return nil, err
+		}
+		digest = homeTokenHash(report)
+	}
 	proof, err := jwt.Signed(signer).Claims(homeJoinProofClaims{
 		Claims: jwt.Claims{Issuer: bundle.Server.NodeRef, IssuedAt: jwt.NewNumericDate(now), ID: base64.RawURLEncoding.EncodeToString(randomHomeJoinBytes())},
-		Method: http.MethodGet, Target: bundle.VerificationState,
+		Method: http.MethodGet, Target: bundle.VerificationState, AppAddresses: bundle.takesAppAddresses(), Report: digest,
 	}).Serialize()
 	if err != nil {
 		return nil, err
@@ -443,6 +487,9 @@ func newHomeJoinedStateRequest(ctx context.Context, root string, bundle HomeTrus
 		return nil, err
 	}
 	request.Header.Set(homeJoinProofHeader, proof)
+	if report != "" {
+		request.Header.Set(homeJoinReportHeader, report)
+	}
 	return request, nil
 }
 
@@ -463,18 +510,48 @@ func acceptHomeJoinedState(root string, bundle HomeTrustBundle, raw []byte) erro
 	if prior, priorErr := loadHomeJoinedState(root, bundle); priorErr == nil && claims.IssuedAt.Time().Before(prior.IssuedAt.Time()) {
 		return fmt.Errorf("%w: the Authority answered an older verification state", errHomeJoinedStateClock)
 	}
-	if err := writeHomePrivate(root, homeJoinedStateFile, raw, false); err != nil {
+	if err := writeHomeJoinedState(root, bundle, claims, raw, now); err != nil {
 		return err
 	}
 	if claims.GroupsRefreshedAt > 0 {
 		groups, _ := json.Marshal(homeAccountGroupsRecord{Schema: homeAccountGroupsSchema, RefreshedAt: time.Unix(claims.GroupsRefreshedAt, 0).UTC(), Accounts: claims.Groups})
-		if err := writeHomePrivate(root, homeAccountGroupsPath, groups, false); err != nil {
+		if err := replaceHomeServed(root, homeAccountGroupsPath, groups); err != nil {
 			return err
 		}
+		invalidateHomeAccountGroups(root)
 	}
 	invalidateHomeVerifier(root)
 	return nil
 }
+
+// writeHomeJoinedState keeps the state and notes its age. The running verifier
+// waits for both, so it sees no state without its note. A note that cannot be
+// written costs only the personal app addresses. A state that names none needs no
+// note; the one of an earlier state goes first, so that state, put back, opens
+// nothing.
+func writeHomeJoinedState(root string, bundle HomeTrustBundle, claims homeJoinedStateClaims, raw []byte, now time.Time) error {
+	verifier, err := HomeVerifierFor(root)
+	if err != nil {
+		return err
+	}
+	verifier.mu.Lock()
+	defer verifier.mu.Unlock()
+	named := bundle.takesAppAddresses() && len(claims.AppAddresses) != 0
+	if !named {
+		removeHomeJoinedStateAge(verifier.root)
+	}
+	if err := replaceHomeServed(root, homeJoinedStateFile, raw); err != nil {
+		return err
+	}
+	if named {
+		_ = writeHomeJoinedStateAge(verifier.root, claims.IssuedAt.Time(), now.Sub(claims.IssuedAt.Time()))
+	}
+	return nil
+}
+
+// takesAppAddresses reports a joined Basement server's bundle. A Modern Homelab
+// Cloud member gets no intermediate and takes no personal app address.
+func (b HomeTrustBundle) takesAppAddresses() bool { return b.IntermediateCertificatePEM != "" }
 
 // homeJoinedStateClient trusts the bundle's root beside the system roots and
 // dials the Authority's LAN address for its Hub host when the bundle names
@@ -528,7 +605,13 @@ func loadHomeJoinedSnapshot(root string, bundle HomeTrustBundle) (homeDeviceSnap
 	snapshot := homeDeviceSnapshot{
 		issuer: homeDeviceIssuerPublic{issuer: bundle.DeviceIssuer.Issuer, audience: bundle.DeviceIssuer.Audience, keyID: bundle.DeviceIssuer.KeyID, key: public},
 		joined: true, stateAt: claims.IssuedAt.Time().UTC(),
-		revokedDevices: map[string]bool{}, revokedAccounts: map[string]bool{},
+		revokedDevices: map[string]bool{}, revokedAccounts: map[string]bool{}, appAddresses: map[string]homeJoinedStateAddress{},
+	}
+	if bundle.takesAppAddresses() {
+		snapshot.note = readHomeJoinedStateAge(root)
+		for _, address := range claims.AppAddresses {
+			snapshot.appAddresses[address.Hash] = address
+		}
 	}
 	for _, id := range claims.RevokedDevices {
 		snapshot.revokedDevices[id] = true
@@ -547,8 +630,11 @@ func loadHomeJoinedSnapshot(root string, bundle HomeTrustBundle) (homeDeviceSnap
 // a Modern Homelab Cloud member: it reads through its own node's relay of the
 // inter-site link and over no other path, looks for a trust every
 // homeJoinedStateRelayIdle, and notes how each read ended for Verify.
-func KeepHomeJoinedStateCurrent(ctx context.Context, root, relay string) {
-	delay, failing := time.Duration(0), false
+//
+// table is the Access Gate's route table of this server. A joined Basement
+// server reports from it which applications take a personal address.
+func KeepHomeJoinedStateCurrent(ctx context.Context, root, relay string, table []accessgatetable.Route) {
+	delay, failing, started := time.Duration(0), false, false
 	for {
 		select {
 		case <-ctx.Done():
@@ -565,14 +651,19 @@ func KeepHomeJoinedStateCurrent(ctx context.Context, root, relay string) {
 		read, cancel := context.WithTimeout(ctx, 20*time.Second)
 		var err error
 		if relay == "" {
-			err = RefreshHomeJoinedState(read, root, time.Now())
+			if !started {
+				keepHomeJoinedStateAge(root, true)
+			}
+			started = true
+			err = reportHomeJoinedState(read, root, table, time.Now())
+			keepHomeJoinedStateAge(root, false)
 		} else {
 			err = refreshHomeJoinedStateByRelay(read, root, relay)
 		}
 		cancel()
 		switch {
 		case err != nil && !failing:
-			slog.Warn("the Authority's verification state was not read; issued credentials stay valid to their lifetime, new browser sessions fail closed", "error", err)
+			slog.Warn("the Authority's verification state was not read; issued credentials stay valid to their lifetime, new browser sessions fail closed, personal app addresses end within the hour", "error", err)
 			failing = true
 		case err == nil && failing:
 			slog.Info("the Authority's verification state is current again")
@@ -599,7 +690,7 @@ func refreshHomeJoinedStateByRelay(ctx context.Context, root, relay string) erro
 	if err != nil {
 		return err
 	}
-	err = readHomeJoinedState(ctx, root, bundle, homeJoinedStateRelayClient, relay, time.Now())
+	err = readHomeJoinedState(ctx, root, bundle, homeJoinedStateRelayClient, relay, nil, time.Now())
 	if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
 		return err
 	}

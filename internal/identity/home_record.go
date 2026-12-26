@@ -68,12 +68,14 @@ var homeRecordState = []string{
 // unless it is named here: a forgotten key would show only after the loss.
 var homeRecordLeftOut = []string{
 	// Open sessions, pending and used approvals. People sign in again.
-	homeBrowserSessionKeyPath, homeDBSCStatePath, homeAppOIDCSessionsFile, homeAppPassesFile,
+	homeBrowserSessionKeyPath, homeDBSCStatePath, homeAppOIDCSessionsFile, homeAppHostsFile, homeJoinedAppAddressesFile, homeJoinedAppRoutesFile, homeAppPassesFile,
 	homeStepUpRequestsDir, homeStepUpConsumedDir, albumReadDir, ".stackkit/custody/owner-step-up-consumed",
 	".stackkit/custody/federation-control/actions", ".stackkit/custody/federation-control/nonces",
 	// Bound to this server or to the devices signed in to it.
 	homeAgentLinkPath, homePushSubscriptionsPath, homePushDeliveredPath, ".stackkit/custody/home-verifier/pocketid-device-client",
 	".stackkit/custody/recovery/paused-runtime.json", ".stackkit/custody/backups",
+	// kombify Me's tunnel for the sign-in name; a new server gets its own.
+	".stackkit/custody/remote-reach/signin",
 }
 
 // homeRecordBackupFiles is all the record takes from the backup custody: the key

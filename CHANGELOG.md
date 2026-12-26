@@ -1,8 +1,46 @@
 # Changelog
 
+- Improved: the Pocket ID device sign-in client (`stackkit-home-device`) now registers and converges its `launchURL` to the Home Hub (`https://<base>/`, updated on domain migration unless customized), giving the owner a direct return link from Pocket ID's My Apps view after passkey enrollment (platform-zfxjx0.13).
+- Added: an own application can run an image built on the server itself (`local-build/<name>@sha256:<64 hex>`). StackKits never looks it up in a registry or pulls it: it checks that the local container engine holds exactly that image ID and refuses with `local_build_image_missing` or `local_build_image_digest_mismatch` otherwise. Such an image starts only on the managed own-application firewall bridge, without outbound Internet and with a non-empty allowlist of pinned private (RFC1918) addresses (D-2026-12-25-10, WP-7B). The own-application contract admits these images once the local-build contract lands.
+- Added: StackKits runs the kombify connector of a server as a managed service on Basement Kit and Cloud Kit. It is off until the owner pairs the server with `sudo stackkit connector pair` and pastes the pairing at a hidden prompt; the one-time token is stored nowhere. `stackkit connector enable`, `disable`, `status` and `remove` control it, and `stackkit remove` deletes the service. The connector starts only when it matches the digest in the signed Homelab Guard release that carries it, so a server without that release has none.
+- Fixed: a command that needs the Owner's approval and runs through `sudo`, for example `sudo stackkit identity join approve` on a home an ordinary account set up, now shows its request in the Hub and goes on after the approval. Before, the Hub could not read the request and the command gave up after five minutes. (platform-u5mmt7).
+- Added: a `homelab.own-application/v2` document can run an image built on the server itself instead of one pulled from a registry (D-2026-12-25-10). `localBuild` pins the exact image digest and the digest of the reviewed build context, and the image is named `local-build/<name>@sha256:...`. Such an application runs isolated: outbound Internet stays off unless the owner names an elevation (`localBuild.outboundApprovalRef`), it needs a non-empty egress allowlist of private (RFC1918) IPv4 targets on its managed firewall, and explicit memory and CPU caps. Registry images are unchanged. The node does not yet run a local build: the registry importer refuses the `local-build` reference, so execution fails closed until the local build importer lands.
+- Added: a homelab on its own domain is usable from outside like one at a kombify.me address: open the applications, sign in for the first time, add a device, use a phone app's personal address. `sudo stackkit reach enable --owner-token-file <file>` connects the owner's own Cloudflare tunnel for the applications and, beside it, kombify Me's tunnel for the sign-in name alone. That connector is on a network of its own, where only a door for the sign-in name answers, so no other rule of that tunnel leads anywhere. The command registers the homelab with kombify Me when needed (one confirmation mail, no account), opens the applications by the same rules as at a kombify.me address, applies them and prints the two entries the owner's Cloudflare account needs. `stackkit reach status` says which part does not work, and `sudo stackkit reach enable` without a source starts what is missing. A homelab that runs a tunnel of its own already keeps it and its applications unchanged until the owner runs that command. The domain has to be in the owner's Cloudflare account, and a domain below its zone also needs a paid Cloudflare certificate.
+- Fixed: `stackkit reach disable` always closes the way in. It deletes the tokens and stops the connectors also when the records in custody are damaged or Docker Compose fails, ends a `reach enable` that is running, and can be repeated until kombify Me confirmed its tunnel gone; before, a second run no longer asked. When another command holds on to the connectors for a minute, it stops them all the same, but fails and does not call the way in closed. `stackkit reach status` no longer says "off" while a connector or token is still there.
+- Fixed: after `stackkit reach disable` the homelab no longer counts as reached from outside: `stackkit verify` on a Modern Homelab says that it is switched off, an own application installed then answers at home only, and `stackkit apply` no longer refuses the applications that are open away from home. A kombify Me registration counts only for the address it was made for.
+- Changed: `stackkit reach enable --owner-token-file` takes only a plain file of at most 64 KiB that holds a real tunnel token, checks it before it changes anything, also finds it in `--token=<token>`, and warns when other accounts can read the file.
+- Changed: the optional Workbench host in Dev (`workbench-host`) starts from the public archive and needs no credential. Its launcher downloads `kombify-workbench-host-cloud-0.8.16-linux-x64.tar.gz` from the public release `workbench-host-cloud-v0.8.16` of `kombifyio/Workbench-Desktop`, checks it against the pinned SHA256 `c0b389aec8289c9e4387060bba65d3d940f1e4913ca355ed79a3c8478dd07c92` and starts the host with `kombify serve`. Before, it read the 0.3.4 archive from a private release with a release read token and started `t3 serve`, so a server without that token could not start it. Not proven: this pin has not been started in a container, so the start, the health check and Connect enrolment are unproven and M13 acceptance stays pending. The release's own note says that installed acceptance is pending and that independent binary signatures are not configured; the SHA256 proves the bytes, not the publisher. Host 0.8.16 keeps its data under `$HOME/.kombify/workbench-host-cloud`, which is `/var/lib/workbench-host/home/.kombify/workbench-host-cloud` on the persistent volume. Whether it finds what a 0.3.4 host stored is unverified, so a server that ran 0.3.4 may need a new Connect enrolment.
+- Removed: `stackkit setup workbench-host-release` and the `release-token` secret slot of the Workbench host. A StackSpec that still names the slot (`workloads.dev-workbench.secretRefs.release-token`) keeps working: `stackkit generate` and `stackkit apply` resolve it without the slot, leave the stored file as it is and create no custody for the slot. A token that was imported earlier stays in the server's local custody. No workload reads it any more and StackKits does not delete it: it is an orphan the person may delete, and the token can be revoked at GitHub.
+- Fixed: on a two-server homelab, each server's access manifest (`stackkit.access-manifest/v3`) now lists only the modules and application services actually applied on that server, so the dashboard no longer displays every application under both servers (platform-zfxjx0.13).
+- Improved: `stackkit reach enable --kombify-me` now returns immediately when the reach connector is already installed for the exact same `kombify.me` base and compose/image pin and its newest health probe reports connected, avoiding redundant tunnel-token rotation and container recreation on additive rollouts (platform-zfxjx0.13).
+- Fixed: `stackkit apply` without root on a Linux home server now refuses before changing anything with actionable reason `root_required` and instructs the owner to run `sudo stackkit apply`, and the identity signer's root guard carries the same actionable reason instead of falling back to `unknown_failure` / `executor_failed` (kombify-StackKits-vyx1).
+- Improved: the managed Home Assistant brings kombify 0.1.3. The first answer of the Companion in a new conversation comes sooner, because the Companion gets ready while the person is still speaking (platform-hmb0lz).
+- Fixed: a homelab whose stored description a newer StackKits release refuses can still start, stop and restart its services and read their logs. Service commands now fall back to the last owner-signed Apply retained on the server — matching backup custody without authorizing an Apply (platform-nmrmy6).
+- Fixed: opening the password vault from the Hub's Reach ("Ways to your services") section now goes straight to Vaultwarden's passkey SSO entry page instead of the email prompt, and the Hub's kombify-account launch flow preserves the target URL fragment (`#/...`) through sign-in completion (platform-7rni.10.116).
+- Added: `stackkit migrate --to-v2alpha2` converts any stored `stackkit/v2alpha1` StackSpec (single-server Basement Kit, Cloud Kit, multi-server Modern Homelab with HA and bridge publications, managed Wiki / DokuWiki, own platform/capability providers, custom domains, BYO servers, and standalone homes without added apps) to canonical `stackkit/v2alpha2` with `--dry-run`, `--output`, `--spec-output`, `--inventory`, and atomic `--in-place` replacement backed up under `.stackkit/migration-backups`. Before writing, it verifies CUE validation under `stackkit/v2alpha2` and normalized plan equivalence, failing closed on any lossy or invalid conversion while keeping existing `stackkit/v2alpha1` reading intact (kombify-StackKits-tjwj.3.3).
+- Fixed: the final setup step of `stackkit apply` no longer pegs one CPU core in silence for minutes. Applied authority verification is now reused across the backup-baseline and per-workload owner-setup post-hooks (re-verifying StackSpec, Inventory, manifest, receipts, closed artifact tree, and signed Apply custody under lock without recompiling CUE `1 + 2N` times), redundant `preflightV2` re-resolution is skipped on failed served-spec paths, and post-hooks emit progress updates as each workload completes (platform-lzacg5).
+- Fixed: a homelab used only at home without explicit upstream DNS servers no longer cuts phones and other LAN devices off from the internet. Non-Full-Local homes now default their LAN Unbound resolver to forward external queries (`forward-first: yes` with `1.1.1.1` and `8.8.8.8`, or `network.dns.servers` when configured), and existing pre-upstream homes migrate cleanly on `stackkit init`, `apply`, or `upgrade` (preserving any custom `network.dns.servers` declared in `stack-spec.yaml`) while Full Local homes retain strict air-gapped refusal (platform-7rni.10.126).
+- Fixed: `stackkit host security verify` no longer reports a home's own router, LAN DNS, and enrollment listeners (`443`, `80`, `53`, `9443`) as undeclared listeners when run in an applied workspace without `--resolved-plan`; it now auto-discovers only the workspace's verified applied plan during `verify` while keeping `host security repair` strictly explicit unless `--resolved-plan` or `--declared-port` is passed (platform-7rni.10.126).
+- Changed: Gitea is updated from `1.27.3-rootless` to `28.5.0-rootless` to pick up upstream security fixes. **Note:** upgrading Gitea from `1.27.x` to `28.5.0` migrates its database schema one way; take a backup before upgrading (platform-7rni.10.126).
+- Fixed: a person opens Files and is in also when Coolify manages it, at home and away, the owner and every household member with a Files account. Until now Cloudreve asked for an email address and a password there. A homelab that already runs gets it with its next `stackkit apply`. The homelab hands a kept Files password only to an address on the network its own container is attached to, never to a name that leads elsewhere, and deletes the kept passwords when Files is removed from Coolify together with its data (platform-41zuen).
+- Added: the official Home Assistant app for iPhone and Android works away from home. In the Hub a person, household members included, chooses "Phone app" at Smart Home, confirms with the passkey and copies one address into the app; the sign-in there is the homelab passkey, by a code the app shows. The address is a random host name of its own for this person and device. It is no key: the Access Gate checks device, account and household groups on every request, opens the sign-in pages for 15 minutes only, and Home Assistant accepts under that name only tokens, sign-ins and webhook addresses of the person it belongs to. A Home Assistant account with a password that is not linked to a passkey sign-in works at the normal address only. Removing the address, the device or the person ends it at once for every new request (platform-41zuen).
+- Added: the phone and desktop apps of Immich, Jellyfin, Nextcloud, Audiobookshelf, Paperless, Navidrome and the vault also work with an application on a joined server of the home. In the Hub a person, household members included, now sees that application with its address, chooses "Phone app", confirms with the passkey and copies one address into the app, as for an application on the home server; it starts to work within 30 seconds and nobody has to approve anything. Both servers need this release. The address belongs to one person, one device and one application and is renewed by use. Removing the address, the device or the person, or taking an application away from a person with `stackkit user apps`, ends it there normally within 15 seconds, a group changed in Pocket ID itself within 80. Removing the server ends all its addresses, and none comes back when it joins again. A server that joins again without having been removed keeps them if it proves to be the same one. Without contact to the home server a joined server accepts such addresses for at most one hour, and none while it cannot note how old its last contact is. It holds no address itself, only check values of its own ones, and can neither make nor prolong one of another server (platform-41zuen).
+- Fixed: a joined server can no longer be replaced unseen. When the approval of a join would replace a server that is still part of the homelab, the command and the Hub now name that server and say whether the new one proved to be the same and whether phone apps have to be set up again. A server on an earlier release can still join again (platform-41zuen).
+- Fixed: a request to join can no longer use the name of a Cloud server that was removed or has not joined yet (platform-41zuen).
+- Changed: an application taken away from or given to a person with `stackkit user apps` reaches the applications at once and not with the next look a minute later (platform-41zuen).
+- Fixed: the codes of Home Assistant's device sign-in come from a secure source and are never given out twice at a time, ended sign-ins are dropped, and the number of open ones is limited. Before, a code could lead to somebody else's sign-in when very many were open (platform-41zuen).
+- Fixed: opening the bare Hub address (`base.<home>/`) in a browser now routes directly to the Homelab Hub (`/device/`) so owners and household members see their installed applications instead of the bare fallback page, and connecting a device at home continues seamlessly from the single "Connect with my passkey" action into the home-network presence check without requiring a separate "Connect at home" step while keeping away-from-home confirmation fail-closed (platform-7rni.10.121).
+- Fixed: on the Home server of a Modern Homelab, automatic post-Apply application owner setup, `stackkit setup <workload> --owner-approve`, and `stackkit retry-appsetup` now run for workloads placed at Home (such as Files and Photos) instead of failing with `modern_lifecycle_unsupported`, so the owner is signed in with the single passkey after initial setup and after adding an application while keeping Cloud members, Home Assistant connector setup, and other Modern lifecycle commands closed by default (platform-zfxjx0.12).
+- Added: the Owner sees the admin login of the password vault in the Homelab Hub, at home and away. The vault's admin page opened from anywhere but asked for a token that was only on the server. "Show admin login" at the vault asks for the passkey and shows the token once, with a button to copy it. It leaves the server encrypted to that one browser, and the Owner's other devices get a notice (platform-8nczeh).
+- Fixed: the Windows client and the Homelab service are built, signed and published only from a commit on `main`, whichever delivery profile starts them, and the Guard release reuses the files of an existing release only after their signatures check against the pinned release signer. Before, another profile could sign a commit that was not on `main` with the company certificate, the Homelab service ran a script of such a commit with the company secrets, and a release that already held files was signed over without looking at their signatures (platform-7rni.10.106).
+- Fixed: removing a homelab or its core workload now stops, disables, and deletes the workspace-owned host identity signer (`stackkit-identity-signer.service`) and local backup systemd timer/service units, and the Home Hub application list now includes applications placed on the joined Cloud server (platform-zfxjx0.13).
+- Fixed: `stackkit upgrade` now prints named phase updates—including an explicit notice before applications stop for the pre-upgrade snapshot—and a periodic progress heartbeat in human mode (staying silent in `--json` and `--quiet` modes) instead of remaining silent for 20+ minutes while applications stop and restart (kombify-StackKits-rnkzt).
+- Fixed: `stackkit use-cases observe-release <slug>` resolves added applications of multi-app use cases (such as `media-music` or `documents`) through `SelectedApplicationWorkloads`, matching `upgrade` and `inspect-update` during automatic update recovery (platform-boxllx).
 - Fixed: an update of StackKits works again after Homelab updated its Guard on the server. A homelab records the checksum of the Guard's operations program, and each update of the Guard replaces that program. The update of StackKits still ran with the old checksum: it stopped while installing with "executable digest does not match Inventory", could not go back, and left the homelab unfinished. `stackkit upgrade`, its `--recover`, with and without `--forward`, and the settlement in `stackkit backup run` now take that checksum, and nothing else, from the homelab's current Inventory, and only for the same connection, server and program path. A homelab that such an update left unfinished completes with the next approved update, which keeps its data. Where the program does not match, the commands refuse before they stop or change anything. Backups, `stackkit plan` and `stackkit apply` go on after an update of the Guard without a new `stackkit generate` (platform-7rni.10.99.3).
 - Fixed: on a Cloud Kit homelab with a managed `kombify.me` address, custom domains added beside it (`routes.<id>.addresses`) now obtain ACME HTTPS certificates for both application routers and Access Gate launch routers while the `kombify.me` hosts continue using the delivered Origin CA certificate (platform-do1401).
 - Fixed: a homelab whose upgrade was interrupted, for example by a power cut, has its nightly backup again. Until now every backup refused until somebody ran the next command. `stackkit backup run`, also the nightly one, now settles such an upgrade first when nothing works on it any more. When it stopped before it began to install the new release, the homelab goes back to where it was; only the previous release ever ran. When the installation had begun, the backup finishes it with the release the owner approved, because going back would discard what was written since. When that release does not pass its checks, the homelab stays as it is, and the backup refuses and names the commands to choose from. The limits are those of an interrupted repair: one try per upgrade, within seven days of its last step. A try is no longer used up while Docker does not answer yet, as right after a power cut. `changeReturn` in the JSON result and `stackkit backup schedule status` name a finished upgrade with `finishedAt` and `finishedRelease`. An upgrade whose return to the earlier data had begun is not touched (platform-7rni.10.99.10).
+- Fixed: an agent the owner allows to look at a server or repair it gets its sign-in there. On a server managed by Homelab both logins were withheld, because they started a `stackkit` command that is not installed there, and no usual server image has the two small packages the sandbox for looking needs. `stackkit host ssh apply` now uses the command Homelab keeps on the server, installs `bubblewrap` and `busybox-static` and allows the sandbox where AppArmor blocks it. Proven on Ubuntu 24.04 and Debian 13 (platform-7rni.10.101.5).
+- Fixed: a server starts again after StackKits installed a package on it for Homelab. The installation ran where the drivers of the server are hidden; a package that rebuilds the start image, or an unfinished system update it completed, left one without drivers, and the server did not come back after a restart. Every installation that Homelab starts on a server now runs on its own beside the command (platform-7rni.10.101.5).
 - Fixed: on a managed homelab with a kombify.me address, applications with their own sign-in reach the homelab's sign-in again. The vault's "Use single sign-on" ended on a page with "Failed to discover OpenID provider", and photos, documents, files and media ask for the sign-in the same way. These applications talk to the router inside the server, which shows the certificate Cloudflare trusts there, and nobody had told them to trust it. A homelab that already runs gets this with its next `stackkit generate` and `stackkit apply` (platform-7rni.10.99.9).
 - Added: the phone and desktop apps of the applications open with one address, at home and away. In the Homelab Hub a person chooses "Phone app" next to an application, confirms with the passkey and copies the address into the app: Immich, Jellyfin, Nextcloud, Audiobookshelf, the Bitwarden apps, Paperless Mobile and the Subsonic apps for Navidrome. It is the same for the Owner and for invited household members, and nothing has to be switched on. Immich uploads photos from anywhere, also in the background; until now it needed a request header typed by hand and opened at home only. An address belongs to one person, one device and one application, opens no administration, and ends with the person, the device or a tap on "Revoke". It no longer runs out after 30 days while the app is in use; that repairs the Bitwarden apps too. Which other apps cannot use such an address, and why, is in the identity guide (platform-41zuen).
 - Fixed: an application can be updated when its use case has several, for example Jellyfin and Navidrome in Media, or Files with a document archive. `stackkit use-cases upgrade` refused with "the use case selects no single application with a release choice", for each of them. The use case now names its main application, and an added one is named by itself: `stackkit use-cases upgrade media-music --to …` (platform-boxllx).
@@ -847,6 +885,214 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.71.8 (2026-12-26)
+
+### Changed
+
+* **stackkits:** reuse converged Apply authority in post-hooks without re-compiling CUE and fix Modern Homelab follow-up
+
+## 0.71.7 (2026-12-26)
+
+### Fixed
+
+* **release:** refresh the advisory feed while Homelab runs a newer pre-release; v0.70.8 is recommended
+
+## 0.71.6 (2026-12-26)
+
+### Fixed
+
+* **identity:** converge SkipConsent on joined-server TinyAuth clients during Authority Apply
+* **localization:** add homelab-client owning metadata, measured layout budgets and beta catalog fixes
+
+## 0.71.5 (2026-12-26)
+
+### Fixed
+
+* **homelab:** keep the body of a write whose digest the Gateway signed (, supersedes )
+* **stackkits:** classify all pre-execution servicecontrol errors as EffectNotApplied
+* **stackkits:** wire Standard Mode local executor for offline-recovery and honor --chdir in guard-proof
+
+## 0.71.4 (2026-12-25)
+
+### Added
+
+* **e2e:** record phase timing and bounded readiness retry on public-path second-device probe
+* **homelab:** support local-build MCP bundles, align outbound approval ref, and wire bundle routes (WP-7B)
+* **ownapplication:** local-build digest admission and Tier 4 MCP container bundle lifecycle (WP-7B)
+* **ownapplication:** local-build node image importer with pinned local digest and firewall confinement (WP-7B)
+* **stackkits:** advance Beta use-case evidence for photos, media, files, and ai
+* **stackkits:** the kombify connector is a managed service, off until the owner pairs the server
+* **stackkits:** wire guardproof packages and ReverseUnhealthyUpdate into CLI
+
+### Fixed
+
+* **homelab,identity:** guide owner back after Pocket ID passkey setup and set Home Hub launchURL
+* **identity:** an approval asked for through sudo reaches the Hub
+
+## 0.71.3 (2026-12-25)
+
+### Added
+
+* **homelab:** enforce Pro 200 GB / 500 GB remote-copy storage cap
+
+## 0.71.2 (2026-12-25)
+
+### Added
+
+* **access:** phone apps reach applications on a joined server, and no server takes another's place unseen
+
+## 0.71.1 (2026-12-25)
+
+### Added
+
+* **reach:** a homelab on its own domain is usable from outside
+* **stackkits:** the Workbench host starts from the public archive, without a release token
+
+### Fixed
+
+* **homelab:** paginate agent SSH receipts, harden command/JSON redaction, drop dead fallback
+
+## 0.71.0 (2026-12-25)
+
+### Added
+
+* a person uses and looks after their homelab from anywhere, and homes that already run get it
+* **access:** the Home Assistant app works away from home under an address of its own
+* **access:** the password vault opens away from home
+* **access:** the phone app of a service opens with one address, at home and away
+* **auth:** only Homelab's own key opens StackKits internal actions
+* **home-assistant:** the managed Home Assistant brings kombify 0.1.3
+* **home-assistant:** voice devices on the home network play spoken answers from the managed Home Assistant
+* **homelab,stackkits:** allow additional custom domains beside a set-up homelab primary address
+* **homelab:** a home finishes its way back after a power cut by itself
+* **homelab:** a Modern Homelab gets its kombify.me address by itself
+* **homelab:** an agent's SSH command runs exactly as its receipt shows it, or not at all
+* **homelab:** the Windows program is Homelab Runtime everywhere, with its own setup and sign-in page
+* **hub:** the Owner sees the vault's admin login after a passkey confirmation
+* **owner:** a home-only homelab gets access on the go later, with the same passkey
+* **photos:** the paired host gets this server's Immich address and a key for household counts
+* **reach:** a homelab enrolls at kombify Me under a kombify account
+* **setup:** the page that sets up a further device speaks seven languages
+* **stackkits,homelab:** add fail-closed v2alpha1 to v2alpha2 StackSpec migration
+
+### Fixed
+
+* a restored home finds its setup file and a Modern Home starts without the Guard program
+* **apply:** an optional part of an application can be switched off again
+* **apps:** the five applications of a homelab work from installation to removal
+* **backup:** a failed restore drill no longer blocks backups, and both servers of a Modern Homelab can drill
+* **backup:** a homelab with Home Assistant has its backup and gets it back
+* **backup:** a nightly backup first takes back a repair that was cut off
+* **backup:** a nightly backup settles an interrupted upgrade once
+* **ci:** the daily adoption step may read pull requests
+* **cli:** refuse non-root Linux stackkit apply with actionable root_required guidance before host changes
+* **cli:** report named upgrade steps, pre-stop snapshot notices, and periodic progress during stackkit upgrade
+* **docs:** the public export passes again
+* **drift:** the host check knows which server of a Modern Homelab it runs on
+* **files:** Files opens in the reader's language instead of English
+* **files:** Files under Coolify opens without a second sign-in, and kept passwords stay on the core network
+* **guard:** the signed runtime tree carries the home connector again, built from a pinned commit
+* **home-assistant:** the managed Home Assistant no longer switches a relay that is called a door, gate or lock
+* **home-assistant:** the managed Home Assistant stays reachable after its first five minutes
+* **homelab,identity:** keep Step 5 on profile choice, close Vaultwarden SSO gaps, and fix accountless Vault/checked copy (, , )
+* **homelab,stackkits:** exclude 198.18.0.0/15 link IPs from server inventory and scope Modern access.json per node
+* **homelab:** a home opens right after the set-up, and use cases can be added again after a failed change
+* **homelab:** a Modern Homelab can be deleted, Home signs each removal on the Cloud server
+* **homelab:** faults a fresh hosted home on the go showed
+* **homelab:** run the full Postgres tenant-isolation suite and refresh the release lock
+* **home:** nobody takes over an unlinked Photos account by changing their own mail address
+* **hostsecurity:** an agent's SSH sign-in works on managed servers, and packages install outside Homelab's executor
+* **identity:** a lost recovery answer no longer costs the recovery code
+* **identity:** a person signs in to their own home from outside
+* **identity:** a setup cut off after the sign-in part can be finished
+* **identity:** a stolen device can no longer lock the Owner out by removing the others
+* **identity:** give no hosted home the sign-in key of the Homelab image
+* **identity:** keep the sign-in address a homelab serves, whatever setup arrives
+* **identity:** the apps of a managed home trust its sign-in
+* **identity:** the Hub speaks the reader's language in errors and approvals
+* **identity:** two Hub errors say what helps again
+* **installer:** no success without a backup
+* **lifecycle:** a failed release returns with its data, a long repair finishes, and an interrupted one has a way out
+* **lifecycle:** an update sets the applications up, and sudo leaves the homelab folder to its owner (, )
+* **modern-homelab:** enable Home server application owner setup for single-passkey sign-in
+* **reach:** clear way-back switchedOff, branch home-only wording, and name active local backup lock
+* **release:** enforce main-only source and signature verification in release workflows
+* **release:** the public documentation links only to pages that are public
+* **release:** the public stackkit command reaches no private package again
+* **remove:** a Cloud server removes its own core, also after Home ended its access
+* **restore:** a restored home carries the retired compose target to opentofu
+* **stackkits,homelab:** redirect bare Hub root, unify at-home passkey connect, humanize setup errors, and recommend Basement Kit for own servers (, )
+* **stackkits,homelab:** retained Apply service fallback and not_applied privileged-route settlement
+* **stackkits:** remove host systemd units on stackkit remove and list joined Cloud apps in Home Hub
+* the first StackKits commands say what is missing, sudo is asked again, the device page speaks every language
+* **upgrade,guard:** refresh Guard executable digest across upgrades and recovery
+* **upgrade:** a return asks before it discards new data, and always finishes
+* **use-cases,homelab:** enable automatic updates and observe-release for multi-app use cases
+* **use-cases:** app updates render on managed homes, prepare before they stop the app, and bring it back
+* **use-cases:** one application of a use case with several can be updated
+* **vault:** the Owner opens the vault with the passkey in every homelab
+
+### Changed
+
+* **deploy:** move Guard wait off heavy slot and optimize Homelab Dockerfile
+* **release:** a public release builds and publishes on own runners, Windows only signs
+* **stackkits,homelab:** eliminate repeated CUE compiles in final setup and fix LAN DNS, host security, Gitea 28.5.0, and encryption key checks (, )
+* **stackkits,homelab:** skip redundant reach connector recreate and Origin CA force-rotation on additive rollouts
+
+
+
+## 0.70.19 (2026-12-25)
+
+### Added
+
+* **access:** the Home Assistant app works away from home under an address of its own
+
+### Fixed
+
+* **cli:** refuse non-root Linux stackkit apply with actionable root_required guidance before host changes
+* **docs:** the public export passes again
+* **homelab,stackkits:** exclude 198.18.0.0/15 link IPs from server inventory and scope Modern access.json per node
+* **hostsecurity:** an agent's SSH sign-in works on managed servers, and packages install outside Homelab's executor
+
+### Changed
+
+* **deploy:** move Guard wait off heavy slot and optimize Homelab Dockerfile
+
+## 0.70.18 (2026-12-25)
+
+### Added
+
+* **stackkits,homelab:** add fail-closed v2alpha1 to v2alpha2 StackSpec migration
+
+### Fixed
+
+* **files:** Files opens in the reader's language instead of English
+* **files:** Files under Coolify opens without a second sign-in, and kept passwords stay on the core network
+* **home:** nobody takes over an unlinked Photos account by changing their own mail address
+* **identity:** a lost recovery answer no longer costs the recovery code
+* **identity:** a stolen device can no longer lock the Owner out by removing the others
+* **identity:** the Hub speaks the reader's language in errors and approvals
+* **identity:** two Hub errors say what helps again
+* **modern-homelab:** enable Home server application owner setup for single-passkey sign-in
+* **stackkits,homelab:** redirect bare Hub root, unify at-home passkey connect, humanize setup errors, and recommend Basement Kit for own servers (, )
+
+### Changed
+
+* **stackkits,homelab:** eliminate repeated CUE compiles in final setup and fix LAN DNS, host security, Gitea 28.5.0, and encryption key checks (, )
+
+## 0.70.17 (2026-12-25)
+
+### Added
+
+* **photos:** the paired host gets this server's Immich address and a key for household counts
+
+### Fixed
+
+* **cli:** report named upgrade steps, pre-stop snapshot notices, and periodic progress during stackkit upgrade
+* **release:** enforce main-only source and signature verification in release workflows
+* **stackkits:** remove host systemd units on stackkit remove and list joined Cloud apps in Home Hub
+* **use-cases,homelab:** enable automatic updates and observe-release for multi-app use cases
 
 ## 0.70.16 (2026-12-25)
 

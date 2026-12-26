@@ -121,7 +121,7 @@ func publishCloudServerNames(ctx context.Context, root string, canonicalPlan []b
 // homeMeClient is kombify Me's client of a home at its own kombify.me address.
 func homeMeClient(root string) (mereach.Client, bool) {
 	domain, _, err := localevidence.BasementLANDNSSite(root)
-	if err != nil || !homeReachedFromOutside(root, domain) {
+	if err != nil || !homeAtRegisteredAddress(root, domain) {
 		return mereach.Client{}, false
 	}
 	registration, err := mereach.LoadRegistration(root)

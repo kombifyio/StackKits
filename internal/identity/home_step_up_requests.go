@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sort"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
 // Owner step-up requests carry a console action that changes identity custody
@@ -49,7 +51,9 @@ type HomeOwnerStepUpRequest struct {
 
 // RequestHomeOwnerStepUp records a console action for the Owner's approval.
 func RequestHomeOwnerStepUp(root string, action HomeStepUpAction, summary string, now time.Time) (HomeOwnerStepUpRequest, error) {
-	if !validHomeStepUpClass(action.Class) || !validHomeDigest(action.Digest) || summary == "" || len(summary) > 200 {
+	// The vault's admin login is asked for in the Hub alone: its challenge names a
+	// browser key, which no request may choose for the Owner.
+	if !validHomeStepUpClass(action.Class) || action.Class == HomeStepUpVaultAdminLogin || !validHomeDigest(action.Digest) || summary == "" || len(summary) > homeStepUpTextMax {
 		return HomeOwnerStepUpRequest{}, ErrHomeStepUpDenied
 	}
 	if _, err := loadCurrentHomeTrust(root, now); err != nil {
@@ -72,7 +76,13 @@ func RequestHomeOwnerStepUp(root string, action HomeStepUpAction, summary string
 	if err != nil {
 		return HomeOwnerStepUpRequest{}, err
 	}
-	return request, writeHomePrivate(root, homeStepUpRequestsDir+"/"+id+".json", raw, true)
+	if err := writeHomePrivate(root, homeStepUpRequestsDir+"/"+id+".json", raw, true); err != nil {
+		return HomeOwnerStepUpRequest{}, err
+	}
+	// Through sudo the request, and the folder on its first use, are root's. The
+	// server that shows and answers it runs as the owner of the workspace, and the
+	// command hands its files over only when it ends, after the answer.
+	return request, localevidence.HandCoreCustodyToWorkspaceOwner(root, homeStepUpRequestsDir)
 }
 
 // AwaitHomeOwnerStepUp waits until the Owner delivered a step-up for request
@@ -207,7 +217,7 @@ func registerHomeStepUpRequestRoutes(mux *http.ServeMux, root string) {
 		}
 		// Only a sign-in the console will accept answers the request. Anything
 		// else leaves it open, so nothing can use up the Owner's approval.
-		if _, err := checkHomeStepUp(root, request.Action, HomeStepUpApprover{Account: actor.Account}, request.Challenge, body.StepUp, time.Now().UTC()); err != nil {
+		if _, err := checkHomeStepUp(root, request.Action, HomeStepUpApprover{Account: actor.Account}, request.Challenge, body.StepUp, time.Now().UTC()); err != nil || request.Action.Class == HomeStepUpVaultAdminLogin {
 			denyHomeIdentity(w, http.StatusForbidden, "step_up_required", false)
 			return
 		}

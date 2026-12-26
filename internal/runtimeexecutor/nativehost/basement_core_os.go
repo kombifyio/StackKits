@@ -180,6 +180,15 @@ func (o *osBasementCoreOperations) prepareSignInZones(ctx context.Context, defin
 	if err != nil {
 		return fmt.Errorf("install the LAN sign-in names: %w", err)
 	}
+	upstream, err := legacyBasementLANDNSUpstream(o.workspaceRoot)
+	if err != nil {
+		return fmt.Errorf("read LAN DNS upstream forwarders from stack spec: %w", err)
+	}
+	upstreamMigrated, err := localevidence.EnsureLegacyBasementLANDNSUpstream(o.workspaceRoot, upstream)
+	if err != nil {
+		return fmt.Errorf("migrate legacy LAN DNS upstream forwarders: %w", err)
+	}
+	changed = changed || upstreamMigrated
 	// The signer already runs: root just rewrote runtime custody it reads.
 	if err := handCoreCustodyToWorkspaceOwner(o.workspaceRoot); err != nil {
 		return err
@@ -202,6 +211,49 @@ func tinyAuthZoneCustodyClients(clients []architecturev2renderer.TinyAuthZoneCli
 		result = append(result, localevidence.TinyAuthZoneClient{SecretFile: client.SecretFile, ClientID: client.ClientID, CallbackURL: client.CallbackURL})
 	}
 	return result
+}
+
+// legacyBasementLANDNSUpstream returns the upstream DNS servers declared by
+// the workspace's StackSpec (network.dns.servers) when present, falling back
+// to DefaultLANDNSUpstream only when the spec declares none. This ensures an
+// older non-FullLocal home with its own resolver (e.g. Pi-hole or ISP/corporate
+// DNS) keeps that resolver on apply/upgrade instead of being rewritten to public
+// defaults.
+func legacyBasementLANDNSUpstream(workspaceRoot string) ([]string, error) {
+	held, err := confinedfs.Open(workspaceRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = held.Close() }()
+	tx, err := held.BeginTransaction()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Close() }()
+	for _, name := range []string{"stack-spec.yaml", "stack-spec.yml"} {
+		raw, _, err := tx.ReadStable(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		var doc struct {
+			Network struct {
+				DNS struct {
+					Servers []string `yaml:"servers"`
+				} `yaml:"dns"`
+			} `yaml:"network"`
+		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return nil, fmt.Errorf("parse %s: %w", name, err)
+		}
+		if len(doc.Network.DNS.Servers) > 0 {
+			return doc.Network.DNS.Servers, nil
+		}
+		return localevidence.DefaultLANDNSUpstream(), nil
+	}
+	return localevidence.DefaultLANDNSUpstream(), nil
 }
 
 // prepareApply runs the steps that must precede the Compose project: the
@@ -279,6 +331,9 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 	if err := identity.RecordHomeAddressHistory(o.workspaceRoot); err != nil {
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the addresses of the homelab for its device page: %w", err)
 	}
+	if err := identity.RecordHomeJoinedHubApps(o.workspaceRoot); err != nil {
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record joined Cloud applications for the Homelab Hub: %w", err)
+	}
 	if !basementCoreJoined(o.workspaceRoot) {
 		definition, err := (&osNativeComposeRuntime{workspaceRoot: o.workspaceRoot}).readComposeDefinition(composePath)
 		if err != nil {
@@ -289,7 +344,7 @@ func (o *osBasementCoreOperations) completeApplyWithIdentity(
 			zones = append(zones, client.ClientID)
 		}
 		if err := identity.ReconcileHomeJoinedClients(ctx, o.workspaceRoot, zones); err != nil {
-			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("end the sign-in clients of servers that are no longer joined: %w", err)
+			return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("reconcile the sign-in clients of joined servers: %w", err)
 		}
 	}
 	// Owner completion writes custody after prepareApply handed it over. An

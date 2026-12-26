@@ -17,7 +17,8 @@ import (
 const (
 	observeUser          = "stackkit-observe"
 	observeProfile       = "stackkit.observe/v1"
-	observeCLI           = "/usr/local/bin/stackkit"
+	installedCLI         = "/usr/local/bin/stackkit"
+	managedCLI           = "/app/.stackkit/bin/stackkit"
 	observeShell         = "/usr/local/libexec/stackkit-observe"
 	observePrincipalPath = SSHAccessDir + "/observe-principal"
 	observeDropIn        = "/etc/ssh/sshd_config.d/00-stackkit-observe.conf"

@@ -87,7 +87,7 @@ func observeApplicationRelease(ctx context.Context, wd, slug, digest string) rel
 	if err != nil {
 		return unresolved("intent_unavailable")
 	}
-	workloads, err := service.SelectedUseCaseWorkloads(applied.Plan, slug)
+	workloads, err := service.SelectedApplicationWorkloads(applied.Plan, slug)
 	if err != nil {
 		return unresolved("use_case_unavailable")
 	}

@@ -15,14 +15,21 @@ func navidromeWorkload() governedWorkload {
 		release: navidromeRelease, imageRef: navidromeImageRef, imageDigest: navidromeImageDigest, schema: navidromeWorkloadRendererSchema,
 		endpoint: governedWorkloadEndpoint{port: 4533, dataClasses: []string{"personal"}},
 		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "navidrome", navidromeImageRef, navidromeImageDigest, "/ping", 4533) || !sameEnvironment(components[0].Environment, navidromeEnvironment()) ||
-				!sameWorkloadVolumes(components[0].Volumes,
-					selectedPaaSRuntimeVolume{ID: "data", Target: "/data", Class: "persistent", Backup: true},
-					selectedPaaSRuntimeVolume{ID: "library", Target: "/music", Class: "persistent", ReadOnly: true},
-				) {
-				return fail(ErrInvalidPlan, path, "Navidrome runtime graph differs from the closed %s contract", navidromeRelease)
-			}
-			return nil
+			return governedComponentGraph{
+				moduleID: navidromeWorkloadModuleID, name: "Navidrome", release: navidromeRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: "navidrome", Role: "application", Lifecycle: "daemon",
+					Image:       selectedPaaSRuntimeImage{Ref: navidromeImageRef, Digest: navidromeImageDigest},
+					NetworkRefs: []string{"navidrome-internal"},
+					Environment: navidromeEnvironment(),
+					Volumes: []selectedPaaSRuntimeVolume{
+						governedVolume("data", "/data", true),
+						{ID: "library", Target: "/music", Class: "persistent", ReadOnly: true},
+					},
+					Health: selectedPaaSRuntimeHealth{Kind: "http", Path: "/ping", Port: 4533},
+				}},
+			}.validate(components, path)
 		},
 	}.closed().withMediaLibrary()
 }

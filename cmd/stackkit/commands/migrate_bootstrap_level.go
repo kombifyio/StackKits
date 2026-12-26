@@ -40,22 +40,34 @@ type bootstrapLevelMigrationResult struct {
 }
 
 func validateBootstrapLevelMigrationFlags(options *migrateCLIOptions) error {
-	if options.bootstrapLevel && options.adminConsolePolicies {
-		return errors.New("--bootstrap-level and --admin-console-policies are exclusive; run one v2-to-v2 cutover at a time")
+	var activeFlags []string
+	if options.bootstrapLevel {
+		activeFlags = append(activeFlags, "--bootstrap-level")
 	}
-	activeFlag := ""
-	switch {
-	case options.bootstrapLevel:
-		activeFlag = "--bootstrap-level"
-	case options.adminConsolePolicies:
-		activeFlag = "--admin-console-policies"
-	default:
+	if options.adminConsolePolicies {
+		activeFlags = append(activeFlags, "--admin-console-policies")
+	}
+	if options.toV2Alpha2 {
+		activeFlags = append(activeFlags, "--to-v2alpha2")
+	}
+	if len(activeFlags) > 1 {
+		return fmt.Errorf("%s are exclusive; run one v2-to-v2 cutover at a time", strings.Join(activeFlags, " and "))
+	}
+	if options.dryRun && !options.toV2Alpha2 {
+		return errors.New("--dry-run is valid only with --to-v2alpha2")
+	}
+	if len(activeFlags) == 0 {
 		if options.inPlace {
-			return errors.New("--in-place is valid only with --bootstrap-level or --admin-console-policies")
+			return errors.New("--in-place is valid only with --bootstrap-level, --admin-console-policies, or --to-v2alpha2")
 		}
 		return nil
 	}
-	for name, value := range map[string]string{"--target-kit": options.targetKit, "--complete-with": options.completeWith, "--inventory": options.inventoryPath} {
+	activeFlag := activeFlags[0]
+	disallowed := map[string]string{"--target-kit": options.targetKit, "--complete-with": options.completeWith}
+	if !options.toV2Alpha2 {
+		disallowed["--inventory"] = options.inventoryPath
+	}
+	for name, value := range disallowed {
 		if strings.TrimSpace(value) != "" {
 			return fmt.Errorf("%s is a v2-to-v2 cutover and cannot be combined with %s", activeFlag, name)
 		}

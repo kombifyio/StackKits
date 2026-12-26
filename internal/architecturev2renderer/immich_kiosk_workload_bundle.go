@@ -12,14 +12,20 @@ func immichKioskWorkload() governedWorkload {
 		endpoint:    governedWorkloadEndpoint{port: 3000, dataClasses: []string{"personal"}, protocols: []string{"https"}},
 		secretSlots: []string{"immich-api-key"},
 		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "immich-kiosk", immichKioskImageRef, immichKioskImageDigest, "/health", 3000) ||
-				!sameEnvironment(components[0].Environment, map[string]string{"KIOSK_IMMICH_URL": "http://immich-server:2283"}) ||
-				!sameEnvironment(components[0].SecretEnvironment, map[string]string{"KIOSK_IMMICH_API_KEY": "immich-api-key"}) ||
-				validatePeerNetworks(immichKioskWorkloadModuleID, components[0], path) != nil ||
-				!sameWorkloadVolumes(components[0].Volumes, selectedPaaSRuntimeVolume{ID: "config", Target: "/config", Class: "persistent", Backup: true}) {
-				return fail(ErrInvalidPlan, path, "ImmichKiosk runtime graph differs from the closed %s contract", immichKioskRelease)
-			}
-			return nil
+			return governedComponentGraph{
+				moduleID: immichKioskWorkloadModuleID, name: "ImmichKiosk", release: immichKioskRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: "immich-kiosk", Role: "application", Lifecycle: "daemon",
+					Image:             selectedPaaSRuntimeImage{Ref: immichKioskImageRef, Digest: immichKioskImageDigest},
+					NetworkRefs:       []string{"immich-kiosk-internal"},
+					Environment:       map[string]string{"KIOSK_IMMICH_URL": "http://immich-server:2283"},
+					SecretEnvironment: map[string]string{"KIOSK_IMMICH_API_KEY": "immich-api-key"},
+					PeerNetworks:      []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}},
+					Volumes:           []selectedPaaSRuntimeVolume{governedVolume("config", "/config", true)},
+					Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/health", Port: 3000},
+				}},
+			}.validate(components, path)
 		},
 	}.closed()
 }

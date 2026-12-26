@@ -4,8 +4,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"html/template"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -54,6 +56,35 @@ func ApplicationSignInProof(subject string, header http.Header) string {
 	}
 	sum := sha256.Sum256([]byte("stackkit-application-sign-in-v1\x00" + material))
 	return hex.EncodeToString(sum[:])
+}
+
+// ApplicationServer picks the one server a kept account may be sent to from the
+// answers for its name. It lies on a network the gate's server is attached to
+// itself and has at most one address per IP version; two containers answering
+// to one name are refused.
+func ApplicationServer(answers []netip.Addr, attached []netip.Prefix) (netip.Addr, error) {
+	var v4, v6 netip.Addr
+	for _, answer := range answers {
+		answer = answer.Unmap()
+		if answer.IsLoopback() || answer.IsLinkLocalUnicast() || !slices.ContainsFunc(attached, func(network netip.Prefix) bool { return network.Contains(answer) }) {
+			return netip.Addr{}, errors.New("the application's name leads out of the core network")
+		}
+		known := &v6
+		if answer.Is4() {
+			known = &v4
+		}
+		if known.IsValid() && *known != answer {
+			return netip.Addr{}, errors.New("several containers answer to the application's name")
+		}
+		*known = answer
+	}
+	if v4.IsValid() {
+		return v4, nil
+	}
+	if !v6.IsValid() {
+		return netip.Addr{}, errors.New("the application's name has no address")
+	}
+	return v6, nil
 }
 
 // ApplicationSignInCookies are set once the person behind proof is established.

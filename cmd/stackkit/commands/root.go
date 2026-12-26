@@ -260,6 +260,7 @@ func init() {
 	rootCmd.AddCommand(newDeviceCommand())
 	rootCmd.AddCommand(newDriveCommand())
 	rootCmd.AddCommand(newConnectCommand())
+	rootCmd.AddCommand(newConnectorCommand())
 	rootCmd.AddCommand(newVPNCommand())
 	rootCmd.AddCommand(newReachCommand())
 	rootCmd.AddCommand(outputTransactionCmd)

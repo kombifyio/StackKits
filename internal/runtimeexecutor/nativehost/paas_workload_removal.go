@@ -233,6 +233,9 @@ func removePaaSWorkload(ctx context.Context, workspace string, request workloadr
 		if err := deletePaaSRemovalVolumes(ctx, label, remover, journal); err != nil {
 			return result, err
 		}
+		if err := forgetDeletedApplicationAccounts(workspace, project); err != nil {
+			return result, err
+		}
 	}
 	final := map[string]dockerVolumeInspect{}
 	for _, volume := range owned {

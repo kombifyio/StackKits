@@ -261,6 +261,72 @@ func (c *Client) ConfigureEmailVerificationSMTP(ctx context.Context, smtp SMTPCo
 	return verifyEmailConfigurationMap(readback, expected)
 }
 
+// DisableOwnAccountEdit sets Pocket ID's allowOwnAccountEdit policy to false
+// while preserving every other pinned application configuration field and
+// stored secret. It is a read-only no-op when the policy is already disabled
+// (for example via ALLOW_OWN_ACCOUNT_EDIT=false in the container environment
+// or an earlier apply). Admins and StackKits API calls remain unaffected;
+// ordinary members can no longer change their own email address to match an
+// unlinked relying-party account (such as Immich).
+func (c *Client) DisableOwnAccountEdit(ctx context.Context) error {
+	unlock, err := c.lockConfiguration(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+
+	current, err := c.readApplicationConfiguration(ctx)
+	if err != nil {
+		return err
+	}
+	if current["allowOwnAccountEdit"] == "false" {
+		return nil
+	}
+	if err := refuseUnexpectedMask(current); err != nil {
+		return fmt.Errorf("disable own account edit: %w", err)
+	}
+	current["allowOwnAccountEdit"] = "false"
+
+	var saved []appConfigVariable
+	if err := c.do(ctx, http.MethodPut, "/api/admin/application-configuration", current, &saved); err != nil {
+		return fmt.Errorf("disable own account edit: %w", err)
+	}
+	if err := verifyApplicationConfigurationVariables("disable own account edit", saved, current); err != nil {
+		return err
+	}
+	readback, err := c.readApplicationConfiguration(ctx)
+	if err != nil {
+		return err
+	}
+	return verifyApplicationConfigurationMap("disable own account edit", readback, current)
+}
+
+func verifyApplicationConfigurationVariables(op string, variables []appConfigVariable, expected map[string]string) error {
+	actual := make(map[string]string, len(variables))
+	for _, variable := range variables {
+		if variable.Key == "" {
+			return fmt.Errorf("%s: readback is malformed", op)
+		}
+		if _, duplicate := actual[variable.Key]; duplicate {
+			return fmt.Errorf("%s: duplicate response key", op)
+		}
+		actual[variable.Key] = variable.Value
+	}
+	return verifyApplicationConfigurationMap(op, actual, expected)
+}
+
+func verifyApplicationConfigurationMap(op string, actual, expected map[string]string) error {
+	if len(actual) != len(expected) {
+		return fmt.Errorf("%s: response field set differs", op)
+	}
+	for key, value := range expected {
+		if actualValue, ok := actual[key]; !ok || actualValue != value {
+			return fmt.Errorf("%s: response differs at %s", op, key)
+		}
+	}
+	return nil
+}
+
 func (c *Client) readApplicationConfiguration(ctx context.Context) (map[string]string, error) {
 	var variables []appConfigVariable
 	if err := c.do(ctx, http.MethodGet, "/api/admin/application-configuration", nil, &variables); err != nil {

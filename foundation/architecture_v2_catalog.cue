@@ -10372,8 +10372,8 @@ _architectureV2Modules: list.Concat([[
 					"role":      "application"
 					"lifecycle": "daemon"
 					"image": {
-						"ref":    "docker.gitea.com/gitea:1.27.3-rootless"
-						"digest": "sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2"
+						"ref":    "docker.gitea.com/gitea:28.5.0-rootless"
+						"digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"
 					}
 					"dependsOn": []
 					"networkRefs": [
@@ -12725,8 +12725,8 @@ _architectureV2Modules: list.Concat([[
 				homeAssistantOIDC: {
 					version:        "1.2.1"
 					sha256:         "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
-					patch:          "stackkit-owner-binding-v1"
-					patchSHA256:    "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756"
+					patch:          "stackkit-owner-binding-v2"
+					patchSHA256:    "sha256:3195bc60c0520d871cf76517338818872a6c873f3bee70140f8a1f96d884ea50"
 					aiofilesSHA256: "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695"
 					joserfcSHA256:  "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224"
 				}
@@ -12856,7 +12856,7 @@ _architectureV2Modules: list.Concat([[
 			compatibleTargets: ["compose", "opentofu"]
 			templateRef:  "builtin://workloads/home-assistant/bundle/v2.json"
 			version:      "2.0.0"
-			contractHash: "sha256:ff4e39df888a0dbb56fcb19bdba8952d82284fd365096e70788f51e8afdd1dc0"
+			contractHash: "sha256:27453d47cee433e879e24001b80684ba7e35cbe7851d3d02de923c2766262b04"
 			publicInputRefs: ["delivery-route", "kombify-notify", "lan-discovery", "matter-server", "homekit-bridge-ip"]
 			inputBindings: [{
 				targetRef: "delivery-route", sourceRef:                    "network.moduleRoute"

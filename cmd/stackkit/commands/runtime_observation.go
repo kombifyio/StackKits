@@ -853,18 +853,40 @@ func readArchitectureV2AccessSummary(workspaceRoot string, plan generationartifa
 	if err != nil {
 		return nil, err
 	}
+	if architectureV2AccessSummaryMatches(&summary, expected) {
+		return &summary, nil
+	}
+	// Existing two-server Modern Homelab installations applied by an earlier CLI
+	// wrote an unfiltered access.json before per-node scoping. Accept that exact
+	// verified legacy manifest and return the host-scoped projection until the
+	// next Apply rewrites access.json.
+	if expected.StackKit == "modern-homelab" {
+		legacy, legacyErr := buildArchitectureV2AccessSummaryFromCanonical(plan.Canonical(), architectureV2AccessBinding{
+			PlanHash: plan.Binding().PlanHash, ApplyResultHash: apply.ResultHash, AppliedAt: apply.AppliedAt,
+		}, nil, false)
+		if legacyErr == nil && architectureV2AccessSummaryMatches(&summary, legacy) {
+			expected.SignInOriginURL = summary.SignInOriginURL
+			expected.ClientTrust = summary.ClientTrust
+			expected.SecondDevice = summary.SecondDevice
+			return expected, nil
+		}
+	}
+	return nil, errors.New("Architecture v2 access manifest differs from the verified plan or Apply result")
+}
+
+func architectureV2AccessSummaryMatches(summary, expected *accessSummary) bool {
 	if (summary.SchemaVersion != "stackkit.access-manifest/v2" && summary.SchemaVersion != expected.SchemaVersion) || summary.StackID != expected.StackID || summary.PlanHash != expected.PlanHash ||
 		summary.ApplyResultHash != expected.ApplyResultHash || summary.StackKit != expected.StackKit ||
 		summary.StackKitVersion != expected.StackKitVersion || summary.Mode != expected.Mode || summary.Domain != expected.Domain ||
 		summary.SubdomainPrefix != expected.SubdomainPrefix || summary.HubURL != expected.HubURL ||
 		!slices.Equal(summary.SetupActions, expected.SetupActions) || !summary.GeneratedAt.Equal(expected.GeneratedAt) ||
 		!exactArchitectureV2AccessServices(summary.Services, expected.Services) {
-		return nil, errors.New("Architecture v2 access manifest differs from the verified plan or Apply result")
+		return false
 	}
 	if summary.SchemaVersion == expected.SchemaVersion && !exactArchitectureV2RuntimeServices(summary.RuntimeServices, expected.RuntimeServices) {
-		return nil, errors.New("Architecture v2 access manifest runtime services differ from the verified plan")
+		return false
 	}
-	return &summary, nil
+	return true
 }
 
 func exactArchitectureV2RuntimeServices(actual, expected []accessRuntimeService) bool {

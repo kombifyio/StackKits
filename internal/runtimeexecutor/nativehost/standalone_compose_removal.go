@@ -1154,9 +1154,14 @@ func (r standaloneComposeRemover) deleteOwnedVolumes(
 			return err
 		}
 	}
-	// The accounts went with the data; the gate keeps no password of them.
+	return forgetDeletedApplicationAccounts(r.ops.workspaceRoot, project)
+}
+
+// forgetDeletedApplicationAccounts follows the deletion of an application's
+// data: the accounts went with it, so the gate keeps no password of them.
+func forgetDeletedApplicationAccounts(workspace string, project standaloneComposeProject) error {
 	if application := accessgatetable.PersonApplicationSignIn(project.bundle.Route.ModuleRef); application != "" {
-		return localevidence.ForgetApplicationAccounts(r.ops.workspaceRoot, application, "")
+		return localevidence.ForgetApplicationAccounts(workspace, application, "")
 	}
 	return nil
 }

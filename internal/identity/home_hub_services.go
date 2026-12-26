@@ -31,12 +31,23 @@ type homeHubApp struct {
 	// PhoneApp is the app this person can open the application with, given the
 	// one address the Hub makes for it.
 	PhoneApp string `json:"phoneApp,omitempty"`
+	// PhoneHost says that this address is a host name of its own
+	// (HomeAppHostsPath) and not one with a key in its path.
+	PhoneHost bool `json:"phoneHost,omitempty"`
+	// AdminLogin is set for the Owner at an application whose admin login the
+	// Hub can show: "show", or "wait" on a device in its first 24 hours.
+	AdminLogin string `json:"adminLogin,omitempty"`
+	// Joined marks an application a joined server reported. The Hub always shows
+	// its host name, so it cannot pass for one of the home server.
+	Joined bool `json:"joined,omitempty"`
 }
 
 // homeHubApps lists each application once, at an address that opens on this
-// listener if it has one. A person sees what their household groups admit;
-// unknown membership offers only applications without a group ceiling.
-func homeHubApps(table accessgatetable.Table, listener string, owner bool, groups []string) []homeHubApp {
+// listener if it has one. Joined Cloud applications from the same homelab's
+// applied plan are appended without entering the Home Access Gate table. A
+// person sees what their household groups admit; unknown membership offers
+// only applications without a group ceiling.
+func homeHubApps(table accessgatetable.Table, joinedApps []homeJoinedHubApp, listener string, owner bool, groups []string) []homeHubApp {
 	result := []homeHubApp{}
 	for _, route := range table.ServiceEntries() {
 		if route.Service == "" || (route.Authentication != accessgatetable.AuthenticationNone && !route.BrowserSessionAllowed(route.Path)) {
@@ -47,6 +58,9 @@ func homeHubApps(table accessgatetable.Table, listener string, owner bool, group
 		}
 		app := homeHubApp{Service: route.Service, Host: route.Host, Path: route.Path, Open: listener == homeHubListenerUnknown || table.OpensOn(route, listener),
 			PhoneApp: route.AppAddressName()}
+		if name := route.AppHostName(); name != "" {
+			app.PhoneApp, app.PhoneHost = name, true
+		}
 		index := slices.IndexFunc(result, func(known homeHubApp) bool { return known.Service == app.Service })
 		switch {
 		case index < 0:
@@ -54,6 +68,27 @@ func homeHubApps(table accessgatetable.Table, listener string, owner bool, group
 		case app.Open && !result[index].Open:
 			result[index] = app
 		}
+	}
+	for _, joined := range joinedApps {
+		if joined.Service == "" || joined.Host == "" {
+			continue
+		}
+		if !owner && len(joined.Groups) != 0 && !slices.ContainsFunc(groups, func(group string) bool { return slices.Contains(joined.Groups, group) }) {
+			continue
+		}
+		if slices.ContainsFunc(result, func(known homeHubApp) bool { return known.Service == joined.Service }) {
+			continue
+		}
+		routePath := joined.Path
+		if routePath == "" {
+			routePath = "/"
+		}
+		result = append(result, homeHubApp{
+			Service: joined.Service,
+			Host:    joined.Host,
+			Path:    routePath,
+			Open:    true,
+		})
 	}
 	return result
 }
@@ -69,10 +104,11 @@ type homeHubReach struct {
 }
 
 type homeHubServiceWays struct {
-	Host string     `json:"host"`
-	Path string     `json:"path"`
-	Home homeHubWay `json:"home"`
-	Away homeHubWay `json:"away"`
+	Service string     `json:"service,omitempty"`
+	Host    string     `json:"host"`
+	Path    string     `json:"path"`
+	Home    homeHubWay `json:"home"`
+	Away    homeHubWay `json:"away"`
 }
 
 type homeHubWay struct {
@@ -92,7 +128,7 @@ func homeHubServiceReach(table accessgatetable.Table, arrivals *accessgatetable.
 	result := []homeHubServiceWays{}
 	for _, route := range table.ServiceEntries() {
 		result = append(result, homeHubServiceWays{
-			Host: route.Host, Path: route.Path,
+			Service: route.Service, Host: route.Host, Path: route.Path,
 			Home: way(route, accessgatetable.ListenerLAN), Away: way(route, accessgatetable.ListenerRemote),
 		})
 	}
@@ -143,7 +179,13 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		now := time.Now()
 		services := homeHubServices(table, listener, caller, passes, sessions, now)
 		groups, _ := HomeAccountGroups(root, caller.Subject, now)
-		answer := map[string]any{"hubListener": listener, "services": services, "apps": homeHubApps(table, listener, person.Owner, groups)}
+		apps := homeHubApps(table, readHomeJoinedHubApps(root), listener, person.Owner, groups)
+		if person.Owner && options.Signer != nil {
+			offerVaultAdminLogin(root, table, apps, person, now)
+		}
+		// Only the home server's own vault offers that login.
+		apps = append(apps, homeHubJoinedServerApps(root, listener, person.Owner, groups, now)...)
+		answer := map[string]any{"hubListener": listener, "services": services, "apps": apps}
 		if person.Owner && options.Arrivals != nil {
 			answer["reach"] = homeHubReach{
 				Since: options.Arrivals.Since(), VPN: homeVPNState(root), Services: homeHubServiceReach(table, options.Arrivals),
@@ -151,6 +193,21 @@ func registerHomeHubServices(mux *http.ServeMux, root string, options HomeHubOpt
 		}
 		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
+}
+
+// offerVaultAdminLogin marks the vault of this server when it is Vaultwarden,
+// which the Gate's own table tells by its app address.
+func offerVaultAdminLogin(root string, table accessgatetable.Table, apps []homeHubApp, person HomeActor, now time.Time) {
+	for index := range apps {
+		route, ok := table.Lookup(apps[index].Host, apps[index].Path)
+		if !ok || route.Service != vaultAdminLoginWorkload || route.AppAddress != accessgatetable.AppAddressModule(vaultAdminLoginModule) {
+			continue
+		}
+		apps[index].AdminLogin = "show"
+		if registry, err := loadHomeDeviceRegistry(root); err != nil || homeActorInUndoWindow(registry.Devices, person, now) {
+			apps[index].AdminLogin = "wait"
+		}
+	}
 }
 
 // Match the exact GET / handoff, not another path on the same host. A

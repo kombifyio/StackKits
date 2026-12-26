@@ -6,7 +6,7 @@ description: Prepare or verify the Jellyfin administrator, Pocket ID SSO and opt
 # Jellyfin administrator
 
 This skill applies when the `media` workload uses its default `jellyfin`
-alternative (pinned `docker.io/jellyfin/jellyfin:12.1`, server API `12.1.0`,
+alternative (pinned `docker.io/jellyfin/jellyfin:12.4`, server API `12.4.0`,
 port `8096`, health `/health`). Read `stackkit status` or the applied Plan
 first. If `emby` is selected instead, use [emby-setup](../emby-setup/SKILL.md).
 
@@ -56,7 +56,7 @@ route), you may run setup without `--complete-onboarding` to verify the
 administrator and apply or re-verify Pocket ID SSO.
 
 The action checks the exact applied Plan, container identity and pinned
-Jellyfin version (`12.1.0`), initializes the startup user without using any
+Jellyfin version (`12.4.0`), initializes the startup user without using any
 default password, signs in, reads back administrator policy, configures the
 bundled Pocket ID SSO plugin (`owners`/`admins` -> Jellyfin administrator,
 `household` -> ordinary user, existing account links and app-local recovery

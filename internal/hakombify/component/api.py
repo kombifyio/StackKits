@@ -21,6 +21,8 @@ _CONVERSATION_TIMEOUT = aiohttp.ClientTimeout(total=None, sock_connect=15, sock_
 _MAX_ANSWER_BYTES = 2 * 1024 * 1024
 _MAX_AUDIO_BYTES = 16 * 1024 * 1024
 _REMEMBERED_CONVERSATIONS = 64
+# New conversations the Companion gets ready for before one of them has to become a question to it.
+_AHEAD_WITHOUT_QUESTION = 3
 
 
 class KombifyClient:
@@ -31,6 +33,8 @@ class KombifyClient:
         self._session = session
         self._auth = auth
         self._conversations: OrderedDict[str, str] = OrderedDict()
+        self._ahead: OrderedDict[str, str] = OrderedDict()
+        self._ahead_left = 0
 
     async def _async_open(
         self, method: str, path: str, *, body: Any = None, timeout: aiohttp.ClientTimeout = _TIMEOUT, accept: str
@@ -140,29 +144,38 @@ class KombifyClient:
         if known := self._conversations.get(conversation_id):
             self._conversations.move_to_end(conversation_id)
             return known
-        request = {"title": title[:80], "metadata": {"surface": "home-assistant"}}
+        request: dict[str, Any] = {"title": title[:80], "metadata": {"surface": "home-assistant"}}
+        # The id the Companion got ready under. It serves one attempt: refused or lost, the next one opens without it.
+        if ahead := self._ahead.pop(conversation_id, None):
+            request["id"] = ahead
         status, body = await self.async_json("POST", "/v1/ai/sessions", request)
         if status not in (200, 201) or not isinstance(body.get("id"), str) or not body["id"]:
             raise _refusal(status, body) if status >= 400 else KombifyUnavailable("conversation_invalid", status)
-        self._conversations[conversation_id] = body["id"]
-        if len(self._conversations) > _REMEMBERED_CONVERSATIONS:
-            self._conversations.popitem(last=False)
+        _remember(self._conversations, conversation_id, body["id"])
+        self._ahead_left = _AHEAD_WITHOUT_QUESTION
         return body["id"]
 
     async def async_warm_up(self, conversation_id: str) -> None:
         """Let the Companion get ready while the person is still speaking.
 
-        Only the id of a conversation kombify already knows goes out, nothing the person says. For a new conversation
-        only the sign-in is renewed if it is due: the warm-up helps the conversation it names, and opening one here would
-        leave an empty one in the person's list whenever nothing is understood. A failure changes nothing, since the
-        request itself meets and reports it.
+        Only the id of the conversation goes out, nothing the person says. A new conversation gets its id here and is
+        opened under it with the person's sentence, so nothing understood leaves no empty one in the person's list. That
+        stops after a few recordings nobody asked the Companion about, because Home Assistant or another assistant answers
+        them, until it is asked again. A failure changes nothing, since the request itself meets and reports it.
         """
         try:
-            if session_id := self._conversations.get(conversation_id):
-                body = {"threadId": session_id, "sessionId": session_id}
-                await self.async_json("POST", "/ag-ui/workbench-orchestrator/warmup", body)
-            else:
-                await self._auth.async_token()
+            session_id = self._conversations.get(conversation_id)
+            body: dict[str, Any] = {}
+            if session_id is None:
+                if self._ahead_left == 0:
+                    await self._auth.async_token()
+                    return
+                self._ahead_left -= 1
+                session_id = self._ahead.get(conversation_id) or str(uuid.uuid4())
+                _remember(self._ahead, conversation_id, session_id)
+                body["newConversation"] = True
+            body |= {"threadId": session_id, "sessionId": session_id}
+            await self.async_json("POST", "/ag-ui/workbench-orchestrator/warmup", body)
         except KombifyError as err:
             _LOGGER.debug("The Companion was not warmed up: %s", err.code)
 
@@ -237,6 +250,14 @@ class KombifyClient:
             "display_name": name,
         }
         return (await self.async_json("PUT", f"/v1/connect/edge-devices/{device_id}", body))[0]
+
+
+def _remember(ids: OrderedDict[str, str], conversation_id: str, session_id: str) -> None:
+    """Keep the kombify id of a conversation, and only the most recent ones."""
+    ids[conversation_id] = session_id
+    ids.move_to_end(conversation_id)
+    if len(ids) > _REMEMBERED_CONVERSATIONS:
+        ids.popitem(last=False)
 
 
 def _refusal(status: int, body: dict[str, Any]) -> KombifyError:

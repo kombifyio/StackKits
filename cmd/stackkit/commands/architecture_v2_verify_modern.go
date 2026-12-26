@@ -235,6 +235,10 @@ func verifyArchitectureV2ModernNodeOwners(
 				summary.Status, summary.Message = architectureV2ModernOwnerFailed, err.Error()
 			case observation.Path == nativehost.HomePrivateRemoteAccessPathNone:
 				summary.Status, summary.Message = architectureV2ModernOwnerNone, "no route needs remote access and none is set up; this home is reachable only from inside"
+			case observation.Path == nativehost.HomePrivateRemoteAccessPathSwitchedOff:
+				summary.Status, summary.Message = architectureV2ModernOwnerNone, "the way in from outside is switched off; this home is reachable only from inside"
+			case observation.Path == nativehost.HomePrivateRemoteAccessPathNotClosed:
+				summary.Status, summary.Message = architectureV2ModernOwnerFailed, "the way in from outside is switched off, but not everything of it is gone; run sudo stackkit reach disable again"
 			default:
 				summary.Message = "reachable from outside through " + observation.Path
 			}

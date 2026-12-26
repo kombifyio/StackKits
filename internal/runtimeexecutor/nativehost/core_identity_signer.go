@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -126,8 +127,14 @@ const coreIdentitySignerBinary = "/usr/local/lib/stackkit/stackkit-identity-sign
 // owns the custody and runs the core server; every Apply restarts it, so a
 // new release replaces the running signer.
 func ensureCoreIdentitySigner(workspaceRoot string) error {
-	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
-		return errors.New("the signer is a systemd service on Linux that Apply installs as root")
+	if runtime.GOOS != "linux" {
+		return errors.New("the signer is a systemd service on Linux")
+	}
+	if os.Geteuid() != 0 {
+		return actionableerror.WithDiagnostic(
+			"root_required",
+			errors.New("linux apply requires root for stackkit-identity-signer"),
+		)
 	}
 	if info, err := os.Stat("/run/systemd/system"); err != nil || !info.IsDir() {
 		return errors.New("systemd is not the running init")
@@ -185,6 +192,95 @@ func ensureCoreIdentitySigner(workspaceRoot string) error {
 		return err
 	}
 	return runSystemctl(ctx, "is-active", "--quiet", coreIdentitySignerUnit)
+}
+
+func ownedCoreIdentitySignerUnit(workspaceRoot string) (string, bool, error) {
+	if runtime.GOOS != "linux" {
+		return "", false, nil
+	}
+	root, err := filepath.Abs(workspaceRoot)
+	if err != nil {
+		return "", false, err
+	}
+	evalRoot := ""
+	if resolved, resolveErr := filepath.EvalSymlinks(root); resolveErr == nil {
+		evalRoot = resolved
+	}
+	unitPath := filepath.Join(coreIdentitySignerSystemdDir, coreIdentitySignerUnit)
+	unitBytes, readErr := os.ReadFile(unitPath) //nolint:gosec // fixed systemd unit path
+	if errors.Is(readErr, os.ErrNotExist) {
+		return unitPath, false, nil
+	}
+	if readErr != nil {
+		return "", false, readErr
+	}
+	unitText := string(unitBytes)
+	ownsUnit := strings.Contains(unitText, "WorkingDirectory="+root+"\n") ||
+		(evalRoot != "" && strings.Contains(unitText, "WorkingDirectory="+evalRoot+"\n"))
+	return unitPath, ownsUnit, nil
+}
+
+// CheckRemoveCoreIdentitySignerAccess verifies before destructive teardown
+// whether this process can remove an existing workspace-owned host identity
+// signer unit. It returns nil on non-Linux hosts or when no owned unit exists.
+func CheckRemoveCoreIdentitySignerAccess(workspaceRoot string) error {
+	_, owned, err := ownedCoreIdentitySignerUnit(workspaceRoot)
+	if err != nil || !owned {
+		return err
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("removing stackkit-identity-signer.service requires root; rerun with sudo")
+	}
+	return nil
+}
+
+// RemoveCoreIdentitySigner stops, disables, and deletes the workspace-owned
+// host identity signer systemd unit (and optionally removes the root-owned
+// signer binary on whole-deployment removal). If the unit is absent or belongs
+// to a different workspace, it leaves it untouched and returns nil.
+func RemoveCoreIdentitySigner(ctx context.Context, workspaceRoot string, removeBinary bool) error {
+	unitPath, owned, err := ownedCoreIdentitySignerUnit(workspaceRoot)
+	if err != nil {
+		return err
+	}
+	if !owned {
+		if unitPath != "" && removeBinary && os.Geteuid() == 0 {
+			if _, statErr := os.Stat(unitPath); errors.Is(statErr, os.ErrNotExist) {
+				_ = os.Remove(coreIdentitySignerBinary)
+				_ = os.Remove(filepath.Dir(coreIdentitySignerBinary))
+			}
+		}
+		return nil
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("removing stackkit-identity-signer.service requires root; rerun with sudo")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	opCtx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	if disableErr := runSystemctl(opCtx, "disable", "--now", coreIdentitySignerUnit); disableErr != nil {
+		if activeErr := runSystemctl(opCtx, "is-active", "--quiet", coreIdentitySignerUnit); activeErr == nil {
+			return fmt.Errorf("disable %s: %w", coreIdentitySignerUnit, disableErr)
+		}
+	}
+	if err := os.Remove(unitPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove %s: %w", unitPath, err)
+	}
+	if err := runSystemctl(opCtx, "daemon-reload"); err != nil {
+		return err
+	}
+	if activeErr := runSystemctl(opCtx, "is-active", "--quiet", coreIdentitySignerUnit); activeErr == nil {
+		return fmt.Errorf("%s remained active after removal", coreIdentitySignerUnit)
+	}
+	if removeBinary {
+		if err := os.Remove(coreIdentitySignerBinary); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove %s: %w", coreIdentitySignerBinary, err)
+		}
+		_ = os.Remove(filepath.Dir(coreIdentitySignerBinary))
+	}
+	return nil
 }
 
 // installCoreIdentitySignerBinary copies the running release into the

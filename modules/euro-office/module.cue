@@ -45,7 +45,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "documentserver"
 		type:     "application"
 		image:    "ghcr.io/euro-office/documentserver"
-		tag:      "v9.3.4-hotfix.1"
+		tag:      "v9.3.4-hotfix.1@sha256:889e681923d2dcc8bdfb92fe128d10e185fcff880d302b6a0c0c7bf339499290"
 		required: false
 		status:   "implemented"
 

@@ -276,25 +276,8 @@ func (o *osStandaloneComposeWorkloadOperations) withRuntimeProjectHTTP(ctx conte
 		project.runtimeProject = runtimeProject
 	}
 	inspect := func(ctx context.Context) (string, string, error) {
-		if err := o.verifyPersisted(project); err != nil {
-			return "", "", err
-		}
-		raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
+		entry, err := o.admitEntryContainer(ctx, project)
 		if err != nil {
-			return "", "", err
-		}
-		statuses, err := parseStandaloneComposeStatuses(raw)
-		if err != nil {
-			return "", "", err
-		}
-		if _, err := observeStandaloneComposeComponentsWithIdentity(project.bundle.Components, statuses, true); err != nil {
-			return "", "", err
-		}
-		entry := statuses[project.bundle.EntryComponent]
-		if entry.ID == "" {
-			return "", "", errors.New("application setup requires an exact live container identity")
-		}
-		if err := validateStandaloneComposeRouteReadback(entry, project.bundle.Route, o.originServes(project.bundle.Route)); err != nil {
 			return "", "", err
 		}
 		port, err := o.runner.Run(ctx, standaloneComposeArgs(project, "port"), project.directory)
@@ -342,23 +325,68 @@ func (o *osStandaloneComposeWorkloadOperations) withRuntimeProjectHTTP(ctx conte
 	return nil
 }
 
+// admitEntryContainer returns the running entry container of the project, after
+// its persisted files, pinned images, health and route, which includes the
+// core network, have been verified.
+func (o *osStandaloneComposeWorkloadOperations) admitEntryContainer(ctx context.Context, project standaloneComposeProject) (standaloneComposePS, error) {
+	if err := o.verifyPersisted(project); err != nil {
+		return standaloneComposePS{}, err
+	}
+	raw, err := o.runner.Run(ctx, standaloneComposeArgs(project, "ps"), project.directory)
+	if err != nil {
+		return standaloneComposePS{}, err
+	}
+	statuses, err := parseStandaloneComposeStatuses(raw)
+	if err != nil {
+		return standaloneComposePS{}, err
+	}
+	if _, err := observeStandaloneComposeComponentsWithIdentity(project.bundle.Components, statuses, true); err != nil {
+		return standaloneComposePS{}, err
+	}
+	entry := statuses[project.bundle.EntryComponent]
+	if entry.ID == "" {
+		return standaloneComposePS{}, errors.New("application setup requires an exact live container identity")
+	}
+	if err := validateStandaloneComposeRouteReadback(entry, project.bundle.Route, o.originServes(project.bundle.Route)); err != nil {
+		return standaloneComposePS{}, err
+	}
+	return entry, nil
+}
+
 type setupRoundTripper func(*http.Request) (*http.Response, error)
 
 func (r setupRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
 	return r(request)
 }
 
-// StandaloneComposeCoreAddress is where the core's own services reach the entry
-// component of a routed standalone workload: its container name on the core
-// network, which no other container can take. Another workload manager names
-// its containers itself.
-func StandaloneComposeCoreAddress(deployment SelectedPaaSWorkloadDeployment) (string, error) {
-	if deployment.RuntimeAdapter.ID != standaloneComposeAdapterRef {
+// ApplicationCoreAddress is where the core's own services reach the entry
+// component of a routed workload: its container name on the core network. The
+// node's own Compose project fixes that name. Under Coolify it is the name of
+// the verified running container of this node's signed service.
+func ApplicationCoreAddress(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment) (string, error) {
+	switch deployment.RuntimeAdapter.ID {
+	case standaloneComposeAdapterRef:
+		bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
+		if err != nil {
+			return "", fmt.Errorf("validate standalone workload bundle: %w", err)
+		}
+		return fmt.Sprintf("http://%s-%s-1:%d", standaloneComposeProjectName(bundle), bundle.EntryComponent, bundle.Route.TargetPort), nil
+	case coolifyAdapterRef:
+		operations, err := NewOSCoolifyWorkloadOperations(workspace)
+		if err != nil {
+			return "", err
+		}
+		return operations.(*osCoolifyWorkloadOperations).coreAddress(ctx, deployment)
+	default:
 		return "", errors.New("this workload manager gives the application no fixed address on the core network")
 	}
-	bundle, err := architecturev2renderer.ParseApplicationDeliveryWorkloadBundle(deployment.Bundle)
-	if err != nil {
-		return "", fmt.Errorf("validate standalone workload bundle: %w", err)
+}
+
+// WithApplicationReadOnlyHTTP admits the workload's local endpoint under its
+// own manager, with retained identity custody only.
+func WithApplicationReadOnlyHTTP(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment, run func(*http.Client, string) error) error {
+	if deployment.RuntimeAdapter.ID == coolifyAdapterRef {
+		return withCoolifyHTTP(ctx, workspace, deployment, run, false)
 	}
-	return fmt.Sprintf("http://%s-%s-1:%d", standaloneComposeProjectName(bundle), bundle.EntryComponent, bundle.Route.TargetPort), nil
+	return WithStandaloneComposeReadOnlyHTTP(ctx, workspace, deployment, run)
 }

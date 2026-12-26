@@ -186,11 +186,11 @@ func ownerDevicePinFor(root, id, account string, now time.Time) (ownerDevicePin,
 
 // recordOwnerDevicePinRevocations marks every pin whose key the registry shows
 // as revoked or tombstoned as revoked in the signer's own pin, and returns the
-// pins as stored.
+// pins as stored. A removal nobody confirmed with the passkey counts later.
 func recordOwnerDevicePinRevocations(root string, registry homeDeviceRegistry, now time.Time) (ownerDevicePins, error) {
 	revoked := func(id string) bool {
 		return slices.Contains(registry.RevokedKeys, id) || slices.ContainsFunc(registry.Devices, func(device HomeDevice) bool {
-			return device.ID == id && device.Revoked
+			return device.ID == id && device.Revoked && !device.mayStillRecover(now)
 		})
 	}
 	release, err := localevidence.AcquireCustodyLock(root, ownerDevicePinPath, 202)

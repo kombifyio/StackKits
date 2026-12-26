@@ -28,8 +28,15 @@ type governedWorkload struct {
 	// earlierRelease when it names one.
 	earlierAPIVersion, earlierRelease string
 
-	endpoint    governedWorkloadEndpoint
-	secretSlots []string
+	endpoint      governedWorkloadEndpoint
+	secretSlots   []string
+	secretRefPins map[string]string
+	// secretRefsRule validates bundle.SecretRefs during parse when optional
+	// components or add-ons dynamically extend the declared secret slots.
+	secretRefsRule func(map[string]string, []selectedPaaSRuntimeComponent, string) error
+	// resolveRelease derives the entry image and release when an application
+	// admits an owner-selected image pin instead of a static catalog pin.
+	resolveRelease func(*RenderUnit, governedWorkloadInputs, []selectedPaaSRuntimeComponent, string) (imageRef, imageDigest, release string, err error)
 	// routeRequired refuses a bundle without a delivery route.
 	routeRequired bool
 	// routeRule further restricts a declared delivery route.
@@ -67,6 +74,7 @@ type governedWorkload struct {
 	// These carry the catalog identity where it differs from the default of
 	// the same Application field.
 	artifactRef           string
+	healthKind            string
 	expectedStatuses      []int
 	admitsEarlierContract bool
 	healthPin             *ApplicationHealthPin
@@ -83,6 +91,7 @@ type governedWorkload struct {
 // every exposure.
 type governedWorkloadEndpoint struct {
 	port                 int
+	upstreamProtocol     string
 	healthRef, privilege string
 	originSelector       string
 	// ingressAuth pins the endpoint's ingress authentication.
@@ -107,7 +116,7 @@ func (w governedWorkload) closed() governedWorkload {
 		&w.apiVersion: "stackkit.workload-bundle/v2", &w.version: "2.0.0",
 		&w.templateRef: "builtin://workloads/" + w.slug + "/bundle/v2.json", &w.outputRef: "workloads/" + w.slug + "/bundle.json",
 		&w.endpoint.healthRef: w.slug + "-http", &w.endpoint.privilege: "user",
-		&w.endpoint.originSelector: "control-authority-site",
+		&w.endpoint.originSelector: "control-authority-site", &w.endpoint.upstreamProtocol: "http",
 	} {
 		if *field == "" {
 			*field = value
@@ -175,6 +184,18 @@ func (w governedWorkload) build(unit RenderUnit, contract RendererContract) (sel
 	inputs, err := readInputs(w, unit, path+".inputs")
 	if err != nil {
 		return none, err
+	}
+	if w.resolveRelease != nil {
+		ref, digest, release, err := w.resolveRelease(&unit, inputs, nil, path)
+		if err != nil {
+			return none, err
+		}
+		unitRef, _ := unit.ContainerImageRef()
+		unitDigest, _ := unit.ContainerImageDigest()
+		if ref != unitRef || digest != unitDigest {
+			return none, fail(ErrInvalidPlan, path+".runtime.image", "runtime image differs from the validated owner selection")
+		}
+		w.imageRef, w.imageDigest, w.release = ref, digest, release
 	}
 	if w.routeRequired && inputs.route == nil {
 		return none, fail(ErrInvalidPlan, path+".inputs", "%s requires its declared delivery route", w.name)
@@ -250,8 +271,8 @@ func (w governedWorkload) validateRuntime(unit RenderUnit, path string) (siteRef
 	imageDigest, hasDigest := unit.ContainerImageDigest()
 	entry, hasEntry := unit.RuntimeEntryComponentRef()
 	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != w.imageRef ||
-		!hasDigest || imageDigest != w.imageDigest || !hasEntry || entry != w.entry {
+		!hasEngine || engine != "docker" || !hasImage || !hasDigest || !hasEntry || entry != w.entry ||
+		(w.resolveRelease == nil && (imageRef != w.imageRef || imageDigest != w.imageDigest)) {
 		return "", "", fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact %s %s contract", w.name, w.release)
 	}
 	siteRef, hasSite := unit.SiteRef()
@@ -295,6 +316,13 @@ func (w governedWorkload) parse(data []byte) (WorkloadBundleDescriptor, error) {
 			w.release = w.earlierRelease
 		}
 	}
+	if w.resolveRelease != nil {
+		ref, digest, release, err := w.resolveRelease(nil, governedWorkloadInputs{}, bundle.Components, path)
+		if err != nil {
+			return none, err
+		}
+		w.imageRef, w.imageDigest, w.release = ref, digest, release
+	}
 	if bundle.APIVersion != w.apiVersion || bundle.Kind != w.kind ||
 		bundle.Workload.Ref != w.workloadRef || bundle.Workload.AlternativeRef != w.alternativeRef ||
 		bundle.Workload.ModuleRef != w.moduleID || bundle.Workload.Release != w.release ||
@@ -306,16 +334,22 @@ func (w governedWorkload) parse(data []byte) (WorkloadBundleDescriptor, error) {
 	if w.configFiles != nil && !slices.Equal(bundle.ConfigFiles, w.configFiles()) {
 		return none, fail(ErrInvalidPlan, path+".configFiles", "%s files differ from the governed renderer output", w.name)
 	}
-	checked := w
-	if w.companionSecrets {
-		slots, err := companionSecretSlotsOf(w.moduleID, bundle.Components)
-		if err != nil {
-			return none, fail(ErrInvalidPlan, path+".secretRefs", "%s companion secret wiring differs from its governed add-ons", w.name)
+	if w.secretRefsRule != nil {
+		if err := w.secretRefsRule(bundle.SecretRefs, bundle.Components, path+".secretRefs"); err != nil {
+			return none, err
 		}
-		checked.secretSlots = append(slices.Clone(w.secretSlots), slots...)
-	}
-	if !checked.validSecretRefs(bundle.SecretRefs) {
-		return none, fail(ErrInvalidPlan, path+".secretRefs", "%s requires exactly its declared opaque secret references", w.name)
+	} else {
+		checked := w
+		if w.companionSecrets {
+			slots, err := companionSecretSlotsOf(w.moduleID, bundle.Components)
+			if err != nil {
+				return none, fail(ErrInvalidPlan, path+".secretRefs", "%s companion secret wiring differs from its governed add-ons", w.name)
+			}
+			checked.secretSlots = append(slices.Clone(w.secretSlots), slots...)
+		}
+		if !checked.validSecretRefs(bundle.SecretRefs) {
+			return none, fail(ErrInvalidPlan, path+".secretRefs", "%s requires exactly its declared opaque secret references", w.name)
+		}
 	}
 	if err := w.validateEndpoint(bundle.Route, path+".route"); err != nil {
 		return none, err
@@ -394,6 +428,11 @@ func (w governedWorkload) validSecretRefs(refs map[string]string) bool {
 	if len(refs) != len(w.secretSlots) {
 		return false
 	}
+	for slot, pin := range w.secretRefPins {
+		if refs[slot] != pin {
+			return false
+		}
+	}
 	for _, slot := range w.secretSlots {
 		if !validSecretReference(refs[slot]) {
 			return false
@@ -407,7 +446,7 @@ func (w governedWorkload) validateEndpoint(endpoint selectedPaaSServiceEndpoint,
 	if w.endpoint.unbound {
 		binding, locality = "", ""
 	}
-	if endpoint.ServiceRef != w.workloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != w.endpoint.port ||
+	if endpoint.ServiceRef != w.workloadRef || endpoint.UpstreamProtocol != w.endpoint.upstreamProtocol || endpoint.TargetPort != w.endpoint.port ||
 		endpoint.RequiredPrivilege != w.endpoint.privilege || endpoint.OriginSelector != w.endpoint.originSelector ||
 		endpoint.HealthRef != w.endpoint.healthRef || !validBundleApplicationIngressAuth(endpoint.IngressAuth) ||
 		(w.endpoint.ingressAuth != "" && endpoint.IngressAuth != w.endpoint.ingressAuth) ||
@@ -457,6 +496,7 @@ func cloneWorkloadComponents(components []selectedPaaSRuntimeComponent) []select
 	cloned := slices.Clone(components)
 	for index := range cloned {
 		cloned[index].Environment = maps.Clone(cloned[index].Environment)
+		cloned[index].SecretEnvironment = maps.Clone(cloned[index].SecretEnvironment)
 		cloned[index].Volumes = slices.Clone(cloned[index].Volumes)
 		cloned[index].LANListeners = slices.Clone(cloned[index].LANListeners)
 	}
@@ -570,27 +610,14 @@ func governedMediaInputs(w governedWorkload, unit RenderUnit, path string) (gove
 	return governedWorkloadInputs{route: values.Route, mediaRoot: storage.MediaRoot}, nil
 }
 
-// sameWorkloadVolumes compares a component's volumes in any order.
-func sameWorkloadVolumes(actual []selectedPaaSRuntimeVolume, want ...selectedPaaSRuntimeVolume) bool {
-	if len(actual) != len(want) {
-		return false
-	}
-	seen := map[string]bool{}
-	for _, volume := range actual {
-		if seen[volume.ID] || !slices.Contains(want, volume) {
-			return false
-		}
-		seen[volume.ID] = true
-	}
-	return true
-}
-
-// workloadHTTPDaemon reports a long-running component with exactly this image
-// and HTTP health check.
-func workloadHTTPDaemon(component selectedPaaSRuntimeComponent, id, imageRef, imageDigest, healthPath string, healthPort int) bool {
-	return component.ID == id && component.Lifecycle == "daemon" &&
-		component.Image.Ref == imageRef && component.Image.Digest == imageDigest &&
-		component.Health.Kind == "http" && component.Health.Path == healthPath && component.Health.Port == healthPort
+// selectedPaaSUnitHasDaemonAuthority reports whether a render unit carries any
+// daemon or socket authority, which selected application workloads never get.
+func selectedPaaSUnitHasDaemonAuthority(unit RenderUnit) bool {
+	_, hasDaemonRef := unit.DaemonRef()
+	_, hasDaemonInstance := unit.DaemonInstanceRef()
+	_, hasDaemonEngine := unit.DaemonEngine()
+	_, hasDaemonSocket := unit.DaemonSocketPath()
+	return hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket
 }
 
 func registerGovernedApplication(workload func() governedWorkload) {
@@ -602,7 +629,7 @@ func governedApplication(w governedWorkload) Application {
 	return Application{
 		Slug: w.slug, Name: w.name, WorkloadRef: w.workloadRef, ModuleRef: w.moduleID,
 		UnitRef: w.unitID, HealthRef: w.endpoint.healthRef, EntryComponent: w.entry,
-		ArtifactRef: w.artifactRef, ExpectedStatuses: w.expectedStatuses, AdmitsEarlierContract: w.admitsEarlierContract,
+		ArtifactRef: w.artifactRef, HealthKind: w.healthKind, ExpectedStatuses: w.expectedStatuses, AdmitsEarlierContract: w.admitsEarlierContract,
 		HealthPin: w.healthPin, MaxBundleBytes: w.maxBundleBytes,
 		contract: renderer.contract, renderer: renderer, parse: w.parse,
 	}

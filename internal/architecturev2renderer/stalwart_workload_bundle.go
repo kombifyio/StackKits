@@ -30,11 +30,6 @@ func validateStalwartMailRoute(route *applicationDeliveryRoute, path string) err
 	return nil
 }
 
-var stalwartVolumes = map[string]selectedPaaSRuntimeVolume{
-	"data":   {ID: "data", Target: "/var/lib/stalwart", Class: "persistent", Backup: true},
-	"config": {ID: "config", Target: "/etc/stalwart", Class: "cache"},
-}
-
 func stalwartPublishedPorts() []selectedPaaSPublishedPort {
 	ports := make([]selectedPaaSPublishedPort, 0, len(StalwartPublishedPorts))
 	for _, port := range StalwartPublishedPorts {
@@ -44,34 +39,29 @@ func stalwartPublishedPorts() []selectedPaaSPublishedPort {
 }
 
 func validateStalwartRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "requires exactly the Stalwart component")
-	}
-	c := components[0]
 	entrypoint, err := pinnedStringListReadOnly(stalwartEntrypointJSON)
 	if err != nil {
 		return wrap(ErrInvalidPlan, path, "decode the governed Stalwart entrypoint", err)
 	}
-	if c.ID != "stalwart" || c.Role != "application" || c.Lifecycle != "daemon" || c.HealthFailure != "" ||
-		c.Image.Ref != stalwartImageRef || c.Image.Digest != stalwartImageDigest || len(c.DependsOn) != 0 ||
-		!exactStringList(c.NetworkRefs, []string{"mail-server-internal"}) || !c.Egress || !slices.Equal(c.Entrypoint, entrypoint) ||
-		len(c.Command) != 0 || c.RouteHostLoopback || c.DockerLifecycleOwner != nil || len(c.OwnerEnvironment) != 0 ||
-		len(c.Environment) != 0 ||
-		len(c.SecretEnvironment) != 0 || !reflect.DeepEqual(c.SecretFiles, []selectedPaaSSecretFile{stalwartAdminPasswordFile}) ||
-		!reflect.DeepEqual(c.RouteHostEnvironment, map[string]string{StalwartHostnameEnv: "route-host"}) ||
-		!reflect.DeepEqual(c.PublishedPorts, stalwartPublishedPorts()) || c.AcmeTLSALPNPort != StalwartACMETLSALPNPort ||
-		c.Health.Kind != "http" || c.Health.Path != "/healthz/ready" || c.Health.Port != 8080 || len(c.Health.Command) != 0 {
-		return fail(ErrInvalidPlan, path, "Stalwart image, entrypoint, egress, ports, host binding, password binding or health differs from the closed contract")
-	}
-	if len(c.Volumes) != len(stalwartVolumes) {
-		return fail(ErrInvalidPlan, path+".volumes", "Stalwart requires its data and config volumes")
-	}
-	for _, volume := range c.Volumes {
-		if want, ok := stalwartVolumes[volume.ID]; !ok || !reflect.DeepEqual(volume, want) {
-			return fail(ErrInvalidPlan, path+".volumes", "Stalwart volume %q differs from the closed contract", volume.ID)
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: stalwartWorkloadModuleID, name: "Stalwart", release: stalwartRelease,
+		allowAnyResources: true,
+		components: []selectedPaaSRuntimeComponent{{
+			ID: "stalwart", Role: "application", Lifecycle: "daemon", Egress: true,
+			Image:                selectedPaaSRuntimeImage{Ref: stalwartImageRef, Digest: stalwartImageDigest},
+			NetworkRefs:          []string{"mail-server-internal"},
+			Entrypoint:           entrypoint,
+			SecretFiles:          []selectedPaaSSecretFile{stalwartAdminPasswordFile},
+			RouteHostEnvironment: map[string]string{StalwartHostnameEnv: "route-host"},
+			PublishedPorts:       stalwartPublishedPorts(),
+			AcmeTLSALPNPort:      StalwartACMETLSALPNPort,
+			Volumes: []selectedPaaSRuntimeVolume{
+				governedVolume("data", "/var/lib/stalwart", true),
+				governedCacheVolume("config", "/etc/stalwart"),
+			},
+			Health: selectedPaaSRuntimeHealth{Kind: "http", Path: "/healthz/ready", Port: 8080},
+		}},
+	}.validate(components, path)
 }
 
 // componentHostBindings are the host-facing rights of a workload's entry

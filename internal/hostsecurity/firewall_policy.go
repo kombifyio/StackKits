@@ -85,6 +85,10 @@ type FirewallPolicy struct {
 	// to the remote listener: it may reach the internet and its own bridge,
 	// never the host or a private address (homelab identity target §7).
 	RemoteConnectorIsolation bool `json:"remote_connector_isolation,omitempty"`
+	// SignInConnectorIsolation confines the sign-in connector's own bridge the
+	// same way. Only a homelab that runs that connector has it, so the table of
+	// every other one stays as it is (SetSignInConnectorIsolation).
+	SignInConnectorIsolation bool `json:"sign_in_connector_isolation,omitempty"`
 	// AddOnPublicTCP and AddOnPublicUDP are the ports an add-on the Owner
 	// switched on serves to every source, such as the VPN add-on's WireGuard
 	// endpoint or peer service, which a router forwards from the internet.
@@ -108,6 +112,14 @@ const (
 	remoteConnectorChain   = "stackkits_home_remote_connector"
 )
 
+// The sign-in connector's own network: it holds that connector and its door,
+// never the remote router.
+const (
+	SignInConnectorNetwork = "stackkit-remote-signin"
+	SignInConnectorBridge  = "skremote1"
+	signInConnectorChain   = "stackkits_home_remote_signin"
+)
+
 // Destinations the connector bridge may never forward to: the host's and
 // every private, shared, link-local, loopback, multicast or reserved range.
 var (
@@ -121,22 +133,32 @@ var (
 		netip.MustParsePrefix("::1/128"), netip.MustParsePrefix("fc00::/7"),
 		netip.MustParsePrefix("fe80::/10"), netip.MustParsePrefix("ff00::/8"),
 	}
+	// The sign-in connector's bridge also never reaches the link between the
+	// servers of a Modern Homelab (198.18.0.0/15) and the IPv6 forms of an IPv4
+	// address. The connector bridge keeps its list: a changed table would not
+	// match what homes recorded. Ascending, as nft lists a set; ::/127 is :: and
+	// ::1, which nft may join.
+	signInConnectorDeniedV4 = slices.Insert(slices.Clone(remoteConnectorDeniedV4), len(remoteConnectorDeniedV4)-1, netip.MustParsePrefix("198.18.0.0/15"))
+	signInConnectorDeniedV6 = append([]netip.Prefix{
+		netip.MustParsePrefix("::/127"), netip.MustParsePrefix("::ffff:0:0/96"),
+		netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("100::/64"),
+	}, remoteConnectorDeniedV6[1:]...)
 )
 
-// renderRemoteConnectorChain is the forward hook of the connector bridge. It
+// renderConnectorChain is the forward hook of one connector bridge. It
 // runs before the container engine's own chains: a drop here is final, an
 // accept lets the engine's rules decide as before. A destination-translated
 // packet is a published host port (the LAN router, the enrollment listener),
 // whatever address range the engine's pool uses, so it is dropped first.
-func renderRemoteConnectorChain() string {
-	selector := "\t\tiifname \"" + RemoteConnectorBridge + "\""
+func renderConnectorChain(chain, bridge string, deniedV4, deniedV6 []netip.Prefix) string {
+	selector := "\t\tiifname \"" + bridge + "\""
 	return strings.Join([]string{
-		"\tchain " + remoteConnectorChain + " {",
+		"\tchain " + chain + " {",
 		"\t\ttype filter hook forward priority filter - 10; policy accept;",
 		selector + " ct status dnat counter drop",
-		selector + " oifname \"" + RemoteConnectorBridge + "\" accept",
-		selector + " ip daddr " + prefixSet(remoteConnectorDeniedV4) + " counter drop",
-		selector + " ip6 daddr " + prefixSet(remoteConnectorDeniedV6) + " counter drop",
+		selector + " oifname \"" + bridge + "\" accept",
+		selector + " ip daddr " + prefixSet(deniedV4) + " counter drop",
+		selector + " ip6 daddr " + prefixSet(deniedV6) + " counter drop",
 		"\t}",
 	}, "\n")
 }
@@ -305,6 +327,9 @@ func (p FirewallPolicy) rules() []firewallRule {
 		// bridge and nothing on the host, so the LAN listener stays home-only.
 		add(`iifname "`+RemoteConnectorBridge+`" drop`, false, func(k Packet) bool { return k.Interface == RemoteConnectorBridge })
 	}
+	if p.SignInConnectorIsolation {
+		add(`iifname "`+SignInConnectorBridge+`" drop`, false, func(k Packet) bool { return k.Interface == SignInConnectorBridge })
+	}
 	// ICMP carries path MTU discovery and IPv6 neighbor discovery; dropping it
 	// breaks connectivity without hiding the host.
 	add("meta l4proto { icmp, ipv6-icmp } accept", true, func(k Packet) bool { return k.Protocol == "icmp" })
@@ -431,7 +456,10 @@ func (p FirewallPolicy) Render() string {
 		lines = append(lines, "\t}")
 	}
 	if p.RemoteConnectorIsolation {
-		lines = append(lines, renderRemoteConnectorChain())
+		lines = append(lines, renderConnectorChain(remoteConnectorChain, RemoteConnectorBridge, remoteConnectorDeniedV4, remoteConnectorDeniedV6))
+	}
+	if p.SignInConnectorIsolation {
+		lines = append(lines, renderConnectorChain(signInConnectorChain, SignInConnectorBridge, signInConnectorDeniedV4, signInConnectorDeniedV6))
 	}
 	for _, scope := range p.Containers {
 		lines = append(lines, scope.renderChain())

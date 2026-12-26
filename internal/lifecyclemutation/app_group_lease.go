@@ -25,6 +25,17 @@ type appGroupLease struct {
 // replaces, rather than nests inside, WithSnapshotMutation at group call sites.
 // Joined legacy children retain their old admission but get no fabricated lease.
 func WithSnapshotMutationContext(ctx context.Context, workspace string, join JoinRequest, operation string, execute func(context.Context) error) error {
+	return withSnapshotMutationContext(ctx, workspace, join, operation, "", execute)
+}
+
+// WithLocalBackupMutationContext is WithSnapshotMutationContext for a local
+// backup run, marking the active OS lock holder as a local backup so competing
+// operations can tell the person a local backup is running.
+func WithLocalBackupMutationContext(ctx context.Context, workspace string, join JoinRequest, operation string, execute func(context.Context) error) error {
+	return withSnapshotMutationContext(ctx, workspace, join, operation, holderBackup, execute)
+}
+
+func withSnapshotMutationContext(ctx context.Context, workspace string, join JoinRequest, operation, holderLabel string, execute func(context.Context) error) error {
 	if ctx == nil || execute == nil || operation != "" && !backuplifecycle.ValidateSnapshotOperationID(operation) {
 		return errors.New("snapshot lease requires exact portable operation/context")
 	}
@@ -53,6 +64,12 @@ func WithSnapshotMutationContext(ctx context.Context, workspace string, join Joi
 		if err = backuplifecycle.RequireSettledRuntimeControls(s.workspace, operation); err != nil {
 			return err
 		}
+	}
+	if holderLabel != "" {
+		// Record the active holder while we exclusively hold the OS lock and
+		// clear it before releasing the lock on return (LIFO defer runs before s.Close).
+		_ = s.transaction.WriteFileExclusive(holderPath, []byte(holderLabel), 0o600)
+		defer func() { _ = s.transaction.RemoveTree(holderPath) }()
 	}
 	return execute(context.WithValue(ctx, appGroupLeaseKey{}, &appGroupLease{session: s, operation: operation}))
 }

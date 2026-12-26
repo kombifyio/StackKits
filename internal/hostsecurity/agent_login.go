@@ -76,16 +76,41 @@ type ObserveSSH struct {
 	HostKeyFingerprint string `json:"host_key_fingerprint"`
 }
 
-var observeLauncher = []byte("#!" + observeCLI + "\n")
+// agentCLI is the program behind both logins: the runtime Homelab installs and
+// keeps current on a server it manages, else the CLI a person installed. A
+// managed server made from an image can carry both, and only the runtime is
+// updated there.
+func (e Engine) agentCLI() string {
+	if _, err := e.Host.Stat(managedCLI); !errors.Is(err, fs.ErrNotExist) {
+		return managedCLI
+	}
+	return installedCLI
+}
 
-func (l agentLogin) sshdSettings() [][2]string {
+// observeAppArmor lets the observe launcher, and what it starts, make the user
+// namespace of its sandbox. Only the login's own account may execute the
+// launcher, so nobody else gets into this profile.
+const (
+	observeAppArmorPath = "/etc/apparmor.d/stackkit-observe"
+	observeAppArmor     = managedSSHHeader + `
+abi <abi/4.0>,
+
+profile stackkit-observe ` + observeShell + ` flags=(unconfined) {
+  userns,
+}
+`
+)
+
+func launcher(cli string) []byte { return []byte("#!" + cli + "\n") }
+
+func (l agentLogin) sshdSettings(cli string) [][2]string {
 	return [][2]string{
 		{"AuthenticationMethods", "publickey"},
 		{"PubkeyAuthentication", "yes"},
 		{"PubkeyAcceptedAlgorithms", ssh.CertAlgoED25519v01},
 		{"TrustedUserCAKeys", SSHTrustedUserCAKeysPath},
 		{"AuthorizedPrincipalsFile", "none"},
-		{"AuthorizedPrincipalsCommand", observeCLI + " " + l.authorize + " %t %k"},
+		{"AuthorizedPrincipalsCommand", cli + " " + l.authorize + " %t %k"},
 		{"AuthorizedPrincipalsCommandUser", l.user},
 		{"AuthorizedKeysFile", "none"},
 		{"AuthorizedKeysCommand", "none"},
@@ -102,18 +127,72 @@ func (l agentLogin) sshdSettings() [][2]string {
 	}
 }
 
-func (l agentLogin) renderSSHD() []byte {
+func (l agentLogin) renderSSHD(cli string) []byte {
 	var config strings.Builder
 	config.WriteString(managedSSHHeader + "\nMatch User " + l.user + "\n")
-	for _, setting := range l.sshdSettings() {
+	for _, setting := range l.sshdSettings(cli) {
 		config.WriteString("    " + setting[0] + " " + setting[1] + "\n")
 	}
 	return []byte(config.String())
 }
 
+// prepareLogin gives the login what it needs on this server: a runtime folder
+// its account may pass through, and for the sandbox two small distribution
+// packages and, where AppArmor keeps user namespaces from everybody, the
+// permission for this one launcher.
+func (e Engine) prepareLogin(ctx context.Context, files *sshFiles, l agentLogin, cli string) (err error) {
+	host := &repairer{engine: e, apply: files.apply}
+	defer func() { files.changes = append(files.changes, host.changes...) }()
+	if cli == managedCLI {
+		// The Guard of an earlier release leaves the folder closed to everybody but root.
+		if _, err := host.exec(ctx, "chmod", "0755", filepath.Dir(filepath.Dir(cli))); err != nil {
+			return err
+		}
+	}
+	if l.user != observeUser {
+		return nil
+	}
+	wanted := []string{"bubblewrap", "busybox-static"}
+	if host.packageInstalled(ctx, "busybox") {
+		// Debian has the same tools in a form that does not run in an empty
+		// sandbox; the static package takes the place of that one.
+		wanted = append(wanted, "busybox-")
+	}
+	if err := host.ensurePackages(ctx, wanted...); err != nil {
+		return err
+	}
+	restricted, err := e.Host.ReadFile("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+	if err != nil || strings.TrimSpace(string(restricted)) != "1" {
+		return nil
+	}
+	if err := host.write(observeAppArmorPath, []byte(observeAppArmor), 0o644); err != nil {
+		return err
+	}
+	_, err = host.exec(ctx, "apparmor_parser", "--replace", observeAppArmorPath)
+	return err
+}
+
+// withdrawObserveSandbox takes back what AppArmor allowed for the launcher.
+func (e Engine) withdrawObserveSandbox(ctx context.Context, files *sshFiles) []string {
+	if _, err := e.Host.Stat(observeAppArmorPath); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if files.apply {
+		_, _ = e.run(ctx, "apparmor_parser", "--remove", observeAppArmorPath)
+	}
+	if err := files.removeInstalled(observeAppArmorPath); err != nil {
+		return []string{"the AppArmor profile of the observe login could not be removed: " + err.Error()}
+	}
+	return nil
+}
+
 //nolint:gocyclo // One guarded sequence: account, root side, proof, sshd policy, grant last.
 func (e Engine) stageLogin(ctx context.Context, files *sshFiles, l agentLogin, principal string) (stageErr error) {
-	if err := files.write(l.shell, observeLauncher, 0o755); err != nil {
+	cli := e.agentCLI()
+	if err := files.write(l.shell, launcher(cli), 0o700); err != nil {
+		return err
+	}
+	if err := e.prepareLogin(ctx, files, l, cli); err != nil {
 		return err
 	}
 	files.changes = append(files.changes, "ensure locked "+l.name+" account with no supplementary groups", "run the "+l.name+" sandbox refusal probe")
@@ -126,6 +205,11 @@ func (e Engine) stageLogin(ctx context.Context, files *sshFiles, l agentLogin, p
 			result, err := e.run(ctx, "useradd", "--system", "--user-group", "--no-create-home", "--home-dir", observeHome, "--shell", l.shell, l.user)
 			if err != nil || result.ExitCode != 0 {
 				return fmt.Errorf("could not create the locked %s account", l.name)
+			}
+		}
+		for _, args := range [][]string{{"chown", "root:" + l.user, l.shell}, {"chmod", "0750", l.shell}} {
+			if output, err := e.run(ctx, args[0], args[1:]...); err != nil || output.ExitCode != 0 {
+				return fmt.Errorf("could not give the %s launcher to its account alone", l.name)
 			}
 		}
 		if err := e.loginAccount(ctx, l); err != nil {
@@ -146,7 +230,7 @@ func (e Engine) stageLogin(ctx context.Context, files *sshFiles, l agentLogin, p
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	if err := files.write(l.dropIn, l.renderSSHD(), 0o600); err != nil {
+	if err := files.write(l.dropIn, l.renderSSHD(cli), 0o600); err != nil {
 		return err
 	}
 	if files.apply {
@@ -186,7 +270,10 @@ func (e Engine) loginAccount(ctx context.Context, l agentLogin) error {
 			return fmt.Errorf("%s requires %s to be absent", l.name, path)
 		}
 	}
-	required := []string{observeCLI, filepath.Dir(observeCLI), l.shell, filepath.Dir(l.shell), SSHAccessDir, SSHTrustedUserCAKeysPath}
+	required := []string{l.shell, filepath.Dir(l.shell), SSHAccessDir, SSHTrustedUserCAKeysPath}
+	for path := e.agentCLI(); path != "/"; path = filepath.Dir(path) {
+		required = append(required, path)
+	}
 	for _, path := range append(required, l.tools...) {
 		info, err := e.run(ctx, "stat", "-Lc", "%u %a", path)
 		metadata := strings.Fields(info.Stdout)
@@ -196,6 +283,9 @@ func (e Engine) loginAccount(ctx context.Context, l agentLogin) error {
 		mode, err := strconv.ParseUint(metadata[1], 8, 32)
 		if err != nil || mode&0o6022 != 0 {
 			return fmt.Errorf("%s requires %s not to be set-ID or writable by other users", l.name, path)
+		}
+		if path == l.shell && mode&0o001 != 0 {
+			return fmt.Errorf("%s requires that only its account may run %s", l.name, path)
 		}
 	}
 	account, err := e.run(ctx, "getent", "passwd", l.user)
@@ -241,7 +331,7 @@ func (e Engine) loginEffective(ctx context.Context, l agentLogin) (sshdObservati
 		if err != nil {
 			return sshdObservation{}, err
 		}
-		for _, setting := range l.sshdSettings() {
+		for _, setting := range l.sshdSettings(e.agentCLI()) {
 			if !slices.Equal(observed.values[strings.ToLower(setting[0])], []string{setting[1]}) {
 				return sshdObservation{}, fmt.Errorf("sshd overrides %s setting %s", l.name, setting[0])
 			}
@@ -384,7 +474,8 @@ func (o *observation) sshLogin(ctx context.Context, l agentLogin) (Control, *Obs
 	if err != nil || principal == "" || !bytes.Equal(installed, []byte(principal+"\n")) {
 		return o.finish(c, StateDrifted, l.name+" grant differs from custody", "the host must authorize exactly the delivered principal"), nil
 	}
-	managed := map[string][]byte{l.shell: observeLauncher, l.dropIn: l.renderSSHD()}
+	cli := o.engine.agentCLI()
+	managed := map[string][]byte{l.shell: launcher(cli), l.dropIn: l.renderSSHD(cli)}
 	if l.user == operateUser {
 		effective, failure := o.sshdEffective(ctx)
 		if effective == nil {

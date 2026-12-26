@@ -13,6 +13,7 @@ import (
 
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/internal/remotereach"
 )
@@ -38,6 +39,13 @@ const (
 	// reach path and no route that needs one: nothing outside the home
 	// network reaches it through this capability.
 	HomePrivateRemoteAccessPathNone = "none"
+	// HomePrivateRemoteAccessPathSwitchedOff is a homelab whose Owner switched
+	// its way in from outside off (stackkit reach disable). Its applications
+	// answer at home only until the Owner switches it on again.
+	HomePrivateRemoteAccessPathSwitchedOff = "switched-off"
+	// HomePrivateRemoteAccessPathNotClosed is a way in the Owner switched off
+	// of which something is still there.
+	HomePrivateRemoteAccessPathNotClosed = "switched-off-not-closed"
 )
 
 // HomePrivateRemoteAccessObservation names the remote reach path that realizes
@@ -46,6 +54,11 @@ type HomePrivateRemoteAccessObservation struct {
 	Path       string `json:"path"`
 	Mode       string `json:"mode,omitempty"`
 	ObservedAt string `json:"observedAt"`
+}
+
+// Serves reports a way in that leads to the routes from outside.
+func (o HomePrivateRemoteAccessObservation) Serves() bool {
+	return o.Path == HomePrivateRemoteAccessPathConnector || o.Path == HomePrivateRemoteAccessPathMeRegistration
 }
 
 // HomePrivateRemoteAccessOperations is the finite capability of the Home
@@ -69,16 +82,41 @@ func NewOSHomePrivateRemoteAccessOperations(workspace string) HomePrivateRemoteA
 // neither a reach connector nor a kombify Me registration of its own.
 func (o osHomePrivateRemoteAccessOperations) RequireReachPath(context.Context) (HomePrivateRemoteAccessObservation, error) {
 	observedAt := o.now().UTC().Format(time.RFC3339Nano)
-	if state, err := (remotereach.Host{Workspace: o.workspace}).Load(); err == nil {
+	reach := remotereach.Host{Workspace: o.workspace}
+	// The Owner's decision counts before anything that could serve a route.
+	if off, err := reach.SwitchedOff(); err == nil && off {
+		path := HomePrivateRemoteAccessPathSwitchedOff
+		if len(reach.LeftOnDisk()) != 0 {
+			path = HomePrivateRemoteAccessPathNotClosed
+		}
+		return HomePrivateRemoteAccessObservation{Path: path, ObservedAt: observedAt}, nil
+	}
+	if state, err := reach.Load(); err == nil {
 		return HomePrivateRemoteAccessObservation{Path: HomePrivateRemoteAccessPathConnector, Mode: state.Mode, ObservedAt: observedAt}, nil
 	}
-	if _, err := mereach.LoadRegistration(o.workspace); err == nil {
+	if o.registeredHere() {
 		return HomePrivateRemoteAccessObservation{Path: HomePrivateRemoteAccessPathMeRegistration, Mode: remotereach.ModeKombifyMe, ObservedAt: observedAt}, nil
 	}
 	return HomePrivateRemoteAccessObservation{}, errors.New("a route with exposure remote-private needs a remote reach path, and this node has none: " +
 		"for a kombify.me homelab run 'stackkit reach registration enroll --email <email>' (or 'stackkit reach registration set --base <base> --key-file <file>') and then 'sudo stackkit reach enable --kombify-me'; " +
-		"for your own Cloudflare Tunnel or a Wallet-delivered token apply once without the remote-private route, run 'sudo stackkit reach enable --owner-token-file <file>' " +
+		"for your own Cloudflare Tunnel or a Wallet-delivered token apply once with the route at home only (exposure local), run 'sudo stackkit reach enable --owner-token-file <file>' " +
 		"or '--wallet-item <tenant>/<item>', and apply again. Without a reach path the route would be reachable from the LAN only")
+}
+
+// registeredHere reports whether kombify Me registered the address this homelab
+// runs at. A homelab on another domain keeps its registration for the sign-in
+// name, and that serves no route.
+func (o osHomePrivateRemoteAccessOperations) registeredHere() bool {
+	registration, err := mereach.LoadRegistration(o.workspace)
+	if err != nil {
+		return false
+	}
+	address, err := localevidence.LocalIdentityRuntimeAddress(o.workspace)
+	if err != nil {
+		return false
+	}
+	domain := strings.ToLower(strings.Trim(address.Domain, "."))
+	return domain == registration.Base+"."+mereach.Zone || domain == mereach.Zone && strings.EqualFold(address.SubdomainPrefix, registration.Base)
 }
 
 type modernHomePrivateRemoteAccessOperations struct {

@@ -17,8 +17,8 @@ import (
 
 const (
 	Version         = "1.2.1"
-	PatchSHA256     = "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756"
-	PatchVersion    = "stackkit-owner-binding-v1"
+	PatchSHA256     = "sha256:3195bc60c0520d871cf76517338818872a6c873f3bee70140f8a1f96d884ea50"
+	PatchVersion    = "stackkit-owner-binding-v2"
 	SHA256          = "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
 	SourceURL       = "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.2.1/hass-oidc-auth.zip"
 	AiofilesSHA256  = "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695"
@@ -68,7 +68,13 @@ func Files() (map[string][]byte, error) {
 		"endpoints/injected_auth_page.py": {{"from aiofiles import", "from .._vendor.aiofiles import"}},
 		"tools/oidc_client.py":            {{"from joserfc import", "from .._vendor.joserfc import"}},
 		"__init__.py":                     {{"from .provider import OpenIDAuthProvider", "from .provider import OpenIDAuthProvider\nfrom .stackkit_binding import register_binding"}, {"    # Set the correct scopes", "    await register_binding(hass, provider, my_config)\n\n    # Set the correct scopes"}},
-		"provider.py":                     {{"from .tools.types import UserDetails", "from .tools.types import UserDetails\nfrom .stackkit_binding import verify_login_binding"}, {"                return credential\n\n        # If no credential was found", "                await verify_login_binding(self, credential, sub, meta)\n                return credential\n\n        await verify_login_binding(self, None, sub, meta)\n\n        # If no credential was found"}},
+		"endpoints/device_sse.py": {
+			{"from ..tools.helpers import get_valid_state_id", "from ..tools.helpers import get_valid_state_id\nfrom ..stackkit_binding import end_stream, holds_stream, take_stream"},
+			{"        await response.prepare(req)\n", "        await response.prepare(req)\n        turn = take_stream(state_id)\n"},
+			{"            while True:\n", "            while holds_stream(state_id, turn):\n"},
+			{"        finally:\n", "        finally:\n            end_stream(state_id, turn)\n"},
+		},
+		"provider.py": {{"from .stores.state_store import StateStore", "from .stackkit_binding import BoundStateStore as StateStore"}, {"from .tools.types import UserDetails", "from .tools.types import UserDetails\nfrom .stackkit_binding import verify_login_binding"}, {"                return credential\n\n        # If no credential was found", "                await verify_login_binding(self, credential, sub, meta)\n                return credential\n\n        await verify_login_binding(self, None, sub, meta)\n\n        # If no credential was found"}},
 	}
 	for name, edits := range replacements {
 		body := string(files[name])

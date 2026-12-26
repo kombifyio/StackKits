@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/dataprofilev1"
+
+	"github.com/kombifyio/stackkits/internal/hostpackages"
 )
 
 // Server images often come without the drivers for the drives people bring:
@@ -119,8 +119,8 @@ func ensureDriver(ctx context.Context, drive Drive) error {
 	// The Homelab waits ten minutes for this command.
 	ctx, cancel := context.WithTimeout(ctx, 9*time.Minute)
 	defer cancel()
-	err := installPackage(ctx, pkg)
-	if errors.Is(err, errPackagesBusy) {
+	err := hostpackages.Install(ctx, run, "drive-driver", pkg)
+	if errors.Is(err, hostpackages.ErrBusy) {
 		return fmt.Errorf("%s uses %s, and the driver for it could not be installed yet: %w", drive.Name, filesystemName(drive.FSType), err)
 	}
 	if err != nil {
@@ -132,60 +132,6 @@ func ensureDriver(ctx context.Context, drive Drive) error {
 	}
 	return nil
 }
-
-// aptGet and its environment ask nobody, restart no service and leave
-// configuration files as they are.
-const aptGet = "apt-get -q -y --no-install-recommends --no-remove -o DPkg::Lock::Timeout=420" +
-	" -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "
-
-var aptEnvironment = []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_SUSPEND=1", "LC_ALL=C"}
-
-// installScript also reads the package lists, which can be outdated or empty
-// on a new server.
-func installScript(pkg string) string {
-	install := aptGet + "install " + pkg
-	return install + " || { " + aptGet + "update && " + install + "; }"
-}
-
-// errPackagesBusy is a new server that still installs its first updates, or an
-// installation of an earlier call that goes on.
-var errPackagesBusy = errors.New("this server is installing other packages right now; repeat in a few minutes")
-
-// installPackage runs apt-get in a unit of its own. The Homelab's executor may
-// not write kernel modules, the end of this command must not cut an
-// installation off, and a restart of the server waits until it is complete.
-func installPackage(ctx context.Context, pkg string) error {
-	const output = "/run/stackkit/drive-driver.log"
-	if err := os.MkdirAll(filepath.Dir(output), 0o755); err != nil { // #nosec G301 -- holds only what apt-get printed.
-		return err
-	}
-	call := []string{"--quiet", "--collect", "--wait", "--unit=stackkit-drive-driver", "--property=After=network.target",
-		"--property=KillSignal=SIGCONT", "--property=TimeoutStopSec=30min",
-		"--property=StandardOutput=truncate:" + output, "--property=StandardError=inherit"}
-	for _, variable := range aptEnvironment {
-		call = append(call, "--setenv="+variable)
-	}
-	reply, err := run(ctx, "systemd-run", append(call, "/bin/sh", "-c", installScript(pkg))...)
-	if err == nil {
-		return nil
-	}
-	if ctx.Err() != nil || strings.Contains(reply, "already loaded") || strings.Contains(reply, "already exists") {
-		return errPackagesBusy
-	}
-	printed, _ := os.ReadFile(output)
-	if packagesLocked.Match(printed) {
-		return errPackagesBusy
-	}
-	var problems []string
-	for line := range strings.Lines(string(printed)) {
-		if line = strings.TrimSpace(line); strings.HasPrefix(line, "E: ") {
-			problems = append(problems, strings.TrimPrefix(line, "E: "))
-		}
-	}
-	return fmt.Errorf("apt-get: %s: %w", strings.Join(problems, "; "), err)
-}
-
-var packagesLocked = regexp.MustCompile(`(?mi)^E: .*(could not get lock|unable to lock|unable to acquire the dpkg frontend lock)`)
 
 // driverUnit names the unit that brings the driver of a media drive back.
 func driverUnit(uuid string) string {
@@ -202,11 +148,11 @@ func driverService(drive Drive, unit string) string {
 	name := driverUnit(drive.UUID)
 	script := "m=/run/" + name + ".waits\n" +
 		"if modprobe -q " + supportedFilesystems[drive.FSType] + "; then [ -e \"$m\" ] || exit 0\n" +
-		"else\n: >\"$m\"\nk=linux-modules-extra-$(uname -r)\n" + installScript(`"$k"`) + " || exit 1\nfi\n" +
+		"else\n: >\"$m\"\nk=linux-modules-extra-$(uname -r)\n" + hostpackages.Script(`"$k"`) + " || exit 1\nfi\n" +
 		"rm -f \"$m\"\n[ -e " + unitDirectory + "/" + name + " ] || exit 0\n" +
 		"systemctl start '" + unit + "'"
 	environment := ""
-	for _, variable := range aptEnvironment {
+	for _, variable := range hostpackages.Environment {
 		environment += "Environment=" + variable + "\n"
 	}
 	// Without default dependencies: they would start every drive of the fstab

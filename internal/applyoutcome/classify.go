@@ -26,6 +26,11 @@ var matchers = []matcher{
 	{class: ClassACMERateLimited, markers: []string{
 		"urn:ietf:params:acme:error:ratelimited",
 	}},
+	{class: ClassRootRequired, markers: []string{
+		"apply requires root:",
+		"apply changes host services, the firewall and the identity signer, which need root",
+		"linux apply requires root for stackkit-identity-signer",
+	}},
 	{class: ClassDockerMissing, markers: []string{
 		"docker-not-found",
 		"required local docker runtime is not installed",

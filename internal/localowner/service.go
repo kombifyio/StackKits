@@ -131,6 +131,7 @@ type pocketIDOwnerClient interface {
 	EnableUser(context.Context, string) (*pocketid.User, error)
 	UpdateUserGroups(context.Context, string, []string) (*pocketid.User, error)
 	ConfigureEmailVerificationSMTP(context.Context, pocketid.SMTPConfiguration) error
+	DisableOwnAccountEdit(context.Context) error
 	CreateOneTimeAccessToken(context.Context, string, time.Duration) (string, error)
 	RetireOneTimeAccessToken(context.Context, string) error
 	ListUserWebAuthnCredentials(context.Context, string) ([]pocketid.WebAuthnCredential, error)
@@ -397,6 +398,9 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 		}
 		binding, err := s.Verify(ctx)
 		if err == nil {
+			if err := client.DisableOwnAccountEdit(ctx); err != nil {
+				return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
+			}
 			s.recordConfirmedOwnerEmail(ctx, client, owner, binding.PocketIDSubject)
 		}
 		return Result{Binding: binding}, err
@@ -510,6 +514,9 @@ func (s *Service) Realize(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if err := client.DisableOwnAccountEdit(ctx); err != nil {
+		return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
+	}
 	if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 		return Result{}, err
 	}
@@ -542,6 +549,9 @@ func (s *Service) realizeBoundOwner(
 	// route ACL admits by it.
 	if err := seedHouseholdOpenGroupForExistingMembers(ctx, client); err != nil {
 		return Result{}, err
+	}
+	if err := client.DisableOwnAccountEdit(ctx); err != nil {
+		return Result{}, errors.New("localowner: PocketID own-account-edit policy update failed")
 	}
 	if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 		return Result{}, err

@@ -147,6 +147,10 @@ type Route struct {
 	// this route with a personal server address (AppAddressModule), at home and
 	// away. It carries no more than the route's own exposure and groups allow.
 	AppAddress string `json:"appAddress,omitempty"`
+	// AppHost names the application whose own apps open this route with a
+	// personal host name (AppHostModule), at home and away. It carries no more
+	// than the route's own exposure and groups allow.
+	AppHost string `json:"appHost,omitempty"`
 	// DeviceProofEndpoint marks the Authority's own device identity routes
 	// (the Hub host's /api/v1/identity/): their endpoint verifies the device
 	// credential and DPoP proof itself, so the gate hands both through. Every
@@ -295,6 +299,8 @@ func (r Route) validate() error {
 		return errors.New("app access away exists only on a user route a person signs in to away from home")
 	case r.AppAddress != "" && !r.appAddressRoute():
 		return errors.New("a personal app address exists only on the root of a known application a person signs in to")
+	case r.AppHost != "" && !r.appHostRoute():
+		return errors.New("a personal app host exists only for the root of a known application in the homelab's own domain")
 	case r.Privilege == PrivilegeSignIn && (r.Authentication != AuthenticationHuman || r.IngressAuth == IngressForwardAuth):
 		return errors.New("a sign-in surface authenticates natively")
 	case r.Privilege != PrivilegeUser && r.Privilege != PrivilegeSignIn &&

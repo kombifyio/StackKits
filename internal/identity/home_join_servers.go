@@ -29,6 +29,8 @@ type homeJoinedServer struct {
 	MemberKeyID string `json:"memberKeyId,omitempty"`
 }
 
+func (s homeJoinedServer) current(now time.Time) bool { return !s.Removed && now.Before(s.ExpiresAt) }
+
 type homeJoinedServers struct {
 	Schema  string             `json:"schema"`
 	Servers []homeJoinedServer `json:"servers"`
@@ -67,22 +69,42 @@ func recordHomeJoinedServer(root string, request HomeJoinRequest, intermediate *
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	earlier := []homeJoinedServer{}
 	servers.Servers = slices.DeleteFunc(servers.Servers, func(entry homeJoinedServer) bool {
-		return entry.Server.OwnerRef == request.Server.OwnerRef
+		if entry.Server.OwnerRef != request.Server.OwnerRef {
+			return false
+		}
+		if entry.MemberKeyID == "" {
+			earlier = append(earlier, entry)
+		}
+		return true
 	})
 	if len(servers.Servers) >= homeJoinMaxServers {
 		return ErrHomeRegistryFull
 	}
-	servers.Servers = append(servers.Servers, homeJoinedServer{
+	joined := homeJoinedServer{
 		Server: request.Server, ClientKey: request.ClientKey, IntermediateSerial: intermediate.SerialNumber.Text(16),
 		ApprovedAt: now.UTC(), ExpiresAt: intermediate.NotAfter.UTC(),
-	})
+	}
+	servers.Servers = append(servers.Servers, joined)
 	sort.Slice(servers.Servers, func(i, j int) bool { return servers.Servers[i].Server.OwnerRef < servers.Servers[j].Server.OwnerRef })
 	raw, err := json.Marshal(servers)
 	if err != nil {
 		return err
 	}
-	return writeHomePrivate(root, homeJoinedServersPath, raw, false)
+	if err := writeHomePrivate(root, homeJoinedServersPath, raw, false); err != nil {
+		return err
+	}
+	// Only the same server goes on with its addresses. Those of any other entry end
+	// as with a removal, which also makes up for one that did not mark them.
+	for _, entry := range earlier {
+		if !entry.Removed && provesSameHomeJoinServer(entry, request) {
+			carryHomeJoinedAppAddresses(root, entry, joined)
+		} else {
+			endHomeJoinedServerAppAddresses(root, []homeJoinedServer{entry}, now)
+		}
+	}
+	return nil
 }
 
 // ListHomeJoinedServers lists the Authority's joined servers.
@@ -152,14 +174,20 @@ func RemoveHomeJoinedServer(root, ref string, now time.Time) error {
 		return ErrHomeDeviceNotFound
 	}
 	at := now.UTC()
+	removed := []homeJoinedServer{}
 	for _, index := range matches {
 		servers.Servers[index].Removed, servers.Servers[index].RemovedAt = true, &at
+		removed = append(removed, servers.Servers[index])
 	}
 	raw, err := json.Marshal(servers)
 	if err != nil {
 		return err
 	}
-	return writeHomePrivate(root, homeJoinedServersPath, raw, false)
+	if err := writeHomePrivate(root, homeJoinedServersPath, raw, false); err != nil {
+		return err
+	}
+	endHomeJoinedServerAppAddresses(root, removed, now)
+	return nil
 }
 
 // homeJoinedLaunchHosts are the hostnames of every current joined server:

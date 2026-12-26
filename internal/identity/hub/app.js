@@ -20,6 +20,8 @@ const paths = {
   services: '/api/v1/identity/home/service-routes',
   appPasses: '/api/v1/identity/home/app-passes',
   appOidcSessions: '/api/v1/identity/home/app-oidc-sessions',
+  appHosts: '/api/v1/identity/home/app-hosts',
+  vaultAdminLogin: '/api/v1/identity/home/vault-admin-login',
   kombifyStart: '/api/v1/identity/hub/kombify/start',
   kombifyComplete: '/api/v1/identity/hub/kombify/complete',
 };
@@ -193,6 +195,7 @@ async function finishSignIn() {
     if (flow.then && flow.then.launch) return launchInto(flow.then.launch.target, flow.then.launch.state, flow.then.launch.page);
     if (flow.then && flow.then.appPass) return createAppPass(flow.then.appPass.host, flow.then.appPass.name);
     if (flow.then && flow.then.phoneApp) return requestPhoneApp(flow.then.phoneApp);
+    if (flow.then && flow.then.vaultAdminLogin) return requestVaultAdminLogin();
     return status(copy.passkeyConfirmed);
   }
   if (flow.action === 'prepare-recovery') return ownerRecovery.prepared(flow, idToken);
@@ -209,9 +212,14 @@ async function finishSignIn() {
     return status(copy.otherConfirmed);
   }
   if (flow.action === 'app-oidc') {
-    const { address } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
+    const { address, startsWithinSeconds } = await deviceRequest('POST', paths.appOidcSessions, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
+    return showPhoneApp(flow, address, startsWithinSeconds);
+  }
+  if (flow.action === 'app-host') {
+    const { address } = await deviceRequest('POST', paths.appHosts, { host: flow.host, name: flow.name, idToken, jti: flow.jti });
     return showPhoneApp(flow, address);
   }
+  if (flow.action === 'vault-admin-login') return openVaultAdminLogin(flow, idToken);
   throw new Error(copy.unknownStep);
 }
 
@@ -224,20 +232,27 @@ async function enroll(name) {
 }
 // At home the Hub reaches the Authority's LAN enrollment listener directly;
 // only that listener decides home. Anywhere else (or when the listener
-// refuses), the same sign-in is submitted away and waits for a confirmation.
-// From another network that listener never answers and the browser would try it
-// for minutes, longer than the sign-in is valid, so it gets a few seconds.
+// refuses), the same sign-in is submitted away. From another network that
+// listener never answers and the browser would try it for minutes, longer than
+// the sign-in is valid, so it gets a few seconds. When the request itself
+// arrived on the verified home LAN listener and the home's plain presence step
+// is configured, the Hub continues straight into that step so connecting at
+// home is one action with the passkey; away from home, the pending request
+// waits for confirmation without unpromptedly navigating to the LAN address.
 const homeAnswerLimit = 5000;
+const homePresenceLimit = 2500;
 async function submitEnrollment(flow, idToken) {
   status(copy.connecting);
   const body = JSON.stringify({ name: flow.name, custody: 'software', person: idToken });
   const post = async (url, signal) => fetch(url, { method: 'POST', cache: 'no-store', signal, headers: { 'Content-Type': 'application/json', DPoP: await proof('POST', url, flow.jti) }, body });
   let response;
   let late = false;
+  let notAtHome = false;
   if (config.homeEnrollmentUrl) {
     try { response = await post(config.homeEnrollmentUrl, AbortSignal.timeout(homeAnswerLimit)); } catch (error) { late = error.name === 'TimeoutError'; }
     if (response && (response.status === 403 || response.status === 503)) {
       const reason = (await response.clone().json().catch(() => ({}))).reason_code;
+      if (reason === 'not_at_home') notAtHome = true;
       if (reason === 'not_at_home' || reason === 'enrollment_listener_required' || reason === 'enrollment_unavailable') response = undefined;
     }
   }
@@ -263,6 +278,9 @@ async function submitEnrollment(flow, idToken) {
       deviceId: outcome.device.id, name: flow.name, until: outcome.device.approval.pendingUntil,
       confirmer: outcome.notice?.confirmer || 'none', passkeyFrom: outcome.device.approval.passkeyFrom,
     });
+    if (config.homePresenceUrl && !notAtHome && config.onHomeNetwork === true) {
+      return await continueAtHome();
+    }
     status('');
   }
 }
@@ -271,6 +289,33 @@ async function submitEnrollment(flow, idToken) {
 // back here with a proof of presence for exactly this device key.
 async function connectAtHome() {
   location.assign(config.homePresenceUrl + await thumbprint(await deviceKey()));
+}
+// Automatically finish the at-home presence step inside the single passkey
+// connect flow when the Hub is served over the verified home LAN listener.
+// If the LAN listener stalls, the bounded timer cancels the pending navigation,
+// clears the connecting status, and falls through to confirmation guidance.
+async function continueAtHome() {
+  status(copy.connecting);
+  const deviceId = await thumbprint(await deviceKey());
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      window.removeEventListener('pagehide', onLeave);
+      resolve();
+    };
+    const onLeave = () => done();
+    const timer = setTimeout(() => {
+      if (settled) return;
+      try { window.stop(); } catch { /* empty */ }
+      status('');
+      done();
+    }, homePresenceLimit);
+    window.addEventListener('pagehide', onLeave, { once: true });
+    location.assign(config.homePresenceUrl + deviceId);
+  });
 }
 // This script can meet an older cached page, so it builds the step itself.
 const atHomeGuidance = document.createElement('p');
@@ -329,11 +374,16 @@ async function reclaimEnrollment(name) {
 function servedHost(host) {
   return (config.launchHosts || []).includes(host) || (config.launchDomains || []).some(domain => host.endsWith('.' + domain));
 }
+function isBareHubRoot(url) {
+  return url.hostname === location.hostname && (url.pathname === '/' || url.pathname === '');
+}
 async function openWaitingService() {
   const waiting = await stored('service');
   await stored('service', null);
-  if (!waiting || Date.now() - waiting.at > 60 * 60 * 1000 || !servedHost(new URL(waiting.target).hostname)) return false;
-  status(copy.opening + ' ' + new URL(waiting.target).hostname + ' …');
+  if (!waiting || Date.now() - waiting.at > 60 * 60 * 1000) return false;
+  const target = new URL(waiting.target);
+  if (isBareHubRoot(target) || !servedHost(target.hostname)) return false;
+  status(copy.opening + ' ' + target.hostname + ' …');
   location.replace(waiting.target);
   return true;
 }
@@ -347,13 +397,22 @@ async function openWaitingService() {
 async function launchInto(target, state, page = '') {
   if (!/^#\/[^\s]*$/.test(page)) page = '';
   const url = new URL(target);
-  if (url.protocol !== 'https:' || url.port !== '' || !servedHost(url.hostname)) {
+  if (url.protocol !== 'https:' || url.port !== '') {
+    throw new Error(copy.notYourService);
+  }
+  // Navigating to the bare Hub host (base.<home>/) opens the Hub itself and
+  // its apps directly instead of bouncing back to the static fallback page.
+  if (isBareHubRoot(url)) {
+    history.replaceState(null, '', '/device/');
+    return render();
+  }
+  if (!servedHost(url.hostname)) {
     throw new Error(copy.notYourService);
   }
   const canKombify = config.kombifySignInEnabled === true &&
     Array.isArray(config.kombifyLaunchHosts) &&
     config.kombifyLaunchHosts.includes(url.hostname);
-  pendingKombifyLaunch = canKombify ? { host: url.hostname, target, state } : null;
+  pendingKombifyLaunch = canKombify ? { host: url.hostname, target, state, page } : null;
   if (!await stored('credential')) {
     await stored('service', { target: target + page, at: Date.now() });
     await render();
@@ -375,7 +434,7 @@ async function startKombifySignIn() {
   if (!pendingKombifyLaunch || config.kombifySignInEnabled !== true) {
     throw new Error(copy.kombifyUnavailable);
   }
-  const { host, target, state } = pendingKombifyLaunch;
+  const { host, target, state, page = '' } = pendingKombifyLaunch;
   const startURL = config.hubOrigin + paths.kombifyStart;
   status(copy.kombifyRedirecting);
   const challenge = await answer(await fetch(paths.kombifyStart, {
@@ -391,6 +450,7 @@ async function startKombifySignIn() {
     dkt: challenge.dkt,
     host,
     target,
+    page,
     at: Date.now(),
   });
   const handoff = new URL(KOMBIFY_CLOUD_HANDOFF_PATH, KOMBIFY_CLOUD_HANDOFF_ORIGIN);
@@ -429,6 +489,8 @@ async function finishKombifySignIn() {
     await render();
     throw new Error(copy.kombifyUnavailable);
   }
+  const page = typeof flow.page === 'string' && /^#\/[^\s]*$/.test(flow.page) ? flow.page : '';
+  if (page) launch.hash = page;
   status(copy.opening + ' ' + launch.hostname + ' …');
   location.replace(launch.toString());
 }
@@ -454,6 +516,8 @@ async function createAppPass(host, name) {
 // An application's own app is given one server address and nothing else. The
 // address carries a credential bound to this person, this device and that one
 // application; a fresh passkey sign-in whose nonce names all three makes it.
+// Home Assistant's apps keep only the host of an address, so theirs is a name
+// of its own (phoneHost). The passkey also opens its sign-in for 15 minutes.
 async function requestPhoneApp(app) {
   afterVerification = { phoneApp: app };
   try {
@@ -462,16 +526,17 @@ async function requestPhoneApp(app) {
     if (afterVerification && afterVerification.phoneApp) afterVerification = null;
   }
   const jti = random();
-  const nonce = await sha256('stackkit-app-oidc-session/v1\0' + await thumbprint(await deviceKey()) + '\0' + app.host + '\0' + jti);
-  await signIn({ action: 'app-oidc', host: app.host, name: app.service, phoneApp: app.phoneApp, jti }, nonce);
+  const [action, purpose] = app.phoneHost ? ['app-host', 'stackkit-app-host/v1'] : ['app-oidc', 'stackkit-app-oidc-session/v1'];
+  const nonce = await sha256(purpose + '\0' + await thumbprint(await deviceKey()) + '\0' + app.host + '\0' + jti);
+  await signIn({ action, host: app.host, name: app.service, phoneApp: app.phoneApp, jti }, nonce);
 }
-function showPhoneApp(app, address) {
+function showPhoneApp(app, address, startsWithinSeconds) {
   const section = document.createElement('section');
   section.id = 'phone-app';
   section.className = 'card';
   section.innerHTML = '<h2></h2><label for="phone-app-address"></label><input id="phone-app-address" dir="ltr" readonly><button type="button"></button>';
   section.querySelector('h2').textContent = appName(app.name) + ' · ' + app.phoneApp;
-  section.querySelector('label').textContent = copy.phoneAppHelp.replace('{app}', app.phoneApp);
+  section.querySelector('label').textContent = (app.action === 'app-host' ? copy.phoneHostHelp : copy.phoneAppHelp).replace('{app}', app.phoneApp);
   const field = section.querySelector('input');
   field.value = address;
   const button = section.querySelector('button');
@@ -481,20 +546,123 @@ function showPhoneApp(app, address) {
     field.select();
     navigator.clipboard?.writeText(address).then(() => { button.textContent = copy.copied; }, () => {});
   });
+  // An application on another server of the home learns of the address with the
+  // next exchange between the two.
+  if (startsWithinSeconds > 0) {
+    const start = document.createElement('p');
+    start.textContent = copy.phoneAppStart.replace('{seconds}', startsWithinSeconds);
+    section.querySelector('label').after(start);
+  }
   // Jellyfin keeps no password for a person who signs in with the passkey; its
   // app shows a code instead, which that person confirms in Jellyfin.
-  if (app.phoneApp === 'Jellyfin') {
+  // Home Assistant's apps show a code too, for the passkey sign-in at its
+  // normal address.
+  const codePage = { Jellyfin: '/web/#/quickconnect', 'Home Assistant': '/auth/oidc/welcome' }[app.phoneApp];
+  if (codePage) {
     const confirm = document.createElement('a');
-    confirm.href = 'https://' + app.host + '/web/#/quickconnect';
+    confirm.href = 'https://' + app.host + codePage;
     // The Hub stays open: Jellyfin forgets the code's page when the person
     // signs in there first.
     confirm.target = '_blank';
     confirm.rel = 'noreferrer';
-    confirm.textContent = copy.quickConnect;
+    confirm.textContent = app.action === 'app-host' ? copy.phoneHostCode : copy.quickConnect;
     section.append(confirm);
   }
   $('#phone-app')?.remove();
   homeApps.before(section);
+}
+
+// ---- the vault's admin login -------------------------------------------------
+// The server's Owner custody holds it. It leaves the server only sealed to a key
+// pair of this one request (internal/identity/home_vault_admin_login.go). The
+// passkey sign-in names the public half, so nobody on the way can put in another
+// key. The private half cannot be exported and waits with the sign-in in IndexedDB.
+const vaultAdminLogin = {
+  class: 'vault-admin-login',
+  action: '{"workload":"vault","module":"stackkits-vaultwarden-runtime","slot":"admin-token"}',
+  schema: 'stackkit.vault-admin-login-envelope/v1',
+  hiddenLimit: 60 * 1000,
+};
+async function requestVaultAdminLogin() {
+  afterVerification = { vaultAdminLogin: true };
+  try {
+    await currentCredential();
+  } finally {
+    if (afterVerification && afterVerification.vaultAdminLogin) afterVerification = null;
+  }
+  const pair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']);
+  const key = b64u(await crypto.subtle.exportKey('raw', pair.publicKey));
+  const challenge = await sha256('stackkit-vault-admin-login/v1\0' + key);
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
+    enc.encode('stackkit.homelab-step-up-action/v1\0' + vaultAdminLogin.class + '\0' + vaultAdminLogin.action))),
+  (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const nonce = await sha256('stackkit.homelab-step-up/v1\0' + vaultAdminLogin.class + '\0' + digest + '\0' + challenge);
+  await signIn({ action: 'vault-admin-login', pair, key }, nonce);
+}
+async function openVaultAdminLogin(flow, idToken) {
+  let sealed;
+  try {
+    sealed = await deviceRequest('POST', paths.vaultAdminLogin, { key: flow.key, stepUp: idToken });
+  } catch (error) {
+    if (error.status === 503) throw new Error(copy.tryLater);
+    throw error.reason === 'step_up_required' ? new Error(copy.wrong) : error;
+  }
+  let token;
+  try {
+    const { schema } = vaultAdminLogin;
+    if (sealed.schema !== schema) throw new Error();
+    const sender = fromB64u(sealed.ephemeralKey);
+    const shared = await crypto.subtle.deriveBits({ name: 'ECDH',
+      public: await crypto.subtle.importKey('raw', sender, { name: 'ECDH', namedCurve: 'P-256' }, false, []) }, flow.pair.privateKey, 256);
+    const salt = new Uint8Array([...sender, ...fromB64u(flow.key)]);
+    const key = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt, info: enc.encode(schema) },
+      await crypto.subtle.importKey('raw', shared, 'HKDF', false, ['deriveKey']), { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+    token = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64u(sealed.nonce), additionalData: enc.encode(schema + '\n') }, key, fromB64u(sealed.ciphertext)))).adminToken;
+    if (typeof token !== 'string' || !token) throw new Error();
+  } catch {
+    throw new Error(copy.wrong);
+  }
+  showVaultAdminLogin(token);
+}
+function showVaultAdminLogin(token) {
+  const section = document.createElement('section');
+  section.id = 'vault-admin-login';
+  section.className = 'card';
+  section.innerHTML = '<h2></h2><label for="vault-admin-token"></label><input id="vault-admin-token" dir="ltr" readonly autocomplete="off" spellcheck="false"><button type="button"></button>';
+  section.querySelector('h2').textContent = appName('vault') + ' · ' + copy.adminLogin;
+  section.querySelector('label').textContent = copy.adminLoginHelp;
+  const field = section.querySelector('input');
+  field.value = token;
+  const button = section.querySelector('button');
+  button.textContent = copy.adminLoginCopy;
+  button.addEventListener('click', () => {
+    field.select();
+    navigator.clipboard?.writeText(field.value).then(() => { button.textContent = copy.copied; }, () => {});
+  });
+  // It goes with the page: on leaving, and when the page stays hidden. A browser
+  // may stop the timer of a hidden page, so the return checks the time as well.
+  let hiddenAt = 0;
+  let timer;
+  const forget = () => {
+    clearTimeout(timer);
+    field.value = '';
+    section.remove();
+    window.removeEventListener('pagehide', forget);
+    document.removeEventListener('visibilitychange', watch);
+  };
+  function watch() {
+    clearTimeout(timer);
+    if (document.hidden) {
+      hiddenAt = Date.now();
+      timer = setTimeout(forget, vaultAdminLogin.hiddenLimit);
+    } else if (hiddenAt && Date.now() - hiddenAt >= vaultAdminLogin.hiddenLimit) forget();
+  }
+  window.addEventListener('pagehide', forget);
+  document.addEventListener('visibilitychange', watch);
+  $('#vault-admin-login')?.remove();
+  homeApps.before(section);
+  if (document.hidden) watch();
 }
 
 // ---- notices and push ----------------------------------------------------
@@ -516,6 +684,8 @@ async function revokeDevice(id) {
 // An Owner approval: a console action that changes identity custody waits
 // for the Owner's passkey step-up bound to exactly its action digest.
 async function approve(request) {
+  // This one is asked for on this page alone. An approval would name a stranger's key.
+  if (request.stepUp.class === vaultAdminLogin.class) throw new Error(copy.wrong);
   const nonce = await sha256('stackkit.homelab-step-up/v1\0' + request.stepUp.class + '\0' + request.stepUp.digest + '\0' + request.challenge);
   await signIn({ action: 'approve', id: request.id }, nonce);
 }
@@ -538,10 +708,14 @@ function fail(error) {
     device_cap_reached: copy.deviceLimit, registry_full: copy.deviceLimit, acting_device_in_undo_window: copy.undoWindow,
     rate_limited: copy.tooMany, not_found: copy.gone,
     registry_unavailable: copy.tryLater, hub_unavailable: copy.tryLater,
+    workspace_unavailable: copy.tryLater, routes_unavailable: copy.tryLater, enrollment_unavailable: copy.noNewDevices, origin_refused: copy.wrongAddress,
+    home_presence_expired: copy.notAtHome, not_at_home: copy.notAtHome, enrollment_listener_required: copy.notAtHome,
+    enrollment_pending: copy.checkLater, renewal_denied: copy.ended, user_verification_required: copy.again,
     kombify_signin_disabled: copy.kombifyUnavailable, kombify_signin_refused: copy.kombifyExpired,
   }[error?.reason];
   // A TypeError is the browser's own English text for a connection that failed.
-  status(text || (error instanceof TypeError ? copy.tryLater : error?.message) || copy.wrong);
+  // A server's reason comes with English words for a developer; they are never shown.
+  status(text || (error instanceof TypeError ? copy.tryLater : error?.reason ? copy.wrong : error?.message) || copy.wrong);
 }
 // A name or host keeps its own direction inside a right-to-left sentence.
 function own(text) {
@@ -591,7 +765,7 @@ const messages = {
     connected: "Device connected.",
     homeAppsTitle: "Your apps",
     appHomeOnly: "only at home",
-    appNames: { photos: "Photos", files: "Files", vault: "Vault", media: "Media", "smart-home": "Smart home", documents: "Documents", mail: "Mail" },
+    appNames: { photos: "Photos", files: "Files", vault: "Vault", media: "Media", "media-audiobooks": "Audiobooks", "media-music": "Music", "smart-home": "Smart home", documents: "Documents", mail: "Mail" },
     connecting: "Connecting this device…",
     atHome: "Connect it in your home network: join your Wi-Fi at home and tap the button. After that everything opens from everywhere.",
     atHomeButton: "Connect at home",
@@ -611,10 +785,18 @@ const messages = {
     passHelp: "Only for apps that can send a custom header. Choose the matching service and keep your usual app login.",
     phoneApp: "Phone app",
     phoneAppHelp: "Enter this as the server address in the {app} app. It works at home and away. It is yours alone and is shown only once.",
+    phoneAppStart: "The address starts to work within {seconds} seconds.",
     copyAddress: "Copy address",
     copied: "Copied.",
+    adminLoginShow: "Show admin login",
+    adminLogin: "Admin login",
+    adminLoginHelp: "Enter this on the admin page of your vault. Keep it to yourself: it opens the vault's settings and accounts. It disappears when you reload or leave this page.",
+    adminLoginCopy: "Copy",
     phoneApps: "Phone and desktop apps",
     quickConnect: "Choose Quick Connect in the app and enter its code here",
+    phoneHostHelp: "Enter this as the server address in the {app} app. It works at home and away. Sign in there within 15 minutes. Every person and phone needs its own.",
+    phoneHostCode: "Enter the code the app shows here",
+    phoneHostOpen: "Sign in again",
     connectHint: "This device connects with your homelab passkey, because that passkey protects administration, the vault and recovery.",
     connectHintFirst: "This first device connects at once with your homelab passkey, because that passkey protects administration, the vault and recovery. Each further device is confirmed on a connected one.",
     connectFirst: "Connect this device with your passkey to open",
@@ -637,6 +819,7 @@ const messages = {
     servedAwaySeen: "Got it",
     newRecoveryCode: "Replace the recovery code. Your current code stops working.",
     newRecoveryKey: "Replace the recovery key and code. Your current code stops working, and new recovery sets need the new key.",
+    approvalFor: { replaces: "This replaces the server {1}, which is part of your homelab now.", sameServer: "It has shown that it is the same server.", otherServer: "Careful: it has not shown that it is the same server. Continue only if you are joining this server again yourself.", phonesStay: "Its phone apps go on working.", phonesEnd: "Its phone apps have to be set up again.", joinAs: "Let the server {1} join your homelab as {2}. Request code: {3}", join: "Let the server {1} join your homelab. Request code: {2}", key: "Replace the key of the server {1}. Request code: {2}", apps: "Give the server {1} its own sign-in. Request code: {2}", client: "Register the sign-in of the server {1}. Identifier: {2}", kombifyOn: "Allow signing in to apps with a kombify account at {1}. Key: {2}", kombifyOff: "Turn off signing in to this homelab with kombify accounts. The agents’ access stays.", agents: "Let kombify agents reach this server as you, and {3} more linked people. Key: {1}, version {2}", every: "all members", only: "only {1}", at: "at", for: "for", ends: "ends" },
     installHint: "On iPhone and iPad, add the Hub to your Home Screen (Share, then Add to Home Screen) so it keeps this device's key and can show notifications.",
     connectTitle: "Connect this device",
     setupBefore: "Adding a phone or laptop? Names on your own domain or kombify.me open this Hub directly. Connect each device here to reach your private apps. For names that work only at home, first ",
@@ -683,6 +866,8 @@ const messages = {
     wrong: "Something went wrong. Try again.",
     deviceLimit: "There is no room for another device. Revoke a device you no longer use first.",
     undoWindow: "This device is new. In its first 24 hours it can change only itself. Use an older device or ask the Owner.",
+    wrongAddress: "This address of the Hub cannot sign you in. Open the Hub at the address you got when you set up your homelab.",
+    noNewDevices: "This server does not take new devices yet. Whoever runs the homelab has to finish its setup first.",
     tooMany: "Too many attempts right now. Wait a moment and try again.",
     gone: "This is no longer there, or its time has run out. Refresh the Hub.",
     tryLater: "Your homelab cannot answer right now. Try again shortly.",
@@ -713,7 +898,7 @@ const messages = {
     connected: "Gerät verbunden.",
     homeAppsTitle: "Deine Apps",
     appHomeOnly: "nur zuhause",
-    appNames: { photos: "Fotos", files: "Dateien", vault: "Tresor", media: "Medien", "smart-home": "Smart Home", documents: "Dokumente", mail: "E-Mail" },
+    appNames: { photos: "Fotos", files: "Dateien", vault: "Tresor", media: "Medien", "media-audiobooks": "Hörbücher", "media-music": "Musik", "smart-home": "Smart Home", documents: "Dokumente", mail: "E-Mail" },
     connecting: "Dein Gerät wird verbunden …",
     atHome: "Verbinde es im Heimnetz: Geh zuhause ins WLAN und tippe auf den Knopf. Danach geht alles von überall auf.",
     atHomeButton: "Zuhause verbinden",
@@ -733,10 +918,18 @@ const messages = {
     passHelp: "Nur für Apps mit eigenen HTTP-Headern. Wähle den passenden Dienst. Deine übliche App-Anmeldung bleibt erforderlich, falls der Dienst sie verlangt.",
     phoneApp: "Handy-App",
     phoneAppHelp: "Trage das in der {app}-App als Serveradresse ein. Sie gilt zuhause und unterwegs. Sie gehört nur dir und wird nur einmal gezeigt.",
+    phoneAppStart: "Die Adresse gilt in spätestens {seconds} Sekunden.",
     copyAddress: "Adresse kopieren",
     copied: "Kopiert.",
+    adminLoginShow: "Admin-Zugang zeigen",
+    adminLogin: "Admin-Zugang",
+    adminLoginHelp: "Gib das auf der Admin-Seite deines Tresors ein. Behalte es für dich: Es öffnet die Einstellungen und Konten des Tresors. Es verschwindet, wenn du diese Seite neu lädst oder verlässt.",
+    adminLoginCopy: "Kopieren",
     phoneApps: "Apps auf Handy und Computer",
     quickConnect: "Wähle in der App Quick Connect und gib ihren Code hier ein",
+    phoneHostHelp: "Trage das in der {app}-App als Serveradresse ein. Sie gilt zuhause und unterwegs. Melde dich dort innerhalb von 15 Minuten an. Jede Person und jedes Handy braucht eine eigene.",
+    phoneHostCode: "Gib den Code aus der App hier ein",
+    phoneHostOpen: "Neu anmelden",
     connectHint: "Dieses Gerät verbindet sich mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt.",
     connectHintFirst: "Dieses erste Gerät verbindet sich sofort mit deinem Homelab-Passkey, weil dieser Passkey Verwaltung, Tresor und Wiederherstellung schützt. Jedes weitere Gerät bestätigst du auf einem verbundenen.",
     connectFirst: "Verbinde dieses Gerät mit deinem Passkey und öffne",
@@ -759,6 +952,7 @@ const messages = {
     servedAwaySeen: "Verstanden",
     newRecoveryCode: "Wiederherstellungscode ersetzen. Dein bisheriger Code gilt dann nicht mehr.",
     newRecoveryKey: "Wiederherstellungsschlüssel und -code ersetzen. Dein bisheriger Code gilt dann nicht mehr, neue Sicherungen brauchen den neuen Schlüssel.",
+    approvalFor: { replaces: "Er ersetzt den Server {1}, der jetzt zu deinem Homelab gehört.", sameServer: "Er hat sich als derselbe Server ausgewiesen.", otherServer: "Achtung: Er hat sich nicht als derselbe Server ausgewiesen. Mach nur weiter, wenn du diesen Server gerade selbst neu aufnimmst.", phonesStay: "Seine Handy-Apps funktionieren weiter.", phonesEnd: "Seine Handy-Apps müssen neu eingerichtet werden.", joinAs: "Den Server {1} als {2} in dein Homelab aufnehmen. Anfragecode: {3}", join: "Den Server {1} in dein Homelab aufnehmen. Anfragecode: {2}", key: "Den Schlüssel des Servers {1} ersetzen. Anfragecode: {2}", apps: "Dem Server {1} eine eigene Anmeldung geben. Anfragecode: {2}", client: "Die Anmeldung des Servers {1} registrieren. Kennung: {2}", kombifyOn: "Anmeldung an Apps mit einem kombify-Konto erlauben über {1}. Schlüssel: {2}", kombifyOff: "Anmeldung an diesem Homelab mit kombify-Konten ausschalten. Der Zugang der Agents bleibt.", agents: "kombify-Agents dürfen diesen Server in deinem Namen erreichen, dazu {3} weitere verknüpfte Personen. Schlüssel: {1}, Version {2}", every: "alle Mitglieder", only: "nur {1}", at: "unter", for: "für", ends: "endet für" },
     installHint: "Füge den Hub auf iPhone und iPad zum Home-Bildschirm hinzu (Teilen, dann „Zum Home-Bildschirm“). So behält er den Schlüssel dieses Geräts und kann Benachrichtigungen zeigen.",
     connectTitle: "Dieses Gerät verbinden",
     setupBefore: "Du willst ein Handy oder einen Laptop hinzufügen? Namen mit deiner eigenen Domain oder kombify.me öffnen diesen Hub direkt. Verbinde hier jedes Gerät, um deine privaten Apps zu erreichen. Bei Namen, die nur zuhause gelten, ",
@@ -805,6 +999,8 @@ const messages = {
     wrong: "Etwas ist schiefgegangen. Versuche es noch einmal.",
     deviceLimit: "Für ein weiteres Gerät ist kein Platz. Entferne zuerst ein Gerät, das du nicht mehr nutzt.",
     undoWindow: "Dieses Gerät ist neu. In den ersten 24 Stunden kann es nur sich selbst ändern. Nutze ein älteres Gerät oder frage den Owner.",
+    wrongAddress: "Unter dieser Adresse kann dich der Hub nicht anmelden. Öffne den Hub unter der Adresse, die du beim Einrichten deines Homelabs bekommen hast.",
+    noNewDevices: "Dieser Server nimmt noch keine neuen Geräte an. Wer das Homelab betreibt, muss zuerst die Einrichtung abschließen.",
     tooMany: "Gerade gibt es zu viele Versuche. Warte kurz und versuche es noch einmal.",
     gone: "Das gibt es nicht mehr oder die Zeit dafür ist abgelaufen. Aktualisiere den Hub.",
     tryLater: "Dein Homelab kann gerade nicht antworten. Versuche es gleich noch einmal.",
@@ -835,7 +1031,7 @@ const messages = {
     connected: "Appareil connecté.",
     homeAppsTitle: "Vos applications",
     appHomeOnly: "seulement à la maison",
-    appNames: { photos: "Photos", files: "Fichiers", vault: "Coffre", media: "Médias", "smart-home": "Maison connectée", documents: "Documents", mail: "E-mail" },
+    appNames: { photos: "Photos", files: "Fichiers", vault: "Coffre", media: "Médias", "media-audiobooks": "Livres audio", "media-music": "Musique", "smart-home": "Maison connectée", documents: "Documents", mail: "E-mail" },
     connecting: "Connexion de cet appareil…",
     atHome: "Connectez-le sur votre réseau domestique : rejoignez votre Wi-Fi à la maison et touchez le bouton. Ensuite, tout s’ouvre de partout.",
     atHomeButton: "Connecter à la maison",
@@ -855,10 +1051,18 @@ const messages = {
     passHelp: "Pour les applications acceptant un en-tête personnalisé. Sélectionnez le service et conservez votre connexion habituelle.",
     phoneApp: "Application mobile",
     phoneAppHelp: "Saisissez ceci comme adresse du serveur dans l’application {app}. Elle fonctionne à la maison et ailleurs. Elle n’est que pour vous et ne s’affiche qu’une fois.",
+    phoneAppStart: "L’adresse fonctionne d’ici {seconds} secondes au plus.",
     copyAddress: "Copier l’adresse",
     copied: "Copiée.",
+    adminLoginShow: "Afficher l’accès admin",
+    adminLogin: "Accès admin",
+    adminLoginHelp: "Saisissez ceci sur la page d’administration de votre coffre. Gardez-le pour vous : il ouvre les réglages et les comptes du coffre. Il disparaît si vous rechargez ou quittez cette page.",
+    adminLoginCopy: "Copier",
     phoneApps: "Applications sur téléphone et ordinateur",
     quickConnect: "Choisissez Quick Connect dans l’application et saisissez son code ici",
+    phoneHostHelp: "Saisissez ceci comme adresse du serveur dans l’application {app}. Elle fonctionne à la maison et ailleurs. Connectez-vous-y dans les 15 minutes. Chaque personne et chaque téléphone a besoin de la sienne.",
+    phoneHostCode: "Saisissez ici le code affiché par l’application",
+    phoneHostOpen: "Se reconnecter",
     connectHint: "Cet appareil se connecte avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération.",
     connectHintFirst: "Ce premier appareil se connecte aussitôt avec la clé d’accès de votre homelab, car cette clé protège l’administration, le coffre et la récupération. Chaque autre appareil est confirmé sur un appareil connecté.",
     connectFirst: "Connectez cet appareil avec votre clé d’accès pour ouvrir",
@@ -881,6 +1085,7 @@ const messages = {
     servedAwaySeen: "Compris",
     newRecoveryCode: "Remplacer le code de récupération. Le code actuel ne fonctionnera plus.",
     newRecoveryKey: "Remplacer la clé et le code de récupération. Le code actuel ne fonctionnera plus et les nouvelles sauvegardes exigeront la nouvelle clé.",
+    approvalFor: { replaces: "Il remplace le serveur {1}, qui fait actuellement partie de votre homelab.", sameServer: "Il a prouvé qu’il s’agit du même serveur.", otherServer: "Attention : il n’a pas prouvé qu’il s’agit du même serveur. Continuez seulement si vous êtes en train d’ajouter à nouveau ce serveur.", phonesStay: "Ses applications mobiles continuent de fonctionner.", phonesEnd: "Ses applications mobiles doivent être configurées à nouveau.", joinAs: "Ajouter le serveur {1} à votre homelab sous {2}. Code de la demande : {3}", join: "Ajouter le serveur {1} à votre homelab. Code de la demande : {2}", key: "Remplacer la clé du serveur {1}. Code de la demande : {2}", apps: "Donner au serveur {1} sa propre connexion. Code de la demande : {2}", client: "Enregistrer la connexion du serveur {1}. Identifiant : {2}", kombifyOn: "Autoriser la connexion aux applications avec un compte kombify via {1}. Clé : {2}", kombifyOff: "Désactiver la connexion à ce homelab avec un compte kombify. L’accès des agents reste actif.", agents: "Permettre aux agents kombify d’accéder à ce serveur en votre nom, ainsi que pour {3} autres personnes liées. Clé : {1}, version {2}", every: "tous les membres", only: "seulement {1}", at: "sous", for: "pour", ends: "prend fin pour" },
     installHint: "Sur iPhone et iPad, ajoutez le Hub à l’écran d’accueil (Partager, puis Sur l’écran d’accueil) pour qu’il garde la clé de cet appareil et puisse afficher des notifications.",
     connectTitle: "Connecter cet appareil",
     setupBefore: "Vous ajoutez un téléphone ou un ordinateur ? Les noms de votre propre domaine ou de kombify.me ouvrent directement ce Hub. Connectez ici chaque appareil pour accéder à vos applications privées. Pour les noms valables seulement à la maison, ",
@@ -927,6 +1132,8 @@ const messages = {
     wrong: "Une erreur s’est produite. Réessayez.",
     deviceLimit: "Il n’y a plus de place pour un autre appareil. Retirez d’abord un appareil que vous n’utilisez plus.",
     undoWindow: "Cet appareil est nouveau. Pendant ses premières 24 heures, il ne peut modifier que lui-même. Utilisez un appareil plus ancien ou demandez au propriétaire.",
+    wrongAddress: "Le Hub ne peut pas vous connecter à cette adresse. Ouvrez le Hub à l’adresse reçue lors de la configuration de votre homelab.",
+    noNewDevices: "Ce serveur n’accepte pas encore de nouveaux appareils. La personne qui gère le homelab doit d’abord terminer sa configuration.",
     tooMany: "Trop de tentatives pour le moment. Attendez un peu et réessayez.",
     gone: "Cet élément n’existe plus ou son délai est écoulé. Actualisez le Hub.",
     tryLater: "Votre homelab ne peut pas répondre pour le moment. Réessayez bientôt.",
@@ -957,7 +1164,7 @@ const messages = {
     connected: "Dispositivo conectado.",
     homeAppsTitle: "Tus apps",
     appHomeOnly: "solo en casa",
-    appNames: { photos: "Fotos", files: "Archivos", vault: "Bóveda", media: "Multimedia", "smart-home": "Casa inteligente", documents: "Documentos", mail: "Correo" },
+    appNames: { photos: "Fotos", files: "Archivos", vault: "Bóveda", media: "Multimedia", "media-audiobooks": "Audiolibros", "media-music": "Música", "smart-home": "Casa inteligente", documents: "Documentos", mail: "Correo" },
     connecting: "Conectando este dispositivo…",
     atHome: "Conéctalo en la red de tu casa: únete a tu wifi en casa y toca el botón. Después todo se abre desde cualquier lugar.",
     atHomeButton: "Conectar en casa",
@@ -977,10 +1184,18 @@ const messages = {
     passHelp: "Solo para aplicaciones que permiten encabezados personalizados. Elige el servicio y conserva tu inicio de sesión habitual.",
     phoneApp: "App del móvil",
     phoneAppHelp: "Escribe esto como dirección del servidor en la aplicación {app}. Funciona en casa y fuera. Es solo tuya y se muestra una sola vez.",
+    phoneAppStart: "La dirección empieza a funcionar en {seconds} segundos como máximo.",
     copyAddress: "Copiar dirección",
     copied: "Copiada.",
+    adminLoginShow: "Mostrar acceso de administrador",
+    adminLogin: "Acceso de administrador",
+    adminLoginHelp: "Introdúcelo en la página de administración de tu bóveda. No lo compartas: abre los ajustes y las cuentas de la bóveda. Desaparece al recargar o salir de esta página.",
+    adminLoginCopy: "Copiar",
     phoneApps: "Aplicaciones en el móvil y el ordenador",
     quickConnect: "Elige Quick Connect en la aplicación y escribe su código aquí",
+    phoneHostHelp: "Escribe esto como dirección del servidor en la aplicación {app}. Funciona en casa y fuera. Inicia sesión allí en 15 minutos. Cada persona y cada móvil necesita la suya.",
+    phoneHostCode: "Escribe aquí el código que muestra la aplicación",
+    phoneHostOpen: "Volver a iniciar sesión",
     connectHint: "Este dispositivo se conecta con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación.",
     connectHintFirst: "Este primer dispositivo se conecta al momento con la clave de acceso de tu homelab, porque esa clave protege la administración, la bóveda y la recuperación. Cada dispositivo más se confirma en uno conectado.",
     connectFirst: "Conecta este dispositivo con tu clave de acceso para abrir",
@@ -1003,6 +1218,7 @@ const messages = {
     servedAwaySeen: "Entendido",
     newRecoveryCode: "Sustituir el código de recuperación. El código actual dejará de funcionar.",
     newRecoveryKey: "Sustituir la clave y el código de recuperación. El código actual dejará de funcionar y las copias nuevas necesitarán la clave nueva.",
+    approvalFor: { replaces: "Sustituye al servidor {1}, que ahora forma parte de tu homelab.", sameServer: "Ha demostrado que es el mismo servidor.", otherServer: "Atención: no ha demostrado que es el mismo servidor. Continúa solo si tú mismo estás añadiendo de nuevo este servidor.", phonesStay: "Sus aplicaciones del móvil siguen funcionando.", phonesEnd: "Sus aplicaciones del móvil deben configurarse de nuevo.", joinAs: "Añadir el servidor {1} a tu homelab como {2}. Código de la solicitud: {3}", join: "Añadir el servidor {1} a tu homelab. Código de la solicitud: {2}", key: "Sustituir la clave del servidor {1}. Código de la solicitud: {2}", apps: "Dar al servidor {1} su propio inicio de sesión. Código de la solicitud: {2}", client: "Registrar el inicio de sesión del servidor {1}. Identificador: {2}", kombifyOn: "Permitir iniciar sesión en las aplicaciones con una cuenta de kombify en {1}. Clave: {2}", kombifyOff: "Desactivar el inicio de sesión en este homelab con cuentas de kombify. El acceso de los agentes se mantiene.", agents: "Permitir que los agentes de kombify accedan a este servidor en tu nombre, y {3} personas vinculadas más. Clave: {1}, versión {2}", every: "todos los miembros", only: "solo {1}", at: "en", for: "para", ends: "termina para" },
     installHint: "En iPhone y iPad, añade el Hub a la pantalla de inicio (Compartir y luego Añadir a pantalla de inicio) para que conserve la clave de este dispositivo y pueda mostrar notificaciones.",
     connectTitle: "Conectar este dispositivo",
     setupBefore: "¿Vas a añadir un móvil o un portátil? Los nombres de tu propio dominio o de kombify.me abren este Hub directamente. Conecta aquí cada dispositivo para llegar a tus aplicaciones privadas. Con nombres que solo funcionan en casa, ",
@@ -1049,6 +1265,8 @@ const messages = {
     wrong: "Algo ha fallado. Inténtalo de nuevo.",
     deviceLimit: "No hay sitio para otro dispositivo. Retira primero uno que ya no uses.",
     undoWindow: "Este dispositivo es nuevo. En sus primeras 24 horas solo puede cambiarse a sí mismo. Usa un dispositivo más antiguo o pregunta al propietario.",
+    wrongAddress: "El Hub no puede iniciar tu sesión en esta dirección. Abre el Hub en la dirección que recibiste al configurar tu homelab.",
+    noNewDevices: "Este servidor aún no admite dispositivos nuevos. Quien administra el homelab debe terminar antes la configuración.",
     tooMany: "Hay demasiados intentos ahora mismo. Espera un momento e inténtalo de nuevo.",
     gone: "Esto ya no existe o su plazo ha terminado. Actualiza el Hub.",
     tryLater: "Tu homelab no puede responder ahora mismo. Inténtalo de nuevo en un momento.",
@@ -1079,7 +1297,7 @@ const messages = {
     connected: "تم توصيل الجهاز.",
     homeAppsTitle: "تطبيقاتك",
     appHomeOnly: "في المنزل فقط",
-    appNames: { photos: "الصور", files: "الملفات", vault: "الخزنة", media: "الوسائط", "smart-home": "المنزل الذكي", documents: "المستندات", mail: "البريد" },
+    appNames: { photos: "الصور", files: "الملفات", vault: "الخزنة", media: "الوسائط", "media-audiobooks": "الكتب الصوتية", "media-music": "الموسيقى", "smart-home": "المنزل الذكي", documents: "المستندات", mail: "البريد" },
     connecting: "جارٍ توصيل هذا الجهاز…",
     atHome: "وصّله داخل شبكة منزلك: اتصل بشبكة Wi-Fi في المنزل واضغط الزر. بعد ذلك يُفتح كل شيء من أي مكان.",
     atHomeButton: "الاتصال في المنزل",
@@ -1099,10 +1317,18 @@ const messages = {
     passHelp: "للتطبيقات التي تدعم ترويسة مخصصة فقط. اختر الخدمة واحتفظ بتسجيل الدخول المعتاد.",
     phoneApp: "تطبيق الهاتف",
     phoneAppHelp: "أدخل هذا كعنوان الخادم في تطبيق {app}. يعمل في المنزل وخارجه. إنه لك وحدك ويظهر مرة واحدة فقط.",
+    phoneAppStart: "يبدأ العنوان في العمل خلال {seconds} ثانية.",
     copyAddress: "نسخ العنوان",
     copied: "تم النسخ.",
+    adminLoginShow: "إظهار دخول المدير",
+    adminLogin: "دخول المدير",
+    adminLoginHelp: "أدخل هذا في صفحة إدارة الخزنة. احتفظ به لنفسك: فهو يفتح إعدادات الخزنة وحساباتها. يختفي عند إعادة تحميل هذه الصفحة أو مغادرتها.",
+    adminLoginCopy: "نسخ",
     phoneApps: "تطبيقات الهاتف والكمبيوتر",
     quickConnect: "اختر Quick Connect في التطبيق وأدخل رمزه هنا",
+    phoneHostHelp: "أدخل هذا كعنوان الخادم في تطبيق {app}. يعمل في المنزل وخارجه. سجّل الدخول هناك خلال 15 دقيقة. يحتاج كل شخص وكل هاتف إلى عنوان خاص به.",
+    phoneHostCode: "أدخل هنا الرمز الذي يعرضه التطبيق",
+    phoneHostOpen: "تسجيل الدخول من جديد",
     connectHint: "يتصل هذا الجهاز بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة.",
     connectHintFirst: "يتصل هذا الجهاز الأول فورًا بمفتاح مرور homelab، لأن هذا المفتاح يحمي الإدارة والخزنة والاستعادة. ويُؤكَّد كل جهاز آخر من جهاز متصل.",
     connectFirst: "وصّل هذا الجهاز بمفتاح مرورك لفتح",
@@ -1125,6 +1351,7 @@ const messages = {
     servedAwaySeen: "حسنًا",
     newRecoveryCode: "استبدال رمز الاسترداد. سيتوقف رمزك الحالي عن العمل.",
     newRecoveryKey: "استبدال مفتاح الاسترداد ورمزه. سيتوقف رمزك الحالي عن العمل، وستحتاج النسخ الجديدة إلى المفتاح الجديد.",
+    approvalFor: { replaces: "سيحل محل الخادم {1} الذي ينتمي حاليًا إلى Homelab.", sameServer: "أثبت أنه الخادم نفسه.", otherServer: "انتبه: لم يثبت أنه الخادم نفسه. تابع فقط إذا كنت تضيف هذا الخادم من جديد بنفسك.", phonesStay: "تستمر تطبيقات الهاتف الخاصة به في العمل.", phonesEnd: "يجب إعداد تطبيقات الهاتف الخاصة به من جديد.", joinAs: "السماح للخادم {1} بالانضمام إلى Homelab باسم {2}. رمز الطلب: {3}", join: "السماح للخادم {1} بالانضمام إلى Homelab. رمز الطلب: {2}", key: "استبدال مفتاح الخادم {1}. رمز الطلب: {2}", apps: "منح الخادم {1} تسجيل دخول خاصًا به. رمز الطلب: {2}", client: "تسجيل عميل الدخول للخادم {1}. المعرّف: {2}", kombifyOn: "السماح بتسجيل الدخول إلى التطبيقات بحساب kombify عبر {1}. المفتاح: {2}", kombifyOff: "إيقاف تسجيل الدخول إلى هذا Homelab بحسابات kombify. يبقى وصول الوكلاء.", agents: "السماح لوكلاء kombify بالوصول إلى هذا الخادم باسمك، وعدد الأشخاص المرتبطين الآخرين: {3}. المفتاح: {1}، الإصدار {2}", every: "جميع الأعضاء", only: "فقط {1}", at: "على", for: "لـ", ends: "ينتهي لـ" },
     installHint: "على iPhone وiPad أضف Hub إلى الشاشة الرئيسية (مشاركة، ثم إضافة إلى الشاشة الرئيسية) كي يحتفظ بمفتاح هذا الجهاز ويستطيع عرض الإشعارات.",
     connectTitle: "توصيل هذا الجهاز",
     setupBefore: "هل تضيف هاتفًا أو حاسوبًا محمولًا؟ الأسماء على نطاقك الخاص أو kombify.me تفتح Hub هذا مباشرة. وصّل كل جهاز هنا للوصول إلى تطبيقاتك الخاصة. أما الأسماء التي تعمل في المنزل فقط، ",
@@ -1171,6 +1398,8 @@ const messages = {
     wrong: "حدث خطأ ما. حاول مجددًا.",
     deviceLimit: "لا يوجد مكان لجهاز آخر. أزل أولًا جهازًا لم تعد تستخدمه.",
     undoWindow: "هذا الجهاز جديد. خلال أول 24 ساعة لا يمكنه تغيير سوى نفسه. استخدم جهازًا أقدم أو اسأل المالك.",
+    wrongAddress: "لا يمكن لـ Hub تسجيل دخولك من هذا العنوان. افتح Hub من العنوان الذي حصلت عليه عند إعداد homelab.",
+    noNewDevices: "لا يقبل هذا الخادم أجهزة جديدة بعد. على من يدير homelab إكمال الإعداد أولًا.",
     tooMany: "المحاولات كثيرة الآن. انتظر قليلًا ثم حاول مجددًا.",
     gone: "لم يعد هذا موجودًا أو انتهت مدته. حدّث Hub.",
     tryLater: "لا يستطيع homelab الرد الآن. حاول مجددًا بعد قليل.",
@@ -1201,7 +1430,7 @@ const messages = {
     connected: "डिवाइस जुड़ गया।",
     homeAppsTitle: "आपके ऐप्स",
     appHomeOnly: "सिर्फ़ घर पर",
-    appNames: { photos: "फ़ोटो", files: "फ़ाइलें", vault: "वॉल्ट", media: "मीडिया", "smart-home": "स्मार्ट होम", documents: "दस्तावेज़", mail: "मेल" },
+    appNames: { photos: "फ़ोटो", files: "फ़ाइलें", vault: "वॉल्ट", media: "मीडिया", "media-audiobooks": "ऑडियोबुक", "media-music": "संगीत", "smart-home": "स्मार्ट होम", documents: "दस्तावेज़", mail: "मेल" },
     connecting: "यह डिवाइस जोड़ा जा रहा है…",
     atHome: "इसे अपने घर के नेटवर्क में जोड़ें: घर के Wi-Fi से जुड़ें और बटन दबाएँ। इसके बाद सब कुछ कहीं से भी खुलता है।",
     atHomeButton: "घर पर जोड़ें",
@@ -1221,10 +1450,18 @@ const messages = {
     passHelp: "सिर्फ़ कस्टम हेडर वाले ऐप के लिए। सही सेवा चुनें और अपना सामान्य लॉगिन बनाए रखें।",
     phoneApp: "फ़ोन ऐप",
     phoneAppHelp: "{app} ऐप में सर्वर के पते की जगह यह डालें। यह घर पर और बाहर दोनों जगह काम करता है। यह सिर्फ़ आपका है और सिर्फ़ एक बार दिखता है।",
+    phoneAppStart: "पता {seconds} सेकंड के अंदर काम करने लगेगा।",
     copyAddress: "पता कॉपी करें",
     copied: "कॉपी हो गया।",
+    adminLoginShow: "एडमिन लॉगिन दिखाएँ",
+    adminLogin: "एडमिन लॉगिन",
+    adminLoginHelp: "इसे अपने वॉल्ट के एडमिन पेज पर डालें। इसे अपने तक रखें: इससे वॉल्ट की सेटिंग और खाते खुलते हैं। यह पेज दोबारा लोड करने या छोड़ने पर यह गायब हो जाता है।",
+    adminLoginCopy: "कॉपी करें",
     phoneApps: "फ़ोन और कंप्यूटर के ऐप",
     quickConnect: "ऐप में Quick Connect चुनें और उसका कोड यहाँ डालें",
+    phoneHostHelp: "{app} ऐप में सर्वर के पते की जगह यह डालें। यह घर पर और बाहर दोनों जगह काम करता है। 15 मिनट के भीतर वहाँ साइन इन करें। हर व्यक्ति और हर फ़ोन को अपना पता चाहिए।",
+    phoneHostCode: "ऐप में दिख रहा कोड यहाँ डालें",
+    phoneHostOpen: "फिर से साइन इन करें",
     connectHint: "यह डिवाइस आपके होमलैब की पासकी से जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है।",
     connectHintFirst: "यह पहला डिवाइस आपके होमलैब की पासकी से तुरंत जुड़ता है, क्योंकि यही पासकी प्रशासन, वॉल्ट और रिकवरी की रक्षा करती है। हर अगले डिवाइस की पुष्टि किसी जुड़े डिवाइस पर होती है।",
     connectFirst: "इसे खोलने के लिए इस डिवाइस को अपनी पासकी से जोड़ें:",
@@ -1247,6 +1484,7 @@ const messages = {
     servedAwaySeen: "समझ गया",
     newRecoveryCode: "रिकवरी कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा।",
     newRecoveryKey: "रिकवरी कुंजी और कोड बदलें। आपका मौजूदा कोड काम करना बंद कर देगा और नए बैकअप के लिए नई कुंजी चाहिए होगी।",
+    approvalFor: { replaces: "यह सर्वर {1} की जगह लेगा, जो अभी आपके Homelab का हिस्सा है।", sameServer: "इसने दिखाया है कि यह वही सर्वर है।", otherServer: "ध्यान दें: इसने यह नहीं दिखाया कि यह वही सर्वर है। तभी आगे बढ़ें जब आप खुद इस सर्वर को फिर से जोड़ रहे हों।", phonesStay: "इसके फ़ोन ऐप काम करते रहेंगे।", phonesEnd: "इसके फ़ोन ऐप फिर से सेट अप करने होंगे।", joinAs: "सर्वर {1} को {2} के रूप में अपने Homelab में जोड़ें। अनुरोध कोड: {3}", join: "सर्वर {1} को अपने Homelab में जोड़ें। अनुरोध कोड: {2}", key: "सर्वर {1} की कुंजी बदलें। अनुरोध कोड: {2}", apps: "सर्वर {1} को अपना साइन-इन दें। अनुरोध कोड: {2}", client: "सर्वर {1} का साइन-इन पंजीकृत करें। पहचान: {2}", kombifyOn: "{1} पर kombify खाते से ऐप्स में साइन-इन की अनुमति दें। कुंजी: {2}", kombifyOff: "इस Homelab में kombify खातों से साइन-इन बंद करें। एजेंटों की पहुँच बनी रहती है।", agents: "kombify एजेंटों को आपके नाम से इस सर्वर तक पहुँचने दें, और {3} अन्य जुड़े लोगों के लिए भी। कुंजी: {1}, संस्करण {2}", every: "सभी सदस्य", only: "केवल {1}", at: "पता", for: "ऐप्स", ends: "समाप्त" },
     installHint: "iPhone और iPad पर Hub को होम स्क्रीन पर जोड़ें (शेयर, फिर होम स्क्रीन में जोड़ें), ताकि वह इस डिवाइस की कुंजी रख सके और नोटिफ़िकेशन दिखा सके।",
     connectTitle: "इस डिवाइस को जोड़ें",
     setupBefore: "फ़ोन या लैपटॉप जोड़ रहे हैं? आपके अपने डोमेन या kombify.me के नाम यह Hub सीधे खोलते हैं। अपने निजी ऐप तक पहुँचने के लिए हर डिवाइस को यहाँ जोड़ें। जो नाम सिर्फ़ घर पर चलते हैं, उनके लिए ",
@@ -1293,6 +1531,8 @@ const messages = {
     wrong: "कुछ गड़बड़ हो गई। फिर कोशिश करें।",
     deviceLimit: "एक और डिवाइस के लिए जगह नहीं है। पहले वह डिवाइस हटाएँ जिसे आप अब इस्तेमाल नहीं करते।",
     undoWindow: "यह डिवाइस नया है। पहले 24 घंटे में यह सिर्फ़ खुद को बदल सकता है। पुराना डिवाइस इस्तेमाल करें या मालिक से पूछें।",
+    wrongAddress: "इस पते पर Hub आपको साइन इन नहीं करा सकता। Hub को उस पते पर खोलें जो आपको होमलैब सेट अप करते समय मिला था।",
+    noNewDevices: "यह सर्वर अभी नए डिवाइस नहीं जोड़ता। होमलैब चलाने वाले को पहले सेटअप पूरा करना होगा।",
     tooMany: "अभी बहुत ज़्यादा कोशिशें हो रही हैं। थोड़ा रुककर फिर कोशिश करें।",
     gone: "यह अब मौजूद नहीं है या इसका समय खत्म हो गया है। Hub रीफ़्रेश करें।",
     tryLater: "आपका होमलैब अभी जवाब नहीं दे सकता। थोड़ी देर में फिर कोशिश करें।",
@@ -1323,7 +1563,7 @@ const messages = {
     connected: "设备已连接。",
     homeAppsTitle: "你的应用",
     appHomeOnly: "仅限在家",
-    appNames: { photos: "照片", files: "文件", vault: "保险库", media: "媒体", "smart-home": "智能家居", documents: "文档", mail: "邮件" },
+    appNames: { photos: "照片", files: "文件", vault: "保险库", media: "媒体", "media-audiobooks": "有声书", "media-music": "音乐", "smart-home": "智能家居", documents: "文档", mail: "邮件" },
     connecting: "正在连接此设备…",
     atHome: "在家庭网络中连接：在家连上 Wi-Fi，然后点按按钮。之后从任何地方都能打开所有内容。",
     atHomeButton: "在家连接",
@@ -1343,10 +1583,18 @@ const messages = {
     passHelp: "仅适用于支持自定义请求头的应用。请选择相应服务，并保留原来的应用登录方式。",
     phoneApp: "手机应用",
     phoneAppHelp: "在 {app} 应用中将此填写为服务器地址。在家和外出都可使用。它只属于你，且仅显示一次。",
+    phoneAppStart: "地址将在 {seconds} 秒内开始可用。",
     copyAddress: "复制地址",
     copied: "已复制。",
+    adminLoginShow: "显示管理员登录信息",
+    adminLogin: "管理员登录信息",
+    adminLoginHelp: "在保险库的管理页面输入此内容。请勿告诉他人：它可以打开保险库的设置和账户。重新加载或离开此页面后，它会消失。",
+    adminLoginCopy: "复制",
     phoneApps: "手机和电脑上的应用",
     quickConnect: "在应用中选择 Quick Connect，并在此输入其代码",
+    phoneHostHelp: "在 {app} 应用中将此填写为服务器地址。在家和外出都可使用。请在 15 分钟内在应用中登录。每个人、每部手机都需要自己的地址。",
+    phoneHostCode: "在此输入应用显示的代码",
+    phoneHostOpen: "重新登录",
     connectHint: "此设备使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。",
     connectHintFirst: "此第一台设备会立即使用你的 homelab 通行密钥连接，因为该密钥保护管理、保险库和恢复。之后的每台设备都在已连接的设备上确认。",
     connectFirst: "请用通行密钥连接此设备以打开",
@@ -1369,6 +1617,7 @@ const messages = {
     servedAwaySeen: "知道了",
     newRecoveryCode: "更换恢复代码。当前代码将失效。",
     newRecoveryKey: "更换恢复密钥和恢复代码。当前代码将失效，新的恢复备份需要使用新密钥。",
+    approvalFor: { replaces: "它将取代目前属于你的 Homelab 的服务器 {1}。", sameServer: "它已证明自己是同一台服务器。", otherServer: "请注意：它没有证明自己是同一台服务器。只有当你正在亲自重新加入这台服务器时才继续。", phonesStay: "其手机应用可继续使用。", phonesEnd: "其手机应用需要重新设置。", joinAs: "允许服务器 {1} 以 {2} 加入你的 Homelab。请求代码：{3}", join: "允许服务器 {1} 加入你的 Homelab。请求代码：{2}", key: "更换服务器 {1} 的密钥。请求代码：{2}", apps: "为服务器 {1} 设置独立登录。请求代码：{2}", client: "注册服务器 {1} 的登录。标识：{2}", kombifyOn: "允许通过 {1} 使用 kombify 账户登录应用。密钥：{2}", kombifyOff: "关闭使用 kombify 账户登录此 Homelab。代理的访问权限保留。", agents: "允许 kombify 代理以你的身份访问此服务器，另有 {3} 位已关联人员。密钥：{1}，版本 {2}", every: "所有成员", only: "仅 {1}", at: "地址", for: "应用", ends: "结束" },
     installHint: "在 iPhone 和 iPad 上，请将 Hub 添加到主屏幕（共享，然后选择“添加到主屏幕”），这样它能保留此设备的密钥并显示通知。",
     connectTitle: "连接此设备",
     setupBefore: "要添加手机或笔记本电脑？使用你自己的域名或 kombify.me 的名称可直接打开此 Hub。请在这里连接每台设备，以访问你的私人应用。如果名称只在家中有效，",
@@ -1415,6 +1664,8 @@ const messages = {
     wrong: "出了点问题。请重试。",
     deviceLimit: "没有空位可添加设备。请先移除不再使用的设备。",
     undoWindow: "此设备是新设备。在最初 24 小时内，它只能更改自身。请使用较早的设备或联系所有者。",
+    wrongAddress: "无法在此地址登录 Hub。请使用设置 homelab 时获得的地址打开 Hub。",
+    noNewDevices: "此服务器尚不接受新设备。homelab 的管理者需要先完成设置。",
     tooMany: "当前尝试次数过多。请稍等片刻后重试。",
     gone: "此项已不存在或已超过期限。请刷新 Hub。",
     tryLater: "你的 homelab 目前无法响应。请稍后重试。",
@@ -1449,12 +1700,51 @@ $('#connect-hint').textContent = copy.connectHint;
 $('#kombify-signin-title').textContent = copy.kombifyTitle;
 $('#kombify-signin-hint').textContent = copy.kombifyHint;
 $('#kombify-signin-button').textContent = copy.kombifyButton;
-// The server's own command names the action; any other text shows as it is.
+// The server's own command names the action in English. The Hub says it in the
+// person's language and keeps every name and code; a text it does not know shows as it is.
 const approvalTexts = new Map([
   ['Replace the recovery code', copy.newRecoveryCode],
   ['Replace the recovery key and recovery code', copy.newRecoveryKey],
 ]);
-const approvalText = request => (request.stepUp?.class === 'custody-change' && approvalTexts.get(request.summary)) || request.summary;
+const approvalForms = [
+  ['joinAs', /^Join (\S+(?: at \S+)?) as (.+) \(request ([^()]+)\)$/],
+  ['join', /^Join (\S+) \(request ([^()]+)\)$/],
+  ['key', /^Replace the key of (\S+) \(request ([^()]+)\)$/],
+  ['client', /^Sign-in client for (\S+ at \S+) \(carrier ([^()]+)\)$/],
+  ['kombifyOn', /^Allow signing in to user-tier services with kombify accounts at (\S+) \(key ([^()]+)\)$/],
+  ['kombifyOff', /^Disable signing in to this homelab with kombify accounts \(keeps the agent link active\)$/],
+  ['agents', /^Let kombify agents reach this node as you: pin Gateway key (\S+) \(generation (\d+)\) for (\d+) linked member\(s\)$/],
+];
+function approvalText(request) {
+  const summary = request.summary;
+  const words = copy.approvalFor;
+  const known = request.stepUp?.class === 'custody-change' && approvalTexts.get(summary);
+  if (known) return known;
+  // Names and codes keep their own direction inside a right-to-left sentence.
+  const fill = (text, values) => text.replace(/\{(\d)\}/g, (_, n) => '\u2068' + values[n - 1] + '\u2069');
+  const apps = /^Own sign-in on (\S+)(?: at (.+?))?(?: for (.+?))?(?:; ends (.+))? \(request ([^()]+)\)$/.exec(summary);
+  if (apps) {
+    const [, server, hosts, list, ended, code] = apps;
+    return [fill(words.apps, [server, code]),
+      hosts && words.at + ': \u2068' + hosts + '\u2069',
+      list && words.for + ': ' + list.replaceAll('[every member]', '(' + words.every + ')').replace(/\[only ([^\]]+)\]/g, (_, who) => '(' + fill(words.only, [who]) + ')'),
+      ended && words.ends + ': \u2068' + ended + '\u2069'].filter(Boolean).join(' · ');
+  }
+  // Which joined server the approval replaces stands on its own, before the code.
+  const replaces = /; replaces (\S+)(?: at (\S+))?(?: as (.+?))?, (the same server|not shown to be the same server)(?:; phone apps (go on|must be set up again))?(?= \(request [^()]+\)$)/.exec(summary);
+  if (replaces) {
+    const [text, server, address, hosts, same, phones] = replaces;
+    return [approvalText({ summary: summary.replace(text, '') }),
+      fill(words.replaces, [[server, address, hosts].filter(Boolean).join(' · ')]),
+      same === 'the same server' ? words.sameServer : words.otherServer,
+      phones && (phones === 'go on' ? words.phonesStay : words.phonesEnd)].filter(Boolean).join(' ');
+  }
+  for (const [name, form] of approvalForms) {
+    const match = form.exec(summary);
+    if (match) return fill(words[name], match.slice(1).map(value => value.replace(' at ', ' · ')));
+  }
+  return summary;
+}
 $('#approvals-section h3').textContent = copy.approvals;
 let approvalTimer;
 let approvalDelay = 5000;
@@ -1616,12 +1906,20 @@ function showApps(apps) {
     // An app the Gate refuses on this way in stays visible and says why.
     const tile = document.createElement(app.open === true ? 'a' : 'div');
     if (app.open === true) {
-      tile.href = serviceOrigin(app.host) + app.path + (servicePages[app.service] || '');
+      tile.href = serviceOrigin(app.host) + app.path + (Object.hasOwn(servicePages, app.service) ? servicePages[app.service] : '');
       tile.rel = 'noreferrer';
     }
     const name = document.createElement('strong');
     name.textContent = app.name;
     tile.append(appIcon(app.service), name);
+    // What another server of the home reports always shows where it is, so it
+    // cannot pass for an application of the home server.
+    if (app.joined === true) {
+      const address = document.createElement('span');
+      address.dir = 'ltr';
+      address.textContent = app.host;
+      tile.append(address);
+    }
     if (app.open !== true) {
       const note = document.createElement('span');
       note.textContent = copy.appHomeOnly;
@@ -1632,9 +1930,20 @@ function showApps(apps) {
       const phone = document.createElement('button');
       phone.type = 'button';
       phone.textContent = copy.phoneApp;
-      phone.setAttribute('aria-label', copy.phoneApp + ' · ' + app.name);
-      phone.addEventListener('click', () => requestPhoneApp({ host: app.host, service: app.service, phoneApp: app.phoneApp }).catch(fail));
+      phone.setAttribute('aria-label', copy.phoneApp + ' · ' + app.name + (app.joined === true ? ' · ' + app.host : ''));
+      phone.addEventListener('click', () => requestPhoneApp({ host: app.host, service: app.service, phoneApp: app.phoneApp, phoneHost: app.phoneHost === true }).catch(fail));
       row.append(phone);
+    }
+    if (app.adminLogin === 'show' || app.adminLogin === 'wait') {
+      const admin = document.createElement('button');
+      admin.type = 'button';
+      admin.textContent = copy.adminLoginShow;
+      admin.addEventListener('click', () => {
+        // A new device is refused, so nobody uses the passkey for nothing.
+        if (app.adminLogin === 'wait') return status(copy.undoWindow);
+        return requestVaultAdminLogin().catch(fail);
+      });
+      row.append(admin);
     }
     return row;
   }));
@@ -1661,7 +1970,7 @@ function showReach(reach) {
     const target = 'https://' + service.host + service.path;
     if ((service.home?.allowed || service.away?.allowed) && new URL(target).hostname === service.host && servedHost(service.host)) {
       const link = document.createElement('a');
-      link.href = target;
+      link.href = target + (Object.hasOwn(servicePages, service.service) ? servicePages[service.service] : '');
       link.rel = 'noreferrer';
       link.append(...address.childNodes);
       address.append(link);
@@ -1870,7 +2179,8 @@ async function render() {
   $('#devices').replaceChildren(...(devices ?? []).map((device) => item(
     [own(device.name), (device.id === self ? ' (' + copy.self + ')' : '') + (device.revoked ? ' - ' + copy.revoked : device.approval.mode === 'pending' ? ' - ' + copy.waiting : '') +
       (Date.parse(device.lastUsedAt) > 0 ? ' · ' + copy.lastUsed + ' ' + new Date(device.lastUsedAt).toLocaleString() : '')],
-    device.revoked ? [] : [[copy.revoke, async () => { await revokeDevice(device.id); if (device.id === self) { for (const key of ['credential', 'deviceKey', 'name']) await stored(key, null); } }]],
+    // Removed without the passkey, a device may still recover: the passkey ends that too.
+    device.revoked && device.revokedBy !== 'other-device' ? [] : [[copy.revoke, async () => { await revokeDevice(device.id); if (device.id === self) { for (const key of ['credential', 'deviceKey', 'name']) await stored(key, null); } }]],
   )));
   const { notices, servedAwaySince } = await deviceRequest('GET', paths.notices);
   // Told once on each device: the button keeps it from coming back here.
@@ -1895,11 +2205,22 @@ async function render() {
   )));
   const oidcList = await deviceRequest('GET', paths.appOidcSessions);
   const oidcSessions = oidcList.sessions ?? [];
-  $('#app-oidc-section').hidden = oidcSessions.length === 0;
+  const appHosts = (await deviceRequest('GET', paths.appHosts)).hosts ?? [];
+  $('#app-oidc-section').hidden = oidcSessions.length + appHosts.length === 0;
   const deviceNames = new Map((devices ?? []).map(device => [device.id, device.name]));
   $('#app-oidc-sessions').replaceChildren(...oidcSessions.map((session) => item(
-    [own(appName(session.name)), ' - ', own(deviceNames.get(session.device) || session.host), ' - ' + (session.revokedAt ? copy.revoked : copy.until + ' ' + day(session.expiresAt))],
+    [own(appName(session.name)), ' - ', ...((oidcList.joined ?? []).includes(session.id) ? [own(session.host), ' - '] : []),
+      own(deviceNames.get(session.device) || session.host), ' - ' + (session.revokedAt ? copy.revoked : copy.until + ' ' + day(session.expiresAt))],
     session.revokedAt ? [] : [[copy.revoke, () => deviceRequest('POST', paths.appOidcSessions + '/' + encodeURIComponent(session.id) + '/revoke', {})]],
+  )), ...appHosts.map((entry) => item(
+    [own(appName(entry.name)), ' - ', own(deviceNames.get(entry.device) || entry.host), ' - ' + (entry.revokedAt ? copy.revoked : copy.until + ' ' + day(entry.expiresAt))],
+    entry.revokedAt ? [] : [
+      // The passkey gives this device its own address again, so only the
+      // device an address belongs to opens its sign-in.
+      ...(entry.device === credential.device?.id && Date.parse(entry.expiresAt) > Date.now()
+        ? [[copy.phoneHostOpen, () => requestPhoneApp({ host: entry.serviceHost, service: entry.name, phoneApp: 'Home Assistant', phoneHost: true })]] : []),
+      [copy.revoke, () => deviceRequest('POST', paths.appHosts + '/' + encodeURIComponent(entry.id) + '/revoke', {})],
+    ],
   )));
   // A slow route read must not delay the Owner's approval queue.
   void renderServices(credential.device, view, passes.length + oidcSessions.length > 0)

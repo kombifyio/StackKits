@@ -267,81 +267,65 @@ func renderEntePhotosGatewayNginxConf(endpoints EntePhotosEndpoints) string {
 }
 
 func validateEntePhotosRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 5 {
-		return fail(ErrInvalidPlan, path, "requires ente-gateway, ente-web, ente-museum, ente-postgres and ente-s3")
-	}
-	seen := map[string]bool{}
-	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || len(c.OwnerEnvironment) != 0 ||
-			!exactStringList(c.NetworkRefs, []string{"ente-internal"}) || c.HomeIdentityAccess != nil || c.PocketIDClient != nil {
-			return fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
-		}
-		seen[c.ID] = true
-		switch c.ID {
-		case "ente-gateway":
-			if c.Role != "application" || c.Egress || len(c.Entrypoint) != 0 || len(c.Command) != 0 ||
-				c.Image.Ref != enteGatewayImageRef || c.Image.Digest != enteGatewayImageDigest ||
-				!sameStringSet(c.DependsOn, []string{"ente-web", "ente-museum", "ente-s3"}) ||
-				len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 || len(c.SecretFiles) != 0 ||
-				c.Health.Kind != "http" || c.Health.Path != "/stackkit-healthz" || c.Health.Port != entePhotosHTTPPort || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 1 || c.Volumes[0].ID != "config" || c.Volumes[0].Target != "/etc/nginx/conf.d" || c.Volumes[0].Class != "cache" || c.Volumes[0].Backup || c.Volumes[0].ReadOnly || c.Volumes[0].HostPath != "" || c.Volumes[0].SelfPath || c.Volumes[0].SharedFrom != nil {
-				return fail(ErrInvalidPlan, path, "Ente Photos gateway image, dependencies, health or config mount differs")
-			}
-		case "ente-web":
-			if c.Role != "application" || c.Egress || len(c.Entrypoint) != 0 || len(c.Command) != 0 ||
-				c.Image.Ref != enteWebImageRef || c.Image.Digest != enteWebImageDigest ||
-				!exactStringList(c.DependsOn, []string{"ente-museum"}) ||
-				len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 || len(c.SecretFiles) != 0 ||
-				c.Health.Kind != "http" || c.Health.Path != "/" || c.Health.Port != 3000 || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 0 {
-				return fail(ErrInvalidPlan, path, "Ente Web image or health differs")
-			}
-		case "ente-museum":
-			expectedEnv := map[string]string{
-				"ENTE_DB_HOST":                      "ente-postgres",
-				"ENTE_DB_PORT":                      "5432",
-				"ENTE_DB_NAME":                      "ente_db",
-				"ENTE_DB_USER":                      "pguser",
-				"ENTE_DB_SSLMODE":                   "disable",
-				entePhotosDisableRegistrationEnvVar: "false",
-				"ENTE_S3_ARE_LOCAL_BUCKETS":         "false",
-				"ENTE_S3_USE_PATH_STYLE_URLS":       "true",
-				"ENTE_S3_B2_EU_CEN_REGION":          "eu-central-1",
-				"ENTE_S3_B2_EU_CEN_BUCKET":          "ente-photos",
-			}
-			if c.Role != "application" || !c.Egress || !slices.Equal(c.Entrypoint, enteMuseumEntrypoint) || !slices.Equal(c.Command, enteMuseumCommand) ||
-				c.Image.Ref != enteMuseumImageRef || c.Image.Digest != enteMuseumImageDigest ||
-				!exactStringList(c.DependsOn, []string{"ente-postgres", "ente-s3"}) ||
-				!maps.Equal(c.Environment, expectedEnv) || len(c.SecretEnvironment) != 0 ||
-				!slices.Equal(c.SecretFiles, enteMuseumSecretFiles) ||
-				c.Health.Kind != "http" || c.Health.Path != "/ping" || c.Health.Port != 8080 || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "data", "/data", true) {
-				return fail(ErrInvalidPlan, path, "Ente Museum image, secrets, database, S3 or persistence differs")
-			}
-		case "ente-postgres":
-			if c.Role != "database" || c.Egress || len(c.Entrypoint) != 0 || len(c.Command) != 0 ||
-				c.Image.Ref != entePostgresImageRef || c.Image.Digest != entePostgresImageDigest || len(c.DependsOn) != 0 ||
-				!reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "ente_db", "POSTGRES_USER": "pguser"}) ||
-				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password"}) ||
-				len(c.SecretFiles) != 0 ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "pguser", "-d", "ente_db"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql/data", true) {
-				return fail(ErrInvalidPlan, path, "Ente PostgreSQL image, credentials or persistent data differs")
-			}
-		case "ente-s3":
-			if c.Role != "application" || c.Egress || !slices.Equal(c.Entrypoint, enteS3Entrypoint) || !slices.Equal(c.Command, enteS3Command) ||
-				c.Image.Ref != enteS3ImageRef || c.Image.Digest != enteS3ImageDigest || len(c.DependsOn) != 0 ||
-				len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 ||
-				!slices.Equal(c.SecretFiles, enteS3SecretFiles) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"sh", "-c", "nc -z 127.0.0.1 7070"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "objects", "/data/s3", true) {
-				return fail(ErrInvalidPlan, path, "Ente S3 object storage image, credentials or persistence differs")
-			}
-		default:
-			return fail(ErrInvalidPlan, path, "unknown Ente Photos component")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: entePhotosWorkloadModuleID, name: "Ente Photos", release: enteMuseumRelease,
+		allowAnyResources: true, unorderedDependsOn: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "ente-gateway", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: enteGatewayImageRef, Digest: enteGatewayImageDigest},
+				DependsOn:   []string{"ente-web", "ente-museum", "ente-s3"},
+				NetworkRefs: []string{"ente-internal"},
+				Volumes:     []selectedPaaSRuntimeVolume{governedCacheVolume("config", "/etc/nginx/conf.d")},
+				Health:      selectedPaaSRuntimeHealth{Kind: "http", Path: "/stackkit-healthz", Port: entePhotosHTTPPort},
+			},
+			{
+				ID: "ente-web", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: enteWebImageRef, Digest: enteWebImageDigest},
+				DependsOn:   []string{"ente-museum"},
+				NetworkRefs: []string{"ente-internal"},
+				Health:      selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 3000},
+			},
+			{
+				ID: "ente-museum", Role: "application", Lifecycle: "daemon", Egress: true,
+				Image:       selectedPaaSRuntimeImage{Ref: enteMuseumImageRef, Digest: enteMuseumImageDigest},
+				DependsOn:   []string{"ente-postgres", "ente-s3"},
+				NetworkRefs: []string{"ente-internal"},
+				Entrypoint:  enteMuseumEntrypoint,
+				Command:     enteMuseumCommand,
+				Environment: map[string]string{
+					"ENTE_DB_HOST":                      "ente-postgres",
+					"ENTE_DB_PORT":                      "5432",
+					"ENTE_DB_NAME":                      "ente_db",
+					"ENTE_DB_USER":                      "pguser",
+					"ENTE_DB_SSLMODE":                   "disable",
+					entePhotosDisableRegistrationEnvVar: "false",
+					"ENTE_S3_ARE_LOCAL_BUCKETS":         "false",
+					"ENTE_S3_USE_PATH_STYLE_URLS":       "true",
+					"ENTE_S3_B2_EU_CEN_REGION":          "eu-central-1",
+					"ENTE_S3_B2_EU_CEN_BUCKET":          "ente-photos",
+				},
+				SecretFiles: enteMuseumSecretFiles,
+				Volumes:     []selectedPaaSRuntimeVolume{governedVolume("data", "/data", true)},
+				Health:      selectedPaaSRuntimeHealth{Kind: "http", Path: "/ping", Port: 8080},
+			},
+			governedPostgresComponent(postgresSidecarSpec{
+				id: "ente-postgres", network: "ente-internal",
+				imageRef: entePostgresImageRef, imageDigest: entePostgresImageDigest,
+				db: "ente_db", user: "pguser", dataTarget: "/var/lib/postgresql/data",
+			}),
+			{
+				ID: "ente-s3", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: enteS3ImageRef, Digest: enteS3ImageDigest},
+				NetworkRefs: []string{"ente-internal"},
+				Entrypoint:  enteS3Entrypoint,
+				Command:     enteS3Command,
+				SecretFiles: enteS3SecretFiles,
+				Volumes:     []selectedPaaSRuntimeVolume{governedVolume("objects", "/data/s3", true)},
+				Health:      selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"sh", "-c", "nc -z 127.0.0.1 7070"}},
+			},
+		},
+	}.validate(components, path)
 }
 
 func parseOptionalBoolSetting(settings map[string]json.RawMessage, key, path string) (bool, error) {

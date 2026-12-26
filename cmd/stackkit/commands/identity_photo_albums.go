@@ -55,34 +55,60 @@ func runIdentityPhotoAlbums(cmd *cobra.Command, _ []string) error {
 }
 
 func readAppliedPhotoAlbums(ctx context.Context, root string, read identity.PhotoAlbumRead) ([]localowner.ImmichAlbum, error) {
-	current, err := inspectNativeV2AppliedAuthority(ctx, root, "")
-	if err != nil || current.Lineage.ApplyResultHash != read.ApplyResultHash || current.Lineage.PocketIDSubject != read.Account {
+	var albums []localowner.ImmichAlbum
+	err := withAppliedOwnerImmich(ctx, root, func(current *nativeV2AppliedAuthority) bool {
+		return current.Lineage.ApplyResultHash == read.ApplyResultHash && current.Lineage.PocketIDSubject == read.Account
+	}, func(library appliedOwnerImmich) error {
+		var readErr error
+		albums, readErr = localowner.ReadImmichOwnerAlbums(ctx, library.client, library.origin, localowner.ImmichAlbumRead{
+			Email: library.email, Password: library.password, PocketIDSubject: read.Account, Release: library.release, Limit: read.Limit,
+			Current: func() bool { return ctx.Err() == nil && read.Current(root, time.Now()) },
+		})
+		return readErr
+	})
+	if err != nil || albums == nil {
 		return nil, errPhotoAlbumsUnavailable
+	}
+	return albums, nil
+}
+
+// appliedOwnerImmich is the owner's applied Immich on its verified loopback
+// address, for the duration of one call.
+type appliedOwnerImmich struct {
+	client                                      *http.Client
+	workspace, origin, email, password, release string
+}
+
+// withAppliedOwnerImmich runs use against the Immich this node's owner applied
+// and withholds its result when the installation changed meanwhile.
+func withAppliedOwnerImmich(ctx context.Context, root string, admit func(*nativeV2AppliedAuthority) bool, use func(appliedOwnerImmich) error) error {
+	current, err := inspectNativeV2AppliedAuthority(ctx, root, "")
+	if err != nil || !admit(&current) {
+		return errPhotoAlbumsUnavailable
 	}
 	deployment, err := nativeAppliedWorkloadDeployment(current, "photos")
 	if err != nil || deployment.ModuleRef != "stackkits-immich-runtime" ||
 		deployment.RuntimeAdapter.ID != "standalone-compose" || deployment.SiteRef != current.Owner.Binding.SiteRef ||
 		deployment.NodeRef != current.Owner.Binding.NodeRef || deployment.ExecutionChannelRef != current.Owner.Binding.ChannelRef {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
 	adapter, err := nativeApplicationSetupAdapter(deployment)
 	if err != nil {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
 	setup, ok := appsetup.DescribeNativeAction("immich-owner-bootstrap", adapter)
 	if !ok {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
 	owner, err := localowner.NewService(current.WorkspaceRoot)
 	if err != nil {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
 	binding, err := owner.Verify(ctx)
-	if err != nil || binding.OwnerRef != current.OwnerRef || binding.PocketIDSubject != read.Account ||
+	if err != nil || binding.OwnerRef != current.OwnerRef || binding.PocketIDSubject != current.Lineage.PocketIDSubject ||
 		localevidence.OwnerRuntimeBindingDigest(binding) != current.Lineage.OwnerBindingDigest {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
-	var albums []localowner.ImmichAlbum
 	err = nativehost.WithStandaloneComposeReadOnlyHTTP(ctx, current.WorkspaceRoot, deployment, func(client *http.Client, origin string) error {
 		var credentials struct {
 			Email       string `json:"email"`
@@ -93,19 +119,17 @@ func readAppliedPhotoAlbums(ctx context.Context, root string, read identity.Phot
 			return errPhotoAlbumsUnavailable
 		}
 		defer func() { credentials.Password = "" }()
-		var readErr error
-		albums, readErr = localowner.ReadImmichOwnerAlbums(ctx, client, origin, localowner.ImmichAlbumRead{
-			Email: credentials.Email, Password: credentials.Password, PocketIDSubject: read.Account, Release: deployment.Release, Limit: read.Limit,
-			Current: func() bool { return ctx.Err() == nil && read.Current(root, time.Now()) },
+		return use(appliedOwnerImmich{
+			client: client, workspace: current.WorkspaceRoot, origin: origin,
+			email: credentials.Email, password: credentials.Password, release: deployment.Release,
 		})
-		return readErr
 	})
-	if err != nil || albums == nil {
-		return nil, errPhotoAlbumsUnavailable
+	if err != nil {
+		return errPhotoAlbumsUnavailable
 	}
 	latest, err := inspectNativeV2AppliedAuthority(ctx, root, "")
 	if err != nil || latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
-		return nil, errPhotoAlbumsUnavailable
+		return errPhotoAlbumsUnavailable
 	}
-	return albums, nil
+	return nil
 }

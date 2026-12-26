@@ -61,7 +61,42 @@ type Application struct {
 	// IntegrationOptions records explicit opt-in integrations chosen for this
 	// own application (both default to false when omitted).
 	IntegrationOptions *IntegrationOptions `json:"integrationOptions,omitempty"`
+	// LocalBuild admits an image built on this node (rootless OCI build) from
+	// an owner-reviewed build context instead of pulling it from a registry
+	// (D-2026-12-25-10). Belongs to v2 only; see LocalBuildSource.
+	LocalBuild *LocalBuildSource `json:"localBuild,omitempty"`
 }
+
+// LocalBuildRegistry is the image trust class of locally built images. It is
+// not a DNS name, so the registry importer (SplitImage) can never pull it.
+const LocalBuildRegistry = "local-build"
+
+// LocalBuildSource pins one locally built rootless OCI image. Security comes
+// from isolation and pinning rather than from a registry: the exact image and
+// build-context digests, a non-empty pinned RFC1918 egress allowlist under the
+// managed own-application firewall, explicit resource caps, and no outbound
+// Internet unless the owner elevated it by a named approval.
+type LocalBuildSource struct {
+	// ImageDigest is the sha256 digest of the locally built OCI image
+	// configuration (the local image ID) the node must observe before running.
+	ImageDigest string `json:"imageDigest"`
+	// SourceDigest is the sha256 digest of the build context (including the
+	// Dockerfile) the owner or verify harness reviewed.
+	SourceDigest string `json:"sourceDigest"`
+	// OutboundApprovalRef names the owner approval that elevates this local
+	// build to outbound Internet. It is required exactly when outboundInternet
+	// is true.
+	OutboundApprovalRef string `json:"outboundApprovalRef,omitempty"`
+}
+
+// LocalBuildImage is the only image reference a local build may declare:
+// local-build/<name>@sha256:<64 hex>.
+func LocalBuildImage(name, imageDigest string) string {
+	return LocalBuildRegistry + "/" + name + "@" + imageDigest
+}
+
+// IsLocalBuild reports whether the application runs a locally built image.
+func (a Application) IsLocalBuild() bool { return a.LocalBuild != nil }
 
 // IntegrationOptions records explicit opt-in integrations chosen for an own
 // application (at "Stack it" time or updated post-adoption). Both default to
@@ -149,6 +184,11 @@ func (a *Application) UnmarshalJSON(raw []byte) error {
 			if value.APIVersion != APIVersionV4 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 				return fmt.Errorf("%s is a field of homelab.own-application/v4 only", field)
 			}
+		}
+	}
+	if rawLocal, present := fields["localBuild"]; present {
+		if value.APIVersion != APIVersionV2 || bytes.Equal(bytes.TrimSpace(rawLocal), []byte("null")) {
+			return errors.New("localBuild is an object field of homelab.own-application/v2 only")
 		}
 	}
 	if rawIntegration, present := fields["integrationOptions"]; present && bytes.Equal(bytes.TrimSpace(rawIntegration), []byte("null")) {
@@ -454,7 +494,11 @@ func (a Application) Validate() error {
 		if len(a.Services) != 0 {
 			return errors.New("services belong to homelab.own-application/v3 only")
 		}
-		if _, _, err := SplitImage(a.Image); err != nil {
+		if a.LocalBuild != nil {
+			if err := a.validateLocalBuild(); err != nil {
+				return err
+			}
+		} else if _, _, err := SplitImage(a.Image); err != nil {
 			return err
 		}
 		if a.HTTPPort < 1 || a.HTTPPort > 65535 {
@@ -497,6 +541,63 @@ func (a Application) Validate() error {
 	r := a.Limits()
 	if r.MemoryMiB < 64 || r.MemoryMiB > 8192 || r.CPUs < 0.1 || r.CPUs > 4 {
 		return errors.New("resources must be 64..8192 MiB and 0.1..4 CPUs; defaults are 512 MiB and 1 CPU")
+	}
+	return nil
+}
+
+var approvalRef = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$`)
+
+// ValidOutboundApprovalRef reports whether ref is a bounded, canonical owner
+// approval reference for elevating a local build to outbound Internet.
+func ValidOutboundApprovalRef(ref string) bool {
+	return approvalRef.MatchString(ref)
+}
+
+// LocalBuildOutboundApprovalRef returns the owner elevation reference carried
+// by a local-build application, or "" when absent.
+func (a Application) LocalBuildOutboundApprovalRef() string {
+	if a.LocalBuild == nil {
+		return ""
+	}
+	return a.LocalBuild.OutboundApprovalRef
+}
+
+// validateLocalBuild admits a locally built image only under strict
+// isolation: digest-pinned image and build context, outbound Internet off
+// unless the owner named an elevation, a non-empty RFC1918 egress allowlist on
+// the managed firewall bridge (loopback, link-local/metadata, multicast and
+// reserved ranges stay refused by ValidateEgressTarget) and explicit caps.
+// The closed contract already carries no command, capability, device, host
+// mount or network setting.
+func (a Application) validateLocalBuild() error {
+	lb := a.LocalBuild
+	if a.APIVersion != APIVersionV2 {
+		return errors.New("localBuild belongs to homelab.own-application/v2 only")
+	}
+	if !digest.MatchString(lb.ImageDigest) || !digest.MatchString(lb.SourceDigest) {
+		return errors.New("localBuild requires sha256:<64 lowercase hex> imageDigest and sourceDigest")
+	}
+	if a.Image != LocalBuildImage(a.Name, lb.ImageDigest) {
+		return errors.New("a local build declares image local-build/<name>@<localBuild.imageDigest>")
+	}
+	if a.OutboundEnabled() {
+		if !approvalRef.MatchString(lb.OutboundApprovalRef) {
+			return errors.New("outbound Internet for a local build requires the owner's elevation (localBuild.outboundApprovalRef)")
+		}
+	} else if lb.OutboundApprovalRef != "" {
+		return errors.New("localBuild.outboundApprovalRef elevates outbound Internet; set outboundInternet true or omit it")
+	}
+	if len(a.EgressAllowlist) == 0 {
+		return errors.New("a local build requires a non-empty egressAllowlist of pinned RFC1918 IPv4 targets")
+	}
+	for _, target := range a.EgressAllowlist {
+		ip, err := netip.ParseAddr(target.Host)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() {
+			return fmt.Errorf("local build egress target %s must be a pinned RFC1918 IPv4 address", target.Host)
+		}
+	}
+	if a.Resources.MemoryMiB == 0 || a.Resources.CPUs == 0 {
+		return errors.New("a local build declares explicit resources.memoryMiB and resources.cpus caps")
 	}
 	return nil
 }
@@ -789,6 +890,17 @@ func (b Bundle) Validate() error {
 			return errors.New("a project carries the image custody of every service, not of a single container")
 		}
 		return b.validateProjectImages()
+	}
+	if b.Application.IsLocalBuild() {
+		// A local build is pinned on the node: nothing is resolved from a
+		// registry and the node-derived image ID must be the pinned digest.
+		if b.ResolvedImage != "" && b.ResolvedImage != b.Application.Image {
+			return errors.New("a local build resolves to its own pinned local-build reference only")
+		}
+		if b.ImageID != "" && b.ImageID != b.Application.LocalBuild.ImageDigest {
+			return errors.New("node-observed local build image differs from localBuild.imageDigest")
+		}
+		return nil
 	}
 	if b.ResolvedImage != "" {
 		if err := validateResolvedImage(b.Application.Image, b.ResolvedImage); err != nil {

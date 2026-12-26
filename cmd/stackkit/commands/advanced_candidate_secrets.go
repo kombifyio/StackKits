@@ -8,6 +8,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 )
 
 // materializeAdvancedCandidateSecrets creates the owner-signed local custody
@@ -16,13 +17,15 @@ import (
 // workload added by a change set (Vault's admin-token, Photos' database
 // password) otherwise has no custody: only init and `stackkit secrets
 // materialize` created it, and neither runs on a Homelab-managed host.
-// Existing custody is reused, never regenerated. The candidate may be JSON
-// (Homelab) or YAML (CLI); yaml.v3 decodes both. It returns the ordered refs
-// so the result can name them without values.
+// Existing custody is reused, never regenerated, and no custody is created
+// for a slot a later release retired. The candidate may be JSON (Homelab) or
+// YAML (CLI); yaml.v3 decodes both. It returns the ordered refs so the result
+// can name them without values.
 func materializeAdvancedCandidateSecrets(workspace string, candidate []byte) ([]string, error) {
 	var spec struct {
 		Workloads map[string]struct {
-			SecretRefs map[string]string `yaml:"secretRefs"`
+			Alternative string            `yaml:"alternative"`
+			SecretRefs  map[string]string `yaml:"secretRefs"`
 		} `yaml:"workloads"`
 	}
 	if err := yaml.Unmarshal(candidate, &spec); err != nil {
@@ -33,7 +36,7 @@ func materializeAdvancedCandidateSecrets(workspace string, candidate []byte) ([]
 	for name, workload := range spec.Workloads {
 		for slot, ref := range workload.SecretRefs {
 			trimmed := strings.TrimSpace(ref)
-			if externallyIssuedWorkloadSecret(name, slot) || !strings.HasPrefix(trimmed, "secret://") {
+			if externallyIssuedWorkloadSecret(name, slot) || stackspecretired.RetiredWorkloadSecretSlot(name, workload.Alternative, slot) || !strings.HasPrefix(trimmed, "secret://") {
 				continue
 			}
 			refs[trimmed] = struct{}{}
@@ -66,8 +69,6 @@ func materializeAdvancedCandidateSecrets(workspace string, candidate []byte) ([]
 // command; generated custody never invents them, so a missing import stays a
 // missing-custody refusal.
 var externallyIssuedWorkloadSecrets = map[string]string{
-	// Imported by stackkit setup workbench-host-release.
-	"dev-workbench": "release-token",
 	// Delivered through Wallet host delivery (stackkit host-delivery wallet-item import --wiki-registry-item).
 	"wiki": "registry-auth",
 }

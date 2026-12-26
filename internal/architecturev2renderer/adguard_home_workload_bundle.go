@@ -17,20 +17,38 @@ func validateAdguardHomeRuntimeComponents(components []selectedPaaSRuntimeCompon
 	if err != nil {
 		return nil, wrap(ErrInvalidPlan, path, "validate the selected Network allocation", err)
 	}
-	if len(components) != 1 || components[0].ID != "adguard-home" || components[0].Lifecycle != "daemon" ||
-		components[0].Image.Ref != adguardHomeImageRef || components[0].Image.Digest != adguardHomeImageDigest ||
-		components[0].Health.Kind != "http" || components[0].Health.Path != "/login.html" || components[0].Health.Port != 8080 || !validAdguardHomeEnvironment(components[0].Environment) ||
-		!sameEnvironment(components[0].SecretEnvironment, map[string]string{"STACKKITS_OWNER_HASH_FILE": "owner-password"}) || len(components[0].SecretFiles) != 0 || !exactStringList(components[0].Entrypoint, []string{"/bin/sh"}) || !adguardHomeCommandMatches(components[0].Command) {
+	command, err := pinnedStringListReadOnly(adguardHomeCommandJSON)
+	if err != nil {
+		return nil, fail(ErrInvalidPlan, path, "AdguardHome pinned command is unavailable")
+	}
+	if len(components) != 1 || !validAdguardHomeEnvironment(components[0].Environment) {
 		return nil, fail(ErrInvalidPlan, path, "AdguardHome runtime graph differs from the closed "+adguardHomeRelease+" contract")
 	}
-	if components[0].Resources == nil || *components[0].Resources != *limits {
-		return nil, fail(ErrInvalidPlan, path+".resources", "Network resource allocation differs from its bound profile or retained v2 contract")
+	if _, _, err := parseLANRights(components[0], adguardHomeWorkloadModuleID, fmt.Sprintf("%s[0]", path)); err != nil {
+		return nil, err
 	}
-	if !sameWorkloadVolumes(components[0].Volumes,
-		selectedPaaSRuntimeVolume{ID: "config", Target: "/opt/adguardhome/conf", Class: "persistent", Backup: true},
-		selectedPaaSRuntimeVolume{ID: "work", Target: "/opt/adguardhome/work", Class: "persistent", Backup: false},
-	) {
-		return nil, fail(ErrInvalidPlan, path+".volumes", "AdguardHome volume set differs from the closed contract")
+	want := selectedPaaSRuntimeComponent{
+		ID: "adguard-home", Role: "application", Lifecycle: "daemon", Egress: true,
+		Image:             selectedPaaSRuntimeImage{Ref: adguardHomeImageRef, Digest: adguardHomeImageDigest},
+		NetworkRefs:       []string{"adguard-home-internal"},
+		Entrypoint:        []string{"/bin/sh"},
+		Command:           command,
+		Environment:       components[0].Environment,
+		SecretEnvironment: map[string]string{"STACKKITS_OWNER_HASH_FILE": "owner-password"},
+		LANListeners:      components[0].LANListeners,
+		Volumes: []selectedPaaSRuntimeVolume{
+			governedVolume("config", "/opt/adguardhome/conf", true),
+			governedVolume("work", "/opt/adguardhome/work", false),
+		},
+		Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/login.html", Port: 8080},
+		Resources: limits,
+	}
+	if err := (governedComponentGraph{
+		moduleID: adguardHomeWorkloadModuleID, name: "AdguardHome", release: adguardHomeRelease,
+		forbidAccelerator: true,
+		components:        []selectedPaaSRuntimeComponent{want},
+	}).validate(components, path); err != nil {
+		return nil, err
 	}
 	return components, nil
 }
@@ -41,11 +59,6 @@ func validAdguardHomeEnvironment(environment map[string]string) bool {
 	}
 	policy, config, err := adguardHomePolicyConfiguration([]byte(environment["STACKKITS_DNS_POLICY"]), environment["STACKKITS_DOMAIN"], "adguardHome.environment")
 	return err == nil && policy == environment["STACKKITS_DNS_POLICY"] && config == environment["STACKKITS_DNS_CONFIG_JSON"]
-}
-
-func adguardHomeCommandMatches(command []string) bool {
-	want, err := pinnedStringListReadOnly(adguardHomeCommandJSON)
-	return err == nil && exactStringList(command, want)
 }
 
 // The upstream configuration remains application-owned behavior. StackKits

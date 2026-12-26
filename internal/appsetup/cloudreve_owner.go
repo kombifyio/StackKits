@@ -121,9 +121,6 @@ func BootstrapCloudreveOwner(
 		)
 	}
 	language := strings.TrimSpace(request.Language)
-	if language == "" {
-		language = "en-US"
-	}
 	if client == nil {
 		client = NewCloudreveHTTPClient()
 		defer client.CloseIdleConnections()
@@ -346,15 +343,13 @@ func CloudreveLogin(ctx context.Context, client *http.Client, baseURL, email, pa
 // EnsureCloudreveOwnerAccount performs the official v4 first-user
 // registration request. The server assigns administrator privileges to its
 // first user; the caller still verifies that role through /admin/summary.
+// Without a language the account fixes none, and Files follows each browser.
 func EnsureCloudreveOwnerAccount(ctx context.Context, client *http.Client, baseURL, email, password, language string) *CloudreveAPIError {
-	if strings.TrimSpace(language) == "" {
-		language = "en-US"
+	account := map[string]string{"email": email, "password": password}
+	if language := strings.TrimSpace(language); language != "" {
+		account["language"] = language
 	}
-	_, apiErr := CloudreveJSON(ctx, client, http.MethodPost, baseURL, "/user", "", map[string]string{
-		"email":    email,
-		"password": password,
-		"language": language,
-	})
+	_, apiErr := CloudreveJSON(ctx, client, http.MethodPost, baseURL, "/user", "", account)
 	if apiErr == nil || CloudreveAlreadyExists(apiErr) {
 		return nil
 	}

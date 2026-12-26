@@ -53,7 +53,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "emby"
 		type:     "application"
 		image:    "docker.io/emby/embyserver"
-		tag:      "4.11.0.21@sha256:d3781ab336d5fba5905350fdfd4f8cbf7783464ebf093352ae192e890b4c874f"
+		tag:      "4.10.0.40@sha256:3aafff933d3f28d23ed0bc201022abe71c0aa80deb17177566c726b9bbc686c6"
 		required: false
 		status:   "implemented"
 

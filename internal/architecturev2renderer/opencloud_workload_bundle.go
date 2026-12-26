@@ -15,15 +15,30 @@ func opencloudWorkloadRendererSchema() string {
 	return "stackkit.workload-bundle/v2|OpencloudWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:opencloud|bootstrap:node-owned-private-env|startup:sha256:" + hex.EncodeToString(sum[:]) + "|secret-material:not-included"
 }
 
+const opencloudWorkloadModuleID = "stackkits-opencloud-runtime"
+
 func validateOpencloudRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "requires the single governed OpenCloud service")
-	}
-	expected := selectedPaaSRuntimeComponent{ID: "opencloud", Role: "application", Lifecycle: "daemon", Image: selectedPaaSRuntimeImage{Ref: opencloudImageRef, Digest: opencloudImageDigest}, DependsOn: []string{}, NetworkRefs: []string{"opencloud-internal"}, Environment: map[string]string{"OC_CONFIG_DIR": "/etc/opencloud", "OC_BASE_DATA_PATH": "/var/lib/opencloud", "OC_INSECURE": "false", "PROXY_TLS": "false", "IDM_CREATE_DEMO_USERS": "false", "PROXY_ENABLE_BASIC_AUTH": "false"}, SecretEnvironment: map[string]string{"IDM_ADMIN_PASSWORD": "owner-password"}, Volumes: []selectedPaaSRuntimeVolume{{ID: "config", Target: "/etc/opencloud", Class: "persistent", Backup: true}, {ID: "data", Target: "/var/lib/opencloud", Class: "persistent", Backup: true}}, Health: selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 9200}, Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "2g", MemoryReservation: "1g", CPUs: 1}}
-	if !reflect.DeepEqual(components[0], expected) {
-		return fail(ErrInvalidPlan, path, "OpenCloud image, graph, custody, mounts or network differs from its authority")
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: opencloudWorkloadModuleID, name: "OpenCloud", release: "8.1.0",
+		forbidAccelerator: true,
+		components: []selectedPaaSRuntimeComponent{{
+			ID: "opencloud", Role: "application", Lifecycle: "daemon",
+			Image:       selectedPaaSRuntimeImage{Ref: opencloudImageRef, Digest: opencloudImageDigest},
+			NetworkRefs: []string{"opencloud-internal"},
+			Environment: map[string]string{
+				"OC_CONFIG_DIR": "/etc/opencloud", "OC_BASE_DATA_PATH": "/var/lib/opencloud",
+				"OC_INSECURE": "false", "PROXY_TLS": "false",
+				"IDM_CREATE_DEMO_USERS": "false", "PROXY_ENABLE_BASIC_AUTH": "false",
+			},
+			SecretEnvironment: map[string]string{"IDM_ADMIN_PASSWORD": "owner-password"},
+			Volumes: []selectedPaaSRuntimeVolume{
+				governedVolume("config", "/etc/opencloud", true),
+				governedVolume("data", "/var/lib/opencloud", true),
+			},
+			Health:    selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 9200},
+			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "2g", MemoryReservation: "1g", CPUs: 1},
+		}},
+	}.validate(components, path)
 }
 
 func opencloudWorkload() governedWorkload {

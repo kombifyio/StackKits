@@ -1,7 +1,6 @@
 package architecturev2renderer
 
 import (
-	"reflect"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/engine"
@@ -46,47 +45,45 @@ func validateHomeAssistantRuntimeComponents(
 		switch component.ID {
 		case homeAssistantWorkloadUnitID:
 			hasEntry = true
-			if component.Lifecycle != "daemon" ||
-				!exactStringList(component.Entrypoint, []string{"/bin/sh", "/config/stackkits-init.sh"}) ||
-				component.Image.Ref != homeAssistantImageRef || component.Image.Digest != homeAssistantImageDigest ||
-				component.Health.Kind != "http" || component.Health.Path != "/" || component.Health.Port != 8123 ||
-				component.HostNetwork || !exactStringList(component.NetworkRefs, []string{"home-assistant-internal"}) {
-				return nil, fail(ErrInvalidPlan, path, "Home Assistant runtime graph differs from the closed "+homeAssistantRelease+" contract")
-			}
-			if matterEnabled {
-				if !exactStringList(component.DependsOn, []string{homeAssistantMatterSocketInitComponentID}) {
-					return nil, fail(ErrInvalidPlan, path+".dependsOn", "Home Assistant requires matter-socket-init when Matter Server is enabled")
-				}
-			} else if len(component.DependsOn) != 0 {
-				return nil, fail(ErrInvalidPlan, path+".dependsOn", "Home Assistant carries no component dependency when Matter Server is off")
-			}
 			if err := validateHomeIdentityRights(homeAssistantWorkloadModuleID, component, path); err != nil {
 				return nil, err
 			}
 			if err := validateHomeAssistantNotify(homeAssistantWorkloadModuleID, component, path); err != nil {
 				return nil, err
 			}
-			want := map[string]selectedPaaSRuntimeVolume{
-				"config": {ID: "config", Target: "/config", Class: "persistent", Backup: true},
-			}
+			var dependsOn []string
 			if matterEnabled {
-				want[homeAssistantMatterSocketVolumeID] = homeAssistantMatterSharedSocketVolume()
+				dependsOn = []string{homeAssistantMatterSocketInitComponentID}
+			}
+			volumes := []selectedPaaSRuntimeVolume{governedVolume("config", "/config", true)}
+			if matterEnabled {
+				volumes = append(volumes, homeAssistantMatterSharedSocketVolume())
 			}
 			if homeKitEnabled {
-				want[homeAssistantHomeKitSocketVolumeID] = homeAssistantHomeKitSocketVolume()
+				volumes = append(volumes, homeAssistantHomeKitSocketVolume())
 			}
 			if lanDiscoveryEnabled {
-				want[engine.HomeAssistantLANDiscoverySocketVolumeID] = homeAssistantLANDiscoverySocketVolume()
+				volumes = append(volumes, homeAssistantLANDiscoverySocketVolume())
 			}
-			if len(component.Volumes) != len(want) {
-				return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant volumes differ from the closed contract")
+			entryGraph := governedComponentGraph{
+				moduleID: homeAssistantWorkloadModuleID, name: "Home Assistant", release: homeAssistantRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: homeAssistantWorkloadUnitID, Role: "application", Lifecycle: "daemon",
+					Image:               selectedPaaSRuntimeImage{Ref: homeAssistantImageRef, Digest: homeAssistantImageDigest},
+					DependsOn:           dependsOn,
+					NetworkRefs:         []string{"home-assistant-internal"},
+					Entrypoint:          []string{"/bin/sh", "/config/stackkits-init.sh"},
+					HomeIdentityAccess:  component.HomeIdentityAccess,
+					PocketIDClient:      component.PocketIDClient,
+					HomeAssistantOIDC:   component.HomeAssistantOIDC,
+					HomeAssistantNotify: component.HomeAssistantNotify,
+					Volumes:             volumes,
+					Health:              selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 8123},
+				}},
 			}
-			for _, volume := range component.Volumes {
-				expected, ok := want[volume.ID]
-				if !ok || !reflect.DeepEqual(volume, expected) {
-					return nil, fail(ErrInvalidPlan, path+".volumes", "Home Assistant volume %q differs from the closed contract", volume.ID)
-				}
-				delete(want, volume.ID)
+			if err := entryGraph.validate([]selectedPaaSRuntimeComponent{component}, path); err != nil {
+				return nil, err
 			}
 		case homeAssistantMatterSocketInitComponentID:
 			hasMatterInit = true

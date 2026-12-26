@@ -46,6 +46,19 @@ func (e Engine) SetInterSiteLink(ctx context.Context, link, address string) (boo
 	})
 }
 
+// SetSignInConnectorIsolation confines the sign-in connector's bridge in the
+// StackKits Home firewall before that bridge exists, or drops the rules after it
+// is gone, under the same rules as SetAddOnPublicListeners.
+func (e Engine) SetSignInConnectorIsolation(ctx context.Context, on bool) (bool, error) {
+	return e.amendHomeFirewall(ctx, func(policy *FirewallPolicy) bool {
+		if policy.SignInConnectorIsolation == on {
+			return false
+		}
+		policy.SignInConnectorIsolation = on
+		return true
+	})
+}
+
 // interSiteLink is the interface and tunnel address of the link whose relay
 // this Home node runs, or empty. A descriptor that cannot be read admits
 // nothing.

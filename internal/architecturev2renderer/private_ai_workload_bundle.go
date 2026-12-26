@@ -1,7 +1,6 @@
 package architecturev2renderer
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -10,11 +9,8 @@ import (
 )
 
 const (
-	privateAIWorkloadModuleID    = "stackkits-private-ai-runtime"
-	privateAIWorkloadUnitID      = "private-ai"
-	privateAIWorkloadTemplateRef = "builtin://workloads/private-ai/bundle/v2.json"
-	privateAIWorkloadVersion     = "2.0.0"
-	privateAIWorkloadOutputRef   = "workloads/private-ai/bundle.json"
+	privateAIWorkloadModuleID = "stackkits-private-ai-runtime"
+	privateAIWorkloadUnitID   = "private-ai"
 )
 
 const privateAIWorkloadRendererSchema = `stackkit.workload-bundle/v2|PrivateAIWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:privateAI|release:` + privateAIRelease + `|secret-material:not-included|companions:ai-search,ai-documents,ai-image-video,ai-assistant,ai-harness,ai-control-plane,ai-speech,ai-gateway|optional:kombify-ai-connector:kombify-connector-setting:issued-token-file|optional:ollama-model-packs:model-pack-settings:reviewed-tags:one-shot-pull|optional:external-provider:open-webui-openai-api:wallet-bound-key|full-local:canonical-profile-and-bundle:reviewed-offline-model:create:no-egress`
@@ -46,243 +42,137 @@ var (
 type PrivateAIWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func PrivateAIWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(privateAIWorkloadTemplateRef, privateAIWorkloadVersion, privateAIWorkloadRendererSchema+fullLocalNetworkContractSalt)
-}
-
-type privateAIWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newPrivateAIWorkloadBundleRenderer() privateAIWorkloadBundleRenderer {
-	return privateAIWorkloadBundleRenderer{contract: PrivateAIWorkloadBundleRendererContract()}
-}
-
-func (r privateAIWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validatePrivateAIWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.privateAI-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: privateAIWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
+	return privateAIWorkload().contract()
 }
 
 // ParsePrivateAIWorkloadBundle validates the closed generated artifact before
 // any selected-PaaS owner may consume it.
 func ParsePrivateAIWorkloadBundle(data []byte) (PrivateAIWorkloadBundleDescriptor, error) {
-	path := "privateAIWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return PrivateAIWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed PrivateAI workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "PrivateAIWorkloadBundle" ||
-		bundle.Workload.Ref != "ai" || bundle.Workload.AlternativeRef != "private-ai" ||
-		bundle.Workload.ModuleRef != privateAIWorkloadModuleID || bundle.Workload.Release != privateAIRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != "open-webui" ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return PrivateAIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed PrivateAI image contract")
-	}
-	companionSlots, err := companionSecretSlotsOf(privateAIWorkloadModuleID, bundle.Components)
-	if err != nil || !validPrivateAISecretRefs(bundle.SecretRefs, privateAIConnectorEnabled(bundle.Components), privateAIExternalProviderEnabled(bundle.Components), companionSlots) {
-		return PrivateAIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque owner-password and session-key references, plus the connector token reference exactly while the connector runs and a companion secret reference exactly while its add-on is wired")
-	}
-	if len(bundle.ConfigFiles) != 0 {
-		return PrivateAIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "AI runtime accepts no startup configuration overrides")
-	}
-	offline, err := privateAIBundleProfile(bundle.DataProfile, bundle.OfflineBundle, path+".dataProfile")
-	if bundle.DataProfile.FullLocal() {
-		if bundle.LocalNetwork == nil {
-			return PrivateAIWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "Full Local requires its plan-bound network")
-		}
-		if err := bundle.LocalNetwork.Validate(); err != nil {
-			return PrivateAIWorkloadBundleDescriptor{}, err
-		}
-	}
-	if err != nil {
-		return PrivateAIWorkloadBundleDescriptor{}, err
-	}
-	components, err := validatePrivateAIRuntimeComponents(bundle.Components, path+".components", offline)
-	if err != nil {
-		return PrivateAIWorkloadBundleDescriptor{}, err
-	}
-	if err := validatePrivateAIServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return PrivateAIWorkloadBundleDescriptor{}, err
-	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, privateAIWorkloadModuleID, "ai", 8080, path+".deliveryRoute"); err != nil {
-			return PrivateAIWorkloadBundleDescriptor{}, err
-		}
-	}
-	descriptor := PrivateAIWorkloadBundleDescriptor{
-		WorkloadRef: "ai", ModuleRef: privateAIWorkloadModuleID, Release: privateAIRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		OwnerPasswordRef: bundle.SecretRefs["owner-password"],
-		Components:       make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	if err := applySelectedPaaSReleaseOverride(descriptor.ModuleRef, bundle.Workload.EntryComponent, &descriptor.Release, descriptor.Components, bundle.Workload.ReleaseOverride, path+".workload.releaseOverride"); err != nil {
-		return PrivateAIWorkloadBundleDescriptor{}, err
-	}
-	return descriptor, nil
+	return privateAIWorkload().parse(data)
 }
 
-//nolint:gocyclo // Keep the complete PrivateAI authority check at one boundary.
-func validatePrivateAIWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + privateAIWorkloadModuleID + ".renderUnits." + privateAIWorkloadUnitID
-	if unit.ModuleID() != privateAIWorkloadModuleID || unit.ID() != privateAIWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", privateAIWorkloadModuleID, privateAIWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered PrivateAI workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != privateAIImageRef ||
-		!hasDigest || imageDigest != privateAIImageDigest || !hasEntry || entry != "open-webui" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact PrivateAI image contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "PrivateAI requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
-	}
-	deliveryRoute, companions, settings, err := validateApplicationDeliveryInputsWithCompanions(unit, privateAIWorkloadModuleID, "ai", 8080, []string{PrivateAIConnectorSetting, "model-pack-general", "model-pack-coding", "model-pack-vision", privateAIModelSizeSetting, PrivateAIExternalProviderSetting}, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if !sameStringSet(unit.SecretInputRefs(), []string{"owner-password", "session-key"}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Private AI requires owner-password and session-key slots")
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil ||
-		!validPrivateAISecretRefs(secretRefs, false, false, nil) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque owner-password and session-key references and no secret material")
-	}
-	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".interfaces", "selected-PaaS bundle receives no host, socket, or runtime-network authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != privateAIWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", privateAIWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
-	}
-	components, connector, err := materializePrivateAIConnector(components, settings, path+".runtime.components")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if connector {
-		secretRefs[PrivateAIConnectorTokenSlot] = PrivateAIConnectorTokenRef
-	}
-	external, err := materializePrivateAIExternalProvider(components, settings, path+".inputs."+PrivateAIExternalProviderSetting)
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if external {
-		secretRefs[PrivateAIExternalProviderKeySlot] = PrivateAIExternalProviderKeyRef
-	}
-	// Open WebUI is wired to the selected add-ons only while they are selected
-	// on this node; a selected add-on's custody secret travels as an opaque
-	// reference under its own companion slot.
-	for index := range components {
-		if err := materializeCompanionEnvironment(privateAIWorkloadModuleID, &components[index], companions, path+".runtime.components"); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-		if err := materializeCompanionSecretEnvironment(privateAIWorkloadModuleID, &components[index], companions, secretRefs, path+".runtime.components"); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	var offline *runtimeprofile.OfflineBundleRef
-	if unit.DataProfile().FullLocal() {
-		ref, present := unit.OfflineBundle()
-		if !present || ref.Validate() != nil {
-			return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "Full Local requires its canonical bundle reference")
-		}
-		offline = &ref
-		components, err = materializePrivateAIOffline(components, ref, path+".runtime.components")
-		if err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	components, err = validatePrivateAIRuntimeComponents(components, path+".runtime.components", offline)
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if accelerator, selected := unit.ModuleAccelerator(); selected {
-		components, err = applyModuleAccelerator(privateAIWorkloadModuleID, components, accelerator, path+".acceleratorProfile")
-		if err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-		if offline != nil {
-			return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "offline bundle profile admits the CPU Ollama image only")
-		}
-		if _, err := validatePrivateAIRuntimeComponents(components, path+".runtime.components", nil); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact AI endpoint")
-	}
-	if err := validatePrivateAIServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: "PrivateAIWorkloadBundle",
-		SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
-	}
-	if offline != nil {
-		bundle.DataProfile, bundle.OfflineBundle = runtimeprofile.FullLocalProfile, offline
-		bundle.LocalNetwork = unit.LocalNetwork()
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = "ai", "private-ai"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = privateAIWorkloadModuleID, privateAIRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
+func privateAIWorkload() governedWorkload {
+	return governedWorkload{
+		kind: "PrivateAIWorkloadBundle", name: "Private AI", slug: "private-ai", workloadRef: "ai",
+		entry: "open-webui", release: privateAIRelease, imageRef: privateAIImageRef, imageDigest: privateAIImageDigest,
+		schema: privateAIWorkloadRendererSchema + fullLocalNetworkContractSalt,
+		endpoint: governedWorkloadEndpoint{
+			port: 8080, dataClasses: []string{"personal"},
+		},
+		secretSlots: []string{"owner-password", "session-key"},
+		secretRefsRule: func(refs map[string]string, components []selectedPaaSRuntimeComponent, path string) error {
+			companionSlots, err := companionSecretSlotsOf(privateAIWorkloadModuleID, components)
+			if err != nil || !validPrivateAISecretRefs(refs, privateAIConnectorEnabled(components), privateAIExternalProviderEnabled(components), companionSlots) {
+				return fail(ErrInvalidPlan, path, "requires opaque owner-password and session-key references, plus the connector token reference exactly while the connector runs and a companion secret reference exactly while its add-on is wired")
+			}
+			return nil
+		},
+		inputs:     governedCompanionInputs(PrivateAIConnectorSetting, "model-pack-general", "model-pack-coding", "model-pack-vision", privateAIModelSizeSetting, PrivateAIExternalProviderSetting),
+		components: func([]selectedPaaSRuntimeComponent, string) error { return nil },
+		materialize: func(unit RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+			components, connector, err := materializePrivateAIConnector(bundle.Components, inputs.settings, path+".runtime.components")
+			if err != nil {
+				return err
+			}
+			if connector {
+				bundle.SecretRefs[PrivateAIConnectorTokenSlot] = PrivateAIConnectorTokenRef
+			}
+			external, err := materializePrivateAIExternalProvider(components, inputs.settings, path+".inputs."+PrivateAIExternalProviderSetting)
+			if err != nil {
+				return err
+			}
+			if external {
+				bundle.SecretRefs[PrivateAIExternalProviderKeySlot] = PrivateAIExternalProviderKeyRef
+			}
+			for index := range components {
+				if err := materializeCompanionEnvironment(privateAIWorkloadModuleID, &components[index], inputs.companions, path+".runtime.components"); err != nil {
+					return err
+				}
+				if err := materializeCompanionSecretEnvironment(privateAIWorkloadModuleID, &components[index], inputs.companions, bundle.SecretRefs, path+".runtime.components"); err != nil {
+					return err
+				}
+			}
+			var offline *runtimeprofile.OfflineBundleRef
+			if unit.DataProfile().FullLocal() {
+				ref, present := unit.OfflineBundle()
+				if !present || ref.Validate() != nil {
+					return fail(ErrInvalidPlan, path, "Full Local requires its canonical bundle reference")
+				}
+				offline = &ref
+				components, err = materializePrivateAIOffline(components, ref, path+".runtime.components")
+				if err != nil {
+					return err
+				}
+			}
+			components, err = validatePrivateAIRuntimeComponents(components, path+".runtime.components", offline)
+			if err != nil {
+				return err
+			}
+			if accelerator, selected := unit.ModuleAccelerator(); selected {
+				components, err = applyModuleAccelerator(privateAIWorkloadModuleID, components, accelerator, path+".acceleratorProfile")
+				if err != nil {
+					return err
+				}
+				if offline != nil {
+					return fail(ErrInvalidPlan, path, "offline bundle profile admits the CPU Ollama image only")
+				}
+				if _, err := validatePrivateAIRuntimeComponents(components, path+".runtime.components", nil); err != nil {
+					return err
+				}
+			}
+			bundle.Components = components
+			if offline != nil {
+				bundle.DataProfile, bundle.OfflineBundle = runtimeprofile.FullLocalProfile, offline
+				bundle.LocalNetwork = unit.LocalNetwork()
+			}
+			return nil
+		},
+		rendered: func(bundle *selectedPaaSWorkloadBundle, _ []selectedPaaSRuntimeComponent, path string) error {
+			offline, err := privateAIBundleProfile(bundle.DataProfile, bundle.OfflineBundle, path+".dataProfile")
+			if bundle.DataProfile.FullLocal() {
+				if bundle.LocalNetwork == nil {
+					return fail(ErrInvalidPlan, path, "Full Local requires its plan-bound network")
+				}
+				if err := bundle.LocalNetwork.Validate(); err != nil {
+					return err
+				}
+			}
+			if err != nil {
+				return err
+			}
+			if _, err := validatePrivateAIRuntimeComponents(bundle.Components, path+".components", offline); err != nil {
+				return err
+			}
+			bundle.DataProfile, bundle.OfflineBundle, bundle.LocalNetwork = "", nil, nil
+			return nil
+		},
+		describe: func(bundle selectedPaaSWorkloadBundle, descriptor *WorkloadBundleDescriptor) {
+			descriptor.OwnerPasswordRef = bundle.SecretRefs["owner-password"]
+		},
+		admitsEarlierContract: true,
+	}.closed()
 }
+
+var (
+	privateAIOpenWebUIBaseEnvironment = map[string]string{
+		"OLLAMA_BASE_URL":                 "http://ollama:11434",
+		"ENABLE_SIGNUP":                   "false",
+		"ENABLE_PERSISTENT_CONFIG":        "false",
+		"ENABLE_OPENAI_API":               "false",
+		"RAG_EMBEDDING_MODEL_AUTO_UPDATE": "false",
+		"WHISPER_MODEL_AUTO_UPDATE":       "false",
+		"OFFLINE_MODE":                    "true",
+		"HF_HUB_OFFLINE":                  "1",
+	}
+	privateAIOpenWebUIBaseSecrets = map[string]string{
+		"WEBUI_ADMIN_PASSWORD": "owner-password",
+		"WEBUI_SECRET_KEY":     "session-key",
+	}
+)
 
 func validatePrivateAIRuntimeComponents(components []selectedPaaSRuntimeComponent, path string, offline *runtimeprofile.OfflineBundleRef) ([]selectedPaaSRuntimeComponent, error) {
 	seen := map[string]bool{}
+	var core []selectedPaaSRuntimeComponent
 	for _, c := range components {
 		if offline != nil && (c.Egress || c.ID == PrivateAIConnectorComponent || c.Accelerator != nil) {
 			return nil, fail(ErrInvalidPlan, path, "Full Local AI components have no external egress or accelerator")
@@ -298,11 +188,8 @@ func validatePrivateAIRuntimeComponents(components []selectedPaaSRuntimeComponen
 			seen[c.ID] = true
 			continue
 		}
-		if seen[c.ID] || c.Role != "application" || c.Lifecycle != "daemon" || len(c.Entrypoint) != 0 || c.EnabledBySetting != "" || !exactStringList(c.NetworkRefs, []string{"private-ai-internal"}) {
+		if seen[c.ID] {
 			return nil, fail(ErrInvalidPlan, path, "AI runtime identity or network differs")
-		}
-		if c.ID != PrivateAIConnectorComponent && (len(c.Command) != 0 || c.HealthFailure != "" || len(c.SecretFiles) != 0) {
-			return nil, fail(ErrInvalidPlan, path, "AI runtime identity differs")
 		}
 		seen[c.ID] = true
 		switch c.ID {
@@ -325,29 +212,21 @@ func validatePrivateAIRuntimeComponents(components []selectedPaaSRuntimeComponen
 			if err != nil {
 				return nil, fail(ErrInvalidPlan, path, "%s", err.Error())
 			}
-			if !exactStringList(c.DependsOn, []string{"ollama"}) || len(secretEnvironment) != 2 || c.Health.Kind != "http" || c.Health.Path != "/health" || c.Health.Port != 8080 || environment["ENABLE_PERSISTENT_CONFIG"] != "false" || environment["ENABLE_OPENAI_API"] != "false" || environment["RAG_EMBEDDING_MODEL_AUTO_UPDATE"] != "false" || environment["WHISPER_MODEL_AUTO_UPDATE"] != "false" || environment["OFFLINE_MODE"] != "true" || environment["HF_HUB_OFFLINE"] != "1" || len(environment) != 8 {
-				return nil, fail(ErrInvalidPlan, path, "Open WebUI must retain its private configuration")
-			}
-			if c.Image.Ref != privateAIImageRef || c.Image.Digest != privateAIImageDigest || environment["OLLAMA_BASE_URL"] != "http://ollama:11434" || environment["ENABLE_SIGNUP"] != "false" || secretEnvironment["WEBUI_ADMIN_PASSWORD"] != "owner-password" || c.OwnerEnvironment["WEBUI_ADMIN_EMAIL"] != "email" || len(c.OwnerEnvironment) != 1 || secretEnvironment["WEBUI_SECRET_KEY"] != "session-key" {
-				return nil, fail(ErrInvalidPlan, path, "Open WebUI owner and inference boundary differs")
-			}
-			if len(c.Volumes) != 1 || c.Volumes[0].ID != "data" || c.Volumes[0].Target != "/app/backend/data" || c.Volumes[0].Class != "persistent" || !c.Volumes[0].Backup || c.Volumes[0].ReadOnly || c.Volumes[0].HostPath != "" {
-				return nil, fail(ErrInvalidPlan, path, "chat and owner data must persist")
-			}
+			c.Egress = false
+			c.Environment = environment
+			c.SecretEnvironment = secretEnvironment
+			core = append(core, c)
 		case "ollama":
-			if c.Egress != (offline == nil) || len(c.CompanionEnvironment) != 0 || len(c.CompanionSecretEnvironment) != 0 {
-				return nil, fail(ErrInvalidPlan, path, "explicit model downloads require Ollama egress")
-			}
-			if len(c.DependsOn) != 0 || len(c.SecretEnvironment) != 0 || len(c.OwnerEnvironment) != 0 || c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"ollama", "list"}) || len(c.Environment) != 2 || c.Environment["OLLAMA_KEEP_ALIVE"] != "5m" || c.Environment["OLLAMA_CONTEXT_LENGTH"] != "8192" {
-				return nil, fail(ErrInvalidPlan, path, "Ollama must retain its private serving configuration")
-			}
-			if !validPrivateAIOllamaImage(c) || len(c.Command) != 0 || len(c.Entrypoint) != 0 {
+			if !validPrivateAIOllamaImage(c) {
 				return nil, fail(ErrInvalidPlan, path, "Ollama runtime must not implicitly download models")
 			}
-			if len(c.Volumes) != 1 || c.Volumes[0].ID != "models" || c.Volumes[0].Target != "/root/.ollama" || c.Volumes[0].Class != "persistent" || c.Volumes[0].ReadOnly || c.Volumes[0].HostPath != "" {
-				return nil, fail(ErrInvalidPlan, path, "models must persist")
-			}
+			c.Image = selectedPaaSRuntimeImage{Ref: ollamaImageRef, Digest: ollamaImageDigest}
+			c.Accelerator = nil
+			core = append(core, c)
 		case PrivateAIConnectorComponent:
+			if c.Role != "application" || c.Lifecycle != "daemon" || len(c.Entrypoint) != 0 || c.EnabledBySetting != "" || !exactStringList(c.NetworkRefs, []string{"private-ai-internal"}) {
+				return nil, fail(ErrInvalidPlan, path, "AI runtime identity or network differs")
+			}
 			if err := validatePrivateAIConnector(c, path); err != nil {
 				return nil, err
 			}
@@ -355,8 +234,33 @@ func validatePrivateAIRuntimeComponents(components []selectedPaaSRuntimeComponen
 			return nil, fail(ErrInvalidPlan, path, "unknown AI component")
 		}
 	}
-	if !seen["open-webui"] || !seen["ollama"] {
-		return nil, fail(ErrInvalidPlan, path, "requires Ollama and Open WebUI, and optionally the kombify AI connector and model packs")
+	err := governedComponentGraph{
+		moduleID: privateAIWorkloadModuleID, name: "Private AI", release: privateAIRelease,
+		allowAnyResources: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "open-webui", Role: "application", Lifecycle: "daemon",
+				Image:             selectedPaaSRuntimeImage{Ref: privateAIImageRef, Digest: privateAIImageDigest},
+				DependsOn:         []string{"ollama"},
+				NetworkRefs:       []string{"private-ai-internal"},
+				OwnerEnvironment:  map[string]string{"WEBUI_ADMIN_EMAIL": "email"},
+				Environment:       privateAIOpenWebUIBaseEnvironment,
+				SecretEnvironment: privateAIOpenWebUIBaseSecrets,
+				Volumes:           []selectedPaaSRuntimeVolume{governedVolume("data", "/app/backend/data", true)},
+				Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/health", Port: 8080},
+			},
+			{
+				ID: "ollama", Role: "application", Lifecycle: "daemon", Egress: offline == nil,
+				Image:       selectedPaaSRuntimeImage{Ref: ollamaImageRef, Digest: ollamaImageDigest},
+				NetworkRefs: []string{"private-ai-internal"},
+				Environment: map[string]string{"OLLAMA_KEEP_ALIVE": "5m", "OLLAMA_CONTEXT_LENGTH": "8192"},
+				Volumes:     []selectedPaaSRuntimeVolume{governedVolume("models", "/root/.ollama", false)},
+				Health:      selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"ollama", "list"}},
+			},
+		},
+	}.validate(core, path)
+	if err != nil {
+		return nil, err
 	}
 	return components, nil
 }
@@ -478,22 +382,10 @@ func parsePrivateAIConnectorNodeFields(component selectedPaaSRuntimeComponent, s
 	return []ApplicationDeliverySecretFile{{Slot: file.Slot, Target: file.Target, PathEnvironment: file.PathEnvironment, UID: file.UID, GID: file.GID}}, nil, nil
 }
 
-func validatePrivateAIServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != "ai" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 8080 ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "private-ai-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) || endpoint.Data.BindingRef != "ai" ||
-		endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"http", "https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
-		return fail(ErrInvalidPlan, path, "AI route authority differs from the governed PrivateAI endpoint")
-	}
-	return nil
-}
-
 // validPrivateAISecretRefs requires exactly the owner-password and
 // session-key references, the connector token reference while the connector
-// runs, the provider key reference while an external provider is set, and one opaque reference per companion secret slot the governed
-// component uses; nothing else.
+// runs, the provider key reference while an external provider is set, and one
+// opaque reference per companion secret slot the governed component uses.
 func validPrivateAISecretRefs(refs map[string]string, connector, externalProvider bool, companionSlots []string) bool {
 	expected := 2 + len(companionSlots)
 	if externalProvider {
@@ -528,13 +420,4 @@ func validPrivateAIOllamaImage(c selectedPaaSRuntimeComponent) bool {
 	return c.Image.Ref == ollamaImageRef && c.Image.Digest == ollamaImageDigest
 }
 
-func init() {
-	registerApplication(func() Application {
-		renderer := newPrivateAIWorkloadBundleRenderer()
-		return Application{
-			Slug: "private-ai", Name: "Private AI", WorkloadRef: "ai",
-			EntryComponent: "open-webui", AdmitsEarlierContract: true,
-			contract: renderer.contract, renderer: renderer, parse: ParsePrivateAIWorkloadBundle,
-		}
-	})
-}
+func init() { registerGovernedApplication(privateAIWorkload) }

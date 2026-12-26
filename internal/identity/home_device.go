@@ -143,7 +143,7 @@ func compactHomeRegistry(registry *homeDeviceRegistry, now time.Time) {
 	kept := registry.Devices[:0]
 	for _, device := range registry.Devices {
 		switch {
-		case device.Revoked && device.RevokedAt != nil && now.Sub(*device.RevokedAt) > homeRevokedTombstoneAfter:
+		case device.Revoked && device.RevokedAt != nil && now.Sub(*device.RevokedAt) > homeRevokedTombstoneAfter && !device.mayStillRecover(now):
 			if !slices.Contains(registry.RevokedKeys, device.ID) {
 				registry.RevokedKeys = append(registry.RevokedKeys, device.ID)
 			}

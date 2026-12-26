@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -601,6 +602,97 @@ func (s *Scheduler) Disable(ctx context.Context, workspace string) error {
 	}
 	if status.Enabled || status.Active {
 		return errors.New("local backup timer remained enabled or active after disable")
+	}
+	return nil
+}
+
+// CheckRemoveAccess verifies before destructive teardown whether this process
+// has the host privileges and systemd access needed to remove any existing
+// workspace-owned backup systemd unit files. It returns nil on non-Linux hosts
+// using the default unit directory or when neither unit file exists.
+func (s *Scheduler) CheckRemoveAccess(ctx context.Context, workspace string) error {
+	if s == nil {
+		return errors.New("local backup scheduler is not configured")
+	}
+	if runtime.GOOS != "linux" && s.unitDirectory == defaultUnitDirectory {
+		return nil
+	}
+	names, servicePath, timerPath, err := s.unitPaths(workspace)
+	if err != nil {
+		return err
+	}
+	_, serviceStatErr := os.Lstat(servicePath)
+	_, timerStatErr := os.Lstat(timerPath)
+	if errors.Is(serviceStatErr, os.ErrNotExist) && errors.Is(timerStatErr, os.ErrNotExist) {
+		return nil
+	}
+	if serviceStatErr != nil && !errors.Is(serviceStatErr, os.ErrNotExist) {
+		return serviceStatErr
+	}
+	if timerStatErr != nil && !errors.Is(timerStatErr, os.ErrNotExist) {
+		return timerStatErr
+	}
+	if s.unitDirectory == defaultUnitDirectory && os.Geteuid() != 0 {
+		return errors.New("removing local backup systemd units requires root; rerun with sudo")
+	}
+	if err := s.requireSystemd(ctx); err != nil {
+		return err
+	}
+	return verifyOwnedUnitFiles(workspace, names, servicePath, timerPath)
+}
+
+// Remove idempotently disables, stops, and deletes the workspace-owned systemd
+// backup timer and service units. It returns nil on non-Linux hosts using the
+// default unit directory or when neither unit file exists, and refuses to touch
+// foreign unit files lacking this workspace's marker. Callers are responsible
+// for revoking any workspace backup schedule authorization alongside removal.
+func (s *Scheduler) Remove(ctx context.Context, workspace string) error {
+	if s == nil {
+		return errors.New("local backup scheduler is not configured")
+	}
+	if runtime.GOOS != "linux" && s.unitDirectory == defaultUnitDirectory {
+		return nil
+	}
+	names, servicePath, timerPath, err := s.unitPaths(workspace)
+	if err != nil {
+		return err
+	}
+	_, serviceStatErr := os.Lstat(servicePath)
+	_, timerStatErr := os.Lstat(timerPath)
+	if errors.Is(serviceStatErr, os.ErrNotExist) && errors.Is(timerStatErr, os.ErrNotExist) {
+		return nil
+	}
+	if serviceStatErr != nil && !errors.Is(serviceStatErr, os.ErrNotExist) {
+		return serviceStatErr
+	}
+	if timerStatErr != nil && !errors.Is(timerStatErr, os.ErrNotExist) {
+		return timerStatErr
+	}
+	if s.unitDirectory == defaultUnitDirectory && os.Geteuid() != 0 {
+		return errors.New("removing local backup systemd units requires root; rerun with sudo")
+	}
+	if err := s.requireSystemd(ctx); err != nil {
+		return err
+	}
+	if err := verifyOwnedUnitFiles(workspace, names, servicePath, timerPath); err != nil {
+		return err
+	}
+	_, disableErr := s.run(ctx, "systemctl", "disable", "--now", names.Timer)
+	_, _ = s.run(ctx, "systemctl", "stop", names.Service)
+	if err := os.Remove(timerPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove local backup timer unit: %w", err)
+	}
+	if err := os.Remove(servicePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove local backup service unit: %w", err)
+	}
+	if _, err := s.run(ctx, "systemctl", "daemon-reload"); err != nil {
+		return fmt.Errorf("reload systemd after removing local backup units: %w", err)
+	}
+	if activeOut, activeErr := s.run(ctx, "systemctl", "is-active", names.Timer); activeErr == nil && normalizeUnitState(activeOut) == "active" {
+		if disableErr != nil {
+			return fmt.Errorf("local backup timer remained active after removal: %w", disableErr)
+		}
+		return errors.New("local backup timer remained active after removal")
 	}
 	return nil
 }

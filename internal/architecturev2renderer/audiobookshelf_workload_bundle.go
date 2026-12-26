@@ -25,15 +25,30 @@ func audiobookshelfWorkload() governedWorkload {
 		release: audiobookshelfRelease, imageRef: audiobookshelfImageRef, imageDigest: audiobookshelfImageDigest, schema: audiobookshelfWorkloadRendererSchema,
 		endpoint: governedWorkloadEndpoint{port: 80, dataClasses: []string{"personal"}},
 		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "audiobookshelf", audiobookshelfImageRef, audiobookshelfImageDigest, "/healthcheck", 80) || len(components[0].Environment) != 0 ||
-				!sameWorkloadVolumes(components[0].Volumes,
-					selectedPaaSRuntimeVolume{ID: "config", Target: "/config", Class: "persistent", Backup: true},
-					selectedPaaSRuntimeVolume{ID: "metadata", Target: "/metadata", Class: "persistent", Backup: true},
-					selectedPaaSRuntimeVolume{ID: "library", Target: "/audiobooks", Class: "persistent", ReadOnly: true},
-				) {
+			if len(components) != 1 {
 				return fail(ErrInvalidPlan, path, "Audiobookshelf runtime graph differs from the closed %s contract", audiobookshelfRelease)
 			}
-			return validateAudiobookshelfOIDC(audiobookshelfWorkloadModuleID, components[0], path)
+			if err := validateAudiobookshelfOIDC(audiobookshelfWorkloadModuleID, components[0], path); err != nil {
+				return err
+			}
+			return governedComponentGraph{
+				moduleID: audiobookshelfWorkloadModuleID, name: "Audiobookshelf", release: audiobookshelfRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: "audiobookshelf", Role: "application", Lifecycle: "daemon",
+					Image:              selectedPaaSRuntimeImage{Ref: audiobookshelfImageRef, Digest: audiobookshelfImageDigest},
+					NetworkRefs:        []string{"audiobookshelf-internal"},
+					Environment:        map[string]string{},
+					HomeIdentityAccess: components[0].HomeIdentityAccess,
+					PocketIDClient:     components[0].PocketIDClient,
+					Volumes: []selectedPaaSRuntimeVolume{
+						governedVolume("config", "/config", true),
+						governedVolume("metadata", "/metadata", true),
+						{ID: "library", Target: "/audiobooks", Class: "persistent", ReadOnly: true},
+					},
+					Health: selectedPaaSRuntimeHealth{Kind: "http", Path: "/healthcheck", Port: 80},
+				}},
+			}.validate(components, path)
 		},
 	}.closed().withMediaLibrary()
 	mountLibrary := workload.materialize

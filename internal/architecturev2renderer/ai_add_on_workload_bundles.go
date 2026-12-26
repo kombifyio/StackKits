@@ -1,13 +1,6 @@
 package architecturev2renderer
 
-import (
-	"context"
-	"encoding/json"
-	"maps"
-	"reflect"
-	"slices"
-	"strings"
-)
+import "slices"
 
 // Private AI add-ons (docs/use-case-expansion/ai-agents.md): stateless
 // services that join the node's private AI network so Open WebUI reaches
@@ -49,15 +42,9 @@ type singleContainerWorkload struct {
 	cloudSite bool
 }
 
-func (w singleContainerWorkload) templateRef() string {
-	return "builtin://workloads/" + w.unitID + "/bundle/v2.json"
-}
-
-func (w singleContainerWorkload) outputRef() string { return "workloads/" + w.unitID + "/bundle.json" }
-
-func (w singleContainerWorkload) contract() RendererContract {
+func (w singleContainerWorkload) schema() string {
 	if w.serviceSchema != "" {
-		return workloadBundleContract(w.templateRef(), "2.0.0", w.serviceSchema)
+		return w.serviceSchema
 	}
 	secretMaterial := "not-included"
 	if len(w.secretRefs) > 0 {
@@ -71,9 +58,73 @@ func (w singleContainerWorkload) contract() RendererContract {
 	if w.dataBinding != "" {
 		state = "|data:" + w.dataBinding
 	}
-	schema := "stackkit.workload-bundle/v2|" + w.kind + "|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:" +
+	return "stackkit.workload-bundle/v2|" + w.kind + "|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:" +
 		w.unitID + state + "|release:" + w.release + "|secret-material:" + secretMaterial + boundary
-	return workloadBundleContract(w.templateRef(), "2.0.0", schema)
+}
+
+func (w singleContainerWorkload) contract() RendererContract {
+	return w.governed().contract()
+}
+
+func (w singleContainerWorkload) governed() governedWorkload {
+	originSelector, exposures := "control-authority-site", []string{"local", "remote-private"}
+	if w.cloudSite {
+		originSelector, exposures = "single-site", []string{"local", "remote-private", "public"}
+	}
+	var dataClasses []string
+	if w.dataBinding != "" {
+		dataClasses = []string{"personal"}
+	}
+	var secretRefPins map[string]string
+	if w.moduleID == wikiWorkloadModuleID {
+		secretRefPins = map[string]string{"registry-auth": WikiRegistrySecretRef}
+	}
+	g := governedWorkload{
+		kind: w.kind, name: w.name, slug: w.unitID, workloadRef: w.workloadRef,
+		moduleID: w.moduleID, unitID: w.unitID, alternativeRef: w.alternativeRef,
+		release: w.release, imageRef: w.imageRef, imageDigest: w.imageDigest, schema: w.schema(),
+		endpoint: governedWorkloadEndpoint{
+			port: w.port, privilege: w.requiredPrivilege, originSelector: originSelector,
+			ingressAuth: w.ingressAuth, unbound: w.dataBinding == "",
+			dataClasses: dataClasses, protocols: []string{"https"}, exposures: exposures,
+		},
+		secretSlots:    w.secretRefs,
+		secretRefPins:  secretRefPins,
+		originEnv:      w.routeOriginEnv,
+		originBare:     true,
+		originOptional: true,
+		routeRule: func(route *applicationDeliveryRoute, path string) error {
+			if w.ingressAuth != "" && (route.IngressAuth != w.ingressAuth || route.Protocol != "https" || route.UpstreamProtocol != "http" || !route.TLS.Required) {
+				return fail(ErrInvalidPlan, path, "private service route differs from its authenticated HTTPS recipe")
+			}
+			if route.Exposure == "public" && !w.cloudSite {
+				return fail(ErrInvalidPlan, path, "%s is never published", w.name)
+			}
+			return nil
+		},
+		components: func(components []selectedPaaSRuntimeComponent, path string) error {
+			return governedComponentGraph{
+				moduleID: w.moduleID, name: w.name, release: w.release,
+				components: []selectedPaaSRuntimeComponent{w.component},
+			}.validate(components, path)
+		},
+	}
+	if len(w.component.LANListeners) != 0 {
+		g.inputs = governedSettingInputs("lan-listener")
+		g.materialize = func(_ RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+			if err := validateDeclaredLANRights(w.moduleID, bundle.Components[0], path); err != nil {
+				return err
+			}
+			return materializeLANRights(&bundle.Components[0], inputs.settings, path+".inputs")
+		}
+		g.rendered = func(_ *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, _ string) error {
+			if len(components) == 1 && len(components[0].LANListeners) == 0 {
+				components[0].LANListeners = slices.Clone(w.component.LANListeners)
+			}
+			return nil
+		}
+	}
+	return g.closed()
 }
 
 func searxngWorkload() singleContainerWorkload {
@@ -207,311 +258,20 @@ func ParseQdrantWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescri
 	return qdrantWorkload().parse(data)
 }
 
-type singleContainerWorkloadBundleRenderer struct {
-	workload singleContainerWorkload
-	contract RendererContract
-}
-
-func newSingleContainerWorkloadBundleRenderer(workload singleContainerWorkload) singleContainerWorkloadBundleRenderer {
-	return singleContainerWorkloadBundleRenderer{workload: workload, contract: workload.contract()}
-}
-
-func (r singleContainerWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := r.workload.validateUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer."+r.workload.unitID+"-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: r.workload.outputRef(), Bytes: append(data, '\n')}}, nil
-}
-
 func (w singleContainerWorkload) parse(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	path := w.unitID + "WorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed "+w.name+" workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != w.kind ||
-		bundle.Workload.Ref != w.workloadRef || bundle.Workload.AlternativeRef != w.alternativeRef ||
-		bundle.Workload.ModuleRef != w.moduleID || bundle.Workload.Release != w.release ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != w.unitID ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "%s", "workload or ownership identity differs from the closed "+w.name+" "+w.release+" contract")
-	}
-	if w.serviceSchema != "" && (len(bundle.ConfigFiles) > 0 || bundle.DaemonSocketPath != "" || len(bundle.ComputeProfile) > 0 ||
-		bundle.OfflineBundle != nil || bundle.LocalNetwork != nil || bundle.DataProfile != "") {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "private application admits only its catalog component")
-	}
-	if !w.validSecretRefs(bundle.SecretRefs) {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires only the declared opaque secret references")
-	}
-	var routeOrigin string
-	if bundle.DeliveryRoute != nil {
-		if err := w.validateRoute(*bundle.DeliveryRoute, path+".deliveryRoute"); err != nil {
-			return SingleContainerWorkloadBundleDescriptor{}, err
-		}
-		if w.routeOriginEnv != "" {
-			root, err := applicationHTTPSRootURL(bundle.DeliveryRoute)
-			if err != nil {
-				return SingleContainerWorkloadBundleDescriptor{}, err
-			}
-			routeOrigin = strings.TrimSuffix(root, "/")
-		}
-	}
-	if err := w.validateComponents(bundle.Components, path+".components", true, routeOrigin); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	if err := w.validateServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	descriptor := SingleContainerWorkloadBundleDescriptor{
-		WorkloadRef: w.workloadRef, ModuleRef: w.moduleID, Release: w.release,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range bundle.Components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
-}
-
-func (w singleContainerWorkload) validateUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + w.moduleID + ".renderUnits." + w.unitID
-	if unit.ModuleID() != w.moduleID || unit.ID() != w.unitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", w.moduleID, w.unitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "%s", "render-unit implementation identity differs from the registered "+w.name+" workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != w.imageRef ||
-		!hasDigest || imageDigest != w.imageDigest || !hasEntry || entry != w.unitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "%s", "runtime identity must match the exact "+w.name+" "+w.release+" contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "%s", w.name+" requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
-	}
-	var deliveryRoute *applicationDeliveryRoute
-	var settings map[string]json.RawMessage
-	var err error
-	if len(w.component.LANListeners) != 0 {
-		deliveryRoute, settings, err = validateApplicationDeliveryInputsWithSettings(unit, w.moduleID, w.workloadRef, w.port, []string{"lan-listener"}, path+".inputs")
-	} else {
-		deliveryRoute, err = validateApplicationDeliveryRouteInput(unit, w.moduleID, w.workloadRef, w.port, path+".inputs")
-	}
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if deliveryRoute != nil && w.serviceSchema != "" {
-		if err := w.validateRoute(*deliveryRoute, path+".inputs"); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	if deliveryRoute != nil && deliveryRoute.Exposure == "public" && !w.cloudSite {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "%s", w.name+" is never published")
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil || !w.validSecretRefs(secretRefs) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires the declared opaque secret references")
-	}
-	if !sameStringSet(unit.SecretInputRefs(), w.secretRefs) ||
-		!emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "%s", w.name+" bundle accepts no free inputs or host authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != w.outputRef() {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", w.outputRef())
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
-	}
-	if err := w.validateComponents(components, path+".runtime.components", false, ""); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if w.routeOriginEnv != "" && deliveryRoute != nil {
-		root, err := applicationHTTPSRootURL(deliveryRoute)
-		if err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-		if components[0].Environment == nil {
-			components[0].Environment = map[string]string{}
-		}
-		components[0].Environment[w.routeOriginEnv] = strings.TrimSuffix(root, "/")
-	}
-	if len(w.component.LANListeners) != 0 {
-		if err := validateDeclaredLANRights(w.moduleID, components[0], path); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-		if err := materializeLANRights(&components[0], settings, path+".inputs"); err != nil {
-			return selectedPaaSWorkloadBundle{}, err
-		}
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "%s", "requires one exact "+w.name+" endpoint")
-	}
-	if err := w.validateServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: w.kind,
-		SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = w.workloadRef, w.alternativeRef
-	bundle.Workload.ModuleRef, bundle.Workload.Release = w.moduleID, w.release
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
-}
-
-func (w singleContainerWorkload) validSecretRefs(refs map[string]string) bool {
-	if w.moduleID == wikiWorkloadModuleID && refs["registry-auth"] != WikiRegistrySecretRef {
-		return false
-	}
-	if len(refs) != len(w.secretRefs) {
-		return false
-	}
-	for _, slot := range w.secretRefs {
-		if !validSecretReference(refs[slot]) {
-			return false
-		}
-	}
-	return true
-}
-
-// Rendering requires the full declaration. A rendered bundle may omit the
-// complete opt-in listener pair, never add or change a port or protocol.
-func (w singleContainerWorkload) validateComponents(components []selectedPaaSRuntimeComponent, path string, rendered bool, routeOrigin string) error {
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "%s", w.name+" runtime graph differs from the closed "+w.release+" contract")
-	}
-	actual := components[0]
-	if err := validateSandboxRuntime(w.moduleID, actual, path); err != nil {
-		return err
-	}
-	if err := validateHostKernelCapabilities(w.moduleID, actual, path); err != nil {
-		return err
-	}
-	if err := validateStopBehavior(w.moduleID, actual, path); err != nil {
-		return err
-	}
-	if err := validatePeerNetworks(w.moduleID, actual, path); err != nil {
-		return err
-	}
-	expected := w.component
-	expected.Environment = maps.Clone(w.component.Environment)
-	if rendered && w.routeOriginEnv != "" && routeOrigin != "" {
-		if expected.Environment == nil {
-			expected.Environment = map[string]string{}
-		}
-		expected.Environment[w.routeOriginEnv] = routeOrigin
-	}
-	if rendered && len(actual.LANListeners) == 0 {
-		expected.LANListeners = nil
-	}
-	if !sameEnvironment(actual.Environment, expected.Environment) || !sameEnvironment(actual.SecretEnvironment, expected.SecretEnvironment) {
-		return fail(ErrInvalidPlan, path, "%s", w.name+" environment differs from the closed "+w.release+" contract")
-	}
-	actual.Environment, actual.SecretEnvironment = maps.Clone(expected.Environment), maps.Clone(expected.SecretEnvironment)
-	// Resolution sorts volume declarations by ID. Compare the entire set
-	// without mutating the plan or relying on CUE source order.
-	if len(expected.Volumes) > 1 {
-		byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-		actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
-		expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
-	}
-	if !reflect.DeepEqual(actual, expected) {
-		return fail(ErrInvalidPlan, path, "%s", w.name+" runtime graph differs from the closed "+w.release+" contract")
-	}
-	return nil
+	return w.governed().parse(data)
 }
 
 func (w singleContainerWorkload) validateServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	privilege := w.requiredPrivilege
-	if privilege == "" {
-		privilege = "user"
-	}
-	if w.ingressAuth != "" && endpoint.IngressAuth != w.ingressAuth {
-		return fail(ErrInvalidPlan, path, "private service ingress authentication differs from its recipe")
-	}
-	originSelector, exposures := "control-authority-site", []string{"local", "remote-private"}
-	if w.cloudSite {
-		originSelector, exposures = "single-site", []string{"local", "remote-private", "public"}
-	}
-	if endpoint.ServiceRef != w.workloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != w.port ||
-		endpoint.RequiredPrivilege != privilege || endpoint.OriginSelector != originSelector ||
-		endpoint.HealthRef != w.unitID+"-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) ||
-		!w.validData(endpoint) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, exposures) {
-		return fail(ErrInvalidPlan, path, "%s", "route authority differs from the governed private "+w.name+" endpoint")
-	}
-	return nil
-}
-
-// validData admits no data declaration on a stateless add-on and exactly the
-// personal-data binding on a stateful one.
-func (w singleContainerWorkload) validData(endpoint selectedPaaSServiceEndpoint) bool {
-	if w.dataBinding == "" {
-		return endpoint.Data.BindingRef == "" && len(endpoint.Data.RequiredClasses) == 0
-	}
-	return endpoint.Data.BindingRef == w.dataBinding && endpoint.Data.Locality == "primary-site" &&
-		exactStringList(endpoint.Data.RequiredClasses, []string{"personal"})
+	return w.governed().validateEndpoint(endpoint, path)
 }
 
 func (w singleContainerWorkload) validateRoute(route applicationDeliveryRoute, path string) error {
-	if w.ingressAuth != "" && (route.IngressAuth != w.ingressAuth || route.Protocol != "https" || route.UpstreamProtocol != "http" || !route.TLS.Required) {
-		return fail(ErrInvalidPlan, path, "private service route differs from its authenticated HTTPS recipe")
-	}
-	if err := validateParsedApplicationDeliveryRoute(route, w.moduleID, w.workloadRef, w.port, path); err != nil {
+	g := w.governed()
+	if err := validateParsedApplicationDeliveryRoute(route, g.moduleID, g.workloadRef, g.endpoint.port, path); err != nil {
 		return err
 	}
-	if route.Exposure == "public" && !w.cloudSite {
-		return fail(ErrInvalidPlan, path, "%s", w.name+" is never published")
-	}
-	return nil
+	return g.routeRule(&route, path)
 }
 
 func init() { registerSingleContainerApplication("Searxng", searxngWorkload) }

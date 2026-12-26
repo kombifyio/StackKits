@@ -143,3 +143,40 @@ func runOwnApplicationCheckpointRollback(cmd *cobra.Command, installation contra
 	}
 	return err
 }
+
+// writeOwnApplicationReverseFailure writes a structured stackkit.own-application-reverse/v1
+// refusal before returning the error.
+func writeOwnApplicationReverseFailure(cmd *cobra.Command, name, operationID, code string, cause error) error {
+	outcome := ownapplication.ReverseRefused
+	reason := code
+	if denial, ok := advancedcapability.Reason(cause); ok {
+		reason = string(denial)
+	} else if reason == "" {
+		reason = ownAppReasonActionRefused
+	}
+	doc := ownapplication.ReverseResult{
+		APIVersion:  ownapplication.ReverseVersion,
+		Name:        name,
+		Outcome:     outcome,
+		Reason:      reason,
+		Message:     cause.Error(),
+		OperationID: operationID,
+	}
+	_ = json.NewEncoder(cmd.OutOrStdout()).Encode(doc)
+	return cause
+}
+
+// runOwnApplicationImageReverse reverses one unhealthy stateless image update
+// through ownapplication.ReverseUnhealthyUpdate and always writes its
+// stackkit.own-application-reverse/v1 result.
+func runOwnApplicationImageReverse(cmd *cobra.Command, installation contract.Installation, req ownapplication.ReverseRequest) error {
+	ctx := commandContext(cmd)
+	result, err := ownapplication.ReverseUnhealthyUpdate(ctx, getWorkDir(), installation, req)
+	if !req.DryRun && result.Rollback != nil {
+		runAutomaticBackupBaseline(ctx, getWorkDir())
+	}
+	if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(result); encodeErr != nil {
+		return errors.Join(err, encodeErr)
+	}
+	return err
+}

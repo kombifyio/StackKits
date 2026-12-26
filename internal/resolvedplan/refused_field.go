@@ -6,7 +6,17 @@ import (
 	"strings"
 
 	cueerrors "cuelang.org/go/cue/errors"
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 )
+
+// RetiredStackSpecFields names the fields of a stored StackSpec that this
+// release retired and Compile resolves without, for example
+// workloads.dev-workbench.secretRefs.release-token, sorted. It never carries a
+// stored value, and the stored document keeps the fields until it is authored
+// again.
+func RetiredStackSpecFields(spec StackSpecV2) []string {
+	return stackspecretired.RetiredWorkloadInputFields(spec)
+}
 
 // RefusedStackSpecFields names the StackSpec fields a contract refusal is
 // about, for example access.cloud-public-admin.exposure, sorted. It is empty

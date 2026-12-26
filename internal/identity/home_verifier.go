@@ -150,6 +150,9 @@ func revokeHomeAccountDevices(root string, accounts []string, now time.Time) err
 	if _, oidcErr := revokeHomeAppOIDCSessionsOfDevices(root, revoked, now); oidcErr != nil {
 		slog.Warn("failed to mark revoked account app OIDC sessions", "error", oidcErr)
 	}
+	if _, hostErr := revokeHomeAppHostsOfDevices(root, revoked, now); hostErr != nil {
+		slog.Warn("failed to mark revoked account personal app hosts", "error", hostErr)
+	}
 	// A revoked account keeps no VPN add-on peer either (where this workspace
 	// holds the add-on's custody; the host's resync drops it otherwise).
 	if _, err = removeHomeOverlayPeers(root, revoked); errors.Is(err, ErrHomeOverlayCustodyAbsent) {
@@ -236,6 +239,18 @@ type homeDeviceSnapshot struct {
 	stateAt         time.Time
 	revokedDevices  map[string]bool
 	revokedAccounts map[string]bool
+	// appAddresses are this server's own personal app addresses by the hash of
+	// their secret (home_joined_app_address.go). aged is how old the state was at
+	// agedAt. note is the noted age as read; noted says that it is one of this
+	// state, noteFailed that it could not be renewed though the age is known.
+	appAddresses map[string]homeJoinedStateAddress
+	aged         time.Duration
+	agedAt       time.Time
+	note         homeJoinedStateAge
+	noted        bool
+	noteFailed   bool
+	// noteTried is the age at which it was tried last.
+	noteTried time.Duration
 }
 
 // joinedStateFresh reports whether the state of a joined server's snapshot is
@@ -449,6 +464,10 @@ func (v *HomeVerifier) refreshLocked(now time.Time, force bool) bool {
 		if v.snapshot != nil && v.snapshot.joined && homeJoinTrustEnded(v.root, now) {
 			v.snapshot = nil
 		}
+		return true
+	}
+	if next.joined && !next.takeAge(v.snapshot, now) {
+		// An older state than the one in memory: the file was put back.
 		return true
 	}
 	next.loadedAt = now
@@ -824,6 +843,37 @@ func writeHomePrivate(root, path string, raw []byte, noReplace bool) error {
 	} else {
 		result, err = view.WriteAtomic0600(path, raw)
 	}
+	if err != nil {
+		return err
+	}
+	if !result.Installed || !result.FileSynced {
+		return ErrHomeAccessDenied
+	}
+	return nil
+}
+
+// replaceHomeServed writes one of the files a command can replace beside the
+// running server: the household groups and a joined server's state and its age.
+// Through sudo an existing file keeps its owner, so the server can still read it.
+// One that does not exist yet belongs to whoever writes it; if that is root, the
+// server cannot read it and replaces it with its own next refresh. An empty file
+// goes first: it needs no room, and ReplaceAtomic leaves nothing of a failed write.
+func replaceHomeServed(root, path string, raw []byte) error {
+	fs, err := confinedfs.Open(root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = fs.Close() }()
+	view, err := fs.View(".")
+	if err != nil {
+		return err
+	}
+	if _, err := view.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		if err := writeHomePrivate(root, path, nil, false); err != nil {
+			return err
+		}
+	}
+	result, err := view.ReplaceAtomic(path, raw)
 	if err != nil {
 		return err
 	}

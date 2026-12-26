@@ -49,6 +49,10 @@ type nativeSetupOptions struct {
 	// re-checks the workload's applied level under the execution lock; an
 	// explicit owner `stackkit setup` leaves it nil.
 	automaticPlanBinding *generationartifact.PlanBinding
+	// verifiedAuthority carries an already-verified applied authority from an
+	// enclosing setup pass so per-workload setup re-verifies exact file/custody
+	// digests under the output lock instead of recompiling CUE 3*N times.
+	verifiedAuthority *nativeV2AppliedAuthority
 }
 
 func newSetupCommand() *cobra.Command {
@@ -74,7 +78,7 @@ func newSetupCommand() *cobra.Command {
 	command.Flags().BoolVar(&options.ownerApproved, "owner-approve", false, "Approve this Plan-bound application setup")
 	command.Flags().BoolVar(&options.completeOnboarding, "complete-onboarding", false, "Complete the app user and administrator onboarding after verifying the owner login")
 	command.Flags().BoolVar(&options.outputJSON, "json", false, "Emit the secret-free verified setup result")
-	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newSetupWorkbenchHostReleaseCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newLoxoneImportCommand(), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand())
+	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newLoxoneImportCommand(), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand())
 	return command
 }
 
@@ -164,19 +168,39 @@ func runNativeSetup(cmd *cobra.Command, workload string, options nativeSetupOpti
 // application lifecycle. `stackkit setup` and the automatic owner setup after
 // Apply, change-set apply and Advanced reconcile share it.
 func executeNativeSetup(ctx context.Context, workspace, workload string, options nativeSetupOptions) (applicationlifecycle.SetupResult, error) {
-	initial, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
-	if err != nil {
-		return applicationlifecycle.SetupResult{}, err
+	inspectionOptions := nativeV2InspectionOptions{requireApply: true, ownerSetup: true}
+	inspectAuthority := inspectNativeV2OwnerSetupAuthority
+	if options.connectorRequest != nil {
+		// Home Assistant connector provisioning verifies and persists its
+		// connector state via closed inspectNativeV2AppliedAuthority paths;
+		// keep the whole command closed on Modern Homelab so it never mutates
+		// Home Assistant and then fails on the follow-up verification.
+		inspectionOptions.ownerSetup = false
+		inspectAuthority = inspectNativeV2AppliedAuthority
+	}
+	var initial nativeV2AppliedAuthority
+	if options.verifiedAuthority != nil && options.connectorRequest == nil {
+		initial = *options.verifiedAuthority
+	} else {
+		var err error
+		initial, err = inspectAuthority(ctx, workspace, specFile)
+		if err != nil {
+			return applicationlifecycle.SetupResult{}, err
+		}
 	}
 	var result applicationlifecycle.SetupResult
 	execute := func() error {
-		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(_ *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
-			current, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
-			if err != nil {
-				return err
-			}
-			if initial.Plan.Binding() != current.Plan.Binding() || initial.Lineage != current.Lineage {
-				return errors.New("application setup authority changed while acquiring the output lock")
+		return withArchitectureV2OutputLock(workspace, initial.OutputRoot, func(tx *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
+			current := initial
+			if verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, initial, inspectionOptions) != nil {
+				var err error
+				current, err = inspectAuthority(ctx, workspace, specFile)
+				if err != nil {
+					return err
+				}
+				if initial.Plan.Binding() != current.Plan.Binding() || initial.Lineage != current.Lineage {
+					return errors.New("application setup authority changed while acquiring the output lock")
+				}
 			}
 			if options.automaticPlanBinding != nil && *options.automaticPlanBinding != current.Plan.Binding() {
 				return errors.New("the applied plan changed after automatic setup read its bootstrap levels; rerun it against the current applied plan")
@@ -221,6 +245,15 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 				return err
 			}
 			if setup.ActionRefs[0] == "home-assistant-owner-bootstrap" && options.connectorRequest == nil {
+				if architectureV2ModernPlan(current.Plan) {
+					requested, requestErr := requestedHomeAssistantConnector(current.WorkspaceRoot, options.credentialsFile)
+					if requestErr != nil {
+						return requestErr
+					}
+					if requested {
+						return modernLocalLifecycleRefusal(current.WorkspaceRoot)
+					}
+				}
 				options.homeAssistantMQTT, err = homeAssistantAppliedMQTT(current, deployment)
 				if err != nil {
 					return err
@@ -347,12 +380,14 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			if err != nil {
 				return fail(err)
 			}
-			latest, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
-			if err != nil {
-				return fail(err)
-			}
-			if latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
-				return fail(errors.New("application setup authority changed before result verification"))
+			if verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, current, inspectionOptions) != nil {
+				latest, err := inspectAuthority(ctx, workspace, specFile)
+				if err != nil {
+					return fail(err)
+				}
+				if latest.Plan.Binding() != current.Plan.Binding() || latest.Lineage != current.Lineage {
+					return fail(errors.New("application setup authority changed before result verification"))
+				}
 			}
 			var evidence applicationlifecycle.Evidence
 			result, evidence, err = saveNativeOwnerSetupResult(store, contract, deployment, operationID, setup.ActionRefs[0], current.Lineage.ApplyResultHash, observed)

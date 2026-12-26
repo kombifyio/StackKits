@@ -1,10 +1,8 @@
 package architecturev2renderer
 
 import (
-	"maps"
 	"reflect"
 	"slices"
-	"strings"
 )
 
 // Private AI agent control plane (docs/use-case-expansion/ai-agents.md):
@@ -69,18 +67,12 @@ func paperclipComponents() ([]selectedPaaSRuntimeComponent, error) {
 			Resources:    &selectedPaaSRuntimeLimits{MemoryLimit: "4g", MemoryReservation: "512m", CPUs: 2},
 			PeerNetworks: []selectedPaaSPeerNetwork{{WorkloadRef: "ai", NetworkRef: "private-ai-internal"}},
 		},
-		{
-			ID: "paperclip-postgres", Role: "database", Lifecycle: "daemon",
-			Image:     selectedPaaSRuntimeImage{Ref: paperclipPostgresImageRef, Digest: paperclipPostgresImageDigest},
-			DependsOn: []string{}, NetworkRefs: []string{"paperclip-internal"},
-			Environment:       map[string]string{"POSTGRES_DB": "paperclip", "POSTGRES_USER": "paperclip"},
-			SecretEnvironment: map[string]string{"POSTGRES_PASSWORD": "database-password"},
-			Volumes: []selectedPaaSRuntimeVolume{
-				{ID: "database", Target: "/var/lib/postgresql/data", Class: "persistent", Backup: true},
-			},
-			Health:    selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"pg_isready", "-U", "paperclip", "-d", "paperclip"}},
-			Resources: &selectedPaaSRuntimeLimits{MemoryLimit: "1g", MemoryReservation: "256m"},
-		},
+		governedPostgresComponent(postgresSidecarSpec{
+			id: "paperclip-postgres", network: "paperclip-internal",
+			imageRef: paperclipPostgresImageRef, imageDigest: paperclipPostgresImageDigest,
+			db: "paperclip", user: "paperclip", dataTarget: "/var/lib/postgresql/data",
+			resources: &selectedPaaSRuntimeLimits{MemoryLimit: "1g", MemoryReservation: "256m"},
+		}),
 	}, nil
 }
 
@@ -92,40 +84,11 @@ func validatePaperclipRuntimeComponents(components []selectedPaaSRuntimeComponen
 	if err != nil {
 		return wrap(ErrInvalidPlan, path, "decode governed Paperclip entrypoint", err)
 	}
-	if len(components) != len(expected) {
-		return fail(ErrInvalidPlan, path, "Paperclip runtime graph differs from the closed "+paperclipRelease+" contract")
-	}
-	byComponentID := func(a, b selectedPaaSRuntimeComponent) int { return strings.Compare(a.ID, b.ID) }
-	byVolumeID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	actual := slices.SortedFunc(slices.Values(components), byComponentID)
-	expected = slices.SortedFunc(slices.Values(expected), byComponentID)
-	for index := range expected {
-		want, got := expected[index], actual[index]
-		if got.ID != want.ID {
-			return fail(ErrInvalidPlan, path, "Paperclip runtime graph differs from the closed "+paperclipRelease+" contract")
-		}
-		if got.Accelerator != nil || got.Egress {
-			return fail(ErrInvalidPlan, path+"."+got.ID, "Paperclip components run without egress and without an accelerator grant")
-		}
-		if err := validateSandboxRuntime(paperclipWorkloadModuleID, got, path+"."+got.ID); err != nil {
-			return err
-		}
-		if err := validatePeerNetworks(paperclipWorkloadModuleID, got, path+"."+got.ID); err != nil {
-			return err
-		}
-		if !sameEnvironment(got.Environment, want.Environment) || !sameEnvironment(got.SecretEnvironment, want.SecretEnvironment) ||
-			!sameEnvironment(got.RouteHostEnvironment, want.RouteHostEnvironment) {
-			return fail(ErrInvalidPlan, path+"."+got.ID, "Paperclip environment differs from the closed "+paperclipRelease+" contract")
-		}
-		got.Environment, got.SecretEnvironment = maps.Clone(want.Environment), maps.Clone(want.SecretEnvironment)
-		got.RouteHostEnvironment = maps.Clone(want.RouteHostEnvironment)
-		got.Volumes = slices.SortedFunc(slices.Values(got.Volumes), byVolumeID)
-		want.Volumes = slices.SortedFunc(slices.Values(want.Volumes), byVolumeID)
-		if !reflect.DeepEqual(got, want) {
-			return fail(ErrInvalidPlan, path+"."+got.ID, "Paperclip runtime graph differs from the closed "+paperclipRelease+" contract")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: paperclipWorkloadModuleID, name: "Paperclip", release: paperclipRelease,
+		forbidAccelerator: true,
+		components:        expected,
+	}.validate(components, path)
 }
 
 // parsePaperclipRouteHostFields admits the route-host binding for the

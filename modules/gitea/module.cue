@@ -46,7 +46,7 @@ Contract: foundation.#ModuleContract & {
 		name:     "gitea"
 		type:     "application"
 		image:    "docker.gitea.com/gitea"
-		tag:      "1.27.3-rootless@sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2"
+		tag:      "28.5.0-rootless@sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06"
 		required: false
 		status:   "implemented"
 
@@ -127,7 +127,7 @@ AppModuleV3: foundation.#AppModuleV3 & {
 	moduleRef:      "stackkits-gitea-runtime"
 	workloadRef:    "dev"
 	alternativeRef: "gitea"
-	release:        "1.27.3-rootless"
+	release:        "28.5.0-rootless"
 	entryComponent: "gitea"
 	delivery: {contract: "opentofu-stage1", resourcePrefix: "workload"}
 	lifecycle: {}

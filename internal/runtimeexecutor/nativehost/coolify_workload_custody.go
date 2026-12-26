@@ -3,6 +3,8 @@ package nativehost
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/deploymentcontract"
@@ -38,22 +40,58 @@ func coolifyOwnedWorkload(ctx context.Context, workspace string, deployment Sele
 		return nil, deploymentcontract.HostDeployment{}, standaloneComposeProject{}, err
 	}
 	o := ops.(*osCoolifyWorkloadOperations)
+	state, project, err := o.owned(ctx, deployment)
+	if err != nil {
+		return nil, state, project, err
+	}
+	return o, state, project, nil
+}
+
+func (o *osCoolifyWorkloadOperations) owned(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (deploymentcontract.HostDeployment, standaloneComposeProject, error) {
 	state, present, err := o.manager(deployment)
 	if err != nil {
-		return nil, state, standaloneComposeProject{}, err
+		return state, standaloneComposeProject{}, err
 	}
 	if !present || state.ArtifactDigest != deployment.ArtifactDigest {
-		return nil, state, standaloneComposeProject{}, errors.New("Coolify custody differs from the exact workload artifact")
+		return state, standaloneComposeProject{}, errors.New("Coolify custody differs from the exact workload artifact")
 	}
 	project, err := o.prepared.prepareWithIdentityMutation(ctx, deployment, false)
 	if err != nil {
-		return nil, state, project, err
+		return state, project, err
 	}
 	if err := o.prepared.verifyPersisted(project); err != nil {
-		return nil, state, project, err
+		return state, project, err
 	}
 	project.runtimeProject = state.Deployment.ExternalID
-	return o, state, project, nil
+	return state, project, nil
+}
+
+// coolifyCoreHostPattern is a single DNS label: Docker answers it itself.
+var coolifyCoreHostPattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// coreAddress names the entry container of this node's signed Coolify service.
+// Coolify names each container of a service "<component>-<service UUID>" on
+// every deployment (bootstrap/helpers/parsers.php), so the name outlives a
+// redeploy and belongs to no other service. The component name alone would not
+// do: every application on the core network with such a component answers to
+// it. A Coolify that names the container otherwise is refused.
+func (o *osCoolifyWorkloadOperations) coreAddress(ctx context.Context, deployment SelectedPaaSWorkloadDeployment) (string, error) {
+	state, project, err := o.owned(ctx, deployment)
+	if err != nil {
+		return "", err
+	}
+	if project.bundle.Route.ID == "" {
+		return "", errors.New("the workload has no route and no address on the core network")
+	}
+	entry, err := o.prepared.admitEntryContainer(ctx, project)
+	if err != nil {
+		return "", fmt.Errorf("verify the Coolify-managed application: %w", err)
+	}
+	host := project.bundle.EntryComponent + "-" + state.Deployment.ExternalID
+	if entry.Name != host || !coolifyCoreHostPattern.MatchString(host) {
+		return "", errors.New("Coolify does not name the application container after its signed service")
+	}
+	return fmt.Sprintf("http://%s:%d", host, project.bundle.Route.TargetPort), nil
 }
 
 // ObserveCoolifyContainerCustody verifies node-owned files and the signed

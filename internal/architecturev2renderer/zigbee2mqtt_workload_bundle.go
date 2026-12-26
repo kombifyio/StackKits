@@ -24,16 +24,11 @@ func zigbee2mqttWorkload() governedWorkload {
 		endpoint:    governedWorkloadEndpoint{port: 8080, dataClasses: []string{"personal"}, protocols: []string{"https"}},
 		secretSlots: []string{"mqtt-password"},
 		inputs:      governedSettingInputs("usb-device", "mqtt-server", "zigbee-adapter"),
-		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "zigbee2mqtt", zigbee2mqttImageRef, zigbee2mqttImageDigest, "/", 8080) ||
-				!zigbee2mqttEnvironmentMatches(components[0].Environment) ||
-				!sameEnvironment(components[0].SecretEnvironment, map[string]string{"ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD": "mqtt-password"}) || len(components[0].Command) != 0 ||
-				!sameWorkloadVolumes(components[0].Volumes, selectedPaaSRuntimeVolume{ID: "data", Target: "/app/data", Class: "persistent", Backup: true}) {
-				return fail(ErrInvalidPlan, path, "Zigbee2mqtt runtime graph differs from the closed %s contract", zigbee2mqttRelease)
-			}
-			return nil
-		},
+		components:  func([]selectedPaaSRuntimeComponent, string) error { return nil },
 		materialize: func(_ RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+			if len(bundle.Components) != 1 {
+				return fail(ErrInvalidPlan, path+".runtime.components", "Zigbee2mqtt runtime graph differs from the closed %s contract", zigbee2mqttRelease)
+			}
 			component := &bundle.Components[0]
 			if err := validateDeclaredLANRights(zigbee2mqttWorkloadModuleID, *component, path+".runtime.components"); err != nil {
 				return err
@@ -44,17 +39,42 @@ func zigbee2mqttWorkload() governedWorkload {
 			if len(component.Devices) != 1 {
 				return fail(ErrInvalidPlan, path+".inputs.usb-device", "Zigbee2MQTT requires the owner's Zigbee adapter")
 			}
-			return applyZigbee2mqttSettings(component, inputs.settings, path+".inputs")
+			if err := applyZigbee2mqttSettings(component, inputs.settings, path+".inputs"); err != nil {
+				return err
+			}
+			return validateZigbee2mqttRuntimeComponents(bundle.Components, path+".runtime.components")
 		},
 		rendered: func(bundle *selectedPaaSWorkloadBundle, _ []selectedPaaSRuntimeComponent, path string) error {
-			for index, component := range bundle.Components {
-				if _, _, err := parseLANRights(component, zigbee2mqttWorkloadModuleID, fmt.Sprintf("%s.components[%d]", path, index)); err != nil {
-					return err
-				}
-			}
-			return nil
+			return validateZigbee2mqttRuntimeComponents(bundle.Components, path+".components")
 		},
 	}.closed()
+}
+
+func validateZigbee2mqttRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
+	if len(components) != 1 || !zigbee2mqttEnvironmentMatches(components[0].Environment) {
+		return fail(ErrInvalidPlan, path, "Zigbee2mqtt runtime graph differs from the closed %s contract", zigbee2mqttRelease)
+	}
+	listeners, devices, err := parseLANRights(components[0], zigbee2mqttWorkloadModuleID, fmt.Sprintf("%s[0]", path))
+	if err != nil {
+		return err
+	}
+	if len(listeners) != 0 || len(devices) != 1 {
+		return fail(ErrInvalidPlan, path, "Zigbee2MQTT requires the owner's Zigbee adapter")
+	}
+	return governedComponentGraph{
+		moduleID: zigbee2mqttWorkloadModuleID, name: "Zigbee2mqtt", release: zigbee2mqttRelease,
+		allowAnyResources: true, forbidAccelerator: true,
+		components: []selectedPaaSRuntimeComponent{{
+			ID: "zigbee2mqtt", Role: "application", Lifecycle: "daemon",
+			Image:             selectedPaaSRuntimeImage{Ref: zigbee2mqttImageRef, Digest: zigbee2mqttImageDigest},
+			NetworkRefs:       []string{"zigbee2mqtt-internal"},
+			Environment:       components[0].Environment,
+			SecretEnvironment: map[string]string{"ZIGBEE2MQTT_CONFIG_MQTT_PASSWORD": "mqtt-password"},
+			Devices:           []selectedPaaSDevice{{HostPath: devices[0].HostPath, Target: devices[0].Target}},
+			Volumes:           []selectedPaaSRuntimeVolume{governedVolume("data", "/app/data", true)},
+			Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 8080},
+		}},
+	}.validate(components, path)
 }
 
 // zigbee2mqttEnvironmentMatches accepts the closed environment plus the two

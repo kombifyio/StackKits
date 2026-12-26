@@ -58,6 +58,10 @@ func SaveApplicationAccount(workspaceRoot, application, subject string, account 
 	if kept, err := ReadApplicationAccount(directory, application, subject); err == nil && kept == account {
 		return nil
 	}
+	return writeApplicationAccountFile(directory, name, account)
+}
+
+func writeApplicationAccountFile(directory, name string, account ApplicationAccount) error {
 	// The server runs as the custody owner without any capability, so the file
 	// is that account's before it takes its name.
 	own := func(temporary string) error { return chownToCustodyOwner(directory, temporary) }
@@ -65,6 +69,41 @@ func SaveApplicationAccount(workspaceRoot, application, subject string, account 
 		return fmt.Errorf("localevidence: application account: %w", err)
 	}
 	return nil
+}
+
+// MoveApplicationAccounts gives every account kept for application the address
+// the caller has verified: another workload manager, or a new service of the
+// same one, runs the application under another name. An account at that address
+// already is not written, and a damaged one stops no other.
+func MoveApplicationAccounts(workspaceRoot, application, address string) error {
+	if !applicationNamePattern.MatchString(application) || address == "" {
+		return errors.New("localevidence: application account: the application or its address is not named")
+	}
+	directory, err := confinedCustodyPath(workspaceRoot, stackKitServerCustodyRelDir+"/"+ApplicationSignInDir)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("localevidence: application account: %w", err)
+	}
+	var failed error
+	for _, entry := range entries {
+		name := applicationAccountFilePattern.FindStringSubmatch(entry.Name())
+		if name == nil || name[1] != application {
+			continue
+		}
+		account, err := readApplicationAccountFile(filepath.Join(directory, entry.Name()))
+		if err == nil && account.Address != address {
+			account.Address = address
+			err = writeApplicationAccountFile(directory, entry.Name(), account)
+		}
+		failed = errors.Join(failed, err)
+	}
+	return failed
 }
 
 // LoadApplicationAccount returns the account SaveApplicationAccount kept.
@@ -83,7 +122,11 @@ func ReadApplicationAccount(directory, application, subject string) (Application
 	if err != nil {
 		return ApplicationAccount{}, err
 	}
-	raw, err := os.ReadFile(filepath.Join(directory, name)) //nolint:gosec // a fixed custody directory and a name of digits and letters
+	return readApplicationAccountFile(filepath.Join(directory, name))
+}
+
+func readApplicationAccountFile(path string) (ApplicationAccount, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // a fixed custody directory and a name of digits and letters
 	if err != nil {
 		return ApplicationAccount{}, fmt.Errorf("localevidence: application account: %w", err)
 	}

@@ -24,7 +24,7 @@ _architectureV2WorkbenchHostWorkloads: [#WorkloadContractV2 & {
 		runtime: {allowedKinds: ["container"], allowedDeliveries: ["application-adapter"], allowedAdapterRefs: ["standalone-compose"], defaultAdapterRef: "standalone-compose", defaultFallbackAdapterRefs: [], compatibility: [{adapterRef: "standalone-compose", maturity: "beta", capabilities: {deployment: true, routeTLS: true, statusEvidence: true, backupRestore: true}}]}
 		setup: {mode: "manual", owner: "operator", actionRefs: []}
 		infrastructure: _architectureV2WorkbenchHostInfrastructure
-		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: ["release-token"], requiredRefs: ["release-token"]}}
+		inputs: {settings: {allowedRefs: [], requiredRefs: []}, secretInputs: {allowedRefs: [], requiredRefs: []}}
 	}, _architectureV2OpenCodeAlternative]
 }]
 _architectureV2WorkbenchHostLifecycles: [#ApplicationLifecycleContractV1 & {
@@ -33,7 +33,7 @@ _architectureV2WorkbenchHostLifecycles: [#ApplicationLifecycleContractV1 & {
 }]
 _architectureV2WorkbenchHostSupport: #ModuleRealizationSupportV2 & {
 	contractVersion: "1.0.0", scope: "concrete", level: "apply-ready", compatibleRendererRefs: ["stackkit"]
-	inputs: {contractComplete: true, requiredRefs: ["release-token"]}
+	inputs: {contractComplete: true, requiredRefs: []}
 	artifacts: {requiredRefs: ["workbench-host-workload-bundle", _architectureV2WorkbenchHostStack.contract.id], outputBindings: [{artifactRef: "workbench-host-workload-bundle", unitRef: "workbench-host", outputRef: "workloads/workbench-host/bundle.json"}, _architectureV2WorkbenchHostStack.binding], contracts: [{id: "workbench-host-workload-bundle", kind: "native-config", format: "json", mode: "0640", required: true, compatibleTargets: ["compose", "opentofu"], unitRef: "workbench-host", outputRef: "workloads/workbench-host/bundle.json"}, _architectureV2WorkbenchHostStack.contract]}
 	evidence: requiredRefs: ["workbench-host-selected-paas-runtime-contract"]
 }
@@ -47,19 +47,18 @@ _architectureV2WorkbenchHostModules: [{
 		id: "workbench-host", role: "application", lifecycle: "daemon", image: _architectureV2WorkbenchHostImage, dependsOn: [], networkRefs: ["workbench-host-internal"]
 		egress: true, init: true
 		command: ["python3", "-c", "exec(\(json.Marshal(_architectureV2WorkbenchHostStart)))"]
-		secretFiles: [{slot: "release-token", target: "/run/secrets/release-token", pathEnvironment: "STACKKIT_RELEASE_TOKEN_FILE", uid: 0, gid: 0}]
 		volumes: [{id: "state", target: "/var/lib/workbench-host", class: "persistent", backup: true}, {id: "archive-cache", target: "/var/cache/workbench-host", class: "cache", backup: false}]
 		health: {kind: "http", path: "/.well-known/kombify-workbench-host", port: 3773}, resources: {memoryLimit: "4g", memoryReservation: "512m"}
 	}]}
 	renderUnits: [{
-		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:efffc38244321c333dc49dba0965fc9053430827fd5471113cde0169aed3d244"
-		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: ["release-token"], outputs: ["workloads/workbench-host/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
+		id: "workbench-host", kind: "native-config", rendererRef: "stackkit", compatibleTargets: ["compose", "opentofu"], templateRef: "builtin://workloads/workbench-host/bundle/v2.json", version: "2.0.0", contractHash: "sha256:5ee4efad4eb0222d37e754b4155a742d9e994604db66360c560b16afe43085c9"
+		publicInputRefs: ["delivery-route"], inputBindings: [{targetRef: "delivery-route", sourceRef: "network.moduleRoute", valueType: "authority-bound-module-route-v1", cardinality: "single", required: false, defaultValue: null}], secretInputRefs: [], outputs: ["workloads/workbench-host/bundle.json"], placement: {scope: "node-local", cardinality: "one-per-node"}
 		serviceEndpoints: [{serviceRef: "dev-workbench", upstreamProtocol: "http", targetPort: 3773, requiredPrivilege: "admin", ingressAuth: "forward-auth", allowedIngressProtocols: ["https"], allowedExposures: ["local", "remote-private"], originSelector: "control-authority-site", healthRef: "workbench-host-http", data: {bindingRef: "dev-workbench", requiredClasses: ["personal"], locality: "primary-site"}}]
 	}, _architectureV2WorkbenchHostStack.unit]
 	renderVariants: [
-		{id: "compose", target: "compose", rendererRef: "stackkit", contractHash: "sha256:66aa1152e7d87b3292a2eefbcca398746546e6499c60b70000a0a7cb34704f02", unitRefs: ["workbench-host"], artifactRefs: ["workbench-host-workload-bundle"], publicInputRefs: ["delivery-route"], secretInputRefs: ["release-token"], planInputRefs: []},
-		{id: "opentofu", target: "opentofu", rendererRef: "stackkit", contractHash: "sha256:52e50871398d3f1fc5bca11be237abce135bdb39157fa33bc23b6b3d18bd0e41", unitRefs: ["workbench-host"], artifactRefs: ["workbench-host-workload-bundle"], publicInputRefs: ["delivery-route"], secretInputRefs: ["release-token"], planInputRefs: []},
-		{id: "terramate", target: "terramate", rendererRef: "stackkit", contractHash: _architectureV2TerramateStackHashes.workload, unitRefs: ["workbench-host", "terramate-stack"], artifactRefs: ["workbench-host-workload-bundle", _architectureV2WorkbenchHostStack.contract.id], publicInputRefs: ["delivery-route"], secretInputRefs: ["release-token"], planInputRefs: []},
+		{id: "compose", target: "compose", rendererRef: "stackkit", contractHash: "sha256:66aa1152e7d87b3292a2eefbcca398746546e6499c60b70000a0a7cb34704f02", unitRefs: ["workbench-host"], artifactRefs: ["workbench-host-workload-bundle"], publicInputRefs: ["delivery-route"], secretInputRefs: [], planInputRefs: []},
+		{id: "opentofu", target: "opentofu", rendererRef: "stackkit", contractHash: "sha256:52e50871398d3f1fc5bca11be237abce135bdb39157fa33bc23b6b3d18bd0e41", unitRefs: ["workbench-host"], artifactRefs: ["workbench-host-workload-bundle"], publicInputRefs: ["delivery-route"], secretInputRefs: [], planInputRefs: []},
+		{id: "terramate", target: "terramate", rendererRef: "stackkit", contractHash: _architectureV2TerramateStackHashes.workload, unitRefs: ["workbench-host", "terramate-stack"], artifactRefs: ["workbench-host-workload-bundle", _architectureV2WorkbenchHostStack.contract.id], publicInputRefs: ["delivery-route"], secretInputRefs: [], planInputRefs: []},
 	]
 	realizationSupport: _architectureV2WorkbenchHostSupport
 	health: [{id: "workbench-host-http", phase: "continuous", kind: "http", path: "/.well-known/kombify-workbench-host", port: 3773, timeoutSeconds: 10, expectedStatuses: [200]}]
@@ -75,7 +74,7 @@ _architectureV2WorkbenchHostInfrastructure: #WorkloadInfrastructureV1 & {
 	recovery: moduleRef: "stackkits-recovery"
 }
 
-// The launcher holds the private-release credential only before dropping privilege.
+// The launcher reads the public release archive without a credential and drops privilege before the host starts.
 _architectureV2WorkbenchHostStart: """
 	import hashlib, os, pathlib, platform, tarfile, tempfile, urllib.request
 	if platform.machine() != "x86_64":
@@ -84,19 +83,16 @@ _architectureV2WorkbenchHostStart: """
 	    def redirect_request(self, req, fp, code, msg, headers, newurl):
 	        if not newurl.startswith("https://"):
 	            raise RuntimeError("Release redirect must use HTTPS")
-	        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
-	        redirected.remove_header("Authorization")
-	        return redirected
+	        return super().redirect_request(req, fp, code, msg, headers, newurl)
 	cache = pathlib.Path("/var/cache/workbench-host")
 	if cache.is_symlink():
 	    raise RuntimeError("Archive cache must not be a symlink")
 	cache.mkdir(exist_ok=True, mode=0o700)
 	os.chmod(cache, 0o700)
-	digest_pin = "1737877513d211db6175c0c1e0537888467d371875e433ea6ada0ee3d9db27df"
+	digest_pin = "c0b389aec8289c9e4387060bba65d3d940f1e4913ca355ed79a3c8478dd07c92"
 	archive_path = cache / (digest_pin + ".tar.gz")
 	if archive_path.is_symlink():
 	    raise RuntimeError("Archive cache entry must not be a symlink")
-	token_path = os.environ.pop("STACKKIT_RELEASE_TOKEN_FILE")
 	def verified(path):
 	    if not path.is_file() or path.stat().st_size > 1073741824:
 	        return False
@@ -107,7 +103,7 @@ _architectureV2WorkbenchHostStart: """
 	        if stale.is_file() and not stale.is_symlink():
 	            stale.unlink()
 	    opener = urllib.request.build_opener(Redirect())
-	    req = urllib.request.Request("https://api.github.com/repositories/1347582990/releases/assets/730476591", headers={"Accept": "application/octet-stream", "Authorization": "Bearer " + pathlib.Path(token_path).read_text().strip(), "User-Agent": "stackkits-workbench-host"})
+	    req = urllib.request.Request("https://github.com/kombifyio/Workbench-Desktop/releases/download/workbench-host-cloud-v0.8.16/kombify-workbench-host-cloud-0.8.16-linux-x64.tar.gz", headers={"User-Agent": "stackkits-workbench-host"})
 	    download = tempfile.NamedTemporaryFile(dir=cache, delete=False)
 	    try:
 	        with download, opener.open(req, timeout=60) as response:
@@ -129,7 +125,7 @@ _architectureV2WorkbenchHostStart: """
 	    archive.seek(0)
 	    with tarfile.open(fileobj=archive, mode="r:gz") as payload:
 	        payload.extractall("/opt/workbench-host", filter="data")
-	root = pathlib.Path("/opt/workbench-host/kombify-workbench-host-cloud-0.3.4-linux-x64")
+	root = pathlib.Path("/opt/workbench-host/kombify-workbench-host-cloud-0.8.16-linux-x64")
 	state = pathlib.Path("/var/lib/workbench-host")
 	for name in ("home", "workspace", "bin"):
 	    directory = state / name
@@ -143,5 +139,5 @@ _architectureV2WorkbenchHostStart: """
 	os.setuid(10000)
 	os.environ.update(HOME=str(state / "home"), PATH=str(state / "bin") + ":" + str(root) + ":" + os.environ["PATH"])
 	os.chdir(state / "workspace")
-	os.execv(str(root / "t3"), [str(root / "t3"), "serve", "--no-browser", "--host", "0.0.0.0", "--port", "3773"])
+	os.execv(str(root / "kombify"), [str(root / "kombify"), "serve", "--no-browser", "--host", "0.0.0.0", "--port", "3773"])
 	"""

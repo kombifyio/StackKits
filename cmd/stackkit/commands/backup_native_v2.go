@@ -336,7 +336,7 @@ func runNativeV2BackupRequest(
 			wait = backupScheduledLockWait
 		}
 		err = retryWhileNodeBusy(ctx, wait, backupRunLockPoll, func() (bool, error) {
-			runErr := lifecyclemutation.WithSnapshotMutationContext(ctx, workspace, join, request.OperationID, execute)
+			runErr := lifecyclemutation.WithLocalBackupMutationContext(ctx, workspace, join, request.OperationID, execute)
 			return entered, runErr
 		})
 	default:
@@ -465,6 +465,13 @@ func inspectNativeV2BackupAuthority(ctx context.Context, workspace, requestedSpe
 	}
 	if appliedErr != nil {
 		return nativeV2BackupAuthority{}, appliedErr
+	}
+	return buildNativeV2BackupAuthorityFromApplied(workspace, applied)
+}
+
+func buildNativeV2BackupAuthorityFromApplied(workspace string, applied nativeV2AppliedAuthority) (nativeV2BackupAuthority, error) {
+	if err := requireNativeBackupDelivery(workspace, applied.Plan, applied.Owner.Binding); err != nil {
+		return nativeV2BackupAuthority{}, err
 	}
 	heldRoot, err := confinedfs.Open(applied.WorkspaceRoot)
 	if err != nil {

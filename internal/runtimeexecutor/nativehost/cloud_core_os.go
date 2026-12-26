@@ -202,7 +202,7 @@ func (o *osCloudCoreOperations) completeApplyWithIdentity(
 		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("record the device enrollment policy of the Cloud home: %w", err)
 	}
 	if err := identity.ReconcileHomeJoinedClients(ctx, o.workspaceRoot, nil); err != nil {
-		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("end the sign-in clients of servers that are no longer joined: %w", err)
+		return localevidence.OwnerRuntimeBinding{}, fmt.Errorf("reconcile the sign-in clients of joined servers: %w", err)
 	}
 	// The core verifies the Home trust against the bound Owner subject.
 	if _, err := localevidence.WriteHomeAuthorityPublic(o.workspaceRoot, time.Now()); err != nil {

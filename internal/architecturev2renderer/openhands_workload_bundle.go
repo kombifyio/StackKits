@@ -1,11 +1,5 @@
 package architecturev2renderer
 
-import (
-	"reflect"
-	"slices"
-	"strings"
-)
-
 // Private AI agent harness (docs/use-case-expansion/ai-agents.md): OpenHands
 // Agent Canvas. The agent's shell, editor and automations run inside this one
 // container (agent-server conversation runtime "local"), so the container is
@@ -74,23 +68,10 @@ func validateOpenHandsRuntimeComponents(components []selectedPaaSRuntimeComponen
 	if err != nil {
 		return wrap(ErrInvalidPlan, path, "decode governed OpenHands entrypoint", err)
 	}
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "OpenHands runtime graph differs from the closed "+openhandsRelease+" contract")
-	}
-	actual := components[0]
-	if err := validateSandboxRuntime(openHandsWorkloadModuleID, actual, path); err != nil {
-		return err
-	}
-	if err := validatePeerNetworks(openHandsWorkloadModuleID, actual, path); err != nil {
-		return err
-	}
-	byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
-	expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
-	if !reflect.DeepEqual(actual, expected) {
-		return fail(ErrInvalidPlan, path, "OpenHands runtime graph differs from the closed "+openhandsRelease+" contract")
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: openHandsWorkloadModuleID, name: "OpenHands", release: openhandsRelease,
+		components: []selectedPaaSRuntimeComponent{expected},
+	}.validate(components, path)
 }
 
 func openHandsWorkload() governedWorkload {

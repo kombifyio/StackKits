@@ -299,7 +299,7 @@ func proveOperateFence(out *os.File) error {
 	}
 	_, _ = fmt.Fprintln(out, "custody read refused")
 
-	if err := unix.Unmount(observeCLI, unix.MNT_DETACH); !errors.Is(err, unix.EPERM) {
+	if err := unix.Unmount(operateServicePath, unix.MNT_DETACH); !errors.Is(err, unix.EPERM) {
 		return errors.New("a mount of the fence can be removed")
 	}
 	_, _ = fmt.Fprintln(out, "unmount refused")

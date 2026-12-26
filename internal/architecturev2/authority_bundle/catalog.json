@@ -21103,14 +21103,7 @@
               "runtimeKind": [
                 "container"
               ],
-              "secretRefs": [
-                {
-                  "matches": [
-                    "workbench-host"
-                  ],
-                  "ref": "release-token"
-                }
-              ],
+              "secretRefs": [],
               "serviceMatches": [
                 {
                   "dataContract": {
@@ -39105,8 +39098,8 @@
             },
             "id": "gitea",
             "image": {
-              "digest": "sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2",
-              "ref": "docker.gitea.com/gitea:1.27.3-rootless"
+              "digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06",
+              "ref": "docker.gitea.com/gitea:28.5.0-rootless"
             },
             "lifecycle": "daemon",
             "networkRefs": [
@@ -39150,8 +39143,8 @@
         "entryComponentRef": "gitea",
         "execution": "executable",
         "image": {
-          "digest": "sha256:1c17ecaead42eb3b5391553d8708103a4beb0e86edf5b9ebc1eb269c318845f2",
-          "ref": "docker.gitea.com/gitea:1.27.3-rootless"
+          "digest": "sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06",
+          "ref": "docker.gitea.com/gitea:28.5.0-rootless"
         },
         "kind": "container"
       },
@@ -47441,7 +47434,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:ff4e39df888a0dbb56fcb19bdba8952d82284fd365096e70788f51e8afdd1dc0",
+          "contractHash": "sha256:27453d47cee433e879e24001b80684ba7e35cbe7851d3d02de923c2766262b04",
           "id": "home-assistant",
           "inputBindings": [
             {
@@ -47623,8 +47616,8 @@
             "homeAssistantOIDC": {
               "aiofilesSHA256": "sha256:abe311e527c862958650f9438e859c1fa7568a141b22abcd015e120e86a85695",
               "joserfcSHA256": "sha256:17e5d7a5a35e65442b05efc435a3d5d46696ffa2c8a2ed0eea6f63fc268e3224",
-              "patch": "stackkit-owner-binding-v1",
-              "patchSHA256": "sha256:23002a80a5b794f4e06c2834f64ae1a2942a6c9980246f0fbce7b9c134fb6756",
+              "patch": "stackkit-owner-binding-v2",
+              "patchSHA256": "sha256:3195bc60c0520d871cf76517338818872a6c873f3bee70140f8a1f96d884ea50",
               "sha256": "sha256:e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd",
               "version": "1.2.1"
             },
@@ -52798,9 +52791,7 @@
         },
         "inputs": {
           "contractComplete": true,
-          "requiredRefs": [
-            "release-token"
-          ]
+          "requiredRefs": []
         },
         "level": "apply-ready",
         "planInputs": {
@@ -52816,7 +52807,7 @@
             "compose",
             "opentofu"
           ],
-          "contractHash": "sha256:efffc38244321c333dc49dba0965fc9053430827fd5471113cde0169aed3d244",
+          "contractHash": "sha256:5ee4efad4eb0222d37e754b4155a742d9e994604db66360c560b16afe43085c9",
           "id": "workbench-host",
           "inputBindings": [
             {
@@ -52845,9 +52836,7 @@
           "requiresInterfaces": [],
           "runtimeListeners": [],
           "secretInputBindings": {},
-          "secretInputRefs": [
-            "release-token"
-          ],
+          "secretInputRefs": [],
           "serviceEndpoints": [
             {
               "allowedExposures": [
@@ -52917,9 +52906,7 @@
             "delivery-route"
           ],
           "rendererRef": "stackkit",
-          "secretInputRefs": [
-            "release-token"
-          ],
+          "secretInputRefs": [],
           "target": "compose",
           "unitRefs": [
             "workbench-host"
@@ -52936,9 +52923,7 @@
             "delivery-route"
           ],
           "rendererRef": "stackkit",
-          "secretInputRefs": [
-            "release-token"
-          ],
+          "secretInputRefs": [],
           "target": "opentofu",
           "unitRefs": [
             "workbench-host"
@@ -52956,9 +52941,7 @@
             "delivery-route"
           ],
           "rendererRef": "stackkit",
-          "secretInputRefs": [
-            "release-token"
-          ],
+          "secretInputRefs": [],
           "target": "terramate",
           "unitRefs": [
             "workbench-host",
@@ -52974,7 +52957,7 @@
             "command": [
               "python3",
               "-c",
-              "exec(\"import hashlib, os, pathlib, platform, tarfile, tempfile, urllib.request\\nif platform.machine() != \\\"x86_64\\\":\\n    raise SystemExit(\\\"Workbench host archive requires linux-x64\\\")\\nclass Redirect(urllib.request.HTTPRedirectHandler):\\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\\n        if not newurl.startswith(\\\"https://\\\"):\\n            raise RuntimeError(\\\"Release redirect must use HTTPS\\\")\\n        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)\\n        redirected.remove_header(\\\"Authorization\\\")\\n        return redirected\\ncache = pathlib.Path(\\\"/var/cache/workbench-host\\\")\\nif cache.is_symlink():\\n    raise RuntimeError(\\\"Archive cache must not be a symlink\\\")\\ncache.mkdir(exist_ok=True, mode=0o700)\\nos.chmod(cache, 0o700)\\ndigest_pin = \\\"1737877513d211db6175c0c1e0537888467d371875e433ea6ada0ee3d9db27df\\\"\\narchive_path = cache / (digest_pin + \\\".tar.gz\\\")\\nif archive_path.is_symlink():\\n    raise RuntimeError(\\\"Archive cache entry must not be a symlink\\\")\\ntoken_path = os.environ.pop(\\\"STACKKIT_RELEASE_TOKEN_FILE\\\")\\ndef verified(path):\\n    if not path.is_file() or path.stat().st_size \u003e 1073741824:\\n        return False\\n    with path.open(\\\"rb\\\") as cached:\\n        return hashlib.file_digest(cached, \\\"sha256\\\").hexdigest() == digest_pin\\nif not verified(archive_path):\\n    for stale in cache.glob(\\\"tmp*\\\"):\\n        if stale.is_file() and not stale.is_symlink():\\n            stale.unlink()\\n    opener = urllib.request.build_opener(Redirect())\\n    req = urllib.request.Request(\\\"https://api.github.com/repositories/1347582990/releases/assets/730476591\\\", headers={\\\"Accept\\\": \\\"application/octet-stream\\\", \\\"Authorization\\\": \\\"Bearer \\\" + pathlib.Path(token_path).read_text().strip(), \\\"User-Agent\\\": \\\"stackkits-workbench-host\\\"})\\n    download = tempfile.NamedTemporaryFile(dir=cache, delete=False)\\n    try:\\n        with download, opener.open(req, timeout=60) as response:\\n            size = 0\\n            while chunk := response.read(1048576):\\n                size += len(chunk)\\n                if size \u003e 1073741824:\\n                    raise RuntimeError(\\\"Archive exceeds 1 GiB\\\")\\n                download.write(chunk)\\n        candidate = pathlib.Path(download.name)\\n        if not verified(candidate):\\n            raise RuntimeError(\\\"Published Workbench archive digest mismatch\\\")\\n        os.replace(candidate, archive_path)\\n    finally:\\n        pathlib.Path(download.name).unlink(missing_ok=True)\\nwith archive_path.open(\\\"rb\\\") as archive:\\n    if hashlib.file_digest(archive, \\\"sha256\\\").hexdigest() != digest_pin:\\n        raise RuntimeError(\\\"Published Workbench archive digest mismatch\\\")\\n    archive.seek(0)\\n    with tarfile.open(fileobj=archive, mode=\\\"r:gz\\\") as payload:\\n        payload.extractall(\\\"/opt/workbench-host\\\", filter=\\\"data\\\")\\nroot = pathlib.Path(\\\"/opt/workbench-host/kombify-workbench-host-cloud-0.3.4-linux-x64\\\")\\nstate = pathlib.Path(\\\"/var/lib/workbench-host\\\")\\nfor name in (\\\"home\\\", \\\"workspace\\\", \\\"bin\\\"):\\n    directory = state / name\\n    if directory.is_symlink():\\n        raise RuntimeError(\\\"Workbench state directory must not be a symlink\\\")\\n    directory.mkdir(exist_ok=True, mode=0o700)\\n    os.chmod(directory, 0o700)\\n    os.chown(directory, 10000, 10000)\\nos.setgroups([])\\nos.setgid(10000)\\nos.setuid(10000)\\nos.environ.update(HOME=str(state / \\\"home\\\"), PATH=str(state / \\\"bin\\\") + \\\":\\\" + str(root) + \\\":\\\" + os.environ[\\\"PATH\\\"])\\nos.chdir(state / \\\"workspace\\\")\\nos.execv(str(root / \\\"t3\\\"), [str(root / \\\"t3\\\"), \\\"serve\\\", \\\"--no-browser\\\", \\\"--host\\\", \\\"0.0.0.0\\\", \\\"--port\\\", \\\"3773\\\"])\")"
+              "exec(\"import hashlib, os, pathlib, platform, tarfile, tempfile, urllib.request\\nif platform.machine() != \\\"x86_64\\\":\\n    raise SystemExit(\\\"Workbench host archive requires linux-x64\\\")\\nclass Redirect(urllib.request.HTTPRedirectHandler):\\n    def redirect_request(self, req, fp, code, msg, headers, newurl):\\n        if not newurl.startswith(\\\"https://\\\"):\\n            raise RuntimeError(\\\"Release redirect must use HTTPS\\\")\\n        return super().redirect_request(req, fp, code, msg, headers, newurl)\\ncache = pathlib.Path(\\\"/var/cache/workbench-host\\\")\\nif cache.is_symlink():\\n    raise RuntimeError(\\\"Archive cache must not be a symlink\\\")\\ncache.mkdir(exist_ok=True, mode=0o700)\\nos.chmod(cache, 0o700)\\ndigest_pin = \\\"c0b389aec8289c9e4387060bba65d3d940f1e4913ca355ed79a3c8478dd07c92\\\"\\narchive_path = cache / (digest_pin + \\\".tar.gz\\\")\\nif archive_path.is_symlink():\\n    raise RuntimeError(\\\"Archive cache entry must not be a symlink\\\")\\ndef verified(path):\\n    if not path.is_file() or path.stat().st_size \u003e 1073741824:\\n        return False\\n    with path.open(\\\"rb\\\") as cached:\\n        return hashlib.file_digest(cached, \\\"sha256\\\").hexdigest() == digest_pin\\nif not verified(archive_path):\\n    for stale in cache.glob(\\\"tmp*\\\"):\\n        if stale.is_file() and not stale.is_symlink():\\n            stale.unlink()\\n    opener = urllib.request.build_opener(Redirect())\\n    req = urllib.request.Request(\\\"https://github.com/kombifyio/Workbench-Desktop/releases/download/workbench-host-cloud-v0.8.16/kombify-workbench-host-cloud-0.8.16-linux-x64.tar.gz\\\", headers={\\\"User-Agent\\\": \\\"stackkits-workbench-host\\\"})\\n    download = tempfile.NamedTemporaryFile(dir=cache, delete=False)\\n    try:\\n        with download, opener.open(req, timeout=60) as response:\\n            size = 0\\n            while chunk := response.read(1048576):\\n                size += len(chunk)\\n                if size \u003e 1073741824:\\n                    raise RuntimeError(\\\"Archive exceeds 1 GiB\\\")\\n                download.write(chunk)\\n        candidate = pathlib.Path(download.name)\\n        if not verified(candidate):\\n            raise RuntimeError(\\\"Published Workbench archive digest mismatch\\\")\\n        os.replace(candidate, archive_path)\\n    finally:\\n        pathlib.Path(download.name).unlink(missing_ok=True)\\nwith archive_path.open(\\\"rb\\\") as archive:\\n    if hashlib.file_digest(archive, \\\"sha256\\\").hexdigest() != digest_pin:\\n        raise RuntimeError(\\\"Published Workbench archive digest mismatch\\\")\\n    archive.seek(0)\\n    with tarfile.open(fileobj=archive, mode=\\\"r:gz\\\") as payload:\\n        payload.extractall(\\\"/opt/workbench-host\\\", filter=\\\"data\\\")\\nroot = pathlib.Path(\\\"/opt/workbench-host/kombify-workbench-host-cloud-0.8.16-linux-x64\\\")\\nstate = pathlib.Path(\\\"/var/lib/workbench-host\\\")\\nfor name in (\\\"home\\\", \\\"workspace\\\", \\\"bin\\\"):\\n    directory = state / name\\n    if directory.is_symlink():\\n        raise RuntimeError(\\\"Workbench state directory must not be a symlink\\\")\\n    directory.mkdir(exist_ok=True, mode=0o700)\\n    os.chmod(directory, 0o700)\\n    os.chown(directory, 10000, 10000)\\nos.setgroups([])\\nos.setgid(10000)\\nos.setuid(10000)\\nos.environ.update(HOME=str(state / \\\"home\\\"), PATH=str(state / \\\"bin\\\") + \\\":\\\" + str(root) + \\\":\\\" + os.environ[\\\"PATH\\\"])\\nos.chdir(state / \\\"workspace\\\")\\nos.execv(str(root / \\\"kombify\\\"), [str(root / \\\"kombify\\\"), \\\"serve\\\", \\\"--no-browser\\\", \\\"--host\\\", \\\"0.0.0.0\\\", \\\"--port\\\", \\\"3773\\\"])\")"
             ],
             "dependsOn": [],
             "egress": true,
@@ -52998,15 +52981,6 @@
               "memoryReservation": "512m"
             },
             "role": "application",
-            "secretFiles": [
-              {
-                "gid": 0,
-                "pathEnvironment": "STACKKIT_RELEASE_TOKEN_FILE",
-                "slot": "release-token",
-                "target": "/run/secrets/release-token",
-                "uid": 0
-              }
-            ],
             "volumes": [
               {
                 "backup": true,
@@ -72158,12 +72132,8 @@
           },
           "inputs": {
             "secretInputs": {
-              "allowedRefs": [
-                "release-token"
-              ],
-              "requiredRefs": [
-                "release-token"
-              ]
+              "allowedRefs": [],
+              "requiredRefs": []
             },
             "settings": {
               "allowedRefs": [],

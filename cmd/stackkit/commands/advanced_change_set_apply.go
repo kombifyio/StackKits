@@ -419,8 +419,14 @@ func runAdvancedChangeSetApply(cmd *cobra.Command, _ []string) error {
 	if err == nil {
 		// A workload the change set added ends with its owner set up and
 		// its data volume in the local backup, as a Standard install does.
-		runAutomaticBackupBaseline(cmd.Context(), getWorkDir())
-		runAutomaticOwnerSetup(cmd.Context(), getWorkDir())
+		wd := getWorkDir()
+		var preVerified *nativeV2AppliedAuthority
+		if authority, inspectErr := inspectNativeV2PostApplyAuthority(cmd.Context(), wd, specFile); inspectErr == nil {
+			preVerified = &authority
+		}
+		runAutomaticBackupBaselineWithAuthority(cmd.Context(), wd, preVerified)
+		runAutomaticOwnerSetupWithAuthority(cmd.Context(), wd, automaticOwnerSetupOptions{}, preVerified)
+		convergeConnector(cmd.Context())
 	}
 	if advancedChangeSetApplyJSON {
 		status := "success"

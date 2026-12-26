@@ -84,6 +84,13 @@ var exceptions = []Exception{
 	{Command: []string{"agent", "approval", "approve"}, Reason: "Grants one agent one mutating call; an agent must never be able to approve its own call.", Scope: scopeOwnerGrant, Removal: "Never while the MCP surface must not widen its own access."},
 	{Command: []string{"agent", "approval", "deny"}, Reason: "Refuses a requested mutating call; answering approvals is the owner's decision in the owner's shell.", Scope: scopeOwnerGrant, Removal: "Never while the MCP surface must not widen its own access."},
 
+	// Owner-only control of the connector that agents reach this server through.
+	{Command: []string{"connector", "pair"}, Reason: "Reads the one-time pairing a person pastes at a hidden prompt; MCP must never accept secret values, and an agent must not give itself a way in.", Scope: scopeSecret, Removal: "Never while the connector is what lets agents reach this server."},
+	{Command: []string{"connector", "enable"}, Reason: "Opens the way for the owner's agents to this server; an agent must not switch on its own access.", Scope: scopeOwnerGrant, Removal: "Never while the connector is what lets agents reach this server."},
+	{Command: []string{"connector", "disable"}, Reason: "Closes that way, usually the one the call came through; the decision is the owner's, in the owner's shell.", Scope: scopeOwnerGrant, Removal: "Never while the connector is what lets agents reach this server."},
+	{Command: []string{"connector", "remove"}, Reason: "Deletes the pairing and its credential; ending the access is the owner's decision, in the owner's shell.", Scope: scopeOwnerGrant, Removal: "Never while the connector is what lets agents reach this server."},
+	{Command: []string{"connector", "status"}, Reason: "Presence, version and health of the connector, for the owner's shell; the Homelab Guard does not report them yet.", Scope: scopeCLIUX, Removal: "When a standalone agent needs the state as a read-only tool."},
+
 	// Execution channel for signed bundles.
 	{Command: []string{"runtime", "execute"}, Reason: "Receiver for a signed execution-channel bundle on stdin from an external executor; exposing it would add a second dispatch path. The lifecycle operations it runs are projected individually.", Scope: scopeTransport, Removal: "When the execution channel is replaced by the projected operations."},
 	{Command: []string{"fleet", "admit-member"}, Reason: "Signs a member admission with the Foundation Node owner key; an agent must not be able to extend the fleet's trust root.", Scope: scopeTrust, Removal: "When admission requires a separate owner approval that the MCP caller cannot grant itself."},

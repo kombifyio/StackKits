@@ -23,6 +23,8 @@ const AppAddressSuffix = "-app-address"
 type AppAddress struct {
 	// Name is the app a person looks for in the store.
 	Name string
+	// service is the application's name in the plan, as Route.Service carries it.
+	service string
 	// open are the paths the app calls: "/api/" with everything below it, or
 	// one exact path without a closing slash.
 	open []string
@@ -44,26 +46,26 @@ type AppAddress struct {
 // the apps and of the servers (docs/IDENTITY-STACKKITS.md, "Phone and desktop
 // apps").
 var appAddresses = map[string]AppAddress{
-	"vaultwarden": {Name: "Bitwarden", open: []string{"/api/", "/identity/", "/icons/", "/notifications/", "/events/"}},
-	"immich": {Name: "Immich", open: []string{"/api/", "/.well-known/immich"}, closed: []string{
+	"vaultwarden": {Name: "Bitwarden", service: "vault", open: []string{"/api/", "/identity/", "/icons/", "/notifications/", "/events/"}},
+	"immich": {Name: "Immich", service: "photos", open: []string{"/api/", "/.well-known/immich"}, closed: []string{
 		"/api/admin", "/api/auth/admin-sign-up", "/api/jobs", "/api/libraries", "/api/queues", "/api/server/license",
 		"/api/server/statistics", "/api/system-config", "/api/system-metadata",
 	}},
 	// Jellyfin's app shows Jellyfin's own page; its programs share the root.
-	"jellyfin": {Name: "Jellyfin", open: []string{"/"}, pages: "/web/", closed: []string{
+	"jellyfin": {Name: "Jellyfin", service: "media", open: []string{"/"}, pages: "/web/", closed: []string{
 		"/Auth/Keys", "/Backup", "/Devices", "/Environment", "/Library/VirtualFolders", "/Packages", "/Plugins",
 		"/ScheduledTasks", "/sso", "/Startup", "/System/ActivityLog", "/System/Configuration", "/System/Logs",
 		"/System/Restart", "/System/Shutdown", "/Users/New",
 	}},
-	"audiobookshelf": {Name: "Audiobookshelf", open: []string{
+	"audiobookshelf": {Name: "Audiobookshelf", service: "media-audiobooks", open: []string{
 		"/api/", "/auth/", "/hls/", "/login", "/logout", "/ping", "/public/", "/socket.io/", "/status",
 	}, closed: []string{
 		"/api/api-keys", "/api/auth-settings", "/api/backups", "/api/cache", "/api/custom-metadata-providers",
 		"/api/emails/settings", "/api/filesystem", "/api/logger-data", "/api/notifications", "/api/settings", "/api/users",
 	}},
 	// Music apps speak Subsonic, which Navidrome serves below /rest/ alone.
-	"navidrome": {Name: "Subsonic", open: []string{"/rest/"}},
-	"nextcloud": {Name: "Nextcloud", answers: true, open: []string{
+	"navidrome": {Name: "Subsonic", service: "media-music", open: []string{"/rest/"}},
+	"nextcloud": {Name: "Nextcloud", service: "files", answers: true, open: []string{
 		"/.well-known/", "/apps/", "/avatar/", "/core/", "/index.php/", "/login/v2", "/login/v2/", "/ocs/", "/remote.php/", "/status.php",
 	}, closed: []string{
 		"/apps/files_external/globalstorages", "/apps/serverinfo", "/apps/settings", "/apps/theming/ajax",
@@ -76,7 +78,7 @@ var appAddresses = map[string]AppAddress{
 		"/ocs/v1.php/cloud/apps", "/ocs/v2.php/cloud/apps", "/ocs/v1.php/cloud/groups", "/ocs/v2.php/cloud/groups",
 		"/ocs/v1.php/cloud/users", "/ocs/v2.php/cloud/users",
 	}},
-	"paperless": {Name: "Paperless Mobile", open: []string{"/api/"}, closed: []string{
+	"paperless": {Name: "Paperless Mobile", service: "documents", open: []string{"/api/"}, closed: []string{
 		"/api/logs", "/api/mail_accounts", "/api/mail_rules", "/api/processed_mail", "/api/workflows",
 	}, readOnly: []string{"/api/config", "/api/groups", "/api/users"}},
 }
@@ -102,6 +104,10 @@ func AppAddressModule(moduleRef string) string {
 	}
 	return ""
 }
+
+// AppAddressService is the service of a Route.AppAddress as the Hub names it, or
+// "" for an unknown one.
+func AppAddressService(app string) string { return appAddresses[app].service }
 
 // WithAppAddress returns the route with the personal app address of its
 // module, where the route can carry one.

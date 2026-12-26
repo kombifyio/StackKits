@@ -1,12 +1,9 @@
 package architecturev2renderer
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"maps"
 	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
@@ -46,19 +43,9 @@ func hermesConfigFiles() []selectedPaaSConfigFile {
 	}
 }
 
-// hermesAssetsDigest binds the renderer contract to the exact governed files,
-// so any edit to them changes the CUE-declared contract hash.
-func hermesAssetsDigest() string {
-	digest := sha256.New()
-	for _, file := range hermesConfigFiles() {
-		digest.Write([]byte(file.Path + "\x00" + file.Body + "\x00"))
-	}
-	return hex.EncodeToString(digest.Sum(nil))
-}
-
 func hermesWorkloadRendererSchema() string {
 	return `stackkit.workload-bundle/v2|HermesWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:hermes|egress:owner-grants|volumes:data,policy|managed-scope:stackkit|governed-files:sha256:` +
-		hermesAssetsDigest() + `|release:` + hermesRelease + `|secret-material:references-only|peer:ai/private-ai-internal`
+		governedConfigFilesDigest(hermesConfigFiles()) + `|release:` + hermesRelease + `|secret-material:references-only|peer:ai/private-ai-internal`
 }
 
 // hermesComponent is the one governed component. The container starts as root
@@ -118,30 +105,11 @@ func parseHermesNodeFields(component selectedPaaSRuntimeComponent, secretRefs ma
 // validateHermesRuntimeComponents admits exactly the governed component:
 // nothing else reaches the container, no accelerator, no host rights.
 func validateHermesRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "Hermes runtime graph differs from the closed "+hermesRelease+" contract")
-	}
-	actual, expected := components[0], hermesComponent()
-	if actual.Accelerator != nil {
-		return fail(ErrInvalidPlan, path+".accelerator", "Hermes runs no model of its own and admits no accelerator grant")
-	}
-	if err := validatePeerNetworks(hermesWorkloadModuleID, actual, path); err != nil {
-		return err
-	}
-	if !sameEnvironment(actual.Environment, expected.Environment) || !sameEnvironment(actual.SecretEnvironment, expected.SecretEnvironment) ||
-		!sameEnvironment(actual.RestoreActivationEnvironment, expected.RestoreActivationEnvironment) {
-		return fail(ErrInvalidPlan, path, "Hermes environment differs from the closed "+hermesRelease+" contract")
-	}
-	actual.Environment, actual.SecretEnvironment = maps.Clone(expected.Environment), maps.Clone(expected.SecretEnvironment)
-	actual.RestoreActivationEnvironment = maps.Clone(expected.RestoreActivationEnvironment)
-	// The plan orders volumes by its own rule; the set is what is governed.
-	byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
-	expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
-	if !reflect.DeepEqual(actual, expected) {
-		return fail(ErrInvalidPlan, path, "Hermes runtime graph differs from the closed "+hermesRelease+" contract")
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: hermesWorkloadModuleID, name: "Hermes", release: hermesRelease,
+		forbidAccelerator: true,
+		components:        []selectedPaaSRuntimeComponent{hermesComponent()},
+	}.validate(components, path)
 }
 
 func hermesWorkload() governedWorkload {

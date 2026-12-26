@@ -542,11 +542,15 @@ func (e Engine) withdrawChanged(ctx context.Context, files *sshFiles, installed 
 	if failed != nil {
 		return nil, nil, fmt.Errorf("a withdrawn SSH access could not be removed, so no CA key is trusted until it is: %w", errors.Join(failed, files.distrust()))
 	}
-	if grants[operateUser] != "" {
-		return grants, nil, nil
+	// The principals are gone, so what is left of either login admits nobody.
+	var pending []string
+	if grants[observeUser] == "" {
+		pending = append(pending, e.withdrawObserveSandbox(ctx, files)...)
 	}
-	// The principal is gone, so what is left of the root side admits nobody.
-	return grants, e.withdrawOperateUnits(ctx, files), nil
+	if grants[operateUser] == "" {
+		pending = append(pending, e.withdrawOperateUnits(ctx, files)...)
+	}
+	return grants, pending, nil
 }
 
 // revokeUserCA removes the CA trust. The keys file is emptied before anything
@@ -576,6 +580,7 @@ func (e Engine) revokeUserCA(ctx context.Context, files *sshFiles) (SSHAccessRes
 		leave("the "+login.name+" grant could not be removed", files.removeInstalled(login.principalPath))
 	}
 	pending = append(pending, e.withdrawOperateUnits(ctx, files)...)
+	pending = append(pending, e.withdrawObserveSandbox(ctx, files)...)
 	installed, err := e.readUserCA()
 	leave("the installed SSH access cannot be read", err)
 	leave("principals could not be removed", files.writePrincipals(installed.principals, nil))

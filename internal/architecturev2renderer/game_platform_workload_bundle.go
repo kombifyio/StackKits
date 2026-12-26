@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"net/url"
 	"reflect"
-	"slices"
-	"sort"
 	"strings"
 )
 
@@ -25,6 +23,11 @@ type gamePlatform struct {
 	// adds the route-derived environment the renderer binds.
 	components  func(origin string) []selectedPaaSRuntimeComponent
 	configFiles func() []selectedPaaSConfigFile
+	// routeEnv, when set, injects route-derived variables directly onto the
+	// validated input components so the rendered bundle keeps the plan's exact
+	// component order and resource fields (used by Pterodactyl).
+	routeEnv          func(componentID, origin string) map[string]string
+	allowAnyResources bool
 }
 
 const (
@@ -181,9 +184,18 @@ func (p gamePlatform) validateUnit(unit RenderUnit, contract RendererContract) (
 	if err != nil {
 		return selectedPaaSWorkloadBundle{}, err
 	}
+	renderedComponents := p.components(origin)
+	if p.routeEnv != nil {
+		for index := range components {
+			for key, value := range p.routeEnv(components[index].ID, origin) {
+				components[index].Environment[key] = value
+			}
+		}
+		renderedComponents = components
+	}
 	bundle := selectedPaaSWorkloadBundle{
 		APIVersion: "stackkit.workload-bundle/v2", Kind: p.kind, SecretRefs: secretRefs,
-		Components: p.components(origin), Route: endpoints[0], DeliveryRoute: deliveryRoute,
+		Components: renderedComponents, Route: endpoints[0], DeliveryRoute: deliveryRoute,
 		ConfigFiles: p.configFiles(), DaemonSocketPath: socketPath,
 	}
 	bundle.Workload.Ref, bundle.Workload.AlternativeRef = "game", p.alternative
@@ -224,50 +236,13 @@ func (p gamePlatform) validatePrivileges(unit RenderUnit, siteRef, nodeRef, path
 // validateComponents compares the graph with the governed one component by
 // component; volumes compare as sets.
 func (p gamePlatform) validateComponents(components []selectedPaaSRuntimeComponent, path, origin string) error {
-	expected := p.components(origin)
-	if len(components) != len(expected) {
-		return fail(ErrInvalidPlan, path, "requires exactly the %d governed %s components", len(expected), p.name)
-	}
-	actual := make(map[string]selectedPaaSRuntimeComponent, len(components))
-	for _, component := range components {
-		actual[component.ID] = component
-	}
-	for _, component := range expected {
-		found, ok := actual[component.ID]
-		if !ok {
-			return fail(ErrInvalidPlan, path, "%s requires its governed component %q", p.name, component.ID)
-		}
-		got, want := normalizedGameComponent(found), normalizedGameComponent(component)
-		if !reflect.DeepEqual(got, want) {
-			return fail(ErrInvalidPlan, path, "%s component %q differs from the governed configuration in %s", p.name, component.ID, firstDifferingField(got, want))
-		}
-	}
-	return nil
-}
-
-// firstDifferingField names the first component field that differs, so a
-// catalog drift is located without printing configuration values.
-func firstDifferingField(got, want selectedPaaSRuntimeComponent) string {
-	gotValue, wantValue := reflect.ValueOf(got), reflect.ValueOf(want)
-	for index := 0; index < gotValue.NumField(); index++ {
-		if !reflect.DeepEqual(gotValue.Field(index).Interface(), wantValue.Field(index).Interface()) {
-			return gotValue.Type().Field(index).Name
-		}
-	}
-	return "an unknown field"
-}
-
-func normalizedGameComponent(component selectedPaaSRuntimeComponent) selectedPaaSRuntimeComponent {
-	component.Volumes = slices.Clone(component.Volumes)
-	sort.Slice(component.Volumes, func(i, j int) bool { return component.Volumes[i].ID < component.Volumes[j].ID })
-	value := reflect.ValueOf(&component).Elem()
-	for index := 0; index < value.NumField(); index++ {
-		field := value.Field(index)
-		if (field.Kind() == reflect.Slice || field.Kind() == reflect.Map) && field.Len() == 0 {
-			field.Set(reflect.Zero(field.Type()))
-		}
-	}
-	return component
+	return governedComponentGraph{
+		moduleID:          p.moduleID,
+		name:              p.name,
+		release:           p.release,
+		components:        p.components(origin),
+		allowAnyResources: p.allowAnyResources,
+	}.validate(components, path)
 }
 
 func (p gamePlatform) validateServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {

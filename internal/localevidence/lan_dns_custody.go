@@ -51,10 +51,17 @@ type LANDNSZoneRecord struct {
 	Address netip.Addr `json:"address"`
 }
 
+// DefaultLANDNSUpstream returns the fallback external DNS forwarders used for
+// non-Full-Local homes whose StackSpec does not name network.dns.servers.
+func DefaultLANDNSUpstream() []string {
+	return []string{"1.1.1.1", "8.8.8.8"}
+}
+
 const (
 	lanDNSZoneMarker      = "# stackkit-homelab-zone"
 	lanDNSCloudMarker     = "# stackkit-cloud-server-names"
 	lanDNSSignInMarker    = "# stackkit-sign-in-names"
+	lanDNSUpstreamMarker  = "# stackkit-upstream-dns"
 	lanDNSFullLocalMarker = "# stackkit-full-local-dns"
 	lanDNSZoneMaxRecords  = 256
 )
@@ -109,14 +116,43 @@ func buildLANDNSRecords(domain string, address netip.Addr, options ...LANDNSOpti
 		} else {
 			zone.WriteString("forward-zone:\n  name: \".\"\n  forward-first: no\n")
 			for _, upstream := range options[0].Upstream {
-				if upstream == address.String() {
+				parsed, err := netip.ParseAddr(upstream)
+				if err != nil {
+					return nil, fmt.Errorf("localevidence: Full Local LAN DNS upstream %q must be a valid IP address", upstream)
+				}
+				if parsed.Unmap() == address.Unmap() {
 					return nil, errors.New("LAN DNS cannot forward to itself")
 				}
-				fmt.Fprintf(&zone, "  forward-addr: %s\n", upstream)
+				fmt.Fprintf(&zone, "  forward-addr: %s\n", parsed.Unmap().String())
 			}
+		}
+	} else if len(options) > 0 && len(options[0].Upstream) > 0 {
+		normalized, err := validLANDNSUpstream(options[0].Upstream, address)
+		if err != nil {
+			return nil, err
+		}
+		zone.WriteString(lanDNSUpstreamMarker + "\n")
+		zone.WriteString("forward-zone:\n  name: \".\"\n  forward-first: yes\n")
+		for _, upstream := range normalized {
+			fmt.Fprintf(&zone, "  forward-addr: %s\n", upstream)
 		}
 	}
 	return []byte(zone.String()), nil
+}
+
+func validLANDNSUpstream(servers []string, self netip.Addr) ([]string, error) {
+	normalized := make([]string, 0, len(servers))
+	for _, server := range servers {
+		parsed, err := netip.ParseAddr(strings.TrimSpace(server))
+		if err != nil || parsed.Zone() != "" || parsed.IsLoopback() || parsed.IsUnspecified() || parsed.IsMulticast() || parsed != parsed.Unmap() {
+			return nil, fmt.Errorf("localevidence: LAN DNS upstream %q must be a valid non-loopback IP address", server)
+		}
+		if parsed == self.Unmap() {
+			return nil, errors.New("LAN DNS cannot forward to itself")
+		}
+		normalized = append(normalized, parsed.String())
+	}
+	return normalized, nil
 }
 
 func writeLANDNSZoneRecords(zone *strings.Builder, records []LANDNSZoneRecord) {
@@ -139,7 +175,7 @@ func lanDNSOptions(raw []byte) LANDNSOptions {
 			continue
 		}
 		switch line {
-		case lanDNSZoneMarker, lanDNSCloudMarker, lanDNSSignInMarker, lanDNSFullLocalMarker:
+		case lanDNSZoneMarker, lanDNSCloudMarker, lanDNSSignInMarker, lanDNSUpstreamMarker, lanDNSFullLocalMarker:
 			section = line
 			options.FullLocal = options.FullLocal || line == lanDNSFullLocalMarker
 			continue
@@ -166,7 +202,7 @@ func lanDNSOptions(raw []byte) LANDNSOptions {
 					options.SignIn = append(options.SignIn, strings.TrimSuffix(fields[0], "."))
 				}
 			}
-		case lanDNSFullLocalMarker:
+		case lanDNSUpstreamMarker, lanDNSFullLocalMarker:
 			if value, ok := strings.CutPrefix(line, "  forward-addr: "); ok {
 				options.Upstream = append(options.Upstream, value)
 			}
@@ -316,6 +352,63 @@ func InstallBasementLANDNSCloudNames(workspaceRoot string, records []LANDNSZoneR
 	return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: after})
 }
 
+// InstallBasementLANDNSUpstream updates the external upstream DNS forwarders
+// of a non-Full-Local Basement home through the owner-signed rewrite path,
+// preserving existing homelab zone, Cloud server, and sign-in records.
+// Full Local custody is never modified here.
+func InstallBasementLANDNSUpstream(workspaceRoot string, upstream []string) (bool, error) {
+	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
+		return false, err
+	}
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return false, err
+	}
+	address, err := parseLANDNSRecords(custody.Domain, raw)
+	if err != nil {
+		return false, err
+	}
+	options := lanDNSOptions(raw)
+	if options.FullLocal {
+		return false, errors.New("signed LAN DNS custody belongs to a Full Local home and cannot be migrated to standard upstream DNS")
+	}
+	normalized, err := validLANDNSUpstream(upstream, address)
+	if err != nil {
+		return false, err
+	}
+	if slices.Equal(options.Upstream, normalized) {
+		return false, nil
+	}
+	options.Upstream = normalized
+	after, err := buildLANDNSRecords(custody.Domain, address, options)
+	if err != nil {
+		return false, err
+	}
+	return rewriteBasementRuntimeFiles(workspaceRoot, lanDNSZoneJournal, map[string][]byte{lanDNSRecordsPath: after})
+}
+
+// EnsureLegacyBasementLANDNSUpstream upgrades a pre-upstream non-Full-Local
+// signed LAN DNS custody (which has neither # stackkit-full-local-dns nor any
+// # stackkit-upstream-dns forwarders) to defaultUpstream. Homes that are Full
+// Local or already declare upstream forwarders are left untouched.
+func EnsureLegacyBasementLANDNSUpstream(workspaceRoot string, defaultUpstream []string) (bool, error) {
+	if err := ReplayBasementRuntimeRewrites(workspaceRoot); err != nil {
+		return false, err
+	}
+	raw, custody, err := readBasementRuntimeFile(workspaceRoot, lanDNSRecordsPath)
+	if err != nil {
+		return false, err
+	}
+	if _, err := parseLANDNSRecords(custody.Domain, raw); err != nil {
+		return false, err
+	}
+	options := lanDNSOptions(raw)
+	if options.FullLocal || len(options.Upstream) > 0 || len(defaultUpstream) == 0 {
+		return false, nil
+	}
+	return InstallBasementLANDNSUpstream(workspaceRoot, defaultUpstream)
+}
+
 // BasementLANDNSSite returns this server's own domain and the LAN address its
 // resolver answers for it, both from verified custody.
 func BasementLANDNSSite(workspaceRoot string) (string, netip.Addr, error) {
@@ -345,7 +438,10 @@ func VerifyBasementLANDNSPolicy(workspace string, expected LANDNSOptions) error 
 		return err
 	}
 	if !bytes.Equal(raw, want) {
-		return errors.New("signed LAN DNS custody differs from canonical Full Local DNS policy")
+		if expected.FullLocal || held.FullLocal {
+			return errors.New("signed LAN DNS custody differs from canonical Full Local DNS policy")
+		}
+		return errors.New("signed LAN DNS custody differs from canonical LAN DNS policy")
 	}
 	return nil
 }

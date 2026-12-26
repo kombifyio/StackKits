@@ -23,6 +23,10 @@ func (coolifyApplicationSetupAdapter) SupportsNativeAction(action string) bool {
 }
 
 func (coolifyApplicationSetupAdapter) WithHTTP(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment, run func(*http.Client, string) error) error {
+	return withCoolifyHTTP(ctx, workspace, deployment, run, true)
+}
+
+func withCoolifyHTTP(ctx context.Context, workspace string, deployment SelectedPaaSWorkloadDeployment, run func(*http.Client, string) error, ensureIdentity bool) error {
 	if deployment.RuntimeAdapter.ID != "coolify" {
 		return errors.New("application setup adapter differs from the selected workload manager")
 	}
@@ -33,5 +37,5 @@ func (coolifyApplicationSetupAdapter) WithHTTP(ctx context.Context, workspace st
 	if state.Deployment.ExternalID == "" {
 		return errors.New("Coolify setup requires the signed service identity")
 	}
-	return o.prepared.withRuntimeProjectHTTP(ctx, deployment, run, true, state.Deployment.ExternalID)
+	return o.prepared.withRuntimeProjectHTTP(ctx, deployment, run, ensureIdentity, state.Deployment.ExternalID)
 }

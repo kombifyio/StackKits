@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -155,30 +156,9 @@ func (v *HomeVerifier) IssueHomeAppOIDCSession(caller HomeAuthentication, req Ho
 	if homeJoined(v.root) || !slices.Contains(appOIDCHosts, req.Host) || !ValidHomeDeviceName(req.Name) {
 		return "", HomeAppOIDCSession{}, ErrHomeNoticeNotFound
 	}
-	issuer, verified, err := v.verifyAppOIDCAssertion(caller, req, now)
+	secret, session, err := v.newHomeAppOIDCSession(caller, req, now)
 	if err != nil {
 		return "", HomeAppOIDCSession{}, err
-	}
-	secret, err := newHomeAppOIDCSecret()
-	if err != nil {
-		return "", HomeAppOIDCSession{}, err
-	}
-	id, err := homeRandomID()
-	if err != nil {
-		return "", HomeAppOIDCSession{}, err
-	}
-	created := now.Truncate(time.Second)
-	session := HomeAppOIDCSession{
-		ID:           id,
-		Host:         req.Host,
-		Name:         req.Name,
-		Account:      caller.Subject,
-		Device:       caller.Device,
-		OIDCIssuer:   issuer,
-		OIDCClientID: HomeDeviceClientID,
-		OIDCAuthTime: verified.Truncate(time.Second),
-		CreatedAt:    created,
-		ExpiresAt:    created.Add(HomeAppOIDCSessionLifetime),
 	}
 	err = updateHomeAppOIDCSessions(v.root, func(sessions *homeAppOIDCSessions) error {
 		kept, perDevice := sessions.Sessions[:0], 0
@@ -203,7 +183,39 @@ func (v *HomeVerifier) IssueHomeAppOIDCSession(caller HomeAuthentication, req Ho
 	return secret, session, nil
 }
 
-func (v *HomeVerifier) verifyAppOIDCAssertion(caller HomeAuthentication, req HomeAppOIDCSessionRequest, now time.Time) (string, time.Time, error) {
+// newHomeAppOIDCSession makes a session for a fresh passkey sign-in bound to
+// the caller's device and the host. The caller of it records the session.
+func (v *HomeVerifier) newHomeAppOIDCSession(caller HomeAuthentication, req HomeAppOIDCSessionRequest, now time.Time) (string, HomeAppOIDCSession, error) {
+	issuer, verified, err := v.verifyAppAssertion(caller, req, HomeAppOIDCSessionNonce(caller.Device, req.Host, req.JTI), now)
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	secret, err := newHomeAppOIDCSecret()
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	id, err := homeRandomID()
+	if err != nil {
+		return "", HomeAppOIDCSession{}, err
+	}
+	created := now.Truncate(time.Second)
+	return secret, HomeAppOIDCSession{
+		ID:           id,
+		Host:         req.Host,
+		Name:         req.Name,
+		Account:      caller.Subject,
+		Device:       caller.Device,
+		OIDCIssuer:   issuer,
+		OIDCClientID: HomeDeviceClientID,
+		OIDCAuthTime: verified.Truncate(time.Second),
+		CreatedAt:    created,
+		ExpiresAt:    created.Add(HomeAppOIDCSessionLifetime),
+	}, nil
+}
+
+// verifyAppAssertion admits the passkey sign-in of req once: fresh, by the
+// caller, on an active device and with the nonce of what it was asked for.
+func (v *HomeVerifier) verifyAppAssertion(caller HomeAuthentication, req HomeAppOIDCSessionRequest, nonce string, now time.Time) (string, time.Time, error) {
 	if caller.Subject == "" || caller.Device == "" || !validHomeAppOIDCJTI(req.JTI) || strings.TrimSpace(req.IDToken) == "" {
 		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
 	}
@@ -215,7 +227,6 @@ func (v *HomeVerifier) verifyAppOIDCAssertion(caller HomeAuthentication, req Hom
 	if err != nil || authority.SiteRef != trust.HomeSiteRef {
 		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
 	}
-	nonce := HomeAppOIDCSessionNonce(caller.Device, req.Host, req.JTI)
 	claims, err := verifyHomePasskeyIDToken(req.IDToken, trust, HomeDeviceClientID, nonce, now)
 	if err != nil || claims.Subject != caller.Subject || claims.IssuedAt == nil {
 		return "", time.Time{}, ErrHomeAppOIDCAssertionInvalid
@@ -240,7 +251,8 @@ func (v *HomeVerifier) verifyAppOIDCAssertion(caller HomeAuthentication, req Hom
 }
 
 // ListHomeAppOIDCSessions returns the actor's device-bound app OIDC sessions
-// (the Owner's devices see all).
+// (the Owner's devices see all), those for applications on joined servers
+// included.
 func ListHomeAppOIDCSessions(root string, actor HomeActor) ([]HomeAppOIDCSession, error) {
 	sessions, err := loadHomeAppOIDCSessions(root)
 	if err != nil {
@@ -252,12 +264,28 @@ func ListHomeAppOIDCSessions(root string, actor HomeActor) ([]HomeAppOIDCSession
 			result = append(result, record.HomeAppOIDCSession)
 		}
 	}
+	joined, err := loadHomeJoinedAppAddresses(root)
+	if err != nil {
+		slog.Warn("the personal addresses on joined servers are unreadable and not listed", "error", err)
+	}
+	for _, record := range joined.Addresses {
+		if actor.Owner || record.Account == actor.Account {
+			result = append(result, record.HomeAppOIDCSession)
+		}
+	}
 	return result, nil
 }
 
 // RevokeHomeAppOIDCSession revokes one app OIDC session of the actor's account
 // (Owner: any).
 func RevokeHomeAppOIDCSession(root, id string, actor HomeActor, now time.Time) error {
+	mine := func(record homeJoinedAppAddress) bool {
+		return record.ID == id && (actor.Owner || record.Account == actor.Account)
+	}
+	if joined, err := loadHomeJoinedAppAddresses(root); err == nil && slices.ContainsFunc(joined.Addresses, mine) {
+		_, err := endHomeJoinedAppAddresses(root, now, mine)
+		return err
+	}
 	return updateHomeAppOIDCSessions(root, func(sessions *homeAppOIDCSessions) error {
 		for index := range sessions.Sessions {
 			record := &sessions.Sessions[index]
@@ -288,15 +316,20 @@ func revokeHomeAppOIDCSessionsOfDevices(root string, devices []string, now time.
 		}
 		return nil
 	})
-	return revoked, err
+	joined, joinedErr := endHomeJoinedAppAddresses(root, now, func(record homeJoinedAppAddress) bool { return slices.Contains(devices, record.Device) })
+	return revoked + joined, errors.Join(err, joinedErr)
 }
 
 // VerifyHomeAppOIDCSession admits a credential only for its bound host, before
 // expiry, unrevoked, and while its enrolled device remains active for its
-// Homelab account. The use renews both the session and its device's entry.
+// Homelab account. The use renews both the session and its device's entry. A
+// joined server knows only the addresses of its own applications.
 func (v *HomeVerifier) VerifyHomeAppOIDCSession(secret, host string) (HomeAppOIDCSession, error) {
-	if homeJoined(v.root) || !strings.HasPrefix(secret, homeAppOIDCPrefix) || len(secret) > 128 {
+	if !strings.HasPrefix(secret, homeAppOIDCPrefix) || len(secret) > 128 {
 		return HomeAppOIDCSession{}, ErrHomeAccessDenied
+	}
+	if v.answersAsJoined() {
+		return v.verifyHomeJoinedAppAddress(secret, host)
 	}
 	now := v.now().UTC()
 	sessions, err := cachedHomeAppOIDCSessions(v.root, now)
@@ -332,15 +365,7 @@ func (v *HomeVerifier) renewHomeAppOIDCSession(session HomeAppOIDCSession, now t
 		homeAppOIDCRenewals.Store(key, tried)
 		return
 	}
-	err := updateHomeDeviceRegistry(v.root, func(registry *homeDeviceRegistry) error {
-		for index := range registry.Devices {
-			if device := &registry.Devices[index]; device.ID == session.Device && device.AccountSubject == session.Account && device.Active(now) {
-				device.LastUsedAt = now
-				return nil
-			}
-		}
-		return ErrHomeAccessDenied
-	})
+	err := touchHomeDevice(v.root, session.Device, session.Account, now)
 	if err == nil {
 		err = updateHomeAppOIDCSessions(v.root, func(sessions *homeAppOIDCSessions) error {
 			for index := range sessions.Sessions {
@@ -357,6 +382,20 @@ func (v *HomeVerifier) renewHomeAppOIDCSession(session HomeAppOIDCSession, now t
 	}
 }
 
+// touchHomeDevice records a use of an active device, which keeps its entry from
+// lapsing.
+func touchHomeDevice(root, id, account string, now time.Time) error {
+	return updateHomeDeviceRegistry(root, func(registry *homeDeviceRegistry) error {
+		for index := range registry.Devices {
+			if device := &registry.Devices[index]; device.ID == id && device.AccountSubject == account && device.Active(now) {
+				device.LastUsedAt = now
+				return nil
+			}
+		}
+		return ErrHomeAccessDenied
+	})
+}
+
 // registerHomeAppOIDCSessionRoutes mounts the device-authenticated app OIDC
 // session routes on the Hub.
 func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHosts, appAddressHosts []string) {
@@ -367,7 +406,12 @@ func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHo
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 			return
 		}
-		writeHomeIdentityJSON(w, http.StatusOK, map[string]any{"sessions": sessions, "hosts": hosts})
+		answer := map[string]any{"sessions": sessions, "hosts": hosts}
+		// The Hub shows the host of an application on another server.
+		if joined := homeJoinedAppAddressIDs(root, actor); len(joined) != 0 {
+			answer["joined"] = joined
+		}
+		writeHomeIdentityJSON(w, http.StatusOK, answer)
 	}))
 	mux.Handle("POST "+HomeAppOIDCSessionsPath, homeDeviceAuthenticated(root, func(w http.ResponseWriter, r *http.Request, verifier *HomeVerifier, caller HomeAuthentication, _ HomeActor) {
 		var body HomeAppOIDCSessionRequest
@@ -375,7 +419,14 @@ func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHo
 			denyHomeIdentity(w, http.StatusBadRequest, "invalid_request", false)
 			return
 		}
-		secret, session, err := verifier.IssueHomeAppOIDCSession(caller, body, hosts)
+		issue := func() (string, HomeAppOIDCSession, error) {
+			return verifier.IssueHomeAppOIDCSession(caller, body, hosts)
+		}
+		joined := !slices.Contains(hosts, body.Host)
+		if joined {
+			issue = func() (string, HomeAppOIDCSession, error) { return verifier.issueHomeJoinedAppAddress(caller, body) }
+		}
+		secret, session, err := issue()
 		switch {
 		case errors.Is(err, ErrHomeAppOIDCAssertionInvalid):
 			denyHomeIdentity(w, http.StatusUnauthorized, "user_verification_required", false)
@@ -389,8 +440,11 @@ func registerHomeAppOIDCSessionRoutes(mux *http.ServeMux, root string, appOIDCHo
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "registry_unavailable", true)
 		default:
 			answer := map[string]any{"session": session, "secret": secret, "header": HomeAppOIDCHeader}
-			if slices.Contains(appAddressHosts, session.Host) {
+			if joined || slices.Contains(appAddressHosts, session.Host) {
 				answer["address"] = "https://" + session.Host + accessgatetable.AppAddressPrefix + secret
+			}
+			if joined {
+				answer["startsWithinSeconds"] = int(homeJoinedAppAddressStart / time.Second)
 			}
 			writeHomeIdentityJSON(w, http.StatusCreated, answer)
 		}
@@ -437,19 +491,29 @@ func updateHomeAppOIDCSessions(root string, mutate func(*homeAppOIDCSessions) er
 
 func loadHomeAppOIDCSessions(root string) (homeAppOIDCSessions, error) {
 	sessions := homeAppOIDCSessions{Schema: homeAppOIDCSessionsSchema, Sessions: []homeAppOIDCSessionRecord{}}
-	raw, err := readHomePrivate(root, homeAppOIDCSessionsFile, homeAppOIDCSessionsMaxSize)
+	err := readHomeRecords(root, homeAppOIDCSessionsFile, homeAppOIDCSessionsMaxSize, &sessions)
+	if err == nil && sessions.Schema != homeAppOIDCSessionsSchema {
+		err = errors.New("identity: unreadable app OIDC sessions")
+	}
+	return sessions, err
+}
+
+// readHomeRecords decodes one custody file strictly into records, which stay as
+// they are when there is no such file yet.
+func readHomeRecords(root, file string, limit int64, records any) error {
+	raw, err := readHomePrivate(root, file, limit)
 	if errors.Is(err, fs.ErrNotExist) {
-		return sessions, nil
+		return nil
 	}
 	if err != nil {
-		return sessions, err
+		return err
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&sessions) != nil || decoder.Decode(new(any)) != io.EOF || sessions.Schema != homeAppOIDCSessionsSchema {
-		return sessions, errors.New("identity: unreadable app OIDC sessions")
+	if decoder.Decode(records) != nil || decoder.Decode(new(any)) != io.EOF {
+		return fmt.Errorf("identity: unreadable %s", filepath.Base(file))
 	}
-	return sessions, nil
+	return nil
 }
 
 type homeAppOIDCSessionsCache struct {

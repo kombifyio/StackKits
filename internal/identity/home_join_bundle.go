@@ -142,8 +142,10 @@ func InstallHomeJoin(root string, bundle HomeTrustBundle, now time.Time) error {
 	if err := writeHomePrivate(root, homeJoinedTrustPath, raw, false); err != nil {
 		return err
 	}
-	if err := removeHomePrivate(root, homeJoinRequestPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for _, path := range []string{homeJoinRequestPath, homeJoinEarlierKeyPath} {
+		if err := removeHomePrivate(root, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	invalidateHomeVerifier(root)
 	return nil
@@ -324,7 +326,7 @@ func LeaveHomeJoin(root string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	for _, path := range []string{homeJoinedTrustPath, homeJoinedStateFile, homeAccountGroupsPath, homeJoinRequestPath} {
+	for _, path := range []string{homeJoinedTrustPath, homeJoinedStateFile, homeJoinedStateAgeFile, homeAccountGroupsPath, homeJoinRequestPath} {
 		if err := removeHomePrivate(root, path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}

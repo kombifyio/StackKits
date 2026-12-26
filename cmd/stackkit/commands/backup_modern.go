@@ -33,7 +33,7 @@ const (
 	modernCloudBackupMessage = reasonModernCloudBackupNotAvailable + ": this Cloud server of a Modern Homelab is not backed up yet; " +
 		"the data of its applications is not protected, and the backup of the Home server does not cover it"
 	modernLifecycleMessage = reasonModernLifecycleUnsupported + ": on the Home server of a Modern Homelab this command does not run yet; " +
-		"backup and stackkit verify do"
+		"application setup (`stackkit setup`, `stackkit retry-appsetup`), `stackkit backup` and `stackkit verify` do"
 )
 
 var errModernLifecycleUnsupported = errors.New(modernLifecycleMessage)
@@ -293,7 +293,7 @@ func verifyArchitectureV2LocalBackupState(
 
 // modernLocalLifecycleRefusal names the server a refused lifecycle command of
 // a Modern Homelab runs on: the Cloud member has no local owner binding, the
-// Home server runs only backup and Verify through it yet.
+// Home server runs only application setup, backup and Verify through it yet.
 func modernLocalLifecycleRefusal(workspaceRoot string) error {
 	if architectureV2WorkspaceIsMember(workspaceRoot) {
 		return errors.New("the joined Cloud core has no local owner binding; verify its node with stackkit verify")

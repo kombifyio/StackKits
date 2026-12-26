@@ -38,6 +38,8 @@ type migrateCLIOptions struct {
 	force                bool
 	bootstrapLevel       bool
 	adminConsolePolicies bool
+	toV2Alpha2           bool
+	dryRun               bool
 	inPlace              bool
 }
 
@@ -170,7 +172,13 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
   stackkit migrate stack-spec.yaml --admin-console-policies --in-place
 
   # Replace the spec in place after a backup snapshot, then generate and apply
-  stackkit migrate stack-spec.yaml --bootstrap-level --in-place`,
+  stackkit migrate stack-spec.yaml --bootstrap-level --in-place
+
+  # Preview a stackkit/v2alpha1 to stackkit/v2alpha2 migration without writing
+  stackkit migrate stack-spec.yaml --to-v2alpha2 --dry-run
+
+  # Migrate a stackkit/v2alpha1 spec in place after a backup snapshot and equivalence proof
+  stackkit migrate stack-spec.yaml --to-v2alpha2 --in-place`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMigrate(cmd, args, options, getWorkDir())
@@ -185,7 +193,9 @@ Context maps legacy locality and Pi hardware only; it never selects a Kit.`,
 	cmd.Flags().BoolVar(&options.force, "force", false, "Atomically replace an existing migration result output; canonical StackSpec output requires a new path")
 	cmd.Flags().BoolVar(&options.bootstrapLevel, "bootstrap-level", false, "Cut a StackSpec v2 over to the required install.bootstrapLevel: bare or applicationDefault manual become clean; on-demand, automatic or omitted become identity (source upgrade_migrated). Access policies of Cloud Kit sign-in routes that the owner opted in move from privilege identity to sign-in")
 	cmd.Flags().BoolVar(&options.adminConsolePolicies, "admin-console-policies", false, "Move pre-change Marketplace (Coolify), Runtipi and Dokploy initial access policies from privilege user to admin")
-	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level or --admin-console-policies: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
+	cmd.Flags().BoolVar(&options.toV2Alpha2, "to-v2alpha2", false, "Convert a stored stackkit/v2alpha1 StackSpec to canonical stackkit/v2alpha2 after verifying CUE validation and normalized plan equivalence")
+	cmd.Flags().BoolVar(&options.dryRun, "dry-run", false, "With --to-v2alpha2: run full validation and plan-equivalence verification and print the result without modifying disk")
+	cmd.Flags().BoolVar(&options.inPlace, "in-place", false, "With --bootstrap-level, --admin-console-policies, or --to-v2alpha2: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock")
 	return cmd
 }
 
@@ -201,6 +211,9 @@ func runMigrate(cmd *cobra.Command, args []string, options *migrateCLIOptions, w
 	}
 	if options.adminConsolePolicies {
 		return runMigrateAdminConsolePolicies(cmd, args, options, wd)
+	}
+	if options.toV2Alpha2 {
+		return runMigrateToV2Alpha2(cmd, args, options, wd)
 	}
 	if !migrationNeedsOutputSession(options.outputPath, options.specOutput) {
 		return runMigrateLocked(cmd, args, options, wd)
@@ -603,7 +616,8 @@ func (s *migrationOutputSession) existingMigrationResult(relative string) (bool,
 	if err := yaml.Unmarshal(data, &identity); err != nil {
 		return false, nil
 	}
-	return identity.APIVersion == migrationResultAPIVersion && identity.Kind == migrationResultKind, nil
+	return (identity.APIVersion == migrationResultAPIVersion && identity.Kind == migrationResultKind) ||
+		(identity.APIVersion == v2Alpha2MigrationAPIVersion && identity.Kind == v2Alpha2MigrationKind), nil
 }
 
 func (s *migrationOutputSession) portableTarget(target string) string {

@@ -1,5 +1,5 @@
 {
-  "contentDigest": "sha256:1e937d7f3f1869d8eeb047cb392d47b7fb70de3d140604c8b62f2adf13824de8",
+  "contentDigest": "sha256:8992bf229c6133adc60f43ff1c1c7cbbd8e98715365aaa540d0a50e58ae0e43e",
   "platformCatalog": {
     "apiVersion": "stackkits-platform-catalog/v1",
     "entries": {
@@ -2694,7 +2694,7 @@
             "alternativeRef": "workbench-host",
             "id": "workbench-host",
             "name": "T3 Code / Workbench host",
-            "note": "Pinned headless Workbench Cloud Linux host (`t3 serve`)",
+            "note": "Pinned headless Workbench Cloud Linux host (`kombify serve`)",
             "realization": "install",
             "workloadRef": "dev-workbench"
           },

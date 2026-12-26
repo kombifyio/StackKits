@@ -148,6 +148,9 @@ func (o *osStandaloneComposeWorkloadOperations) renderOwnApplication(
 // RenderOwnApplication uses the catalog Compose renderer without reading
 // custody, creating files, resolving a tag or contacting Docker.
 func RenderOwnApplication(b ownapplication.Bundle) ([]byte, error) {
+	if err := ownApplicationLocalBuildAdmitted(b); err != nil {
+		return nil, err
+	}
 	raw, err := json.Marshal(b)
 	if err != nil {
 		return nil, err
@@ -174,8 +177,12 @@ func NewOwnApplicationRuntime(workspace string) (*OwnApplicationRuntime, error) 
 	}
 	return &OwnApplicationRuntime{ops: ops.(*osStandaloneComposeWorkloadOperations)}, nil
 }
+
+// ownLocalImageIDFormat observes the immutable local image ID of a local build.
+const ownLocalImageIDFormat = "{{json .Id}}"
+
 func validOwnApplicationImageQuery(args []string) bool {
-	return len(args) == 5 && args[0] == "image" && args[1] == "inspect" && args[2] == "--format" && args[3] == "{{json .Config}}" && ownLocalImageID(args[4])
+	return len(args) == 5 && args[0] == "image" && args[1] == "inspect" && args[2] == "--format" && (args[3] == "{{json .Config}}" || args[3] == ownLocalImageIDFormat) && ownLocalImageID(args[4])
 }
 func ownLocalImageID(s string) bool {
 	return len(s) == 71 && strings.HasPrefix(s, "sha256:") && strings.Trim(s[7:], "0123456789abcdef") == ""
@@ -230,6 +237,9 @@ func ownApplicationServiceNames(bundle architecturev2renderer.ApplicationDeliver
 }
 func (r *OwnApplicationRuntime) Apply(ctx context.Context, b ownapplication.Bundle) error {
 	if err := ownApplicationImagesAdmitted(b); err != nil {
+		return err
+	}
+	if err := ownApplicationLocalBuildAdmitted(b); err != nil {
 		return err
 	}
 	d, err := OwnApplicationDeployment(b)

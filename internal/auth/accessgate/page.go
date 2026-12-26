@@ -32,9 +32,10 @@ func (g *Gate) hubURL() (string, bool) {
 	return location, err == nil && validLaunchURL(location)
 }
 
-// hubFrontDoor is where a refused navigation to the bare Hub host goes: the
-// Hub itself, when this listener serves it. A person types or keeps the name
-// without its path.
+// hubFrontDoor is where a browser navigation to the bare Hub host goes: the
+// Hub itself (/device/), when this listener serves it. A person types or keeps
+// the bare host name without its path and expects their home's apps directly,
+// not the bare fallback page.
 func (g *Gate) hubFrontDoor(listener, rawHost, rawURI string) (string, bool) {
 	location, ok := g.hubURL()
 	if !ok {
@@ -64,12 +65,14 @@ func denialPageKind(reason Reason) string {
 		return "access"
 	case ReasonDeviceWaits:
 		return "waiting"
-	case ReasonGroupMembershipUnverified, ReasonAnonymousRateLimited, ReasonDeviceVerifierUnavailable:
+	case ReasonGroupMembershipUnverified, ReasonAnonymousRateLimited, ReasonDeviceVerifierUnavailable, ReasonAppRateLimited, ReasonAppTokenUnchecked:
 		return "wait"
 	case ReasonRemoteProofRequired, ReasonDeviceProofRequired, ReasonDeviceProofUnverified, ReasonBrowserSessionsUnavailable,
 		ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite, ReasonLaunchMalformed, ReasonLaunchStateMismatch, ReasonLaunchRefused,
 		ReasonPrincipalInvalid, ReasonPrincipalExpired, ReasonAppPassRefused, ReasonAppOIDCSessionRefused:
 		return "connect"
+	case ReasonAppSignInClosed:
+		return "sign-in"
 	default:
 		return "nothing"
 	}
@@ -125,6 +128,15 @@ var denialPageTexts = map[string]map[string]denialPageText{
 		"ar": {"لحظة واحدة", "يجري التحقق من وصولك. تُعاد هذه الصفحة تلقائيًا."},
 		"hi": {"एक क्षण", "आपकी पहुँच जाँची जा रही है। यह पेज अपने आप फिर से लोड होगा।"},
 		"zh": {"请稍候", "正在检查你的访问权限。此页面会自动重新加载。"},
+	},
+	"sign-in": {
+		"en": {"Signing in is closed", "Choose Phone app in the Hub and confirm with your passkey. Then you have 15 minutes to sign in here."},
+		"de": {"Die Anmeldung ist geschlossen", "Wähle im Hub „Handy-App“ und bestätige mit deinem Passkey. Danach kannst du dich hier 15 Minuten lang anmelden."},
+		"fr": {"Impossible de vous connecter pour le moment", "Choisissez « Application mobile » dans le Hub et confirmez avec votre clé d’accès. Vous avez ensuite 15 minutes pour vous connecter ici."},
+		"es": {"El inicio de sesión está cerrado", "Elige «App del móvil» en el Hub y confirma con tu clave de acceso. Después tienes 15 minutos para iniciar sesión aquí."},
+		"ar": {"تسجيل الدخول مغلق", "اختر «تطبيق الهاتف» في Hub وأكّد بمفتاح المرور. بعدها لديك 15 دقيقة لتسجيل الدخول هنا."},
+		"hi": {"साइन-इन बंद है", "Hub में “फ़ोन ऐप” चुनें और अपनी पासकी से पुष्टि करें। फिर यहाँ साइन इन करने के लिए आपके पास 15 मिनट हैं।"},
+		"zh": {"登录已关闭", "请在 Hub 中选择“手机应用”并用通行密钥确认。之后你有 15 分钟在此登录。"},
 	},
 	"nothing": {
 		"en": {"Nothing opens at this address", "The Hub shows the apps of your homelab that you can open."},

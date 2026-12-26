@@ -1,7 +1,5 @@
 package architecturev2renderer
 
-import "reflect"
-
 const (
 	activepiecesWorkloadModuleID = "stackkits-activepieces-runtime"
 	activepiecesWorkloadRef      = "automation-workflows"
@@ -49,52 +47,30 @@ func activepiecesExpectedEnvironment(frontendURL string) map[string]string {
 }
 
 func validateActivepiecesRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 3 {
-		return fail(ErrInvalidPlan, path, "requires activepieces, PostgreSQL and Valkey")
-	}
-	seen := map[string]bool{}
-	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || len(c.OwnerEnvironment) != 0 ||
-			!exactStringList(c.NetworkRefs, []string{"activepieces-internal"}) || c.HomeIdentityAccess != nil || c.PocketIDClient != nil ||
-			len(c.RestoreActivationEnvironment) != 0 {
-			return fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
-		}
-		seen[c.ID] = true
-		switch c.ID {
-		case "activepieces":
-			if c.Role != "application" || !c.Egress || c.Image.Ref != activepiecesImageRef || c.Image.Digest != activepiecesImageDigest ||
-				!exactStringList(c.DependsOn, []string{"activepieces-postgres", "activepieces-valkey"}) ||
-				!exactStringList(c.Entrypoint, []string{"/bin/sh", "-ec"}) ||
-				!exactStringList(c.Command, []string{activepiecesEntrypointCommand}) ||
-				!reflect.DeepEqual(c.Environment, activepiecesExpectedEnvironment("")) ||
-				len(c.SecretEnvironment) != 0 ||
-				!reflect.DeepEqual(c.SecretFiles, activepiecesSecretFiles) ||
-				c.Health.Kind != "http" || c.Health.Path != "/api/v1/health" || c.Health.Port != activepiecesHTTPPort || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "data", "/root/.activepieces", true) {
-				return fail(ErrInvalidPlan, path, "activepieces image, sandbox, secret files, telemetry, database or persistence differs")
-			}
-		case "activepieces-postgres":
-			if c.Role != "database" || c.Egress || c.Image.Ref != activepiecesPostgresImageRef || c.Image.Digest != activepiecesPostgresImageDigest ||
-				len(c.DependsOn) != 0 || len(c.Entrypoint) != 0 || len(c.Command) != 0 || len(c.SecretEnvironment) != 0 ||
-				!reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "activepieces", "POSTGRES_USER": "activepieces"}) ||
-				!reflect.DeepEqual(c.SecretFiles, activepiecesPostgresSecretFiles) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "activepieces", "-d", "activepieces"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql", true) {
-				return fail(ErrInvalidPlan, path, "PostgreSQL image, credentials or persistent data differs")
-			}
-		case "activepieces-valkey":
-			if c.Role != "cache" || c.Egress || c.Image.Ref != activepiecesValkeyImageRef || c.Image.Digest != activepiecesValkeyImageDigest ||
-				len(c.DependsOn) != 0 || len(c.Entrypoint) != 0 || !exactStringList(c.Command, []string{"valkey-server"}) ||
-				len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 || len(c.SecretFiles) != 0 ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"valkey-cli", "ping"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "cache", "/data", false) {
-				return fail(ErrInvalidPlan, path, "Valkey image, command or cache volume differs")
-			}
-		default:
-			return fail(ErrInvalidPlan, path, "unknown activepieces component")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: activepiecesWorkloadModuleID, name: "Activepieces", release: activepiecesRelease,
+		allowAnyResources: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "activepieces", Role: "application", Lifecycle: "daemon", Egress: true,
+				Image:       selectedPaaSRuntimeImage{Ref: activepiecesImageRef, Digest: activepiecesImageDigest},
+				DependsOn:   []string{"activepieces-postgres", "activepieces-valkey"},
+				NetworkRefs: []string{"activepieces-internal"},
+				Entrypoint:  []string{"/bin/sh", "-ec"},
+				Command:     []string{activepiecesEntrypointCommand},
+				Environment: activepiecesExpectedEnvironment(""),
+				SecretFiles: activepiecesSecretFiles,
+				Volumes:     []selectedPaaSRuntimeVolume{governedVolume("data", "/root/.activepieces", true)},
+				Health:      selectedPaaSRuntimeHealth{Kind: "http", Path: "/api/v1/health", Port: activepiecesHTTPPort},
+			},
+			governedPostgresComponent(postgresSidecarSpec{
+				id: "activepieces-postgres", network: "activepieces-internal",
+				imageRef: activepiecesPostgresImageRef, imageDigest: activepiecesPostgresImageDigest,
+				db: "activepieces", user: "activepieces", secretFiles: activepiecesPostgresSecretFiles,
+			}),
+			governedValkeyComponent("activepieces-valkey", "activepieces-internal", activepiecesValkeyImageRef, activepiecesValkeyImageDigest, nil),
+		},
+	}.validate(components, path)
 }
 
 func activepiecesWorkload() governedWorkload {

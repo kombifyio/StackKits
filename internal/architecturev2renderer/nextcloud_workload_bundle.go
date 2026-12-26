@@ -11,60 +11,38 @@ import (
 const nextcloudWorkloadRendererSchema = `stackkit.workload-bundle/v2|NextcloudWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|companions:workload-companion-list-v1|overwrite-cli-url:route-origin|provider-lifecycle:not-owned|components:nextcloud,postgres,valkey|health:http-status-80|secret-material:not-included|upstream-cron:5m|identity:pocketid-oidc-native|ingress-auth:native|oidc-login:3.4.0+pkce-s256|php:home-ca-curl|startup:healthy-postgres-tcp-valkey`
 
 func validateNextcloudRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 3 {
-		return fail(ErrInvalidPlan, path, "requires Nextcloud, PostgreSQL and Valkey")
-	}
-	seen := map[string]bool{}
-	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || (c.ID != "nextcloud" && len(c.Entrypoint) != 0) || len(c.OwnerEnvironment) != 0 || !exactStringList(c.NetworkRefs, []string{"nextcloud-internal"}) {
-			return fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
-		}
-		seen[c.ID] = true
-		if c.ID != "nextcloud" && (c.HomeIdentityAccess != nil || c.PocketIDClient != nil) {
-			return fail(ErrInvalidPlan, path, "only the Nextcloud application signs in through Pocket ID")
-		}
-		switch c.ID {
-		case "nextcloud":
-			expected := map[string]string{
-				"POSTGRES_HOST": "nextcloud-postgres", "POSTGRES_DB": "nextcloud", "POSTGRES_USER": "nextcloud",
-				"REDIS_HOST": "nextcloud-valkey", "NEXTCLOUD_ADMIN_USER": "owner", "OVERWRITEPROTOCOL": "https",
-				"TRUSTED_PROXIES": "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16",
-			}
-			envMatches := reflect.DeepEqual(c.Environment, expected)
-			if c.Role != "application" || !exactStringList(c.Entrypoint, []string{"/bin/sh", "-ec", nextcloudStartup}) || len(c.Command) != 0 || c.Image.Ref != nextcloudImageRef || c.Image.Digest != nextcloudImageDigest ||
-				!exactStringList(c.DependsOn, []string{"nextcloud-postgres", "nextcloud-valkey"}) || !envMatches ||
-				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password", "NEXTCLOUD_ADMIN_PASSWORD": "owner-password"}) ||
-				c.Health.Kind != "http" || c.Health.Path != "/status.php" || c.Health.Port != 80 || len(c.Health.Command) != 0 ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "html", "/var/www/html", true) {
-				return fail(ErrInvalidPlan, path, "Nextcloud image, owner bootstrap, database, domain or persistence differs")
-			}
-			if !reflect.DeepEqual(c.HomeIdentityAccess, nextcloudHomeIdentityAccess) || !reflect.DeepEqual(c.PocketIDClient, nextcloudPocketIDClient) {
-				return fail(ErrInvalidPlan, path, "Nextcloud Pocket ID sign-in differs from the closed contract")
-			}
-		case "nextcloud-postgres":
-			if c.Role != "database" || len(c.Command) != 0 || c.Image.Ref != nextcloudPostgresImageRef || c.Image.Digest != nextcloudPostgresImageDigest || len(c.DependsOn) != 0 ||
-				!reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "nextcloud", "POSTGRES_USER": "nextcloud"}) ||
-				!reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password"}) ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-h", "127.0.0.1", "-U", "nextcloud", "-d", "nextcloud"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql", true) {
-				return fail(ErrInvalidPlan, path, "PostgreSQL image, credentials or persistent data differs")
-			}
-		case "nextcloud-valkey":
-			if c.Role != "cache" || c.Image.Ref != nextcloudValkeyImageRef || c.Image.Digest != nextcloudValkeyImageDigest || len(c.DependsOn) != 0 ||
-				!exactStringList(c.Command, []string{"valkey-server"}) || len(c.Environment) != 0 || len(c.SecretEnvironment) != 0 ||
-				c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"valkey-cli", "ping"}) ||
-				len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "cache", "/data", false) {
-				return fail(ErrInvalidPlan, path, "Valkey cache contract differs")
-			}
-		default:
-			return fail(ErrInvalidPlan, path, "unknown Nextcloud component")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: nextcloudWorkloadModuleID, name: "Nextcloud", release: nextcloudRelease,
+		allowAnyResources: true, ignoreCompanionDecls: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "nextcloud", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: nextcloudImageRef, Digest: nextcloudImageDigest},
+				DependsOn:   []string{"nextcloud-postgres", "nextcloud-valkey"},
+				NetworkRefs: []string{"nextcloud-internal"},
+				Entrypoint:  []string{"/bin/sh", "-ec", nextcloudStartup},
+				Environment: map[string]string{
+					"POSTGRES_HOST": "nextcloud-postgres", "POSTGRES_DB": "nextcloud", "POSTGRES_USER": "nextcloud",
+					"REDIS_HOST": "nextcloud-valkey", "NEXTCLOUD_ADMIN_USER": "owner", "OVERWRITEPROTOCOL": "https",
+					"TRUSTED_PROXIES": "10.0.0.0/8 172.16.0.0/12 192.168.0.0/16",
+				},
+				SecretEnvironment:  map[string]string{"POSTGRES_PASSWORD": "database-password", "NEXTCLOUD_ADMIN_PASSWORD": "owner-password"},
+				Volumes:            []selectedPaaSRuntimeVolume{governedVolume("html", "/var/www/html", true)},
+				Health:             selectedPaaSRuntimeHealth{Kind: "http", Path: "/status.php", Port: 80},
+				HomeIdentityAccess: nextcloudHomeIdentityAccess,
+				PocketIDClient:     nextcloudPocketIDClient,
+			},
+			governedPostgresComponent(postgresSidecarSpec{
+				id: "nextcloud-postgres", network: "nextcloud-internal",
+				imageRef: nextcloudPostgresImageRef, imageDigest: nextcloudPostgresImageDigest,
+				db: "nextcloud", user: "nextcloud",
+				healthCommand: []string{"pg_isready", "-h", "127.0.0.1", "-U", "nextcloud", "-d", "nextcloud"},
+			}),
+			governedValkeyComponent("nextcloud-valkey", "nextcloud-internal", nextcloudValkeyImageRef, nextcloudValkeyImageDigest, nil),
+		},
+	}.validate(components, path)
 }
 
-// nextcloudRouteHost is the host[:port] Nextcloud trusts and writes into its
-// generated links; it comes only from the validated delivery route.
 // nextcloudTrustedDomains lists the primary host first, then every additional
 // address, so Nextcloud answers on each active service origin.
 func nextcloudTrustedDomains(primaryOrigin string, additionalOrigins []string) (string, error) {
@@ -170,6 +148,11 @@ func nextcloudWorkload() governedWorkload {
 		return nil
 	}
 	w.rendered = func(bundle *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
+		for _, c := range components {
+			if len(c.CompanionEnvironment) != 0 || len(c.CompanionSecretEnvironment) != 0 {
+				return fail(ErrInvalidPlan, path+".components", "rendered Nextcloud bundle carries only materialized companion wiring")
+			}
+		}
 		host, trusted, err := nextcloudRouteDomains(bundle.DeliveryRoute)
 		if err != nil {
 			return err

@@ -1,9 +1,6 @@
 package architecturev2renderer
 
-import (
-	"reflect"
-	"strings"
-)
+import "strings"
 
 const paperlessWorkloadRendererSchema = `stackkit.workload-bundle/v2|PaperlessWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:paperless,postgres,valkey|health:http-root-8000|release:` + paperlessRelease + `|secret-material:not-included|identity:pocketid-oidc-native`
 
@@ -14,70 +11,46 @@ func paperlessCSRFTrustedOrigins(primaryOrigin string, additionalOrigins []strin
 }
 
 func validatePaperlessRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 3 {
-		return fail(ErrInvalidPlan, path, "requires Paperless, PostgreSQL and Valkey")
-	}
-	seen := map[string]bool{}
-	for _, c := range components {
-		if seen[c.ID] || c.Lifecycle != "daemon" || c.Egress || len(c.Entrypoint) != 0 || !exactStringList(c.NetworkRefs, []string{"paperless-internal"}) {
-			return fail(ErrInvalidPlan, path, "component identity, lifecycle or network differs")
-		}
-		seen[c.ID] = true
-		if c.ID != "paperless" && (c.HomeIdentityAccess != nil || c.PocketIDClient != nil) {
-			return fail(ErrInvalidPlan, path, "only the Paperless application signs in through Pocket ID")
-		}
-		switch c.ID {
-		case "paperless":
-			expected := map[string]string{"PAPERLESS_REDIS": "redis://paperless-valkey:6379", "PAPERLESS_DBHOST": "paperless-postgres", "PAPERLESS_DBENGINE": "postgresql", "PAPERLESS_DBNAME": "paperless", "PAPERLESS_DBUSER": "paperless", "PAPERLESS_ADMIN_USER": "owner"}
-			if c.Role != "application" || c.Image.Ref != paperlessImageRef || c.Image.Digest != paperlessImageDigest || !exactStringList(c.DependsOn, []string{"paperless-postgres", "paperless-valkey"}) || len(c.Command) != 0 || !reflect.DeepEqual(c.Environment, expected) || len(c.OwnerEnvironment) != 0 || !reflect.DeepEqual(c.SecretEnvironment, map[string]string{"PAPERLESS_DBPASS": "database-password", "PAPERLESS_ADMIN_PASSWORD": "owner-password", "PAPERLESS_SECRET_KEY": "session-key"}) || c.Health.Kind != "http" || c.Health.Path != "/" || c.Health.Port != 8000 || len(c.Health.Command) != 0 {
-				return fail(ErrInvalidPlan, path, "Paperless image, owner bootstrap, database or route configuration differs")
-			}
-			if !reflect.DeepEqual(c.HomeIdentityAccess, paperlessHomeIdentityAccess) || !reflect.DeepEqual(c.PocketIDClient, paperlessPocketIDClient) {
-				return fail(ErrInvalidPlan, path, "Paperless Pocket ID sign-in differs from the closed contract")
-			}
-			if !paperlessVolumesValid(c.Volumes) {
-				return fail(ErrInvalidPlan, path, "Paperless data, media, consume and export persistence differs")
-			}
-		case "paperless-postgres":
-			if c.Role != "database" || c.Image.Ref != paperlessPostgresImageRef || c.Image.Digest != paperlessPostgresImageDigest || len(c.DependsOn) != 0 || len(c.Command) != 0 || !reflect.DeepEqual(c.Environment, map[string]string{"POSTGRES_DB": "paperless", "POSTGRES_USER": "paperless"}) || len(c.OwnerEnvironment) != 0 || !reflect.DeepEqual(c.SecretEnvironment, map[string]string{"POSTGRES_PASSWORD": "database-password"}) || c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"pg_isready", "-U", "paperless", "-d", "paperless"}) || len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "database", "/var/lib/postgresql", true) {
-				return fail(ErrInvalidPlan, path, "PostgreSQL image, credentials or persistent data differs")
-			}
-		case "paperless-valkey":
-			if c.Role != "cache" || c.Image.Ref != paperlessValkeyImageRef || c.Image.Digest != paperlessValkeyImageDigest || len(c.DependsOn) != 0 || !exactStringList(c.Command, []string{"valkey-server"}) || len(c.Environment) != 0 || len(c.OwnerEnvironment) != 0 || len(c.SecretEnvironment) != 0 || c.Health.Kind != "command" || !exactStringList(c.Health.Command, []string{"valkey-cli", "ping"}) || len(c.Volumes) != 1 || !volumeMatches(c.Volumes[0], "cache", "/data", false) {
-				return fail(ErrInvalidPlan, path, "Valkey cache contract differs")
-			}
-		default:
-			return fail(ErrInvalidPlan, path, "unknown Paperless component")
-		}
-	}
-	return nil
-}
-
-func paperlessVolumesValid(volumes []selectedPaaSRuntimeVolume) bool {
-	if len(volumes) != 4 {
-		return false
-	}
-	expected := map[string]struct {
-		target string
-		backup bool
-	}{"data": {"/usr/src/paperless/data", true}, "media": {"/usr/src/paperless/media", true}, "consume": {"/usr/src/paperless/consume", true}, "export": {"/usr/src/paperless/export", false}}
-	seen := map[string]bool{}
-	for _, volume := range volumes {
-		want, ok := expected[volume.ID]
-		if !ok || seen[volume.ID] || !volumeMatches(volume, volume.ID, want.target, want.backup) {
-			return false
-		}
-		seen[volume.ID] = true
-	}
-	return true
-}
-
-func volumeMatches(volume selectedPaaSRuntimeVolume, id, target string, backup bool) bool {
-	class := "persistent"
-	if id == "cache" {
-		class = "cache"
-	}
-	return volume.ID == id && volume.Target == target && volume.Class == class && volume.Backup == backup && !volume.ReadOnly && volume.HostPath == "" && !volume.SelfPath && volume.SharedFrom == nil
+	return governedComponentGraph{
+		moduleID: paperlessWorkloadModuleID, name: "Paperless", release: paperlessRelease,
+		allowAnyResources: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "paperless", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: paperlessImageRef, Digest: paperlessImageDigest},
+				DependsOn:   []string{"paperless-postgres", "paperless-valkey"},
+				NetworkRefs: []string{"paperless-internal"},
+				Environment: map[string]string{
+					"PAPERLESS_REDIS":      "redis://paperless-valkey:6379",
+					"PAPERLESS_DBHOST":     "paperless-postgres",
+					"PAPERLESS_DBENGINE":   "postgresql",
+					"PAPERLESS_DBNAME":     "paperless",
+					"PAPERLESS_DBUSER":     "paperless",
+					"PAPERLESS_ADMIN_USER": "owner",
+				},
+				SecretEnvironment: map[string]string{
+					"PAPERLESS_DBPASS":         "database-password",
+					"PAPERLESS_ADMIN_PASSWORD": "owner-password",
+					"PAPERLESS_SECRET_KEY":     "session-key",
+				},
+				Volumes: []selectedPaaSRuntimeVolume{
+					governedVolume("data", "/usr/src/paperless/data", true),
+					governedVolume("media", "/usr/src/paperless/media", true),
+					governedVolume("consume", "/usr/src/paperless/consume", true),
+					governedVolume("export", "/usr/src/paperless/export", false),
+				},
+				Health:             selectedPaaSRuntimeHealth{Kind: "http", Path: "/", Port: 8000},
+				HomeIdentityAccess: paperlessHomeIdentityAccess,
+				PocketIDClient:     paperlessPocketIDClient,
+			},
+			governedPostgresComponent(postgresSidecarSpec{
+				id: "paperless-postgres", network: "paperless-internal",
+				imageRef: paperlessPostgresImageRef, imageDigest: paperlessPostgresImageDigest,
+				db: "paperless", user: "paperless",
+			}),
+			governedValkeyComponent("paperless-valkey", "paperless-internal", paperlessValkeyImageRef, paperlessValkeyImageDigest, nil),
+		},
+	}.validate(components, path)
 }
 
 // Paperless signs in through Pocket ID with django-allauth's OpenID Connect

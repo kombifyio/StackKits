@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -33,7 +34,24 @@ const (
 	HomeRevokedByUndo    = "undo"
 	HomeRevokedByRemoval = "account-removed"
 	HomeRevokedByRestore = "restore"
+	// HomeRevokedUnconfirmed is another device's removal without the person's
+	// passkey. It ends the access at once, but a pinned Owner device may still
+	// start and finish a recovery with the offline code for
+	// homeUnconfirmedRecoveryRetention: a stolen device could otherwise remove
+	// or undo the Owner's other devices before a recovery starts.
+	HomeRevokedUnconfirmed = "other-device"
 )
+
+// homeUnconfirmedRecoveryRetention outlasts a week to notice the removal and
+// one cancelled recovery, a day each, by every other device that can be pinned
+// (ownerDevicePinLimit). Then the removal is final.
+const homeUnconfirmedRecoveryRetention = 30 * 24 * time.Hour
+
+// mayStillRecover: removed by another device without the passkey, not long ago.
+func (d HomeDevice) mayStillRecover(now time.Time) bool {
+	return d.Revoked && d.RevokedBy == HomeRevokedUnconfirmed && d.RevokedAt != nil &&
+		now.Before(d.RevokedAt.Add(homeUnconfirmedRecoveryRetention))
+}
 
 // HomeRevocation is the outcome of one revocation: the revoked entries and
 // one line per revocation-registry artifact.
@@ -71,6 +89,10 @@ func RevokeHomeDevice(root, deviceID string, actor HomeActor, now time.Time) (Ho
 	if err := requireHomeRevocationStepUp(root, deviceID, actor, now); err != nil {
 		return HomeRevocation{}, err
 	}
+	// Removed already: what is left to end is its recovery.
+	if device.mayStillRecover(now) && unconfirmedBy(actor, deviceID) {
+		return HomeRevocation{}, ErrHomeStepUpDenied
+	}
 	reason := HomeRevokedByPerson
 	if actor.Owner {
 		reason = HomeRevokedByOwner
@@ -91,6 +113,11 @@ func requireHomeRevocationStepUp(root, deviceID string, actor HomeActor, now tim
 		return ErrHomeStepUpDenied
 	}
 	return err
+}
+
+// unconfirmedBy: another device acts and no passkey approved it.
+func unconfirmedBy(actor HomeActor, deviceID string) bool {
+	return actor.Device != "" && actor.Device != deviceID && !actor.SteppedUp
 }
 
 // homeRevocationStepUp is the action that step-up approves.
@@ -129,6 +156,10 @@ func RevokeHomeAccount(root, account string, now time.Time) (HomeRevocation, err
 	if err != nil {
 		return report, err
 	}
+	// An address on a joined server can outlast its device's lapsed entry.
+	if _, addressErr := endHomeJoinedAppAddresses(root, now, func(record homeJoinedAppAddress) bool { return record.Account == account }); addressErr != nil {
+		slog.Warn("the personal addresses of a removed account on joined servers were not marked as ended; none of them is in any state", "error", addressErr)
+	}
 	accountArtifact := HomeRevokedArtifact{ID: HomeArtifactAccount, Status: "revoked", Detail: "the account is a revoked account of the Owner-signed Home trust and can never enroll again; its passkey sign-ins are refused"}
 	switch err := revokeHomeTrustSubject(root, account, now); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -156,6 +187,8 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 	if reason == HomeRevokedByUndo {
 		noticeState = HomeNoticeUndone
 	}
+	// Only the Owner's devices recover. An unknown Owner counts as every account.
+	owner, _ := recoveryOwnerSubject(root)
 	var revoked []HomeDevice
 	err := updateHomeDeviceRegistry(root, func(registry *homeDeviceRegistry) error {
 		for index := range registry.Devices {
@@ -163,8 +196,12 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 			if !match(*device) {
 				continue
 			}
-			if !device.Revoked {
+			final := !unconfirmedBy(actor, device.ID) || owner != "" && device.AccountSubject != owner
+			if !device.Revoked || device.RevokedBy == HomeRevokedUnconfirmed && final {
 				device.Revoked, device.RevokedAt, device.RevokedBy = true, &now, reason
+				if !final {
+					device.RevokedBy = HomeRevokedUnconfirmed
+				}
 			}
 			revoked = append(revoked, *device)
 			resolveHomeNotices(registry, device.ID, noticeState, by, now)
@@ -221,8 +258,9 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 		Detail: fmt.Sprintf("Access Gate browser sessions of these devices end: every session check needs an active device (within %s)", homeRevocationRefresh)})
 	passes, passErr := revokeHomeAppPassesOfDevices(root, ids, now)
 	oidcSessions, oidcErr := revokeHomeAppOIDCSessionsOfDevices(root, ids, now)
+	appHosts, hostErr := revokeHomeAppHostsOfDevices(root, ids, now)
 	switch {
-	case passErr != nil || oidcErr != nil:
+	case passErr != nil || oidcErr != nil || hostErr != nil:
 		var errs []string
 		if passErr != nil {
 			errs = append(errs, "app passes: "+passErr.Error())
@@ -230,11 +268,14 @@ func revokeHomeDevices(root string, match func(HomeDevice) bool, reason string, 
 		if oidcErr != nil {
 			errs = append(errs, "app OIDC sessions: "+oidcErr.Error())
 		}
+		if hostErr != nil {
+			errs = append(errs, "personal app hosts: "+hostErr.Error())
+		}
 		report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactAppCredential, Status: "revoked",
-			Detail: "app credential records could not be fully updated (" + strings.Join(errs, "; ") + "); every app pass and app OIDC session check needs an active device, so both are refused"})
+			Detail: "app credential records could not be fully updated (" + strings.Join(errs, "; ") + "); every app pass, app OIDC session and personal app host check needs an active device, so all are refused"})
 	default:
 		report.Artifacts = append(report.Artifacts, HomeRevokedArtifact{ID: HomeArtifactAppCredential, Status: "revoked",
-			Detail: fmt.Sprintf("%d app passes and %d device-bound app OIDC sessions revoked; every check needs an active device (within %s)", passes, oidcSessions, homeRevocationRefresh)})
+			Detail: fmt.Sprintf("%d app passes and %d device-bound app OIDC sessions revoked, %d personal app hosts taken back; every check needs an active device (within %s)", passes, oidcSessions, appHosts, homeRevocationRefresh)})
 	}
 	report.Artifacts = append(report.Artifacts, homeSatelliteRevocation())
 	return report, nil

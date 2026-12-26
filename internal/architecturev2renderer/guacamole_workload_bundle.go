@@ -1,8 +1,6 @@
 package architecturev2renderer
 
 import (
-	"bytes"
-	"context"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/hex"
@@ -23,7 +21,6 @@ const (
 	guacamoleWorkloadTemplateRef = "builtin://workloads/guacamole/bundle/v2.json"
 	guacamoleWorkloadVersion     = "2.0.0"
 	guacamoleWorkloadAPIVersion  = "stackkit.workload-bundle/v3"
-	guacamoleWorkloadOutputRef   = "workloads/guacamole/bundle.json"
 
 	// Retired Guacamole pins retained for parsing/verifying existing bundles
 	// after standalone `remote` retirement under D-2026-12-16-02.
@@ -45,6 +42,7 @@ var guacamoleOwnerPasswordFile = selectedPaaSSecretFile{Slot: "owner-password", 
 
 func init() {
 	governedCustodyNodeRights[guacamoleWorkloadModuleID] = governedCommandSecretFile("guacamole", guacamoleOwnerPasswordFile)
+	registerGovernedApplication(guacamoleWorkload)
 }
 
 func guacamoleWorkloadRendererSchema() string {
@@ -57,258 +55,133 @@ func guacamoleWorkloadRendererSchema() string {
 type GuacamoleWorkloadBundleDescriptor = WorkloadBundleDescriptor
 
 func GuacamoleWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(guacamoleWorkloadTemplateRef, guacamoleWorkloadVersion, guacamoleWorkloadRendererSchema())
-}
-
-type guacamoleWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newGuacamoleWorkloadBundleRenderer() guacamoleWorkloadBundleRenderer {
-	return guacamoleWorkloadBundleRenderer{contract: GuacamoleWorkloadBundleRendererContract()}
-}
-
-func (r guacamoleWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateGuacamoleWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.guacamole-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: guacamoleWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
+	return guacamoleWorkload().contract()
 }
 
 // ParseGuacamoleWorkloadBundle validates the closed generated artifact before
 // any selected-PaaS owner may consume it.
 func ParseGuacamoleWorkloadBundle(data []byte) (GuacamoleWorkloadBundleDescriptor, error) {
-	path := "guacamoleWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return GuacamoleWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed Guacamole workload bundle", err)
-	}
-	legacy := bundle.APIVersion == "stackkit.workload-bundle/v2"
-	if (!legacy && bundle.APIVersion != guacamoleWorkloadAPIVersion) || bundle.Kind != "GuacamoleWorkloadBundle" ||
-		bundle.Workload.Ref != "remote" || bundle.Workload.AlternativeRef != "guacamole" ||
-		bundle.Workload.ModuleRef != guacamoleWorkloadModuleID || bundle.Workload.Release != guacamoleRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != "guacamole" ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return GuacamoleWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Guacamole image contract")
-	}
-	if !validGuacamoleSecretRefs(bundle.SecretRefs) {
-		return GuacamoleWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque owner-password references")
-	}
-	if len(bundle.ConfigFiles) != 0 {
-		return GuacamoleWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".configFiles", "Guacamole runtime accepts no startup configuration overrides")
-	}
-	if legacy && len(bundle.ComputeProfile) != 0 {
-		return GuacamoleWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".computeProfile", "retained v2 Remote artifacts cannot carry a selected v3 profile")
-	}
-	if !legacy && len(bundle.ComputeProfile) == 0 {
-		return GuacamoleWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".computeProfile", "Remote allocation requires its selected compiler-bound profile")
-	}
-	components, err := validateGuacamoleRuntimeComponents(bundle.Components, bundle.ComputeProfile, path+".components")
-	if err != nil {
-		return GuacamoleWorkloadBundleDescriptor{}, err
-	}
-	if err := validateGuacamoleServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return GuacamoleWorkloadBundleDescriptor{}, err
-	}
-	if bundle.DeliveryRoute != nil {
-		if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, guacamoleWorkloadModuleID, "remote", 8080, path+".deliveryRoute"); err != nil {
-			return GuacamoleWorkloadBundleDescriptor{}, err
-		}
-	}
-	if _, err := guacamoleConnectionFromXML(components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"]); err != nil {
-		return GuacamoleWorkloadBundleDescriptor{}, err
-	}
-
-	descriptor := GuacamoleWorkloadBundleDescriptor{
-		WorkloadRef: "remote", ModuleRef: guacamoleWorkloadModuleID, Release: guacamoleRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		OwnerPasswordRef: bundle.SecretRefs["owner-password"],
-		Components:       make([]SelectedPaaSWorkloadComponentDescriptor, len(components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
+	return guacamoleWorkload().parse(data)
 }
 
-//nolint:gocyclo // Keep the complete Guacamole authority check at one boundary.
-func validateGuacamoleWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + guacamoleWorkloadModuleID + ".renderUnits." + guacamoleWorkloadUnitID
-	if unit.ModuleID() != guacamoleWorkloadModuleID || unit.ID() != guacamoleWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", guacamoleWorkloadModuleID, guacamoleWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered Guacamole workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != guacamoleImageRef ||
-		!hasDigest || imageDigest != guacamoleImageDigest || !hasEntry || entry != "guacamole" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact Guacamole image contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Guacamole requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "selected-PaaS workload receives no daemon or socket authority")
-	}
-	routeUnit, computeProfile, err := consumeModuleComputeProfile(unit, path+".inputs.compute-profile")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	deliveryRoute, connectionXML, err := validateGuacamoleDeliveryInputs(routeUnit, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if !sameStringSet(unit.SecretInputRefs(), []string{"owner-password"}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Guacamole requires owner-password slots")
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil ||
-		!validGuacamoleSecretRefs(secretRefs) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires opaque owner-password references and no secret material")
-	}
-	if !emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".interfaces", "selected-PaaS bundle receives no host, socket, or runtime-network authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != guacamoleWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", guacamoleWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed component graph", err)
-	}
-	limits, err := guacamoleSelectedComponentLimits(computeProfile)
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	for i := range components {
-		components[i].Resources = limits
-	}
-	components, err = validateGuacamoleRuntimeComponents(components, computeProfile, path+".runtime.components")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact Guacamole endpoint")
-	}
-	if err := validateGuacamoleServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if _, provided := components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"]; provided {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "connection XML comes only from the validated public binding")
-	}
-	components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"] = connectionXML
-
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: guacamoleWorkloadAPIVersion, Kind: "GuacamoleWorkloadBundle",
-		SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute, ComputeProfile: computeProfile,
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = "remote", "guacamole"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = guacamoleWorkloadModuleID, guacamoleRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
+func guacamoleWorkload() governedWorkload {
+	return governedWorkload{
+		kind: "GuacamoleWorkloadBundle", name: "Guacamole", slug: "guacamole", workloadRef: "remote",
+		release: guacamoleRelease, imageRef: guacamoleImageRef, imageDigest: guacamoleImageDigest, schema: guacamoleWorkloadRendererSchema(),
+		apiVersion: guacamoleWorkloadAPIVersion, earlierAPIVersion: "stackkit.workload-bundle/v2",
+		templateRef: guacamoleWorkloadTemplateRef, version: guacamoleWorkloadVersion,
+		endpoint:    governedWorkloadEndpoint{port: 8080, dataClasses: []string{"personal"}, protocols: []string{"https"}},
+		secretSlots: []string{"owner-password"},
+		inputs: func(_ governedWorkload, unit RenderUnit, path string) (governedWorkloadInputs, error) {
+			routeUnit, computeProfile, err := consumeModuleComputeProfile(unit, path+".compute-profile")
+			if err != nil {
+				return governedWorkloadInputs{}, err
+			}
+			route, connectionXML, err := validateGuacamoleDeliveryInputs(routeUnit, path)
+			if err != nil {
+				return governedWorkloadInputs{}, err
+			}
+			encoded, _ := json.Marshal(connectionXML)
+			return governedWorkloadInputs{
+				route:          route,
+				computeProfile: computeProfile,
+				settings:       map[string]json.RawMessage{"remote-connection-xml": encoded},
+			}, nil
+		},
+		components: func([]selectedPaaSRuntimeComponent, string) error { return nil },
+		materialize: func(_ RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+			limits, err := guacamoleSelectedComponentLimits(inputs.computeProfile)
+			if err != nil {
+				return err
+			}
+			for i := range bundle.Components {
+				bundle.Components[i].Resources = limits
+			}
+			components, err := validateGuacamoleRuntimeComponents(bundle.Components, inputs.computeProfile, path+".runtime.components")
+			if err != nil {
+				return err
+			}
+			if _, provided := components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"]; provided {
+				return fail(ErrInvalidPlan, path, "connection XML comes only from the validated public binding")
+			}
+			var connectionXML string
+			_ = json.Unmarshal(inputs.settings["remote-connection-xml"], &connectionXML)
+			components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"] = connectionXML
+			bundle.Components = components
+			bundle.ComputeProfile = inputs.computeProfile
+			return nil
+		},
+		rendered: func(bundle *selectedPaaSWorkloadBundle, _ []selectedPaaSRuntimeComponent, path string) error {
+			legacy := bundle.APIVersion == "stackkit.workload-bundle/v2"
+			if legacy && len(bundle.ComputeProfile) != 0 {
+				return fail(ErrInvalidPlan, path+".computeProfile", "retained v2 Remote artifacts cannot carry a selected v3 profile")
+			}
+			if !legacy && len(bundle.ComputeProfile) == 0 {
+				return fail(ErrInvalidPlan, path+".computeProfile", "Remote allocation requires its selected compiler-bound profile")
+			}
+			components, err := validateGuacamoleRuntimeComponents(bundle.Components, bundle.ComputeProfile, path+".components")
+			if err != nil {
+				return err
+			}
+			if _, err := guacamoleConnectionFromXML(components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"]); err != nil {
+				return err
+			}
+			bundle.ComputeProfile = nil
+			return nil
+		},
+		describe: func(bundle selectedPaaSWorkloadBundle, descriptor *WorkloadBundleDescriptor) {
+			descriptor.OwnerPasswordRef = bundle.SecretRefs["owner-password"]
+		},
+	}.closed()
 }
 
 func validateGuacamoleRuntimeComponents(components []selectedPaaSRuntimeComponent, profile json.RawMessage, path string) ([]selectedPaaSRuntimeComponent, error) {
-	if len(components) != 2 {
-		return nil, fail(ErrInvalidPlan, path, "requires the exact Guacamole and internal guacd pair")
-	}
-	// The compiler canonically sorts components by ID. Normalize by identity
-	// before applying the dependency-ordered runtime contract.
-	byID := make(map[string]selectedPaaSRuntimeComponent, len(components))
-	for _, component := range components {
-		if _, duplicate := byID[component.ID]; duplicate {
-			return nil, fail(ErrInvalidPlan, path, "duplicate Guacamole component identity")
-		}
-		byID[component.ID] = component
-	}
-	guacd, hasGuacd := byID["guacd"]
-	guacamole, hasGuacamole := byID["guacamole"]
-	if !hasGuacd || !hasGuacamole {
-		return nil, fail(ErrInvalidPlan, path, "requires the exact Guacamole and internal guacd pair")
-	}
-	components = []selectedPaaSRuntimeComponent{guacd, guacamole}
-	environment := map[string]string{"GUACD_HOSTNAME": "guacd", "GUACD_PORT": "4822", "WEBAPP_CONTEXT": "ROOT", "GUACAMOLE_HOME": "/dev/shm/stackkits-guacamole"}
-	if connectionXML, exists := components[1].Environment["STACKKITS_REMOTE_CONNECTION_XML"]; exists {
-		if _, err := guacamoleConnectionFromXML(connectionXML); err != nil {
-			return nil, err
-		}
-		environment["STACKKITS_REMOTE_CONNECTION_XML"] = connectionXML
-	}
-	expected := []selectedPaaSRuntimeComponent{
-		{ID: "guacd", Role: "application", Lifecycle: "daemon", Image: selectedPaaSRuntimeImage{Ref: guacdImageRef, Digest: guacdImageDigest}, DependsOn: []string{}, NetworkRefs: []string{"guacamole-internal"}, Egress: true, Health: selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"nc", "-z", "127.0.0.1", "4822"}}},
-		{ID: "guacamole", Role: "application", Lifecycle: "daemon", Image: selectedPaaSRuntimeImage{Ref: guacamoleImageRef, Digest: guacamoleImageDigest}, DependsOn: []string{"guacd"}, NetworkRefs: []string{"guacamole-internal"}, Environment: environment, Command: []string{"/bin/sh", "-ec", guacamoleStartupScript}, SecretFiles: []selectedPaaSSecretFile{guacamoleOwnerPasswordFile}, Health: selectedPaaSRuntimeHealth{Kind: "http", Port: 8080, Path: "/"}},
-	}
 	limits, err := guacamoleSelectedComponentLimits(profile)
 	if err != nil {
 		return nil, wrap(ErrInvalidPlan, path+".resources", "validate the selected Remote allocation", err)
 	}
-	for i := range expected {
-		expected[i].Resources = limits
+	environment := map[string]string{"GUACD_HOSTNAME": "guacd", "GUACD_PORT": "4822", "WEBAPP_CONTEXT": "ROOT", "GUACAMOLE_HOME": "/dev/shm/stackkits-guacamole"}
+	byID := make(map[string]selectedPaaSRuntimeComponent, len(components))
+	for _, component := range components {
+		byID[component.ID] = component
 	}
-	actualJSON, _ := json.Marshal(components)
-	expectedJSON, _ := json.Marshal(expected)
-	if !bytes.Equal(actualJSON, expectedJSON) {
-		return nil, fail(ErrInvalidPlan, path, "Guacamole image, graph, custody, command or route boundary differs from its authority")
+	if guacamole, ok := byID["guacamole"]; ok {
+		if connectionXML, exists := guacamole.Environment["STACKKITS_REMOTE_CONNECTION_XML"]; exists {
+			if _, err := guacamoleConnectionFromXML(connectionXML); err != nil {
+				return nil, err
+			}
+			environment["STACKKITS_REMOTE_CONNECTION_XML"] = connectionXML
+		}
 	}
-	return components, nil
-}
-
-func validateGuacamoleServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != "remote" || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != 8080 ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "guacamole-http" || !validBundleApplicationIngressAuth(endpoint.IngressAuth) || endpoint.Data.BindingRef != "remote" ||
-		endpoint.Data.Locality != "primary-site" || !exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private", "public"}) {
-		return fail(ErrInvalidPlan, path, "Guacamole route authority differs from the governed Guacamole endpoint")
+	graph := governedComponentGraph{
+		moduleID: guacamoleWorkloadModuleID, name: "Guacamole", release: guacamoleRelease,
+		forbidAccelerator: true,
+		components: []selectedPaaSRuntimeComponent{
+			{
+				ID: "guacd", Role: "application", Lifecycle: "daemon", Egress: true,
+				Image:       selectedPaaSRuntimeImage{Ref: guacdImageRef, Digest: guacdImageDigest},
+				NetworkRefs: []string{"guacamole-internal"},
+				Health:      selectedPaaSRuntimeHealth{Kind: "command", Command: []string{"nc", "-z", "127.0.0.1", "4822"}},
+				Resources:   limits,
+			},
+			{
+				ID: "guacamole", Role: "application", Lifecycle: "daemon",
+				Image:       selectedPaaSRuntimeImage{Ref: guacamoleImageRef, Digest: guacamoleImageDigest},
+				DependsOn:   []string{"guacd"},
+				NetworkRefs: []string{"guacamole-internal"},
+				Command:     []string{"/bin/sh", "-ec", guacamoleStartupScript},
+				Environment: environment,
+				SecretFiles: []selectedPaaSSecretFile{guacamoleOwnerPasswordFile},
+				Health:      selectedPaaSRuntimeHealth{Kind: "http", Port: 8080, Path: "/"},
+				Resources:   limits,
+			},
+		},
 	}
-	return nil
-}
-
-func validGuacamoleSecretRefs(refs map[string]string) bool {
-	return len(refs) == 1 && validSecretReference(refs["owner-password"])
+	if err := graph.validate(components, path); err != nil {
+		return nil, err
+	}
+	// Return in dependency order (guacd, guacamole) for callers indexing components[1].
+	return []selectedPaaSRuntimeComponent{byID["guacd"], byID["guacamole"]}, nil
 }
 
 // Destination credentials are deliberately absent: Guacamole prompts the owner.
@@ -433,14 +306,4 @@ func validateGuacamoleDeliveryInputs(unit RenderUnit, path string) (*application
 		}
 	}
 	return values.Route, connectionXML, nil
-}
-
-func init() {
-	registerApplication(func() Application {
-		renderer := newGuacamoleWorkloadBundleRenderer()
-		return Application{
-			Slug: "guacamole", Name: "Guacamole", WorkloadRef: "remote",
-			contract: renderer.contract, renderer: renderer, parse: ParseGuacamoleWorkloadBundle,
-		}
-	})
 }

@@ -5,13 +5,23 @@ The release archive is unmodified upstream
 commit `0699a6774340e1440e770690c8af922bd933a1e7` (MIT, `LICENSE.upstream`).
 Its SHA-256 is `e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd`.
 
-`artifact.go` applies the separately governed `stackkit-owner-binding-v1` patch
+`artifact.go` applies the separately governed `stackkit-owner-binding-v2` patch
 and checks the exact upstream replacement anchors. `stackkit_binding.py` has its
 own SHA-256 in Go and CUE. The patch adds an authenticated owner binding endpoint,
 blocks OIDC before that binding exists, and converges existing non-owner OIDC role
 grants at login. It leaves local credentials and owner status unchanged, and never
 uses mutable username/email matching. Changes are StackKits' responsibility, not
 an upstream feature claim.
+
+Version 2 of the patch adds two things. `BoundStateStore` replaces upstream's store
+of open sign-ins, which draws six-digit codes with `random.choices`, does not look
+whether a code is taken, links the first sign-in that has it and keeps every ended
+one. `bind_app_hosts` wraps three methods of Home Assistant's `AuthManager`
+(`async_validate_access_token`, `async_create_access_token`,
+`async_get_refresh_token`). They act only for requests whose host is a personal
+app host, and there accept only the account linked to the person the Access Gate
+names. `AppAccessView` answers the gate's questions about a token or a webhook
+address.
 
 Extra dependencies are private vendored Python packages extracted from the exact
 PyPI wheels, retaining their licenses/notices alongside this source:

@@ -1,6 +1,7 @@
 package nativehost
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -20,11 +21,21 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 	"github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/ownappfirewall"
 )
 
 // ResolveOwnApplicationImage observes only a public HTTPS registry manifest,
 // before approval. It pulls no layers and starts no daemon or container.
+//
+// A local-build reference is already pinned to its local image ID: it resolves
+// to itself without any network access, or is refused when malformed.
 func ResolveOwnApplicationImage(ctx context.Context, image string) (string, error) {
+	if IsLocalBuildImage(image) {
+		if _, _, e := ParseLocalBuildImage(image); e != nil {
+			return "", e
+		}
+		return image, nil
+	}
 	_, digest, e := ownapplication.SplitImage(image)
 	if e != nil {
 		return "", e
@@ -61,6 +72,9 @@ func ResolveOwnApplicationImage(ctx context.Context, image string) (string, erro
 // tag resolution. It pulls no layers. Adoption uses it to refuse an image that
 // exists only on this host.
 func VerifyOwnApplicationImageDigest(ctx context.Context, image string) error {
+	if IsLocalBuildImage(image) {
+		return localBuildRefusal(LocalBuildRefusalRegistryForbidden, "a local build is verified in the local container engine, never against a registry")
+	}
 	_, digest, e := ownapplication.SplitImage(image)
 	if e != nil {
 		return e
@@ -146,7 +160,13 @@ func publicRegistryAddress(ip netip.Addr) bool {
 // it never follows user-selected registry URLs or pulls an image itself.
 //
 // A project imports the approved image of every service it declares.
+//
+// A local-build image is never fetched: it must already exist in the local
+// engine with the exact pinned image ID, under mandatory firewall confinement.
 func (r *OwnApplicationRuntime) AdmitImage(ctx context.Context, b ownapplication.Bundle) (ownapplication.Bundle, error) {
+	if e := ownApplicationLocalBuildAdmitted(b); e != nil {
+		return b, e
+	}
 	if b.Application.IsProject() {
 		resolved := map[string]string{}
 		identities := map[string]string{}
@@ -188,6 +208,9 @@ func (r *OwnApplicationRuntime) admitImage(ctx context.Context, resolved string,
 	phase := "reference"
 	fail := func() (string, error) {
 		return "", errors.New("secure import of approved own application image failed at " + phase)
+	}
+	if IsLocalBuildImage(resolved) {
+		return r.admitLocalBuildImage(ctx, resolved, admit)
 	}
 	if _, d, e := ownapplication.SplitImage(resolved); e != nil || d == "" {
 		return fail()
@@ -254,4 +277,155 @@ func ownLocalDockerEndpoint() string {
 		return "npipe:////./pipe/docker_engine"
 	}
 	return "unix:///var/run/docker.sock"
+}
+
+// LocalBuildImagePrefix is the image trust class of an image built on this
+// node (D-2026-12-25-10). It is not a DNS name: a local-build reference never
+// reaches a registry, a tag lookup or a pull.
+const LocalBuildImagePrefix = "local-build/"
+
+// Typed refusal codes of the local-build importer. Every refusal fails closed:
+// there is no tag fallback and no remote pull.
+const (
+	LocalBuildRefusalReferenceInvalid  = "local_build_image_reference_invalid"
+	LocalBuildRefusalMissing           = "local_build_image_missing"
+	LocalBuildRefusalDigestMismatch    = "local_build_image_digest_mismatch"
+	LocalBuildRefusalInspectFailed     = "local_build_image_inspect_failed"
+	LocalBuildRefusalOutboundForbidden = "local_build_outbound_internet_forbidden"
+	LocalBuildRefusalEgressRequired    = "local_build_egress_allowlist_required"
+	LocalBuildRefusalRegistryForbidden = "local_build_registry_lookup_forbidden"
+)
+
+// LocalBuildRefusal is the typed refusal of one local-build admission step.
+type LocalBuildRefusal struct {
+	Code   string
+	Reason string
+}
+
+func (e *LocalBuildRefusal) Error() string { return e.Code + ": " + e.Reason }
+
+// Is matches refusals by code, so callers can test errors.Is(err, &LocalBuildRefusal{Code: ...}).
+func (e *LocalBuildRefusal) Is(target error) bool {
+	t, ok := target.(*LocalBuildRefusal)
+	return ok && t.Code == e.Code
+}
+
+func localBuildRefusal(code, reason string) error {
+	return &LocalBuildRefusal{Code: code, Reason: reason}
+}
+
+// IsLocalBuildImage reports whether image claims the local-build trust class.
+// A claimed but malformed reference is still a local build: it is refused by
+// ParseLocalBuildImage and never handed to the registry importer.
+func IsLocalBuildImage(image string) bool { return strings.HasPrefix(image, LocalBuildImagePrefix) }
+
+// ParseLocalBuildImage admits only local-build/<name>@sha256:<64 lowercase hex>.
+func ParseLocalBuildImage(image string) (string, string, error) {
+	rest, ok := strings.CutPrefix(image, LocalBuildImagePrefix)
+	if !ok {
+		return "", "", localBuildRefusal(LocalBuildRefusalReferenceInvalid, "image is not a local-build reference")
+	}
+	name, digest, ok := strings.Cut(rest, "@")
+	if !ok || !ownapplication.ValidName(name) || !ownLocalImageID(digest) {
+		return "", "", localBuildRefusal(LocalBuildRefusalReferenceInvalid, "a local build is local-build/<name>@sha256:<64 lowercase hex>")
+	}
+	return name, digest, nil
+}
+
+// AdmitLocalBuildIsolation requires the managed own-application firewall
+// confinement of a local build before it is imported, rendered or started:
+// outbound Internet off unless the owner named an elevation (either explicitly
+// via ownerOutboundApproval or on a.LocalBuild.OutboundApprovalRef), and a
+// non-empty allowlist of pinned RFC1918 IPv4 targets that the ownappfirewall
+// compiler accepts. The allowlist puts the container on the default-deny
+// firewalled bridge, never on an unmanaged network.
+func AdmitLocalBuildIsolation(a ownapplication.Application, ownerOutboundApproval string) error {
+	contractApproval := a.LocalBuildOutboundApprovalRef()
+	approval := ownerOutboundApproval
+	if approval == "" {
+		approval = contractApproval
+	}
+	if a.OutboundEnabled() {
+		if !ownapplication.ValidOutboundApprovalRef(approval) {
+			return localBuildRefusal(LocalBuildRefusalOutboundForbidden, "outbound Internet for a local build requires the owner's named elevation")
+		}
+		if ownerOutboundApproval != "" && contractApproval != "" && ownerOutboundApproval != contractApproval {
+			return localBuildRefusal(LocalBuildRefusalOutboundForbidden, "localBuild.outboundApprovalRef conflicts with the owner's named elevation")
+		}
+	} else if contractApproval != "" {
+		return localBuildRefusal(LocalBuildRefusalOutboundForbidden, "localBuild.outboundApprovalRef elevates outbound Internet; set outboundInternet true or omit it")
+	}
+	if len(a.EgressAllowlist) == 0 {
+		return localBuildRefusal(LocalBuildRefusalEgressRequired, "a local build requires a non-empty egressAllowlist of pinned RFC1918 IPv4 targets")
+	}
+	targets := make([]ownappfirewall.AllowTarget, 0, len(a.EgressAllowlist))
+	for _, t := range a.EgressAllowlist {
+		if err := ownapplication.ValidateEgressTarget(t); err != nil {
+			return localBuildRefusal(LocalBuildRefusalEgressRequired, err.Error())
+		}
+		ip, err := netip.ParseAddr(t.Host)
+		if err != nil || !ip.Is4() || !ip.IsPrivate() {
+			return localBuildRefusal(LocalBuildRefusalEgressRequired, "local build egress target "+t.Host+" must be a pinned RFC1918 IPv4 address")
+		}
+		targets = append(targets, ownappfirewall.AllowTarget{Host: t.Host, Port: t.Port, Protocol: t.Protocol})
+	}
+	if _, err := ownappfirewall.ValidateAllowlist(targets); err != nil {
+		return localBuildRefusal(LocalBuildRefusalEgressRequired, err.Error())
+	}
+	if !a.Firewalled() {
+		return localBuildRefusal(LocalBuildRefusalEgressRequired, "a local build runs only on the managed own-application firewall bridge")
+	}
+	return nil
+}
+
+// ownApplicationLocalBuildAdmitted applies the isolation gate to every
+// local-build image of a bundle. Bundles without a local build pass unchanged.
+func ownApplicationLocalBuildAdmitted(b ownapplication.Bundle) error {
+	images := []string{b.Application.Image, b.ResolvedImage}
+	for _, s := range b.Application.Services {
+		images = append(images, s.Image, b.ResolvedImages[s.Name])
+	}
+	for _, image := range images {
+		if IsLocalBuildImage(image) {
+			if _, _, err := ParseLocalBuildImage(image); err != nil {
+				return err
+			}
+			return AdmitLocalBuildIsolation(b.Application, b.Application.LocalBuildOutboundApprovalRef())
+		}
+	}
+	return nil
+}
+
+// admitLocalBuildImage verifies a node-built image in the local engine only.
+// It inspects the exact pinned image ID (never the mutable local-build tag),
+// requires the engine to report that same immutable ID and admits its
+// configuration. It never contacts a registry and never pulls.
+func (r *OwnApplicationRuntime) admitLocalBuildImage(ctx context.Context, image string, admit func([]byte) error) (string, error) {
+	_, digest, err := ParseLocalBuildImage(image)
+	if err != nil {
+		return "", err
+	}
+	raw, err := r.ops.runner.Run(ctx, []string{"image", "inspect", "--format", ownLocalImageIDFormat, digest}, r.ops.workspaceRoot)
+	if err != nil {
+		var process *standaloneComposeProcessError
+		if errors.As(err, &process) && strings.Contains(strings.ToLower(process.output), "no such image") {
+			return "", localBuildRefusal(LocalBuildRefusalMissing, "the pinned local build image is not present in the local container engine")
+		}
+		return "", localBuildRefusal(LocalBuildRefusalInspectFailed, "the local container engine could not be observed for the pinned local build")
+	}
+	var observed string
+	if json.Unmarshal(bytes.TrimSpace(raw), &observed) != nil || !ownLocalImageID(observed) {
+		return "", localBuildRefusal(LocalBuildRefusalInspectFailed, "the local container engine returned no immutable image ID")
+	}
+	if observed != digest {
+		return "", localBuildRefusal(LocalBuildRefusalDigestMismatch, "the local image ID differs from the pinned local build digest")
+	}
+	metadata, err := r.ops.runner.Run(ctx, []string{"image", "inspect", "--format", "{{json .Config}}", digest}, r.ops.workspaceRoot)
+	if err != nil {
+		return "", localBuildRefusal(LocalBuildRefusalInspectFailed, "own application image configuration observation failed")
+	}
+	if err = admit(metadata); err != nil {
+		return "", err
+	}
+	return digest, nil
 }

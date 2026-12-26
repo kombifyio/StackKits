@@ -169,6 +169,10 @@ func ApproveHomeMemberJoin(ctx context.Context, root string, raw []byte, issuer 
 	if _, err := homeMemberJoinedRoom(root, ownerRef); err != nil {
 		return HomeTrustBundle{}, err
 	}
+	replaced, err := homeMemberJoinReplaces(root, request, hostnames, now)
+	if err != nil {
+		return HomeTrustBundle{}, err
+	}
 	action, err := HomeMemberJoinAction(signer.authority.SiteRef, request)
 	if err != nil {
 		return HomeTrustBundle{}, err
@@ -176,10 +180,20 @@ func ApproveHomeMemberJoin(ctx context.Context, root string, raw []byte, issuer 
 	if approve == nil {
 		return HomeTrustBundle{}, ErrHomeStepUpDenied
 	}
-	if err := approve(ctx, action, summary); err != nil {
+	if err := approve(ctx, action, withHomeJoinReplacement(summary, replaced)); err != nil {
 		return HomeTrustBundle{}, err
 	}
-	return commitHomeMemberJoin(root, issuer, request, hostnames, clock().UTC())
+	return commitHomeMemberJoin(root, issuer, request, hostnames, replaced, clock().UTC())
+}
+
+// homeMemberJoinReplaces is the entry this member's approval replaces. The member
+// proved itself with the key Home pinned for it, so an entry approved under that
+// key is its own.
+func homeMemberJoinReplaces(root string, request HomeMemberJoinRequest, hostnames []string, now time.Time) (homeJoinReplacement, error) {
+	return homeJoinReplaces(root, HomeJoinServer{OwnerRef: request.OwnerRef(), Hostnames: hostnames},
+		func(entry homeJoinedServer) bool {
+			return entry.MemberKeyID != "" && entry.MemberKeyID == request.MemberKeyID
+		}, now)
 }
 
 // commitHomeMemberJoin is the part of an approval after the passkey wait,
@@ -187,7 +201,7 @@ func ApproveHomeMemberJoin(ctx context.Context, root string, raw []byte, issuer 
 // is read again under the locks, in the order pin lock, joined-servers lock,
 // and every refusal is checked; the bundle is signed, and only then the pin
 // is confirmed and the entry recorded.
-func commitHomeMemberJoin(root string, issuer fleetmember.HomeVerifier, request HomeMemberJoinRequest, hostnames []string, now time.Time) (HomeTrustBundle, error) {
+func commitHomeMemberJoin(root string, issuer fleetmember.HomeVerifier, request HomeMemberJoinRequest, hostnames []string, replaced homeJoinReplacement, now time.Time) (HomeTrustBundle, error) {
 	ownerRef := request.OwnerRef()
 	releasePins, err := fleetmember.LockMemberKeyPins(root)
 	if err != nil {
@@ -208,6 +222,11 @@ func commitHomeMemberJoin(root string, issuer fleetmember.HomeVerifier, request 
 	}
 	if err := signer.hostnamesAllowed(root, ownerRef, hostnames, now); err != nil {
 		return HomeTrustBundle{}, err
+	}
+	if current, err := homeMemberJoinReplaces(root, request, hostnames, now); err != nil {
+		return HomeTrustBundle{}, err
+	} else if current != replaced {
+		return HomeTrustBundle{}, errHomeJoinReplacementChanged
 	}
 	issued := now.Truncate(time.Second)
 	server := HomeJoinServer{OwnerRef: ownerRef, SiteRef: request.Member.SiteRef, NodeRef: request.Member.NodeRef, Hostnames: append([]string{}, hostnames...)}

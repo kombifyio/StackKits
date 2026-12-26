@@ -73,6 +73,16 @@ Role convergence happens on the next verified OIDC login; use HA session revocat
 when immediate removal is required. Browser SSO does not prove mobile, device or
 native-client compatibility through TinyAuth.
 
+The phone apps sign in under a personal host name with the code of the
+extension's device sign-in; the callback stays the one above. The patch
+(`stackkit-owner-binding-v2`) draws those codes securely and without repeats,
+limits open sign-ins and drops ended ones, for the normal sign-in as well: at
+most 200 are open there at a time. Under a personal host name it accepts only
+tokens, sign-ins and webhook addresses of the person the name belongs to. An
+account must be linked to that person's passkey sign-in for that, so a local
+account nobody linked works at the normal address only. See
+`IDENTITY-STACKKITS.md` "Personal app host".
+
 Before claiming runtime support, qualify fresh and existing-owner setup, interrupted
 setup/retry, exact callback and PKCE exchange, private-CA trust, owner identity
 retention, ordinary household access, demotion, unauthorized/conflicting binding

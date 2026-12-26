@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/dataprofilev1"
+
+	"github.com/kombifyio/stackkits/internal/hostpackages"
 )
 
 // StepStatus is what became of one control in a repair.
@@ -386,11 +388,22 @@ func (r *repairer) ensurePackages(ctx context.Context, packages ...string) error
 	if _, apt := r.engine.toolPath("apt-get"); !apt {
 		return blocked("%s is missing and this host has no apt to install it; install it with the host's package manager", strings.Join(missing, ", "))
 	}
-	if _, err := r.exec(ctx, "apt-get", "-q", "-o", "DPkg::Lock::Timeout=120", "update"); err != nil {
-		return fmt.Errorf("refresh the package index: %w", err)
+	run := func(ctx context.Context, name string, args ...string) (string, error) {
+		output, err := r.engine.run(ctx, name, args...)
+		if err == nil && output.ExitCode != 0 {
+			err = fmt.Errorf("%s ended with %d: %s", name, output.ExitCode, boundedText(output.Stderr))
+		}
+		return output.Stdout + output.Stderr, err
 	}
-	args := append([]string{"-q", "-y", "-o", "DPkg::Lock::Timeout=120", "install", "--no-install-recommends"}, missing...)
-	if _, err := r.exec(ctx, "apt-get", args...); err != nil {
+	r.changes = append(r.changes, "install "+strings.Join(missing, ", "))
+	if !r.apply {
+		return nil
+	}
+	// Homelab ends the command that waits here after five minutes, before it
+	// could record what it changed. The installation itself goes on.
+	ctx, cancel := context.WithTimeout(ctx, 210*time.Second)
+	defer cancel()
+	if err := hostpackages.Install(ctx, run, "host-security", missing...); err != nil {
 		return fmt.Errorf("install %s: %w", strings.Join(missing, ", "), err)
 	}
 	return nil
@@ -577,7 +590,12 @@ func (r *repairer) firewallPolicyFor() FirewallPolicy {
 		RemoteConnectorIsolation: true,
 	}
 	policy.InterSiteLink, policy.InterSiteAddress = r.engine.interSiteLink()
+	// Kept while the sign-in connector's bridge exists, also when the record
+	// that named it is lost.
+	_, bridgeErr := r.engine.Host.ReadFile("/sys/class/net/" + SignInConnectorBridge + "/ifindex")
+	policy.SignInConnectorIsolation = bridgeErr == nil
 	if record := r.obs.recordedFirewall(); record != nil {
+		policy.SignInConnectorIsolation = policy.SignInConnectorIsolation || record.Policy.SignInConnectorIsolation
 		policy.Containers = record.Policy.Containers
 		// Add-on public ports stay until the add-on clears them.
 		policy.AddOnPublicTCP, policy.AddOnPublicUDP = record.Policy.AddOnPublicTCP, record.Policy.AddOnPublicUDP

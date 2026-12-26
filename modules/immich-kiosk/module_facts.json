@@ -18,7 +18,7 @@
       "required": false,
       "name": "immich-kiosk",
       "image": "ghcr.io/damongolding/immich-kiosk",
-      "tag": "0.44.1",
+      "tag": "0.45.0",
       "networks": [
         "immich-internal"
       ],

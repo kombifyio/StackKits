@@ -30,16 +30,29 @@ func readFilesOwnerCredentials(workspace, path string) (filesOwnerCredentials, e
 
 // keepFilesOwnerSignIn gives the Access Gate the owner's Files account, so the
 // owner's own signed-in browser opens Files without a second sign-in.
-func keepFilesOwnerSignIn(workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, credentials filesOwnerCredentials) error {
+func keepFilesOwnerSignIn(ctx context.Context, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, credentials filesOwnerCredentials) error {
 	owner, err := localevidence.LoadOwnerRuntimeBinding(workspace)
 	if err != nil {
 		return err
 	}
-	return keepFilesSignIn(workspace, deployment, owner.PocketIDSubject, credentials.Email, credentials.Password)
+	return keepFilesSignIn(ctx, workspace, deployment, owner.PocketIDSubject, credentials.Email, credentials.Password)
 }
 
-func keepFilesSignIn(workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, subject, email, password string) error {
-	address, err := nativehost.StandaloneComposeCoreAddress(deployment)
+// bindFilesAddress returns the verified address of this node's Files and moves
+// every kept account there, a household member's as well as the owner's.
+func bindFilesAddress(ctx context.Context, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment) (string, error) {
+	address, err := nativehost.ApplicationCoreAddress(ctx, workspace, deployment)
+	if err != nil {
+		return "", err
+	}
+	if err := localevidence.MoveApplicationAccounts(workspace, accessgatetable.CloudreveSignIn, address); err != nil {
+		printWarning("The Files page may ask a person to sign in: %v", err)
+	}
+	return address, nil
+}
+
+func keepFilesSignIn(ctx context.Context, workspace string, deployment nativehost.SelectedPaaSWorkloadDeployment, subject, email, password string) error {
+	address, err := bindFilesAddress(ctx, workspace, deployment)
 	if err != nil {
 		return err
 	}
@@ -57,11 +70,11 @@ func refreshFilesOwnerSignIn(ctx context.Context, workspace string, deployment n
 	if err != nil {
 		return err
 	}
-	if _, err := nativehost.StandaloneComposeCoreAddress(deployment); err != nil {
+	if _, err := bindFilesAddress(ctx, workspace, deployment); err != nil {
 		return err
 	}
 	kept, keptErr := localevidence.LoadApplicationAccount(workspace, accessgatetable.CloudreveSignIn, owner.PocketIDSubject)
-	return nativehost.WithStandaloneComposeReadOnlyHTTP(ctx, workspace, deployment, func(client *http.Client, baseURL string) error {
+	return nativehost.WithApplicationReadOnlyHTTP(ctx, workspace, deployment, func(client *http.Client, baseURL string) error {
 		takes := func(email, password string) bool {
 			_, session, apiErr := appsetup.CloudreveLogin(ctx, client, baseURL, email, password)
 			if apiErr != nil {
@@ -71,11 +84,11 @@ func refreshFilesOwnerSignIn(ctx context.Context, workspace string, deployment n
 			return true
 		}
 		if keptErr == nil && takes(kept.Email, kept.Password) {
-			return keepFilesSignIn(workspace, deployment, owner.PocketIDSubject, kept.Email, kept.Password)
+			return keepFilesSignIn(ctx, workspace, deployment, owner.PocketIDSubject, kept.Email, kept.Password)
 		}
 		if !takes(credentials.Email, credentials.Password) {
 			return errors.New("Cloudreve does not take the kept owner password; run `stackkit setup files` with the current one")
 		}
-		return keepFilesSignIn(workspace, deployment, owner.PocketIDSubject, credentials.Email, credentials.Password)
+		return keepFilesSignIn(ctx, workspace, deployment, owner.PocketIDSubject, credentials.Email, credentials.Password)
 	})
 }

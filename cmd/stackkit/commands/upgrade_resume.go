@@ -302,6 +302,7 @@ func settleInterruptedUpgradeSnapshot(ctx context.Context, workspace, kit string
 			if err != nil {
 				return err
 			}
+			reportUpgradeStep("Finishing the interrupted snapshot. Applications stop while their data is copied, then start again.")
 			return withGameServersHeld(leased, authority.WorkspaceRoot, false, func() error {
 				_, err := snapshotAfterRestoreDrills(leased, authority, func() (backuplifecycle.SnapshotAnchor, error) {
 					return service.Run(leased, publicUpgradeSnapshotInput(authority, interrupted.OperationID))

@@ -63,6 +63,7 @@ func Options(baseDir string) accessgate.Options {
 		Launcher: identityLauncher{root: baseDir}, AppPasses: identityAppPasses{root: baseDir},
 		AppOIDC: identityAppOIDCSessions{root: baseDir}, Agents: identityAgentEnvelopes{root: baseDir},
 		AppSignIns: custodyAppSignIns{directory: applicationSignInDir},
+		AppHosts:   identityAppHosts{root: baseDir}, AppAccess: newApplicationAccess(),
 	}
 	if identity.HomeKombifySignInFeatureEnabled() {
 		options.KombifySessions = identityKombifySessions{root: baseDir}
@@ -91,7 +92,7 @@ func Handler(baseDir string, table accessgate.Table, options accessgate.Options)
 	var gate *accessgate.Gate
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := r.Header.Get("X-Forwarded-Host")
-		if _, known := catalogHosts[host]; known {
+		if _, known := catalogHosts[host]; known || baseGate.AppHostName(host) {
 			baseGate.ServeHTTP(w, r)
 			return
 		}

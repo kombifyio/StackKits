@@ -103,11 +103,9 @@ func registerSingleContainerApplication(name string, workload func() singleConta
 }
 
 func singleContainerApplication(name string, workload singleContainerWorkload) Application {
-	renderer := newSingleContainerWorkloadBundleRenderer(workload)
-	return Application{
-		Slug: workload.unitID, Name: name, WorkloadRef: workload.workloadRef,
-		contract: renderer.contract, renderer: renderer, parse: workload.parse,
-	}
+	app := governedApplication(workload.governed())
+	app.Name = name
+	return app
 }
 
 func registerApplication(source func() Application) {

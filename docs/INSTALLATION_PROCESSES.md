@@ -175,10 +175,14 @@ Use when the user wants one command to a running homelab and can run shell on th
   --kombify-me` requires the registration base to match the applied
   `<base>.kombify.me` domain. It connects the remote listener without bypassing
   its access checks. Use `stackkit reach status` and verify from the intended client.
+  With your own domain in your own Cloudflare account,
+  `sudo stackkit reach enable --owner-token-file <file>` connects your tunnel for
+  the applications and kombify Me's for the sign-in, and prints the two entries
+  to make at Cloudflare.
   An explicitly chosen local-only homelab (`lab.home`) opens no tunnel by
   design. To give it an address on the internet later, run
   `stackkit user owner migrate-domain --to kombify.me --owner-approve
-  --quiesce-runtime` (`--to <own domain>` works at home only for now).
+  --quiesce-runtime` (`--to <own domain>` works at home until you connect your own tunnel).
   It registers the homelab, waits for the one click in the confirmation mail,
   generates, applies and starts the connector; the same passkeys sign in.
   Open the new address once in each browser while it is at home and connect it

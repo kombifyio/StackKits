@@ -19,6 +19,7 @@ import (
 	cryptossh "golang.org/x/crypto/ssh"
 
 	"github.com/kombifyio/stackkits/internal/federationdataplane"
+	"github.com/kombifyio/stackkits/internal/hostpackages"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 )
 
@@ -737,9 +738,10 @@ func (osCloudHostSecurityProcessRunner) Run(ctx context.Context, args []string) 
 	if err != nil {
 		return nil, fmt.Errorf("required %s tooling is not installed", args[0])
 	}
+	if args[0] == "apt-get" && args[1] == "install" {
+		return nil, hostpackages.Install(ctx, runPackageTool, "cloud-security", args[len(args)-1])
+	}
 	command := exec.CommandContext(ctx, executable, args[1:]...)
-	// The package steps must never wait on an interactive prompt: the owner
-	// runs unattended and a blocked apt-get would hang the whole Apply.
 	command.Env = []string{
 		"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C", "LC_ALL=C",
 		"DEBIAN_FRONTEND=noninteractive",
@@ -762,6 +764,12 @@ func (osCloudHostSecurityProcessRunner) Run(ctx context.Context, args []string) 
 		return nil, fmt.Errorf("bounded %s process failed", args[0])
 	}
 	return append([]byte(nil), output.Bytes()...), nil
+}
+
+// runPackageTool runs a program of the package installer.
+func runPackageTool(ctx context.Context, name string, args ...string) (string, error) {
+	output, err := exec.CommandContext(ctx, name, args...).CombinedOutput() // #nosec G204 -- systemd-run or env with the fixed script of hostpackages.
+	return string(output), err
 }
 
 func validCloudHostSecurityArgs(args []string) error {

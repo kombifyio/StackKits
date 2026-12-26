@@ -79,7 +79,7 @@ Package: foundation.#UseCasePackage & {
 			moduleSlug: "workbench-host"
 			role:       "supporting"
 			required:   false
-			rationale:  "Optional headless T3 Code / Workbench orchestrator host (`t3 serve`) from the exact published Workbench Cloud Linux archive."
+			rationale:  "Optional headless T3 Code / Workbench orchestrator host (`kombify serve`) from the exact published Workbench Cloud Linux archive."
 			capabilities: ["user-host-agent-execution"]
 		}
 		opencode: {

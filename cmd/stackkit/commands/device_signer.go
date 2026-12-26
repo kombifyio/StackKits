@@ -21,7 +21,7 @@ func newDeviceSignerCommand() *cobra.Command {
 			"the step-ca root and the Pocket ID admin key on the host: it keeps the Owner-signed Home trust, the public " +
 			"Authority record, the household groups and the recovery notices current, and answers the core over a Unix " +
 			"socket that only the core server's account may use: a certificate for the LAN enrollment listener's own names, " +
-			"and the Owner device recovery routes. stackkit apply installs and starts it as stackkit-identity-signer.service.",
+			"the Owner device recovery routes, and the vault's admin login sealed to the browser the Owner's passkey names. stackkit apply installs and starts it as stackkit-identity-signer.service.",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,

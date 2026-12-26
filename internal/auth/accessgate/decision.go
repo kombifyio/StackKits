@@ -24,6 +24,7 @@ const (
 	AuthMethodDeviceProof    AuthMethod = "device_proof"
 	AuthMethodAppOIDC        AuthMethod = "app_oidc"
 	AuthMethodAppAddress     AuthMethod = "app_address"
+	AuthMethodAppHost        AuthMethod = "app_host"
 	AuthMethodAppPass        AuthMethod = "app_pass"
 	AuthMethodAgentEnvelope  AuthMethod = "agent_envelope"
 	AuthMethodKombifyAccount AuthMethod = "kombify_account"
@@ -153,6 +154,9 @@ type Gate struct {
 	appOIDC         AppOIDCSessionVerifier
 	agents          AgentEnvelopeVerifier
 	appSignIns      ApplicationSignIns
+	appHosts        AppHostVerifier
+	appAccess       AppAccessChecker
+	appHostDoor     *appHostDoor
 	arrivals        *accessgatetable.Arrivals
 	limiter         *anonymousLimiter
 	now             func() time.Time
@@ -169,6 +173,8 @@ type Options struct {
 	AppOIDC         AppOIDCSessionVerifier
 	Agents          AgentEnvelopeVerifier
 	AppSignIns      ApplicationSignIns
+	AppHosts        AppHostVerifier
+	AppAccess       AppAccessChecker
 	// Arrivals, when set, records which listener an admitted request to a
 	// service used.
 	Arrivals *accessgatetable.Arrivals
@@ -193,6 +199,7 @@ func New(table Table, options Options) (*Gate, error) {
 		kombifySessions: options.KombifySessions, launcher: options.Launcher,
 		kombifyLauncher: options.KombifyLauncher, appPasses: options.AppPasses,
 		appOIDC: options.AppOIDC, agents: agents, appSignIns: options.AppSignIns, arrivals: options.Arrivals, limiter: newAnonymousLimiter(), now: now,
+		appHosts: options.AppHosts, appAccess: options.AppAccess, appHostDoor: newAppHostDoor(),
 	}, nil
 }
 
@@ -249,6 +256,11 @@ func (g *Gate) Decide(ctx context.Context, request Request) Decision {
 		return deny(http.StatusForbidden, ReasonPathNotCanonical)
 	}
 	remote := request.Listener == ListenerRemote
+	// A name in the form of a personal app host is decided here alone, so an
+	// unknown one never reaches another route or the gate's own paths.
+	if g.appHostName(host) {
+		return g.appHost(ctx, request, host, method, path, remote)
+	}
 	// The launch exchange is the gate's own route, decided by the host's
 	// routes as a whole: only a host with a user route a browser session can
 	// open on this listener takes one, whatever route covers the path.
@@ -558,6 +570,10 @@ func authMethodAllowed(route Route, path string, principal Principal) bool {
 	if principal.AuthMethod == AuthMethodAppAddress {
 		// Only Gate.appAddress sets it, after it checked the path.
 		return principal.Device != "" && route.AppAddress != ""
+	}
+	if principal.AuthMethod == AuthMethodAppHost {
+		// Only Gate.appHost sets it.
+		return principal.Device != "" && route.AppHost != ""
 	}
 	switch route.Authentication {
 	case AuthenticationAgent:

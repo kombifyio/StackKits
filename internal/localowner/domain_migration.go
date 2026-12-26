@@ -612,11 +612,15 @@ func (s *Service) moveDeviceSignInClient(ctx context.Context, client pocketIDOwn
 	if !ok {
 		return errors.New("localowner: PocketID client cannot move the device sign-in address")
 	}
-	_, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, pocketid.RegisterClientRequest{
-		Name:         registered.Name,
-		CallbackURLs: []string{"https://" + address.ServiceHost("base") + HomeDeviceCallbackPath, HomeDeviceKombifyCallback},
-		IsPublic:     true, PkceEnabled: true, RequiresReauthentication: true, IsGroupRestricted: true, SkipConsent: true,
-	})
+	settings := registered.Settings()
+	settings.CallbackURLs = []string{"https://" + address.ServiceHost("base") + HomeDeviceCallbackPath, HomeDeviceKombifyCallback}
+	settings.IsPublic, settings.PkceEnabled, settings.RequiresReauthentication, settings.IsGroupRestricted, settings.SkipConsent = true, true, true, true, true
+	oldLaunch := "https://" + localevidence.IdentityRuntimeAddress{Domain: from}.ServiceHost("base") + "/"
+	newLaunch := "https://" + address.ServiceHost("base") + "/"
+	if settings.LaunchURL == nil || *settings.LaunchURL == "" || *settings.LaunchURL == oldLaunch {
+		settings.LaunchURL = &newLaunch
+	}
+	_, err = updater.UpdateOIDCClient(ctx, HomeDeviceClientID, settings)
 	return err
 }
 

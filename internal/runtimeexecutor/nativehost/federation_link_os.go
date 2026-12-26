@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/kombifyio/stackkits/internal/hostpackages"
 )
 
 // linkHandshakeWait bounds how long Verify waits for the peer: one keepalive
@@ -228,27 +230,13 @@ func (o *OSFederationLinkOperations) ensureLinkTools(ctx context.Context) error 
 	if _, err := linkSystemCommand("wg"); err == nil {
 		return nil
 	}
-	apt, err := linkSystemCommand("apt-get")
-	if err != nil {
+	if _, err := linkSystemCommand("apt-get"); err != nil {
 		return errors.New("federation: the wg command is missing on this server; install wireguard-tools and repeat")
 	}
-	// A new server often still installs its first updates and holds the lock.
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Minute)
 	defer cancel()
-	var problems string
-	for _, step := range [][]string{{"update"}, {"install", "-y", "--no-install-recommends", "wireguard-tools"}} {
-		command := exec.CommandContext(ctx, apt, append([]string{"-q", "-o", "DPkg::Lock::Timeout=240"}, step...)...) // #nosec G204 -- fixed apt-get arguments.
-		command.Env = []string{"PATH=" + strings.Join(linkSystemPath, ":"), "LANG=C", "LC_ALL=C", "DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_SUSPEND=1"}
-		output, stepErr := command.CombinedOutput()
-		if err = stepErr; err != nil {
-			problems = strings.TrimSpace(string(output))
-			problems = problems[max(0, len(problems)-400):]
-		}
-	}
-	// The package lists can be current without an update, so only the
-	// installation decides.
-	if err != nil {
-		return fmt.Errorf("federation: wireguard-tools could not be installed; check that this server is online and repeat: %w (%s)", err, problems)
+	if err := hostpackages.Install(ctx, runPackageTool, "link-tools", "wireguard-tools"); err != nil {
+		return fmt.Errorf("federation: wireguard-tools could not be installed; check that this server is online and repeat: %w", err)
 	}
 	return nil
 }

@@ -157,7 +157,19 @@ func addOwnerReadiness(cmd *cobra.Command, activation localowner.OwnerActivation
 	// edge, so it reports no remote reach of its own.
 	if _, err := localevidence.LoadBasementRuntimeCustody(root); err == nil {
 		ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Second)
-		data["remoteReach"] = remotereach.Host{Workspace: root, Run: runReadOnly}.Reach(ctx)
+		reach := remotereach.Host{Workspace: root, Run: runReadOnly}
+		data["remoteReach"] = reach.Reach(ctx)
+		// A homelab on its own domain has a way in for its applications and one
+		// for the sign-in: name the one that does not work.
+		var missing []string
+		for _, part := range reach.Parts(ctx) {
+			if part.State == remotereach.ReachDisconnected {
+				missing = append(missing, part.Name)
+			}
+		}
+		if len(missing) != 0 {
+			data["remoteReachMissing"] = missing
+		}
 		cancel()
 	}
 	if companion, err := identity.HomeCompanionEnrollmentAddress(root); err == nil {

@@ -26,6 +26,7 @@ const ownerRecovery = (() => {
       notice: "Check this device before entering your code.",
       enable: "This device needs approval with the Owner passkey. Only do this on your own trusted device.",
       offline: "Check your connection. If you already finished, check Pocket ID before trying again.",
+      again: "The recovery is finished. If the passkey page did not open, enter the same code and finish again by {end}.",
     },
     de: {
       title: "Owner-Zugang wiederherstellen",
@@ -50,6 +51,7 @@ const ownerRecovery = (() => {
       notice: "Prüfe dieses Gerät, bevor du den Code eingibst.",
       enable: "Dieses Gerät muss mit dem Owner-Passkey bestätigt werden. Gib nur ein eigenes, vertrauenswürdiges Gerät frei.",
       offline: "Prüfe die Verbindung. Falls du schon fertig warst, prüfe zuerst Pocket ID.",
+      again: "Die Wiederherstellung ist abgeschlossen. Falls sich die Passkey-Seite nicht geöffnet hat, gib denselben Code ein und schließe bis {end} noch einmal ab.",
     },
     fr: {
       title: "Récupération du compte propriétaire",
@@ -74,6 +76,7 @@ const ownerRecovery = (() => {
       notice: "Vérifiez cet appareil avant de saisir le code.",
       enable: "Confirmez avec la clé d’accès du propriétaire sur votre propre appareil de confiance.",
       offline: "Vérifiez la connexion. Si vous avez terminé, consultez d’abord Pocket ID.",
+      again: "La récupération est terminée. Si la page de la clé d’accès ne s’est pas ouverte, saisissez le même code et terminez à nouveau avant {end}.",
     },
     es: {
       title: "Recuperación del propietario",
@@ -98,6 +101,7 @@ const ownerRecovery = (() => {
       notice: "Comprueba este dispositivo antes de introducir el código.",
       enable: "Confirma con la llave de acceso del propietario solo en un dispositivo propio de confianza.",
       offline: "Comprueba la conexión. Si ya terminaste, revisa primero Pocket ID.",
+      again: "La recuperación ha terminado. Si no se abrió la página de la clave de acceso, introduce el mismo código y finaliza otra vez antes de {end}.",
     },
     zh: {
       title: "恢复所有者账户",
@@ -122,6 +126,7 @@ const ownerRecovery = (() => {
       notice: "输入恢复码前请检查此设备。",
       enable: "请仅在自己信任的设备上使用所有者的通行密钥确认。",
       offline: "请检查网络连接。若已完成，请先查看 Pocket ID。",
+      again: "恢复已完成。如果通行密钥页面没有打开，请在 {end} 之前输入同一代码并再次完成。",
     },
     ar: {
       title: "استرداد حساب المالك",
@@ -146,6 +151,7 @@ const ownerRecovery = (() => {
       notice: "تحقق من الجهاز قبل إدخال الرمز.",
       enable: "أكد بمفتاح مرور المالك على جهازك الموثوق به فقط.",
       offline: "تحقق من الاتصال. إذا أكملت العملية فراجع Pocket ID أولًا.",
+      again: "اكتملت الاستعادة. إذا لم تُفتح صفحة مفتاح المرور، فأدخل الرمز نفسه وأكمل مرة أخرى قبل {end}.",
     },
     hi: {
       title: "मालिक का खाता वापस पाएँ",
@@ -170,6 +176,7 @@ const ownerRecovery = (() => {
       notice: "कोड दर्ज करने से पहले डिवाइस की जाँच करें।",
       enable: "मालिक की पासकी से केवल अपने भरोसेमंद डिवाइस पर पुष्टि करें।",
       offline: "कनेक्शन जाँचें। अगर काम पूरा हो गया है तो पहले Pocket ID जाँचें।",
+      again: "पुनर्प्राप्ति पूरी हो गई है। अगर पासकी पेज नहीं खुला, तो {end} से पहले वही कोड डालें और फिर से पूरा करें।",
     },
   };
   const locale = (navigator.language || 'en').split('-')[0].toLowerCase();
@@ -312,6 +319,15 @@ const ownerRecovery = (() => {
             }
           }
         }
+      }
+      // The answer with the passkey page may be lost: this device can ask for it again while the first link lives.
+      const links = (notices || []).filter(n => n?.kind === 'recovery-completed' && n.requestId === last?.requestId);
+      const end = Date.parse(links.at(-1)?.createdAt) + 20 * 60000;
+      if (last?.kind === 'recovery-completed' && links.length < 3 && end > now &&
+          last.origin === 'device:' + await thumbprint(await currentKey())) {
+        get('request').hidden = true;
+        get('finish').hidden = false;
+        result.textContent = t.again.replace('{end}', showDate(end));
       }
     } catch (error) {
       if (error.reason !== 'recovery_denied') throw error;

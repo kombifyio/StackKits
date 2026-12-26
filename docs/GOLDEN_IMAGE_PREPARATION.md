@@ -195,8 +195,8 @@ access. Cache verification is separate from running-stack and public live proof.
 ## Release images
 
 Some kit releases carry a ready image, so a person does not prepare
-one by hand. A release has one when its assets include the `SHA256SUMS` file below. An image is baked
-by hand since December 2026, not with every release: a KVM machine of kombify bakes the `cloud-core-compose` profile for Ubuntu 26.04 and 24.04:
+one by hand. A release has one when its assets include the `SHA256SUMS` file below. Under
+D-2026-12-26-01, `publish-oss.yml` dispatches `.github/workflows/golden-image.yml` non-blocking for each promoted stable release: a KVM machine of kombify bakes the `cloud-core-compose` profile for Ubuntu 26.04 and 24.04:
 the exact kit release, a verified published Guard release, the neutral host
 baseline, logical sanitation, offline inspection and two clone boots with
 distinct identities. A

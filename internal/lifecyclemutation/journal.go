@@ -22,6 +22,8 @@ const (
 	APIVersion     = "stackkit.lifecycle-mutation/v1"
 	journalRoot    = ".stackkit/lifecycle-mutations"
 	activePath     = journalRoot + "/active.json"
+	holderPath     = journalRoot + "/lock-holder"
+	holderBackup   = "local_backup"
 	operationsRoot = journalRoot + "/operations"
 	claimsRoot     = journalRoot + "/join-claims"
 	maxRecordBytes = 1 << 20
@@ -319,10 +321,21 @@ func openLocked(workspace string) (*Session, error) {
 	}
 	lock, err := transaction.TryAcquireOutputLock(journalRoot)
 	if err != nil {
+		holder := ""
+		if raw, _, readErr := transaction.ReadStable(holderPath); readErr == nil {
+			holder = strings.TrimSpace(string(raw))
+		}
 		_ = transaction.Close()
 		_ = root.Close()
+		if holder == holderBackup {
+			return nil, fmt.Errorf("acquire exclusive lifecycle mutation lock: a local backup is running (%w)", err)
+		}
 		return nil, fmt.Errorf("acquire exclusive lifecycle mutation lock: %w", err)
 	}
+	// Any holder marker left by a killed prior process is cleared immediately
+	// upon acquiring the exclusive OS lock so a foreign operation is never
+	// misreported as a local backup.
+	_ = transaction.RemoveTree(holderPath)
 	view, err := root.View(".")
 	if err != nil {
 		_ = lock.Release()

@@ -29,7 +29,7 @@ input, select { box-sizing: border-box; min-width: 0; max-width: 100%; }
 #home-apps li > :first-child { flex: 1; display: grid; align-content: start; gap: .1rem; padding: .8rem; border-radius: 10px; color: inherit; text-decoration: none; }
 #home-apps li:has(a:hover, a:focus-visible) { border-color: var(--accent); }
 #home-apps button { min-height: 2.75rem; padding: .25rem .8rem; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; text-align: start; }
-#phone-app { display: grid; gap: .6rem; }
+#phone-app, #vault-admin-login { display: grid; gap: .6rem; }
 #home-apps div { opacity: .7; }
 #home-apps svg { width: 1.6rem; height: 1.6rem; margin-bottom: .3rem; fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #home-apps span { font-size: .8rem; }

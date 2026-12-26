@@ -19,6 +19,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
@@ -108,8 +109,28 @@ type lifecycleTier2AppReport struct {
 // retry-appsetup: the owner runs `stackkit setup <workload> --owner-approve`
 // or raises the workload's level in the StackSpec and applies it.
 func buildLifecycleTiersReport(workspace string, outcomes []automaticOwnerSetupOutcome) *lifecycleTiersReport {
+	return buildLifecycleTiersReportWithLevels(workspace, outcomes, nil)
+}
+
+func buildLifecycleTiersReportWithLevels(workspace string, outcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) *lifecycleTiersReport {
+	return buildLifecycleTiersReportWithAuthority(workspace, outcomes, levels, nil)
+}
+
+func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels, preVerified *nativeV2AppliedAuthority) *lifecycleTiersReport {
 	report := &lifecycleTiersReport{SchemaVersion: lifecycleTiersSchemaVersion, Tier1: lifecycleTier1Report{Status: "passed"}}
-	if setup, err := newAutomaticOwnerSetup(context.Background(), workspace); err == nil {
+	if levels == nil && preVerified != nil {
+		if plan, err := resolvedplan.DecodeCanonicalPlan(preVerified.Plan.Canonical()); err == nil {
+			if decoded, err := stackspecintent.BootstrapLevelsFromResolvedPlan(plan); err == nil {
+				levels = &decoded
+			}
+		}
+	}
+	if levels != nil {
+		report.BootstrapLevel = string(levels.Install.Level)
+		report.BootstrapLevelSource = string(levels.Install.Source)
+	} else if isModernCloudMember(workspace) {
+		report.BootstrapLevel = "unresolved"
+	} else if setup, err := newAutomaticOwnerSetup(context.Background(), workspace); err == nil {
 		report.BootstrapLevel = string(setup.levels.Install.Level)
 		report.BootstrapLevelSource = string(setup.levels.Install.Source)
 	} else {
@@ -191,12 +212,18 @@ type automaticOwnerSetup struct {
 	// that is already set up: a restored backup or a failed release can leave a
 	// link single sign-on refuses.
 	keepVaultSignIn func(ctx context.Context) error
+	modernPlan      bool
 }
 
 // runAutomaticOwnerSetup runs Tier-2 application setup after a converged
 // top-level Apply, change-set apply, or Advanced reconcile at the bootstrap
 // levels of the applied ResolvedPlan.
 func runAutomaticOwnerSetup(ctx context.Context, workspace string) []automaticOwnerSetupOutcome {
+	// The Cloud member of a Modern Homelab has no local owner custody and hosts
+	// no secret-bearing applications; owner setup runs on the Home server.
+	if isModernCloudMember(workspace) {
+		return nil
+	}
 	return runAutomaticOwnerSetupWithOptions(ctx, workspace, automaticOwnerSetupOptions{})
 }
 
@@ -207,21 +234,35 @@ func runAutomaticOwnerSetup(ctx context.Context, workspace string) []automaticOw
 // Gate until retried with `stackkit retry-appsetup [workload]` or `stackkit
 // setup <workload> --owner-approve`.
 func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, opts automaticOwnerSetupOptions) []automaticOwnerSetupOutcome {
-	if strings.TrimSpace(lifecycleJoinOperation) != "" {
-		return nil
+	outcomes, _ := runAutomaticOwnerSetupWithAuthority(ctx, workspace, opts, nil)
+	return outcomes
+}
+
+func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, opts automaticOwnerSetupOptions, preVerified *nativeV2AppliedAuthority) ([]automaticOwnerSetupOutcome, *stackspecintent.AppliedBootstrapLevels) {
+	if strings.TrimSpace(lifecycleJoinOperation) != "" || isModernCloudMember(workspace) {
+		return nil, nil
 	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	setup, err := newAutomaticOwnerSetup(ctx, workspace)
+	var (
+		setup *automaticOwnerSetup
+		err   error
+	)
+	if preVerified != nil {
+		setup, err = newAutomaticOwnerSetupFromAuthority(ctx, workspace, *preVerified)
+	} else {
+		setup, err = newAutomaticOwnerSetup(ctx, workspace)
+	}
 	if err != nil {
 		rolloutFailure("owner-setup", fmt.Errorf("application owner setup could not start: %w", err))
-		return []automaticOwnerSetupOutcome{{Status: automaticSetupBootstrapDegraded, Detail: err.Error()}}
+		return []automaticOwnerSetupOutcome{{Status: automaticSetupBootstrapDegraded, Detail: err.Error()}}, nil
 	}
+	levels := setup.levels
 	setup.workloadFilter = strings.TrimSpace(opts.WorkloadFilter)
 	setup.onlyDegraded = opts.OnlyDegraded
 	if !setup.declared() {
-		return nil
+		return nil, &levels
 	}
 
 	rolloutEvent("owner-setup", "started", "setting up application owners", map[string]string{
@@ -269,7 +310,7 @@ func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, op
 			"bootstrapLevel": string(setup.levels.Install.Level),
 		})
 	}
-	return outcomes
+	return outcomes, &levels
 }
 
 // newAutomaticOwnerSetup reads the APPLIED Plan (signed Apply receipt
@@ -278,10 +319,14 @@ func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, op
 // setup it runs re-admits the same applied plan under the lifecycle execution
 // lock through executeNativeSetup.
 func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOwnerSetup, error) {
-	authority, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
+	authority, err := inspectNativeV2OwnerSetupAuthority(ctx, workspace, specFile)
 	if err != nil {
 		return nil, err
 	}
+	return newAutomaticOwnerSetupFromAuthority(ctx, workspace, authority)
+}
+
+func newAutomaticOwnerSetupFromAuthority(ctx context.Context, workspace string, authority nativeV2AppliedAuthority) (*automaticOwnerSetup, error) {
 	plan, err := resolvedplan.DecodeCanonicalPlan(authority.Plan.Canonical())
 	if err != nil {
 		return nil, err
@@ -291,22 +336,31 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 		return nil, err
 	}
 	appliedBinding := authority.Plan.Binding()
-	contracts, err := applicationlifecycle.ContractsFromResolvedPlan(plan)
+	appliedAuthority := authority
+	allContracts, err := applicationlifecycle.ContractsFromResolvedPlan(plan)
 	if err != nil {
 		return nil, err
 	}
+	requirements := authority.Plan.ApplyRequirements()
+	contracts := make([]applicationlifecycle.Contract, 0, len(allContracts))
+	for _, contract := range allContracts {
+		if workloadPlacedOnBinding(requirements, contract.WorkloadRef, authority.Owner.Binding) {
+			contracts = append(contracts, contract)
+		}
+	}
 	supports := make(map[string]appsetup.NativeActionSupport, len(contracts))
 	for _, contract := range contracts {
-		if adapter, ok := nativeApplicationSetupAdapterForWorkload(authority.Plan.ApplyRequirements(), contract.WorkloadRef); ok {
+		if adapter, ok := nativeApplicationSetupAdapterForWorkload(requirements, contract.WorkloadRef); ok {
 			supports[contract.WorkloadRef] = adapter
 		}
 	}
 	lockWait := automaticOwnerSetupLockWait // of all applications together
 	return &automaticOwnerSetup{
 		workspace: authority.WorkspaceRoot, owner: authority.Owner.PocketID, contracts: contracts, plan: plan,
-		supports: supports, levels: levels,
+		supports: supports, levels: levels, modernPlan: architectureV2ModernPlan(authority.Plan),
 		execute: func(ctx context.Context, workload string, options nativeSetupOptions) error {
 			options.automaticPlanBinding = &appliedBinding
+			options.verifiedAuthority = &appliedAuthority
 			return waitForNodeWriter(ctx, workload, &lockWait, func() error {
 				ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
 				defer cancel()
@@ -353,6 +407,22 @@ func newAutomaticOwnerSetup(ctx context.Context, workspace string) (*automaticOw
 			})
 		},
 	}, nil
+}
+
+// workloadPlacedOnBinding reports whether the verified plan places workload on
+// the exact local owner-bound site and node. On a Modern Homelab, Home sets up
+// only workloads placed at Home and skips workloads placed on the Cloud node.
+func workloadPlacedOnBinding(requirements generationartifact.ApplyRequirements, workload string, binding localevidence.LocalBinding) bool {
+	for _, target := range requirements.RuntimeInstances {
+		if target.WorkloadRef != workload || target.RuntimeAdapter == nil {
+			continue
+		}
+		if len(target.SiteRefs) == 1 && len(target.NodeRefs) == 1 &&
+			target.SiteRefs[0] == binding.SiteRef && target.NodeRefs[0] == binding.NodeRef {
+			return true
+		}
+	}
+	return false
 }
 
 // waitForNodeWriter repeats one owner setup while another writer of this node,
@@ -434,7 +504,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		level := s.levels.ForWorkload(contract.WorkloadRef).Level
 		outcome := automaticOwnerSetupOutcome{WorkloadRef: contract.WorkloadRef, ActionRef: action, BootstrapLevel: string(level)}
 		done, previouslySetUp, err := automaticSetupCompletion(store, contract, description.SupportsOnboardingCompletion)
-		if err == nil && done && action == "home-assistant-owner-bootstrap" {
+		if err == nil && done && !s.modernPlan && action == "home-assistant-owner-bootstrap" {
 			requested, requestErr := requestedHomeAssistantConnector(s.workspace, description.CredentialsFile)
 			if requestErr != nil {
 				err = requestErr
@@ -472,6 +542,12 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			// secret (or pairs two applied workloads using existing custody).
 			// Observe/configure through the same setup lifecycle; never
 			// generate a replacement password or credential document.
+			printInfo("Setting up %s owner...", contract.WorkloadRef)
+			rolloutEvent("owner-setup.workload", "started", "setting up "+contract.WorkloadRef+" owner", map[string]string{
+				"workloadRef":    contract.WorkloadRef,
+				"actionRef":      action,
+				"bootstrapLevel": string(level),
+			})
 			if err := s.execute(ctx, contract.WorkloadRef, nativeSetupOptions{ownerApproved: true, degradeOnFailure: true}); err != nil {
 				outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			} else {
@@ -499,6 +575,12 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			continue
 		}
+		printInfo("Setting up %s owner...", contract.WorkloadRef)
+		rolloutEvent("owner-setup.workload", "started", "setting up "+contract.WorkloadRef+" owner", map[string]string{
+			"workloadRef":    contract.WorkloadRef,
+			"actionRef":      action,
+			"bootstrapLevel": string(level),
+		})
 		err = s.execute(ctx, contract.WorkloadRef, nativeSetupOptions{
 			credentialsFile:    description.CredentialsFile,
 			ownerApproved:      true,
@@ -590,7 +672,7 @@ func automaticOwnerCredentials(action string, owner localevidence.OwnerProjectio
 	case "cloudreve-owner-bootstrap":
 		// The owner approved the Plan that selects Files, which authorizes
 		// its first owner registration.
-		return withPassword(map[string]any{"email": email, "language": "en-US", "allowFirstOwnerRegistration": true}), email != ""
+		return withPassword(map[string]any{"email": email, "allowFirstOwnerRegistration": true}), email != ""
 	case "immich-owner-bootstrap":
 		return withPassword(map[string]any{"email": email, "displayName": displayName}), email != "" && displayName != ""
 	case "jellyfin-owner-bootstrap", appsetup.NavidromeOwnerBootstrapAction, appsetup.AudiobookshelfOwnerBootstrapAction:

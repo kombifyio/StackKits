@@ -179,16 +179,12 @@ func main() {
 	}
 	serverContext, stopServerContext := context.WithCancel(context.Background())
 	defer stopServerContext()
-	// A server that joined an Authority reads its verification state toward
-	// the 60 s revocation target; on any other server this idles. A Cloud
-	// member reads through its node's relay of the inter-site link.
 	if *joinedStateRelay != "" {
 		if err := identity.ValidateHomeJoinedStateRelay(*joinedStateRelay); err != nil {
 			slog.Error("joined-state relay configuration rejected", "error", err)
 			os.Exit(1)
 		}
 	}
-	go identity.KeepHomeJoinedStateCurrent(serverContext, identityRoot, *joinedStateRelay)
 	// The Owner custody stays on the host: the host-side identity signer keeps
 	// the Home trust current and answers what needs the Owner key.
 	var signer identity.HomeAuthoritySigner
@@ -233,10 +229,11 @@ func main() {
 		}
 	}
 	appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts := []string{}, []string{}, []string{}, []string{}
-	appAddressHosts := []string{}
+	appAddressHosts, appHostServices := []string{}, []accessgatetable.Route{}
 	var additionalLaunchHosts func() ([]string, error)
 	var additionalKombifyLaunchHosts func() ([]string, error)
 	var serviceRoutes func() (accessgatetable.Table, error)
+	var gateRoutes []accessgatetable.Route
 	arrivals := accessgatetable.NewArrivals(time.Now())
 	if *accessGateListen != "" {
 		table, tableErr := loadAccessGateTable()
@@ -244,8 +241,9 @@ func main() {
 			slog.Error("access gate configuration rejected", "error", tableErr)
 			os.Exit(1)
 		}
+		gateRoutes = table.Routes
 		appHosts, appOIDCHosts, launchHosts, kombifyLaunchHosts = accessGateAppHosts(table), accessGateAppOIDCHosts(table), accessGateLaunchHosts(table), accessGateKombifyLaunchHosts(table)
-		appAddressHosts = accessGateAppAddressHosts(table)
+		appAddressHosts, appHostServices = accessGateAppAddressHosts(table), accessGateAppHostServices(table)
 		serviceRoutes = func() (accessgatetable.Table, error) {
 			return ownapplication.AccessTable(identityRoot, table)
 		}
@@ -274,6 +272,11 @@ func main() {
 		}
 		serveAccessGate(gateServer)
 	}
+	// A server that joined an Authority reads its verification state toward
+	// the 60 s revocation target and reports from its gate's table which
+	// applications take a personal address; on any other server this idles. A
+	// Cloud member reads through its node's relay of the inter-site link.
+	go identity.KeepHomeJoinedStateCurrent(serverContext, identityRoot, *joinedStateRelay, gateRoutes)
 	if *hubListen != "" {
 		hubLANCredential, credentialErr := identity.LoadHomeHubLANCredential(*hubLANCredentialFile)
 		if credentialErr != nil {
@@ -281,7 +284,7 @@ func main() {
 			os.Exit(1)
 		}
 		hubServer, hubErr := identity.NewHomeHubServer(serverContext, identityRoot, *hubListen, identity.HomeHubOptions{
-			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts, AppAddressHosts: appAddressHosts,
+			Signer: signer, AppHosts: appHosts, AppOIDCHosts: appOIDCHosts, AppAddressHosts: appAddressHosts, AppHostServices: appHostServices,
 			LaunchHosts: launchHosts, KombifyLaunchHosts: kombifyLaunchHosts,
 			AdditionalLaunchHosts: additionalLaunchHosts, AdditionalKombifyLaunchHosts: additionalKombifyLaunchHosts,
 			ServiceRoutes: serviceRoutes, Arrivals: arrivals, LANCredential: hubLANCredential,

@@ -284,6 +284,11 @@ func accessGateRoutes(unit RenderUnit) (accessgatetable.Table, error) {
 			if !joined {
 				next = next.WithAppAddress(route.ModuleRef)
 			}
+			// Only a Home core serves every name of its domain with one
+			// certificate, one DNS answer and one tunnel.
+			if isHomeCoreModule(unit.ModuleID()) {
+				next = next.WithAppHost(route.ModuleRef)
+			}
 			next.ApplicationTool = next.Privilege == accessgatetable.PrivilegeAdmin && next.IngressAuth == accessgatetable.IngressForwardAuth &&
 				next.Authentication == accessgatetable.AuthenticationHumanDevice && accessgatetable.ApplicationToolPage(route.ModuleRef)
 			if next.ApplicationTool {

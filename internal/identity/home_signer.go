@@ -21,7 +21,7 @@ import (
 // only party that uses the Owner key, the step-ca root and the Pocket ID admin
 // key for the Basement core: it keeps the Owner-signed Home trust, the public
 // Authority record, the recovery notice projection and the household groups
-// current, and answers exactly two requests from the core over a Unix socket
+// current, and answers exactly three requests from the core over a Unix socket
 // that only the core server's account may use:
 //
 //	POST /v1/listener-certificate   a CSR for the LAN enrollment listener's own
@@ -29,6 +29,8 @@ import (
 //	POST <recovery routes>          the Owner device recovery routes, which
 //	                                authenticate the device proof and the code
 //	                                themselves and mint the recovery link
+//	POST /v1/vault-admin-login      the vault's admin token, sealed to the browser
+//	                                key an Owner passkey step-up names
 //
 // It never signs data the core chooses and never returns a key.
 const (
@@ -50,6 +52,9 @@ type HomeAuthoritySigner interface {
 	IssueListenerCertificate(ctx context.Context, csrDER []byte) ([]byte, error)
 	// RecoveryHandler serves the Owner device recovery routes at the signer.
 	RecoveryHandler() http.Handler
+	// RevealVaultAdminLogin returns the vault's admin token sealed to the
+	// browser key that the Owner's step-up names.
+	RevealVaultAdminLogin(ctx context.Context, key, stepUp string) (RecoveryEnvelope, error)
 }
 
 // ServeHomeAuthoritySigner runs the signer until ctx ends: the background
@@ -138,7 +143,7 @@ func homeSignerHandler(root string) http.Handler {
 			http.Error(w, "one certificate request (DER) is required", http.StatusBadRequest)
 			return
 		}
-		if !limiter.allow(time.Now()) {
+		if !limiter.allow(time.Now(), homeSignerListenerLimit) {
 			http.Error(w, "too many listener certificates this hour", http.StatusTooManyRequests)
 			return
 		}
@@ -158,6 +163,7 @@ func homeSignerHandler(root string) http.Handler {
 	// The device notices are the signer's too: the pin that addresses them is
 	// host custody the core cannot read.
 	mux.Handle("GET "+RecoveryDeviceNoticesPath, recovery)
+	mux.HandleFunc("POST "+HomeSignerVaultAdminLoginPath, homeSignerVaultAdminLoginHandler(root))
 	return mux
 }
 
@@ -185,7 +191,7 @@ type homeSignerLimiter struct {
 	issued []time.Time
 }
 
-func (l *homeSignerLimiter) allow(now time.Time) bool {
+func (l *homeSignerLimiter) allow(now time.Time, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	kept := l.issued[:0]
@@ -195,7 +201,7 @@ func (l *homeSignerLimiter) allow(now time.Time) bool {
 		}
 	}
 	l.issued = kept
-	if len(l.issued) >= homeSignerListenerLimit {
+	if len(l.issued) >= limit {
 		return false
 	}
 	l.issued = append(l.issued, now)

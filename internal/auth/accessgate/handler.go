@@ -38,6 +38,16 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	header := r.Header.Clone()
+	method := strings.ToUpper(strings.TrimSpace(singleHeader(r.Header, "X-Forwarded-Method")))
+	if !requireKombifySession && isNavigation(r.Header, method) && !carriesProgramCredential(r.Header) {
+		if hub, ok := g.hubFrontDoor(listener, singleHeader(r.Header, "X-Forwarded-Host"), singleHeader(r.Header, "X-Forwarded-Uri")); ok {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Location", hub)
+			w.Header().Set("Referrer-Policy", "no-referrer")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+	}
 	decision := g.Decide(r.Context(), Request{
 		Listener:              listener,
 		RequireKombifySession: requireKombifySession,
@@ -90,7 +100,7 @@ func (g *Gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	answer := map[string]any{
 		"error_code":    "access_gate_denied",
 		"reason_code":   string(reason),
-		"retryable":     decision.Status == http.StatusTooManyRequests,
+		"retryable":     decision.Status == http.StatusTooManyRequests || decision.Status == http.StatusServiceUnavailable,
 		"user_guidance": guidance(reason),
 	}
 	if route, path, ok := g.requestedRoute(r.Header); ok && route.IdentityAdministration != "" && under(collapseSlashes(path), "/api/admin") {
@@ -167,12 +177,20 @@ func guidance(reason Reason) string {
 		return "Your Homelab account has no access to this service; ask the Owner to grant it."
 	case ReasonAgentEnvelopeUnverified:
 		return "Agent access needs this homelab linked to your kombify account."
-	case ReasonAnonymousRateLimited:
+	case ReasonAnonymousRateLimited, ReasonAppRateLimited:
 		return "Too many requests; try again shortly."
 	case ReasonAppPassRefused:
 		return "This app pass is not valid for this service. Create a new one in the Homelab Hub on an enrolled device."
 	case ReasonAppOIDCSessionRefused:
 		return "This app's server address is not valid for this service. Get a new one in the Homelab Hub on an enrolled device."
+	case ReasonAppHostUnknown:
+		return "This app's server address is no longer valid. Get a new one in the Homelab Hub."
+	case ReasonAppSignInClosed:
+		return "Signing in is open for 15 minutes. Choose Phone app in the Homelab Hub to open it again."
+	case ReasonAppTokenRefused, ReasonAppWebhookUnknown:
+		return "Sign in to the app again."
+	case ReasonAppTokenUnchecked:
+		return "The application does not answer right now; try again shortly."
 	case ReasonLaunchStateMismatch, ReasonLaunchRefused, ReasonLaunchMalformed, ReasonBrowserSessionsUnavailable:
 		return "Open this service again from the Homelab Hub on a device enrolled to your Homelab account."
 	case ReasonBrowserSessionUnverified, ReasonBrowserSessionCrossSite:

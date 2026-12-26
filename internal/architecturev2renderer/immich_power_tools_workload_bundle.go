@@ -12,14 +12,20 @@ func immichPowerToolsWorkload() governedWorkload {
 		endpoint:    governedWorkloadEndpoint{port: 3000, dataClasses: []string{"personal"}, protocols: []string{"https"}},
 		secretSlots: []string{"database-password", "immich-api-key"},
 		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "immich-power-tools", immichPowerToolsImageRef, immichPowerToolsImageDigest, "/api/health", 3000) ||
-				!sameEnvironment(components[0].Environment, map[string]string{"IMMICH_URL": "http://immich-server:2283", "DB_HOST": "immich-postgres", "DB_PORT": "5432", "DB_USERNAME": "immich", "DB_DATABASE_NAME": "immich"}) ||
-				!sameEnvironment(components[0].SecretEnvironment, map[string]string{"IMMICH_API_KEY": "immich-api-key", "DB_PASSWORD": "database-password"}) ||
-				validatePeerNetworks(immichPowerToolsWorkloadModuleID, components[0], path) != nil ||
-				!sameWorkloadVolumes(components[0].Volumes, selectedPaaSRuntimeVolume{ID: "data", Target: "/app/data", Class: "persistent", Backup: true}) {
-				return fail(ErrInvalidPlan, path, "ImmichPowerTools runtime graph differs from the closed %s contract", immichPowerToolsRelease)
-			}
-			return nil
+			return governedComponentGraph{
+				moduleID: immichPowerToolsWorkloadModuleID, name: "ImmichPowerTools", release: immichPowerToolsRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: "immich-power-tools", Role: "application", Lifecycle: "daemon",
+					Image:             selectedPaaSRuntimeImage{Ref: immichPowerToolsImageRef, Digest: immichPowerToolsImageDigest},
+					NetworkRefs:       []string{"immich-power-tools-internal"},
+					Environment:       map[string]string{"IMMICH_URL": "http://immich-server:2283", "DB_HOST": "immich-postgres", "DB_PORT": "5432", "DB_USERNAME": "immich", "DB_DATABASE_NAME": "immich"},
+					SecretEnvironment: map[string]string{"IMMICH_API_KEY": "immich-api-key", "DB_PASSWORD": "database-password"},
+					PeerNetworks:      []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}},
+					Volumes:           []selectedPaaSRuntimeVolume{governedVolume("data", "/app/data", true)},
+					Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/api/health", Port: 3000},
+				}},
+			}.validate(components, path)
 		},
 	}.closed()
 }

@@ -105,7 +105,7 @@ var operateHidden = []string{
 // operateReadOnly are the platform's own programs and units, the sshd drop-ins
 // with the SSH grant, and the usual places of a person's data disks.
 var operateReadOnly = []string{
-	SSHAccessDir, "/etc/ssh/sshd_config.d", observeCLI, observeShell, operateShell, operateSocketPath, operateServicePath,
+	SSHAccessDir, "/etc/ssh/sshd_config.d", installedCLI, filepath.Dir(filepath.Dir(managedCLI)), observeShell, operateShell, operateSocketPath, operateServicePath,
 	"/usr/local/bin/homelab", "/usr/local/bin/stackkit-server", "/usr/local/libexec/homelab-stackkit-operations",
 	"/usr/local/lib/kombify", "/usr/local/lib/stackkit",
 	// Data disks: a repair sees how full they are and changes nothing on them.
@@ -154,7 +154,7 @@ CollectMode=inactive-or-failed
 [Service]
 Type=exec
 ExitType=cgroup
-ExecStart=` + observeCLI + ` ` + operateServe + `
+ExecStart=` + installedCLI + ` ` + operateServe + `
 StandardInput=socket
 StandardOutput=null
 StandardError=journal
@@ -190,7 +190,7 @@ func (e Engine) renderOperateService(hostKeys []string) []byte {
 		hidden = append(hidden, filepath.Join(workspace, ".stackkit"))
 	}
 	slices.Sort(hidden)
-	unit := operateServiceUnit
+	unit := strings.Replace(operateServiceUnit, installedCLI, e.agentCLI(), 1)
 	for _, path := range slices.Compact(hidden) {
 		unit += hiddenPathsKey + "-" + path + "\n"
 	}

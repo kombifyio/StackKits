@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/installer"
 	"github.com/kombifyio/stackkits/internal/lancert"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/mereach"
 	"github.com/kombifyio/stackkits/internal/remotereach"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -103,7 +105,14 @@ func newReachRegistrationCommand() *cobra.Command {
 				fmt.Fprintf(cmd.OutOrStdout(), "Me enrollment %s revoked at kombify Me.\n", res.EnrollmentID)
 				return nil
 			}
+			revoked, storedErr := mereach.LoadRegistration(getWorkDir())
 			res, err := mereach.RevokeAndRemoveRegistration(ctx, getWorkDir(), nil)
+			if err == nil && storedErr == nil && !res.Legacy {
+				host := reachHost(getWorkDir())
+				if err := host.Attempt().Locked(commandContext(cmd), func(context.Context) error { return host.NoteRevoked(revoked.Base) }); err != nil {
+					return fmt.Errorf("reach: the enrollment is revoked at kombify Me, but this server still records its tunnel: %w", err)
+				}
+			}
 			if err != nil {
 				return fmt.Errorf("reach: could not revoke enrollment at kombify Me (rerun when online, or pass --local-only to clear only local files): %w", err)
 			}
@@ -304,6 +313,8 @@ func homelabEnrollOptions(cmd *cobra.Command, root string) mereach.EnrollOptions
 	return options
 }
 
+var errNameOneReachSource = errors.New("reach: name exactly one of --kombify-me, --wallet-item or --owner-token-file")
+
 type reachEnableOptions struct {
 	kombifyMe      bool
 	walletItem     string
@@ -315,13 +326,19 @@ func newReachEnableCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use:   "enable",
 		Short: "Start the reach connector (requires root on the home server)",
-		Long: "Exactly one source of the tunnel token:\n" +
+		Long: "Name the source of the tunnel token. Without one, the command starts whatever part of the way in from outside is\n" +
+			"missing, with the tunnel that is connected already:\n" +
 			"  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n" +
 			"                                rotated and sealed to a fresh key of this node's local custody\n" +
 			"  --wallet-item <tenant>/<item> a token the kombify Vault delivered to this node (kombify-account tunnel mode, or a\n" +
 			"                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n" +
 			"  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n" +
-			"                                in the Owner's dashboard and must lead every public hostname to " + remotereach.ListenerService,
+			"                                in the Owner's dashboard and must lead every public hostname to " + remotereach.ListenerService + "\n\n" +
+			"A homelab on its own domain gets two connectors: your own tunnel carries the applications, and kombify Me's tunnel\n" +
+			"carries only the sign-in name (h<...>.kombifyid.com), which no tunnel of another Cloudflare account can serve. The\n" +
+			"command starts both, registers the homelab with kombify Me when it is not registered yet (one confirmation mail),\n" +
+			"opens the applications away from home by the same rules as at a kombify.me address, and prints the two entries your\n" +
+			"Cloudflare account needs.",
 		Args: cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return runReachEnable(commandContext(cmd), cmd, getWorkDir(), options)
@@ -334,7 +351,9 @@ func newReachEnableCommand() *cobra.Command {
 }
 
 func reachHost(root string) remotereach.Host {
-	return remotereach.Host{Workspace: root, Image: architecturev2renderer.RemoteReachConnectorImage(), Run: homeOverlayRun}
+	return remotereach.Host{
+		Workspace: root, Image: architecturev2renderer.RemoteReachConnectorImage(), DoorImage: architecturev2renderer.RemoteReachDoorImage(), Run: homeOverlayRun,
+	}
 }
 
 // reachDomain is the homelab's public name, or an error for a local-only one.
@@ -380,8 +399,8 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 			sources++
 		}
 	}
-	if sources != 1 {
-		return errors.New("reach: name exactly one of --kombify-me, --wallet-item or --owner-token-file")
+	if sources > 1 {
+		return errNameOneReachSource
 	}
 	domain, err := reachDomain(root)
 	if err != nil {
@@ -390,9 +409,91 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 	if err := requireReachHost(); err != nil {
 		return err
 	}
+	var ownToken []byte
+	if options.ownerTokenFile != "" {
+		var shared bool
+		if ownToken, shared, err = remotereach.ReadTokenFile(options.ownerTokenFile); err != nil {
+			return fmt.Errorf("reach: %w", err)
+		}
+		defer clear(ownToken)
+		if shared {
+			fmt.Fprintf(cmd.ErrOrStderr(), "Other accounts of this server can read %s. Whoever has the token can take over your tunnel: delete the file when this command is done.\n", options.ownerTokenFile)
+		}
+	}
 	host := reachHost(root)
+	if sources == 0 {
+		if _, err := host.Load(); errors.Is(err, os.ErrNotExist) {
+			return errNameOneReachSource
+		}
+	}
+	attempt := host.Attempt()
+	if _, atKombifyMe := mereach.BaseOf(domain); atKombifyMe || options.kombifyMe || architectureV2WorkspaceIsMember(root) {
+		return attempt.Locked(ctx, func(ctx context.Context) error {
+			if err := requireReachUnchanged(root, domain); err != nil {
+				return err
+			}
+			return enableOneConnector(ctx, cmd, root, domain, host, attempt, options, ownToken)
+		})
+	}
+	return openOwnDomain(ctx, cmd, root, domain, host, attempt, options, ownToken)
+}
+
+// requireReachUnchanged fails when the homelab's address changed, or is being
+// changed, since the command read it. The caller holds the lock.
+func requireReachUnchanged(root, domain string) error {
+	if err := localowner.RequireNoOpenDomainChange(root); err != nil {
+		return err
+	}
+	if now, err := reachDomain(root); err != nil {
+		return err
+	} else if now != domain {
+		return fmt.Errorf("reach: the address of this homelab changed to %s while this was running; run the command again", now)
+	}
+	return nil
+}
+
+// reachToken is the tunnel token of any source but kombify Me: a file, the
+// kombify Vault, or, without a source, the tunnel that is connected already.
+func reachToken(root string, host remotereach.Host, options reachEnableOptions, ownToken []byte) (remotereach.State, []byte, error) {
+	switch {
+	case options.walletItem != "":
+		tenant, item, ok := strings.Cut(options.walletItem, "/")
+		if !ok || tenant == "" || item == "" {
+			return remotereach.State{}, nil, errors.New("reach: --wallet-item is <tenant-ref>/<item-ref>")
+		}
+		_, value, err := hostcustody.LoadWalletItem(backupcustody.HostStore(root), tenant, item)
+		if err != nil {
+			return remotereach.State{}, nil, fmt.Errorf("reach: the kombify Vault item is not in this node's custody (deliver it with 'stackkit wallet-item import'): %w", err)
+		}
+		defer clear(value)
+		return remotereach.State{Mode: remotereach.ModeWalletItem, WalletTenant: tenant, WalletItem: item}, []byte(strings.TrimSpace(string(value))), nil
+	case ownToken != nil:
+		return remotereach.State{Mode: remotereach.ModeOwnerToken}, bytes.Clone(ownToken), nil
+	}
+	connected, err := host.Load()
+	if errors.Is(err, os.ErrNotExist) {
+		return remotereach.State{}, nil, errNameOneReachSource
+	}
+	if err != nil {
+		return remotereach.State{}, nil, fmt.Errorf("%w; 'sudo stackkit reach disable' clears it", err)
+	}
+	token, err := host.Token()
+	if err != nil {
+		return remotereach.State{}, nil, fmt.Errorf("reach: %w; connect the tunnel again with --owner-token-file or --wallet-item", err)
+	}
+	return connected, token, nil
+}
+
+// enableOneConnector starts the only connector of a homelab: kombify Me's
+// tunnel, or another one at an address kombify Me does not carry. The caller
+// holds the lock.
+func enableOneConnector(ctx context.Context, cmd *cobra.Command, root, domain string, host remotereach.Host, attempt *remotereach.Attempt, options reachEnableOptions, ownToken []byte) error {
+	if !options.kombifyMe && options.walletItem == "" && ownToken == nil {
+		connected, err := host.Load()
+		options.kombifyMe = err == nil && connected.Mode == remotereach.ModeKombifyMe
+	}
 	if options.kombifyMe {
-		host.Reconsider()
+		attempt.Undecided()
 	}
 	if err := host.RequireConnectorNetwork(ctx); err != nil {
 		return err
@@ -401,11 +502,10 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 	defer func() { clear(token) }()
 	state := remotereach.State{}
 	var me mereach.Client
-	switch {
-	case options.kombifyMe:
+	if options.kombifyMe {
 		base, ok := mereach.BaseOf(domain)
 		if !ok {
-			return fmt.Errorf("reach: %s is not a kombify.me name; --kombify-me needs the homelab domain <base>.kombify.me", domain)
+			return fmt.Errorf("reach: %s is your own domain, which kombify Me's tunnel cannot carry; connect a Cloudflare tunnel of your own: stackkit reach enable --owner-token-file <file>. That starts kombify Me's part for the sign-in too", domain)
 		}
 		registration, err := mereach.LoadRegistration(root)
 		if err != nil {
@@ -414,10 +514,19 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 		if registration.Base != base {
 			return fmt.Errorf("reach: the Me registration is for %s.%s, this homelab is %s", registration.Base, mereach.Zone, domain)
 		}
+		if host.Serving(ctx, remotereach.ModeKombifyMe, base) {
+			fmt.Fprintf(cmd.OutOrStdout(), "Reach connector %s is already running (%s) on %s, reaching only %s.\n",
+				remotereach.ConnectorContainer, remotereach.ModeKombifyMe, remotereach.ConnectorNetwork, remotereach.ListenerService)
+			return nil
+		}
 		client := mereach.Client{Registration: registration}
 		me = client
 		if err := identity.ReleaseForeignSignInName(ctx, root, client); err != nil {
 			return fmt.Errorf("reach: release the earlier sign-in name of %s at kombify Me: %w", domain, err)
+		}
+		// Recorded before it exists, so a run that is cut off can be taken back.
+		if err := host.NoteTunnel(base, ""); err != nil {
+			return err
 		}
 		if _, err := client.EnableTunnel(ctx); err != nil {
 			var apiErr *mereach.APIError
@@ -431,28 +540,27 @@ func runReachEnable(ctx context.Context, cmd *cobra.Command, root string, option
 			return fmt.Errorf("reach: receive the connector token: %w", err)
 		}
 		token, state = delivered, remotereach.State{Mode: remotereach.ModeKombifyMe, Base: base, TunnelID: view.TunnelID}
-	case options.walletItem != "":
-		tenant, item, ok := strings.Cut(options.walletItem, "/")
-		if !ok || tenant == "" || item == "" {
-			return errors.New("reach: --wallet-item is <tenant-ref>/<item-ref>")
+		if signIn, err := host.LoadSignIn(); err != nil || signIn.Running() {
+			// The only connector carries the sign-in name too from here on.
+			if err := host.RemoveSignIn(ctx); err != nil {
+				return fmt.Errorf("reach: remove the earlier sign-in connector: %w", err)
+			}
 		}
-		_, value, err := hostcustody.LoadWalletItem(backupcustody.HostStore(root), tenant, item)
-		if err != nil {
-			return fmt.Errorf("reach: the kombify Vault item is not in this node's custody (deliver it with 'stackkit wallet-item import'): %w", err)
+	} else {
+		var err error
+		if state, token, err = reachToken(root, host, options, ownToken); err != nil {
+			return err
 		}
-		token, state = []byte(strings.TrimSpace(string(value))), remotereach.State{Mode: remotereach.ModeWalletItem, WalletTenant: tenant, WalletItem: item}
-		clear(value)
-	default:
-		raw, err := os.ReadFile(options.ownerTokenFile)
-		if err != nil {
-			return fmt.Errorf("reach: read the tunnel token file: %w", err)
-		}
-		token, state = []byte(strings.TrimSpace(string(raw))), remotereach.State{Mode: remotereach.ModeOwnerToken}
-		clear(raw)
 	}
 	if err := host.Install(ctx, state, token); err != nil {
 		return err
 	}
+	if state.Mode == remotereach.ModeKombifyMe {
+		if err := host.ForgetTunnel(state.Base); err != nil { // its own state records it now
+			return err
+		}
+	}
+	attempt.Opened()
 	fmt.Fprintf(cmd.OutOrStdout(), "Reach connector %s is running (%s) on %s, reaching only %s.\n",
 		remotereach.ConnectorContainer, state.Mode, remotereach.ConnectorNetwork, remotereach.ListenerService)
 	if state.Mode != remotereach.ModeKombifyMe {
@@ -492,7 +600,7 @@ func republishLANAddress(ctx context.Context, cmd *cobra.Command, root, domain s
 func newReachDisableCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "disable",
-		Short: "Stop the reach connector and, in kombify.me tunnel mode, remove the tunnel and its DNS records at Me",
+		Short: "Stop the reach connectors and remove kombify Me's tunnel and its DNS records at Me",
 		Args:  cobra.NoArgs, SilenceUsage: true, SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if err := requireReachHost(); err != nil {
@@ -500,34 +608,49 @@ func newReachDisableCommand() *cobra.Command {
 			}
 			ctx, root := commandContext(cmd), getWorkDir()
 			host := reachHost(root)
-			state, loadErr := host.Load()
-			if loadErr != nil && !errors.Is(loadErr, os.ErrNotExist) {
-				return loadErr
-			}
-			if err := host.SwitchOff(ctx); err != nil {
-				return err
-			}
-			if loadErr == nil && state.Mode == remotereach.ModeKombifyMe {
-				registration, err := mereach.LoadRegistration(root)
-				if err != nil {
-					return err
+			if err := host.Close(ctx, true, func() error { return identity.NoteTunnelOfUnreadableState(root, host) },
+				func(ctx context.Context) error { return removeKombifyMeTunnel(ctx, cmd, root, host) }); err != nil {
+				if left := host.Left(ctx); len(left) != 0 {
+					return fmt.Errorf("reach: the way in from outside is switched off, but not everything is gone (%s); run the command again: %w", strings.Join(left, ", "), err)
 				}
-				me := mereach.Client{Registration: registration}
-				receipt, err := me.DisableTunnel(ctx)
-				if err != nil {
-					return fmt.Errorf("reach: the connector is stopped, but kombify Me did not remove the tunnel; rerun disable: %w", err)
-				}
-				fmt.Fprintf(cmd.OutOrStdout(), "kombify Me removed tunnel %s and its DNS records (read back absent).\n", receipt.TunnelID)
-				if domain, err := reachDomain(root); err == nil {
-					if base, ok := mereach.BaseOf(domain); ok && base == registration.Base {
-						republishLANAddress(ctx, cmd, root, domain, me)
-						republishCloudServerNames(ctx, cmd, root, me)
-					}
-				}
+				return fmt.Errorf("reach: nothing leads into this homelab from outside any more, but the command is not done; run it again: %w", err)
 			}
 			fmt.Fprintln(cmd.OutOrStdout(), "Reach connector stopped; its token is deleted from custody.")
 			return nil
 		},
+	}
+}
+
+// removeKombifyMeTunnel has kombify Me remove the tunnel this node recorded and
+// publishes again what goes with it but does not need it. The caller holds the
+// lock.
+func removeKombifyMeTunnel(ctx context.Context, cmd *cobra.Command, root string, host remotereach.Host) error {
+	removed, err := identity.RemoveKombifyMeTunnel(ctx, root, host)
+	noteTunnelsLeft(cmd, removed.Left)
+	if err != nil {
+		return fmt.Errorf("kombify Me did not confirm that its tunnel is gone: %w", err)
+	}
+	if removed.Receipt.Tunnel == "" {
+		return nil
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "kombify Me removed tunnel %s and its DNS records (read back absent).\n", removed.Receipt.TunnelID)
+	if domain, err := reachDomain(root); err == nil {
+		if base, ok := mereach.BaseOf(domain); ok && base == removed.Me.Registration.Base {
+			republishLANAddress(ctx, cmd, root, domain, removed.Me)
+			republishCloudServerNames(ctx, cmd, root, removed.Me)
+		}
+	}
+	return nil
+}
+
+// noteTunnelsLeft names tunnels this homelab cannot have removed any more.
+func noteTunnelsLeft(cmd *cobra.Command, bases []string) {
+	for _, base := range bases {
+		name := "this homelab"
+		if base != "" {
+			name = base + "." + mereach.Zone
+		}
+		fmt.Fprintf(cmd.ErrOrStderr(), "kombify Me may still hold a tunnel for %s. It leads nowhere, and only the registration it was made with can remove it; that is not on this server any more.\n", name)
 	}
 }
 
@@ -542,25 +665,51 @@ func newReachStatusCommand() *cobra.Command {
 			state, err := host.Load()
 			if err == nil {
 				report = map[string]any{"enabled": true, "mode": state.Mode, "base": state.Base, "tunnelId": state.TunnelID, "enabledAt": state.EnabledAt, "connector": host.Health(ctx)}
-				if state.Mode == remotereach.ModeKombifyMe {
+				parts := host.Parts(ctx)
+				if len(parts) != 0 {
+					report["ownDomain"], report["signInHost"], report["parts"] = state.OwnDomain, state.SignInHost, parts
+					report["applicationsOpen"] = !state.OpenPending && host.Opens(state.OwnDomain)
+				}
+				if state.Mode == remotereach.ModeKombifyMe || len(parts) != 0 {
 					if registration, regErr := mereach.LoadRegistration(root); regErr == nil {
-						if view, viewErr := (mereach.Client{Registration: registration}).Tunnel(ctx); viewErr == nil {
+						me := mereach.Client{Registration: registration}
+						if view, viewErr := me.Tunnel(ctx); viewErr == nil {
 							report["kombifyMe"] = view
 						} else {
 							report["kombifyMeError"] = viewErr.Error()
 						}
+						if len(parts) != 0 {
+							if name, nameErr := me.SignInOrigin(ctx); nameErr == nil {
+								report["signInServed"] = name.Serving && name.Host == state.SignInHost
+							}
+						}
 					}
 				}
-			} else if !errors.Is(err, os.ErrNotExist) {
+			} else if damaged := !errors.Is(err, os.ErrNotExist); damaged && errors.Is(err, os.ErrPermission) {
 				return err
 			} else if report["switchedOff"], err = host.SwitchedOff(); err != nil {
 				return err
+			} else if damaged {
+				report["damaged"] = true
+			}
+			if report["enabled"] != true {
+				left := host.Left(ctx)
+				if report["closed"] = len(left) == 0; len(left) != 0 {
+					report["left"] = left
+				}
+				if _, leftErr := host.LoadSignIn(); !errors.Is(leftErr, os.ErrNotExist) {
+					report["kombifyMeTunnelLeft"] = true
+				}
 			}
 			if asJSON {
 				return writeCommandResultStatus(cmd, cmd.CommandPath(), "success", report)
 			}
 			if report["enabled"] != true {
-				fmt.Fprintln(cmd.OutOrStdout(), "Reach connector: off.")
+				fmt.Fprint(cmd.OutOrStdout(), closedText(report))
+				return nil
+			}
+			if parts, ok := report["parts"].([]remotereach.Part); ok {
+				fmt.Fprint(cmd.OutOrStdout(), wayInText(state, parts, report))
 				return nil
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Reach connector: %s (%s), since %s.\n", report["connector"], state.Mode, state.EnabledAt)

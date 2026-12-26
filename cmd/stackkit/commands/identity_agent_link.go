@@ -78,7 +78,14 @@ func init() {
 		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
 		RunE:        runIdentityPhotoAlbums,
 	}
-	group.AddCommand(install, remove, status, albums)
+	facts := &cobra.Command{
+		Use:   "photo-facts",
+		Short: "Give the paired host the address of this server's Photos and a key for household counts",
+		Args:  cobra.NoArgs, Hidden: true, SilenceUsage: true, SilenceErrors: true,
+		Annotations: map[string]string{noDeployObservabilityAnnotation: "true"},
+		RunE:        runIdentityPhotoFacts,
+	}
+	group.AddCommand(install, remove, status, albums, facts)
 	identityCmd.AddCommand(group)
 }
 

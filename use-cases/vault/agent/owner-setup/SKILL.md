@@ -189,8 +189,10 @@ derived encryption keys and encrypted vault contents.
    way in from outside opens the vault away from home the same way; a
    local-only homelab keeps it on the home network. The Vaultwarden `/admin`
    panel opens in the same way for owners and admins only, and still asks for
-   its own admin token. A device that came back by passkey alone opens it after
-   24 hours.
+   its own admin token. The Owner reads that token in the Hub: **Show admin
+   login** at the vault, then the passkey. A device that came back by passkey
+   alone opens the panel after 24 hours, and a device that no other one confirmed
+   shows the token after 24 hours.
 3. Keep app-local public signups disabled. The native Vaultwarden bundle
    declares `SIGNUPS_ALLOWED=false`; if the administrator panel exposes the
    setting, confirm it remains disabled after the invitation is prepared.
@@ -273,8 +275,9 @@ disabled user. It never reinvites an existing user. An invitation only creates
 or confirms a server-side user record. It does not establish the owner's
 master password, client key, or ability to decrypt a vault.
 
-The native path has no supported command that prints or exports the Vaultwarden
-admin token. `stackkit secrets materialize` only creates or reuses owner-bound
+An agent never reads or prints the Vaultwarden admin token. The Owner reads it
+in the Hub with the passkey (**Show admin login** at the vault), and it leaves the
+server only encrypted to that browser. `stackkit secrets materialize` only creates or reuses owner-bound
 custody for declared local `secret://` references; it never emits the token.
 If no signed Apply-bound custody is available, leave setup pending and report
 the missing administrator handoff rather than copying or revealing the token.

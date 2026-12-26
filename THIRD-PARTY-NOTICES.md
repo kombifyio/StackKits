@@ -271,14 +271,15 @@ program.
 
 ## Optional Workbench host
 
-The Dev toggle downloads the unmodified private Desktop Cloud Linux x64 archive
-`kombify-workbench-host-cloud-0.3.4-linux-x64.tar.gz` from release
-`workbench-host-cloud-v0.3.4`, SHA256
-`1737877513d211db6175c0c1e0537888467d371875e433ea6ada0ee3d9db27df`.
+The Dev toggle downloads the unmodified Workbench Cloud Linux x64 host archive
+`kombify-workbench-host-cloud-0.8.16-linux-x64.tar.gz` from the public release
+`workbench-host-cloud-v0.8.16` of `kombifyio/Workbench-Desktop`, SHA256
+`c0b389aec8289c9e4387060bba65d3d940f1e4913ca355ed79a3c8478dd07c92`.
 The archive retains its upstream T3 attribution, Node/runtime dependency licenses
 and generated `THIRD-PARTY-NOTICES.md`/`third-party-licenses.json`. Workbench's
-private first-party license remains applicable; this entry grants no public
-redistribution right. The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
+source stays private and its own license terms remain applicable; StackKits does
+not redistribute the archive, the node downloads it from that release.
+The launcher uses unmodified Python 3.14.10 (PSF-2.0) in
 `docker.io/library/python:3.14.10-trixie`, image index
 `sha256:8e4ff723e809a8e3bbd61bdceb92e9031689ad11edccff3306c0b3ebe60704ff`.
 Python and Debian dependency notices remain in the upstream image;

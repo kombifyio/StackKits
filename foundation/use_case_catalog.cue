@@ -1276,7 +1276,7 @@ UseCaseCatalog: #UseCaseCatalog & {
 					id:   "agent-orchestrator"
 					name: "Agent orchestrator"
 					help: "Headless coding agent CLI and session orchestrator (T3 Code / Workbench host by default, OpenCode selectable; D-2026-11-13-10, D-2026-12-16-02)."
-					default: {id: "workbench-host", name: "T3 Code / Workbench host", note: "Pinned headless Workbench Cloud Linux host (`t3 serve`)", realization: "install", workloadRef: "dev-workbench", alternativeRef: "workbench-host"}
+					default: {id: "workbench-host", name: "T3 Code / Workbench host", note: "Pinned headless Workbench Cloud Linux host (`kombify serve`)", realization: "install", workloadRef: "dev-workbench", alternativeRef: "workbench-host"}
 					alternative: {id: "opencode", name: "OpenCode Server", note: "Model-agnostic open-source coding agent server (`opencode serve`) running under gVisor (`runsc`)", realization: "install", workloadRef: "dev-workbench", alternativeRef: "opencode"}
 				},
 				{

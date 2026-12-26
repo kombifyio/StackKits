@@ -109,6 +109,15 @@ func EstablishBasementRuntimeCustody(workspaceRoot, domain string, sessionTTLSec
 		}
 		if len(dnsOptions) > 0 {
 			if err := VerifyBasementLANDNSPolicy(workspaceRoot, dnsOptions[0]); err != nil {
+				if !dnsOptions[0].FullLocal && len(dnsOptions[0].Upstream) > 0 {
+					if _, updateErr := InstallBasementLANDNSUpstream(workspaceRoot, dnsOptions[0].Upstream); updateErr != nil {
+						return BasementRuntimeCustody{}, fmt.Errorf("%w (migrate upstream forwarders: %w)", err, updateErr)
+					}
+					if verifyErr := VerifyBasementLANDNSPolicy(workspaceRoot, dnsOptions[0]); verifyErr != nil {
+						return BasementRuntimeCustody{}, verifyErr
+					}
+					return LoadBasementRuntimeCustody(workspaceRoot)
+				}
 				return BasementRuntimeCustody{}, err
 			}
 		}
@@ -461,6 +470,10 @@ func basementRuntimeEnvironments(owner OwnerCustody, address IdentityRuntimeAddr
 			"TRUST_PROXY=true",
 			"VERSION_CHECK_DISABLED=true",
 			"ANALYTICS_DISABLED=true",
+			// Forbid self-service profile/email edits so a household member
+			// cannot adopt an unlinked OIDC relying-party account (such as
+			// Immich) by changing their Pocket ID address to its email.
+			"ALLOW_OWN_ACCOUNT_EDIT=false",
 		),
 		"tinyauth.env": encode(
 			"TINYAUTH_APPURL="+address.TinyAuthOrigin(),

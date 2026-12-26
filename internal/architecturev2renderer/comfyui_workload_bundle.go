@@ -1,13 +1,9 @@
 package architecturev2renderer
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"path"
-	"reflect"
 	"slices"
-	"strings"
 
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer/assets"
 )
@@ -53,19 +49,9 @@ func comfyUIConfigFiles() []selectedPaaSConfigFile {
 	return files
 }
 
-// comfyUIAssetsDigest binds the renderer contract to the exact governed
-// files, so any edit to them changes the CUE-declared contract hash.
-func comfyUIAssetsDigest() string {
-	digest := sha256.New()
-	for _, file := range comfyUIConfigFiles() {
-		digest.Write([]byte(file.Path + "\x00" + file.Body + "\x00"))
-	}
-	return hex.EncodeToString(digest.Sum(nil))
-}
-
 func comfyUIWorkloadRendererSchema() string {
 	return `stackkit.workload-bundle/v2|ComfyUIWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:comfyui|accelerator:optional-cpu|egress:owner-model-download,optional-api-nodes|optional:api-nodes:comfyui-api-nodes-setting:owner-signed-in-external-providers|volumes:user,input,output,models|custom-nodes:disabled|governed-files:sha256:` +
-		comfyUIAssetsDigest() + `|release:` + comfyuiRelease + `|secret-material:not-included|peer:ai/private-ai-internal|stop-signal:SIGINT`
+		governedConfigFilesDigest(comfyUIConfigFiles()) + `|release:` + comfyuiRelease + `|secret-material:not-included|peer:ai/private-ai-internal|stop-signal:SIGINT`
 }
 
 // comfyUIComponent is the one governed ComfyUI component without its GPU
@@ -104,21 +90,10 @@ func validateComfyUIRuntimeComponents(components []selectedPaaSRuntimeComponent,
 	if err != nil {
 		return wrap(ErrInvalidPlan, path, "decode governed ComfyUI command", err)
 	}
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "ComfyUI runtime graph differs from the closed "+comfyuiRelease+" contract")
-	}
-	actual := components[0]
-	if err := validatePeerNetworks(comfyUIWorkloadModuleID, actual, path); err != nil {
-		return err
-	}
-	// The plan orders volumes by its own rule; the set is what is governed.
-	byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
-	expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
-	if !reflect.DeepEqual(actual, expected) {
-		return fail(ErrInvalidPlan, path, "ComfyUI runtime graph differs from the closed "+comfyuiRelease+" contract")
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: comfyUIWorkloadModuleID, name: "ComfyUI", release: comfyuiRelease,
+		components: []selectedPaaSRuntimeComponent{expected},
+	}.validate(components, path)
 }
 
 // admitComfyUIRuntime admits either the NVIDIA grant or the CPU runtime and

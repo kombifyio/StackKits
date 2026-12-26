@@ -3,9 +3,11 @@ package commands
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
@@ -137,38 +139,57 @@ func runServiceMutation(cmd *cobra.Command, action, serviceKey string, ownerAppr
 		return writeServiceJSON(cmd, result)
 	}
 	var result servicecontrol.Result
-	var err error
-	if action == servicecontrol.ActionRestart {
-		workspace, absErr := filepath.Abs(workDir)
-		if absErr != nil {
-			return machineAwareCommandError(cmd, absErr)
+	var authority homeServiceAuthority
+	workspace, absErr := filepath.Abs(workDir)
+	if absErr != nil {
+		return machineAwareCommandError(cmd, absErr)
+	}
+	// Resolve the applied plan (or retained signed Apply), check for an
+	// unfinished later Apply, compare expectedPlanHash, and execute the
+	// mutation under the single workspace lifecycle lock so an Apply cannot
+	// finish or crash between inspection and mutation.
+	err := lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
+		var authErr error
+		authority, authErr = serviceAuthorityForWorkspace(commandContext(cmd), workspace)
+		if authErr != nil {
+			return authErr
 		}
-		// Inspect the applied plan, compare expectedPlanHash, and execute the
-		// restart under the single workspace lifecycle lock.
-		err = lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
-			controller, ctrlErr := serviceControllerForWorkspace(commandContext(cmd), workspace)
-			if ctrlErr != nil {
-				return ctrlErr
-			}
-			var mutateErr error
-			result, mutateErr = controller.MutateLocked(commandContext(cmd), action, serviceKey, ownerApproved, expectedPlanHash)
-			return mutateErr
-		})
-	} else {
-		var controller *servicecontrol.Controller
-		controller, err = serviceController(commandContext(cmd))
+		if authority.unfinishedApply {
+			return &retainedServiceUnfinishedApplyError{appliedAt: authority.appliedAt}
+		}
+		var mutateErr error
+		result, mutateErr = authority.controller.MutateLocked(commandContext(cmd), action, serviceKey, ownerApproved, expectedPlanHash)
+		return mutateErr
+	})
+	if err != nil && action != servicecontrol.ActionRestart {
+		// Hand off to the source release OUTSIDE the workspace lifecycle lock so
+		// the child executable can acquire the lock without deadlocking.
+		var serviceErr *servicecontrol.Error
 		switch {
-		case err == nil:
-			result, err = controller.Mutate(commandContext(cmd), action, serviceKey, ownerApproved)
-		case sourceReleaseServiceAction(action, err):
-			result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, err)
+		case authority.retained && errors.As(err, &serviceErr) &&
+			serviceErr.ReasonCode == servicecontrol.ReasonContractChanged &&
+			sourceReleaseServiceAction(action, authority.currentErr):
+			result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, authority.currentErr)
+			authority.retained = false
+		case authority.controller == nil && sourceReleaseServiceAction(action, err):
+			result, err = mutateServiceWithSourceRelease(commandContext(cmd), action, serviceKey, ownerApproved, sourceReleaseActionCause(err))
 		}
 	}
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
 	}
+	if authority.retained {
+		result.Checks = append(result.Checks, servicecontrol.Check{
+			Name:   "retained_apply_authority",
+			Status: "ok",
+			Detail: "last owner-signed Apply",
+		})
+	}
 	if outputJSON {
 		return writeServiceJSON(cmd, result)
+	}
+	if authority.retained {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Notice: using the last owner-signed Apply from %s because the current StackSpec did not verify.\n", authority.appliedAt.Format(time.RFC3339))
 	}
 	printSuccess("%s %s: desired=%s observed=%s", strings.Title(action), result.ServiceKey, result.DesiredState, result.ObservedState) //nolint:staticcheck // stable CLI wording
 	return nil
@@ -180,13 +201,18 @@ func runServiceLogs(cmd *cobra.Command, serviceKey string, tail int, cursor stri
 	} else if bound {
 		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit logs; use application verify for current source evidence"))
 	}
-	controller, err := serviceController(commandContext(cmd))
+	authority, err := serviceAuthority(commandContext(cmd))
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
 	}
-	result, err := controller.Logs(commandContext(cmd), serviceKey, tail, cursor)
+	result, err := authority.controller.Logs(commandContext(cmd), serviceKey, tail, cursor)
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
+	}
+	if authority.unfinishedApply {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: the last Apply on this server did not finish; showing logs from the earlier owner-signed Apply (%s).\n", authority.appliedAt.Format(time.RFC3339))
+	} else if authority.retained {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Notice: showing logs from the last owner-signed Apply (%s) because the current StackSpec did not verify.\n", authority.appliedAt.Format(time.RFC3339))
 	}
 	if outputJSON {
 		return writeServiceJSON(cmd, result)
@@ -203,16 +229,40 @@ func runServicePilotLogSeed(cmd *cobra.Command, serviceKey, seedID string, owner
 	} else if bound {
 		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit pilot log seeding"))
 	}
-	controller, err := serviceController(commandContext(cmd))
+	workspace, absErr := filepath.Abs(workDir)
+	if absErr != nil {
+		return machineAwareCommandError(cmd, absErr)
+	}
+	var result servicecontrol.PilotLogResult
+	var authority homeServiceAuthority
+	err := lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
+		var authErr error
+		authority, authErr = serviceAuthorityForWorkspace(commandContext(cmd), workspace)
+		if authErr != nil {
+			return authErr
+		}
+		if authority.unfinishedApply {
+			return &retainedServiceUnfinishedApplyError{appliedAt: authority.appliedAt}
+		}
+		var runErr error
+		result, runErr = authority.controller.SeedPilotLogLocked(commandContext(cmd), serviceKey, seedID, ownerApproved)
+		return runErr
+	})
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
 	}
-	result, err := controller.SeedPilotLog(commandContext(cmd), serviceKey, seedID, ownerApproved)
-	if err != nil {
-		return machineAwareCommandError(cmd, err)
+	if authority.retained {
+		result.Checks = append(result.Checks, servicecontrol.Check{
+			Name:   "retained_apply_authority",
+			Status: "ok",
+			Detail: "last owner-signed Apply",
+		})
 	}
 	if outputJSON {
 		return writeServiceJSON(cmd, result)
+	}
+	if authority.retained {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Notice: using the last owner-signed Apply from %s because the current StackSpec did not verify.\n", authority.appliedAt.Format(time.RFC3339))
 	}
 	printSuccess("Seeded pilot log on %s (%s): seed=%s observed=%s", result.ServiceKey, result.ComponentRef, result.SeedID, result.ObservedState)
 	return nil
@@ -224,36 +274,55 @@ func runServicePilotLogClear(cmd *cobra.Command, serviceKey string, ownerApprove
 	} else if bound {
 		return machineAwareCommandError(cmd, fmt.Errorf("adopted lifecycle does not admit pilot log clearing"))
 	}
-	controller, err := serviceController(commandContext(cmd))
+	workspace, absErr := filepath.Abs(workDir)
+	if absErr != nil {
+		return machineAwareCommandError(cmd, absErr)
+	}
+	var result servicecontrol.PilotLogResult
+	var authority homeServiceAuthority
+	err := lifecyclemutation.WithIdleMutation(workspace, lifecyclemutation.JoinRequest{}, func() error {
+		var authErr error
+		authority, authErr = serviceAuthorityForWorkspace(commandContext(cmd), workspace)
+		if authErr != nil {
+			return authErr
+		}
+		if authority.unfinishedApply {
+			return &retainedServiceUnfinishedApplyError{appliedAt: authority.appliedAt}
+		}
+		var runErr error
+		result, runErr = authority.controller.ClearPilotLogLocked(commandContext(cmd), serviceKey, ownerApproved)
+		return runErr
+	})
 	if err != nil {
 		return machineAwareCommandError(cmd, err)
 	}
-	result, err := controller.ClearPilotLog(commandContext(cmd), serviceKey, ownerApproved)
-	if err != nil {
-		return machineAwareCommandError(cmd, err)
+	if authority.retained {
+		result.Checks = append(result.Checks, servicecontrol.Check{
+			Name:   "retained_apply_authority",
+			Status: "ok",
+			Detail: "last owner-signed Apply",
+		})
 	}
 	if outputJSON {
 		return writeServiceJSON(cmd, result)
+	}
+	if authority.retained {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Notice: using the last owner-signed Apply from %s because the current StackSpec did not verify.\n", authority.appliedAt.Format(time.RFC3339))
 	}
 	printSuccess("Cleared pilot log on %s (%s): observed=%s", result.ServiceKey, result.ComponentRef, result.ObservedState)
 	return nil
 }
 
-func serviceController(ctx context.Context) (*servicecontrol.Controller, error) {
+func serviceAuthority(ctx context.Context) (homeServiceAuthority, error) {
 	workspace, err := filepath.Abs(workDir)
 	if err != nil {
-		return nil, err
+		return homeServiceAuthority{}, err
 	}
-	return serviceControllerForWorkspace(ctx, workspace)
+	return serviceAuthorityForWorkspace(ctx, workspace)
 }
 
-func serviceControllerForWorkspace(ctx context.Context, workspace string) (*servicecontrol.Controller, error) {
-	authority, err := inspectNativeV2AppliedAuthority(ctx, workspace, specFile)
-	if err != nil {
-		return nil, err
-	}
-	planPath := filepath.Join(workspace, filepath.FromSlash(authority.OutputRoot), ".stackkit", "resolved-plan.json")
-	return servicecontrol.NewOSController(workspace, planPath, authority.Plan)
+func serviceAuthorityForWorkspace(ctx context.Context, workspace string) (homeServiceAuthority, error) {
+	return inspectHomeServiceAuthority(ctx, workspace, specFile)
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

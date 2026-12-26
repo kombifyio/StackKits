@@ -41,7 +41,9 @@ func (v View) WriteAtomic0644(relative string, data []byte) (result AtomicWriteR
 
 // ReplaceAtomic replaces an existing file as WriteAtomic0600 does and keeps its
 // permissions and, when root writes, its owner. It is for a file the person
-// owns and edits, which a command run through sudo must not take away.
+// owns and edits, which a command run through sudo must not take away. A write
+// that fails removes its temporary file, because a service may repeat it for as
+// long as a disk is full.
 func (v View) ReplaceAtomic(relative string, data []byte) (AtomicWriteResult, error) {
 	existing, err := v.Lstat(relative)
 	if err != nil {
@@ -92,7 +94,16 @@ func (v View) writeAtomicOwned(relative string, data []byte, replace bool, mode 
 	}
 	// A failed write deliberately preserves the unpredictable 0600 temporary
 	// name. Portable deletion by identity is unavailable; recovery owns it.
-	defer func() { _ = temporary.Close() }()
+	// ReplaceAtomic alone (owner) takes it away while the name still is this file.
+	written, _ := temporary.Stat()
+	defer func() {
+		_ = temporary.Close()
+		if owner != nil && returnErr != nil && !result.Installed {
+			if named, err := parentRoot.Lstat(nativePath(temporaryName)); err == nil && os.SameFile(written, named) {
+				_ = parentRoot.Remove(nativePath(temporaryName))
+			}
+		}
+	}()
 	if owner != nil {
 		if err := keepOwner(temporary, owner); err != nil {
 			return result, wrap(ErrIO, "atomic-write", full, "keep the owner of the replaced file", err)

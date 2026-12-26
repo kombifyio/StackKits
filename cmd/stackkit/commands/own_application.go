@@ -24,10 +24,22 @@ func init() {
 	agentPromptBodies["homelab-agent"] = string(raw)
 }
 func newOwnApplicationCommand() *cobra.Command {
-	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, capabilityFile, checkpoint, imageIdentityFile string
+	var action, name, document, installationFile, operation, review, resolvedImage, resolvedImagesFile, secretsFile, imageTag, capabilityFile, checkpoint, imageIdentityFile, imageAdmissionFile, canaryOutcomeFile string
 	var dry, approved, deleteData, keepSecrets, outputJSON, allowMajor bool
 	var adoption ownApplicationAdoptionFlags
 	c := &cobra.Command{Use: "own", Short: "Render or operate one Homelab-owned container or Compose project on this node, or adopt an existing container (--from-container)", Annotations: map[string]string{noDeployObservabilityAnnotation: "true"}, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
+		reverseRequested := imageAdmissionFile != "" || canaryOutcomeFile != ""
+		if reverseRequested {
+			failReverse := func(code string, err error) error {
+				return writeOwnApplicationReverseFailure(cmd, name, operation, code, err)
+			}
+			if imageAdmissionFile == "" || canaryOutcomeFile == "" {
+				return failReverse(ownAppReasonInvalidRequest, errors.New("--image-admission-file and --canary-outcome-file must be supplied together"))
+			}
+			if action != "rollback" || adoption.container != "" || adoption.release || adoption.restore || document != "" || secretsFile != "" || resolvedImage != "" || resolvedImagesFile != "" || imageTag != "" || checkpoint != "" || imageIdentityFile != "" || decisionReceiptPresented() {
+				return failReverse(ownAppReasonInvalidRequest, errors.New("--image-admission-file and --canary-outcome-file reverse an unhealthy stateless image update under --action rollback without document, secrets, tag, checkpoint, adoption or decision-receipt flags"))
+			}
+		}
 		if imageIdentityFile != "" && (action != "update" || adoption.container != "" || adoption.release || adoption.restore) {
 			return writeOwnApplicationFailure(cmd, action, name, imageTag != "", ownAppReasonInvalidRequest, errors.New("--image-identity-file belongs to an image update"))
 		}
@@ -39,6 +51,9 @@ func newOwnApplicationCommand() *cobra.Command {
 		}
 		// Every refusal below writes one result with a stable reasonCode.
 		fail := func(code string, err error) error {
+			if reverseRequested {
+				return writeOwnApplicationReverseFailure(cmd, name, operation, code, err)
+			}
 			return writeOwnApplicationFailure(cmd, action, name, imageTag != "" || checkpoint != "", code, err)
 		}
 		if adoption.phase != "" || adoption.planDigest != "" || adoption.adoptComposeProject || adoption.httpService != "" {
@@ -203,6 +218,33 @@ func newOwnApplicationCommand() *cobra.Command {
 		if checkpoint != "" {
 			return runOwnApplicationCheckpointRollback(cmd, i, req)
 		}
+		if reverseRequested {
+			admissionRaw, err := readAdvancedRegular(resolvePathFromWorkDir(getWorkDir(), imageAdmissionFile), 1<<20, "image admission receipt")
+			if err != nil {
+				return fail(ownapplication.ReasonAdmissionInvalid, err)
+			}
+			var admission ownapplication.ImageAdmission
+			if err := decodeStrictSingleJSON(admissionRaw, &admission); err != nil {
+				return fail(ownapplication.ReasonAdmissionInvalid, fmt.Errorf("invalid image admission receipt: %w", err))
+			}
+			canaryRaw, err := readAdvancedRegular(resolvePathFromWorkDir(getWorkDir(), canaryOutcomeFile), 1<<20, "canary outcome")
+			if err != nil {
+				return fail(ownapplication.ReasonCanaryRefused, err)
+			}
+			var canary ownapplication.CanaryOutcome
+			if err := decodeStrictSingleJSON(canaryRaw, &canary); err != nil {
+				return fail(ownapplication.ReasonCanaryRefused, fmt.Errorf("invalid canary outcome: %w", err))
+			}
+			return runOwnApplicationImageReverse(cmd, i, ownapplication.ReverseRequest{
+				Name:          name,
+				Admission:     &admission,
+				Canary:        canary,
+				OperationID:   operation,
+				ReviewDigest:  review,
+				OwnerApproved: approved,
+				DryRun:        dry,
+			})
+		}
 		result, err := ownapplication.Execute(commandContext(cmd), getWorkDir(), i, req)
 		if err != nil {
 			return fail("", err)
@@ -230,6 +272,8 @@ func newOwnApplicationCommand() *cobra.Command {
 	c.Flags().BoolVar(&deleteData, "delete-data", false, "Delete the named volume on remove; default retains it in backup")
 	c.Flags().BoolVar(&outputJSON, "json", false, "Return the versioned result as JSON")
 	c.Flags().StringVar(&imageIdentityFile, "image-identity-file", "", "Sigstore bundle for a stateless one-container image change; required with installed node image trust or retained image admission")
+	c.Flags().StringVar(&imageAdmissionFile, "image-admission-file", "", "Rollback reversal: ImageAdmission JSON receipt from the stateless image update to reverse (requires --action rollback and --canary-outcome-file)")
+	c.Flags().StringVar(&canaryOutcomeFile, "canary-outcome-file", "", "Rollback reversal: authorized failed CanaryOutcome JSON evidence for reversing an unhealthy stateless image update (requires --action rollback and --image-admission-file)")
 	c.Flags().StringVar(&imageTag, "image-tag", "", "Update only: move a one-container application to this newer version tag of its own image (re-resolved before stopping, data checkpoint, verify, automatic rollback of image and data)")
 	c.Flags().BoolVar(&allowMajor, "allow-major", false, "With --image-tag: admit a different major version, or a running image that names no version; never a downgrade or another variant")
 	c.Flags().StringVar(&checkpoint, "checkpoint", "", "Rollback: restore the data checkpoint this tag update operation took, then return to its prior image; discard-checkpoint: remove its retained copy")
@@ -509,7 +553,7 @@ func ownApplicationInstallation(a nativeV2AppliedAuthority) (contract.Installati
 // path that serves it. No other application decides about it.
 func ownApplicationExposure(a nativeV2AppliedAuthority) string {
 	if planServesAwayFromHome(a.Plan.Canonical()) {
-		if _, err := nativehost.NewOSHomePrivateRemoteAccessOperations(a.WorkspaceRoot).RequireReachPath(context.Background()); err == nil {
+		if reach, err := nativehost.NewOSHomePrivateRemoteAccessOperations(a.WorkspaceRoot).RequireReachPath(context.Background()); err == nil && reach.Serves() {
 			return "remote-private"
 		}
 	}

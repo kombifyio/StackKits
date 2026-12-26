@@ -2,13 +2,10 @@ package architecturev2renderer
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"maps"
 	"net"
 	"net/url"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -28,20 +25,12 @@ const (
 	dockurWindowsWorkloadModuleID = "stackkits-dockur-windows-runtime"
 	browserlessWorkloadModuleID   = "stackkits-browserless-runtime"
 
-	woodpeckerWorkloadUnitID      = "woodpecker"
-	woodpeckerWorkloadRef         = "dev-ci"
-	woodpeckerWorkloadTemplateRef = "builtin://workloads/woodpecker/bundle/v2.json"
-	woodpeckerWorkloadVersion     = "2.0.0"
-	woodpeckerWorkloadOutputRef   = "workloads/woodpecker/bundle.json"
-	woodpeckerServerPort          = 8000
-	woodpeckerAgentHealthPort     = 3000
+	woodpeckerWorkloadRef     = "dev-ci"
+	woodpeckerServerPort      = 8000
+	woodpeckerAgentHealthPort = 3000
 
-	redroidWorkloadUnitID      = "redroid"
-	redroidWorkloadRef         = "dev-test-devices"
-	redroidWorkloadTemplateRef = "builtin://workloads/redroid/bundle/v2.json"
-	redroidWorkloadVersion     = "2.0.0"
-	redroidWorkloadOutputRef   = "workloads/redroid/bundle.json"
-	redroidADBPort             = 5555
+	redroidWorkloadRef = "dev-test-devices"
+	redroidADBPort     = 5555
 )
 
 func opencodeWorkload() singleContainerWorkload {
@@ -185,167 +174,48 @@ func woodpeckerWorkloadRendererSchema() string {
 }
 
 func WoodpeckerWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(woodpeckerWorkloadTemplateRef, woodpeckerWorkloadVersion, woodpeckerWorkloadRendererSchema())
-}
-
-type woodpeckerWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newWoodpeckerWorkloadBundleRenderer() woodpeckerWorkloadBundleRenderer {
-	return woodpeckerWorkloadBundleRenderer{contract: WoodpeckerWorkloadBundleRendererContract()}
-}
-
-func (r woodpeckerWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateWoodpeckerWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.woodpecker-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: woodpeckerWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
+	return woodpeckerWorkload().contract()
 }
 
 func ParseWoodpeckerWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	path := "woodpeckerWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed Woodpecker workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "WoodpeckerWorkloadBundle" ||
-		bundle.Workload.Ref != woodpeckerWorkloadRef || bundle.Workload.AlternativeRef != "woodpecker" ||
-		bundle.Workload.ModuleRef != woodpeckerWorkloadModuleID || bundle.Workload.Release != woodpeckerRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != "woodpecker-server" ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Woodpecker "+woodpeckerRelease+" contract")
-	}
-	if !validWoodpeckerSecretRefs(bundle.SecretRefs) || len(bundle.ConfigFiles) != 0 {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".secretRefs", "Woodpecker requires only the declared agent-secret, forge-client, and forge-secret references")
-	}
-	if bundle.DeliveryRoute == nil {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute", "Woodpecker CI requires a declared HTTPS delivery route for OAuth callbacks")
-	}
-	if err := validateParsedApplicationDeliveryRoute(*bundle.DeliveryRoute, woodpeckerWorkloadModuleID, woodpeckerWorkloadRef, woodpeckerServerPort, path+".deliveryRoute"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	if bundle.DeliveryRoute.Exposure == "public" || bundle.DeliveryRoute.IngressAuth != "forward-auth" {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute", "Woodpecker CI stays private behind forward-auth")
-	}
-	if err := validateWoodpeckerRuntimeComponents(bundle.Components, bundle.DeliveryRoute, true, path+".components"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	if err := validateWoodpeckerServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	descriptor := SingleContainerWorkloadBundleDescriptor{
-		WorkloadRef: woodpeckerWorkloadRef, ModuleRef: woodpeckerWorkloadModuleID, Release: woodpeckerRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
-	}
-	if bundle.DeliveryRoute != nil {
-		descriptor.Route = bundle.DeliveryRoute.descriptor()
-	}
-	for index, component := range bundle.Components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
+	return woodpeckerWorkload().parse(data)
 }
 
-//nolint:gocyclo // One closed-contract check per render-unit field.
-func validateWoodpeckerWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + woodpeckerWorkloadModuleID + ".renderUnits." + woodpeckerWorkloadUnitID
-	if unit.ModuleID() != woodpeckerWorkloadModuleID || unit.ID() != woodpeckerWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", woodpeckerWorkloadModuleID, woodpeckerWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered Woodpecker workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != woodpeckerImageRef ||
-		!hasDigest || imageDigest != woodpeckerImageDigest || !hasEntry || entry != "woodpecker-server" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact Woodpecker "+woodpeckerRelease+" contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Woodpecker requires one exact node-local target")
-	}
-	// Neither the server nor the gVisor agent receives the host Docker daemon.
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Woodpecker receives no host Docker daemon or socket authority")
-	}
-	deliveryRoute, settings, err := validateApplicationDeliveryInputsWithSettings(unit, woodpeckerWorkloadModuleID, woodpeckerWorkloadRef, woodpeckerServerPort, []string{"forge-type", "forge-url"}, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if deliveryRoute == nil {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Woodpecker CI requires a declared HTTPS delivery route for OAuth callbacks")
-	}
-	if deliveryRoute.Exposure == "public" || deliveryRoute.IngressAuth != "forward-auth" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Woodpecker CI stays private behind forward-auth")
-	}
-	rootURL, err := applicationHTTPSRootURL(deliveryRoute)
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	woodpeckerHost := strings.TrimRight(rootURL, "/")
-	forgeType, forgeURL, err := resolveWoodpeckerForgeSettings(settings, deliveryRoute, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	secretRefs := map[string]string{}
-	if err := decodeStrict(unit.SecretRefsJSON(), &secretRefs); err != nil || !validWoodpeckerSecretRefs(secretRefs) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".secretRefs", "requires the declared Woodpecker opaque secret references")
-	}
-	if !sameStringSet(unit.SecretInputRefs(), woodpeckerSecretSlots) ||
-		!emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Woodpecker bundle accepts no free inputs or host authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != woodpeckerWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", woodpeckerWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed Woodpecker component graph", err)
-	}
-	if err := validateWoodpeckerRuntimeComponents(components, deliveryRoute, false, path+".runtime.components"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	for index := range components {
-		if components[index].ID != "woodpecker-server" {
-			continue
+func woodpeckerWorkload() governedWorkload {
+	w := governedWorkload{
+		kind: "WoodpeckerWorkloadBundle", name: "Woodpecker CI", slug: "woodpecker", workloadRef: woodpeckerWorkloadRef,
+		entry: "woodpecker-server", release: woodpeckerRelease, imageRef: woodpeckerImageRef, imageDigest: woodpeckerImageDigest,
+		schema: woodpeckerWorkloadRendererSchema(),
+		endpoint: governedWorkloadEndpoint{
+			port: woodpeckerServerPort, ingressAuth: "forward-auth",
+			dataClasses: []string{"personal"}, protocols: []string{"https"},
+			exposures: []string{"local", "remote-private"},
+		},
+		secretSlots:   woodpeckerSecretSlots,
+		routeRequired: true,
+		routeRule: func(route *applicationDeliveryRoute, path string) error {
+			if route.Exposure == "public" || route.IngressAuth != "forward-auth" {
+				return fail(ErrInvalidPlan, path, "Woodpecker CI stays private behind forward-auth")
+			}
+			return nil
+		},
+		originEnv: "WOODPECKER_HOST", originBare: true,
+		inputs: governedSettingInputs("forge-type", "forge-url"),
+		components: func(components []selectedPaaSRuntimeComponent, path string) error {
+			return governedComponentGraph{
+				moduleID: woodpeckerWorkloadModuleID, name: "Woodpecker", release: woodpeckerRelease,
+				components: woodpeckerExpectedComponents(),
+			}.validate(components, path)
+		},
+	}.closed()
+	w.materialize = func(_ RenderUnit, inputs governedWorkloadInputs, bundle *selectedPaaSWorkloadBundle, path string) error {
+		forgeType, forgeURL, err := resolveWoodpeckerForgeSettings(inputs.settings, inputs.route, path+".inputs")
+		if err != nil {
+			return err
 		}
-		env := maps.Clone(components[index].Environment)
-		secretEnv := maps.Clone(components[index].SecretEnvironment)
-		env["WOODPECKER_HOST"] = woodpeckerHost
+		entry := w.entryIn(bundle.Components)
+		env := maps.Clone(entry.Environment)
+		secretEnv := maps.Clone(entry.SecretEnvironment)
 		switch forgeType {
 		case "gitea":
 			env["WOODPECKER_GITEA"] = "true"
@@ -358,40 +228,45 @@ func validateWoodpeckerWorkloadUnit(unit RenderUnit, contract RendererContract) 
 			secretEnv["WOODPECKER_FORGEJO_CLIENT"] = "forge-client"
 			secretEnv["WOODPECKER_FORGEJO_SECRET"] = "forge-secret"
 		}
-		components[index].Environment = env
-		components[index].SecretEnvironment = secretEnv
+		entry.Environment, entry.SecretEnvironment = env, secretEnv
+		return nil
 	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact Woodpecker endpoint")
-	}
-	if err := validateWoodpeckerServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: "WoodpeckerWorkloadBundle",
-		SecretRefs: secretRefs, Components: components, Route: endpoints[0], DeliveryRoute: deliveryRoute,
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = woodpeckerWorkloadRef, "woodpecker"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = woodpeckerWorkloadModuleID, woodpeckerRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
-}
-
-func validWoodpeckerSecretRefs(refs map[string]string) bool {
-	if len(refs) != len(woodpeckerSecretSlots) {
-		return false
-	}
-	for _, slot := range woodpeckerSecretSlots {
-		if !validSecretReference(refs[slot]) {
-			return false
+	w.rendered = func(_ *selectedPaaSWorkloadBundle, components []selectedPaaSRuntimeComponent, path string) error {
+		entry := w.entryIn(components)
+		if entry == nil {
+			return fail(ErrInvalidPlan, path+".components", "Woodpecker runtime graph is missing component %q", "woodpecker-server")
 		}
+		hasGitea := entry.Environment["WOODPECKER_GITEA"] == "true"
+		hasForgejo := entry.Environment["WOODPECKER_FORGEJO"] == "true"
+		if hasGitea == hasForgejo {
+			return fail(ErrInvalidPlan, path+".components.woodpecker-server", "Woodpecker must bind exactly one of Gitea or Forgejo")
+		}
+		if hasGitea {
+			if _, err := validateWoodpeckerForgeURL(entry.Environment["WOODPECKER_GITEA_URL"], path+".components.woodpecker-server.WOODPECKER_GITEA_URL"); err != nil {
+				return err
+			}
+			if entry.SecretEnvironment["WOODPECKER_GITEA_CLIENT"] != "forge-client" || entry.SecretEnvironment["WOODPECKER_GITEA_SECRET"] != "forge-secret" {
+				return fail(ErrInvalidPlan, path+".components.woodpecker-server", "Woodpecker Gitea OAuth secret bindings differ from the closed contract")
+			}
+			delete(entry.Environment, "WOODPECKER_GITEA")
+			delete(entry.Environment, "WOODPECKER_GITEA_URL")
+			delete(entry.SecretEnvironment, "WOODPECKER_GITEA_CLIENT")
+			delete(entry.SecretEnvironment, "WOODPECKER_GITEA_SECRET")
+		} else {
+			if _, err := validateWoodpeckerForgeURL(entry.Environment["WOODPECKER_FORGEJO_URL"], path+".components.woodpecker-server.WOODPECKER_FORGEJO_URL"); err != nil {
+				return err
+			}
+			if entry.SecretEnvironment["WOODPECKER_FORGEJO_CLIENT"] != "forge-client" || entry.SecretEnvironment["WOODPECKER_FORGEJO_SECRET"] != "forge-secret" {
+				return fail(ErrInvalidPlan, path+".components.woodpecker-server", "Woodpecker Forgejo OAuth secret bindings differ from the closed contract")
+			}
+			delete(entry.Environment, "WOODPECKER_FORGEJO")
+			delete(entry.Environment, "WOODPECKER_FORGEJO_URL")
+			delete(entry.SecretEnvironment, "WOODPECKER_FORGEJO_CLIENT")
+			delete(entry.SecretEnvironment, "WOODPECKER_FORGEJO_SECRET")
+		}
+		return nil
 	}
-	return true
+	return w
 }
 
 func resolveWoodpeckerForgeSettings(settings map[string]json.RawMessage, route *applicationDeliveryRoute, path string) (string, string, error) {
@@ -490,88 +365,6 @@ func woodpeckerExpectedComponents() []selectedPaaSRuntimeComponent {
 	}
 }
 
-func validateWoodpeckerRuntimeComponents(components []selectedPaaSRuntimeComponent, deliveryRoute *applicationDeliveryRoute, rendered bool, path string) error {
-	expected := woodpeckerExpectedComponents()
-	if len(components) != len(expected) {
-		return fail(ErrInvalidPlan, path, "Woodpecker runtime graph differs from the closed "+woodpeckerRelease+" contract")
-	}
-	byID := map[string]selectedPaaSRuntimeComponent{}
-	for _, component := range components {
-		byID[component.ID] = component
-	}
-	for _, want := range expected {
-		actual, exists := byID[want.ID]
-		if !exists {
-			return fail(ErrInvalidPlan, path, "Woodpecker runtime graph is missing component %q", want.ID)
-		}
-		if err := validateSandboxRuntime(woodpeckerWorkloadModuleID, actual, path+"."+want.ID); err != nil {
-			return err
-		}
-		actualEnv := maps.Clone(actual.Environment)
-		actualSecretEnv := maps.Clone(actual.SecretEnvironment)
-		if want.ID == "woodpecker-server" && rendered {
-			rootURL, err := applicationHTTPSRootURL(deliveryRoute)
-			if err != nil {
-				return err
-			}
-			expectedHost := strings.TrimRight(rootURL, "/")
-			if actualEnv["WOODPECKER_HOST"] != expectedHost {
-				return fail(ErrInvalidPlan, path+".woodpecker-server", "WOODPECKER_HOST must match the validated HTTPS delivery route")
-			}
-			delete(actualEnv, "WOODPECKER_HOST")
-			hasGitea := actualEnv["WOODPECKER_GITEA"] == "true"
-			hasForgejo := actualEnv["WOODPECKER_FORGEJO"] == "true"
-			if hasGitea == hasForgejo {
-				return fail(ErrInvalidPlan, path+".woodpecker-server", "Woodpecker must bind exactly one of Gitea or Forgejo")
-			}
-			if hasGitea {
-				if _, err := validateWoodpeckerForgeURL(actualEnv["WOODPECKER_GITEA_URL"], path+".woodpecker-server.WOODPECKER_GITEA_URL"); err != nil {
-					return err
-				}
-				if actualSecretEnv["WOODPECKER_GITEA_CLIENT"] != "forge-client" || actualSecretEnv["WOODPECKER_GITEA_SECRET"] != "forge-secret" {
-					return fail(ErrInvalidPlan, path+".woodpecker-server", "Woodpecker Gitea OAuth secret bindings differ from the closed contract")
-				}
-				delete(actualEnv, "WOODPECKER_GITEA")
-				delete(actualEnv, "WOODPECKER_GITEA_URL")
-				delete(actualSecretEnv, "WOODPECKER_GITEA_CLIENT")
-				delete(actualSecretEnv, "WOODPECKER_GITEA_SECRET")
-			} else {
-				if _, err := validateWoodpeckerForgeURL(actualEnv["WOODPECKER_FORGEJO_URL"], path+".woodpecker-server.WOODPECKER_FORGEJO_URL"); err != nil {
-					return err
-				}
-				if actualSecretEnv["WOODPECKER_FORGEJO_CLIENT"] != "forge-client" || actualSecretEnv["WOODPECKER_FORGEJO_SECRET"] != "forge-secret" {
-					return fail(ErrInvalidPlan, path+".woodpecker-server", "Woodpecker Forgejo OAuth secret bindings differ from the closed contract")
-				}
-				delete(actualEnv, "WOODPECKER_FORGEJO")
-				delete(actualEnv, "WOODPECKER_FORGEJO_URL")
-				delete(actualSecretEnv, "WOODPECKER_FORGEJO_CLIENT")
-				delete(actualSecretEnv, "WOODPECKER_FORGEJO_SECRET")
-			}
-		}
-		if !sameEnvironment(actualEnv, want.Environment) || !sameEnvironment(actualSecretEnv, want.SecretEnvironment) {
-			return fail(ErrInvalidPlan, path+"."+want.ID, "Woodpecker environment differs from the closed "+woodpeckerRelease+" contract")
-		}
-		actual.Environment, actual.SecretEnvironment = maps.Clone(want.Environment), maps.Clone(want.SecretEnvironment)
-		if !reflect.DeepEqual(actual, want) {
-			return fail(ErrInvalidPlan, path+"."+want.ID, "Woodpecker runtime graph differs from the closed "+woodpeckerRelease+" contract")
-		}
-	}
-	return nil
-}
-
-func validateWoodpeckerServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != woodpeckerWorkloadRef || endpoint.UpstreamProtocol != "http" || endpoint.TargetPort != woodpeckerServerPort ||
-		endpoint.RequiredPrivilege != "user" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "woodpecker-http" || endpoint.IngressAuth != "forward-auth" ||
-		endpoint.Data.BindingRef != woodpeckerWorkloadRef || endpoint.Data.Locality != "primary-site" ||
-		!exactStringList(endpoint.Data.RequiredClasses, []string{"personal"}) ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"https"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
-		return fail(ErrInvalidPlan, path, "route authority differs from the governed private Woodpecker endpoint")
-	}
-	return nil
-}
-
 // --- Redroid (ephemeral Linux KVM + Android binder container, ADB TCP 5555) ---
 
 func redroidWorkloadRendererSchema() string {
@@ -580,153 +373,33 @@ func redroidWorkloadRendererSchema() string {
 }
 
 func RedroidWorkloadBundleRendererContract() RendererContract {
-	return workloadBundleContract(redroidWorkloadTemplateRef, redroidWorkloadVersion, redroidWorkloadRendererSchema())
-}
-
-type redroidWorkloadBundleRenderer struct{ contract RendererContract }
-
-func newRedroidWorkloadBundleRenderer() redroidWorkloadBundleRenderer {
-	return redroidWorkloadBundleRenderer{contract: RedroidWorkloadBundleRendererContract()}
-}
-
-func (r redroidWorkloadBundleRenderer) RenderUnit(ctx context.Context, unit RenderUnit) ([]UnitOutput, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	bundle, err := validateRedroidWorkloadUnit(unit, r.contract)
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(bundle)
-	if err != nil {
-		return nil, wrap(ErrRendererFailure, "renderer.redroid-workload", "marshal governed workload bundle", err)
-	}
-	return []UnitOutput{{Ref: redroidWorkloadOutputRef, Bytes: append(data, '\n')}}, nil
+	return redroidWorkload().contract()
 }
 
 func ParseRedroidWorkloadBundle(data []byte) (SingleContainerWorkloadBundleDescriptor, error) {
-	path := "redroidWorkloadBundle"
-	var bundle selectedPaaSWorkloadBundle
-	if err := decodeStrict(data, &bundle); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, wrap(ErrInvalidPlan, path, "decode closed Redroid workload bundle", err)
-	}
-	if bundle.APIVersion != "stackkit.workload-bundle/v2" || bundle.Kind != "RedroidWorkloadBundle" ||
-		bundle.Workload.Ref != redroidWorkloadRef || bundle.Workload.AlternativeRef != "redroid" ||
-		bundle.Workload.ModuleRef != redroidWorkloadModuleID || bundle.Workload.Release != redroidRelease ||
-		bundle.Workload.Delivery != "application-adapter" || bundle.Workload.EntryComponent != redroidWorkloadUnitID ||
-		bundle.Ownership.ExecutionAdapter != "selected-application-adapter" ||
-		bundle.Ownership.ProviderLifecycle != "not-owned" || bundle.Ownership.Credentials != "opaque-references-only" {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "workload or ownership identity differs from the closed Redroid "+redroidRelease+" contract")
-	}
-	if len(bundle.SecretRefs) != 0 || len(bundle.ConfigFiles) != 0 {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path, "Redroid receives no secret or mounted config file")
-	}
-	if bundle.DeliveryRoute != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, fail(ErrInvalidPlan, path+".deliveryRoute", "Redroid is accessed privately over ADB and is never HTTP-routed")
-	}
-	if err := validateRedroidRuntimeComponents(bundle.Components, path+".components"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	if err := validateRedroidServiceEndpoint(bundle.Route, path+".route"); err != nil {
-		return SingleContainerWorkloadBundleDescriptor{}, err
-	}
-	descriptor := SingleContainerWorkloadBundleDescriptor{
-		WorkloadRef: redroidWorkloadRef, ModuleRef: redroidWorkloadModuleID, Release: redroidRelease,
-		SiteRef: bundle.Target.SiteRef, NodeRef: bundle.Target.NodeRef, InstanceRef: bundle.Target.InstanceRef,
-		Components: make([]SelectedPaaSWorkloadComponentDescriptor, len(bundle.Components)),
-	}
-	for index, component := range bundle.Components {
-		descriptor.Components[index] = SelectedPaaSWorkloadComponentDescriptor{
-			ID: component.ID, Lifecycle: component.Lifecycle,
-			ImageRef: component.Image.Ref, ImageDigest: component.Image.Digest,
-		}
-	}
-	return descriptor, nil
+	return redroidWorkload().parse(data)
 }
 
-//nolint:gocyclo // One closed-contract check per render-unit field.
-func validateRedroidWorkloadUnit(unit RenderUnit, contract RendererContract) (selectedPaaSWorkloadBundle, error) {
-	path := "resolvedPlan.modules." + redroidWorkloadModuleID + ".renderUnits." + redroidWorkloadUnitID
-	if unit.ModuleID() != redroidWorkloadModuleID || unit.ID() != redroidWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path, "renderer accepts only %s/%s", redroidWorkloadModuleID, redroidWorkloadUnitID)
-	}
-	if unit.Kind() != contract.Kind || unit.RendererRef() != contract.RendererRef ||
-		unit.TemplateRef() != contract.TemplateRef || unit.Version() != contract.Version ||
-		unit.ContractHash() != contract.ContractHash {
-		return selectedPaaSWorkloadBundle{}, fail(ErrOutputChanged, path, "render-unit implementation identity differs from the registered Redroid workload contract")
-	}
-	engine, hasEngine := unit.RuntimeEngine()
-	imageRef, hasImage := unit.ContainerImageRef()
-	imageDigest, hasDigest := unit.ContainerImageDigest()
-	entry, hasEntry := unit.RuntimeEntryComponentRef()
-	if unit.RuntimeKind() != "container" || unit.RuntimeDelivery() != "application-adapter" ||
-		!hasEngine || engine != "docker" || !hasImage || imageRef != redroidImageRef ||
-		!hasDigest || imageDigest != redroidImageDigest || !hasEntry || entry != redroidWorkloadUnitID {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".runtime", "runtime identity must match the exact Redroid "+redroidRelease+" contract")
-	}
-	siteRef, hasSite := unit.SiteRef()
-	nodeRef, hasNode := unit.NodeRef()
-	if unit.InstanceScope() != "node-local" || !hasSite || !hasNode ||
-		!exactStringList(unit.LogicalSiteRefs(), []string{siteRef}) ||
-		!exactStringList(unit.LogicalNodeRefs(), []string{nodeRef}) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Redroid requires one exact node-local target")
-	}
-	_, hasDaemonRef := unit.DaemonRef()
-	_, hasDaemonInstance := unit.DaemonInstanceRef()
-	_, hasDaemonEngine := unit.DaemonEngine()
-	_, hasDaemonSocket := unit.DaemonSocketPath()
-	if hasDaemonRef || hasDaemonInstance || hasDaemonEngine || hasDaemonSocket {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".instances", "Redroid receives no host Docker daemon or socket authority")
-	}
-	deliveryRoute, err := validateApplicationDeliveryRouteInput(unit, redroidWorkloadModuleID, redroidWorkloadRef, redroidADBPort, path+".inputs")
-	if err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	if deliveryRoute != nil {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Redroid is accessed privately over ADB and is never HTTP-routed")
-	}
-	if !emptyJSONObject(unit.SecretRefsJSON()) || len(unit.SecretInputRefs()) != 0 ||
-		!emptyJSONArray(unit.ProvidedInterfacesJSON()) || !emptyJSONArray(unit.RequiredInterfacesJSON()) ||
-		!emptyJSONArray(unit.PrivilegedInterfaceApprovalsJSON()) || !emptyJSONArray(unit.RuntimeNetworkBindingsJSON()) {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".inputs", "Redroid bundle accepts no secret, free input or host authority")
-	}
-	var placement struct {
-		Scope       string `json:"scope"`
-		Cardinality string `json:"cardinality"`
-	}
-	if err := decodeStrict(unit.PlacementJSON(), &placement); err != nil ||
-		placement.Scope != "node-local" || placement.Cardinality != "one-per-node" {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".placement", "requires exact node-local/one-per-node placement")
-	}
-	if outputs := unit.DeclaredOutputs(); len(outputs) != 1 || outputs[0] != redroidWorkloadOutputRef {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".outputs", "requires exactly output %q", redroidWorkloadOutputRef)
-	}
-	var components []selectedPaaSRuntimeComponent
-	if err := decodeStrict(unit.RuntimeComponentsJSON(), &components); err != nil {
-		return selectedPaaSWorkloadBundle{}, wrap(ErrInvalidPlan, path+".runtime.components", "decode closed Redroid component graph", err)
-	}
-	if err := validateRedroidRuntimeComponents(components, path+".runtime.components"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	var endpoints []selectedPaaSServiceEndpoint
-	if err := decodeStrict(unit.ServiceEndpointsJSON(), &endpoints); err != nil || len(endpoints) != 1 {
-		return selectedPaaSWorkloadBundle{}, fail(ErrInvalidPlan, path+".serviceEndpoints", "requires one exact Redroid endpoint")
-	}
-	if err := validateRedroidServiceEndpoint(endpoints[0], path+".serviceEndpoints"); err != nil {
-		return selectedPaaSWorkloadBundle{}, err
-	}
-	bundle := selectedPaaSWorkloadBundle{
-		APIVersion: "stackkit.workload-bundle/v2", Kind: "RedroidWorkloadBundle",
-		SecretRefs: map[string]string{}, Components: components, Route: endpoints[0],
-	}
-	bundle.Workload.Ref, bundle.Workload.AlternativeRef = redroidWorkloadRef, "redroid"
-	bundle.Workload.ModuleRef, bundle.Workload.Release = redroidWorkloadModuleID, redroidRelease
-	bundle.Workload.Delivery, bundle.Workload.EntryComponent = "application-adapter", entry
-	bundle.Target.SiteRef, bundle.Target.NodeRef, bundle.Target.InstanceRef = siteRef, nodeRef, unit.InstanceID()
-	bundle.Ownership.ExecutionAdapter = "selected-application-adapter"
-	bundle.Ownership.ProviderLifecycle = "not-owned"
-	bundle.Ownership.Credentials = "opaque-references-only"
-	return bundle, nil
+func redroidWorkload() governedWorkload {
+	return governedWorkload{
+		kind: "RedroidWorkloadBundle", name: "Redroid", slug: "redroid", workloadRef: redroidWorkloadRef,
+		release: redroidRelease, imageRef: redroidImageRef, imageDigest: redroidImageDigest,
+		schema: redroidWorkloadRendererSchema(), healthKind: "tcp",
+		endpoint: governedWorkloadEndpoint{
+			port: redroidADBPort, upstreamProtocol: "tcp", privilege: "admin", healthRef: "redroid-adb",
+			ingressAuth: "forward-auth", unbound: true,
+			protocols: []string{"tcp"}, exposures: []string{"local", "remote-private"},
+		},
+		routeRule: func(_ *applicationDeliveryRoute, path string) error {
+			return fail(ErrInvalidPlan, path, "Redroid is accessed privately over ADB and is never HTTP-routed")
+		},
+		components: func(components []selectedPaaSRuntimeComponent, path string) error {
+			return governedComponentGraph{
+				moduleID: redroidWorkloadModuleID, name: "Redroid", release: redroidRelease,
+				components: []selectedPaaSRuntimeComponent{redroidExpectedComponent()},
+			}.validate(components, path)
+		},
+	}.closed()
 }
 
 func redroidExpectedComponent() selectedPaaSRuntimeComponent {
@@ -746,48 +419,9 @@ func redroidExpectedComponent() selectedPaaSRuntimeComponent {
 	}
 }
 
-func validateRedroidRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 1 {
-		return fail(ErrInvalidPlan, path, "Redroid runtime graph differs from the closed "+redroidRelease+" contract")
-	}
-	actual := components[0]
-	if err := validateHostKernelCapabilities(redroidWorkloadModuleID, actual, path); err != nil {
-		return err
-	}
-	expected := redroidExpectedComponent()
-	byID := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byID)
-	expected.Volumes = slices.SortedFunc(slices.Values(expected.Volumes), byID)
-	if !reflect.DeepEqual(actual, expected) {
-		return fail(ErrInvalidPlan, path, "Redroid runtime graph differs from the closed "+redroidRelease+" contract")
-	}
-	return nil
-}
-
-func validateRedroidServiceEndpoint(endpoint selectedPaaSServiceEndpoint, path string) error {
-	if endpoint.ServiceRef != redroidWorkloadRef || endpoint.UpstreamProtocol != "tcp" || endpoint.TargetPort != redroidADBPort ||
-		endpoint.RequiredPrivilege != "admin" || endpoint.OriginSelector != "control-authority-site" ||
-		endpoint.HealthRef != "redroid-adb" || endpoint.IngressAuth != "forward-auth" ||
-		endpoint.Data.BindingRef != "" || len(endpoint.Data.RequiredClasses) != 0 ||
-		!exactStringList(endpoint.AllowedIngressProtocols, []string{"tcp"}) ||
-		!sameStringSet(endpoint.AllowedExposures, []string{"local", "remote-private"}) {
-		return fail(ErrInvalidPlan, path, "route authority differs from the governed private Redroid ADB endpoint")
-	}
-	return nil
-}
-
 func init() { registerSingleContainerApplication("OpenCode", opencodeWorkload) }
 
-func init() {
-	registerApplication(func() Application {
-		renderer := newWoodpeckerWorkloadBundleRenderer()
-		return Application{
-			Slug: "woodpecker", Name: "Woodpecker CI", WorkloadRef: "dev-ci",
-			EntryComponent: "woodpecker-server",
-			contract:       renderer.contract, renderer: renderer, parse: ParseWoodpeckerWorkloadBundle,
-		}
-	})
-}
+func init() { registerGovernedApplication(woodpeckerWorkload) }
 
 func init() {
 	registerApplication(func() Application {
@@ -797,16 +431,7 @@ func init() {
 	})
 }
 
-func init() {
-	registerApplication(func() Application {
-		renderer := newRedroidWorkloadBundleRenderer()
-		return Application{
-			Slug: "redroid", Name: "Redroid", WorkloadRef: "dev-test-devices",
-			HealthRef: "redroid-adb", HealthKind: "tcp",
-			contract: renderer.contract, renderer: renderer, parse: ParseRedroidWorkloadBundle,
-		}
-	})
-}
+func init() { registerGovernedApplication(redroidWorkload) }
 
 func init() { registerSingleContainerApplication("dockur/windows", dockurWindowsWorkload) }
 

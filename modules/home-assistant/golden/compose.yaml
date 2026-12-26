@@ -54,6 +54,16 @@ services:
             traefik.http.middlewares.stackkit-smart-home-lan-audio-home.ipallowlist.sourcerange: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
             traefik.http.middlewares.stackkit-smart-home-lan-audio-rate.ratelimit.average: "10"
             traefik.http.middlewares.stackkit-smart-home-lan-audio-rate.ratelimit.burst: "50"
+            traefik.http.routers.stackkit-smart-home-app-host-remote.entrypoints: remote
+            traefik.http.routers.stackkit-smart-home-app-host-remote.priority: "1500"
+            traefik.http.routers.stackkit-smart-home-app-host-remote.rule: HostRegexp(`^app-[a-z2-7]{26}\.home\.example\z`)
+            traefik.http.routers.stackkit-smart-home-app-host-remote.service: stackkit-smart-home
+            traefik.http.routers.stackkit-smart-home-app-host.entrypoints: websecure
+            traefik.http.routers.stackkit-smart-home-app-host.middlewares: stackkit-access-gate-lan-session@docker
+            traefik.http.routers.stackkit-smart-home-app-host.priority: "1500"
+            traefik.http.routers.stackkit-smart-home-app-host.rule: HostRegexp(`^app-[a-z2-7]{26}\.home\.example\z`)
+            traefik.http.routers.stackkit-smart-home-app-host.service: stackkit-smart-home
+            traefik.http.routers.stackkit-smart-home-app-host.tls: "true"
             traefik.http.routers.stackkit-smart-home-kombify-session.entrypoints: websecure
             traefik.http.routers.stackkit-smart-home-kombify-session.middlewares: stackkit-access-gate-lan-session@docker
             traefik.http.routers.stackkit-smart-home-kombify-session.priority: "1400"

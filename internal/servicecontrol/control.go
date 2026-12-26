@@ -180,22 +180,31 @@ type signer interface {
 }
 
 type Controller struct {
-	workspace  string
-	planPath   string
-	runner     runner
-	signer     signer
-	now        func() time.Time
-	verifyPlan func([]byte) error
+	workspace    string
+	planPath     string
+	retainedPlan []byte
+	runner       runner
+	signer       signer
+	now          func() time.Time
+	verifyPlan   func([]byte) error
 }
 
-func NewOSController(workspace, planPath string, plan generationartifact.VerifiedPlan) (*Controller, error) {
+func validateWorkspaceDir(workspace string) (string, error) {
 	absolute, err := filepath.Abs(workspace)
 	if err != nil || strings.TrimSpace(workspace) == "" {
-		return nil, errors.New("service control requires an absolute workspace")
+		return "", errors.New("service control requires an absolute workspace")
 	}
 	info, err := os.Lstat(absolute)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, errors.New("service control requires an existing plain workspace directory")
+		return "", errors.New("service control requires an existing plain workspace directory")
+	}
+	return filepath.Clean(absolute), nil
+}
+
+func NewOSController(workspace, planPath string, plan generationartifact.VerifiedPlan) (*Controller, error) {
+	absolute, err := validateWorkspaceDir(workspace)
+	if err != nil {
+		return nil, err
 	}
 	if !cursorPattern.MatchString(plan.Binding().PlanHash) {
 		return nil, errors.New("service control requires a CUE-verified ResolvedPlan")
@@ -209,8 +218,43 @@ func NewOSController(workspace, planPath string, plan generationartifact.Verifie
 		return nil, errors.New("service control requires a workspace-confined ResolvedPlan")
 	}
 	return &Controller{
-		workspace: filepath.Clean(absolute), planPath: planPath, runner: osRunner{}, signer: ownerSigner{}, now: time.Now,
+		workspace: absolute, planPath: planPath, runner: osRunner{}, signer: ownerSigner{}, now: time.Now,
 		verifyPlan: plan.VerifyCurrentResolution,
+	}, nil
+}
+
+// NewRetainedOSController builds a service controller from the canonical
+// ResolvedPlan embedded in an already owner-signed retained Apply. It binds
+// directly to those signed bytes instead of re-reading deploy/.stackkit/resolved-plan.json
+// from disk, so an older home whose stored StackSpec the current release
+// refuses can still control services and read logs for what actually runs.
+func NewRetainedOSController(workspace string, retainedPlan []byte, expectedPlanHash string) (*Controller, error) {
+	absolute, err := validateWorkspaceDir(workspace)
+	if err != nil {
+		return nil, err
+	}
+	if !cursorPattern.MatchString(expectedPlanHash) {
+		return nil, errors.New("service control requires a canonical sha256 retained plan hash")
+	}
+	canonical := bytes.Clone(retainedPlan)
+	if _, err := resolvedplan.DecodeCanonicalPlan(canonical); err != nil {
+		return nil, fmt.Errorf("verify retained ResolvedPlan: %w", err)
+	}
+	authority, err := projectServiceAuthority(canonical)
+	if err != nil {
+		return nil, err
+	}
+	if authority.PlanHash != expectedPlanHash {
+		return nil, errors.New("retained ResolvedPlan hash differs from the signed Apply result")
+	}
+	return &Controller{
+		workspace: absolute, retainedPlan: canonical, runner: osRunner{}, signer: ownerSigner{}, now: time.Now,
+		verifyPlan: func(raw []byte) error {
+			if !bytes.Equal(raw, canonical) {
+				return errors.New("retained ResolvedPlan differs from the signed Apply authority")
+			}
+			return nil
+		},
 	}, nil
 }
 
@@ -377,6 +421,49 @@ func (c *Controller) updateAccessManifest(serviceKey string, allowedActions []st
 	}
 	updated = append(updated, '\n')
 	return writePrivateAtomic(c.workspace, filepath.ToSlash(filepath.Join(".stackkit", "access.json")), updated)
+}
+
+// ObserveResult is a read-only observation of one managed service's current
+// runtime state without mutating desired state or containers.
+type ObserveResult struct {
+	APIVersion    string `json:"apiVersion"`
+	ServiceKey    string `json:"serviceKey"`
+	PlanHash      string `json:"planHash"`
+	ObservedState string `json:"observedState"`
+}
+
+// Observe reads the current runtime state of one Compose-managed service
+// without modifying desired state, containers, or network state.
+func (c *Controller) Observe(ctx context.Context, serviceKey string) (ObserveResult, error) {
+	result := ObserveResult{
+		APIVersion: ResultAPIVersion,
+		ServiceKey: normalizeServiceKey(serviceKey),
+	}
+	if ctx == nil || c == nil || c.runner == nil || c.verifyPlan == nil {
+		return result, &Error{ReasonCode: ReasonRuntimeUnavailable, Retryable: true, Message: "service runtime is not initialized"}
+	}
+	authority, err := c.authority()
+	if err != nil {
+		return result, err
+	}
+	result.PlanHash = authority.PlanHash
+	definition, ok := authority.Services[result.ServiceKey]
+	if !ok {
+		return result, &Error{ReasonCode: ReasonUnknownService, Message: "unknown managed service " + result.ServiceKey}
+	}
+	target, err := c.runtimeTarget(definition, authority)
+	if err != nil {
+		return result, err
+	}
+	if target.Adapter != "compose" && target.Adapter != applicationComposeAdapter {
+		return result, &Error{ReasonCode: ReasonRuntimeUnavailable, Message: "local offline observation is supported only for compose-managed workloads"}
+	}
+	observed, err := c.observe(ctx, target, definition.ComponentRefs)
+	if err != nil {
+		return result, err
+	}
+	result.ObservedState = observed
+	return result, nil
 }
 
 func (c *Controller) Logs(ctx context.Context, serviceKey string, tail int, cursor string) (LogsResult, error) {
@@ -577,13 +664,18 @@ type runtimeTarget struct {
 }
 
 func (c *Controller) authority() (runtimeAuthority, error) {
-	info, err := os.Lstat(c.planPath)
-	if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return runtimeAuthority{}, &Error{ReasonCode: "resolved_plan_unavailable", Message: "canonical ResolvedPlan is not a regular owner-custodied file"}
-	}
-	raw, err := os.ReadFile(c.planPath)
-	if err != nil {
-		return runtimeAuthority{}, &Error{ReasonCode: "resolved_plan_unavailable", Message: "read canonical ResolvedPlan: " + err.Error()}
+	var raw []byte
+	if len(c.retainedPlan) > 0 {
+		raw = c.retainedPlan
+	} else {
+		info, err := os.Lstat(c.planPath)
+		if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return runtimeAuthority{}, &Error{ReasonCode: "resolved_plan_unavailable", Message: "canonical ResolvedPlan is not a regular owner-custodied file"}
+		}
+		raw, err = os.ReadFile(c.planPath)
+		if err != nil {
+			return runtimeAuthority{}, &Error{ReasonCode: "resolved_plan_unavailable", Message: "read canonical ResolvedPlan: " + err.Error()}
+		}
 	}
 	if _, err := resolvedplan.DecodeCanonicalPlan(raw); err != nil {
 		return runtimeAuthority{}, &Error{ReasonCode: "resolved_plan_invalid", Message: "verify canonical ResolvedPlan: " + err.Error()}

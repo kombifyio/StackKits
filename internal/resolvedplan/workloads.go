@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 	"github.com/kombifyio/stackkits/internal/usecasecatalog"
 )
 
@@ -120,7 +121,10 @@ func resolveWorkloadSelections(profile *profileView, spec *specView, catalog *in
 			return nil, fail(ErrContractConflict, path+".alternative", "module %q is already owned by workload %q", moduleID, owner)
 		}
 		moduleOwners[moduleID] = id
-		settings, secretRefs, err := workloadInputs(selection, alternative, path)
+		// A stored StackSpec may still name an input a later release retired.
+		// It resolves without that input; every other undeclared input is refused.
+		inputs, _ := stackspecretired.WithoutRetiredWorkloadInputs(id, selection)
+		settings, secretRefs, err := workloadInputs(inputs, alternative, path)
 		if err != nil {
 			return nil, err
 		}

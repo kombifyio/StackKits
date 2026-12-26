@@ -205,6 +205,11 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				return errors.New("--to with --recover --forward requires a release")
 			}
 		}
+		recoverProgress := startUpgradeProgressHeartbeat(
+			"Recovering the StackKit upgrade. This can take several minutes.",
+			"Still recovering upgrade",
+		)
+		defer recoverProgress.Stop()
 		recovery, recoverErr := recoverPublicUpgradeOperation(
 			ctx, workspace, specFile, strings.TrimSpace(publicUpgradeRecover),
 			publicUpgradeForward, retargetTo, publicUpgradeOwnerApprove,
@@ -248,6 +253,14 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		if err := servicecontrol.RequireUpgradeStartAllowed(workspace); err != nil {
 			return machineAwareCommandError(cmd, err)
 		}
+		progress := startUpgradeProgressHeartbeat(
+			"Upgrading the StackKit. Saving a rollback snapshot, applying the new release and checking it can take several minutes; the applications stop while the snapshot is taken, while the release is applied, or if a rollback restores earlier data.",
+			"Still upgrading",
+		)
+		defer progress.Stop()
+	}
+	if !publicUpgradeDryRun {
+		reportUpgradeStep("Resolving the target StackKit release.")
 	}
 	source := newPublicReleaseSource()
 	resolution, err := (releaseindex.Resolver{
@@ -338,6 +351,9 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 	attestations := newPublicAttestationVerifier()
 	var inspection upgradelifecycle.Inspection
 	if !bridge.Enabled {
+		if !publicUpgradeDryRun {
+			reportUpgradeStep("Checking the target release in a temporary workspace (generating and planning).")
+		}
 		var inspectErr error
 		inspection, inspectErr = inspectPublicUpgradeTarget(
 			ctx, source, attestations, newUpgradeInspectionRunner(),
@@ -362,6 +378,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				// The checkpoint stops every application for its data snapshot.
 				// Download the target first, so a slow or broken download costs
 				// no interruption.
+				reportUpgradeStep("Installing the verified target release files.")
 				installed, installErr := installPublicUpgradeRelease(
 					ctx, source, attestations, resolution, workspace,
 				)
@@ -373,6 +390,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 				if bridge.Enabled {
 					// The same holds for the target's inspection and images. The
 					// checkpoint reads neither.
+					reportUpgradeStep("Checking the target release in a temporary workspace (generating and planning).")
 					var inspectErr error
 					inspection, inspectErr = inspectPublicUpgradeTarget(
 						ctx, releaseindex.NewInstalledAssetSource(source, resolution.Asset, installed.InstallDir),
@@ -389,6 +407,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 						return lifecyclemutation.BeginRequest{}, fmt.Errorf("nothing was changed: %w", imageErr)
 					}
 				}
+				reportUpgradeStep("Preparing the rollback checkpoint: checking the local backup and taking a pre-upgrade snapshot.")
 				prepared, checkpointErr := preparePublicUpgradeCheckpoint(
 					ctx, workspace, kit, resolution,
 				)
@@ -536,6 +555,7 @@ func runPublicUpgrade(cmd *cobra.Command, _ []string) error {
 		if closeErr := mutation.Close(); closeErr != nil {
 			reportBackupBaseline(backupBaselineResult{}, closeErr)
 		} else {
+			reportUpgradeStep("Setting up the upgraded applications and local backup.")
 			followUpgrade(ctx, workspace, receipt.Version)
 		}
 	}

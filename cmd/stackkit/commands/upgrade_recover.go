@@ -161,6 +161,7 @@ func recoverOpenedPublicUpgrade(
 			result.Status = "failed"
 			return result, err
 		}
+		reportUpgradeStep("Finishing the upgrade forward to the approved target release.")
 		if err := completePublicUpgradeForward(
 			ctx, workspace, requestedSpec, record, mutation, retargetTo, false, &result,
 		); err != nil {

@@ -289,6 +289,7 @@ func createPublicUpgradeSnapshot(
 	snapshotContext, cancelSnapshot := nativeV2BackupOperationContext(
 		ctx, backupLongOperationTimeout,
 	)
+	reportUpgradeStep("Taking a snapshot before the change. The applications stop while their data is copied, then start again.")
 	var anchor backuplifecycle.SnapshotAnchor
 	err = withGameServersHeld(ctx, authority.WorkspaceRoot, false, func() error {
 		var runErr error
@@ -305,6 +306,7 @@ func createPublicUpgradeSnapshot(
 			"create pre-upgrade Kopia snapshot: %w", err,
 		)
 	}
+	reportUpgradeStep("Snapshot complete; saving the rollback checkpoint.")
 	return anchor, nil
 }
 

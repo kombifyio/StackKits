@@ -48,6 +48,7 @@ const (
 	ClassHostResourceShortage Class = "host_resource_shortage"
 	ClassHostIncompatible     Class = "host_incompatible"
 	ClassCgroupMemoryMissing  Class = "cgroup_memory_controller_missing"
+	ClassRootRequired         Class = "root_required"
 
 	// ClassOriginCertificateMissing is a degraded-completion conclusion, not a
 	// text signature, so Classify never produces it: a managed kombify.me
@@ -233,6 +234,12 @@ var classProfiles = map[Class]classProfile{
 			"Enable the controller on this kernel (cmdline cgroup_enable=memory cgroup_memory=1 on Debian/Raspberry Pi OS; equivalent sysfs/cmdline on other distros) and reboot.",
 		},
 	},
+	ClassRootRequired: {
+		remediation: []string{
+			"Apply changes host services, the firewall and the identity signer, which need root. Nothing was changed.",
+			"Run `sudo stackkit apply` from this workspace with the same flags.",
+		},
+	},
 	ClassOriginCertificateMissing: {
 		retryable: true,
 		remediation: []string{
@@ -300,5 +307,6 @@ func Classes() []Class {
 		ClassHostIncompatible,
 		ClassHostResourceShortage,
 		ClassOriginCertificateMissing,
+		ClassRootRequired,
 	}
 }

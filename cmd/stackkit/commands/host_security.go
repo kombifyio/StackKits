@@ -2,17 +2,25 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
+	"github.com/kombifyio/stackkits/internal/generationartifact"
+	"github.com/kombifyio/stackkits/internal/hostpreflight"
 	"github.com/kombifyio/stackkits/internal/hostsecurity"
+	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/productkits"
+	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/spf13/cobra"
 )
 
@@ -102,7 +110,7 @@ func (flags hostSecurityFlags) failOnDriftScope() (hostsecurity.Scope, error) {
 	return scope, nil
 }
 
-func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, error) {
+func (flags hostSecurityFlags) options(workspace string, allowWorkspacePlanDiscovery bool) (hostsecurity.Options, error) {
 	mode := hostsecurity.Mode(strings.ToLower(strings.TrimSpace(flags.mode)))
 	if mode != hostsecurity.ModeStandard && mode != hostsecurity.ModeAdvanced {
 		return hostsecurity.Options{}, fmt.Errorf("--mode must be standard or advanced, not %q", flags.mode)
@@ -149,20 +157,10 @@ func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, 
 		if err != nil {
 			return hostsecurity.Options{}, fmt.Errorf("read the declared listeners of the resolved plan: %w", err)
 		}
-		options.NodeRef, options.PlanHash = request.NodeRef, request.PlanHash
-		options.DeclaredAuthority = "resolved plan " + request.PlanHash
-		options.DeclaredListeners = []hostsecurity.Listener{}
-		for _, listener := range request.RequiredListeners {
-			// A loopback listener declares nothing beyond loopback: another
-			// process on the same port there is undeclared, and the firewall
-			// has no port to open.
-			if bind, err := netip.ParseAddr(listener.BindAddress); err == nil && bind.IsLoopback() {
-				continue
-			}
-			options.DeclaredListeners = append(options.DeclaredListeners, hostsecurity.Listener{Transport: listener.Transport, Port: listener.Port})
-		}
-		if options.Kit == "" {
-			options.Kit = planKit
+		applyHostSecurityPlanListeners(&options, request, planKit)
+	} else if allowWorkspacePlanDiscovery && len(flags.declaredPorts) == 0 && strings.TrimSpace(workspace) != "" {
+		if request, planKit, ok := discoverWorkspaceHostSecurityPlan(workspace, flags.localNode); ok {
+			applyHostSecurityPlanListeners(&options, request, planKit)
 		}
 	}
 	for _, raw := range flags.declaredPorts {
@@ -177,6 +175,183 @@ func (flags hostSecurityFlags) options(workspace string) (hostsecurity.Options, 
 		options.DeclaredListeners = append(options.DeclaredListeners, hostsecurity.Listener{Transport: transport, Port: port})
 	}
 	return options, nil
+}
+
+func applyHostSecurityPlanListeners(options *hostsecurity.Options, request hostpreflight.ObserveRequest, planKit string) {
+	options.NodeRef, options.PlanHash = request.NodeRef, request.PlanHash
+	options.DeclaredAuthority = "resolved plan " + request.PlanHash
+	options.DeclaredListeners = []hostsecurity.Listener{}
+	for _, listener := range request.RequiredListeners {
+		// A loopback listener declares nothing beyond loopback: another
+		// process on the same port there is undeclared, and the firewall
+		// has no port to open.
+		if bind, err := netip.ParseAddr(listener.BindAddress); err == nil && bind.IsLoopback() {
+			continue
+		}
+		options.DeclaredListeners = append(options.DeclaredListeners, hostsecurity.Listener{Transport: listener.Transport, Port: listener.Port})
+	}
+	if options.Kit == "" {
+		options.Kit = planKit
+	}
+}
+
+// discoverWorkspaceHostSecurityPlan locates and cryptographically verifies the
+// workspace's applied canonical ResolvedPlan during `host security verify`
+// when --resolved-plan and --declared-port were omitted, so the home's own
+// router, LAN DNS and enrollment listeners (e.g. 443, 80, 53, 9443) are judged
+// as declared rather than reported as undeclared listeners. Only plans bound
+// to a verified signed Apply result are admitted; unapplied drafts are ignored.
+func discoverWorkspaceHostSecurityPlan(workspace, localNode string) (hostpreflight.ObserveRequest, string, bool) {
+	var candidates []string
+	if outputRoot, err := historicalGenerationOutputRoot(workspace, specFile); err == nil && strings.TrimSpace(outputRoot) != "" {
+		candidates = append(candidates, filepath.Join(outputRoot, ".stackkit", "resolved-plan.json"))
+	}
+	for _, fallback := range []string{
+		filepath.Join("deploy", ".stackkit", "resolved-plan.json"),
+		filepath.Join(".stackkit", "resolved-plan.json"),
+	} {
+		duplicate := false
+		for _, existing := range candidates {
+			if existing == fallback {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			candidates = append(candidates, fallback)
+		}
+	}
+	planPath := ""
+	for _, candidate := range candidates {
+		resolved := resolvePathFromWorkDir(workspace, candidate)
+		info, err := os.Stat(resolved)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if err := verifyAppliedWorkspaceHostSecurityPlan(workspace, resolved); err != nil {
+			continue
+		}
+		planPath = resolved
+		break
+	}
+	if planPath == "" {
+		return hostpreflight.ObserveRequest{}, "", false
+	}
+	nodeRef := strings.TrimSpace(localNode)
+	if nodeRef == "" {
+		if owner, err := localevidence.LoadOwnerCustody(workspace); err == nil && strings.TrimSpace(owner.Binding.NodeRef) != "" {
+			nodeRef = strings.TrimSpace(owner.Binding.NodeRef)
+		} else if signer, err := localevidence.LoadLocalSigner(workspace); err == nil && strings.TrimSpace(signer.Binding.NodeRef) != "" {
+			nodeRef = strings.TrimSpace(signer.Binding.NodeRef)
+		}
+	}
+	if nodeRef == "" {
+		if path, _, _, err := config.NewLoader(workspace).ResolveStackSpecPathForRead(specFile); err == nil {
+			if raw, readErr := os.ReadFile(path); readErr == nil { // #nosec G304 -- This reads the local workspace StackSpec selected by the shared loader.
+				if ref, _, invErr := localInventoryNode(workspace, raw, architectureV2ExecutionCLIOptions{}); invErr == nil {
+					nodeRef = strings.TrimSpace(ref)
+				}
+			}
+		}
+	}
+	if nodeRef == "" {
+		nodeRef = singleEnabledPlanNodeRef(planPath)
+	}
+	if nodeRef == "" {
+		return hostpreflight.ObserveRequest{}, "", false
+	}
+	request, planKit, err := hostPreflightPlanRequest(workspace, planPath, nodeRef)
+	if err != nil {
+		return hostpreflight.ObserveRequest{}, "", false
+	}
+	return request, planKit, true
+}
+
+func verifyAppliedWorkspaceHostSecurityPlan(workspace, planPath string) error {
+	gate := newArchitectureV2ExecutionGate()
+	authority, err := gate.newAuthority()
+	if err != nil {
+		return err
+	}
+	if closer, ok := authority.(interface{ Close() error }); ok {
+		defer func() { _ = closer.Close() }()
+	}
+	plan, err := authority.ReadCanonicalPlan(planPath)
+	if err != nil {
+		return err
+	}
+	_, manifestPath, receiptPath := plan.MetadataPaths(workspace)
+	manifest, err := generationartifact.ReadManifest(manifestPath)
+	if err != nil {
+		return err
+	}
+	receipt, err := generationartifact.ReadReceipt(receiptPath)
+	if err != nil {
+		return err
+	}
+	verifyRaw, err := newArchitectureV2ProductVerifyAuthority(workspace, architectureV2ExecutionCLIOptions{})
+	if err != nil {
+		return err
+	}
+	if closer, ok := verifyRaw.(interface{ Close() error }); ok {
+		defer func() { _ = closer.Close() }()
+	}
+	verifyAuthority, ok := verifyRaw.(architectureV2ProductVerifyAuthority)
+	if !ok {
+		return errors.New("Architecture v2 Apply verifier is unavailable")
+	}
+	_, err = readCurrentArchitectureV2ApplyResult(workspace, plan.Binding(), func(data []byte) (architecturev2.VerifiedApplyResult, error) {
+		return verifyAuthority.VerifyProductApplyResult(architecturev2.ProductApplyResultVerificationInput{
+			Plan: plan, Manifest: manifest, Receipt: receipt, Versions: gate.versions, Result: data,
+		})
+	})
+	return err
+}
+
+func singleEnabledPlanNodeRef(planPath string) string {
+	file, err := os.Open(planPath) // #nosec G304 -- Verified local workspace resolved-plan.json candidate.
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, (32<<20)+1))
+	if err != nil || len(raw) > 32<<20 {
+		return ""
+	}
+	service, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
+	if err != nil {
+		return ""
+	}
+	verified, err := service.VerifyCanonicalPlan(raw)
+	if err != nil {
+		return ""
+	}
+	plan, err := resolvedplan.DecodeCanonicalPlan(verified.Canonical())
+	if err != nil {
+		return ""
+	}
+	nodesRaw, err := json.Marshal(plan["nodes"])
+	if err != nil {
+		return ""
+	}
+	var nodes []struct {
+		ID      string `json:"id"`
+		Enabled bool   `json:"enabled"`
+	}
+	if err := json.Unmarshal(nodesRaw, &nodes); err != nil {
+		return ""
+	}
+	enabledID := ""
+	for _, node := range nodes {
+		if !node.Enabled || strings.TrimSpace(node.ID) == "" {
+			continue
+		}
+		if enabledID != "" {
+			return ""
+		}
+		enabledID = node.ID
+	}
+	return enabledID
 }
 
 // boundSiteKind names the site of the node this workspace is bound to. The two
@@ -240,7 +415,7 @@ given, and it expires after --freshness.`,
 		Args: machineAwareNoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			workspace := getWorkDir()
-			options, err := flags.options(workspace)
+			options, err := flags.options(workspace, true)
 			if err != nil {
 				return machineAwareCommandError(cmd, err)
 			}
@@ -387,7 +562,7 @@ of a compliant control changes nothing.`,
 		Args: machineAwareNoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			workspace := getWorkDir()
-			options, err := flags.options(workspace)
+			options, err := flags.options(workspace, false)
 			if err != nil {
 				return machineAwareCommandError(cmd, err)
 			}

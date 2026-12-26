@@ -11,13 +11,18 @@ func immichPublicProxyWorkload() governedWorkload {
 		release: immichPublicProxyRelease, imageRef: immichPublicProxyImageRef, imageDigest: immichPublicProxyImageDigest, schema: immichPublicProxyWorkloadRendererSchema,
 		endpoint: governedWorkloadEndpoint{port: 3000, unbound: true, protocols: []string{"https"}},
 		components: func(components []selectedPaaSRuntimeComponent, path string) error {
-			if len(components) != 1 || !workloadHTTPDaemon(components[0], "immich-public-proxy", immichPublicProxyImageRef, immichPublicProxyImageDigest, "/share/healthcheck", 3000) ||
-				!sameEnvironment(components[0].Environment, map[string]string{"IMMICH_URL": "http://immich-server:2283"}) ||
-				!sameEnvironment(components[0].SecretEnvironment, map[string]string{}) ||
-				validatePeerNetworks(immichPublicProxyWorkloadModuleID, components[0], path) != nil || len(components[0].Volumes) != 0 {
-				return fail(ErrInvalidPlan, path, "ImmichPublicProxy runtime graph differs from the closed %s contract", immichPublicProxyRelease)
-			}
-			return nil
+			return governedComponentGraph{
+				moduleID: immichPublicProxyWorkloadModuleID, name: "ImmichPublicProxy", release: immichPublicProxyRelease,
+				allowAnyResources: true, forbidAccelerator: true,
+				components: []selectedPaaSRuntimeComponent{{
+					ID: "immich-public-proxy", Role: "application", Lifecycle: "daemon",
+					Image:        selectedPaaSRuntimeImage{Ref: immichPublicProxyImageRef, Digest: immichPublicProxyImageDigest},
+					NetworkRefs:  []string{"immich-public-proxy-internal"},
+					Environment:  map[string]string{"IMMICH_URL": "http://immich-server:2283"},
+					PeerNetworks: []selectedPaaSPeerNetwork{{WorkloadRef: "photos", NetworkRef: "immich-internal"}},
+					Health:       selectedPaaSRuntimeHealth{Kind: "http", Path: "/share/healthcheck", Port: 3000},
+				}},
+			}.validate(components, path)
 		},
 	}.closed()
 }

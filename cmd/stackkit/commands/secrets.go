@@ -10,6 +10,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/localevidence"
+	"github.com/kombifyio/stackkits/internal/stackspecretired"
 	"github.com/spf13/cobra"
 )
 
@@ -133,7 +134,8 @@ func newSecretsRevealCommand() *cobra.Command {
 func materializeArchitectureV2LocalSecrets(workspaceRoot string, canonicalStackSpec []byte) (int, error) {
 	var spec struct {
 		Workloads map[string]struct {
-			SecretRefs map[string]string `json:"secretRefs"`
+			Alternative string            `json:"alternative"`
+			SecretRefs  map[string]string `json:"secretRefs"`
 		} `json:"workloads"`
 	}
 	if err := json.Unmarshal(canonicalStackSpec, &spec); err != nil {
@@ -144,7 +146,7 @@ func materializeArchitectureV2LocalSecrets(workspaceRoot string, canonicalStackS
 	for name, workload := range spec.Workloads {
 		for slot, ref := range workload.SecretRefs {
 			trimmed := strings.TrimSpace(ref)
-			if externallyIssuedWorkloadSecret(name, slot) || !strings.HasPrefix(trimmed, "secret://") {
+			if externallyIssuedWorkloadSecret(name, slot) || stackspecretired.RetiredWorkloadSecretSlot(name, workload.Alternative, slot) || !strings.HasPrefix(trimmed, "secret://") {
 				continue
 			}
 			refs[trimmed] = struct{}{}

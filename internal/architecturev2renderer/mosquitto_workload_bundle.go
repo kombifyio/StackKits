@@ -3,7 +3,6 @@ package architecturev2renderer
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 )
 
 const mosquittoWorkloadRendererSchema = `stackkit.workload-bundle/v3|MosquittoWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:mosquitto|release:` +
@@ -34,20 +33,30 @@ func validateMosquittoRuntimeComponents(components []selectedPaaSRuntimeComponen
 }
 
 func validateMosquittoRuntimeComponentsAgainst(components []selectedPaaSRuntimeComponent, command []string, limits *selectedPaaSRuntimeLimits, imageRef, imageDigest, path string) ([]selectedPaaSRuntimeComponent, error) {
-	for _, component := range components {
-		if err := validatePeerNetworks(mosquittoWorkloadModuleID, component, path); err != nil {
-			return nil, err
-		}
-	}
-	if len(components) != 1 || components[0].ID != "mosquitto" || components[0].Lifecycle != "daemon" ||
-		components[0].Image.Ref != imageRef || components[0].Image.Digest != imageDigest ||
-		components[0].Health.Kind != "http" || components[0].Health.Path != "/api/v1/systree" || components[0].Health.Port != 8080 || !sameEnvironment(components[0].Environment, map[string]string{}) ||
-		len(components[0].SecretEnvironment) != 0 || !slices.Equal(components[0].SecretFiles, []selectedPaaSSecretFile{mosquittoPasswordFile}) ||
-		!exactStringList(components[0].Command, command) || components[0].Resources == nil || *components[0].Resources != *limits {
+	if len(components) != 1 {
 		return nil, fail(ErrInvalidPlan, path, "Mosquitto runtime graph differs from the closed "+mosquittoRelease+" contract")
 	}
-	if !sameWorkloadVolumes(components[0].Volumes, selectedPaaSRuntimeVolume{ID: "data", Target: "/mosquitto/data", Class: "persistent", Backup: true}) {
-		return nil, fail(ErrInvalidPlan, path+".volumes", "Mosquitto volume set differs from the closed contract")
+	if _, _, err := parseLANRights(components[0], mosquittoWorkloadModuleID, fmt.Sprintf("%s[0]", path)); err != nil {
+		return nil, err
+	}
+	want := selectedPaaSRuntimeComponent{
+		ID: "mosquitto", Role: "application", Lifecycle: "daemon",
+		Image:        selectedPaaSRuntimeImage{Ref: imageRef, Digest: imageDigest},
+		NetworkRefs:  []string{"mosquitto-internal"},
+		Command:      command,
+		SecretFiles:  []selectedPaaSSecretFile{mosquittoPasswordFile},
+		LANListeners: components[0].LANListeners,
+		PeerNetworks: components[0].PeerNetworks,
+		Volumes:      []selectedPaaSRuntimeVolume{governedVolume("data", "/mosquitto/data", true)},
+		Health:       selectedPaaSRuntimeHealth{Kind: "http", Path: "/api/v1/systree", Port: 8080},
+		Resources:    limits,
+	}
+	if err := (governedComponentGraph{
+		moduleID: mosquittoWorkloadModuleID, name: "Mosquitto", release: mosquittoRelease,
+		forbidAccelerator: true,
+		components:        []selectedPaaSRuntimeComponent{want},
+	}).validate(components, path); err != nil {
+		return nil, err
 	}
 	return components, nil
 }

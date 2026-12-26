@@ -1,5 +1,5 @@
 {
-  "publicationTag": "v0.70.16",
+  "publicationTag": "v0.71.8",
   "rows": [
     {
       "id": "basement",
@@ -7,7 +7,7 @@
       "name": "Basement Kit",
       "target": "an existing Linux host at home",
       "grade": "supported",
-      "label": "supported at v0.70.2",
+      "label": "supported at v0.70.8",
       "proofUrl": "https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/direct-qualification-runs.json"
     },
     {

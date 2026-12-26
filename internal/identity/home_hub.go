@@ -63,6 +63,10 @@ type homeHubConfig struct {
 	// FirstDevice tells the Hub that the Owner's first device needs only the
 	// passkey here. It says nothing about the devices that exist.
 	FirstDevice bool `json:"firstDevice,omitempty"`
+	// OnHomeNetwork tells the Hub that this request arrived on the verified LAN
+	// listener. It grants no authorization; enrollment still requires the LAN
+	// enrollment listener's own peer attestation and a passkey sign-in.
+	OnHomeNetwork bool `json:"onHomeNetwork,omitempty"`
 	// ClientSetup tells the Hub that a new device needs the client setup page
 	// first: the homelab's names work only at home. No other homelab has the page.
 	ClientSetup bool `json:"clientSetup,omitempty"`
@@ -122,6 +126,9 @@ type HomeHubOptions struct {
 	// AppAddressHosts are those of them whose phone and desktop apps open the
 	// service with one personal server address, which the Hub then answers.
 	AppAddressHosts []string
+	// AppHostServices are the routes of the services whose apps get a personal
+	// app host.
+	AppHostServices []accessgatetable.Route
 	// LaunchHosts are the hosts a browser session opens (personal user/Vault routes of the
 	// Access Gate's table); the Hub signs launch proofs for these only.
 	LaunchHosts []string
@@ -148,12 +155,13 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	assets, _ := fs.Sub(homeHubAssets, "hub")
 	registerHomeHubServices(mux, root, options)
 	registerHomeJoinedStateRoute(mux, root)
-	mux.HandleFunc("GET "+homeHubConfigPath, func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET "+homeHubConfigPath, func(w http.ResponseWriter, r *http.Request) {
 		config, err := loadHomeHubConfig(root, options)
 		if err != nil {
 			denyHomeIdentity(w, http.StatusServiceUnavailable, "hub_unavailable", true)
 			return
 		}
+		config.OnHomeNetwork = homeHubLANGated(r, options.LANCredential)
 		writeHomeIdentityJSON(w, http.StatusOK, config)
 	})
 	mux.HandleFunc("POST "+homeHubTokenPath, func(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +188,11 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 		writeHomeIdentityJSON(w, http.StatusOK, map[string]string{"idToken": token})
 	})
 	registerHomeKombifySignInRoutes(mux, root, options)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		http.Redirect(w, r, HomeHubPathPrefix, http.StatusFound)
+	})
 	mux.HandleFunc("GET "+HomeHubPathPrefix+"{file...}", func(w http.ResponseWriter, r *http.Request) {
 		name := r.PathValue("file")
 		if name == "" || name == "launch" || name == "kombify/callback" || name == strings.TrimPrefix(localowner.HomeDeviceCallbackPath, HomeHubPathPrefix) {
@@ -214,7 +227,9 @@ func RegisterHomeHubRoutes(mux *http.ServeMux, root string, options HomeHubOptio
 	registerHomePushRoutes(mux, root)
 	registerHomeAppPassRoutes(mux, root, options.AppHosts)
 	registerHomeAppOIDCSessionRoutes(mux, root, options.AppOIDCHosts, options.AppAddressHosts)
+	registerHomeAppHostRoutes(mux, root, options.AppHostServices)
 	registerHomeStepUpRequestRoutes(mux, root)
+	registerHomeVaultAdminLoginRoute(mux, root, options.Signer)
 }
 
 func loadHomeHubConfig(root string, options HomeHubOptions) (homeHubConfig, error) {

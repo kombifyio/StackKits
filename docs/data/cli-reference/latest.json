@@ -1191,6 +1191,12 @@
           "required": false
         },
         {
+          "name": "canary-outcome-file",
+          "type": "string",
+          "description": "Rollback reversal: authorized failed CanaryOutcome JSON evidence for reversing an unhealthy stateless image update (requires --action rollback and --image-admission-file)",
+          "required": false
+        },
+        {
           "name": "capability",
           "type": "string",
           "description": "Managed node: Homelab capability (own-application.lifecycle) for an executed start, stop, restart, update or rollback",
@@ -1266,6 +1272,12 @@
           "name": "http-service",
           "type": "string",
           "description": "Adoption (--adopt-compose-project): the Compose service that serves the routed HTTP port when multiple candidates exist",
+          "required": false
+        },
+        {
+          "name": "image-admission-file",
+          "type": "string",
+          "description": "Rollback reversal: ImageAdmission JSON receipt from the stateless image update to reverse (requires --action rollback and --canary-outcome-file)",
           "required": false
         },
         {
@@ -4968,6 +4980,103 @@
       "subcommands": []
     },
     {
+      "path": "stackkit connector",
+      "name": "connector",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector [flags]",
+      "short": "The optional kombify connector of this server: pair it, switch it on or off, see its state, remove it",
+      "description": "The connector keeps one outbound connection from this server to the kombify account it is paired with, so your agents reach what you allow on this server. It is off until you pair the server. StackKits runs it as the service stackkit-host-connector and keeps it current with the homelab. The program comes with the Homelab Guard of a server that kombify Homelab manages; a homelab without one needs no connector and has none.",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit connector disable",
+        "stackkit connector enable",
+        "stackkit connector pair",
+        "stackkit connector remove",
+        "stackkit connector status"
+      ]
+    },
+    {
+      "path": "stackkit connector disable",
+      "name": "disable",
+      "parent": "stackkit connector",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector disable [flags]",
+      "short": "Switch the connector off and keep its pairing (requires root)",
+      "description": "Stops the connector's service. Your agents no longer reach this server through it until you switch it on again.",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit connector enable",
+      "name": "enable",
+      "parent": "stackkit connector",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector enable [flags]",
+      "short": "Switch the connector of a paired server on again (requires root)",
+      "description": "Starts the connector's service now and after every start of this server.",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit connector pair",
+      "name": "pair",
+      "parent": "stackkit connector",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector pair [flags]",
+      "short": "Pair this server with your kombify account and switch the connector on (requires root)",
+      "description": "Asks for the pairing command that kombify shows for this server, at a hidden prompt. The one-time token in it goes to the connector and is stored nowhere: not in the shell history, a log or a file. Run it in the homelab's folder; the connector is offered on Basement Kit and Cloud Kit.",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit connector remove",
+      "name": "remove",
+      "parent": "stackkit connector",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector remove [flags]",
+      "short": "Remove the connector's service and its pairing from this server (requires root)",
+      "description": "Stops the connector, deletes its service and its credential, and also deletes a service that an earlier pairing command installed. The connection stays listed in kombify until you delete it there.",
+      "runnable": true,
+      "examples": [],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit connector status",
+      "name": "status",
+      "parent": "stackkit connector",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit connector status [flags]",
+      "short": "Show whether the connector is there, its version and whether it runs",
+      "description": "Reports presence, version and health only, never an account, a connection or a credential. Health is unavailable, off, running, stopped, unpaired (kombify ended the pairing) or self-installed (a service from an earlier pairing command that StackKits does not manage). Running means the service runs, not that kombify answers it.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "print the state as JSON",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
       "path": "stackkit coolify",
       "name": "coolify",
       "parent": "stackkit",
@@ -5326,7 +5435,7 @@
       "group": "reference",
       "usage": "stackkit device signer [flags]",
       "short": "Run the Authority's host-side identity signer for the Basement core (Apply installs it as a systemd service)",
-      "description": "The Basement core's identity workspace holds verification custody only. This process keeps the Owner custody, the step-ca root and the Pocket ID admin key on the host: it keeps the Owner-signed Home trust, the public Authority record, the household groups and the recovery notices current, and answers the core over a Unix socket that only the core server's account may use: a certificate for the LAN enrollment listener's own names, and the Owner device recovery routes. stackkit apply installs and starts it as stackkit-identity-signer.service.",
+      "description": "The Basement core's identity workspace holds verification custody only. This process keeps the Owner custody, the step-ca root and the Pocket ID admin key on the host: it keeps the Owner-signed Home trust, the public Authority record, the household groups and the recovery notices current, and answers the core over a Unix socket that only the core server's account may use: a certificate for the LAN enrollment listener's own names, the Owner device recovery routes, and the vault's admin login sealed to the browser the Owner's passkey names. stackkit apply installs and starts it as stackkit-identity-signer.service.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -7199,6 +7308,685 @@
           "type": "string",
           "description": "Architecture v2 canonical ResolvedPlan (default: <outputRoot>/.stackkit/resolved-plan.json)",
           "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof",
+      "name": "guard-proof",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof [flags]",
+      "short": "Evaluate and verify deterministic Guard proof evidence and receipts (Standard Mode)",
+      "description": "Run deterministic, fail-closed Guard proof evaluators and receipt verifiers\nfor attack paths, backup survival, exposure proofs, fenced recovery, and\noffline cached recovery.\n\nAll commands stay within the Standard Mode boundary: they never act as a\nstandalone Advanced executor and never invent passing evidence when inputs are\nmissing, malformed, or stale.",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof attack-path",
+        "stackkit guard-proof backup-survival",
+        "stackkit guard-proof exposure",
+        "stackkit guard-proof fenced-recovery",
+        "stackkit guard-proof offline-recovery"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof attack-path",
+      "name": "attack-path",
+      "parent": "stackkit guard-proof",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof attack-path [flags]",
+      "short": "Evaluate consequential attack paths and verify repair closure",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof attack-path closure",
+        "stackkit guard-proof attack-path evaluate"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof attack-path closure",
+      "name": "closure",
+      "parent": "stackkit guard-proof attack-path",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof attack-path closure [flags]",
+      "short": "Verify that a repair broke an attack path while preserving intended access",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "after",
+          "type": "string",
+          "description": "After-repair attack-path Report JSON file",
+          "required": true
+        },
+        {
+          "name": "before",
+          "type": "string",
+          "description": "Before-repair attack-path Report JSON file",
+          "required": true
+        },
+        {
+          "name": "intents",
+          "type": "string",
+          "description": "JSON array of intended accesses ({id, route})",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "path-id",
+          "type": "string",
+          "description": "Confirmed path ID from the before report",
+          "required": true
+        },
+        {
+          "name": "strict",
+          "type": "bool",
+          "description": "Return non-zero unless the closure verdict is repaired",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof attack-path evaluate",
+      "name": "evaluate",
+      "parent": "stackkit guard-proof attack-path",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof attack-path evaluate [flags]",
+      "short": "Evaluate an attack-path Snapshot JSON into a stackkit.attack-path-report/v1 report",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "now",
+          "type": "string",
+          "description": "Evaluation timestamp in RFC3339 UTC (default: current UTC time)",
+          "required": false
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "snapshot",
+          "type": "string",
+          "description": "Attack-path Snapshot JSON file",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof backup-survival",
+      "name": "backup-survival",
+      "parent": "stackkit guard-proof",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof backup-survival [flags]",
+      "short": "Validate bindings, execute local survival proofs, and verify backup survival receipts",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof backup-survival run-local",
+        "stackkit guard-proof backup-survival validate-binding",
+        "stackkit guard-proof backup-survival verify-receipt"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof backup-survival run-local",
+      "name": "run-local",
+      "parent": "stackkit guard-proof backup-survival",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof backup-survival run-local [flags]",
+      "short": "Run a local Standard Mode backup-survival proof against a policy-enforcing local store directory and isolated restore target",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "binding",
+          "type": "string",
+          "description": "Backup survival Binding JSON file",
+          "required": true
+        },
+        {
+          "name": "node-id",
+          "type": "string",
+          "description": "Optional node ID bound into the receipt genesis",
+          "required": false
+        },
+        {
+          "name": "nonce",
+          "type": "string",
+          "description": "Unique 8..64 char [a-z0-9-] canary nonce",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "quota-bytes",
+          "type": "int",
+          "default": "67108864",
+          "description": "Local store quota in bytes used for capacity checks",
+          "required": false
+        },
+        {
+          "name": "restore-dir",
+          "type": "string",
+          "description": "Empty directory for the isolated clean-room restore target",
+          "required": true
+        },
+        {
+          "name": "store-dir",
+          "type": "string",
+          "description": "Local directory backing the versioned immutable canary store",
+          "required": true
+        },
+        {
+          "name": "workload-id",
+          "type": "string",
+          "description": "Optional workload ID bound into the receipt genesis",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof backup-survival validate-binding",
+      "name": "validate-binding",
+      "parent": "stackkit guard-proof backup-survival",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof backup-survival validate-binding [flags]",
+      "short": "Validate a backupsurvival Binding JSON and print its canonical digest",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "binding",
+          "type": "string",
+          "description": "Backup survival Binding JSON file",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof backup-survival verify-receipt",
+      "name": "verify-receipt",
+      "parent": "stackkit guard-proof backup-survival",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof backup-survival verify-receipt [flags]",
+      "short": "Verify a sealed stackkit.guard-backup-survival-receipt/v1 receipt and optional Ed25519 signature",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "public-key",
+          "type": "string",
+          "description": "Optional Ed25519 public key file (PEM or base64 raw 32 bytes)",
+          "required": false
+        },
+        {
+          "name": "receipt",
+          "type": "string",
+          "description": "Backup survival Receipt JSON file",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof exposure",
+      "name": "exposure",
+      "parent": "stackkit guard-proof",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof exposure [flags]",
+      "short": "Observe, evaluate, and verify IPv4/IPv6 direct-origin exposure proofs",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof exposure closure",
+        "stackkit guard-proof exposure evaluate",
+        "stackkit guard-proof exposure observe"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof exposure closure",
+      "name": "closure",
+      "parent": "stackkit guard-proof exposure",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof exposure closure [flags]",
+      "short": "Verify that a correction closed prior exposure findings while preserving intended routes",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "after",
+          "type": "string",
+          "description": "After-correction exposure Report JSON file",
+          "required": true
+        },
+        {
+          "name": "before",
+          "type": "string",
+          "description": "Before-correction exposure Report JSON file",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "strict",
+          "type": "bool",
+          "description": "Return non-zero unless closed is true",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof exposure evaluate",
+      "name": "evaluate",
+      "parent": "stackkit guard-proof exposure",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof exposure evaluate [flags]",
+      "short": "Evaluate exposure observations and route journeys into a stackkit.exposure-proof/v1 report",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "journeys",
+          "type": "string",
+          "description": "Optional JSON array of intended route Journey records",
+          "required": false
+        },
+        {
+          "name": "max-address-age",
+          "type": "duration",
+          "default": "24h0m0s",
+          "description": "Maximum age of address ownership bindings",
+          "required": false
+        },
+        {
+          "name": "max-observation-age",
+          "type": "duration",
+          "default": "30m0s",
+          "description": "Maximum age of probe/journey observations",
+          "required": false
+        },
+        {
+          "name": "now",
+          "type": "string",
+          "description": "Evaluation timestamp in RFC3339 UTC (default: current UTC time)",
+          "required": false
+        },
+        {
+          "name": "observations",
+          "type": "string",
+          "description": "JSON array of exposure Observation records",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "description": "Exposure Scope JSON file",
+          "required": true
+        },
+        {
+          "name": "strict",
+          "type": "bool",
+          "description": "Return non-zero unless overall state is compliant",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof exposure observe",
+      "name": "observe",
+      "parent": "stackkit guard-proof exposure",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof exposure observe [flags]",
+      "short": "Run bounded TCP exposure probes strictly within a validated Scope JSON",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "family",
+          "type": "stringArray",
+          "default": "[ipv4]",
+          "description": "Declared address families this vantage speaks (ipv4, ipv6)",
+          "required": false
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "scope",
+          "type": "string",
+          "description": "Exposure Scope JSON file",
+          "required": true
+        },
+        {
+          "name": "timeout",
+          "type": "duration",
+          "default": "5s",
+          "description": "Per-probe TCP connect timeout",
+          "required": false
+        },
+        {
+          "name": "vantage-id",
+          "type": "string",
+          "description": "Declared vantage identifier",
+          "required": true
+        },
+        {
+          "name": "vantage-kind",
+          "type": "string",
+          "default": "external",
+          "description": "Declared vantage kind: external, lan, or host-local",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof fenced-recovery",
+      "name": "fenced-recovery",
+      "parent": "stackkit guard-proof",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof fenced-recovery [flags]",
+      "short": "Initialize, step, and replay-verify Guard F fenced recovery receipts",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof fenced-recovery init",
+        "stackkit guard-proof fenced-recovery transition",
+        "stackkit guard-proof fenced-recovery verify"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof fenced-recovery init",
+      "name": "init",
+      "parent": "stackkit guard-proof fenced-recovery",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof fenced-recovery init [flags]",
+      "short": "Create an initial steady-state stackkit.fenced-recovery-receipt/v1 receipt from Topology JSON",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "clock-skew",
+          "type": "duration",
+          "default": "5s",
+          "description": "Maximum tolerated clock skew between sites",
+          "required": false
+        },
+        {
+          "name": "max-evidence-age",
+          "type": "duration",
+          "default": "2m0s",
+          "description": "Maximum age of fencing/promotion/drain/failback evidence",
+          "required": false
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "topology",
+          "type": "string",
+          "description": "Fenced recovery Topology JSON file",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof fenced-recovery transition",
+      "name": "transition",
+      "parent": "stackkit guard-proof fenced-recovery",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof fenced-recovery transition [flags]",
+      "short": "Apply one fenced-recovery transition (fence, promote, drain, failback) to a verified receipt",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "evidence",
+          "type": "string",
+          "description": "Transition evidence JSON matching --kind",
+          "required": true
+        },
+        {
+          "name": "kind",
+          "type": "string",
+          "description": "Transition kind: fence, promote, drain, or failback",
+          "required": true
+        },
+        {
+          "name": "now",
+          "type": "string",
+          "description": "Decision timestamp in RFC3339 UTC (default: current UTC time)",
+          "required": false
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "receipt",
+          "type": "string",
+          "description": "Prior fenced-recovery Receipt JSON file",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof fenced-recovery verify",
+      "name": "verify",
+      "parent": "stackkit guard-proof fenced-recovery",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof fenced-recovery verify [flags]",
+      "short": "Replay and verify a stackkit.fenced-recovery-receipt/v1 receipt",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "receipt",
+          "type": "string",
+          "description": "Fenced recovery Receipt JSON file",
+          "required": true
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof offline-recovery",
+      "name": "offline-recovery",
+      "parent": "stackkit guard-proof",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof offline-recovery [flags]",
+      "short": "Admit and execute a signed local cached recovery recipe or inspect its durable receipt (Standard Mode)",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit guard-proof offline-recovery receipt",
+        "stackkit guard-proof offline-recovery run"
+      ]
+    },
+    {
+      "path": "stackkit guard-proof offline-recovery receipt",
+      "name": "receipt",
+      "parent": "stackkit guard-proof offline-recovery",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof offline-recovery receipt [flags]",
+      "short": "Load and verify one durable offline recovery receipt from this workspace",
+      "description": "",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "operation-id",
+          "type": "string",
+          "description": "Operation ID of the durable offline recovery receipt",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        }
+      ],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit guard-proof offline-recovery run",
+      "name": "run",
+      "parent": "stackkit guard-proof offline-recovery",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit guard-proof offline-recovery run [flags]",
+      "short": "Execute one Owner-authorized local cached recovery plan (materialize, local Compose restart/verify) without network or Advanced execution",
+      "description": "Admit and execute one Owner-signed local cached recovery plan in Standard Mode.\n\nMaterialize steps copy SHA-256-verified cached artifacts beneath the operation's\nworkspace directory. Restart and verify steps run only through the node-local\nCompose service-control adapter with same-node Owner custody, digest-pinned\nexecutor identity, and network/shell access disabled.",
+      "runnable": true,
+      "examples": [],
+      "flags": [
+        {
+          "name": "authority",
+          "type": "string",
+          "description": "Owner-signed offline recovery Authority JSON file",
+          "required": true
+        },
+        {
+          "name": "cache-root",
+          "type": "string",
+          "description": "Local directory holding the plan's cached artifacts",
+          "required": true
+        },
+        {
+          "name": "output",
+          "shorthand": "o",
+          "type": "string",
+          "default": "-",
+          "description": "Output destination ('-' for JSON on stdout)",
+          "required": false
+        },
+        {
+          "name": "plan",
+          "type": "string",
+          "description": "Offline recovery Plan JSON file",
+          "required": true
         }
       ],
       "subcommands": []
@@ -10294,6 +11082,14 @@
         {
           "command": "stackkit migrate stack-spec.yaml --bootstrap-level --in-place",
           "description": "Replace the spec in place after a backup snapshot, then generate and apply"
+        },
+        {
+          "command": "stackkit migrate stack-spec.yaml --to-v2alpha2 --dry-run",
+          "description": "Preview a stackkit/v2alpha1 to stackkit/v2alpha2 migration without writing"
+        },
+        {
+          "command": "stackkit migrate stack-spec.yaml --to-v2alpha2 --in-place",
+          "description": "Migrate a stackkit/v2alpha1 spec in place after a backup snapshot and equivalence proof"
         }
       ],
       "flags": [
@@ -10316,6 +11112,12 @@
           "required": false
         },
         {
+          "name": "dry-run",
+          "type": "bool",
+          "description": "With --to-v2alpha2: run full validation and plan-equivalence verification and print the result without modifying disk",
+          "required": false
+        },
+        {
           "name": "force",
           "type": "bool",
           "description": "Atomically replace an existing migration result output; canonical StackSpec output requires a new path",
@@ -10331,7 +11133,7 @@
         {
           "name": "in-place",
           "type": "bool",
-          "description": "With --bootstrap-level or --admin-console-policies: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock",
+          "description": "With --bootstrap-level, --admin-console-policies, or --to-v2alpha2: snapshot the spec under .stackkit/migration-backups and atomically replace it under the lifecycle mutation lock",
           "required": false
         },
         {
@@ -10357,6 +11159,12 @@
           "name": "target-kit",
           "type": "string",
           "description": "Explicit target KitProfile supported by the authority (never inferred from context)",
+          "required": false
+        },
+        {
+          "name": "to-v2alpha2",
+          "type": "bool",
+          "description": "Convert a stored stackkit/v2alpha1 StackSpec to canonical stackkit/v2alpha2 after verifying CUE validation and normalized plan equivalence",
           "required": false
         }
       ],
@@ -11159,7 +11967,7 @@
       "aliases": [],
       "group": "reference",
       "usage": "stackkit reach disable [flags]",
-      "short": "Stop the reach connector and, in kombify.me tunnel mode, remove the tunnel and its DNS records at Me",
+      "short": "Stop the reach connectors and remove kombify Me's tunnel and its DNS records at Me",
       "description": "",
       "runnable": true,
       "examples": [],
@@ -11174,7 +11982,7 @@
       "group": "reference",
       "usage": "stackkit reach enable [flags]",
       "short": "Start the reach connector (requires root on the home server)",
-      "description": "Exactly one source of the tunnel token:\n  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n                                rotated and sealed to a fresh key of this node's local custody\n  --wallet-item <tenant>/<item> a token the kombify Vault delivered to this node (kombify-account tunnel mode, or a\n                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n                                in the Owner's dashboard and must lead every public hostname to http://stackkit-remote-listener.internal:8000",
+      "description": "Name the source of the tunnel token. Without one, the command starts whatever part of the way in from outside is\nmissing, with the tunnel that is connected already:\n  --kombify-me                  tunnel mode of this homelab's kombify.me base with its Me registration; the token is\n                                rotated and sealed to a fresh key of this node's local custody\n  --wallet-item <tenant>/<item> a token the kombify Vault delivered to this node (kombify-account tunnel mode, or a\n                                tunnel Homelab provisioned in the Owner's Cloudflare account)\n  --owner-token-file <file>     a tunnel token of the Owner's own Cloudflare account (Standard Mode); its ingress stays\n                                in the Owner's dashboard and must lead every public hostname to http://stackkit-remote-listener.internal:8000\n\nA homelab on its own domain gets two connectors: your own tunnel carries the applications, and kombify Me's tunnel\ncarries only the sign-in name (h<...>.kombifyid.com), which no tunnel of another Cloudflare account can serve. The\ncommand starts both, registers the homelab with kombify Me when it is not registered yet (one confirmation mail),\nopens the applications away from home by the same rules as at a kombify.me address, and prints the two entries your\nCloudflare account needs.",
       "runnable": true,
       "examples": [],
       "flags": [
@@ -12989,8 +13797,7 @@
         "stackkit setup home-graph-adopt",
         "stackkit setup identity",
         "stackkit setup loxone-import",
-        "stackkit setup smart-home-integrations",
-        "stackkit setup workbench-host-release"
+        "stackkit setup smart-home-integrations"
       ]
     },
     {
@@ -13484,33 +14291,6 @@
           "default": "smart-home",
           "description": "Exact local workload; only smart-home is admitted",
           "required": false
-        }
-      ],
-      "subcommands": []
-    },
-    {
-      "path": "stackkit setup workbench-host-release",
-      "name": "workbench-host-release",
-      "parent": "stackkit setup",
-      "aliases": [],
-      "group": "start",
-      "usage": "stackkit setup workbench-host-release [flags]",
-      "short": "Import private Desktop release access for the selected Workbench host",
-      "description": "Import an owner-custodied GitHub credential with contents:read access to\nthe private Workbench Desktop repository (GitHub repository id 1347582990)\nbefore the first Workbench host apply.\nRead it from a private --token-file, or use --token-file - for standard input.\nThe credential is encrypted in existing local owner custody, never written to\nthe StackSpec or command result. Repeating this explicit command rotates it.\nNeither secrets materialization nor an Advanced change set invents this slot.\nConnect enrollment and installed-provider authentication are separate setup.",
-      "runnable": true,
-      "examples": [],
-      "flags": [
-        {
-          "name": "json",
-          "type": "bool",
-          "description": "Emit the secret-free setup result",
-          "required": false
-        },
-        {
-          "name": "token-file",
-          "type": "string",
-          "description": "Private credential file, or - for standard input",
-          "required": true
         }
       ],
       "subcommands": []
@@ -14539,7 +15319,7 @@
       "group": "care",
       "usage": "stackkit user owner migrate-domain [flags]",
       "short": "Change the homelab's address: from home-only to kombify.me or your own domain, and back to home-only",
-      "description": "A homelab set up with a current release has a sign-in address of its own (h<...>.kombifyid.com). It stays the same whatever address the homelab has, so passkeys, members, the recovery set and all application data stay valid. Browsers know the homelab by its address: after a change open the new address once in each browser while it is at home, connect it there and sign in with the passkey. At home that needs no other device; until then that browser counts as a new one, and bookmarks of the old address lead nowhere.\n\n--to kombify.me gives a home-only homelab its <name>.kombify.me address: kombify Me sends one confirmation mail when this homelab is not registered yet, and the command goes on by itself once its link is opened. --to <domain> gives it your own domain. An own domain works at home only for now: nothing of the homelab answers there from outside. --to lab.home makes it home-only again: the way in from outside closes first, and the kombify.me address stays reserved.\n\nThe command checks that the homelab can run at the new address before it changes anything, then changes it, generates, applies and opens or closes the way in itself. The homelab does not answer while it restarts, and a kombify.me address answers a few minutes after the command is done, once its certificate is there. Run the same command again to finish a change that was cut off, or take it back with --abort --owner-approve, which needs no running container and starts the homelab at its address from before.\n\nAn older homelab signs in at id.<domain>, where its passkeys are bound. It cannot go back to home-only, and after a change its people register new passkeys. For the retired domain home: preserve the existing owner, CA, service secrets and users while migrating Basement intent and runtime custody from home to lab.home. Preserve the prior-release CLI, packaged tools and provider mirror before using an isolated target CLI for this command. --quiesce-runtime authorizes the command to capture the exact source Core container identities, converge the identity callback while PocketID is available, then gracefully stop and remove only those containers without deleting volumes, networks or images. Use the prior CLI for generate, apply and verify, then use the target CLI for upgrade --to <exact-release>. The upgrade checkpoint covers the migrated prior release on lab.home; this command creates no original-domain rollback checkpoint. The v0.47.4 bridge awaits real-host qualification. After rollout, enroll client DNS and new passkeys at id.lab.home. While a change is not finished, apply, upgrade and rollback are refused. Repeat this command to finish it, also when the containers or the setup file changed in between, or give it up with --abort, which needs no running container. In such an older homelab a change that is already made cannot be given up.",
+      "description": "A homelab set up with a current release has a sign-in address of its own (h<...>.kombifyid.com). It stays the same whatever address the homelab has, so passkeys, members, the recovery set and all application data stay valid. When moving to a new public address, browsers know the homelab by its address: open the new address once in each browser while it is at home, connect it there and sign in with the passkey; until then that browser counts as a new one, and bookmarks of the old address lead nowhere. When returning to home-only (lab.home), browsers that already used the home address keep working with the same passkey; only browsers that have not used the home address yet need to open it once at home.\n\n--to kombify.me gives a home-only homelab its <name>.kombify.me address: kombify Me sends one confirmation mail when this homelab is not registered yet, and the command goes on by itself once its link is opened. --to <domain> gives it your own domain, which works at home first: nothing of the homelab answers there from outside until you connect a Cloudflare tunnel of your own (stackkit reach enable --owner-token-file <file>). --to lab.home makes it home-only again: the way in from outside closes first, and the kombify.me address stays reserved.\n\nThe command checks that the homelab can run at the new address before it changes anything, then changes it, generates, applies and opens or closes the way in itself. The homelab does not answer while it restarts, and a kombify.me address answers a few minutes after the command is done, once its certificate is there. Run the same command again to finish a change that was cut off, or take it back with --abort --owner-approve, which needs no running container and starts the homelab at its address from before.\n\nAn older homelab signs in at id.<domain>, where its passkeys are bound. It cannot go back to home-only, and after a change its people register new passkeys. For the retired domain home: preserve the existing owner, CA, service secrets and users while migrating Basement intent and runtime custody from home to lab.home. Preserve the prior-release CLI, packaged tools and provider mirror before using an isolated target CLI for this command. --quiesce-runtime authorizes the command to capture the exact source Core container identities, converge the identity callback while PocketID is available, then gracefully stop and remove only those containers without deleting volumes, networks or images. Use the prior CLI for generate, apply and verify, then use the target CLI for upgrade --to <exact-release>. The upgrade checkpoint covers the migrated prior release on lab.home; this command creates no original-domain rollback checkpoint. The v0.47.4 bridge awaits real-host qualification. After rollout, enroll client DNS and new passkeys at id.lab.home. While a change is not finished, apply, upgrade and rollback are refused. Repeat this command to finish it, also when the containers or the setup file changed in between, or give it up with --abort, which needs no running container. In such an older homelab a change that is already made cannot be given up.",
       "runnable": true,
       "examples": [],
       "flags": [

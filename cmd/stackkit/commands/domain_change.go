@@ -169,10 +169,15 @@ func requireSetupResolves(ctx context.Context, root string, spec []byte) error {
 	return resolves(spec)
 }
 
-// CloseWayIn stops the connector on this server, which closes the way in from
-// outside whatever kombify Me answers later.
+// CloseWayIn stops the connectors on this server, which closes the way in from
+// outside whatever kombify Me answers later; the tunnel it may hold stays
+// recorded until it confirms. Unlike explicit `reach disable`, closing the way
+// in during a home-only switch is no decision against one, so `reach status`
+// does not report switchedOff, while an already-recorded explicit `reach
+// disable` is preserved.
 func (homelabDomainChange) CloseWayIn(ctx context.Context, root string) error {
-	return reachHost(root).Remove(ctx)
+	host := reachHost(root)
+	return host.Close(ctx, false, func() error { return identity.NoteTunnelOfUnreadableState(root, host) }, nil)
 }
 
 // Finish rolls the changed address out: it generates and applies the setup, and
@@ -197,7 +202,9 @@ func (homelabDomainChange) Finish(cmd *cobra.Command, root string, request user.
 	// The change opens the way in next, whatever was closed at the old address.
 	// Until that worked, a repeated command does it (OpenWayIn).
 	if _, ok := mereach.BaseOf(change.To); ok && change.Status != "" && change.Status != localowner.DomainUnchanged {
-		reachHost(root).Reconsider()
+		if err := reachHost(root).Reconsider(ctx); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -221,7 +228,7 @@ func (homelabDomainChange) OpenWayIn(cmd *cobra.Command, root string, change loc
 		if atKombifyMe {
 			return runReachEnable(commandContext(cmd), cmd, root, reachEnableOptions{kombifyMe: true})
 		}
-		fmt.Fprintf(cmd.OutOrStdout(), "%s works at home only for now: with your own domain nothing of this homelab answers from outside. Only a kombify.me address does that today.\n", change.To)
+		fmt.Fprintf(cmd.OutOrStdout(), "%s works at home now, and nothing of this homelab answers from outside. To use it away from home too, connect a tunnel of your own Cloudflare account: sudo %s. The command names what to set up there.\n", change.To, enable)
 	case "":
 		host := reachHost(root)
 		if _, err := host.Load(); atKombifyMe && errors.Is(err, os.ErrNotExist) {
@@ -259,23 +266,34 @@ func keepJSONResultAlone(cmd *cobra.Command) func() {
 // and repeating the command removes them. The registration stays, so the
 // homelab can get the same address again without another mail.
 func closeReachForHomeOnly(ctx context.Context, cmd *cobra.Command, root string) error {
-	if err := (homelabDomainChange{}).CloseWayIn(ctx, root); err != nil {
+	host := reachHost(root)
+	registration, regErr := mereach.LoadRegistration(root)
+	var asked error
+	if err := host.Close(ctx, false, func() error {
+		if regErr != nil {
+			return nil
+		}
+		// Recorded until kombify Me confirms it gone, also without a trace of
+		// it here: an earlier release left none.
+		return host.NoteTunnel(registration.Base, "")
+	}, func(ctx context.Context) error {
+		bounded, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		removed, err := identity.RemoveKombifyMeTunnel(bounded, root, host)
+		noteTunnelsLeft(cmd, removed.Left)
+		asked = err // The way in is closed whatever kombify Me answers.
+		return nil
+	}); err != nil {
 		return err
 	}
-	registration, err := mereach.LoadRegistration(root)
-	if errors.Is(err, mereach.ErrNoRegistration) || errors.Is(err, mereach.ErrRegistrationPending) {
-		return nil // There is no address, so no tunnel either.
+	switch {
+	case errors.Is(regErr, mereach.ErrNoRegistration) || errors.Is(regErr, mereach.ErrRegistrationPending):
+	case regErr != nil:
+		fmt.Fprintf(cmd.ErrOrStderr(), "Nothing leads into this homelab from outside any more, but its registration with kombify Me cannot be read here, so its names there stay and lead nowhere: %v\n", regErr)
+	case asked != nil:
+		fmt.Fprintf(cmd.ErrOrStderr(), "Nothing leads into this homelab from outside any more, but kombify Me did not remove its side of the tunnel; repeat this command to try again: %v\n", asked)
+	default:
+		fmt.Fprintln(cmd.OutOrStdout(), "The way in from outside is closed. The kombify.me address stays reserved for this homelab.")
 	}
-	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Nothing leads into this homelab from outside any more, but its registration with kombify Me cannot be read here, so its names there stay and lead nowhere: %v\n", err)
-		return nil
-	}
-	bounded, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	if _, err := (mereach.Client{Registration: registration}).DisableTunnel(bounded); err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Nothing leads into this homelab from outside any more, but kombify Me did not remove its side of the tunnel; repeat this command to try again: %v\n", err)
-		return nil
-	}
-	fmt.Fprintln(cmd.OutOrStdout(), "The way in from outside is closed. The kombify.me address stays reserved for this homelab.")
 	return nil
 }

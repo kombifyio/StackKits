@@ -15,6 +15,7 @@ import (
 	"github.com/sigstore/sigstore-go/pkg/verify"
 
 	contract "github.com/kombifyio/stackkits/contracts/ownapplication"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 )
 
 // Guard C producer: one own-application image change set carries an admitted
@@ -178,6 +179,12 @@ func (s ImageSigner) validate() error {
 func admitImageIdentity(ctx context.Context, evidence ImageIdentityEvidence, trust ImageIdentityTrust, name, operationID, image, resolved string, previous AdmittedImage) (ImageAdmission, error) {
 	if err := ctx.Err(); err != nil {
 		return ImageAdmission{}, err
+	}
+	// A node-built image has no registry signature to admit: its identity is
+	// the pinned local image ID that the local-build importer verifies in the
+	// local engine. Registry Sigstore evidence never vouches for it.
+	if nativehost.IsLocalBuildImage(image) || nativehost.IsLocalBuildImage(resolved) {
+		return ImageAdmission{}, &nativehost.LocalBuildRefusal{Code: nativehost.LocalBuildRefusalRegistryForbidden, Reason: "a local build is admitted by its pinned local image ID, never by registry Sigstore evidence"}
 	}
 	if err := evidence.Validate(); err != nil {
 		return ImageAdmission{}, err

@@ -496,7 +496,14 @@ func runArchitectureV2Init(cmd *cobra.Command, args []string, wd string) error {
 				if err := json.Unmarshal(validation.CanonicalStackSpec, &network); err != nil {
 					return err
 				}
-				dnsOptions := localevidence.LANDNSOptions{FullLocal: dataProfile.FullLocal(), Upstream: network.Network.DNS.Servers}
+				upstream := network.Network.DNS.Servers
+				if !dataProfile.FullLocal() && len(upstream) == 0 {
+					// A standard or home-only home without explicit upstream DNS
+					// still needs working external DNS forwarding so phones using
+					// the home's LAN resolver keep internet access.
+					upstream = localevidence.DefaultLANDNSUpstream()
+				}
+				dnsOptions := localevidence.LANDNSOptions{FullLocal: dataProfile.FullLocal(), Upstream: upstream}
 				runtimeCustody, err := localevidence.EstablishBasementRuntimeCustody(wd, runtimeAddress.Domain, 0, dnsOptions)
 				if err != nil {
 					return fmt.Errorf("establish Basement runtime custody: %w", err)
@@ -763,7 +770,7 @@ func admitArchitectureV2IdentityOrigin(domain, explicitSignInOrigin string) erro
 }
 
 // initCapabilities are the capabilities a new home enables: the ones asked for
-// and, at its own registered kombify.me address, its remote reach. With that
+// and, with a way in from outside (homeReachedFromOutside), its remote reach. With that
 // the applications a person uses are also served to enrolled devices away from
 // home. Any other home has no reach path yet when it is set up for the first
 // time, so its applications start on the LAN.

@@ -67,6 +67,9 @@ const (
 	// 15 minutes or less, which its one-time link page does not redeem, so the
 	// link lives 20 minutes and carries a full token.
 	RecoveryPasskeyLinkLifetime = 20 * time.Minute
+	// recoveryCompleteLimit is how often one device recovery yields a link: once,
+	// and again when the answer was lost on the way.
+	recoveryCompleteLimit = 3
 
 	// Notice kinds; each notice lists the Owner devices it is addressed to.
 	RecoveryNoticeRequested    = "recovery-requested"
@@ -539,7 +542,7 @@ func RequestDeviceRecovery(root string, request RecoveryDeviceRequest, now time.
 		state.endInactivePending(root, now)
 		// The code is checked first, so a device without it learns nothing
 		// about a pending recovery.
-		if !state.deviceCodeMatches(root, request.Code, "device:"+device.ID, now) {
+		if !state.deviceCodeMatches(root, request.Code, "device:"+device.ID, now, state.codeMatches) {
 			return ErrRecoveryDenied
 		}
 		if state.Pending != nil {
@@ -567,7 +570,9 @@ func RequestDeviceRecovery(root string, request RecoveryDeviceRequest, now time.
 // CompleteDeviceRecovery finishes a pending device recovery: the same device
 // key, the same valid code, no earlier than 24 hours after the request and
 // before it expired. The link leaves only sealed to the key the proof names.
-// The code is consumed only after the sealed link exists.
+// The code is consumed only after the sealed link exists. An answer can still be
+// lost on the way, so the same device gets another link with the same code while
+// the first one would live, at most recoveryCompleteLimit in all.
 func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDeviceRequest, issue RecoveryPasskeyIssuer, now time.Time) (RecoveryEnvelope, error) {
 	now = now.UTC()
 	device, subject, err := verifyRecoveryDeviceProof(root, request, http.MethodPost, RecoveryCompletePath, now)
@@ -583,14 +588,20 @@ func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDe
 		// Re-read the registry under the state lock: a revocation that raced
 		// the proof check ends the request here.
 		state.endInactivePending(root, now)
-		pending := state.Pending
+		pending, matches := state.Pending, state.codeMatches
+		if completed := state.repeatable(device.ID, now); completed != nil {
+			if _, pinned := ownerDevicePinFor(root, device.ID, subject, now); !pinned || !recoveryDeviceActive(root, completed, now) {
+				return ErrRecoveryDenied
+			}
+			pending, matches = completed, state.codeIs
+		}
 		if pending == nil || pending.Device != device.ID || pending.Account != subject {
 			return ErrRecoveryDenied
 		}
 		if now.Before(pending.EligibleAt) {
 			return ErrRecoveryNotYet
 		}
-		if !state.deviceCodeMatches(root, request.Code, "device:"+device.ID, now) {
+		if !state.deviceCodeMatches(root, request.Code, "device:"+device.ID, now, matches) {
 			return ErrRecoveryDenied
 		}
 		issued, err := issue(ctx, subject)
@@ -600,8 +611,10 @@ func CompleteDeviceRecovery(ctx context.Context, root string, request RecoveryDe
 		if link, err = sealRecoveryLink(key, issued); err != nil {
 			return err
 		}
-		consumed := now
-		state.Code.ConsumedAt = &consumed
+		if state.Code.ConsumedAt == nil {
+			consumed := now
+			state.Code.ConsumedAt = &consumed
+		}
 		state.Pending = nil
 		addRecoveryNotice(root, state, RecoveryNoticeCompleted, "device:"+device.ID, pending, now)
 		return nil
@@ -676,6 +689,14 @@ func cancelRecovery(root, origin string, now time.Time) (bool, error) {
 			return nil
 		}
 		if device, ok := strings.CutPrefix(origin, "device:"); ok && device != state.Pending.Device {
+			// A removed device recovers, but stops nobody.
+			registry, err := loadHomeDeviceRegistry(root)
+			if err != nil {
+				return err
+			}
+			if entry, known := findHomeDevice(registry.Devices, device); !known || !entry.Active(now) {
+				return ErrRecoveryDenied
+			}
 			if slices.Contains(state.Code.CancelledBy, device) {
 				return ErrRecoveryCancelUsed
 			}
@@ -883,8 +904,45 @@ func normalizeRecoveryCode(code string) (string, bool) {
 
 // codeMatches reports whether code is the current, unconsumed recovery code.
 func (s *recoveryState) codeMatches(code string) bool {
+	return s.Code.ConsumedAt == nil && s.codeIs(code)
+}
+
+// codeIs is codeMatches for a code that may be used up.
+func (s *recoveryState) codeIs(code string) bool {
 	normalized, ok := normalizeRecoveryCode(code)
-	return ok && s.Code.ConsumedAt == nil && s.Code.Verifier != "" && stackcrypto.VerifyPassphrase(normalized, s.Code.Verifier)
+	return ok && s.Code.Verifier != "" && stackcrypto.VerifyPassphrase(normalized, s.Code.Verifier)
+}
+
+// repeatable returns the recovery that used up the current code, while deviceID
+// finished it and may ask for the link again. The notices tell: any later event
+// but one that is not about the recovery or a wrong code (a restore, for example) ends it, and a new code does too.
+func (s *recoveryState) repeatable(deviceID string, now time.Time) *RecoveryRequest {
+	if s.Pending != nil || s.Code.ConsumedAt == nil || !now.Before(s.Code.ConsumedAt.Add(RecoveryPasskeyLinkLifetime)) {
+		return nil
+	}
+	links := 0
+	var completed RecoveryNotice
+	for _, notice := range slices.Backward(s.Notices) {
+		if notice.Kind == RecoveryNoticeCodeRejected || notice.Kind == RecoveryNoticePublicCertificateRenewalFailing ||
+			notice.Kind == RecoveryNoticeVaultAdminLoginShown {
+			continue
+		}
+		if notice.CreatedAt.Before(*s.Code.ConsumedAt) {
+			break
+		}
+		if notice.Kind != RecoveryNoticeCompleted || notice.Origin != "device:"+deviceID || notice.EligibleAt == nil {
+			return nil
+		}
+		links, completed = links+1, notice
+	}
+	if links == 0 || links >= recoveryCompleteLimit {
+		return nil
+	}
+	request := &RecoveryRequest{ID: completed.RequestID, Device: deviceID, Account: completed.Account, EligibleAt: *completed.EligibleAt}
+	if completed.ExpiresAt != nil {
+		request.ExpiresAt = *completed.ExpiresAt
+	}
+	return request
 }
 
 // endInactivePending ends a pending device recovery that expired or whose
@@ -900,21 +958,27 @@ func (s *recoveryState) endInactivePending(root string, now time.Time) {
 		s.Pending = nil
 		return
 	}
-	registry, err := loadHomeDeviceRegistry(root)
-	if err == nil && slices.ContainsFunc(registry.Devices, func(device HomeDevice) bool {
-		return device.ID == pending.Device && device.AccountSubject == pending.Account && device.Active(now)
-	}) {
+	if recoveryDeviceActive(root, pending, now) {
 		return
 	}
 	s.Pending = nil
 	addRecoveryNotice(root, s, RecoveryNoticeCancelled, "revocation", pending, now)
 }
 
+// recoveryDeviceActive: the requesting device is an active registry entry of the
+// account it recovers, or was removed without the person's passkey. An unreadable registry says no.
+func recoveryDeviceActive(root string, request *RecoveryRequest, now time.Time) bool {
+	registry, err := loadHomeDeviceRegistry(root)
+	return err == nil && slices.ContainsFunc(registry.Devices, func(device HomeDevice) bool {
+		return device.ID == request.Device && device.AccountSubject == request.Account && (device.Active(now) || device.mayStillRecover(now))
+	})
+}
+
 // deviceCodeMatches is codeMatches for the device path: at most five wrong
 // codes per hour and device reach the verifier, so a lost device never keeps
 // the Owner's other one out, and every wrong code notifies the Owner devices.
 // That notice is the count.
-func (s *recoveryState) deviceCodeMatches(root, code, origin string, now time.Time) bool {
+func (s *recoveryState) deviceCodeMatches(root, code, origin string, now time.Time, matches func(string) bool) bool {
 	failures := 0
 	for _, notice := range s.Notices {
 		if notice.Kind == RecoveryNoticeCodeRejected && notice.Origin == origin &&
@@ -925,7 +989,7 @@ func (s *recoveryState) deviceCodeMatches(root, code, origin string, now time.Ti
 	if failures >= recoveryDeviceFailureLimit {
 		return false
 	}
-	if s.codeMatches(code) {
+	if matches(code) {
 		return true
 	}
 	addRecoveryNotice(root, s, RecoveryNoticeCodeRejected, origin, s.Pending, now)

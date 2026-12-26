@@ -100,7 +100,7 @@ func RegisterHomeIdentityRoutes(mux *http.ServeMux, root string) {
 		if action, actionErr := homeRevocationStepUp(device); errors.Is(err, ErrHomeStepUpDenied) && actionErr == nil {
 			writeHomeIdentityJSON(w, http.StatusForbidden, map[string]any{
 				"error_code": "home_identity_denied", "reason_code": "step_up_required", "retryable": false, "stepUp": action,
-				"user_guidance": "This device has started a recovery. Confirm with your passkey that you want to remove it.",
+				"user_guidance": "This device can recover your account with the recovery code. Confirm with your passkey that you want to remove it for good.",
 			})
 			return
 		}

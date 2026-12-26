@@ -44,6 +44,29 @@ type PilotLogResult struct {
 // `pilot-seed=<seedID>` suffix to the managed service's first declared Compose
 // component stdout. No caller-supplied free text is ever accepted.
 func (c *Controller) SeedPilotLog(ctx context.Context, serviceKey, seedID string, ownerApproved bool) (PilotLogResult, error) {
+	result, err := c.preparePilotLogSeed(ctx, serviceKey, seedID, ownerApproved)
+	if err != nil {
+		return result, err
+	}
+	err = lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
+		var runErr error
+		result, runErr = c.runPilotLogLocked(ctx, result)
+		return runErr
+	})
+	return result, err
+}
+
+// SeedPilotLogLocked runs SeedPilotLog when the caller already holds the
+// workspace lifecycle mutation lock.
+func (c *Controller) SeedPilotLogLocked(ctx context.Context, serviceKey, seedID string, ownerApproved bool) (PilotLogResult, error) {
+	result, err := c.preparePilotLogSeed(ctx, serviceKey, seedID, ownerApproved)
+	if err != nil {
+		return result, err
+	}
+	return c.runPilotLogLocked(ctx, result)
+}
+
+func (c *Controller) preparePilotLogSeed(ctx context.Context, serviceKey, seedID string, ownerApproved bool) (PilotLogResult, error) {
 	result := PilotLogResult{
 		APIVersion: PilotLogAPIVersion,
 		Action:     ActionPilotLogSeed,
@@ -59,7 +82,18 @@ func (c *Controller) SeedPilotLog(ctx context.Context, serviceKey, seedID string
 	if seedID != result.SeedID || !pilotSeedIDPattern.MatchString(result.SeedID) {
 		return result, &Error{ReasonCode: "invalid_seed_id", Message: "pilot seed_id must be 8..64 characters of A-Z, a-z, 0-9, _ or -"}
 	}
-	err := lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
+	return result, nil
+}
+
+// ClearPilotLog recreates the managed service's target Compose component
+// (`docker compose up -d --no-deps --force-recreate <component>`) so the
+// previous container's log file—and any seeded pilot line—is completely gone.
+func (c *Controller) ClearPilotLog(ctx context.Context, serviceKey string, ownerApproved bool) (PilotLogResult, error) {
+	result, err := c.preparePilotLogClear(ctx, serviceKey, ownerApproved)
+	if err != nil {
+		return result, err
+	}
+	err = lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
 		var runErr error
 		result, runErr = c.runPilotLogLocked(ctx, result)
 		return runErr
@@ -67,10 +101,17 @@ func (c *Controller) SeedPilotLog(ctx context.Context, serviceKey, seedID string
 	return result, err
 }
 
-// ClearPilotLog recreates the managed service's target Compose component
-// (`docker compose up -d --no-deps --force-recreate <component>`) so the
-// previous container's log file—and any seeded pilot line—is completely gone.
-func (c *Controller) ClearPilotLog(ctx context.Context, serviceKey string, ownerApproved bool) (PilotLogResult, error) {
+// ClearPilotLogLocked runs ClearPilotLog when the caller already holds the
+// workspace lifecycle mutation lock.
+func (c *Controller) ClearPilotLogLocked(ctx context.Context, serviceKey string, ownerApproved bool) (PilotLogResult, error) {
+	result, err := c.preparePilotLogClear(ctx, serviceKey, ownerApproved)
+	if err != nil {
+		return result, err
+	}
+	return c.runPilotLogLocked(ctx, result)
+}
+
+func (c *Controller) preparePilotLogClear(ctx context.Context, serviceKey string, ownerApproved bool) (PilotLogResult, error) {
 	result := PilotLogResult{
 		APIVersion: PilotLogAPIVersion,
 		Action:     ActionPilotLogClear,
@@ -82,12 +123,7 @@ func (c *Controller) ClearPilotLog(ctx context.Context, serviceKey string, owner
 	if !ownerApproved {
 		return result, &Error{ReasonCode: ReasonOwnerApproval, Message: "pilot log clear requires explicit owner approval"}
 	}
-	err := lifecyclemutation.WithIdleMutation(c.workspace, lifecyclemutation.JoinRequest{}, func() error {
-		var runErr error
-		result, runErr = c.runPilotLogLocked(ctx, result)
-		return runErr
-	})
-	return result, err
+	return result, nil
 }
 
 func (c *Controller) runPilotLogLocked(ctx context.Context, result PilotLogResult) (PilotLogResult, error) {

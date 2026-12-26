@@ -1,11 +1,6 @@
 package architecturev2renderer
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"maps"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -69,19 +64,9 @@ func speechKitConfigFiles() []selectedPaaSConfigFile {
 	return []selectedPaaSConfigFile{{Path: speechKitConfigPath, Body: speechKitServerProfile}}
 }
 
-// speechKitAssetsDigest binds the renderer contract to the exact governed
-// profile, so any edit to it changes the CUE-declared contract hash.
-func speechKitAssetsDigest() string {
-	digest := sha256.New()
-	for _, file := range speechKitConfigFiles() {
-		digest.Write([]byte(file.Path + "\x00" + file.Body + "\x00"))
-	}
-	return hex.EncodeToString(digest.Sum(nil))
-}
-
 func speechKitWorkloadRendererSchema() string {
 	return `stackkit.workload-bundle/v2|SpeechKitWorkloadBundle|application-adapter|route:authority-bound-module-route-v1|provider-lifecycle:not-owned|components:speechkit,speechkit-stt,speechkit-tts,speechkit-discovery|providers:local-only|egress:parakeet-model-download|volumes:data,config,models|governed-files:sha256:` +
-		speechKitAssetsDigest() + `|stt-model:parakeet-ultra-int8@sha256:` + speechKitSTTFiles[0].SHA256 +
+		governedConfigFilesDigest(speechKitConfigFiles()) + `|stt-model:parakeet-ultra-int8@sha256:` + speechKitSTTFiles[0].SHA256 +
 		`|lan-listener:` + strconv.Itoa(speechKitPort) + `|discovery:_speechkit._tcp|host-network:announcer-only|release:` + speechkitRelease + `|secret-material:references-only|peer:ai/private-ai-internal`
 }
 
@@ -185,44 +170,13 @@ func speechKitComponents() []selectedPaaSRuntimeComponent {
 
 // validateSpeechKitRuntimeComponents admits exactly the governed graph: the
 // server with its token, the two local provider sidecars and the LAN
-// announcer; no accelerator, no cloud egress from the server. The plan's
-// component list is set-semantic (the canonical form sorts it), so components
-// are matched by ID, never by position.
+// announcer; no accelerator, no cloud egress from the server.
 func validateSpeechKitRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	expected := speechKitComponents()
-	if len(components) != len(expected) {
-		return fail(ErrInvalidPlan, path, "SpeechKit runtime graph differs from the closed "+speechkitRelease+" contract")
-	}
-	wantByID := make(map[string]selectedPaaSRuntimeComponent, len(expected))
-	for _, want := range expected {
-		wantByID[want.ID] = want
-	}
-	byVolume := func(a, b selectedPaaSRuntimeVolume) int { return strings.Compare(a.ID, b.ID) }
-	seen := make(map[string]struct{}, len(expected))
-	for _, actual := range components {
-		want, governed := wantByID[actual.ID]
-		if _, duplicate := seen[actual.ID]; !governed || duplicate {
-			return fail(ErrInvalidPlan, path, "SpeechKit runtime graph differs from the closed "+speechkitRelease+" contract")
-		}
-		seen[actual.ID] = struct{}{}
-		if actual.Accelerator != nil {
-			return fail(ErrInvalidPlan, path+".accelerator", "SpeechKit runs its providers on the CPU and admits no accelerator grant")
-		}
-		if err := validatePeerNetworks(speechKitWorkloadModuleID, actual, path); err != nil {
-			return err
-		}
-		if !sameEnvironment(actual.Environment, want.Environment) || !sameEnvironment(actual.SecretEnvironment, want.SecretEnvironment) {
-			return fail(ErrInvalidPlan, path, "SpeechKit environment differs from the closed "+speechkitRelease+" contract")
-		}
-		actual.Environment, actual.SecretEnvironment = maps.Clone(want.Environment), maps.Clone(want.SecretEnvironment)
-		// The plan orders volumes by its own rule; the set is what is governed.
-		actual.Volumes = slices.SortedFunc(slices.Values(actual.Volumes), byVolume)
-		want.Volumes = slices.SortedFunc(slices.Values(want.Volumes), byVolume)
-		if !reflect.DeepEqual(actual, want) {
-			return fail(ErrInvalidPlan, path, "SpeechKit runtime graph differs from the closed "+speechkitRelease+" contract")
-		}
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: speechKitWorkloadModuleID, name: "SpeechKit", release: speechkitRelease,
+		forbidAccelerator: true,
+		components:        speechKitComponents(),
+	}.validate(components, path)
 }
 
 func speechKitWorkload() governedWorkload {

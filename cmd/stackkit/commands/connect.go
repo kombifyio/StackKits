@@ -175,19 +175,25 @@ func promptConnectToken(errOut io.Writer) (string, error) {
 	if !term.IsTerminal(fd) {
 		return "", errors.New("paste the pairing at a terminal: sudo stackkit connect; for automation use --token-file (mode 0600)")
 	}
+	return promptHidden(context.Background(), errOut, fd, "Pairing (hidden): ")
+}
+
+// promptHidden reads one line without echo and restores the terminal, also when
+// the person cancels.
+func promptHidden(ctx context.Context, errOut io.Writer, fd int, label string) (string, error) {
 	state, err := term.GetState(fd)
 	if err != nil {
-		return "", errors.New("cannot read the terminal state; use --token-file")
+		return "", errors.New("cannot read the terminal state")
 	}
 	defer func() { _ = term.Restore(fd, state); _, _ = fmt.Fprintln(errOut) }()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	type answer struct {
 		secret []byte
 		err    error
 	}
 	answers := make(chan answer)
-	_, _ = fmt.Fprint(errOut, "Pairing (hidden): ")
+	_, _ = fmt.Fprint(errOut, label)
 	go func() {
 		secret, err := term.ReadPassword(fd)
 		select {
@@ -202,7 +208,7 @@ func promptConnectToken(errOut io.Writer) (string, error) {
 	case result := <-answers:
 		defer clear(result.secret)
 		if result.err != nil {
-			return "", errors.New("could not read the pairing from the terminal; try again or use --token-file")
+			return "", errors.New("could not read the pairing from the terminal; try again")
 		}
 		return string(result.secret), nil
 	}

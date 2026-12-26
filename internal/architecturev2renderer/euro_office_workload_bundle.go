@@ -36,15 +36,20 @@ func ParseEuroofficeWorkloadBundle(data []byte) (WorkloadBundleDescriptor, error
 }
 
 func validateEuroofficeRuntimeComponents(components []selectedPaaSRuntimeComponent, path string) error {
-	if len(components) != 1 || !workloadHTTPDaemon(components[0], "euro-office", euroofficeImageRef, euroofficeImageDigest, "/healthcheck", 80) ||
-		!sameEnvironment(components[0].Environment, euroofficeEnvironment()) ||
-		!sameEnvironment(components[0].SecretEnvironment, map[string]string{"JWT_SECRET": "jwt-secret"}) ||
-		len(components[0].PeerNetworks) != 1 ||
-		validatePeerNetworks(euroofficeWorkloadModuleID, components[0], path) != nil ||
-		!sameWorkloadVolumes(components[0].Volumes, selectedPaaSRuntimeVolume{ID: "data", Target: "/var/www/euro-office/Data", Class: "persistent", Backup: true}) {
-		return fail(ErrInvalidPlan, path, "Euro-Office runtime graph differs from the closed "+euroofficeRelease+" contract")
-	}
-	return nil
+	return governedComponentGraph{
+		moduleID: euroofficeWorkloadModuleID, name: "Euro-Office", release: euroofficeRelease,
+		allowAnyResources: true, forbidAccelerator: true,
+		components: []selectedPaaSRuntimeComponent{{
+			ID: "euro-office", Role: "application", Lifecycle: "daemon",
+			Image:             selectedPaaSRuntimeImage{Ref: euroofficeImageRef, Digest: euroofficeImageDigest},
+			NetworkRefs:       []string{"euro-office-internal"},
+			Environment:       euroofficeEnvironment(),
+			SecretEnvironment: map[string]string{"JWT_SECRET": "jwt-secret"},
+			PeerNetworks:      []selectedPaaSPeerNetwork{{WorkloadRef: "files", NetworkRef: "nextcloud-internal"}},
+			Volumes:           []selectedPaaSRuntimeVolume{governedVolume("data", "/var/www/euro-office/Data", true)},
+			Health:            selectedPaaSRuntimeHealth{Kind: "http", Path: "/healthcheck", Port: 80},
+		}},
+	}.validate(components, path)
 }
 
 func init() { registerGovernedApplication(euroofficeWorkload) }

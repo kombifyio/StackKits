@@ -95,10 +95,26 @@ type architectureV2AccessRoute struct {
 func buildArchitectureV2AccessSummary(plan generationartifact.VerifiedPlan, apply architecturev2.ApplyResultSummary) (*accessSummary, error) {
 	return buildArchitectureV2AccessSummaryFromCanonical(plan.Canonical(), architectureV2AccessBinding{
 		PlanHash: plan.Binding().PlanHash, ApplyResultHash: apply.ResultHash, AppliedAt: apply.AppliedAt,
-	})
+	}, appliedAccessModuleIDs(plan.ApplyRequirements(), apply.AppliedWorkloads), true)
 }
 
-func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding architectureV2AccessBinding) (*accessSummary, error) {
+func appliedAccessModuleIDs(requirements generationartifact.ApplyRequirements, applied []architecturev2.AppliedWorkloadIdentity) map[string]struct{} {
+	modules := make(map[string]struct{}, len(applied))
+	for _, target := range requirements.RuntimeInstances {
+		if target.ModuleRef == "" {
+			continue
+		}
+		for _, item := range applied {
+			if item.RequirementID == target.ID && item.InstanceRef == target.InstanceRef {
+				modules[target.ModuleRef] = struct{}{}
+				break
+			}
+		}
+	}
+	return modules
+}
+
+func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding architectureV2AccessBinding, scopedModules map[string]struct{}, scopeApplied bool) (*accessSummary, error) {
 	var projection architectureV2AccessPlan
 	if err := json.Unmarshal(canonical, &projection); err != nil {
 		return nil, fmt.Errorf("decode verified Architecture v2 access projection: %w", err)
@@ -112,6 +128,17 @@ func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding arc
 	}
 	if !architectureV2AccessDigestPattern.MatchString(binding.PlanHash) || !architectureV2AccessDigestPattern.MatchString(binding.ApplyResultHash) || binding.AppliedAt.IsZero() {
 		return nil, fmt.Errorf("verified Architecture v2 access projection requires exact plan and Apply result identity")
+	}
+
+	scopeModules := scopeApplied && projection.Kit.Slug == "modern-homelab"
+	if scopeModules {
+		filtered := make([]architectureV2AccessModule, 0, len(projection.Modules))
+		for _, module := range projection.Modules {
+			if _, ok := scopedModules[module.ID]; ok {
+				filtered = append(filtered, module)
+			}
+		}
+		projection.Modules = filtered
 	}
 
 	projectedControls, err := servicecontrol.ProjectPlanControls(canonical)
@@ -165,6 +192,11 @@ func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding arc
 		// route's own health-gate contract instead of assuming every route root
 		// answers 200.
 		for _, route := range projection.Network.Routes {
+			if scopeModules {
+				if _, ok := scopedModules[route.ModuleRef]; !ok {
+					continue
+				}
+			}
 			key := architectureV2AccessServiceKey(route.ServiceRef)
 			if key == "" || route.ID == "" {
 				continue
@@ -175,7 +207,7 @@ func buildArchitectureV2AccessSummaryFromCanonical(canonical []byte, binding arc
 			routes[key] = route
 		}
 	}
-	if len(exposed) == 0 {
+	if len(exposed) == 0 && !scopeModules {
 		return nil, fmt.Errorf("verified Architecture v2 plan exposes no service endpoints")
 	}
 	controls, err := architectureV2AccessServiceControls(projection.Modules)

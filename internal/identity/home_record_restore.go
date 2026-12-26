@@ -299,7 +299,7 @@ func EndRestoredAccess(root string, keepDevices, openedWithRecoveryKey bool, now
 	if keepDevices {
 		return 0, nil
 	}
-	ended, err := revokeHomeDevices(root, func(entry HomeDevice) bool { return !entry.Revoked }, HomeRevokedByRestore, HomeActor{Owner: true}, now)
+	ended, err := revokeHomeDevices(root, func(entry HomeDevice) bool { return !entry.Revoked || entry.RevokedBy == HomeRevokedUnconfirmed }, HomeRevokedByRestore, HomeActor{Owner: true}, now)
 	return len(ended.Devices), err
 }
 

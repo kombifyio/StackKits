@@ -20,7 +20,7 @@ Basement, Cloud, and Modern Homelab kits.
 <!-- kit-support:begin -->
 | Kit | Target | Status |
 | --- | --- | --- |
-| Basement Kit | an existing Linux host at home | [supported at v0.70.2](https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/direct-qualification-runs.json) |
+| Basement Kit | an existing Linux host at home | [supported at v0.70.8](https://github.com/kombifyio/stackKits/blob/main/docs/data/os-compat/direct-qualification-runs.json) |
 | Cloud Kit | an existing VPS with your own domain | Preview (not in Beta scope) |
 | Modern Homelab | Home + Cloud, joined by an explicit federation bridge | Preview (not in Beta scope) |
 <!-- kit-support:end -->

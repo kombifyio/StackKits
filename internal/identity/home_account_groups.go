@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"path/filepath"
 	"regexp"
@@ -101,7 +102,7 @@ func RefreshHomeAccountGroups(ctx context.Context, root string, now time.Time) e
 	if err != nil {
 		return err
 	}
-	return writeHomePrivate(root, homeAccountGroupsPath, raw, false)
+	return replaceHomeServed(root, homeAccountGroupsPath, raw)
 }
 
 // keepHomeAccountGroupsCurrent refreshes the projection every minute, and
@@ -185,6 +186,30 @@ func HomeAccountGroups(root, account string, now time.Time) ([]string, bool) {
 	}
 	groups, ok := cache.record.Accounts[account]
 	return slices.Clone(groups), ok
+}
+
+// invalidateHomeAccountGroups makes the next question read the projection again.
+func invalidateHomeAccountGroups(root string) {
+	if absolute, err := filepath.Abs(root); err == nil {
+		if value, ok := homeAccountGroupsCaches.Load(absolute); ok {
+			cache := value.(*homeAccountGroupsCache)
+			cache.mu.Lock()
+			cache.record = nil
+			cache.mu.Unlock()
+		}
+	}
+}
+
+// RefreshHomeAccountGroupsNow brings a group change made on this host into the
+// projection at once instead of with the signer's next refresh. The signer makes
+// the first projection; this only replaces one, so it keeps its owner.
+func RefreshHomeAccountGroupsNow(ctx context.Context, root string) error {
+	if _, err := loadHomeAccountGroups(root); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	refresh, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	return RefreshHomeAccountGroups(refresh, root, time.Now())
 }
 
 func loadHomeAccountGroups(root string) (homeAccountGroupsRecord, error) {

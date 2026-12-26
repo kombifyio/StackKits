@@ -418,7 +418,7 @@ func (r *RecoverySetRestore) InstallCustody() error {
 // give a lost laptop or a former member its access back. A person enrolls a
 // device again at home with the passkey they keep.
 func (r *RecoverySetRestore) EndDevices(now time.Time) error {
-	_, err := revokeHomeDevices(r.root, func(entry HomeDevice) bool { return !entry.Revoked }, HomeRevokedByRestore, HomeActor{Owner: true}, now)
+	_, err := revokeHomeDevices(r.root, func(entry HomeDevice) bool { return !entry.Revoked || entry.RevokedBy == HomeRevokedUnconfirmed }, HomeRevokedByRestore, HomeActor{Owner: true}, now)
 	return err
 }
 
