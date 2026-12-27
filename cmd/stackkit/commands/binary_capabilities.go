@@ -26,6 +26,9 @@ const rilPrimitiveCapabilityManifest = `stackkit.binary-capabilities/v1:{"capabi
 // checks the signed stop receipt and the container's actual power state.
 const adoptedOwnerStopManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.adoption.restart-respects-stop.v1"]}:end-stackkit.binary-capabilities`
 
+// Candidate validation reports the same typed issues and hashes as Apply's resolver.
+const candidateValidationManifest = `stackkit.binary-capabilities/v1:{"capabilities":["stackkit.resolve.candidate-result.v2"]}:end-stackkit.binary-capabilities`
+
 func init() {
 	rootCmd.AddCommand(&cobra.Command{Use: "binary-capabilities", Short: "Print capabilities implemented by this executable", Args: cobra.NoArgs, Run: func(cmd *cobra.Command, _ []string) {
 		fmt.Fprintln(cmd.OutOrStdout(), binaryCapabilityManifest)
@@ -35,5 +38,6 @@ func init() {
 			fmt.Fprintln(cmd.OutOrStdout(), marker)
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), adoptedOwnerStopManifest)
+		fmt.Fprintln(cmd.OutOrStdout(), candidateValidationManifest)
 	}})
 }

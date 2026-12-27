@@ -307,6 +307,7 @@ func (a *App) addDocs(server *mcp.Server) {
 }
 
 func (a *App) addLocal(server *mcp.Server) {
+	mcp.AddTool(server, mcpTool("stackkit_blueprint_export", "Export portable application choices and setup preferences from the desired StackSpec as a StackBlueprint. Read-only.", true, false, true), a.blueprintExport)
 	mcp.AddTool(server, mcpTool("stackkit_validate_spec", "Use to check a stack-spec.yaml for errors before planning. Changes nothing.", true, false, true), a.validateSpec)
 	mcp.AddTool(server, mcpTool("stackkit_generate_preview", "Use to see whether generation would work, before generating. Writes no files.", true, false, true), a.generatePreview)
 	mcp.AddTool(server, mcpTool("stackkit_compat_check", "Use to get the commands that check whether this host can run a kit. Returns the plan; runs nothing.", true, false, true), a.compatCheck)

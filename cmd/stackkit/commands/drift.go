@@ -521,13 +521,7 @@ func runDriftReconcile(cmd *cobra.Command, _ []string) error {
 			// gets it, as after a Standard install, and the local backup
 			// follows the re-signed Apply.
 			wd := getWorkDir()
-			var preVerified *nativeV2AppliedAuthority
-			if authority, inspectErr := inspectNativeV2PostApplyAuthority(cmd.Context(), wd, specFile); inspectErr == nil {
-				preVerified = &authority
-			}
-			runAutomaticBackupBaselineWithAuthority(cmd.Context(), wd, preVerified)
-			runAutomaticOwnerSetupWithAuthority(cmd.Context(), wd, automaticOwnerSetupOptions{}, preVerified)
-			convergeConnector(cmd.Context())
+			_, err = followConvergedApply(cmd.Context(), wd)
 			// Post-reconcile proof: the same drift report, including the
 			// per-stack detailed-exitcode plans, observed after the mutation.
 			ctx := cmd.Context()
@@ -536,11 +530,11 @@ func runDriftReconcile(cmd *cobra.Command, _ []string) error {
 			}
 			report, reportErr := detectCurrentDriftReport(ctx, getWorkDir())
 			if reportErr != nil {
-				err = fmt.Errorf("post-reconcile drift report: %w", reportErr)
+				err = errors.Join(err, fmt.Errorf("post-reconcile drift report: %w", reportErr))
 			} else {
 				result.DriftReport = &report
 				if report.Status != "" && report.Status != advanceddrift.StatusClean {
-					err = fmt.Errorf("advanced drift reconcile did not converge: post-reconcile drift status is %s", report.Status)
+					err = errors.Join(err, fmt.Errorf("advanced drift reconcile did not converge: post-reconcile drift status is %s", report.Status))
 				}
 			}
 		}
@@ -713,6 +707,12 @@ func runStandardDriftReconcile(cmd *cobra.Command) error {
 	result.Changed = transaction.Target.ApplyInvoked
 	if transactionErr != nil {
 		return failStandardDriftReconcile(cmd, result, transactionErr)
+	}
+	if err := mutation.Close(); err != nil {
+		return failStandardDriftReconcile(cmd, result, err)
+	}
+	if _, err := followConvergedApply(ctx, workspace); err != nil {
+		return failStandardDriftReconcile(cmd, result, err)
 	}
 	if driftReconcileJSON {
 		return writeCommandResult(cmd, cmd.CommandPath(), result)

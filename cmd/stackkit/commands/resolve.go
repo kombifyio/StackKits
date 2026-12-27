@@ -22,6 +22,7 @@ type resolveCLIOptions struct {
 	inventoryPath string
 	outputPath    string
 	moduleRoot    string
+	candidate     bool
 }
 
 var resolveCmd = newResolveCommand()
@@ -57,12 +58,18 @@ requires an explicit migration workflow.`,
 	cmd.Flags().StringVar(&options.inventoryPath, "inventory", "", "Path to an optional observed Inventory document")
 	cmd.Flags().StringVarP(&options.outputPath, "output", "o", "", "Write canonical ResolvedPlan JSON beneath the working directory instead of stdout")
 	cmd.Flags().StringVar(&options.moduleRoot, "module-root", "", "Architecture authority root containing cue.mod, base, and all kit definitions")
+	cmd.Flags().BoolVar(&options.candidate, "candidate-result", false, "Emit the structured read-only candidate validation result")
+	// Machine protocol consumed by pinned Homelab Runtime.
+	_ = cmd.Flags().MarkHidden("candidate-result")
 	return cmd
 }
 
 func runResolve(cmd *cobra.Command, args []string, options *resolveCLIOptions, wd string) error {
 	if options == nil {
 		return fmt.Errorf("resolve options are not initialized")
+	}
+	if options.candidate && (options.outputPath != "" || options.moduleRoot != "") {
+		return fmt.Errorf("--candidate-result requires the embedded authority and cannot be used with --output or --module-root")
 	}
 	if strings.TrimSpace(options.outputPath) == "" || options.outputPath == "-" {
 		return runResolveLocked(cmd, args, options, wd)
@@ -92,8 +99,30 @@ func runResolveLocked(cmd *cobra.Command, args []string, options *resolveCLIOpti
 		}
 	}
 
-	service, err := newArchitectureV2CLIService(wd, options.moduleRoot, os.Getenv(architectureAuthorityRootEnv))
+	environmentRoot := os.Getenv(architectureAuthorityRootEnv)
+	if options.candidate {
+		environmentRoot = ""
+	}
+	service, err := newArchitectureV2CLIService(wd, options.moduleRoot, environmentRoot)
 	if err != nil {
+		return err
+	}
+	if options.candidate {
+		validation, err := service.ValidateCandidate(architecturev2.ResolveInput{
+			StackSpec: specData,
+			Inventory: inventoryData,
+		})
+		if err != nil {
+			issues := architecturev2.CandidateIssues(err)
+			if len(issues) == 0 {
+				return err
+			}
+			validation = architecturev2.CandidateValidation{Errors: issues}
+		}
+		cmd.SilenceErrors = true
+		if encodeErr := json.NewEncoder(cmd.OutOrStdout()).Encode(validation); encodeErr != nil {
+			return errors.Join(err, encodeErr)
+		}
 		return err
 	}
 	result, err := service.Resolve(architecturev2.ResolveInput{

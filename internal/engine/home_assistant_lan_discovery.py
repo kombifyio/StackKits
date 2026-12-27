@@ -36,8 +36,9 @@ ADDRESS_SCHEMA = "stackkits.lan_address.v1"
 SOCKET_DIR = "/run/kombify-lan-discovery"
 SOCKET_PATH = "/run/kombify-lan-discovery/discovery.sock"
 
-# The closed list of browsed service types: kombify and ESPHome voice
-# satellites, then common home devices Home Assistant itself matches.
+# The closed list of browsed service types: kombify, ESPHome/TECHO5 and Wyoming
+# voice satellites, smart-home hubs/actuators, and common home displays/players
+# that Home Assistant itself matches.
 SERVICE_TYPES = (
     "_esphomelib._tcp.local.",
     "_wyoming._tcp.local.",
@@ -46,6 +47,11 @@ SERVICE_TYPES = (
     "_sonos._tcp.local.",
     "_googlecast._tcp.local.",
     "_matterc._udp.local.",
+    "_androidtvremote2._tcp.local.",
+    "_airplay._tcp.local.",
+    "_samsungmsf._tcp.local.",
+    "_amzn-wplay._tcp.local.",
+    "_kiosk-satellite._tcp.local.",
 )
 
 ALLOWED_NETWORKS = tuple(

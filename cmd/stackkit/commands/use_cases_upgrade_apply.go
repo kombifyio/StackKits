@@ -316,7 +316,9 @@ func followReleaseChange(ctx context.Context, wd string) {
 		printWarning("the local backup, the network watch and the application owners follow this change with the next `stackkit apply`")
 		return
 	}
-	followConvergedApply(ctx, wd)
+	if _, err := followConvergedApply(ctx, wd); err != nil {
+		printWarning("Application update post-apply outcome could not be completed: %v", err)
+	}
 }
 
 // A failed write can return an empty record. Keep the operation identity

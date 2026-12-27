@@ -312,7 +312,7 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		// The durable journal knows which units ran, which failed, and which
 		// were never attempted. Report that instead of one opaque error, so an
 		// operator is not left guessing what is running on the host.
-		ledger := reportApplyLedgerForFailure(options, persisted, err, now().UTC())
+		ledger := reportApplyLedgerForFailure(wd, options, persisted, err, now().UTC())
 		if proofErr := checkpoint.retainFailedReleaseApply(executionContext, persisted, err, ledger); proofErr != nil {
 			err = errors.Join(err, fmt.Errorf("retain failed release apply: %w", proofErr))
 		}
@@ -437,7 +437,18 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		"result_hash": result.ResultHash(), "result_path": persistedResult.ResultPath,
 	})
 	ledger := scopeApplyLedger(options, applyledger.Applied(persisted.ApplyRequirements(), persisted.Binding().PlanHash, result.Summary().AppliedAt))
-	persistApplyLedger(ledger)
+	ledger.ApplyResultHash = result.ResultHash()
+	if options.afterApply != nil {
+		ledger.Overall = applyledger.OverallPendingPostApply
+		ledger.Next = &applyledger.Next{Resumable: true, Command: "stackkit apply"}
+	}
+	ledger, err = storeNewApplyLedger(wd, ledger)
+	if err != nil {
+		return fmt.Errorf("record converged Apply outcome: %w", err)
+	}
+	if options.applyLedgerSink != nil {
+		options.applyLedgerSink(ledger)
+	}
 	if local.member == nil && planServesAwayFromHome(persisted.Canonical()) {
 		if err := identity.RecordHomeServedAway(wd, now()); err != nil {
 			printWarning("The Hub cannot tell that the applications now open away from home too: %v", err)
@@ -480,7 +491,11 @@ func (g architectureV2ExecutionGate) verifyV2Generation(wd string, mode architec
 		}
 		return checkpoint.finish(options.afterApply)
 	}
-	printSuccess("Architecture v2 Apply completed: %s", result.ResultHash())
+	if ledger.Overall == applyledger.OverallPendingPostApply {
+		printInfo("Architecture v2 runtime converged. Post-apply setup is pending: %s", result.ResultHash())
+	} else {
+		printSuccess("Architecture v2 Apply completed: %s", result.ResultHash())
+	}
 	if access.SecondDevice != nil {
 		fmt.Printf("Second device (same home network): %s\nOpen this setup page first; it needs no DNS or CA setup. Follow its device-specific DNS and certificate steps. Compare Owner CA %s before approving trust.\n", access.SecondDevice.SetupURL, access.ClientTrust.CAFingerprint)
 		fmt.Printf("Linux adapter SHA-256 (compare the downloaded file before sudo): %s\n", access.ClientTrust.LinuxProfileSHA256)

@@ -166,11 +166,13 @@ func newConnectorStatusCommand() *cobra.Command {
 
 // convergeConnector keeps an installed connector service on this release's
 // contract after a converged Apply. It never installs or switches one on.
-func convergeConnector(ctx context.Context) {
+func convergeConnector(ctx context.Context) error {
 	if runtime.GOOS != "linux" {
-		return
+		return nil
 	}
 	if err := newConnectorHost().Converge(ctx); err != nil {
 		printWarning("the kombify connector was not updated: %v; run `sudo stackkit connector enable`", err)
+		return err
 	}
+	return nil
 }

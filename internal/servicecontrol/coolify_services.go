@@ -63,6 +63,7 @@ func runCoolifyService(ctx context.Context, request runtimeCommandRequest) (runt
 		return runtimeCommandOutput{}, err
 	}
 	selected := map[string]string{}
+	alreadyStopped := action == ActionStop
 	for _, name := range request.ComponentRefs {
 		for _, component := range components {
 			if component.Name == name {
@@ -70,11 +71,15 @@ func runCoolifyService(ctx context.Context, request runtimeCommandRequest) (runt
 					return runtimeCommandOutput{}, errors.New("Coolify service component is ambiguous")
 				}
 				selected[name] = component.UUID
+				alreadyStopped = alreadyStopped && strings.HasPrefix(component.Status, "exited")
 			}
 		}
 		if selected[name] == "" {
 			return runtimeCommandOutput{}, errors.New("Coolify service has no declared component")
 		}
+	}
+	if alreadyStopped {
+		return runtimeCommandOutput{ObservedState: DesiredStopped}, nil
 	}
 	phases := []string{action}
 	if action == ActionRestart {

@@ -603,40 +603,42 @@ func (s *Service) ValidateStackSpec(raw []byte) (StackSpecValidation, error) {
 	}, nil
 }
 
+// ValidateCandidate validates a native StackSpec candidate through the shared
+// CUE and compiler authority. When observed Inventory is supplied, it resolves
+// the full plan and returns both NormalizedIntentHash and PlanHash. When
+// Inventory is omitted, it runs intent-only validation through the same CUE and
+// compiler rules and returns NormalizedIntentHash with PlanBindingPending=true.
+func (s *Service) ValidateCandidate(input ResolveInput) (CandidateValidation, error) {
+	if len(bytes.TrimSpace(input.Inventory)) > 0 {
+		result, err := s.Resolve(input)
+		if err != nil {
+			return CandidateValidation{}, err
+		}
+		return result.CandidateValidation(), nil
+	}
+	compilerInput, err := s.readResolveSpec(input)
+	if err != nil {
+		return CandidateValidation{}, err
+	}
+	intentHash, err := s.compiler.ValidateIntent(compilerInput.Definition, compilerInput.Spec)
+	if err != nil {
+		return CandidateValidation{}, resolveError(ErrResolveFailed, err.Error(), err)
+	}
+	return CandidateValidation{
+		Valid:                true,
+		NormalizedIntentHash: intentHash,
+		CompilerVersion:      s.compiler.CompilerVersion(),
+		PlanBindingPending:   true,
+	}, nil
+}
+
 // Resolve accepts canonical v2 only. v1 is classified through the shared
 // migration reader and always returns MigrationRequired/MigrationBlocked with
 // a report; there is no raw-spec or partial-projection compiler fallback.
 func (s *Service) Resolve(input ResolveInput) (Result, error) {
-	if s == nil || s.authority == nil || s.compiler == nil || s.validator == nil {
-		return Result{}, resolveError(ErrResolveFailed, "service is not initialized", nil)
-	}
-	document, err := stackspecmigration.Read(input.StackSpec)
+	compilerInput, err := s.readResolveSpec(input)
 	if err != nil {
-		return Result{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
-	}
-	if document.Version == stackspecmigration.SourceVersionV1 {
-		_, report, migrationErr := stackspecmigration.MigrateDocument(document, stackspecmigration.Options{
-			TargetKitProfile: input.TargetKitProfile,
-		})
-		code := ErrMigrationRequired
-		message := "StackSpec v1 must be explicitly migrated and completed as CUE-valid v2 intent before resolution"
-		if migrationErr != nil {
-			code = ErrMigrationBlocked
-			message = migrationErr.Error()
-		}
-		return Result{}, &ResolveError{Code: code, Message: message, Report: &report, Cause: migrationErr}
-	}
-	if !document.Version.IsV2() || document.V2 == nil {
-		return Result{}, resolveError(ErrInvalidStackSpec, "StackSpec reader returned no canonical v2 identity", nil)
-	}
-
-	specDocument, err := decodeYAMLObject(document.Raw, "StackSpec")
-	if err != nil {
-		return Result{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
-	}
-	definition, exists := s.authority.definitions[document.V2.KitProfile]
-	if !exists {
-		return Result{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("no governed Definition exists for %q", document.V2.KitProfile), nil)
+		return Result{}, err
 	}
 
 	inventoryData := input.Inventory
@@ -648,14 +650,8 @@ func (s *Service) Resolve(input ResolveInput) (Result, error) {
 		return Result{}, resolveError(ErrInvalidInventory, err.Error(), err)
 	}
 
-	if err := runtimeprofile.AdmitSpec(document.V2.DataProfile); err != nil {
-		return Result{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
-	}
-	plan, err := s.compiler.Compile(resolvedplan.Input{
-		Definition: definition,
-		Spec:       resolvedplan.StackSpecV2(specDocument),
-		Inventory:  resolvedplan.InventoryFacts(inventoryDocument),
-	})
+	compilerInput.Inventory = resolvedplan.InventoryFacts(inventoryDocument)
+	plan, err := s.compiler.Compile(compilerInput)
 	if err != nil {
 		return Result{}, resolveError(ErrResolveFailed, err.Error(), err)
 	}
@@ -672,7 +668,62 @@ func (s *Service) Resolve(input ResolveInput) (Result, error) {
 	if !ok || !strings.HasPrefix(planHash, "sha256:") {
 		return Result{}, resolveError(ErrResolveFailed, "compiler returned no canonical planHash", nil)
 	}
-	return Result{Plan: plan, CanonicalPlan: canonical, PlanHash: planHash, RetiredStackSpecFields: resolvedplan.RetiredStackSpecFields(specDocument)}, nil
+	return Result{Plan: plan, CanonicalPlan: canonical, PlanHash: planHash, RetiredStackSpecFields: resolvedplan.RetiredStackSpecFields(compilerInput.Spec)}, nil
+}
+
+// readResolveSpec keeps candidate and bound resolution on the same input
+// classification, profile admission, and definition selection path.
+func (s *Service) readResolveSpec(input ResolveInput) (resolvedplan.Input, error) {
+	if s == nil || s.authority == nil || s.compiler == nil || s.validator == nil {
+		return resolvedplan.Input{}, resolveError(ErrResolveFailed, "service is not initialized", nil)
+	}
+	document, err := stackspecmigration.Read(input.StackSpec)
+	if err != nil {
+		return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
+	}
+	if document.Version == stackspecmigration.SourceVersionV1 {
+		_, report, migrationErr := stackspecmigration.MigrateDocument(document, stackspecmigration.Options{
+			TargetKitProfile: input.TargetKitProfile,
+		})
+		code := ErrMigrationRequired
+		message := "StackSpec v1 must be explicitly migrated and completed as CUE-valid v2 intent before resolution"
+		if migrationErr != nil {
+			code = ErrMigrationBlocked
+			message = migrationErr.Error()
+		}
+		return resolvedplan.Input{}, &ResolveError{Code: code, Message: message, Report: &report, Cause: migrationErr}
+	}
+	if !document.Version.IsV2() || document.V2 == nil {
+		return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, "StackSpec reader returned no canonical v2 identity", nil)
+	}
+
+	specDocument, err := decodeYAMLObject(document.Raw, "StackSpec")
+	if err != nil {
+		return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
+	}
+	definition, exists := s.authority.definitions[document.V2.KitProfile]
+	if !exists {
+		return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, fmt.Sprintf("no governed Definition exists for %q", document.V2.KitProfile), nil)
+	}
+
+	if err := runtimeprofile.AdmitSpec(document.V2.DataProfile); err != nil {
+		return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
+	}
+	if document.V2.DataProfile == "full-local" {
+		network, _ := specDocument["network"].(map[string]any)
+		dns, _ := network["dns"].(map[string]any)
+		rawServers, _ := dns["servers"].([]any)
+		var servers []string
+		for _, raw := range rawServers {
+			if server, ok := raw.(string); ok {
+				servers = append(servers, server)
+			}
+		}
+		if err := runtimeprofile.ValidateLocalDNS(servers); err != nil {
+			return resolvedplan.Input{}, resolveError(ErrInvalidStackSpec, err.Error(), err)
+		}
+	}
+	return resolvedplan.Input{Definition: definition, Spec: resolvedplan.StackSpecV2(specDocument)}, nil
 }
 
 func validateCompiledPlanRendererContracts(plan resolvedplan.ResolvedPlan, registry *architecturev2renderer.Registry) error {

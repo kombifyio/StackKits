@@ -14,10 +14,10 @@ import (
 // dashboard say which unit is missing and what to do about it, instead of
 // showing a checkmark that means nothing.
 func stackActionUnitOutcomes(ledger *applyledger.Ledger) ([]stackaction.UnitOutcome, stackaction.OverallOutcome) {
-	if ledger == nil || len(ledger.Units) == 0 {
+	if ledger == nil {
 		return nil, ""
 	}
-	units := make([]stackaction.UnitOutcome, 0, len(ledger.Units))
+	units := make([]stackaction.UnitOutcome, 0, len(ledger.Units)+len(ledger.GlobalOutcomes))
 	for _, unit := range ledger.Units {
 		projected := stackaction.UnitOutcome{
 			Ref: unit.Ref, Kind: unit.Kind,
@@ -27,17 +27,39 @@ func stackActionUnitOutcomes(ledger *applyledger.Ledger) ([]stackaction.UnitOutc
 			InstanceRef: unit.Subject.InstanceRef, RuntimeOwnerRef: unit.Subject.RuntimeOwnerRef,
 			ModuleRef: unit.Subject.ModuleRef, SiteRef: unit.Subject.SiteRef, NodeRef: unit.Subject.NodeRef,
 		}
-		if unit.Failure != nil {
-			projected.FailureClass = unit.Failure.Class
-			projected.FailureCode = unit.Failure.Code
-			projected.Retryable = unit.Failure.Retryable
-			projected.Transient = unit.Failure.Transient
-			projected.Message = unit.Failure.Message
-			projected.Remediation = append([]string(nil), unit.Failure.Remediation...)
+		copyStackActionFailure(&projected, unit.Failure)
+		units = append(units, projected)
+	}
+	for _, global := range ledger.GlobalOutcomes {
+		projected := stackaction.UnitOutcome{
+			Ref: "global:" + global.Scope, Kind: "global",
+			Outcome: stackActionUnitOutcomeStatus(global.Outcome), Criticality: stackaction.UnitCriticalityAddon,
+		}
+		if global.ActionRef != "" {
+			projected.Ref += ":" + global.ActionRef
+		}
+		if global.Critical {
+			projected.Criticality = stackaction.UnitCriticalityCore
+		}
+		copyStackActionFailure(&projected, global.Failure)
+		if global.ManualRecovery {
+			projected.Retryable = false
 		}
 		units = append(units, projected)
 	}
 	return units, stackActionOverallOutcome(ledger.Overall)
+}
+
+func copyStackActionFailure(unit *stackaction.UnitOutcome, failure *applyledger.Failure) {
+	if failure == nil {
+		return
+	}
+	unit.FailureClass = failure.Class
+	unit.FailureCode = failure.Code
+	unit.Retryable = failure.Retryable
+	unit.Transient = failure.Transient
+	unit.Message = failure.Message
+	unit.Remediation = append([]string(nil), failure.Remediation...)
 }
 
 // The three mappings below are exhaustive on purpose. An unmapped value must
@@ -76,7 +98,10 @@ func stackActionOverallOutcome(overall applyledger.Overall) stackaction.OverallO
 	switch overall {
 	case applyledger.OverallApplied:
 		return stackaction.OverallOutcomeApplied
-	case applyledger.OverallCompletedDegraded:
+	case applyledger.OverallPendingPostApply, applyledger.OverallCompletedDegraded:
+		// Runtime converged while post-apply work is outstanding; the closed
+		// StackAction wire enum represents converged-but-incomplete runs as
+		// completed_degraded rather than failed.
 		return stackaction.OverallOutcomeCompletedDegraded
 	case applyledger.OverallBlocked:
 		return stackaction.OverallOutcomeBlocked

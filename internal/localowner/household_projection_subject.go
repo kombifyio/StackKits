@@ -5,7 +5,6 @@ import (
 	"errors"
 	"path"
 	"strings"
-	"time"
 
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/localevidence"
@@ -193,7 +192,7 @@ func validateProjectedSubject(user *pocketid.User, subject, ownerSubject string)
 // projectedSubjectEnrollment never resolves a username to select its target.
 // A migrated passkey is not active; pending and reenrollment-required both
 // issue enrollment for the exact same custody-bound subject.
-func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketIDOwnerClient, user pocketid.User) (HouseholdUser, error) {
+func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketIDOwnerClient, user pocketid.User, approveExpired bool) (HouseholdUser, error) {
 	owner, _, err := s.ready(ctx)
 	if err != nil {
 		return HouseholdUser{}, err
@@ -224,6 +223,9 @@ func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketI
 	if active {
 		return member, nil
 	}
+	if err := s.requireExpiredHouseholdApproval(user.ID, approveExpired); err != nil {
+		return HouseholdUser{}, err
+	}
 	if err := s.beginDomainReenrollment(ctx, client, user.ID); err != nil {
 		return HouseholdUser{}, err
 	}
@@ -231,11 +233,11 @@ func (s *Service) projectedSubjectEnrollment(ctx context.Context, client pocketI
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := s.issueHouseholdActivation(ctx, client, user.ID)
+	link, err := s.issueHouseholdActivation(ctx, client, user.ID, approveExpired)
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	member.Status, member.SetupURL = "pending", pocketid.ActivationURL(address.PocketIDOrigin(), token)
-	member.ExpiresAt = s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
+	member.Status, member.SetupURL = "pending", pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
+	member.ExpiresAt = link.ExpiresAt
 	return member, nil
 }

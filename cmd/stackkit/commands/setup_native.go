@@ -27,6 +27,7 @@ import (
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
 	"github.com/kombifyio/stackkits/internal/stackspecintent"
+	"github.com/kombifyio/stackkits/internal/upgradelifecycle"
 	"github.com/spf13/cobra"
 )
 
@@ -36,6 +37,7 @@ type nativeSetupOptions struct {
 	mediaLibraryCreate                            func() (bool, error)
 	papraFirstOwnerRegister                       func() (bool, error)
 	ownerApproved, completeOnboarding, outputJSON bool
+	confirmManualRecovery                         bool
 	degradeOnFailure                              bool
 	connectorRequest                              *appsetup.HomeAssistantConnectorRequest
 	connectorIntent                               string
@@ -77,6 +79,7 @@ func newSetupCommand() *cobra.Command {
 	command.Flags().StringVar(&options.operationID, "operation-id", "", "Resume a pending setup operation; defaults to the current pending setup or a new ID")
 	command.Flags().BoolVar(&options.ownerApproved, "owner-approve", false, "Approve this Plan-bound application setup")
 	command.Flags().BoolVar(&options.completeOnboarding, "complete-onboarding", false, "Complete the app user and administrator onboarding after verifying the owner login")
+	command.Flags().BoolVar(&options.confirmManualRecovery, "confirm-manual-recovery", false, "Confirm manual inspection and recovery of an ambiguous setup effect before re-observing and retrying")
 	command.Flags().BoolVar(&options.outputJSON, "json", false, "Emit the secret-free verified setup result")
 	command.AddCommand(newSetupAIConnectCommand(), newSetupAIProviderCommand(), newHomeAssistantConnectorCommand(nil), newHomeGraphCommand(nil), newHomeGraphAdoptCommand(nil), newLoxoneImportCommand(), newSmartHomeIntegrationsCommand(nil), newSetupIdentityCommand())
 	return command
@@ -293,6 +296,7 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			// missing acknowledgements by verification of that ID alone.
 			operationID := options.operationID
 			reviewed := options.connectorRequest != nil
+			resumingManualRecovery := false
 			if reviewed {
 				if !options.connectorRequest.ReviewedChange || setup.ActionRefs[0] != "home-assistant-owner-bootstrap" || intent == "" {
 					return errors.New("reviewed Home Assistant connector intent required")
@@ -300,7 +304,7 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 				_, err = store.Begin(contract, applicationlifecycle.BeginRequest{ID: operationID, IntentDigest: intent,
 					Stage: "setup", OperationRef: "stackkit.setup", Now: time.Now().UTC()})
 			} else {
-				operationID, err = beginNativeSetupWithIntent(store, contract, operationID, intent)
+				operationID, resumingManualRecovery, err = beginNativeSetupWithIntent(store, contract, operationID, intent, options.confirmManualRecovery)
 			}
 			if err != nil {
 				return err
@@ -331,8 +335,17 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 			}
 			fail := func(cause error) error {
 				status := applicationlifecycle.StatusFailed
+				recoveryRef := ""
 				diagnostic := "application setup did not complete; retry the same operation after correcting its reported cause"
-				if options.degradeOnFailure {
+				if errors.Is(cause, applicationlifecycle.ErrManualRecoveryRequired) || resumingManualRecovery {
+					status = applicationlifecycle.StatusRecoveryRequired
+					recoveryRef = "urn:stackkit:setup-recovery:" + operationID
+					if errors.Is(cause, applicationlifecycle.ErrManualRecoveryRequired) {
+						diagnostic = "application setup encountered an ambiguous effect and requires manual recovery: " + cause.Error()
+					} else {
+						diagnostic = "application setup manual recovery did not complete; recovery remains required: " + cause.Error()
+					}
+				} else if options.degradeOnFailure {
 					status = applicationlifecycle.StatusBootstrapDegraded
 					diagnostic = fmt.Sprintf(
 						"Tier-2 app personalization degraded (%s); application remains private behind Access Gate. Retry with `stackkit retry-appsetup %s` or `stackkit setup %s --owner-approve`",
@@ -342,7 +355,7 @@ func executeNativeSetup(ctx context.Context, workspace, workload string, options
 				if reviewed && !dispatchAttempted {
 					diagnostic = errConnectorBeforeChange.Error()
 				}
-				state, journalErr := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operationID, Status: status, LastError: diagnostic, Now: time.Now().UTC()})
+				state, journalErr := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operationID, Status: status, LastError: diagnostic, RecoveryRef: recoveryRef, Now: time.Now().UTC()})
 				if journalErr == nil && reviewed && connectorRefusedBeforeChange(state, operationID, intent) {
 					return errors.Join(errConnectorBeforeChange, cause)
 				}
@@ -430,41 +443,79 @@ func nativeApplicationSetupAdapter(deployment nativehost.SelectedPaaSWorkloadDep
 	return nativehost.ResolveApplicationSetupAdapter(deployment.RuntimeAdapter, deployment.RuntimeAdapterCapabilities)
 }
 
-func beginNativeSetupWithIntent(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requested, intent string) (string, error) {
+func beginNativeSetupWithIntent(store applicationlifecycle.Store, contract applicationlifecycle.Contract, requested, intent string, confirmManualRecovery bool) (string, bool, error) {
 	state, err := store.Load(contract)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	authority := applicationlifecycle.Authority{PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash, LifecycleVersion: contract.Version, PackageRef: contract.PackageRef}
 	for _, operation := range state.Operations {
 		if operation.ID != state.CurrentOperation {
 			continue
 		}
+		if operation.Stage == "setup" && operation.OperationRef == "stackkit.setup" && operation.Status == applicationlifecycle.StatusRecoveryRequired {
+			if !confirmManualRecovery {
+				return "", false, fmt.Errorf("%w: inspect remote state for %s, then run `stackkit setup %s --owner-approve --confirm-manual-recovery`", applicationlifecycle.ErrManualRecoveryRequired, contract.WorkloadRef, contract.WorkloadRef)
+			}
+			if operation.Authority == authority {
+				if operation.IntentDigest != intent {
+					return "", false, errors.New("setup operation intent changed")
+				}
+				if requested == "" || requested == operation.ID {
+					_, err := store.Transition(contract, applicationlifecycle.TransitionRequest{
+						ID:                    operation.ID,
+						Status:                applicationlifecycle.StatusRunning,
+						ConfirmManualRecovery: true,
+						Now:                   time.Now().UTC(),
+					})
+					return operation.ID, true, err
+				}
+			}
+			// After a re-apply with a new plan hash (or when starting a new
+			// operation ID), supersede the prior recovery-required setup
+			// operation by starting a fresh running operation under the current
+			// Plan authority.
+			if requested == "" || requested == operation.ID {
+				requested, err = applicationlifecycle.NewOperationID("stackkit.setup")
+				if err != nil {
+					return "", false, err
+				}
+			}
+			_, err = store.Begin(contract, applicationlifecycle.BeginRequest{
+				ID:                    requested,
+				IntentDigest:          intent,
+				Stage:                 "setup",
+				OperationRef:          "stackkit.setup",
+				ConfirmManualRecovery: true,
+				Now:                   time.Now().UTC(),
+			})
+			return requested, true, err
+		}
 		if operation.Stage == "setup" && operation.OperationRef == "stackkit.setup" && operation.Authority == authority && (requested == "" || requested == operation.ID) {
 			if (operation.Status == applicationlifecycle.StatusRunning || operation.Status == applicationlifecycle.StatusFailed || operation.Status == applicationlifecycle.StatusBootstrapDegraded) && operation.IntentDigest != intent {
-				return "", errors.New("setup operation intent changed")
+				return "", false, errors.New("setup operation intent changed")
 			}
 			if operation.Status == applicationlifecycle.StatusRunning {
 				// Continue the interrupted setup as its owner; refuses while
 				// another live process still runs it.
-				return operation.ID, store.ClaimRunningOperation(contract, operation.ID)
+				return operation.ID, false, store.ClaimRunningOperation(contract, operation.ID)
 			}
 			if operation.Status == applicationlifecycle.StatusFailed ||
 				operation.Status == applicationlifecycle.StatusBootstrapDegraded ||
 				(operation.Status == applicationlifecycle.StatusSkippedCleanRollout && operation.IntentDigest == intent) {
 				_, err := store.Transition(contract, applicationlifecycle.TransitionRequest{ID: operation.ID, Status: applicationlifecycle.StatusRunning, Now: time.Now().UTC()})
-				return operation.ID, err
+				return operation.ID, false, err
 			}
 		}
 	}
 	if requested == "" {
 		requested, err = applicationlifecycle.NewOperationID("stackkit.setup")
 		if err != nil {
-			return "", err
+			return "", false, err
 		}
 	}
 	_, err = store.Begin(contract, applicationlifecycle.BeginRequest{ID: requested, IntentDigest: intent, Stage: "setup", OperationRef: "stackkit.setup", Now: time.Now().UTC()})
-	return requested, err
+	return requested, false, err
 }
 
 // Keep the registration intent stable across plan and credential changes.
@@ -525,9 +576,14 @@ func readNativeSetupPrivateJSON(workspace, path string, value any, limit int) er
 // one owner-local application bundle. Setup and backup use the same selector.
 func nativeAppliedWorkloadDeployment(authority nativeV2AppliedAuthority, workload string) (nativehost.SelectedPaaSWorkloadDeployment, error) {
 	data := nativeAppliedWorkloadData{WorkspaceRoot: authority.WorkspaceRoot, Owner: authority.Owner, Manifest: authority.Manifest, AppliedWorkloads: authority.AppliedWorkloads}
-	return nativeAppliedWorkloadDeploymentData(data, authority.Plan.ApplyRequirements(), func(module, unit string) (string, bool, error) {
+	deployment, err := nativeAppliedWorkloadDeploymentData(data, authority.Plan.ApplyRequirements(), func(module, unit string) (string, bool, error) {
 		return architecturev2renderer.PlanRuntimeEntryComponentRef(authority.Plan, module, unit)
 	}, workload)
+	if err != nil {
+		return deployment, err
+	}
+	deployment.GenerationTarget, err = upgradelifecycle.GenerationTargetForPlan(authority.Plan)
+	return deployment, err
 }
 
 type nativeAppliedWorkloadData struct {

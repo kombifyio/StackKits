@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -46,13 +47,6 @@ func (g architectureV2ExecutionGate) rejectV1Execution(rawSpec []byte, mode arch
 }
 
 func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode architectureV2ExecutionMode, options architectureV2ExecutionCLIOptions) (returnErr error) {
-	if mode == architectureV2Apply {
-		releaseRILApply, err := runtimeprofile.BeginRILAuthorityApply()
-		if err != nil {
-			return fmt.Errorf("acquire RIL applied-profile activation lock: %w", err)
-		}
-		defer releaseRILApply()
-	}
 	inventory, inventoryPath, err := locateArchitectureV2Inventory(wd, options.inventoryPath)
 	if err != nil {
 		return err
@@ -61,17 +55,24 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	inventory, persistPath, err := attestLocalInventoryFacts(ctx, wd, rawSpec, inventory, inventoryPath, options, observeLocalInventory)
+	attestedInventory, persistPath, err := attestLocalInventoryFacts(ctx, wd, rawSpec, inventory, inventoryPath, options, observeLocalInventory)
 	if err != nil {
+		if mode == architectureV2Apply {
+			// Local observation reads node and Site references from the candidate.
+			// If it could not bind those references, prefer the resolver's diagnostic.
+			candidateErr := g.admitApplyCandidate(rawSpec, inventory)
+			for _, issue := range architecturev2.CandidateIssues(candidateErr) {
+				if strings.HasPrefix(issue.Path, "spec.") || issue.Code == string(architecturev2.ErrInvalidStackSpec) {
+					return candidateErr
+				}
+			}
+			if len(architecturev2.CandidateIssues(err)) != 0 {
+				return &applyCandidateRejection{err}
+			}
+		}
 		return err
 	}
-	// Inspection still needs fresh host facts to verify the applied plan.
-	// Never replace the inventory while merely observing an installation.
-	if persistPath != "" && !options.inventoryReadOnly {
-		if err := persistInventoryDocument(persistPath, inventory); err != nil {
-			return err
-		}
-	}
+	inventory = attestedInventory
 	options.inventoryData = append([]byte(nil), inventory...)
 	options.runtimeInventoryData = append([]byte(nil), inventory...)
 	if options.inventoryPath != "" && strings.TrimSpace(lifecycleJoinOperation) != "" {
@@ -84,6 +85,19 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 	}
 	options.stackSpecData = append([]byte(nil), rawSpec...)
 	if mode == architectureV2Apply {
+		// Resolve the candidate before acquiring the activation lock, opening
+		// Apply custody, writing Inventory or initializing rollout observation.
+		if err := g.admitApplyCandidate(rawSpec, inventory); err != nil {
+			return err
+		}
+		releaseRILApply, err := runtimeprofile.BeginRILAuthorityApply()
+		if err != nil {
+			return fmt.Errorf("acquire RIL applied-profile activation lock: %w", err)
+		}
+		defer releaseRILApply()
+		if options.beforeApplyMutation != nil {
+			options.beforeApplyMutation()
+		}
 		if err := refuseUnqualifiedAcceleratorHost(ctx, wd, rawSpec, options); err != nil {
 			return err
 		}
@@ -91,6 +105,12 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 			return err
 		}
 		if err := refuseUnpreparedHostKernelCapabilities(ctx, wd, rawSpec, options); err != nil {
+			return err
+		}
+	}
+	// Inspection can observe fresh facts without replacing the held Inventory.
+	if persistPath != "" && !options.inventoryReadOnly {
+		if err := persistInventoryDocument(persistPath, inventory); err != nil {
 			return err
 		}
 	}
@@ -371,3 +391,37 @@ func (g architectureV2ExecutionGate) preflightV2(wd string, rawSpec []byte, mode
 		})
 	})
 }
+
+// The read-only authority is independent of Apply's journal and node custody.
+// The runtime authority subsequently seals the plan itself for authorization.
+func (g architectureV2ExecutionGate) admitApplyCandidate(spec, inventory []byte) error {
+	if g.newApplyAuthority == nil {
+		return nil // An already bound authority handles resolution for this gate.
+	}
+	authority, err := g.newAuthority()
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(inventory)) == 0 {
+		if service, ok := authority.(*architecturev2.Service); ok {
+			if _, err := service.ValidateCandidate(architecturev2.ResolveInput{StackSpec: spec}); err != nil {
+				if len(architecturev2.CandidateIssues(err)) != 0 {
+					return &applyCandidateRejection{err}
+				}
+				return err
+			}
+			return nil
+		}
+	}
+	if _, err := authority.ResolveCurrent(architecturev2.ResolveInput{StackSpec: spec, Inventory: inventory}); err != nil {
+		if len(architecturev2.CandidateIssues(err)) != 0 {
+			return &applyCandidateRejection{err}
+		}
+		return err
+	}
+	return nil
+}
+
+type applyCandidateRejection struct{ error }
+
+func (e *applyCandidateRejection) Unwrap() error { return e.error }

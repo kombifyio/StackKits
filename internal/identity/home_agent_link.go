@@ -212,8 +212,9 @@ func prepareHomeAgentLink(root string, request HomeAgentLinkRequest, accounts Ho
 		return HomeAgentLink{}, ErrHomeAgentLinkRefused
 	}
 	// The link is for this node only: its server is the server of this
-	// node's own Guard enrollment, never one a request names.
-	enrollment, err := guardenrollment.Read()
+	// node's own Guard enrollment (or the root-owned pinned identity under
+	// the authenticated split executor), never one a request names.
+	enrollment, err := guardenrollment.ReadAgentLink()
 	if err != nil || enrollment.ServerID != request.ServerID {
 		return HomeAgentLink{}, ErrHomeAgentLinkRefused
 	}
@@ -322,9 +323,13 @@ func resolveHomeAgentSubjects(request HomeAgentLinkRequest, accounts HomeAgentAc
 }
 
 // HomeAgentLinkPinned reports whether the request asks for exactly the link
-// already pinned (same key, server, tenant and resolved subjects), so a
-// repeated dispatch changes nothing.
+// already pinned for this node's own Guard identity (same key, server, tenant
+// and resolved subjects), so a repeated dispatch changes nothing.
 func HomeAgentLinkPinned(root string, request HomeAgentLinkRequest, accounts HomeAgentAccounts) bool {
+	enrollment, err := guardenrollment.ReadAgentLink()
+	if err != nil || enrollment.ServerID != request.ServerID {
+		return false
+	}
 	prior, err := LoadHomeAgentLink(root)
 	if err != nil || accounts.Resolve == nil || prior.Key != request.AgentEnvelope || prior.ServerID != request.ServerID || prior.TenantID != request.TenantID {
 		return false

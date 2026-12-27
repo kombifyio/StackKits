@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +12,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var validateAll bool
+var (
+	validateAll  bool
+	validateJSON bool
+)
 
 var validateCmd = &cobra.Command{
 	Use:         "validate [file]",
@@ -29,6 +33,9 @@ This command validates:
   # Validate another StackSpec file before replacing stack-spec.yaml with it
   stackkit validate candidate-stack-spec.yaml
 
+  # Emit the typed validation result as machine-readable JSON
+  stackkit validate --json
+
   # Also validate CUE schemas in the working directory
   stackkit validate --all`,
 	Args: cobra.MaximumNArgs(1),
@@ -37,6 +44,7 @@ This command validates:
 
 func init() {
 	validateCmd.Flags().BoolVar(&validateAll, "all", false, "Validate all configuration files")
+	validateCmd.Flags().BoolVar(&validateJSON, "json", false, "Emit the typed validation result as machine-readable JSON")
 }
 
 func runValidate(cmd *cobra.Command, args []string) error {
@@ -48,47 +56,76 @@ func runValidate(cmd *cobra.Command, args []string) error {
 		targetFile = args[0]
 	}
 	if err := requireNativeV2StackSpec(wd, targetFile, architectureV2Validate); err != nil {
-		return err
+		return machineAwareCommandError(cmd, err)
 	}
 
-	v2Handled, v2Err := validateArchitectureV2Spec(wd, targetFile)
+	validation, v2Handled, v2Err := validateArchitectureV2Spec(wd, targetFile)
 	if v2Handled {
 		if v2Err != nil {
-			return v2Err
+			return machineAwareCommandError(cmd, v2Err)
 		}
 		if validateAll && validateCUESchemas(validator, wd) {
-			return fmt.Errorf("validation failed")
+			return machineAwareCommandError(cmd, fmt.Errorf("validation failed"))
+		}
+		if validateJSON {
+			return writeCommandResult(cmd, cmd.CommandPath(), validation)
 		}
 		fmt.Println()
 		printSuccess("All validations passed!")
 		return nil
 	}
 
-	return unclassifiedStackSpecError(wd, targetFile, architectureV2Validate)
+	return machineAwareCommandError(cmd, unclassifiedStackSpecError(wd, targetFile, architectureV2Validate))
 }
 
-func validateArchitectureV2Spec(wd, targetFile string) (bool, error) {
+func validateArchitectureV2Spec(wd, targetFile string) (architecturev2.CandidateValidation, bool, error) {
 	rawSpec, sourceVersion, handled, err := classifyArchitectureV2ExecutionSpec(wd, targetFile)
-	if err != nil || !handled {
-		return handled, err
+	if !handled {
+		return architecturev2.CandidateValidation{}, false, err
 	}
 	gate := newArchitectureV2ExecutionGate()
-	if sourceVersion == stackspecmigration.SourceVersionV1 {
-
-		return true, gate.rejectV1Execution(rawSpec, architectureV2Validate)
+	if err != nil {
+		if len(rawSpec) > 0 {
+			if authority, authErr := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version)); authErr == nil {
+				if _, candErr := authority.ValidateCandidate(architecturev2.ResolveInput{StackSpec: rawSpec}); candErr != nil {
+					if len(architecturev2.CandidateIssues(candErr)) != 0 {
+						return architecturev2.CandidateValidation{}, true, &applyCandidateRejection{candErr}
+					}
+					return architecturev2.CandidateValidation{}, true, candErr
+				}
+			}
+		}
+		return architecturev2.CandidateValidation{}, true, err
 	}
-	// Validation is desired-intent evidence. Target inventory is resolved by
-	// prepare/generate, not replaced with an empty document here.
+	if sourceVersion == stackspecmigration.SourceVersionV1 {
+		v1Err := gate.rejectV1Execution(rawSpec, architectureV2Validate)
+		if len(architecturev2.CandidateIssues(v1Err)) != 0 {
+			return architecturev2.CandidateValidation{}, true, &applyCandidateRejection{v1Err}
+		}
+		return architecturev2.CandidateValidation{}, true, v1Err
+	}
+	inventory, inventoryPath, err := locateArchitectureV2Inventory(wd, "")
+	if err != nil {
+		return architecturev2.CandidateValidation{}, true, err
+	}
+	if inventoryPath != "" && len(bytes.TrimSpace(inventory)) == 0 {
+		return architecturev2.CandidateValidation{}, true, fmt.Errorf("architecture v2 Inventory %s is empty", inventoryPath)
+	}
 	authority, err := architecturev2.NewEmbeddedService(architecturev2.StackKitsV2Contract(version))
 	if err != nil {
-		return true, err
+		return architecturev2.CandidateValidation{}, true, err
 	}
-	result, err := authority.ValidateStackSpec(rawSpec)
+	result, err := authority.ValidateCandidate(architecturev2.ResolveInput{StackSpec: rawSpec, Inventory: inventory})
 	if err != nil {
-		return true, err
+		if len(architecturev2.CandidateIssues(err)) != 0 {
+			return architecturev2.CandidateValidation{}, true, &applyCandidateRejection{err}
+		}
+		return architecturev2.CandidateValidation{}, true, err
 	}
-	printSuccess("StackSpec v2 is valid (spec %s)", result.SpecHash)
-	return true, nil
+	if !validateJSON {
+		printSuccess("StackSpec v2 is valid (spec %s)", result.NormalizedIntentHash)
+	}
+	return result, true, nil
 }
 
 // validateCUESchemas validates all CUE files in the working directory. Returns true if errors were found.

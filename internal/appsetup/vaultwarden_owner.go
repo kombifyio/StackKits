@@ -42,6 +42,9 @@ type VaultwardenOwnerRequest struct {
 	// set, an account of the same subject under another address is found before
 	// anybody is invited, and a link at an earlier issuer is released.
 	SSOIdentifier string
+	// ReconcileInvitation fences the invitation effect around exact owner
+	// readback. The observer returns an empty account ID only when absent.
+	ReconcileInvitation func(context.Context, func(context.Context) (string, error), func(context.Context) error) error
 }
 
 // VaultwardenOwnerResult is a secret-free observation of the administrator
@@ -155,60 +158,73 @@ func BootstrapVaultwardenOwner(
 		return result, errors.New("Vaultwarden owner invitation requires closed public signups without domain exceptions")
 	}
 
-	user, found, err := vaultwardenReadUser(ctx, session, "by-mail/"+email)
-	if err != nil {
-		return result, err
+	if request.ReconcileInvitation == nil {
+		return result, errors.New("Vaultwarden owner invitation requires a setup checkpoint")
 	}
-	atOwnerAddress, elsewhere := found, false
-	links, linkErr := readVaultwardenOwnerLinks(ctx, session, request.SSOIdentifier)
-	if linkErr != nil && !found {
-		// Without the links nobody knows whether the owner has an account under
-		// another address, and an invitation would open a second, empty one.
-		return result, linkErr
-	}
-	if other := links.otherAccount(user.ID); other != "" {
-		if links.accounts[other] == request.SSOIdentifier {
-			slog.Warn("the owner's vault account carries another address than the homelab; single sign-on keeps opening that account and nobody is invited")
-		} else {
-			slog.Warn("the owner's vault account carries another address than the homelab and is linked to an earlier sign-in address; single sign-on opens another, empty account. Open the vault with its email and master password, set its email to the owner's address again (delete an empty account that already holds it first) and run `stackkit apply`")
-		}
-		if !found {
-			if user, found, err = vaultwardenReadUser(ctx, session, other); err != nil {
-				return result, err
-			}
-			if !found {
-				return result, errors.New("Vaultwarden did not return the account linked to the owner's sign-in")
-			}
-			elsewhere = true
-		}
-	}
-	if !found {
-		if err := vaultwardenInviteUser(ctx, session, email); err != nil {
-			if !errors.Is(err, errVaultwardenUserAlreadyExists) {
-				return result, err
-			}
-		}
+	var (
+		user           vaultwardenUserReadback
+		identity       uuid.UUID
+		preparation    string
+		atOwnerAddress bool
+		links          vaultwardenOwnerLinks
+		linkErr        error
+	)
+	observe := func(ctx context.Context) (string, error) {
+		var found bool
 		user, found, err = vaultwardenReadUser(ctx, session, "by-mail/"+email)
 		if err != nil {
-			return result, err
+			return "", err
+		}
+		atOwnerAddress = found
+		links, linkErr = readVaultwardenOwnerLinks(ctx, session, request.SSOIdentifier)
+		if linkErr != nil && !found {
+			// A second account could strand the owner's existing vault.
+			return "", linkErr
+		}
+		if other := links.otherAccount(user.ID); other != "" {
+			if links.accounts[other] == request.SSOIdentifier {
+				slog.Warn("the owner's vault account carries another address than the homelab; single sign-on keeps opening that account and nobody is invited")
+			} else {
+				slog.Warn("the owner's vault account carries another address than the homelab and is linked to an earlier sign-in address; single sign-on opens another, empty account. Open the vault with its email and master password, set its email to the owner's address again (delete an empty account that already holds it first) and run `stackkit apply`")
+			}
+			if !found {
+				user, found, err = vaultwardenReadUser(ctx, session, other)
+				if err != nil {
+					return "", err
+				}
+				if !found {
+					return "", errors.New("Vaultwarden did not return the account linked to the owner's sign-in")
+				}
+			}
 		}
 		if !found {
-			return result, errors.New("Vaultwarden accepted the invitation but did not expose the invited owner in admin readback")
+			return "", nil
 		}
+		if user.UserEnabled == nil || !*user.UserEnabled {
+			return "", errors.New("the requested Vaultwarden owner exists but is disabled")
+		}
+		identity, err = uuid.Parse(strings.TrimSpace(user.ID))
+		if err != nil || identity == uuid.Nil || user.Status == nil {
+			return "", errors.New("Vaultwarden owner readback omitted the bounded identity state")
+		}
+		if atOwnerAddress && user.Email != nil && !strings.EqualFold(strings.TrimSpace(*user.Email), email) {
+			return "", errors.New("Vaultwarden owner readback differs from the requested owner")
+		}
+		preparation, err = vaultwardenPreparation(*user.Status)
+		return identity.String(), err
 	}
-	if user.UserEnabled == nil || !*user.UserEnabled {
-		return result, errors.New("the requested Vaultwarden owner exists but is disabled")
+	invite := func(ctx context.Context) error {
+		err := vaultwardenInviteUser(ctx, session, email)
+		if errors.Is(err, errVaultwardenUserAlreadyExists) {
+			return nil
+		}
+		return err
 	}
-	identity, err := uuid.Parse(strings.TrimSpace(user.ID))
-	if err != nil || identity == uuid.Nil || user.Status == nil {
-		return result, errors.New("Vaultwarden owner readback omitted the bounded identity state")
-	}
-	if !elsewhere && user.Email != nil && !strings.EqualFold(strings.TrimSpace(*user.Email), email) {
-		return result, errors.New("Vaultwarden owner readback differs from the requested owner")
-	}
-	preparation, err := vaultwardenPreparation(*user.Status)
-	if err != nil {
+	if err := request.ReconcileInvitation(ctx, observe, invite); err != nil {
 		return result, err
+	}
+	if identity == uuid.Nil || user.UserEnabled == nil || !*user.UserEnabled {
+		return result, errors.New("Vaultwarden owner invitation completed without verified owner identity")
 	}
 	if linkErr == nil && atOwnerAddress {
 		linkErr = links.releaseMoved(ctx, session, user.ID)
@@ -480,6 +496,16 @@ func (l vaultwardenOwnerLinks) releaseMoved(ctx context.Context, session *vaultw
 	return nil
 }
 
+// VaultwardenInvitationHTTPError is the status returned by the invitation
+// endpoint. The caller uses it to distinguish rejection from uncertain dispatch.
+type VaultwardenInvitationHTTPError struct {
+	Status int
+}
+
+func (err *VaultwardenInvitationHTTPError) Error() string {
+	return fmt.Sprintf("Vaultwarden owner invitation returned HTTP %d", err.Status)
+}
+
 func vaultwardenInviteUser(ctx context.Context, session *vaultwardenAdminSession, email string) error {
 	payload, err := json.Marshal(struct {
 		Email string `json:"email"`
@@ -492,16 +518,13 @@ func vaultwardenInviteUser(ctx context.Context, session *vaultwardenAdminSession
 		return errors.New("Vaultwarden owner invitation request failed")
 	}
 	defer resp.Body.Close()
-	if err := discardVaultwardenBody(resp.Body); err != nil {
-		return err
-	}
 	if resp.StatusCode == http.StatusConflict {
 		return errVaultwardenUserAlreadyExists
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("Vaultwarden owner invitation returned HTTP %d", resp.StatusCode)
+		return &VaultwardenInvitationHTTPError{Status: resp.StatusCode}
 	}
-	return nil
+	return discardVaultwardenBody(resp.Body)
 }
 
 func (s *vaultwardenAdminSession) request(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {

@@ -39,7 +39,7 @@ func commandRequestsMachineOutput(cmd *cobra.Command) bool {
 		return true
 	}
 	for current := cmd; current != nil; current = current.Parent() {
-		for _, name := range []string{"json", "jsonl", "terminal-evidence-json"} {
+		for _, name := range []string{"json", "jsonl", "terminal-evidence-json", "candidate-result"} {
 			flag := current.Flags().Lookup(name)
 			if flag == nil {
 				flag = current.PersistentFlags().Lookup(name)
@@ -53,7 +53,7 @@ func commandRequestsMachineOutput(cmd *cobra.Command) bool {
 }
 
 func humanOutputSuppressed() bool {
-	return machineOutputCommandActive || applyJSON || statusJSON || verifyJSON || logsJSON || logsJSONL || removeTerminalEvidenceJSON || prepareJSON
+	return machineOutputCommandActive || applyJSON || statusJSON || verifyJSON || logsJSON || logsJSONL || removeTerminalEvidenceJSON || prepareJSON || validateJSON
 }
 
 func machineCommandFailureStatus(err error) string {
@@ -188,7 +188,15 @@ func writeMachineCommandFailure(cmd *cobra.Command, err error, guidance ...strin
 		return err
 	}
 	status, detail := commandFailureDetail(cmd, err, guidance...)
-	if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), status, detail); writeErr != nil {
+	var data any = detail
+	var rejected *applyCandidateRejection
+	if errors.As(err, &rejected) {
+		data = struct {
+			actionableerror.Contract
+			Candidate architecturev2.CandidateValidation `json:"candidate_validation"`
+		}{detail, architecturev2.CandidateValidation{Errors: architecturev2.CandidateIssues(rejected)}}
+	}
+	if writeErr := writeCommandResultStatus(cmd, cmd.CommandPath(), status, data); writeErr != nil {
 		return errors.Join(err, fmt.Errorf("write machine-readable command failure: %w", writeErr))
 	}
 	return err

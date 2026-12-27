@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 	"github.com/kombifyio/stackkits/contracts/runtimeexecutor"
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/architecturev2renderer"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
@@ -33,19 +34,20 @@ const (
 )
 
 type architectureV2ExecutionCLIOptions struct {
-	inventoryPath     string
-	planPath          string
-	manifestPath      string
-	stackSpecData     []byte
-	inventoryData     []byte
-	receiptPath       string
-	expectedPlanHash  string
-	localSiteRef      string
-	localNodeRef      string
-	localChannelRef   string
-	outputRoot        string
-	context           context.Context
-	inventoryReadOnly bool
+	inventoryPath       string
+	planPath            string
+	manifestPath        string
+	stackSpecData       []byte
+	inventoryData       []byte
+	receiptPath         string
+	expectedPlanHash    string
+	localSiteRef        string
+	localNodeRef        string
+	localChannelRef     string
+	outputRoot          string
+	context             context.Context
+	inventoryReadOnly   bool
+	beforeApplyMutation func()
 
 	// keepStoredSpec generates exactly the stored setup. An application
 	// transfer binds its admitted candidate to the generated plan; the next
@@ -68,6 +70,7 @@ type architectureV2ExecutionCLIOptions struct {
 	appliedAuthoritySink   func(nativeV2AppliedAuthority)
 	requestedSpecPath      string
 	afterApply             func(func() error)
+	applyLedgerSink        func(applyledger.Ledger)
 	verifySink             func(architectureV2VerifyReport) error
 	verifyOffline          bool
 	httpProbe              bool
@@ -165,8 +168,11 @@ func (g architectureV2ExecutionGate) preflight(wd, requestedSpecPath string, mod
 		return handled, err
 	}
 	if sourceVersion == stackspecmigration.SourceVersionV1 {
-
-		return true, g.rejectV1Execution(rawSpec, mode)
+		v1Err := g.rejectV1Execution(rawSpec, mode)
+		if mode == architectureV2Apply && len(architecturev2.CandidateIssues(v1Err)) != 0 {
+			return true, &applyCandidateRejection{v1Err}
+		}
+		return true, v1Err
 	}
 	return true, g.preflightV2(wd, rawSpec, mode, options)
 }

@@ -15,10 +15,11 @@ const immichOwnerSessionCleanupTimeout = 5 * time.Second
 // the caller. The password is used only for the bounded bootstrap requests and
 // is never copied into setup evidence.
 type ImmichOwnerRequest struct {
-	Email              string
-	Password           string
-	DisplayName        string
-	CompleteOnboarding bool
+	Email                string
+	Password             string
+	DisplayName          string
+	CompleteOnboarding   bool
+	RequireExistingAdmin bool
 }
 
 type ImmichOwnerResult struct {
@@ -104,6 +105,9 @@ func BootstrapImmichOwner(
 		)
 	}
 	if !initialConfig.IsInitialized {
+		if request.RequireExistingAdmin {
+			return ImmichOwnerResult{}, skerrors.NewDependencyError("immich_owner_unverified", "Immich owner disappeared after checkpoint verification")
+		}
 		if err := ImmichRequest(ctx, client, baseURL, http.MethodPost, "/api/auth/admin-sign-up", map[string]string{
 			"email":    email,
 			"password": password,

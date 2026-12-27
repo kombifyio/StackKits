@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
 	"github.com/kombifyio/stackkits/internal/architecturev2"
@@ -33,6 +34,8 @@ type nativeV2AppliedAuthority struct {
 	Lineage                                           backuplifecycle.AuthorityLineage
 	AppliedWorkloads                                  []architecturev2.AppliedWorkloadIdentity
 	AppliedRequestDigest                              string
+	AppliedAt                                         time.Time
+	ApplyObservations                                 architecturev2.ApplyObservationSummary
 }
 
 type nativeV2InspectionOptions struct {
@@ -244,7 +247,7 @@ func inspectNativeV2Authority(ctx context.Context, workspace, requestedSpec stri
 		},
 		Manifest: manifest, Receipt: receipt, Owner: owner,
 		AppliedWorkloads:     verifiedApply.Summary().AppliedWorkloads,
-		AppliedRequestDigest: verifiedApply.Summary().AppliedRequestDigest,
+		AppliedRequestDigest: verifiedApply.Summary().AppliedRequestDigest, AppliedAt: verifiedApply.Summary().AppliedAt, ApplyObservations: verifiedApply.ObservationSummary(),
 	}, nil
 }
 
@@ -316,7 +319,7 @@ func buildNativeV2AppliedAuthorityFromConvergedApply(
 		},
 		Manifest: manifest, Receipt: receipt, Owner: owner,
 		AppliedWorkloads:     verifiedApply.Summary().AppliedWorkloads,
-		AppliedRequestDigest: verifiedApply.Summary().AppliedRequestDigest,
+		AppliedRequestDigest: verifiedApply.Summary().AppliedRequestDigest, AppliedAt: verifiedApply.Summary().AppliedAt, ApplyObservations: verifiedApply.ObservationSummary(),
 	}, nil
 }
 

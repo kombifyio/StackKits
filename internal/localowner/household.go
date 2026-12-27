@@ -35,6 +35,10 @@ type HouseholdUserSpec struct {
 	DisplayName string
 	// Access defaults to every app, as before per-app grants.
 	Access HouseholdAppAccess
+	// ApproveExpiredReissue explicitly authorizes invalidating and reissuing a
+	// prior expired household invitation. Without it, reissuing an expired
+	// invitation fails closed.
+	ApproveExpiredReissue bool
 }
 
 // AddHouseholdUser creates a non-admin PocketID subject in the household
@@ -86,6 +90,25 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 			existing[0].Email != email || effectiveDisplayName(existing[0]) != displayName {
 			return HouseholdUser{}, errors.New("localowner: household username already exists")
 		}
+		credentials, credentialErr := client.ListUserWebAuthnCredentials(ctx, existing[0].ID)
+		if credentialErr != nil {
+			return HouseholdUser{}, errors.New("localowner: household passkey readback failed")
+		}
+		status := "pending"
+		active, migrated, err := s.passkeyActive(existing[0].ID, credentials)
+		if err != nil {
+			return HouseholdUser{}, err
+		}
+		if active {
+			status = "active"
+		}
+		if status == "pending" {
+			// Check expired-invitation approval before mutating any grant or
+			// issuing a replacement link so an unapproved retry changes nothing.
+			if err := s.requireExpiredHouseholdApproval(existing[0].ID, spec.ApproveExpiredReissue); err != nil {
+				return HouseholdUser{}, err
+			}
+		}
 		effectiveAccess := householdAccessOf(existing[0])
 		if access.Scoped {
 			if err := s.applyHouseholdAccess(ctx, client, existing[0], access); err != nil {
@@ -98,27 +121,18 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 		if err := s.ensureConfiguredImmichUserClaims(ctx, client); err != nil {
 			return HouseholdUser{}, err
 		}
-		credentials, credentialErr := client.ListUserWebAuthnCredentials(ctx, existing[0].ID)
-		if credentialErr != nil {
-			return HouseholdUser{}, errors.New("localowner: household passkey readback failed")
-		}
-		status := "pending"
-		active, migrated, err := s.passkeyActive(existing[0].ID, credentials)
-		if err != nil {
-			return HouseholdUser{}, err
-		}
-		if active {
-			status = "active"
-		} else if migrated {
-			return s.ActivateHouseholdUser(ctx, username)
-		}
 		user := HouseholdUser{Subject: existing[0].ID, Username: username, Email: email, DisplayName: displayName, Status: status, Access: effectiveAccess}
 		if status == "pending" {
 			// A member who never enrolled a passkey gets a fresh one-time setup
-			// link on a re-sent invite, exactly like the first one: an earlier
-			// link may never have reached them (the caller gave up before the
-			// answer), and without one the member could never sign in.
-			token, err := s.issueHouseholdActivation(ctx, client, existing[0].ID)
+			// link on a re-sent invite, retiring the prior link first. Reissuing
+			// an expired invitation requires explicit approval and prior
+			// invalidation.
+			if migrated {
+				if err := s.beginDomainReenrollment(ctx, client, existing[0].ID); err != nil {
+					return HouseholdUser{}, err
+				}
+			}
+			link, err := s.issueHouseholdActivation(ctx, client, existing[0].ID, spec.ApproveExpiredReissue)
 			if err != nil {
 				return HouseholdUser{}, err
 			}
@@ -126,8 +140,8 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 			if err != nil {
 				return HouseholdUser{}, err
 			}
-			user.ExpiresAt = s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
-			user.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), token)
+			user.ExpiresAt = link.ExpiresAt
+			user.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
 		}
 		return user, nil
 	}
@@ -167,7 +181,7 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 	if err := s.beginDomainReenrollment(ctx, client, created.ID); err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := s.issueHouseholdActivation(ctx, client, created.ID)
+	link, err := s.issueHouseholdActivation(ctx, client, created.ID, false)
 	if err != nil {
 		return HouseholdUser{}, err
 	}
@@ -175,11 +189,10 @@ func (s *Service) AddHouseholdUser(ctx context.Context, spec HouseholdUserSpec) 
 	if err != nil {
 		return HouseholdUser{}, err
 	}
-	expiresAt := s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
 	return HouseholdUser{
 		Subject: readback.ID, Username: readback.Username, Email: readback.Email, DisplayName: effectiveDisplayName(*readback),
-		Status: "pending", ExpiresAt: expiresAt, Access: access,
-		SetupURL: pocketid.ActivationURL(address.PocketIDOrigin(), token),
+		Status: "pending", ExpiresAt: link.ExpiresAt, Access: access,
+		SetupURL: pocketid.ActivationURL(address.PocketIDOrigin(), link.Token),
 	}, nil
 }
 
@@ -314,7 +327,7 @@ func slicesContainsName(groups []pocketid.UserGroup, name string) bool {
 // re-admits one a restored Authority suspended (SuspendRestoredAccounts).
 // It preserves memberships and data and refuses owner/admin identity changes.
 func (s *Service) ActivateHouseholdUser(ctx context.Context, username string) (HouseholdUser, error) {
-	return s.activateHouseholdUser(ctx, username, false)
+	return s.ActivateHouseholdUserWithApproval(ctx, username, false, false)
 }
 
 // ResetHouseholdPasskey is the Owner's passkey reset for a member who lost
@@ -324,10 +337,11 @@ func (s *Service) ActivateHouseholdUser(ctx context.Context, username string) (H
 // accounts are not household members and are refused here; the Owner
 // recovers with the recovery code (stackkit break-glass redeem).
 func (s *Service) ResetHouseholdPasskey(ctx context.Context, username string) (HouseholdUser, error) {
-	return s.activateHouseholdUser(ctx, username, true)
+	return s.ActivateHouseholdUserWithApproval(ctx, username, true, false)
 }
 
-func (s *Service) activateHouseholdUser(ctx context.Context, username string, reset bool) (HouseholdUser, error) {
+// ActivateHouseholdUserWithApproval carries separate approval for an expired link.
+func (s *Service) ActivateHouseholdUserWithApproval(ctx context.Context, username string, reset, approveExpired bool) (HouseholdUser, error) {
 	owner, client, err := s.ready(ctx)
 	if err != nil {
 		return HouseholdUser{}, err
@@ -349,13 +363,6 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if binding, bindErr := localevidence.LoadOwnerRuntimeBinding(s.workspaceRoot); bindErr == nil && binding.PocketIDSubject == user.ID {
 		return HouseholdUser{}, errors.New("localowner: household activation requires a non-owner household subject")
 	}
-	if user.Disabled {
-		enabled, err := client.EnableUser(ctx, user.ID)
-		if err != nil || enabled == nil || enabled.Disabled || !manageableHouseholdMember(*enabled) {
-			return HouseholdUser{}, errors.New("localowner: the suspended household account could not be re-admitted")
-		}
-		user = *enabled
-	}
 	credentials, err := client.ListUserWebAuthnCredentials(ctx, user.ID)
 	if err != nil {
 		return HouseholdUser{}, err
@@ -364,6 +371,18 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if err != nil {
 		return HouseholdUser{}, err
 	}
+	if !active || reset {
+		if err := s.requireExpiredHouseholdApproval(user.ID, approveExpired); err != nil {
+			return HouseholdUser{}, err
+		}
+	}
+	if user.Disabled {
+		enabled, err := client.EnableUser(ctx, user.ID)
+		if err != nil || enabled == nil || enabled.Disabled || !manageableHouseholdMember(*enabled) {
+			return HouseholdUser{}, errors.New("localowner: the suspended household account could not be re-admitted")
+		}
+		user = *enabled
+	}
 	result := HouseholdUser{Subject: user.ID, Username: user.Username, Email: user.Email, DisplayName: effectiveDisplayName(user), Status: "active", Access: householdAccessOf(user)}
 	if active && !reset {
 		return result, nil
@@ -371,7 +390,7 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 	if err := s.beginDomainReenrollment(ctx, client, user.ID); err != nil {
 		return HouseholdUser{}, err
 	}
-	token, err := s.issueHouseholdActivation(ctx, client, user.ID)
+	link, err := s.issueHouseholdActivation(ctx, client, user.ID, approveExpired)
 	if err != nil {
 		return HouseholdUser{}, err
 	}
@@ -380,7 +399,7 @@ func (s *Service) activateHouseholdUser(ctx context.Context, username string, re
 		return HouseholdUser{}, err
 	}
 	result.Status = "pending"
-	result.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), token)
-	result.ExpiresAt = s.now().UTC().Add(ownerEnrollmentTTL).Truncate(time.Second)
+	result.SetupURL = pocketid.ActivationURL(address.PocketIDOrigin(), link.Token)
+	result.ExpiresAt = link.ExpiresAt
 	return result, nil
 }

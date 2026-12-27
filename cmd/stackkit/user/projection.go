@@ -36,8 +36,9 @@ func newProjectionCommand(api householdAPI) *cobra.Command {
 			apps, _ := cmd.Flags().GetStringArray("app")
 			all, _ := cmd.Flags().GetBool("all")
 			none, _ := cmd.Flags().GetBool("none")
+			approveExpired, _ := cmd.Flags().GetBool(approveExpiredReissueFlag)
 			if action == "remove" {
-				if email != "" || name != "" || len(apps) > 0 || all || none {
+				if email != "" || name != "" || len(apps) > 0 || all || none || approveExpired {
 					return errors.New("household removal carries no profile or app grants")
 				}
 			} else {
@@ -54,7 +55,7 @@ func newProjectionCommand(api householdAPI) *cobra.Command {
 			member, err := projector.ProjectHouseholdUser(cmd.Context(), localowner.HouseholdProjection{
 				Key: key, Revision: revision, Action: action,
 				User: localowner.HouseholdUserSpec{Username: strings.TrimSpace(args[0]), Email: email, DisplayName: name,
-					Access: localowner.HouseholdAppAccess{Scoped: action == "add" && !all, Apps: apps}},
+					Access: localowner.HouseholdAppAccess{Scoped: action == "add" && !all, Apps: apps}, ApproveExpiredReissue: approveExpired},
 			})
 			if err != nil {
 				return err
@@ -70,6 +71,7 @@ func newProjectionCommand(api householdAPI) *cobra.Command {
 	command.Flags().StringArray("app", nil, "App this member may sign into (repeatable)")
 	command.Flags().Bool("all", false, "Allow every app")
 	command.Flags().Bool("none", false, "Allow no app")
+	command.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)
 	command.Flags().Bool("owner-approve", false, "Approve the exact household identity projection")
 	return command
 }

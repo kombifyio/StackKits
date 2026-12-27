@@ -119,24 +119,24 @@ func newNetworkWatchStatusCommand() *cobra.Command {
 // runAutomaticNetworkWatch enables the watcher after a converged Apply so a
 // server carried to another network recovers by itself. Like the other
 // post-Apply conveniences it never fails Apply and prints at most one line.
-func runAutomaticNetworkWatch(ctx context.Context, wd string) {
+func runAutomaticNetworkWatch(ctx context.Context, wd string) error {
 	if strings.TrimSpace(lifecycleJoinOperation) != "" {
-		return
+		return nil
 	}
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(networkWatchEnv))) {
 	case "off", "0", "false", "no":
-		return
+		return nil
 	}
 	if runtime.GOOS != "linux" || os.Geteuid() != 0 || netmove.WatchOptedOut(wd) {
-		return
+		return nil
 	}
 	installer := netmove.DefaultWatchInstaller()
 	if !installer.WatchSupported() || architectureV2WorkspaceIsMember(wd) {
-		return
+		return nil
 	}
 	cfg, err := networkWatchConfig(wd)
 	if err != nil || strings.HasSuffix(cfg.Binary, ".test") {
-		return // a test binary must never become a system service
+		return nil // a test binary must never become a system service
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -144,9 +144,10 @@ func runAutomaticNetworkWatch(ctx context.Context, wd string) {
 	changed, err := installer.Enable(ctx, cfg)
 	if err != nil {
 		printWarning("network watcher was not enabled: %v; run `stackkit network watch enable`", err)
-		return
+		return err
 	}
 	if changed {
 		printInfo("Network watcher enabled: this server re-binds itself after moving to another network (opt out: %s=off).", networkWatchEnv)
 	}
+	return nil
 }

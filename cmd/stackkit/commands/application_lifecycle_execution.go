@@ -177,6 +177,16 @@ func succeedArchitectureV2ApplicationLifecycles(
 	evidence []applicationlifecycle.Evidence,
 	now time.Time,
 ) error {
+	return completeArchitectureV2ApplicationLifecycles(workspace, runs, applicationlifecycle.TransitionRequest{
+		Status: applicationlifecycle.StatusSucceeded, Evidence: evidence, Now: now,
+	})
+}
+
+func completeArchitectureV2ApplicationLifecycles(
+	workspace string,
+	runs []architectureV2ApplicationLifecycleRun,
+	request applicationlifecycle.TransitionRequest,
+) error {
 	store := applicationlifecycle.Store{Workspace: workspace}
 	var transitionErr error
 	for _, run := range runs {
@@ -187,16 +197,14 @@ func succeedArchitectureV2ApplicationLifecycles(
 		}
 		operation := applicationLifecycleOperation(state, run.OperationID)
 		if operation != nil && (operation.Status == applicationlifecycle.StatusSucceeded || operation.Status == applicationlifecycle.StatusRecovered) {
-			if applicationLifecycleEvidenceEqual(operation.Evidence, evidence) {
+			if operation.DataDeleted == request.DataDeleted && applicationLifecycleEvidenceEqual(operation.Evidence, request.Evidence) {
 				continue
 			}
 			transitionErr = errors.Join(transitionErr, fmt.Errorf("application lifecycle for workload %q is terminal with different evidence", run.Contract.WorkloadRef))
 			continue
 		}
-		if _, err := store.Transition(run.Contract, applicationlifecycle.TransitionRequest{
-			ID: run.OperationID, Status: applicationlifecycle.StatusSucceeded,
-			Evidence: append([]applicationlifecycle.Evidence(nil), evidence...), Now: now,
-		}); err != nil {
+		request.ID = run.OperationID
+		if _, err := store.Transition(run.Contract, request); err != nil {
 			transitionErr = errors.Join(transitionErr, fmt.Errorf(
 				"complete application lifecycle for workload %q: %w", run.Contract.WorkloadRef, err,
 			))

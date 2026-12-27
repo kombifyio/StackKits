@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/appsetup"
 	"github.com/kombifyio/stackkits/internal/backupcustody"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
+	"github.com/kombifyio/stackkits/internal/engine"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/localevidence"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
@@ -38,14 +40,19 @@ const (
 	automaticOwnerSetupLockPoll = 5 * time.Second
 )
 
-// Outcomes of the automatic owner setup (Tier 2) of one workload.
+// Outcomes of the automatic owner setup (Tier 2) of one workload or target.
 const (
-	automaticSetupSucceeded           = "succeeded"
-	automaticSetupFailed              = "failed"
-	automaticSetupBootstrapDegraded   = applicationlifecycle.StatusBootstrapDegraded
-	automaticSetupSkippedCleanRollout = applicationlifecycle.StatusSkippedCleanRollout
-	automaticSetupAlreadyDone         = "already-set-up"
-	automaticSetupOwnerRequired       = "owner-input-required"
+	automaticSetupSucceeded               = "succeeded"
+	automaticSetupFailed                  = "failed"
+	automaticSetupBootstrapDegraded       = applicationlifecycle.StatusBootstrapDegraded
+	automaticSetupPersonalizationDegraded = "personalization_degraded"
+	automaticSetupOwnerStopped            = "skipped-owner-stopped"
+	automaticSetupGateUnverified          = "gate-unverified"
+	automaticSetupGateIsolated            = "gate-isolated"
+	automaticSetupRecoveryRequired        = applicationlifecycle.StatusRecoveryRequired
+	automaticSetupSkippedCleanRollout     = applicationlifecycle.StatusSkippedCleanRollout
+	automaticSetupAlreadyDone             = "already-set-up"
+	automaticSetupOwnerRequired           = "owner-input-required"
 )
 
 const cleanRolloutSkipDetail = "bootstrap level clean skipped Tier-2 application setup; application remains private behind Access Gate for its own first-run wizard"
@@ -66,12 +73,18 @@ type automaticOwnerSetupOptions struct {
 	OnlyDegraded   bool
 }
 
-// automaticOwnerSetupOutcome is the secret-free result for one workload.
+// automaticOwnerSetupOutcome is the secret-free result for one global phase,
+// workload, mandatory service gate, or personalization target.
 type automaticOwnerSetupOutcome struct {
-	WorkloadRef    string `json:"workloadRef"`
+	Scope          string `json:"scope,omitempty"`
+	WorkloadRef    string `json:"workloadRef,omitempty"`
+	TargetRef      string `json:"targetRef,omitempty"`
 	ActionRef      string `json:"actionRef,omitempty"`
+	Category       string `json:"category,omitempty"`
 	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
 	Status         string `json:"status"`
+	Isolated       bool   `json:"isolated,omitempty"`
+	ManualRecovery bool   `json:"manualRecovery,omitempty"`
 	Detail         string `json:"detail,omitempty"`
 }
 
@@ -92,8 +105,20 @@ type lifecycleTier1Report struct {
 }
 
 type lifecycleTier2Report struct {
-	Status       string                    `json:"status"`
-	Applications []lifecycleTier2AppReport `json:"applications"`
+	Status       string                       `json:"status"`
+	Global       []lifecycleTier2GlobalReport `json:"global,omitempty"`
+	Applications []lifecycleTier2AppReport    `json:"applications"`
+	Personalize  []lifecycleTier2TargetReport `json:"personalization,omitempty"`
+}
+
+type lifecycleTier2GlobalReport struct {
+	Scope          string `json:"scope"`
+	ActionRef      string `json:"actionRef,omitempty"`
+	Category       string `json:"category,omitempty"`
+	Status         string `json:"status"`
+	ManualRecovery bool   `json:"manualRecovery,omitempty"`
+	Detail         string `json:"detail,omitempty"`
+	RetryAction    string `json:"retryAction,omitempty"`
 }
 
 type lifecycleTier2AppReport struct {
@@ -101,6 +126,18 @@ type lifecycleTier2AppReport struct {
 	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
 	Status         string `json:"status"`
 	Exposure       string `json:"exposure"`
+	Isolated       bool   `json:"isolated,omitempty"`
+	ManualRecovery bool   `json:"manualRecovery,omitempty"`
+	Detail         string `json:"detail,omitempty"`
+	RetryAction    string `json:"retryAction,omitempty"`
+}
+
+type lifecycleTier2TargetReport struct {
+	Target         string `json:"target"`
+	WorkloadRef    string `json:"workloadRef,omitempty"`
+	BootstrapLevel string `json:"bootstrapLevel,omitempty"`
+	Status         string `json:"status"`
+	Detail         string `json:"detail,omitempty"`
 	RetryAction    string `json:"retryAction,omitempty"`
 }
 
@@ -128,41 +165,134 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 	if levels != nil {
 		report.BootstrapLevel = string(levels.Install.Level)
 		report.BootstrapLevelSource = string(levels.Install.Source)
-	} else if isModernCloudMember(workspace) {
-		report.BootstrapLevel = "unresolved"
-	} else if setup, err := newAutomaticOwnerSetup(context.Background(), workspace); err == nil {
-		report.BootstrapLevel = string(setup.levels.Install.Level)
-		report.BootstrapLevelSource = string(setup.levels.Install.Source)
 	} else {
 		report.BootstrapLevel = "unresolved"
 	}
 	apps := make([]lifecycleTier2AppReport, 0, len(outcomes))
-	anyDegraded, allSkipped := false, true
+	var globals []lifecycleTier2GlobalReport
+	var personalizations []lifecycleTier2TargetReport
+	anyDegraded, anyPersonalizationDegraded, anyRecoveryRequired, allSkipped := false, false, false, true
 	for _, outcome := range outcomes {
-		if strings.TrimSpace(outcome.WorkloadRef) == "" {
+		workload := strings.TrimSpace(outcome.WorkloadRef)
+		target := strings.TrimSpace(outcome.TargetRef)
+		isGlobal := strings.EqualFold(strings.TrimSpace(outcome.Scope), "global") || (workload == "" && target == "")
+		if isGlobal {
+			scope := strings.TrimSpace(outcome.Scope)
+			if scope == "" || strings.EqualFold(scope, "global") {
+				scope = "tier2.owner-setup"
+				if outcome.Category == applyledger.PostApplyCategoryPersonalization {
+					scope = "tier2.personalization"
+				} else if outcome.Category == applyledger.PostApplyCategoryMandatoryGate {
+					scope = "tier1.mandatory-gate"
+				}
+			}
+			global := lifecycleTier2GlobalReport{
+				Scope:          scope,
+				ActionRef:      strings.TrimSpace(outcome.ActionRef),
+				Category:       strings.TrimSpace(outcome.Category),
+				Detail:         strings.TrimSpace(outcome.Detail),
+				ManualRecovery: outcome.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired,
+			}
+			switch {
+			case global.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired:
+				allSkipped = false
+				global.Status = automaticSetupRecoveryRequired
+				global.ManualRecovery = true
+				global.RetryAction = "inspect manual recovery state before retrying setup"
+				anyRecoveryRequired = true
+			case outcome.Status == "passed" || outcome.Status == automaticSetupSucceeded || outcome.Status == automaticSetupAlreadyDone:
+				global.Status = "passed"
+			case outcome.Status == automaticSetupPersonalizationDegraded:
+				allSkipped = false
+				global.Status = automaticSetupPersonalizationDegraded
+				global.RetryAction = "stackkit retry-appsetup"
+				anyPersonalizationDegraded = true
+			default:
+				allSkipped = false
+				global.Status = automaticSetupBootstrapDegraded
+				global.RetryAction = "stackkit retry-appsetup"
+				anyDegraded = true
+			}
+			globals = append(globals, global)
 			continue
 		}
+
+		if outcome.Category == applyledger.PostApplyCategoryPersonalization || (workload == "" && target != "") {
+			targetID := target
+			if targetID == "" {
+				targetID = workload
+			}
+			entry := lifecycleTier2TargetReport{
+				Target:         targetID,
+				WorkloadRef:    workload,
+				BootstrapLevel: outcome.BootstrapLevel,
+				Detail:         strings.TrimSpace(outcome.Detail),
+			}
+			if outcome.Status != automaticSetupSkippedCleanRollout {
+				allSkipped = false
+			}
+			switch outcome.Status {
+			case automaticSetupSucceeded, automaticSetupAlreadyDone:
+				entry.Status = "passed"
+			case automaticSetupSkippedCleanRollout:
+				entry.Status = "skipped"
+			case automaticSetupRecoveryRequired:
+				entry.Status = automaticSetupRecoveryRequired
+				entry.RetryAction = "inspect manual recovery state before retrying personalization"
+				anyRecoveryRequired = true
+			default:
+				entry.Status = automaticSetupPersonalizationDegraded
+				entry.RetryAction = "stackkit retry-appsetup"
+				anyPersonalizationDegraded = true
+			}
+			personalizations = append(personalizations, entry)
+			continue
+		}
+
 		app := lifecycleTier2AppReport{
-			Application:    outcome.WorkloadRef,
+			Application:    workload,
 			BootstrapLevel: outcome.BootstrapLevel,
 			Exposure:       "access-gate",
+			Detail:         strings.TrimSpace(outcome.Detail),
 		}
-		ownerSetup := "stackkit setup " + outcome.WorkloadRef + " --owner-approve"
+		ownerSetup := "stackkit setup " + workload + " --owner-approve"
 		if outcome.Status != automaticSetupSkippedCleanRollout {
 			allSkipped = false
 		}
-		switch outcome.Status {
-		case automaticSetupSucceeded, automaticSetupAlreadyDone:
+		switch {
+		case outcome.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired:
+			app.Status = automaticSetupRecoveryRequired
+			app.ManualRecovery = true
+			app.RetryAction = "inspect remote state for " + workload + ", then run stackkit setup " + workload + " --owner-approve --confirm-manual-recovery"
+			anyRecoveryRequired = true
+		case outcome.Isolated || outcome.Status == automaticSetupGateIsolated:
+			app.Status = automaticSetupGateIsolated
+			app.Exposure = "isolated"
+			app.Isolated = true
+			app.RetryAction = "resolve the safety gate, then run stackkit service start " + workload + " --owner-approve and stackkit retry-appsetup " + workload
+			anyDegraded = true
+		case outcome.Status == automaticSetupSucceeded || outcome.Status == automaticSetupAlreadyDone:
 			app.Status = "passed"
-		case automaticSetupSkippedCleanRollout:
+		case outcome.Status == automaticSetupOwnerStopped:
+			app.Status = automaticSetupOwnerStopped
+			app.RetryAction = "start " + workload + " before retrying setup"
+		case outcome.Status == automaticSetupSkippedCleanRollout:
 			app.Status = "setup-pending"
 			app.RetryAction = ownerSetup + " (or raise its bootstrapLevel in the StackSpec, then generate and apply)"
-		case automaticSetupOwnerRequired:
+		case outcome.Status == automaticSetupOwnerRequired:
 			app.Status = "setup-pending"
 			app.RetryAction = ownerSetup
-		case automaticSetupBootstrapDegraded, automaticSetupFailed:
+		case outcome.Status == automaticSetupPersonalizationDegraded:
+			app.Status = automaticSetupPersonalizationDegraded
+			app.RetryAction = "stackkit retry-appsetup " + workload
+			anyPersonalizationDegraded = true
+		case outcome.Status == automaticSetupGateUnverified:
+			app.Status = automaticSetupGateUnverified
+			app.RetryAction = "verify the service safety gate and isolation before continuing setup"
+			anyDegraded = true
+		case outcome.Status == automaticSetupBootstrapDegraded || outcome.Status == automaticSetupFailed:
 			app.Status = automaticSetupBootstrapDegraded
-			app.RetryAction = "stackkit retry-appsetup " + outcome.WorkloadRef
+			app.RetryAction = "stackkit retry-appsetup " + workload
 			anyDegraded = true
 		default:
 			app.Status = "setup-pending"
@@ -171,13 +301,90 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 		apps = append(apps, app)
 	}
 	tier2Status := "passed"
-	if anyDegraded {
+	switch {
+	case anyRecoveryRequired:
+		tier2Status = automaticSetupRecoveryRequired
+	case anyDegraded:
 		tier2Status = automaticSetupBootstrapDegraded
-	} else if (len(apps) > 0 && allSkipped) || (len(apps) == 0 && report.BootstrapLevel == string(stackspecintent.BootstrapLevelClean)) {
+	case anyPersonalizationDegraded:
+		tier2Status = automaticSetupPersonalizationDegraded
+	case (len(apps) > 0 || len(personalizations) > 0) && allSkipped:
+		tier2Status = automaticSetupSkippedCleanRollout
+	case len(apps) == 0 && len(personalizations) == 0 && report.BootstrapLevel == string(stackspecintent.BootstrapLevelClean):
 		tier2Status = automaticSetupSkippedCleanRollout
 	}
-	report.Tier2 = lifecycleTier2Report{Status: tier2Status, Applications: apps}
+	report.Tier2 = lifecycleTier2Report{
+		Status:       tier2Status,
+		Global:       globals,
+		Applications: apps,
+		Personalize:  personalizations,
+	}
 	return report
+}
+
+// applyPostApplyOutcomesToLedger merges global and per-target Tier-2 outcomes
+// into an apply ledger so global start failures without a workload ID, isolated
+// gate failures, personalization degradations, and manual-recovery states are
+// preserved in outcomes.json and never reported as passed.
+func applyPostApplyOutcomesToLedger(ledger applyledger.Ledger, outcomes []automaticOwnerSetupOutcome) applyledger.Ledger {
+	return applyledger.WithPostApplyOutcomes(ledger, mapPostApplyOutcomes(outcomes))
+}
+
+func mapPostApplyOutcomes(outcomes []automaticOwnerSetupOutcome) []applyledger.PostApplyOutcome {
+	mapped := make([]applyledger.PostApplyOutcome, 0, len(outcomes))
+	for _, outcome := range outcomes {
+		category := strings.TrimSpace(outcome.Category)
+		if category == "" {
+			category = applyledger.PostApplyCategoryOwnerSetup
+		}
+		retryAction := ""
+		if !outcome.ManualRecovery && !outcome.Isolated {
+			retryAction = "stackkit retry-appsetup"
+			if workload := strings.TrimSpace(outcome.WorkloadRef); workload != "" {
+				retryAction += " " + workload
+			}
+		}
+		mapped = append(mapped, applyledger.PostApplyOutcome{
+			Scope:          outcome.Scope,
+			WorkloadRef:    outcome.WorkloadRef,
+			TargetRef:      outcome.TargetRef,
+			ActionRef:      outcome.ActionRef,
+			Category:       category,
+			Status:         outcome.Status,
+			Detail:         outcome.Detail,
+			Isolated:       outcome.Isolated,
+			ManualRecovery: outcome.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired,
+			RetryAction:    retryAction,
+		})
+	}
+	return mapped
+}
+
+// outcomesFromPersonalization maps Tier-2b engine.PersonalizationRunner
+// outcomes onto automaticOwnerSetupOutcome while keeping optional
+// personalization distinct from mandatory Core rollout.
+func outcomesFromPersonalization(level stackspecintent.BootstrapLevel, results []engine.PersonalizationOutcome) []automaticOwnerSetupOutcome {
+	outcomes := make([]automaticOwnerSetupOutcome, 0, len(results))
+	for _, item := range results {
+		outcome := automaticOwnerSetupOutcome{
+			Scope:          "target",
+			TargetRef:      item.AdapterID,
+			ActionRef:      item.AdapterID,
+			Category:       applyledger.PostApplyCategoryPersonalization,
+			BootstrapLevel: string(level),
+			Detail:         item.Error,
+		}
+		switch item.Status {
+		case engine.PersonalizationApplied, engine.PersonalizationCleanedUp:
+			outcome.Status = automaticSetupSucceeded
+		case engine.PersonalizationSkipped:
+			outcome.Status = automaticSetupSkippedCleanRollout
+		default:
+			outcome.Status = automaticSetupPersonalizationDegraded
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	return outcomes
 }
 
 // automaticOwnerSetup realizes Tier-2 optional application personalization
@@ -196,6 +403,7 @@ func buildLifecycleTiersReportWithAuthority(workspace string, outcomes []automat
 // retried via `stackkit retry-appsetup [workload]` or `stackkit setup
 // <workload> --owner-approve`.
 type automaticOwnerSetup struct {
+	authority      nativeV2AppliedAuthority
 	workspace      string
 	owner          localevidence.OwnerProjection
 	contracts      []applicationlifecycle.Contract
@@ -204,6 +412,7 @@ type automaticOwnerSetup struct {
 	levels         stackspecintent.AppliedBootstrapLevels
 	workloadFilter string
 	onlyDegraded   bool
+	recordedRetry  map[string]bool
 	execute        func(ctx context.Context, workload string, options nativeSetupOptions) error
 	// keepFilesSignIn gives the Access Gate the kept owner account of a Files
 	// that an earlier version already set up.
@@ -212,30 +421,13 @@ type automaticOwnerSetup struct {
 	// that is already set up: a restored backup or a failed release can leave a
 	// link single sign-on refuses.
 	keepVaultSignIn func(ctx context.Context) error
-	modernPlan      bool
-}
-
-// runAutomaticOwnerSetup runs Tier-2 application setup after a converged
-// top-level Apply, change-set apply, or Advanced reconcile at the bootstrap
-// levels of the applied ResolvedPlan.
-func runAutomaticOwnerSetup(ctx context.Context, workspace string) []automaticOwnerSetupOutcome {
-	// The Cloud member of a Modern Homelab has no local owner custody and hosts
-	// no secret-bearing applications; owner setup runs on the Home server.
-	if isModernCloudMember(workspace) {
-		return nil
-	}
-	return runAutomaticOwnerSetupWithOptions(ctx, workspace, automaticOwnerSetupOptions{})
-}
-
-// runAutomaticOwnerSetupWithOptions runs Tier-2 application setup with
-// optional workload filters. Tier-2 failures NEVER fail
-// Core/OpenTofu apply: each degraded workload is recorded as
-// `bootstrap_degraded` in applicationlifecycle and stays private behind Access
-// Gate until retried with `stackkit retry-appsetup [workload]` or `stackkit
-// setup <workload> --owner-approve`.
-func runAutomaticOwnerSetupWithOptions(ctx context.Context, workspace string, opts automaticOwnerSetupOptions) []automaticOwnerSetupOutcome {
-	outcomes, _ := runAutomaticOwnerSetupWithAuthority(ctx, workspace, opts, nil)
-	return outcomes
+	// checkMandatoryGate verifies mandatory per-service safety gates before
+	// optional Tier-2 setup runs. A failed gate isolates only that service.
+	checkMandatoryGate func(ctx context.Context, contract applicationlifecycle.Contract) (bool, error)
+	// personalize runs optional Tier-2b personalization adapters after Tier-2a
+	// setup without ever failing healthy Core.
+	personalize func(ctx context.Context, level stackspecintent.BootstrapLevel) []engine.PersonalizationOutcome
+	modernPlan  bool
 }
 
 func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, opts automaticOwnerSetupOptions, preVerified *nativeV2AppliedAuthority) ([]automaticOwnerSetupOutcome, *stackspecintent.AppliedBootstrapLevels) {
@@ -256,13 +448,22 @@ func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, 
 	}
 	if err != nil {
 		rolloutFailure("owner-setup", fmt.Errorf("application owner setup could not start: %w", err))
-		return []automaticOwnerSetupOutcome{{Status: automaticSetupBootstrapDegraded, Detail: err.Error()}}, nil
+		outcomes := []automaticOwnerSetupOutcome{{
+			Scope:    "global",
+			Category: applyledger.PostApplyCategoryOwnerSetup,
+			Status:   automaticSetupBootstrapDegraded,
+			Detail:   err.Error(),
+		}}
+		return outcomes, nil
 	}
-	levels := setup.levels
+	return runAutomaticOwnerSetupInstance(ctx, setup, opts), &setup.levels
+}
+
+func runAutomaticOwnerSetupInstance(ctx context.Context, setup *automaticOwnerSetup, opts automaticOwnerSetupOptions) []automaticOwnerSetupOutcome {
 	setup.workloadFilter = strings.TrimSpace(opts.WorkloadFilter)
 	setup.onlyDegraded = opts.OnlyDegraded
-	if !setup.declared() {
-		return nil, &levels
+	if !setup.declared() && setup.personalize == nil {
+		return nil
 	}
 
 	rolloutEvent("owner-setup", "started", "setting up application owners", map[string]string{
@@ -270,29 +471,68 @@ func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, 
 		"bootstrapLevelSource": string(setup.levels.Install.Source),
 	})
 	outcomes := setup.run(ctx)
-	degraded, skipped := 0, 0
+	degraded, skipped, manualRecovery := 0, 0, 0
 	for _, outcome := range outcomes {
+		targetLabel := outcome.WorkloadRef
+		if targetLabel == "" {
+			targetLabel = outcome.TargetRef
+		}
+		if targetLabel == "" {
+			targetLabel = "global"
+		}
 		attributes := map[string]string{
 			"workloadRef":    outcome.WorkloadRef,
+			"targetRef":      outcome.TargetRef,
 			"actionRef":      outcome.ActionRef,
 			"outcome":        outcome.Status,
 			"bootstrapLevel": outcome.BootstrapLevel,
 		}
 		status := "succeeded"
-		if outcome.Status == automaticSetupSkippedCleanRollout {
+		switch {
+		case outcome.Status == automaticSetupOwnerStopped:
+			status = "skipped"
+		case outcome.Status == automaticSetupSkippedCleanRollout:
 			status = "skipped"
 			skipped++
-		}
-		if outcome.Status == automaticSetupBootstrapDegraded || outcome.Status == automaticSetupFailed {
+		case outcome.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired:
+			status = "degraded"
+			attributes["state"] = automaticSetupRecoveryRequired
+			manualRecovery++
+			printWarning(
+				"%s Tier-2 app setup requires manual recovery (%s): %s; refusing automatic retry to avoid duplicating accounts or grants",
+				targetLabel, automaticSetupRecoveryRequired, outcome.Detail,
+			)
+		case outcome.Isolated || outcome.Status == automaticSetupGateIsolated:
+			status = "degraded"
+			attributes["state"] = automaticSetupGateIsolated
+			degraded++
+			printWarning(
+				"%s failed a mandatory safety gate and has been isolated (%s): %s; Core and other services remain healthy",
+				targetLabel, automaticSetupGateIsolated, outcome.Detail,
+			)
+		case outcome.Status == automaticSetupGateUnverified:
+			status = "degraded"
+			attributes["state"] = automaticSetupGateUnverified
+			degraded++
+			printWarning("%s safety gate failed and isolation could not be verified: %s", targetLabel, outcome.Detail)
+		case outcome.Status == automaticSetupPersonalizationDegraded:
+			status = "degraded"
+			attributes["state"] = automaticSetupPersonalizationDegraded
+			degraded++
+			printWarning(
+				"%s optional personalization degraded (%s): %s; Core remains healthy",
+				targetLabel, automaticSetupPersonalizationDegraded, outcome.Detail,
+			)
+		case outcome.Status == automaticSetupBootstrapDegraded || outcome.Status == automaticSetupFailed:
 			status = "degraded"
 			attributes["state"] = automaticSetupBootstrapDegraded
 			degraded++
 			printWarning(
 				"%s Tier-2 app setup degraded (%s): %s; application remains private behind Access Gate. Retry with `stackkit retry-appsetup %s` or `stackkit setup %s --owner-approve`, or complete its first-run wizard behind Access Gate",
-				outcome.WorkloadRef, automaticSetupBootstrapDegraded, outcome.Detail, outcome.WorkloadRef, outcome.WorkloadRef,
+				targetLabel, automaticSetupBootstrapDegraded, outcome.Detail, targetLabel, targetLabel,
 			)
 		}
-		rolloutEvent("owner-setup.workload", status, outcome.WorkloadRef+" "+outcome.Status, attributes)
+		rolloutEvent("owner-setup.workload", status, targetLabel+" "+outcome.Status, attributes)
 	}
 	if skipped > 0 {
 		printInfo(
@@ -300,7 +540,12 @@ func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, 
 			skipped,
 		)
 	}
-	if degraded > 0 {
+	if manualRecovery > 0 {
+		rolloutEvent("owner-setup", "degraded", fmt.Sprintf("%d application Tier-2 setups require manual recovery; Core/Tier-1 remains healthy", manualRecovery), map[string]string{
+			"state":               automaticSetupRecoveryRequired,
+			"manualRecoveryCount": strconv.Itoa(manualRecovery),
+		})
+	} else if degraded > 0 {
 		rolloutEvent("owner-setup", "degraded", fmt.Sprintf("%d application Tier-2 setups degraded; Core/Tier-1 remains healthy", degraded), map[string]string{
 			"state":         automaticSetupBootstrapDegraded,
 			"degradedCount": strconv.Itoa(degraded),
@@ -310,7 +555,7 @@ func runAutomaticOwnerSetupWithAuthority(ctx context.Context, workspace string, 
 			"bootstrapLevel": string(setup.levels.Install.Level),
 		})
 	}
-	return outcomes, &levels
+	return outcomes
 }
 
 // newAutomaticOwnerSetup reads the APPLIED Plan (signed Apply receipt
@@ -356,8 +601,31 @@ func newAutomaticOwnerSetupFromAuthority(ctx context.Context, workspace string, 
 	}
 	lockWait := automaticOwnerSetupLockWait // of all applications together
 	return &automaticOwnerSetup{
-		workspace: authority.WorkspaceRoot, owner: authority.Owner.PocketID, contracts: contracts, plan: plan,
+		authority: authority, workspace: authority.WorkspaceRoot, owner: authority.Owner.PocketID, contracts: contracts, plan: plan,
 		supports: supports, levels: levels, modernPlan: architectureV2ModernPlan(authority.Plan),
+		checkMandatoryGate: func(ctx context.Context, contract applicationlifecycle.Contract) (bool, error) {
+			return checkAppliedWorkloadGate(ctx, authority, contract.WorkloadRef, &lockWait)
+		},
+		personalize: func(ctx context.Context, _ stackspecintent.BootstrapLevel) []engine.PersonalizationOutcome {
+			var outcomes []engine.PersonalizationOutcome
+			err := waitForNodeWriter(ctx, "personalization", &lockWait, func() error {
+				return withLifecycleMutation(workspace, "setup", func() error {
+					return withArchitectureV2OutputLock(workspace, authority.OutputRoot, func(tx *confinedfs.Transaction, _ *confinedfs.OutputLock) error {
+						ctx, cancel := context.WithTimeout(ctx, automaticOwnerSetupTimeout)
+						defer cancel()
+						if err := verifyNativeV2AppliedAuthorityUnchanged(ctx, tx, authority, nativeV2InspectionOptions{requireApply: true, ownerSetup: true}); err != nil {
+							return err
+						}
+						outcomes = applyTailoredPersonalization(ctx, plan, authority, levels, engine.PersonalizationPaths{})
+						return nil
+					})
+				})
+			})
+			if err != nil {
+				outcomes = append(outcomes, engine.PersonalizationOutcome{AdapterID: "tailored", Status: engine.PersonalizationFailed, Error: err.Error()})
+			}
+			return outcomes
+		},
 		execute: func(ctx context.Context, workload string, options nativeSetupOptions) error {
 			options.automaticPlanBinding = &appliedBinding
 			options.verifiedAuthority = &appliedAuthority
@@ -396,7 +664,7 @@ func newAutomaticOwnerSetupFromAuthority(ctx context.Context, workspace string, 
 				defer cancel()
 				check := func(client *http.Client, baseURL string) error {
 					_, err := inviteVaultOwner(ctx, client, baseURL, authority.WorkspaceRoot, deployment, deployment.Release,
-						vaultOwnerCredentials{Email: authority.Owner.PocketID.Email})
+						vaultOwnerCredentials{Email: authority.Owner.PocketID.Email}, false)
 					return err
 				}
 				return withLifecycleMutation(workspace, "setup", func() error {
@@ -449,8 +717,12 @@ func waitForNodeWriter(ctx context.Context, workload string, left *time.Duration
 	}
 }
 
-// declared reports whether any workload declares a native owner setup.
+// declared reports whether any workload declares a native owner setup or
+// optional personalization targets are attached.
 func (s *automaticOwnerSetup) declared() bool {
+	if s.personalize != nil {
+		return true
+	}
 	for _, contract := range s.contracts {
 		if _, _, ok := s.action(contract); ok {
 			return true
@@ -476,12 +748,29 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 	degrade := func(contract applicationlifecycle.Contract, action, detail string) automaticOwnerSetupOutcome {
 		recordBootstrapDegradedIfMissing(store, contract, detail)
 		return automaticOwnerSetupOutcome{
+			Scope:          "target",
 			WorkloadRef:    contract.WorkloadRef,
 			ActionRef:      action,
+			Category:       applyledger.PostApplyCategoryOwnerSetup,
 			BootstrapLevel: string(s.levels.ForWorkload(contract.WorkloadRef).Level),
 			Status:         automaticSetupBootstrapDegraded,
 			Detail:         detail,
 		}
+	}
+	classifySetupErr := func(contract applicationlifecycle.Contract, action string, cause error, detail string) automaticOwnerSetupOutcome {
+		if errors.Is(cause, applicationlifecycle.ErrManualRecoveryRequired) {
+			return automaticOwnerSetupOutcome{
+				Scope:          "target",
+				WorkloadRef:    contract.WorkloadRef,
+				ActionRef:      action,
+				Category:       applyledger.PostApplyCategoryOwnerSetup,
+				BootstrapLevel: string(s.levels.ForWorkload(contract.WorkloadRef).Level),
+				Status:         automaticSetupRecoveryRequired,
+				ManualRecovery: true,
+				Detail:         detail,
+			}
+		}
+		return degrade(contract, action, detail)
 	}
 	for _, contract := range contracts {
 		if s.workloadFilter != "" && contract.WorkloadRef != s.workloadFilter {
@@ -491,18 +780,51 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 		if !supported {
 			continue
 		}
-		if s.onlyDegraded {
-			needsRetry, _, retryErr := store.NeedsAppSetupRetry(contract)
-			if retryErr != nil {
-				outcomes = append(outcomes, degrade(contract, action, retryErr.Error()))
-				continue
-			}
-			if !needsRetry {
+		needsRetry, prior, retryErr := store.NeedsAppSetupRetry(contract)
+		if retryErr != nil {
+			outcomes = append(outcomes, degrade(contract, action, retryErr.Error()))
+			continue
+		}
+		if prior.Status == applicationlifecycle.StatusRecoveryRequired {
+			outcomes = append(outcomes, classifySetupErr(contract, action, applicationlifecycle.ErrManualRecoveryRequired, prior.LastError))
+			continue
+		}
+		if s.onlyDegraded && !needsRetry && !s.recordedRetry[contract.WorkloadRef] {
+			continue
+		}
+		level := s.levels.ForWorkload(contract.WorkloadRef).Level
+		outcome := automaticOwnerSetupOutcome{
+			Scope:          "target",
+			WorkloadRef:    contract.WorkloadRef,
+			ActionRef:      action,
+			Category:       applyledger.PostApplyCategoryOwnerSetup,
+			BootstrapLevel: string(level),
+		}
+		if s.checkMandatoryGate != nil {
+			if isolated, gateErr := s.checkMandatoryGate(ctx, contract); gateErr != nil {
+				if errors.Is(gateErr, errBootstrapWorkloadOwnerStopped) {
+					outcome.Status, outcome.Detail = automaticSetupOwnerStopped, gateErr.Error()
+					outcomes = append(outcomes, outcome)
+					continue
+				}
+				status := automaticSetupGateUnverified
+				if isolated {
+					status = automaticSetupGateIsolated
+				}
+				recordBootstrapDegradedIfMissing(store, contract, "mandatory safety gate failed: "+gateErr.Error())
+				outcomes = append(outcomes, automaticOwnerSetupOutcome{
+					Scope:          "target",
+					WorkloadRef:    contract.WorkloadRef,
+					ActionRef:      action,
+					Category:       applyledger.PostApplyCategoryMandatoryGate,
+					BootstrapLevel: string(level),
+					Status:         status,
+					Isolated:       isolated,
+					Detail:         gateErr.Error(),
+				})
 				continue
 			}
 		}
-		level := s.levels.ForWorkload(contract.WorkloadRef).Level
-		outcome := automaticOwnerSetupOutcome{WorkloadRef: contract.WorkloadRef, ActionRef: action, BootstrapLevel: string(level)}
 		done, previouslySetUp, err := automaticSetupCompletion(store, contract, description.SupportsOnboardingCompletion)
 		if err == nil && done && !s.modernPlan && action == "home-assistant-owner-bootstrap" {
 			requested, requestErr := requestedHomeAssistantConnector(s.workspace, description.CredentialsFile)
@@ -516,15 +838,24 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			outcomes = append(outcomes, degrade(contract, action, err.Error()))
 			continue
 		} else if done {
-			if action == applicationlifecycle.VaultOwnerInviteActionRef && s.keepVaultSignIn != nil {
-				if err := s.keepVaultSignIn(ctx); err != nil {
-					printWarning("The vault stays as it is, but its sign-in link could not be checked; the next apply tries again: %v", err)
-				}
+			var refreshErr error
+			var refreshCalled bool
+			switch {
+			case action == applicationlifecycle.VaultOwnerInviteActionRef && s.keepVaultSignIn != nil:
+				refreshCalled, refreshErr = true, s.keepVaultSignIn(ctx)
+			case action == "cloudreve-owner-bootstrap" && s.keepFilesSignIn != nil:
+				refreshCalled, refreshErr = true, s.keepFilesSignIn(description.CredentialsFile)
 			}
-			if action == "cloudreve-owner-bootstrap" && s.keepFilesSignIn != nil {
-				if err := s.keepFilesSignIn(description.CredentialsFile); err != nil {
-					printWarning("Files stays as it is, but its page will ask the owner to sign in: %v", err)
+			if refreshCalled {
+				refresh := automaticOwnerSetupOutcome{
+					Scope: "target", WorkloadRef: contract.WorkloadRef, TargetRef: contract.WorkloadRef + "-owner-sign-in",
+					ActionRef: "refresh-owner-sign-in", Category: applyledger.PostApplyCategoryPersonalization,
+					BootstrapLevel: string(level), Status: automaticSetupSucceeded,
 				}
+				if refreshErr != nil {
+					refresh.Status, refresh.Detail = automaticSetupPersonalizationDegraded, refreshErr.Error()
+				}
+				outcomes = append(outcomes, refresh)
 			}
 			outcome.Status = automaticSetupAlreadyDone
 			outcomes = append(outcomes, outcome)
@@ -549,7 +880,7 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 				"bootstrapLevel": string(level),
 			})
 			if err := s.execute(ctx, contract.WorkloadRef, nativeSetupOptions{ownerApproved: true, degradeOnFailure: true}); err != nil {
-				outcomes = append(outcomes, degrade(contract, action, err.Error()))
+				outcomes = append(outcomes, classifySetupErr(contract, action, err, err.Error()))
 			} else {
 				outcome.Status = automaticSetupSucceeded
 				outcomes = append(outcomes, outcome)
@@ -592,11 +923,14 @@ func (s *automaticOwnerSetup) run(ctx context.Context) []automaticOwnerSetupOutc
 			if action == "jellyfin-owner-bootstrap" || action == "home-assistant-owner-bootstrap" {
 				detail += fmt.Sprintf("; if this application already has an owner, restore that owner’s credentials to %s and retry; setup does not reset existing passwords", description.CredentialsFile)
 			}
-			outcomes = append(outcomes, degrade(contract, action, detail))
+			outcomes = append(outcomes, classifySetupErr(contract, action, err, detail))
 			continue
 		}
 		outcome.Status = automaticSetupSucceeded
 		outcomes = append(outcomes, outcome)
+	}
+	if s.personalize != nil && s.workloadFilter == "" {
+		outcomes = append(outcomes, outcomesFromPersonalization(s.levels.Install.Level, s.personalize(ctx, s.levels.Install.Level))...)
 	}
 	return outcomes
 }
@@ -628,6 +962,9 @@ func automaticSetupCompletion(store applicationlifecycle.Store, contract applica
 	}
 	authority := applicationlifecycle.Authority{PlanHash: contract.PlanHash, LifecycleContractHash: contract.ContractHash, LifecycleVersion: contract.Version, PackageRef: contract.PackageRef}
 	for _, operation := range state.Operations {
+		if operation.DataDeleted {
+			current, previous = false, false
+		}
 		if operation.Stage != "setup" {
 			continue
 		}

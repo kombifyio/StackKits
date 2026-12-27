@@ -203,6 +203,10 @@ func selectedPaaSExpectedHTTPStatusesForModule(moduleRef string) []int {
 	return []int{http.StatusOK, http.StatusFound}
 }
 
+// ErrWorkloadHealthProbeRejected means the verified local route answered the
+// declared health check with a response the workload contract rejects.
+var ErrWorkloadHealthProbeRejected = errors.New("workload rejected its health check")
+
 func validateStandaloneApplicationObservation(
 	observation SelectedPaaSWorkloadObservation,
 	deployment SelectedPaaSWorkloadDeployment,
@@ -222,9 +226,7 @@ func validateStandaloneApplicationObservation(
 		len(observation.Components) != len(bundle.Components) {
 		return errors.New("selected-PaaS observation does not prove the exact running workload and route")
 	}
-	if !unroutedCommandHealth && !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus) {
-		return fmt.Errorf("the application answers its health check with HTTP status %d", observation.Route.HTTPStatus)
-	}
+
 	if !unroutedCommandHealth {
 		if !found || entry.HealthKind != "http" || entry.HealthPath == "" || observation.Route.Method != "GET" || observation.Route.Path != entry.HealthPath {
 			return errors.New("selected-PaaS observation does not prove the exact workload health route")
@@ -234,6 +236,14 @@ func validateStandaloneApplicationObservation(
 			return errors.New("selected-PaaS observation does not prove TCP readiness for the unrouted command-health workload")
 		}
 	}
+	if !unroutedCommandHealth && !slices.Contains(expectedHTTPStatuses, observation.Route.HTTPStatus) {
+		err := fmt.Errorf("the application answers its health check with HTTP status %d", observation.Route.HTTPStatus)
+		if observation.Route.HTTPStatus >= 100 && observation.Route.HTTPStatus < 600 {
+			return errors.Join(ErrWorkloadHealthProbeRejected, err)
+		}
+		return err
+	}
+
 	seen := make(map[string]struct{}, len(observation.Components))
 	degraded := false
 	for _, actual := range observation.Components {

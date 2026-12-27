@@ -8,6 +8,8 @@ import (
 	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/generationartifact"
 	"github.com/kombifyio/stackkits/internal/resolvedplan"
+	"github.com/kombifyio/stackkits/internal/runtimeexecutor/nativehost"
+	"github.com/kombifyio/stackkits/internal/workloadremoval"
 )
 
 // An interrupted removal reuses its current lifecycle operation under exactly
@@ -51,4 +53,38 @@ func beginOrResumeArchitectureV2Removal(workspace string, plan generationartifac
 	}
 	runs, err := beginArchitectureV2ApplicationLifecycles(workspace, plan, "remove", "stackkit.remove", workload, now)
 	return runs, false, err
+}
+
+const immichFirstOwnerCheckpointAction = "immich-admin-sign-up"
+
+func nativeOwnerCheckpointScope(deployment nativehost.SelectedPaaSWorkloadDeployment, action, subject string) applicationlifecycle.SetupOperationScope {
+	return applicationlifecycle.SetupOperationScope{
+		SiteRef: deployment.SiteRef, NodeRef: deployment.NodeRef, WorkloadRef: deployment.WorkloadRef,
+		ActionRef: action, TargetRef: deployment.InstanceRef, SubjectKey: subject,
+	}
+}
+
+func retireDeletedWorkloadSetup(workspace string, request workloadremoval.Request, evidence workloadremoval.Evidence, now time.Time) error {
+	if evidence.Authority.DataDisposition != workloadremoval.DataDispositionDelete {
+		return nil
+	}
+	if len(request.Applied.RuntimeTargets) != 1 {
+		return errors.New("retiring setup requires one verified removal target")
+	}
+	target := request.Applied.RuntimeTargets[0]
+	deployment := nativehost.SelectedPaaSWorkloadDeployment{
+		SiteRef: evidence.Authority.SiteRef, NodeRef: evidence.Authority.NodeRef,
+		WorkloadRef: evidence.Authority.WorkloadRef, InstanceRef: evidence.Authority.InstanceRef,
+	}
+	var action, subject string
+	switch target.ModuleRef {
+	case "stackkits-immich-runtime":
+		action, subject = immichFirstOwnerCheckpointAction, "first-administrator"
+	case "stackkits-vaultwarden-runtime":
+		action, subject = applicationlifecycle.VaultOwnerInviteActionRef, "local-owner"
+	default:
+		return nil
+	}
+	store := applicationlifecycle.Store{Workspace: workspace}
+	return store.RetireSetupCheckpoint(nativeOwnerCheckpointScope(deployment, action, subject), now)
 }

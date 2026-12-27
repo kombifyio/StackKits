@@ -4004,6 +4004,59 @@
       "subcommands": []
     },
     {
+      "path": "stackkit blueprint",
+      "name": "blueprint",
+      "parent": "stackkit",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint [flags]",
+      "short": "Work with portable homelab choices",
+      "description": "",
+      "runnable": false,
+      "examples": [],
+      "flags": [],
+      "subcommands": [
+        "stackkit blueprint export",
+        "stackkit blueprint validate"
+      ]
+    },
+    {
+      "path": "stackkit blueprint export",
+      "name": "export",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint export [flags]",
+      "short": "Export portable choices from the desired StackSpec as JSON",
+      "description": "Write recorded application choices, catalog defaults, and setup preferences to stdout as a StackBlueprint.",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint export > family-blueprint.json"
+        }
+      ],
+      "flags": [],
+      "subcommands": []
+    },
+    {
+      "path": "stackkit blueprint validate",
+      "name": "validate",
+      "parent": "stackkit blueprint",
+      "aliases": [],
+      "group": "reference",
+      "usage": "stackkit blueprint validate <file> [flags]",
+      "short": "Validate a portable StackBlueprint JSON document",
+      "description": "",
+      "runnable": true,
+      "examples": [
+        {
+          "command": "stackkit blueprint validate family-blueprint.json"
+        }
+      ],
+      "flags": [],
+      "subcommands": []
+    },
+    {
       "path": "stackkit break-glass",
       "name": "break-glass",
       "parent": "stackkit",
@@ -13759,6 +13812,12 @@
           "required": false
         },
         {
+          "name": "confirm-manual-recovery",
+          "type": "bool",
+          "description": "Confirm manual inspection and recovery of an ambiguous setup effect before re-observing and retrying",
+          "required": false
+        },
+        {
           "name": "credentials-file",
           "type": "string",
           "description": "Workspace-relative private owner credential JSON file (defaults to the selected application's setup guide)",
@@ -15012,6 +15071,12 @@
       ],
       "flags": [
         {
+          "name": "approve-expired-reissue",
+          "type": "bool",
+          "description": "Approve retiring and replacing an expired household invitation",
+          "required": false
+        },
+        {
           "name": "owner-approve",
           "type": "bool",
           "description": "Explicitly approve reissuing household passkey enrollment",
@@ -15058,6 +15123,12 @@
           "name": "app",
           "type": "stringArray",
           "description": "Node app this member may sign into (repeatable); without it the member can use every app",
+          "required": false
+        },
+        {
+          "name": "approve-expired-reissue",
+          "type": "bool",
+          "description": "Approve retiring and replacing an expired household invitation",
           "required": false
         },
         {
@@ -15468,6 +15539,12 @@
           "required": false
         },
         {
+          "name": "approve-expired-reissue",
+          "type": "bool",
+          "description": "Approve retiring and replacing an expired household invitation",
+          "required": false
+        },
+        {
           "name": "display-name",
           "type": "string",
           "description": "Household member display name",
@@ -15566,6 +15643,10 @@
           "description": "Validate another StackSpec file before replacing stack-spec.yaml with it"
         },
         {
+          "command": "stackkit validate --json",
+          "description": "Emit the typed validation result as machine-readable JSON"
+        },
+        {
           "command": "stackkit validate --all",
           "description": "Also validate CUE schemas in the working directory"
         }
@@ -15575,6 +15656,12 @@
           "name": "all",
           "type": "bool",
           "description": "Validate all configuration files",
+          "required": false
+        },
+        {
+          "name": "json",
+          "type": "bool",
+          "description": "Emit the typed validation result as machine-readable JSON",
           "required": false
         }
       ],

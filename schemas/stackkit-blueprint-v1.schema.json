@@ -1,0 +1,582 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "BlueprintAcceleratorProfiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stackkits-anythingllm-runtime": {
+          "enum": [
+            "amd",
+            "nvidia"
+          ]
+        },
+        "stackkits-comfyui-runtime": {
+          "const": "nvidia"
+        },
+        "stackkits-private-ai-runtime": {
+          "enum": [
+            "amd",
+            "nvidia"
+          ]
+        }
+      }
+    },
+    "BlueprintAlternative": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "modules": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintModule"
+            }
+          }
+        },
+        "realization": {
+          "$ref": "#/$defs/BlueprintRealization"
+        },
+        "setupMode": {
+          "enum": [
+            "manual",
+            "automatic",
+            "on-demand"
+          ]
+        }
+      },
+      "required": [
+        "modules",
+        "realization"
+      ]
+    },
+    "BlueprintBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "$ref": "#/$defs/BlueprintIDs"
+        },
+        "defaults": {
+          "$ref": "#/$defs/BlueprintIDs"
+        },
+        "enabledByDefault": {
+          "type": "boolean"
+        },
+        "recommendsAccelerator": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "requiresSandbox": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "capabilities",
+        "defaults",
+        "enabledByDefault",
+        "recommendsAccelerator",
+        "required",
+        "requiresSandbox"
+      ]
+    },
+    "BlueprintCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultOption": {
+          "$ref": "#/$defs/BlueprintID"
+        },
+        "enabledByDefault": {
+          "type": "boolean"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "alternatives": {
+                  "$ref": "#/$defs/BlueprintIDs"
+                },
+                "defaultAlternative": {
+                  "$ref": "#/$defs/BlueprintID"
+                },
+                "realization": {
+                  "$ref": "#/$defs/BlueprintRealization"
+                },
+                "workload": {
+                  "$ref": "#/$defs/BlueprintID"
+                }
+              },
+              "required": [
+                "alternatives",
+                "realization"
+              ]
+            }
+          }
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "requires": {
+          "$ref": "#/$defs/BlueprintIDs"
+        },
+        "requiresAccelerator": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "defaultOption",
+        "enabledByDefault",
+        "options",
+        "required",
+        "requires",
+        "requiresAccelerator"
+      ]
+    },
+    "BlueprintChoiceSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "$ref": "#/$defs/BlueprintID"
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "minimumMemoryGB": {
+                  "allOf": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "integer",
+                      "exclusiveMinimum": 0
+                    }
+                  ]
+                },
+                "realization": {
+                  "$ref": "#/$defs/BlueprintRealization"
+                },
+                "requiresAccelerator": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "realization",
+                "requiresAccelerator"
+              ]
+            }
+          }
+        },
+        "realization": {
+          "$ref": "#/$defs/BlueprintRealization"
+        },
+        "type": {
+          "const": "choice"
+        },
+        "workload": {
+          "$ref": "#/$defs/BlueprintID"
+        }
+      },
+      "required": [
+        "default",
+        "options",
+        "realization",
+        "type"
+      ]
+    },
+    "BlueprintComputeProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "minimumResources": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "amd64MicroarchitectureLevel": {
+              "allOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer",
+                  "maximum": 4,
+                  "minimum": 1
+                }
+              ]
+            },
+            "architectures": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "amd64",
+                  "arm64"
+                ]
+              },
+              "maxItems": 2
+            },
+            "cpuCores": {
+              "type": "number",
+              "minimum": 0
+            },
+            "ramGB": {
+              "type": "number",
+              "minimum": 0
+            },
+            "storageGB": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        }
+      }
+    },
+    "BlueprintFrozenDefaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bootstrapLevel": {
+          "$ref": "#/$defs/BlueprintSetupLevel"
+        }
+      },
+      "required": [
+        "bootstrapLevel"
+      ]
+    },
+    "BlueprintGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "capabilityBundles": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintBundle"
+            }
+          }
+        },
+        "capabilityRequirements": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintCapability"
+            }
+          }
+        },
+        "configuration": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintSetting"
+            }
+          }
+        },
+        "preferences": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintValue"
+            }
+          }
+        },
+        "setupLevel": {
+          "$ref": "#/$defs/BlueprintSetupLevel"
+        },
+        "templates": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintTemplate"
+            }
+          }
+        },
+        "workloads": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintWorkload"
+            }
+          }
+        }
+      },
+      "required": [
+        "capabilityBundles",
+        "capabilityRequirements",
+        "configuration",
+        "preferences",
+        "setupLevel",
+        "templates",
+        "workloads"
+      ]
+    },
+    "BlueprintID": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,95}$"
+    },
+    "BlueprintIDs": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BlueprintID"
+      },
+      "maxItems": 128
+    },
+    "BlueprintModule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "authoritySite": {
+          "enum": [
+            "any",
+            "control-authority-site",
+            "non-control-authority-sites"
+          ]
+        },
+        "computeProfiles": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintComputeProfile"
+            }
+          }
+        },
+        "controlPlaneMembers": {
+          "enum": [
+            "any",
+            "only",
+            "exclude"
+          ]
+        },
+        "defaultComputeProfile": {
+          "$ref": "#/$defs/BlueprintID"
+        },
+        "requiredRoles": {
+          "$ref": "#/$defs/BlueprintRoles"
+        }
+      },
+      "required": [
+        "authoritySite",
+        "computeProfiles",
+        "controlPlaneMembers",
+        "requiredRoles"
+      ]
+    },
+    "BlueprintRealization": {
+      "enum": [
+        "install",
+        "recorded"
+      ]
+    },
+    "BlueprintRoles": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "controller",
+          "worker",
+          "storage",
+          "edge"
+        ]
+      },
+      "maxItems": 4
+    },
+    "BlueprintSetting": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BlueprintToggleSetting"
+        },
+        {
+          "$ref": "#/$defs/BlueprintChoiceSetting"
+        }
+      ]
+    },
+    "BlueprintSetupLevel": {
+      "enum": [
+        "clean",
+        "identity",
+        "tailored"
+      ]
+    },
+    "BlueprintTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "alternative": {
+          "$ref": "#/$defs/BlueprintID"
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintValue"
+            }
+          }
+        }
+      },
+      "required": [
+        "alternative",
+        "settings"
+      ]
+    },
+    "BlueprintToggleSetting": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "default": {
+          "type": "boolean"
+        },
+        "realization": {
+          "$ref": "#/$defs/BlueprintRealization"
+        },
+        "type": {
+          "const": "toggle"
+        },
+        "workload": {
+          "$ref": "#/$defs/BlueprintID"
+        }
+      },
+      "required": [
+        "default",
+        "realization",
+        "type"
+      ]
+    },
+    "BlueprintValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "$ref": "#/$defs/BlueprintID"
+        }
+      ]
+    },
+    "BlueprintWorkload": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "alternatives": {
+          "type": "object",
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-z][a-z0-9-]{0,95}$": {
+              "$ref": "#/$defs/BlueprintAlternative"
+            }
+          }
+        },
+        "choice": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "acceleratorProfiles": {
+              "$ref": "#/$defs/BlueprintAcceleratorProfiles"
+            },
+            "alternative": {
+              "$ref": "#/$defs/BlueprintID"
+            },
+            "computeProfiles": {
+              "type": "object",
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9-]{0,95}$": {
+                  "$ref": "#/$defs/BlueprintID"
+                }
+              }
+            },
+            "requiresRoles": {
+              "$ref": "#/$defs/BlueprintRoles"
+            },
+            "setupLevel": {
+              "$ref": "#/$defs/BlueprintSetupLevel"
+            }
+          },
+          "required": [
+            "alternative",
+            "computeProfiles",
+            "requiresRoles"
+          ]
+        },
+        "defaultAlternative": {
+          "$ref": "#/$defs/BlueprintID"
+        },
+        "exclusiveNode": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "supportedSiteKinds": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "home",
+              "cloud"
+            ]
+          },
+          "maxItems": 2
+        }
+      },
+      "required": [
+        "alternatives",
+        "exclusiveNode",
+        "required",
+        "supportedSiteKinds"
+      ]
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "const": "stackkit.blueprint/v1"
+    },
+    "catalogDigest": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "frozenDefaults": {
+      "$ref": "#/$defs/BlueprintFrozenDefaults"
+    },
+    "groups": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-z0-9-]{0,95}$": {
+          "$ref": "#/$defs/BlueprintGroup"
+        }
+      }
+    },
+    "intent": {
+      "const": "recorded-desired"
+    },
+    "kind": {
+      "const": "StackBlueprint"
+    }
+  },
+  "required": [
+    "apiVersion",
+    "catalogDigest",
+    "frozenDefaults",
+    "groups",
+    "intent",
+    "kind"
+  ]
+}

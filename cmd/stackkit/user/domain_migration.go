@@ -28,10 +28,7 @@ type domainChangeFinishAPI interface {
 	FinishDomainChange() error
 }
 type householdActivationAPI interface {
-	ActivateHouseholdUser(context.Context, string) (localowner.HouseholdUser, error)
-}
-type householdPasskeyResetAPI interface {
-	ResetHouseholdPasskey(context.Context, string) (localowner.HouseholdUser, error)
+	ActivateHouseholdUserWithApproval(context.Context, string, bool, bool) (localowner.HouseholdUser, error)
 }
 
 // DomainChange is what the root command package does around a change of the
@@ -256,20 +253,13 @@ func newHouseholdActivateCommand(api householdAPI) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var user localowner.HouseholdUser
-			if reset, _ := cmd.Flags().GetBool("reset"); reset {
-				resetter, ok := service.(householdPasskeyResetAPI)
-				if !ok {
-					return errors.New("household passkey reset is unavailable")
-				}
-				user, err = resetter.ResetHouseholdPasskey(cmd.Context(), args[0])
-			} else {
-				activator, ok := service.(householdActivationAPI)
-				if !ok {
-					return errors.New("household activation is unavailable")
-				}
-				user, err = activator.ActivateHouseholdUser(cmd.Context(), args[0])
+			activator, ok := service.(householdActivationAPI)
+			if !ok {
+				return errors.New("household activation is unavailable")
 			}
+			reset, _ := cmd.Flags().GetBool("reset")
+			approveExpired, _ := cmd.Flags().GetBool(approveExpiredReissueFlag)
+			user, err := activator.ActivateHouseholdUserWithApproval(cmd.Context(), args[0], reset, approveExpired)
 			if err != nil {
 				return err
 			}
@@ -285,6 +275,7 @@ func newHouseholdActivateCommand(api householdAPI) *cobra.Command {
 		},
 	}
 	command.Flags().Bool("owner-approve", false, "Explicitly approve reissuing household passkey enrollment")
+	command.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)
 	command.Flags().Bool("reset", false, "Reset the passkey of a member who lost every usable passkey")
 	return command
 }
@@ -414,27 +405,14 @@ func (h liveHousehold) AbortBasementDomainMigration(ctx context.Context, specPat
 	return result, err
 }
 
-func (h liveHousehold) ActivateHouseholdUser(ctx context.Context, username string) (localowner.HouseholdUser, error) {
+func (h liveHousehold) ActivateHouseholdUserWithApproval(ctx context.Context, username string, reset, approveExpired bool) (localowner.HouseholdUser, error) {
 	var result localowner.HouseholdUser
 	err := lifecyclemutation.WithIdleMutation(h.workspace, lifecyclemutation.JoinRequest{Command: "user activate"}, func() error {
 		service, err := localowner.NewService(h.workspace)
 		if err != nil {
 			return err
 		}
-		result, err = service.ActivateHouseholdUser(ctx, username)
-		return err
-	})
-	return result, err
-}
-
-func (h liveHousehold) ResetHouseholdPasskey(ctx context.Context, username string) (localowner.HouseholdUser, error) {
-	var result localowner.HouseholdUser
-	err := lifecyclemutation.WithIdleMutation(h.workspace, lifecyclemutation.JoinRequest{Command: "user activate --reset"}, func() error {
-		service, err := localowner.NewService(h.workspace)
-		if err != nil {
-			return err
-		}
-		result, err = service.ResetHouseholdPasskey(ctx, username)
+		result, err = service.ActivateHouseholdUserWithApproval(ctx, username, reset, approveExpired)
 		return err
 	})
 	return result, err

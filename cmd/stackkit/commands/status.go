@@ -80,7 +80,8 @@ type architectureV2StatusResult struct {
 	// Outcomes is the per-unit account of the last Apply. Without it a caller
 	// can only learn that an Apply happened, not which of its units are
 	// actually running.
-	Outcomes *applyledger.Ledger `json:"outcomes,omitempty"`
+	Outcomes  *applyledger.Ledger                   `json:"outcomes,omitempty"`
+	Bootstrap *applicationlifecycle.BootstrapRecord `json:"bootstrap,omitempty"`
 	// Backup reports whether the local backup configuration and the
 	// Owner-approved schedule still bind the current Apply; a re-apply or CLI
 	// upgrade re-signs the Apply and would otherwise pause scheduled
@@ -168,6 +169,10 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 	if err != nil {
 		return fmt.Errorf("status: load Fleet lifecycle evidence: %w", err)
 	}
+	ledger, _, err := applyledger.LoadLatest(wd)
+	if err != nil {
+		return fmt.Errorf("status: read Apply outcomes: %w", err)
+	}
 	output := architectureV2StatusResult{
 		APIVersion: "stackkit.status/v2", StackID: plan["stackId"], Kit: plan["kit"],
 		PlanHash: verified.Binding().PlanHash, ExecutionReadiness: plan["executionReadiness"],
@@ -176,7 +181,15 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		// The last Apply recorded what each unit did. Report that account here,
 		// so status answers "which parts are running" and not only "an Apply
 		// happened".
-		Outcomes: latestApplyLedger(wd),
+		Outcomes: ledger,
+	}
+	bootstrap, found, err := (applicationlifecycle.Store{Workspace: wd}).LoadBootstrapRecord()
+	if err != nil {
+		return fmt.Errorf("status: read bootstrap outcomes: %w", err)
+	}
+	if found && output.Outcomes != nil && output.Outcomes.PlanHash == output.PlanHash &&
+		bootstrapRecordMatches(bootstrap, *output.Outcomes) {
+		output.Bootstrap = &bootstrap
 	}
 	statusOptions := architectureV2ExecutionCLIOptions{inventoryPath: statusInventoryPath}
 	statusOptions.context = ctx
@@ -263,6 +276,14 @@ func runArchitectureV2Status(cmd *cobra.Command, wd string) error {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Runtime observation unavailable: %s\n", output.ActionableError.Message)
 		for _, guidance := range output.ActionableError.UserGuidance {
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - %s\n", guidance)
+		}
+	}
+	if output.Outcomes != nil {
+		_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Apply outcome: %s\n", output.Outcomes.Overall)
+		for _, global := range output.Outcomes.GlobalOutcomes {
+			if global.Failure != nil {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "  - %s: %s\n", global.Scope, global.Failure.Message)
+			}
 		}
 	}
 	if backup := output.Backup; backup != nil {

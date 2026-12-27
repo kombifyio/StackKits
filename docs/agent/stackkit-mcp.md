@@ -165,9 +165,19 @@ Built-in read-only and diagnostic tools:
 - `stackkit_module_profiles`, `stackkit_application_delivery_compatibility`
 - `stackkit_validate_spec`, `stackkit_generate_preview`, `stackkit_config_get`,
   `stackkit_compat_check`
+- `stackkit_blueprint_export` returns the portable StackBlueprint JSON from the
+  desired StackSpec in the workspace. Pass `spec_path` to select a different file.
 - `stackkit_status`, `stackkit_logs_list`, `stackkit_log_get` as HTTP calls to
   `stackkit-server` in `server` mode, only when the process-backed CLI is not
   bound
+
+For native StackSpecs, `stackkit_validate_spec` uses the same CUE and compiler
+authority as Apply. It returns typed issue paths and reasons on refusal. When
+`inventory_path` is omitted, it automatically loads `.stackkit/inventory.yaml`
+(or `.stackkit/inventory.json`) on an installed home to return both
+`normalized_intent_hash` and `plan_hash`; when no Inventory is present, it
+runs intent-only candidate validation and returns `normalized_intent_hash` with
+`plan_binding_pending: true`.
 
 Create-only CUE authoring:
 

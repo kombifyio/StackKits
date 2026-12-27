@@ -189,15 +189,17 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 			"urn:stackkit:removal-result:"+result.ResultDigest, now().UTC(), err,
 		)
 	}
-	if err := succeedArchitectureV2ApplicationLifecycles(
-		wd,
-		lifecycleRuns,
-		[]applicationlifecycle.Evidence{{
-			Kind: "removal-result", Ref: resultPath, Digest: result.ResultDigest,
-		}},
-		now().UTC(),
-	); err != nil {
-		return err
+	if err := retireDeletedWorkloadSetup(wd, request, evidence, now()); err != nil {
+		return requireArchitectureV2ApplicationLifecycleRecovery(
+			wd, lifecycleRuns, "workload data was removed but its setup checkpoint could not be retired",
+			"urn:stackkit:removal-result:"+result.ResultDigest, now().UTC(), err,
+		)
+	}
+	if err := succeedArchitectureV2WorkloadRemoval(wd, lifecycleRuns, resultPath, result, now()); err != nil {
+		return requireArchitectureV2ApplicationLifecycleRecovery(
+			wd, lifecycleRuns, "workload removal completed but its lifecycle could not be finalized",
+			"urn:stackkit:removal-result:"+result.ResultDigest, now().UTC(), err,
+		)
 	}
 	if options.removalEvidenceSink != nil {
 		if err := options.removalEvidenceSink(evidence); err != nil {
@@ -224,6 +226,16 @@ func (g architectureV2ExecutionGate) executeValidatedNativeWorkloadRemoval(wd st
 		"result_hash":   result.ResultDigest,
 	})
 	return nil
+}
+
+// succeedArchitectureV2WorkloadRemoval records the disposition of the
+// validated, persisted result alongside the remove stage's one evidence item.
+func succeedArchitectureV2WorkloadRemoval(workspace string, runs []architectureV2ApplicationLifecycleRun, resultPath string, result workloadremoval.Result, now time.Time) error {
+	return completeArchitectureV2ApplicationLifecycles(workspace, runs, applicationlifecycle.TransitionRequest{
+		Status: applicationlifecycle.StatusSucceeded, Now: now,
+		Evidence:    []applicationlifecycle.Evidence{{Kind: "removal-result", Ref: resultPath, Digest: result.ResultDigest}},
+		DataDeleted: result.Outcome.DataDisposition == workloadremoval.DataDispositionDelete,
+	})
 }
 
 // removeBasementCoreWorkload routes the applied Basement or Cloud core to the owner of its unit:

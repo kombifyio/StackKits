@@ -2,11 +2,13 @@ package commands
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/applyoutcome"
 	"github.com/kombifyio/stackkits/internal/localowner"
 	"github.com/kombifyio/stackkits/internal/rollout"
@@ -81,8 +83,18 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	machineResultWritten := false
 	var finishCheckpoint func() error
 	var convergedAuthority *nativeV2AppliedAuthority
+	var convergedLedger *applyledger.Ledger
 	applyOptions := applyV2ExecutionOptions
 	applyOptions.requestedSpecPath = specFile
+	applyOptions.beforeApplyMutation = func() {
+		if !noLog {
+			initDeployLogger()
+		}
+		rolloutEvent("apply", "started", "apply started", map[string]string{
+			"auto_approve": strconv.FormatBool(applyAutoApprove),
+		})
+	}
+	applyOptions.applyLedgerSink = func(ledger applyledger.Ledger) { convergedLedger = &ledger }
 	applyOptions.afterApply = func(finish func() error) { finishCheckpoint = finish }
 	applyOptions.appliedAuthoritySink = func(authority nativeV2AppliedAuthority) {
 		snapshot := authority
@@ -109,12 +121,15 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 			} else if diag, ok := actionableerror.FromError(retErr); !ok || diag.ReasonCode != string(applyoutcome.ClassRootRequired) {
 				printApplyFailureEnvelope()
 			}
-			rolloutFailure("apply", retErr)
-			emitOwnerLifecycleEvent(cmd.Context(), getWorkDir(), applyFailedEventInput())
-			closeRolloutRecorder(rollout.Summary{
-				Status:  "failed",
-				Message: retErr.Error(),
-			})
+			var rejected *applyCandidateRejection
+			if !errors.As(retErr, &rejected) {
+				rolloutFailure("apply", retErr)
+				emitOwnerLifecycleEvent(cmd.Context(), getWorkDir(), applyFailedEventInput())
+				closeRolloutRecorder(rollout.Summary{
+					Status:  "failed",
+					Message: retErr.Error(),
+				})
+			}
 			return
 		}
 		rolloutEvent("apply", "succeeded", "apply succeeded", nil)
@@ -136,6 +151,7 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	if applyNoRecreate {
 		options := applyOptions
 		options.context = cmd.Context()
+		options.inventoryReadOnly = true
 		var report architectureV2VerifyReport
 		options.verifySink = func(result architectureV2VerifyReport) error { report = result; return nil }
 		handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Verify, options)
@@ -160,17 +176,18 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	if err := admitApplyBeforeDeployObservability(wd, specFile); err != nil {
 		return err
 	}
-	if !noLog {
-		initDeployLogger()
-	}
-	rolloutEvent("apply", "started", "apply started", map[string]string{
-		"auto_approve": strconv.FormatBool(applyAutoApprove),
-	})
 	if handled, err := newArchitectureV2ExecutionGate().preflight(wd, specFile, architectureV2Apply, applyOptions); handled {
-		if err == nil && !applyDeferFollowUp {
-			ownerOutcomes, levels := followConvergedApplyWithAuthority(cmd.Context(), wd, convergedAuthority)
-			if pendingResult != nil {
-				pendingResult.Lifecycle = buildLifecycleTiersReportWithAuthority(wd, ownerOutcomes, levels, convergedAuthority)
+		if err == nil && !applyDeferFollowUp && convergedLedger != nil && convergedLedger.Overall == applyledger.OverallPendingPostApply &&
+			strings.TrimSpace(lifecycleJoinOperation) == "" {
+			var ledger applyledger.Ledger
+			var report *lifecycleTiersReport
+			ledger, report, err = followConvergedApplyWithAuthority(cmd.Context(), wd, convergedAuthority, convergedLedger)
+			if pendingResult != nil && ledger.SchemaVersion != "" {
+				pendingResult.Lifecycle = report
+				pendingResult.Outcomes = &ledger
+				pendingResult.Status = string(ledger.Overall)
+			} else if err == nil {
+				printApplyLedger(ledger)
 			}
 		}
 		if err == nil && finishCheckpoint != nil {
@@ -190,37 +207,105 @@ func runApply(cmd *cobra.Command, args []string) (retErr error) {
 	return unclassifiedStackSpecError(wd, specFile, architectureV2Apply)
 }
 
-// followConvergedApply runs the set-up steps of a converged runtime: the local
-// backup is set up, or follows the re-signed Apply (an upgraded CLI re-signs it
-// even for an unchanged spec), and the owner is set up in every application, as
-// on every other execution path. No step fails the Apply it follows.
-func followConvergedApply(ctx context.Context, wd string) (ownerOutcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) {
-	return followConvergedApplyWithAuthority(ctx, wd, nil)
+// followConvergedApply completes the pending ledger from the converged child
+// Apply. Every caller uses the same durable post-apply outcome projection.
+func followConvergedApply(ctx context.Context, workspace string) (applyledger.Ledger, error) {
+	ledger, _, err := followConvergedApplyWithAuthority(ctx, workspace, nil, nil)
+	return ledger, err
 }
 
-func followConvergedApplyWithAuthority(ctx context.Context, wd string, preVerified *nativeV2AppliedAuthority) (ownerOutcomes []automaticOwnerSetupOutcome, levels *stackspecintent.AppliedBootstrapLevels) {
-	// Reuse the authority already verified by Apply when supplied, or inspect
-	// once across backup-baseline and owner-setup (each hook still re-verifies
-	// exact file/custody digests under its own output lock instead of
-	// recompiling CUE). Skip inspection when running inside a joined lifecycle
-	// operation because both hooks return immediately on lifecycleJoinOperation != "".
-	if preVerified == nil && strings.TrimSpace(lifecycleJoinOperation) == "" {
-		if authority, err := inspectNativeV2PostApplyAuthority(ctx, wd, specFile); err == nil {
-			preVerified = &authority
-		}
+func followConvergedApplyWithAuthority(ctx context.Context, workspace string, authority *nativeV2AppliedAuthority, expected *applyledger.Ledger) (ledger applyledger.Ledger, report *lifecycleTiersReport, err error) {
+	if strings.TrimSpace(lifecycleJoinOperation) != "" {
+		return ledger, nil, nil
 	}
-	runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
-		runAutomaticBackupBaselineWithAuthority(ctx, wd, preVerified)
+	err = withBootstrapExecutionLock(workspace, func() error {
+		providedLedger := expected != nil
+		if expected == nil {
+			var loadErr error
+			expected, _, loadErr = applyledger.LoadLatest(workspace)
+			if loadErr != nil {
+				return loadErr
+			}
+		}
+		if authority == nil {
+			verified, inspectErr := inspectNativeV2PostApplyAuthority(ctx, workspace, specFile)
+			if inspectErr != nil {
+				if expected == nil || expected.Overall != applyledger.OverallPendingPostApply {
+					return fmt.Errorf("verify post-apply authority: %w", inspectErr)
+				}
+				failure := automaticOwnerSetupOutcome{
+					Scope: "global", Category: applyledger.PostApplyCategoryOwnerSetup,
+					Status: automaticSetupBootstrapDegraded, Detail: inspectErr.Error(),
+				}
+				outcomes := append([]automaticOwnerSetupOutcome{failure}, pendingPostApplyGlobalHookOutcomes()...)
+				ledger, report, _, err = publishBootstrapOutcomes(workspace, *expected, nil, nil, outcomes, false, "")
+				return err
+			}
+			authority = &verified
+		}
+		if !providedLedger {
+			var ledgerErr error
+			expected, ledgerErr = currentConvergedLedger(workspace, *authority)
+			if ledgerErr != nil {
+				return ledgerErr
+			}
+		} else if !ledgerMatchesAppliedAuthority(*expected, *authority) {
+			return errors.New("post-apply setup does not match the converged Apply ledger")
+		}
+		var outcomes []automaticOwnerSetupOutcome
+		runApplyPostHook("backup-baseline", "Setting up the local backup", func() {
+			if err := runAutomaticBackupBaselineWithAuthority(ctx, workspace, authority); err != nil {
+				outcomes = append(outcomes, globalPostApplyFailure("backup-baseline", err))
+			} else {
+				outcomes = append(outcomes, globalPostApplySucceeded("backup-baseline"))
+			}
+		})
+		var levels *stackspecintent.AppliedBootstrapLevels
+		runApplyPostHook("owner-setup", "Setting up application owners", func() {
+			var ownerOutcomes []automaticOwnerSetupOutcome
+			ownerOutcomes, levels = runAutomaticOwnerSetupWithAuthority(ctx, workspace, automaticOwnerSetupOptions{}, authority)
+			outcomes = append(outcomes, ownerOutcomes...)
+		})
+		if err := convergeConnector(ctx); err != nil {
+			outcomes = append(outcomes, globalPostApplyFailure("connector", err))
+		} else {
+			outcomes = append(outcomes, globalPostApplySucceeded("connector"))
+		}
+		runApplyPostHook("network-watch", "Configuring network recovery", func() {
+			if err := runAutomaticNetworkWatch(ctx, workspace); err != nil {
+				outcomes = append(outcomes, globalPostApplyFailure("network-watch", err))
+			} else {
+				outcomes = append(outcomes, globalPostApplySucceeded("network-watch"))
+			}
+		})
+		ledger, report, _, err = publishBootstrapOutcomes(workspace, *expected, authority, levels, outcomes, false, "")
+		return err
 	})
-	runApplyPostHook("owner-setup", "Setting up application owners", func() {
-		ownerOutcomes, levels = runAutomaticOwnerSetupWithAuthority(ctx, wd, automaticOwnerSetupOptions{}, preVerified)
-	})
-	convergeConnector(ctx)
-	// A server carried to another network recovers by itself.
-	runApplyPostHook("network-watch", "Configuring network recovery", func() {
-		runAutomaticNetworkWatch(ctx, wd)
-	})
-	return ownerOutcomes, levels
+	return ledger, report, err
+}
+
+var postApplyGlobalHookPhases = []string{"backup-baseline", "connector", "network-watch"}
+
+func globalPostApplySucceeded(phase string) automaticOwnerSetupOutcome {
+	return automaticOwnerSetupOutcome{
+		Scope: "post-apply." + phase, ActionRef: phase, Category: applyledger.PostApplyCategoryOwnerSetup,
+		Status: automaticSetupSucceeded,
+	}
+}
+
+func pendingPostApplyGlobalHookOutcomes() []automaticOwnerSetupOutcome {
+	outcomes := make([]automaticOwnerSetupOutcome, 0, len(postApplyGlobalHookPhases))
+	for _, phase := range postApplyGlobalHookPhases {
+		outcomes = append(outcomes, globalPostApplyFailure(phase, fmt.Errorf("%s is pending after Apply", phase)))
+	}
+	return outcomes
+}
+
+func globalPostApplyFailure(phase string, err error) automaticOwnerSetupOutcome {
+	return automaticOwnerSetupOutcome{
+		Scope: "post-apply." + phase, ActionRef: phase, Category: applyledger.PostApplyCategoryOwnerSetup,
+		Status: automaticSetupBootstrapDegraded, Detail: err.Error(),
+	}
 }
 
 // Completion means the hook returned, not that its best-effort work succeeded.

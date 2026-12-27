@@ -22,9 +22,9 @@ import (
 
 // reportApplyLedger persists and emits one per-unit Apply account through the
 // same path whether the host was blocked or execution stopped part-way.
-func reportApplyLedger(options architectureV2ExecutionCLIOptions, ledger applyledger.Ledger) {
+func reportApplyLedger(workspace string, options architectureV2ExecutionCLIOptions, ledger applyledger.Ledger) {
 	ledger = scopeApplyLedger(options, ledger)
-	persistApplyLedger(ledger)
+	persistApplyLedger(workspace, ledger)
 	if options.applySink != nil {
 		_ = options.applySink(architectureV2ApplyCommandResult{
 			SchemaVersion: "stackkit.apply-result/v2", Status: string(ledger.Overall),
@@ -54,6 +54,7 @@ func scopeApplyLedger(options architectureV2ExecutionCLIOptions, ledger applyled
 // It never replaces the returned error: the command still fails. What changes
 // is that the caller learns which units are running on the host.
 func reportApplyLedgerForFailure(
+	workspace string,
 	options architectureV2ExecutionCLIOptions,
 	plan generationartifact.VerifiedPlan,
 	cause error,
@@ -83,7 +84,7 @@ func reportApplyLedgerForFailure(
 		plan.ApplyRequirements(), steps, plan.Binding().PlanHash, operationID, cause.Error(), observedAt,
 	)
 	ledger = applyledger.WithDegradedUnits(ledger, applyoutcome.DegradedUnits(cause))
-	reportApplyLedger(options, ledger)
+	reportApplyLedger(workspace, options, ledger)
 	return &ledger
 }
 
@@ -126,6 +127,18 @@ func printApplyLedger(ledger applyledger.Ledger) {
 			printInfo("  %s: the server %s/%s applies it", label, unit.Subject.SiteRef, unit.Subject.NodeRef)
 		default:
 			printWarning("  %s: %s", label, unit.Outcome)
+		}
+	}
+	for _, global := range ledger.GlobalOutcomes {
+		detail := string(global.Outcome)
+		if global.Failure != nil && global.Failure.Class != "" {
+			detail = global.Failure.Class
+		}
+		printWarning("  %s (global): %s", global.Scope, detail)
+		if global.Failure != nil {
+			for _, guidance := range global.Failure.Remediation {
+				printInfo("      %s", guidance)
+			}
 		}
 	}
 	if ledger.Next != nil && ledger.Next.Command != "" {

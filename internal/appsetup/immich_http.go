@@ -56,7 +56,7 @@ func ImmichRequest(ctx context.Context, client *http.Client, baseURL, method, pa
 		return readErr
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%s %s returned HTTP %d", method, path, resp.StatusCode)
+		return &ImmichHTTPError{Status: resp.StatusCode, Method: method, Path: path}
 	}
 	if out == nil || len(bytes.TrimSpace(data)) == 0 {
 		return nil
@@ -65,4 +65,15 @@ func ImmichRequest(ctx context.Context, client *http.Client, baseURL, method, pa
 		return fmt.Errorf("decode %s %s response: %w", method, path, err)
 	}
 	return nil
+}
+
+// ImmichHTTPError identifies the status of a rejected request without
+// retaining a potentially sensitive response body.
+type ImmichHTTPError struct {
+	Status       int
+	Method, Path string
+}
+
+func (err *ImmichHTTPError) Error() string {
+	return fmt.Sprintf("%s %s returned HTTP %d", err.Method, err.Path, err.Status)
 }

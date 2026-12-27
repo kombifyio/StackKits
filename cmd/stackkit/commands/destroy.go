@@ -8,8 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/kombifyio/stackkits/internal/actionableerror"
+	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/crypto/decisionreceipt"
 	"github.com/kombifyio/stackkits/internal/docker"
@@ -217,7 +219,12 @@ func runRemove(cmd *cobra.Command, args []string) error {
 		if removeJSON || removeTerminalEvidenceJSON {
 			return errors.New("--json and --terminal-evidence-json require --workload")
 		}
-		return removeWholeLocalDeployment(ctx, wd, removeDeleteData || removePurge, removePurge)
+		if removeDeleteData && !removePurge {
+			return withLifecycleMutation(wd, "remove", func() error {
+				return removeWholeLocalDeployment(ctx, wd, true, false)
+			})
+		}
+		return removeWholeLocalDeployment(ctx, wd, removePurge, removePurge)
 	}
 	if removeJSON {
 		removeV2ExecutionOptions.removalSink = func(result workloadremoval.Result) error {
@@ -353,6 +360,12 @@ func removeWholeLocalDeployment(ctx context.Context, wd string, deleteVolumes, p
 	failed = append(failed, removeHostCoreSystemdUnits(ctx, wd, true, true)...)
 	if len(failed) > 0 {
 		return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("remove incomplete: %s", strings.Join(failed, "; ")))
+	}
+	if deleteVolumes && !purge {
+		store := applicationlifecycle.Store{Workspace: wd}
+		if err := store.RetireNativeSetupCheckpoints(time.Now()); err != nil {
+			return actionableerror.WithDiagnostic("remove_incomplete", fmt.Errorf("retire native setup checkpoints after deleting local data: %w", err))
+		}
 	}
 	cleanupFiles(wd, purge)
 	removeCoreMCPCredentials(wd)

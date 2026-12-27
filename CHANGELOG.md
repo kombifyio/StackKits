@@ -1,5 +1,8 @@
 # Changelog
 
+- Native StackSpec candidate resolution and Apply expose the same typed diagnostic paths and reasons. Candidate validation runs the full compiler even when host binding is pending. With supplied Inventory, it also returns the bound plan hash (kombify-StackKits-skblue.1).
+
+- Fixed: releases of Homelab Guard and StackKits now require an exact source commit on `main` before building or signing. This also applies when a release uses a commit selected by an earlier delivery step.
 - Improved: the Pocket ID device sign-in client (`stackkit-home-device`) now registers and converges its `launchURL` to the Home Hub (`https://<base>/`, updated on domain migration unless customized), giving the owner a direct return link from Pocket ID's My Apps view after passkey enrollment (platform-zfxjx0.13).
 - Added: an own application can run an image built on the server itself (`local-build/<name>@sha256:<64 hex>`). StackKits never looks it up in a registry or pulls it: it checks that the local container engine holds exactly that image ID and refuses with `local_build_image_missing` or `local_build_image_digest_mismatch` otherwise. Such an image starts only on the managed own-application firewall bridge, without outbound Internet and with a non-empty allowlist of pinned private (RFC1918) addresses (D-2026-12-25-10, WP-7B). The own-application contract admits these images once the local-build contract lands.
 - Added: StackKits runs the kombify connector of a server as a managed service on Basement Kit and Cloud Kit. It is off until the owner pairs the server with `sudo stackkit connector pair` and pastes the pairing at a hidden prompt; the one-time token is stored nowhere. `stackkit connector enable`, `disable`, `status` and `remove` control it, and `stackkit remove` deletes the service. The connector starts only when it matches the digest in the signed Homelab Guard release that carries it, so a server without that release has none.
@@ -885,6 +888,135 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 * **compat:** grade the Cloud Kit public-VPS row from managed provider lanes: `scripts/compat/import-managed-evidence.mjs` imports Techstack managed Cloud Kit receipts (real Centron/IONOS VPS, pinned CLI, verified provider absence), and the row reports a pending receipt instead of "no automated lane"
 * **game:** Pterodactyl game use case (ADR-0043): Panel, MariaDB, Valkey and a Wings node with a governed Docker lifecycle-owner approval; `stackkit setup game` creates curated Minecraft Java and Bedrock servers with secure defaults, allow list and a protocol-level readiness check
 * **inventory:** the local inventory probe records the default Docker daemon so daemon-bound workloads resolve on a standalone host
+
+## 0.72.2 (2026-12-27)
+
+### Added
+
+* **stackkits:** export portable homelab blueprints
+
+## 0.72.1 (2026-12-27)
+
+### Fixed
+
+* **stackkits:** complete manual recovery journal transitions, clean rollout status, and CLI website sync
+* **stacks:** enforce candidate validation parity through execution
+
+## 0.72.0 (2026-12-27)
+
+### Added
+
+* **access:** phone apps reach applications on a joined server, and no server takes another's place unseen
+* **compat:** unlock 13-use-case Beta direct proofs and project v0.70.8
+* **e2e:** record phase timing and bounded readiness retry on public-path second-device probe
+* **homelab:** enforce Pro 200 GB / 500 GB remote-copy storage cap
+* **homelab:** support local-build MCP bundles, align outbound approval ref, and wire bundle routes (WP-7B)
+* **ownapplication:** local-build digest admission and Tier 4 MCP container bundle lifecycle (WP-7B)
+* **ownapplication:** local-build node image importer with pinned local digest and firewall confinement (WP-7B)
+* **reach:** a homelab on its own domain is usable from outside
+* **smart-home:** extend Home Assistant LAN discovery helper to home TVs/displays and document device compatibility matrix
+* **stackkits:** advance Beta use-case evidence for photos, media, files, and ai
+* **stackkits:** the kombify connector is a managed service, off until the owner pairs the server
+* **stackkits:** the Workbench host starts from the public archive, without a release token
+* **stackkits:** wire guardproof packages and ReverseUnhealthyUpdate into CLI
+
+### Fixed
+
+* **guard:** use the pinned split executor identity for signed agent links
+* **homelab,identity:** guide owner back after Pocket ID passkey setup and set Home Hub launchURL
+* **homelab:** keep the body of a write whose digest the Gateway signed (, supersedes )
+* **homelab:** paginate agent SSH receipts, harden command/JSON redaction, drop dead fallback
+* **identity:** an approval asked for through sudo reaches the Hub
+* **identity:** converge SkipConsent on joined-server TinyAuth clients during Authority Apply
+* **localization:** add homelab-client owning metadata, measured layout budgets and beta catalog fixes
+* **localization:** add measured layout budgets and DE QA polish for homelab-client keys
+* **localization:** add measured layout budgets and DE QA polish for homelab-client overnight keys
+* **release:** accept an omitted empty dispatch for the private 0.71.8 catalogue
+* **release:** attest only the private companion for held StackKits v0.71.8
+* **release:** refresh the advisory feed while Homelab runs a newer pre-release; v0.70.8 is recommended
+* **release:** sign Guard and publish StackKits only from commits on main
+* **stackkits:** classify all pre-execution servicecontrol errors as EffectNotApplied
+* **stackkits:** complete checkpointed setup and bootstrap retry
+* **stackkits:** distinguish GitHub Latest from the adopted Homelab release
+* **stackkits:** report global bootstrap failures and reconcile interrupted setup safely
+* **stackkits:** resolve household retry, post-apply hook, and gate readiness findings
+* **stackkits:** wire Standard Mode local executor for offline-recovery and honor --chdir in guard-proof
+* **stackkit:** wait for heartbeat output before command teardown
+* **stacks:** align native import preview and apply validation
+* **stacks:** restore runtime-tree builds, YAML-only candidate validation, parity handoff, and CLI limits
+
+### Changed
+
+* **stackkits:** reuse converged Apply authority in post-hooks without re-compiling CUE and fix Modern Homelab follow-up
+
+
+
+## 0.71.19 (2026-12-27)
+
+### Fixed
+
+* **stackkits:** report global bootstrap failures and reconcile interrupted setup safely
+* **stacks:** align native import preview and apply validation
+
+## 0.71.18 (2026-12-27)
+
+### Fixed
+
+* **stackkit:** wait for heartbeat output before command teardown
+
+## 0.71.17 (2026-12-27)
+
+### Fixed
+
+* **localization:** add measured layout budgets and DE QA polish for homelab-client overnight keys
+
+## 0.71.16 (2026-12-26)
+
+### Added
+
+* **smart-home:** extend Home Assistant LAN discovery helper to home TVs/displays and document device compatibility matrix
+
+## 0.71.15 (2026-12-26)
+
+### Added
+
+* **compat:** unlock 13-use-case Beta direct proofs and project v0.70.8
+
+## 0.71.14 (2026-12-26)
+
+### Fixed
+
+* **stackkits:** distinguish GitHub Latest from the adopted Homelab release
+
+## 0.71.13 (2026-12-26)
+
+### Fixed
+
+* **guard:** use the pinned split executor identity for signed agent links
+
+## 0.71.12 (2026-12-26)
+
+### Fixed
+
+* **release:** accept an omitted empty dispatch for the private 0.71.8 catalogue
+
+## 0.71.11 (2026-12-26)
+
+### Fixed
+
+* **release:** attest only the private companion for held StackKits v0.71.8
+
+## 0.71.10 (2026-12-26)
+
+### Fixed
+
+* **release:** sign Guard and publish StackKits only from commits on main
+
+## 0.71.9 (2026-12-26)
+
+### Fixed
+
+* **localization:** add measured layout budgets and DE QA polish for homelab-client keys
 
 ## 0.71.8 (2026-12-26)
 

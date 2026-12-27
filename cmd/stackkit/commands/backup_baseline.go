@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/kombifyio/stackkits/internal/backuplifecycle"
 	"github.com/kombifyio/stackkits/internal/confinedfs"
 	"github.com/kombifyio/stackkits/internal/lifecyclemutation"
@@ -191,14 +192,14 @@ func ensureBackupSchedule(ctx context.Context, current nativeV2BackupAuthority) 
 // the converged runtime: it is reported with its remedy, `stackkit status`
 // repeats it, and the next Apply or timer run tries again.
 func runAutomaticBackupBaseline(ctx context.Context, workspace string) {
-	runAutomaticBackupBaselineWithAuthority(ctx, workspace, nil)
+	_ = runAutomaticBackupBaselineWithAuthority(ctx, workspace, nil)
 }
 
-func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace string, preVerified *nativeV2AppliedAuthority) {
+func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace string, preVerified *nativeV2AppliedAuthority) error {
 	if strings.TrimSpace(lifecycleJoinOperation) != "" {
 		// A joined child of an upgrade runs from a temporary copy of the target
 		// release. The upgrade itself ensures the backup through the installed one.
-		return
+		return nil
 	}
 	// The timer of the backup set up earlier may run a backup right now. It is
 	// no reason to tell the owner that this server has none.
@@ -209,6 +210,7 @@ func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace stri
 		return err
 	})
 	reportBackupBaseline(result, err)
+	return err
 }
 
 // followUpgrade runs the set-up steps of a finished upgrade, as every other
@@ -221,16 +223,29 @@ func runAutomaticBackupBaselineWithAuthority(ctx context.Context, workspace stri
 func followUpgrade(ctx context.Context, workspace, release string) {
 	record, found, err := lifecyclemutation.CompletedUpgrade(workspace)
 	if runningRelease(release) || found && runningRelease(record.Target.Version) {
-		followConvergedApply(ctx, workspace)
+		if _, err := followConvergedApply(ctx, workspace); err != nil {
+			printWarning("Upgrade post-apply outcome could not be completed: %v", err)
+		}
 		return
 	}
 	if err == nil && !found {
 		return // taken back; the previous release's command follows it up
 	}
+	pending := latestApplyLedger(workspace)
 	if err == nil {
 		err = setUpApplicationsAs(ctx, workspace, record.Target)
 	}
 	if err != nil {
+		if pending != nil && pending.Overall == applyledger.OverallPendingPostApply {
+			_, publishErr := updateApplyLedger(workspace, *pending, func(current applyledger.Ledger) (applyledger.Ledger, error) {
+				if current.Overall != applyledger.OverallPendingPostApply {
+					return current, nil
+				}
+				outcomes := append([]automaticOwnerSetupOutcome{globalPostApplyFailure("upgrade-owner-setup", err)}, pendingPostApplyGlobalHookOutcomes()...)
+				return applyPostApplyOutcomesToLedger(current, outcomes), nil
+			})
+			err = errors.Join(err, publishErr)
+		}
 		printWarning("the update is complete, but not every application could be set up: %v; update this server's stackkit command and run `stackkit retry-appsetup --all`", err)
 	}
 }
@@ -334,7 +349,9 @@ func runBackupEnsure(cmd *cobra.Command) error {
 	if result.Repository == backupBaselineCarriedForward {
 		// Nothing followed up the last Apply: a command of the previous release
 		// ran the upgrade. Its person or the Guard runs this one next.
-		runAutomaticOwnerSetup(cmd.Context(), getWorkDir())
+		if _, setupErr := followConvergedApply(cmd.Context(), getWorkDir()); setupErr != nil {
+			return errors.Join(err, setupErr)
+		}
 	}
 	if err != nil {
 		return err

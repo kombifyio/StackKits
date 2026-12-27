@@ -19,6 +19,8 @@ import (
 
 const (
 	noDeployObservabilityAnnotation = "stackkit.io/no-deploy-observability"
+	approveExpiredReissueFlag       = "approve-expired-reissue"
+	approveExpiredReissueHelp       = "Approve retiring and replacing an expired household invitation"
 	commandResultSchemaVersion      = "stackkit.command-result/v1"
 )
 
@@ -114,6 +116,7 @@ Owner and admin identities cannot be created or removed here.`,
 	add.Flags().String("email", "", "Household member email")
 	add.Flags().String("display-name", "", "Optional display name")
 	add.Flags().Bool("owner-approve", false, "Explicitly approve creating this household user")
+	add.Flags().Bool(approveExpiredReissueFlag, false, approveExpiredReissueHelp)
 	add.Flags().StringArray("app", nil, "Node app this member may sign into (repeatable); without it the member can use every app")
 	_ = add.MarkFlagRequired("email")
 
@@ -260,11 +263,13 @@ func runUserAdd(cmd *cobra.Command, api householdAPI, provisioner FilesProvision
 	if err != nil {
 		return err
 	}
+	approveExpired, _ := cmd.Flags().GetBool(approveExpiredReissueFlag)
 	invited, err := service.AddHouseholdUser(cmd.Context(), localowner.HouseholdUserSpec{
-		Username:    strings.TrimSpace(username),
-		Email:       strings.TrimSpace(email),
-		DisplayName: strings.TrimSpace(displayName),
-		Access:      localowner.HouseholdAppAccess{Scoped: len(appList) > 0, Apps: appList},
+		Username:              strings.TrimSpace(username),
+		Email:                 strings.TrimSpace(email),
+		DisplayName:           strings.TrimSpace(displayName),
+		Access:                localowner.HouseholdAppAccess{Scoped: len(appList) > 0, Apps: appList},
+		ApproveExpiredReissue: approveExpired,
 	})
 	if err != nil {
 		return err

@@ -1,9 +1,13 @@
 package commands
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/kombifyio/stackkits/internal/applicationlifecycle"
+	"github.com/kombifyio/stackkits/internal/applyledger"
 	"github.com/spf13/cobra"
 )
 
@@ -68,31 +72,63 @@ func init() { rootCmd.AddCommand(newRetryAppSetupCommand()) }
 func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOptions) error {
 	ctx := commandContext(cmd)
 	wd := getWorkDir()
-	setup, err := newAutomaticOwnerSetup(ctx, wd)
-	if err != nil {
-		return machineAwareCommandError(cmd, fmt.Errorf("retry-appsetup could not inspect applied authority: %w", err))
-	}
-	if workload != "" {
-		found, action := false, ""
-		for _, contract := range setup.contracts {
-			if contract.WorkloadRef == workload {
-				action, _, found = setup.action(contract)
-				break
-			}
-		}
-		if !found {
-			return machineAwareCommandError(cmd, fmt.Errorf("workload %q has no declared executable Tier-2 app setup action in the current Plan", workload))
-		}
-		if level := setup.levels.ForWorkload(workload); !automaticSetupRuns(level.Level, action) {
-			return machineAwareCommandError(cmd, fmt.Errorf("workload %q is applied at bootstrap level %s (%s); retry-appsetup never overrides it. Run `stackkit setup %s --owner-approve`, or raise its bootstrapLevel in the StackSpec and generate and apply", workload, level.Level, level.Source, workload))
-		}
-	}
-
 	onlyDegraded := workload == "" && !opts.all
-	outcomes := runAutomaticOwnerSetupWithOptions(ctx, wd, automaticOwnerSetupOptions{
-		WorkloadFilter: workload,
-		OnlyDegraded:   onlyDegraded,
+	if isModernCloudMember(wd) {
+		if workload != "" {
+			return machineAwareCommandError(cmd, errors.New("application owner setup runs on the Home member"))
+		}
+		ledger, _, err := followConvergedApplyWithAuthority(ctx, wd, nil, nil)
+		if err != nil {
+			return machineAwareCommandError(cmd, err)
+		}
+		return writeRetryAppSetupResult(cmd, opts.outputJSON, workload, onlyDegraded, includeUnresolvedGlobalOutcomes(nil, ledger))
+	}
+	var outcomes []automaticOwnerSetupOutcome
+	err := withBootstrapExecutionLock(wd, func() error {
+		current, _, err := applyledger.LoadLatest(wd)
+		if err != nil {
+			return err
+		}
+		setup, err := newAutomaticOwnerSetup(ctx, wd)
+		if err != nil {
+			if current != nil && current.Overall == applyledger.OverallPendingPostApply {
+				outcomes := append([]automaticOwnerSetupOutcome{globalPostApplyFailure("upgrade-owner-setup", err)}, pendingPostApplyGlobalHookOutcomes()...)
+				_, _, _, writeErr := publishBootstrapOutcomes(wd, *current, nil, nil, outcomes, true, workload)
+				err = errors.Join(err, writeErr)
+			}
+			return fmt.Errorf("retry-appsetup could not inspect applied authority: %w", err)
+		}
+		if err := validateRetryWorkload(setup, workload); err != nil {
+			return err
+		}
+		current, err = currentConvergedLedger(wd, setup.authority)
+		if err != nil {
+			return err
+		}
+		store := applicationlifecycle.Store{Workspace: wd}
+		record, found, err := store.LoadBootstrapRecord()
+		if err != nil {
+			return err
+		}
+		pending, retryTargets := bootstrapRetryScope(*current, record, found)
+		setup.recordedRetry = retryTargets
+		outcomes = runAutomaticOwnerSetupInstance(ctx, setup, automaticOwnerSetupOptions{
+			WorkloadFilter: workload, OnlyDegraded: onlyDegraded && !pending,
+		})
+		if workload == "" {
+			outcomes = append(outcomes, retryConvergedGlobalHooks(ctx, wd, setup.authority, *current, record)...)
+		}
+		updated, _, merged, err := publishBootstrapOutcomes(wd, *current, &setup.authority, &setup.levels, outcomes, true, workload)
+		outcomes = includeUnresolvedGlobalOutcomes(merged, updated)
+		return err
 	})
+	if err != nil {
+		return machineAwareCommandError(cmd, err)
+	}
+	return writeRetryAppSetupResult(cmd, opts.outputJSON, workload, onlyDegraded, outcomes)
+}
+
+func writeRetryAppSetupResult(cmd *cobra.Command, outputJSON bool, workload string, onlyDegraded bool, outcomes []automaticOwnerSetupOutcome) error {
 	result := retryAppSetupResult{
 		SchemaVersion:  "stackkit.retry-appsetup/v1",
 		WorkloadFilter: workload,
@@ -102,10 +138,10 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		result.Outcomes = []automaticOwnerSetupOutcome{}
 	}
 	for _, outcome := range outcomes {
-		switch outcome.Status {
-		case automaticSetupSucceeded, automaticSetupAlreadyDone:
+		switch {
+		case outcome.Status == automaticSetupSucceeded || outcome.Status == automaticSetupAlreadyDone:
 			result.SucceededCount++
-		case automaticSetupBootstrapDegraded, automaticSetupFailed:
+		case outcome.ManualRecovery || outcome.Isolated || bootstrapOutcomeDegraded(outcome.Status):
 			result.DegradedCount++
 		}
 	}
@@ -113,9 +149,15 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 	result.Status = "passed"
 	if result.DegradedCount > 0 {
 		result.Status = automaticSetupBootstrapDegraded
+		for _, outcome := range outcomes {
+			if outcome.ManualRecovery || outcome.Status == automaticSetupRecoveryRequired {
+				result.Status = automaticSetupRecoveryRequired
+				break
+			}
+		}
 	}
 
-	if opts.outputJSON {
+	if outputJSON {
 		if err := writeCommandResult(cmd, cmd.CommandPath(), result); err != nil {
 			return err
 		}
@@ -127,10 +169,17 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		}
 	} else {
 		for _, outcome := range outcomes {
+			label := strings.TrimSpace(outcome.WorkloadRef)
+			if label == "" {
+				label = strings.TrimSpace(outcome.TargetRef)
+			}
+			if label == "" {
+				label = "global"
+			}
 			if outcome.Detail != "" {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", outcome.WorkloadRef, outcome.Status, outcome.Detail)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s (%s)\n", label, outcome.Status, outcome.Detail)
 			} else {
-				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", outcome.WorkloadRef, outcome.Status)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s: %s\n", label, outcome.Status)
 			}
 		}
 	}
@@ -139,4 +188,102 @@ func runRetryAppSetup(cmd *cobra.Command, workload string, opts retryAppSetupOpt
 		return fmt.Errorf("%d application Tier-2 setup(s) remain in %s state; apps stay private behind Access Gate until resolved", result.DegradedCount, automaticSetupBootstrapDegraded)
 	}
 	return nil
+}
+
+func validateRetryWorkload(setup *automaticOwnerSetup, workload string) error {
+	if workload == "" {
+		return nil
+	}
+	for _, contract := range setup.contracts {
+		if contract.WorkloadRef != workload {
+			continue
+		}
+		action, _, found := setup.action(contract)
+		if !found {
+			break
+		}
+		if level := setup.levels.ForWorkload(workload); !automaticSetupRuns(level.Level, action) {
+			return fmt.Errorf("workload %q is applied at bootstrap level %s (%s); retry-appsetup never overrides it. Run `stackkit setup %s --owner-approve`, or raise its bootstrapLevel in the StackSpec and generate and apply", workload, level.Level, level.Source, workload)
+		}
+		return nil
+	}
+	return fmt.Errorf("workload %q has no declared executable Tier-2 app setup action in the current Plan", workload)
+}
+
+func includeUnresolvedGlobalOutcomes(outcomes []automaticOwnerSetupOutcome, ledger applyledger.Ledger) []automaticOwnerSetupOutcome {
+	for _, global := range ledger.GlobalOutcomes {
+		if global.Outcome == applyledger.OutcomeApplied {
+			continue
+		}
+		outcome := automaticOwnerSetupOutcome{
+			Scope: global.Scope, ActionRef: global.ActionRef, Category: global.Category,
+			Status: automaticSetupBootstrapDegraded, ManualRecovery: global.ManualRecovery,
+		}
+		if outcome.ManualRecovery {
+			outcome.Status = automaticSetupRecoveryRequired
+		}
+		if global.Failure != nil {
+			outcome.Detail = global.Failure.Message
+		}
+		present := false
+		for _, existing := range outcomes {
+			if existing.Scope == outcome.Scope && existing.ActionRef == outcome.ActionRef && existing.Category == outcome.Category {
+				present = true
+				break
+			}
+		}
+		if !present {
+			outcomes = append(outcomes, outcome)
+		}
+	}
+	return outcomes
+}
+
+type convergedGlobalHook struct {
+	phase string
+	run   func() error
+}
+
+func retryConvergedGlobalHooks(ctx context.Context, workspace string, authority nativeV2AppliedAuthority, ledger applyledger.Ledger, record applicationlifecycle.BootstrapRecord) []automaticOwnerSetupOutcome {
+	return retryConvergedGlobalHooksWithRunners(ledger, record, []convergedGlobalHook{
+		{phase: "backup-baseline", run: func() error { return runAutomaticBackupBaselineWithAuthority(ctx, workspace, &authority) }},
+		{phase: "connector", run: func() error { return convergeConnector(ctx) }},
+		{phase: "network-watch", run: func() error { return runAutomaticNetworkWatch(ctx, workspace) }},
+	})
+}
+
+func retryConvergedGlobalHooksWithRunners(ledger applyledger.Ledger, record applicationlifecycle.BootstrapRecord, hooks []convergedGlobalHook) []automaticOwnerSetupOutcome {
+	pending := make(map[string]bool)
+	completed := make(map[string]bool)
+	for _, global := range ledger.GlobalOutcomes {
+		if !global.ManualRecovery && global.Outcome != applyledger.OutcomeApplied {
+			pending[global.Scope] = true
+		}
+	}
+	if bootstrapRecordMatches(record, ledger) {
+		for _, global := range record.Global {
+			if global.Status == "passed" {
+				completed[global.Scope] = true
+			} else if !global.ManualRecovery && bootstrapOutcomeDegraded(global.Status) {
+				pending[global.Scope] = true
+			}
+		}
+	}
+	unrunAfterEarlyFailure := ledger.Overall == applyledger.OverallPendingPostApply ||
+		pending["tier2.owner-setup"] ||
+		pending["post-apply.upgrade-owner-setup"] ||
+		pending["post-apply.bootstrap-record"]
+	var outcomes []automaticOwnerSetupOutcome
+	for _, hook := range hooks {
+		scope := "post-apply." + hook.phase
+		if !pending[scope] && !(unrunAfterEarlyFailure && !completed[scope]) {
+			continue
+		}
+		outcome := globalPostApplySucceeded(hook.phase)
+		if err := hook.run(); err != nil {
+			outcome = globalPostApplyFailure(hook.phase, err)
+		}
+		outcomes = append(outcomes, outcome)
+	}
+	return outcomes
 }

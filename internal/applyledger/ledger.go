@@ -14,6 +14,7 @@ package applyledger
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/kombifyio/stackkits/contracts/runtimeapply"
@@ -52,6 +53,8 @@ type Overall string
 const (
 	// OverallApplied means every unit applied.
 	OverallApplied Overall = "applied"
+	// OverallPendingPostApply means runtime convergence is recorded and post-apply work is outstanding.
+	OverallPendingPostApply Overall = "pending_post_apply"
 	// OverallCompletedDegraded means the core came up but at least one unit did
 	// not. The rollout is usable and incomplete, and says so.
 	OverallCompletedDegraded Overall = "completed_degraded"
@@ -145,17 +148,58 @@ type Next struct {
 	Command   string `json:"command,omitempty"`
 }
 
+// Post-apply outcome categories keep mandatory safety gates distinct from
+// optional Tier-2 owner setup and personalization work.
+const (
+	PostApplyCategoryMandatoryGate   = "mandatory_gate"
+	PostApplyCategoryOwnerSetup      = "owner_setup"
+	PostApplyCategoryPersonalization = "personalization"
+)
+
+// GlobalOutcome records a post-apply or bootstrap result that has no single
+// workload/unit ID (for example, a global setup start failure). Preserving it
+// guarantees global failures never disappear and never yield OverallApplied.
+type GlobalOutcome struct {
+	Scope          string   `json:"scope"`
+	ActionRef      string   `json:"actionRef,omitempty"`
+	Category       string   `json:"category,omitempty"`
+	Critical       bool     `json:"critical,omitempty"`
+	Outcome        Outcome  `json:"outcome"`
+	ManualRecovery bool     `json:"manualRecovery,omitempty"`
+	Failure        *Failure `json:"failure,omitempty"`
+}
+
+// PostApplyOutcome carries one global or per-target post-apply result
+// (mandatory gate, Tier-2a owner setup, or Tier-2b personalization) into the
+// existing apply ledger.
+type PostApplyOutcome struct {
+	Scope          string
+	WorkloadRef    string
+	TargetRef      string
+	ActionRef      string
+	Category       string
+	Critical       bool
+	Status         string
+	Detail         string
+	Isolated       bool
+	ManualRecovery bool
+	RetryAction    string
+}
+
 // Ledger is the per-unit account of one Apply.
 type Ledger struct {
-	SchemaVersion string    `json:"schemaVersion"`
-	Phase         string    `json:"phase"`
-	PlanHash      string    `json:"planHash,omitempty"`
-	OperationID   string    `json:"operationId,omitempty"`
-	ObservedAt    time.Time `json:"observedAt"`
-	Overall       Overall   `json:"overall"`
-	Summary       Summary   `json:"summary"`
-	Units         []Unit    `json:"units"`
-	Next          *Next     `json:"next,omitempty"`
+	SchemaVersion   string          `json:"schemaVersion"`
+	Phase           string          `json:"phase"`
+	PlanHash        string          `json:"planHash,omitempty"`
+	OperationID     string          `json:"operationId,omitempty"`
+	RunID           string          `json:"runId,omitempty"`
+	ApplyResultHash string          `json:"applyResultHash,omitempty"`
+	ObservedAt      time.Time       `json:"observedAt"`
+	Overall         Overall         `json:"overall"`
+	Summary         Summary         `json:"summary"`
+	GlobalOutcomes  []GlobalOutcome `json:"globalOutcomes,omitempty"`
+	Units           []Unit          `json:"units"`
+	Next            *Next           `json:"next,omitempty"`
 }
 
 // Blocked returns the ledger for an Apply that host admission refused. Nothing
@@ -329,6 +373,270 @@ func WithDegradedUnits(ledger Ledger, degraded map[string]applyoutcome.DegradedU
 	return result
 }
 
+// WithPostApplyOutcomes merges global and per-target post-apply results
+// (mandatory safety gates, Tier-2a owner setup, Tier-2b personalization) into
+// the existing apply ledger and recomputes Overall and Summary.
+//
+// Invariants:
+//   - A global failure without a workload ID is preserved in GlobalOutcomes and
+//     NEVER yields OverallApplied.
+//   - A failed service-level mandatory gate isolates only the affected service
+//     unit while keeping Core and unrelated workloads Applied.
+//   - An optional personalization or owner-setup failure leaves healthy Core
+//     units Applied and reports OverallCompletedDegraded (never OverallFailed
+//     or false OverallApplied).
+//   - Any manual-recovery requirement sets Next.Resumable=false.
+func WithPostApplyOutcomes(ledger Ledger, outcomes []PostApplyOutcome) Ledger {
+	result := ledger
+	result.Units = append([]Unit(nil), ledger.Units...)
+	result.GlobalOutcomes = append([]GlobalOutcome(nil), ledger.GlobalOutcomes...)
+	changed := false
+	manualRecovery := false
+	retryCommand := ""
+
+	for _, item := range outcomes {
+		mapped, failure, isBlocking := postApplyOutcomeMapping(item)
+		if !isBlocking {
+			continue
+		}
+		changed = true
+		if item.ManualRecovery || strings.EqualFold(strings.TrimSpace(item.Status), "recovery-required") {
+			manualRecovery = true
+		}
+		if retryCommand == "" && strings.TrimSpace(item.RetryAction) != "" {
+			retryCommand = strings.TrimSpace(item.RetryAction)
+		}
+
+		workload := strings.TrimSpace(item.WorkloadRef)
+		target := strings.TrimSpace(item.TargetRef)
+		isGlobal := strings.EqualFold(strings.TrimSpace(item.Scope), "global") || (workload == "" && target == "")
+		if isGlobal {
+			scope := strings.TrimSpace(item.Scope)
+			if scope == "" || strings.EqualFold(scope, "global") {
+				scope = "tier2.owner-setup"
+				if item.Category == PostApplyCategoryPersonalization {
+					scope = "tier2.personalization"
+				} else if item.Category == PostApplyCategoryMandatoryGate {
+					scope = "tier1.mandatory-gate"
+				}
+			}
+			result.GlobalOutcomes = append(result.GlobalOutcomes, GlobalOutcome{
+				Scope:          scope,
+				ActionRef:      strings.TrimSpace(item.ActionRef),
+				Category:       strings.TrimSpace(item.Category),
+				Critical:       item.Critical && item.Category == PostApplyCategoryMandatoryGate,
+				Outcome:        mapped,
+				ManualRecovery: item.ManualRecovery || strings.EqualFold(strings.TrimSpace(item.Status), "recovery-required"),
+				Failure:        failure,
+			})
+			continue
+		}
+
+		if item.Category == PostApplyCategoryPersonalization {
+			id := target
+			if id == "" {
+				id = workload
+			}
+			upsertPostApplyUnit(&result.Units, Unit{
+				Ref:         "personalization:" + id,
+				Kind:        "personalization",
+				Subject:     Subject{WorkloadRef: workload, RequirementID: id, ModuleRef: target},
+				Criticality: CriticalityAddon,
+				Outcome:     mapped,
+				Failure:     failure,
+			})
+			continue
+		}
+
+		matched := false
+		if workload != "" {
+			for index := range result.Units {
+				unit := &result.Units[index]
+				if unit.Subject.WorkloadRef != workload || unit.Outcome != OutcomeApplied {
+					continue
+				}
+				// Service post-apply results never reclassify shared Core units.
+				if unit.Criticality.Critical() {
+					continue
+				}
+				unit.Outcome = mapped
+				unit.Failure = failure
+				matched = true
+			}
+		}
+		if !matched {
+			id := workload
+			if id == "" {
+				id = target
+			}
+			criticality := CriticalityAddon
+			if item.Category == PostApplyCategoryMandatoryGate && item.Critical {
+				criticality = CriticalityCore
+			} else if item.Category == PostApplyCategoryMandatoryGate {
+				criticality = CriticalityWorkload
+			}
+			upsertPostApplyUnit(&result.Units, Unit{
+				Ref:         "post-apply:" + id,
+				Kind:        "post-apply",
+				Subject:     Subject{WorkloadRef: workload, RequirementID: id, ModuleRef: target},
+				Criticality: criticality,
+				Outcome:     mapped,
+				Failure:     failure,
+			})
+		}
+	}
+
+	for _, global := range result.GlobalOutcomes {
+		manualRecovery = manualRecovery || global.ManualRecovery
+	}
+	for _, unit := range result.Units {
+		manualRecovery = manualRecovery || unit.Failure != nil && unit.Failure.Class == "manual_recovery_required"
+	}
+	if !changed && !manualRecovery && result.Overall != OverallCompletedDegraded {
+		return ledger
+	}
+	result.Summary = Summary{}
+	if result.Overall != OverallBlocked {
+		result.Overall = ""
+	}
+	finalize(&result)
+	switch {
+	case manualRecovery:
+		cmd := retryCommand
+		if cmd == "" {
+			cmd = "inspect manual recovery state before retrying setup"
+		}
+		result.Next = &Next{Resumable: false, Command: cmd}
+	case result.Overall == OverallCompletedDegraded:
+		cmd := retryCommand
+		if cmd == "" {
+			cmd = "stackkit retry-appsetup"
+		}
+		result.Next = &Next{Resumable: true, Command: cmd}
+	case result.Overall == OverallFailed:
+		result.Next = &Next{Resumable: false, Command: retryCommand}
+	case result.Overall == OverallApplied:
+		result.Next = nil
+	}
+	return result
+}
+
+// ReconcilePostApply replaces outcomes for the selected retry scope, keeping
+// runtime failures, sibling workloads, and unrelated global phases intact.
+func ReconcilePostApply(ledger Ledger, outcomes []PostApplyOutcome, workload string, full bool) Ledger {
+	result := ledger
+	result.GlobalOutcomes = nil
+	for _, global := range ledger.GlobalOutcomes {
+		if full && !global.ManualRecovery && (global.Scope == "tier2.owner-setup" || global.Scope == "tier2.personalization" || global.Scope == "tier1.mandatory-gate") {
+			continue
+		}
+		result.GlobalOutcomes = append(result.GlobalOutcomes, global)
+	}
+	result.Units = nil
+	for _, unit := range ledger.Units {
+		replace := workload != "" && unit.Subject.WorkloadRef == workload
+		if !replace {
+			for _, outcome := range outcomes {
+				if outcome.WorkloadRef != "" && outcome.WorkloadRef == unit.Subject.WorkloadRef ||
+					outcome.TargetRef != "" && unit.Ref == "personalization:"+outcome.TargetRef {
+					replace = true
+					break
+				}
+			}
+		}
+		if replace {
+			switch unit.Kind {
+			case "personalization", "post-apply":
+				continue
+			}
+			if unit.Failure != nil {
+				switch unit.Failure.Class {
+				case "bootstrap_degraded", "personalization_degraded", "mandatory_gate_isolated", "mandatory_gate_unverified", "manual_recovery_required":
+					unit.Outcome, unit.Failure = OutcomeApplied, nil
+				}
+			}
+		}
+		result.Units = append(result.Units, unit)
+	}
+	result.Summary, result.Next = Summary{}, nil
+	finalize(&result)
+	return WithPostApplyOutcomes(result, outcomes)
+}
+
+func upsertPostApplyUnit(units *[]Unit, candidate Unit) {
+	for index := range *units {
+		if (*units)[index].Ref == candidate.Ref {
+			(*units)[index] = candidate
+			return
+		}
+	}
+	*units = append(*units, candidate)
+}
+
+func postApplyOutcomeMapping(item PostApplyOutcome) (Outcome, *Failure, bool) {
+	status := strings.ToLower(strings.TrimSpace(item.Status))
+	detail := strings.TrimSpace(item.Detail)
+	switch status {
+	case "", "passed", "succeeded", "applied", "already-set-up", "skipped", "skipped-clean-rollout", "skipped-owner-stopped", "setup-pending", "owner-input-required", "cleaned_up":
+		if !item.ManualRecovery && !item.Isolated {
+			return OutcomeApplied, nil, false
+		}
+	}
+
+	var remediation []string
+	if action := strings.TrimSpace(item.RetryAction); action != "" {
+		remediation = []string{action}
+	}
+
+	if item.ManualRecovery || status == "recovery-required" {
+		if len(remediation) == 0 {
+			remediation = []string{"Ambiguous setup effect requires manual inspection and recovery before retrying."}
+		}
+		return OutcomeUnverified, &Failure{
+			Class:       "manual_recovery_required",
+			Retryable:   false,
+			Transient:   false,
+			Message:     detail,
+			Remediation: remediation,
+		}, true
+	}
+
+	if item.Category == PostApplyCategoryMandatoryGate && !item.Isolated && status != "gate-isolated" {
+		return OutcomeUnverified, &Failure{
+			Class: "mandatory_gate_unverified", Message: detail,
+			Remediation: []string{"Check the service safety gate and verify the service is isolated before retrying setup."},
+		}, true
+	}
+
+	if item.Isolated || status == "gate-isolated" {
+		if len(remediation) == 0 {
+			remediation = []string{"Resolve the failed mandatory safety gate for the isolated service before exposing or retrying personalization."}
+		}
+		return OutcomeFailed, &Failure{
+			Class:       "mandatory_gate_isolated",
+			Retryable:   false,
+			Transient:   false,
+			Message:     detail,
+			Remediation: remediation,
+		}, true
+	}
+
+	class := "bootstrap_degraded"
+	if item.Category == PostApplyCategoryPersonalization || status == "personalization_degraded" || status == "readback_mismatch" || status == "readback_failed" {
+		class = "personalization_degraded"
+	}
+	if len(remediation) == 0 {
+		remediation = []string{"Run `stackkit retry-appsetup` after resolving the reported cause."}
+	}
+	return OutcomeDegraded, &Failure{
+		Class:       class,
+		Retryable:   true,
+		Transient:   false,
+		Message:     detail,
+		Remediation: remediation,
+	}, true
+}
+
 func outcomeForStepState(state runtimeapply.StepState) Outcome {
 	switch state {
 	case runtimeapply.StepSucceeded:
@@ -423,6 +731,15 @@ func unitRef(requirementID string) string { return "runtime:" + requirementID }
 // workload leaves a usable, explicitly incomplete stack.
 func finalize(ledger *Ledger) {
 	sort.SliceStable(ledger.Units, func(i, j int) bool { return ledger.Units[i].Ref < ledger.Units[j].Ref })
+	sort.SliceStable(ledger.GlobalOutcomes, func(i, j int) bool {
+		if ledger.GlobalOutcomes[i].Scope != ledger.GlobalOutcomes[j].Scope {
+			return ledger.GlobalOutcomes[i].Scope < ledger.GlobalOutcomes[j].Scope
+		}
+		if ledger.GlobalOutcomes[i].ActionRef != ledger.GlobalOutcomes[j].ActionRef {
+			return ledger.GlobalOutcomes[i].ActionRef < ledger.GlobalOutcomes[j].ActionRef
+		}
+		return ledger.GlobalOutcomes[i].Category < ledger.GlobalOutcomes[j].Category
+	})
 	criticalFailure := false
 	incomplete := false
 	for _, unit := range ledger.Units {
@@ -446,6 +763,18 @@ func finalize(ledger *Ledger) {
 			incomplete = true
 		case OutcomeOutOfScope:
 			ledger.Summary.OutOfScope++
+		}
+	}
+	for _, global := range ledger.GlobalOutcomes {
+		switch global.Outcome {
+		case OutcomeApplied, OutcomeOutOfScope:
+		case OutcomeFailed:
+			incomplete = true
+			if global.Critical {
+				criticalFailure = true
+			}
+		default:
+			incomplete = true
 		}
 	}
 	if ledger.Overall == OverallBlocked {

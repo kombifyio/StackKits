@@ -35,8 +35,20 @@ func (e Enrollment) Identity() string { return "guard:" + e.ServerID + "/" + e.W
 
 // ReadConnector selects the node's local authority, never a path or identity
 // from the request. The split executor cannot see either daemon enrollment.
-// Other operations, including agent-link, continue to require Read.
 func ReadConnector() (Enrollment, error) {
+	return readSplitOrEnrollment()
+}
+
+// ReadAgentLink selects the node's local authority for AGENT_LINK_INSTALL,
+// never a path or identity from the request. Under the split executor
+// (HOMELAB_GUARD_EXECUTOR=1), it reads only the root-owned pinned identity and
+// never falls back to a daemon enrollment. Other operations continue to require
+// Read.
+func ReadAgentLink() (Enrollment, error) {
+	return readSplitOrEnrollment()
+}
+
+func readSplitOrEnrollment() (Enrollment, error) {
 	switch os.Getenv("HOMELAB_GUARD_EXECUTOR") {
 	case "":
 		return Read()

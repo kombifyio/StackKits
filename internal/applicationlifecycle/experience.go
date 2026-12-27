@@ -437,6 +437,9 @@ func setupAxis(contract Contract, input SetupInput) ExperienceAxis {
 				axis.Status = AxisRequired
 				axis.Reason = firstNonEmpty(run.Message, "Clean Rollout skipped Tier-2 automatic app personalization; application remains private behind Access Gate for its own first-run wizard")
 			}
+		case strings.EqualFold(strings.TrimSpace(run.Status), StatusRecoveryRequired):
+			axis.Status = AxisBlocked
+			axis.Reason = firstNonEmpty(run.Error, run.Message, "setup action encountered an ambiguous effect and requires manual recovery")
 		case strings.EqualFold(strings.TrimSpace(run.Status), "failed"):
 			axis.Status = AxisBlocked
 			axis.Reason = firstNonEmpty(run.Error, run.Message, "setup action failed")

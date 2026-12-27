@@ -272,6 +272,13 @@ func (store Store) SetupRuns(contract Contract, applyResultHash, actionRef strin
 			if strings.TrimSpace(run.Message) == "" {
 				run.Message = "Clean Rollout skipped Tier-2 automatic app personalization; application remains private behind Access Gate for its own first-run wizard"
 			}
+		} else if operation.Status == StatusRecoveryRequired {
+			run.Status = StatusRecoveryRequired
+			run.Phase = "recovery-required"
+			run.Message = fmt.Sprintf(
+				"Setup operation %s encountered an ambiguous effect and requires manual recovery (ref: %s)",
+				operation.ID, operation.RecoveryRef,
+			)
 		} else if operation.Status == StatusSucceeded {
 			run.Status, run.Phase = "completed", "verified"
 			for _, evidence := range operation.Evidence {

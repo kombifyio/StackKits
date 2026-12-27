@@ -267,7 +267,7 @@ func admitApplyHost(
 	if !report.Admitted {
 		refusal := hostPreflightRefusal(report)
 		rolloutFailure("preflight", refusal)
-		reportApplyLedger(options, applyledger.Blocked(requirements, planHash, observedAt))
+		reportApplyLedger(workspace, options, applyledger.Blocked(requirements, planHash, observedAt))
 		return refusal
 	}
 	rolloutEvent("preflight", "succeeded", "host admitted", map[string]string{

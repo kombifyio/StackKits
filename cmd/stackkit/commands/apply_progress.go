@@ -26,12 +26,9 @@ func startApplyProgressHeartbeat(interval time.Duration) func() {
 	}
 	printInfo("Installing services. Image download and health waits can take several minutes.")
 	done := make(chan struct{})
-	var once sync.Once
-	stop := func() {
-		once.Do(func() { close(done) })
-	}
+	var wg sync.WaitGroup
 	started := time.Now()
-	go func() {
+	wg.Go(func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -42,8 +39,11 @@ func startApplyProgressHeartbeat(interval time.Duration) func() {
 				printInfo("Still installing services (%s elapsed). Waiting on image download or container health.", now.Sub(started).Round(time.Second))
 			}
 		}
-	}()
-	return stop
+	})
+	return sync.OnceFunc(func() {
+		close(done)
+		wg.Wait()
+	})
 }
 
 // applyOwnerProgressContext makes Apply report each runtime owner through the

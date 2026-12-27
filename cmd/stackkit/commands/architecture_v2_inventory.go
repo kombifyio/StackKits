@@ -67,31 +67,11 @@ func locateArchitectureV2Inventory(wd, explicit string) (data []byte, path strin
 		return data, path, nil
 	}
 
-	candidates := []string{
-		filepath.Join(wd, ".stackkit", "inventory.yaml"),
-		filepath.Join(wd, ".stackkit", "inventory.json"),
-		filepath.Join(wd, "inventory.yaml"),
-		filepath.Join(wd, "inventory.json"),
+	data, path, err = architecturev2.FindWorkspaceInventory(os.DirFS(wd))
+	if err != nil || path == "" {
+		return data, path, err
 	}
-	var selected []string
-	for _, candidate := range candidates {
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			selected = append(selected, candidate)
-		} else if err != nil && !os.IsNotExist(err) {
-			return nil, "", fmt.Errorf("inspect architecture v2 Inventory candidate %s: %w", candidate, err)
-		}
-	}
-	if len(selected) > 1 {
-		return nil, "", fmt.Errorf("architecture v2 Inventory is ambiguous; choose exactly one with --inventory: %s", strings.Join(selected, ", "))
-	}
-	if len(selected) == 0 {
-		return nil, "", nil
-	}
-	data, err = os.ReadFile(selected[0])
-	if err != nil {
-		return nil, "", fmt.Errorf("read architecture v2 Inventory %s: %w", selected[0], err)
-	}
-	return data, selected[0], nil
+	return data, filepath.Join(wd, filepath.FromSlash(path)), nil
 }
 
 func readArchitectureV2Inventory(wd, explicit string) ([]byte, error) {

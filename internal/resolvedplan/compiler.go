@@ -3,6 +3,7 @@ package resolvedplan
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 
 	"github.com/kombifyio/stackkits/foundation"
@@ -149,29 +150,79 @@ func validateMinimumVersions(options Options) error {
 	return nil
 }
 
-// Compile resolves one profile-bound desired spec and its observed inventory.
-// The returned plan contains no plaintext secret values and its planHash covers
-// the complete plan except the planHash field itself.
-func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
-	sourceIntentHash, err := canonicalHash(input.Spec, true)
+// ValidateIntent runs the complete compiler with synthetic Inventory. The
+// resulting plan is private to validation because it cannot bind a real host.
+func (c *Compiler) ValidateIntent(definition KitDefinition, spec StackSpecV2) (string, error) {
+	plan, err := c.compile(Input{Definition: definition, Spec: spec}, true)
 	if err != nil {
-		return nil, fmt.Errorf("source intent hash: %w", err)
+		return "", err
 	}
+	return plan["specHash"].(string), nil
+}
+
+// CompilerVersion identifies the exact compiler that produced the validation.
+func (c *Compiler) CompilerVersion() string {
+	return c.options.CompilerVersion
+}
+
+func (c *Compiler) placeholderInventory(spec StackSpecV2) InventoryFacts {
+	// Node-local render units may require a daemon identity. Derive daemon
+	// references from the governed placements and use inert socket paths.
+	daemonRefs := map[string]struct{}{}
+	for _, module := range c.catalog.modules {
+		units, _ := module["renderUnits"].([]any)
+		for _, rawUnit := range units {
+			unit, _ := rawUnit.(map[string]any)
+			placement, _ := unit["placement"].(map[string]any)
+			if daemonRef, ok := placement["daemonRef"].(string); ok {
+				daemonRefs[daemonRef] = struct{}{}
+			}
+		}
+	}
+	daemons := make(map[string]any, len(daemonRefs))
+	for index, ref := range sortedSet(daemonRefs) {
+		daemons[ref] = map[string]any{
+			"instanceRef": ref,
+			"engine":      "docker",
+			"socketPath":  fmt.Sprintf("/run/stackkit-validation/daemon-%d.sock", index),
+		}
+	}
+	// Capacity and kernel features are optional observations. Leaving them
+	// unknown preserves their normal unverified admission state.
+	nodes, _ := spec["nodes"].([]any) // Already normalized by #KitSpecBinding.
+	facts := make(map[string]any, len(nodes))
+	for index, rawNode := range nodes {
+		node := rawNode.(map[string]any)
+		hardware := node["hardware"].(map[string]any)
+		// 198.18.0.0/15 is reserved for benchmarking. Give every node
+		// a deterministic, distinct unicast address for node-site listeners.
+		offset := index + 1
+		address := netip.AddrFrom4([4]byte{198, byte(18 + (offset >> 16)), byte(offset >> 8), byte(offset)})
+		facts[node["id"].(string)] = map[string]any{
+			"siteAddress":    address.String(),
+			"arch":           hardware["arch"],
+			"runtimeDaemons": daemons,
+		}
+	}
+	return InventoryFacts{"schemaVersion": "stackkit.inventory/v1", "nodes": facts}
+}
+
+func (c *Compiler) validateAndResolveInputs(input Input, intentOnly bool) (*profileView, *specView, *resolution, error) {
 	// Inspect the caller's discriminator before CUE normalization so a native
 	// v2alpha2 document cannot be mistaken for a legacy document after defaults
 	// are materialized. The forward contract has no global compute selector.
 	rawSpecAPI, err := stringField(map[string]any(input.Spec), "spec", "apiVersion")
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	if rawSpecAPI == architectureAPIVersionV2Alpha2 {
 		rawInstall, exists, err := optionalObjectField(map[string]any(input.Spec), "spec", "install")
 		if err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 		if exists {
 			if _, declared := rawInstall["computeTier"]; declared {
-				return nil, fail(ErrInvalidInput, "spec.install.computeTier", "global computeTier is legacy-only; select computeProfile on every module")
+				return nil, nil, nil, fail(ErrInvalidInput, "spec.install.computeTier", "global computeTier is legacy-only; select computeProfile on every module")
 			}
 		}
 	}
@@ -180,35 +231,57 @@ func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
 		value map[string]any
 	}{{"definition", input.Definition}, {"spec", input.Spec}, {"inventory", input.Inventory}} {
 		if err := validateSecretReferences(document.value, document.path, ""); err != nil {
-			return nil, err
+			return nil, nil, nil, err
 		}
 	}
 	if err := validateRawInventoryRuntimeDaemonSocketPaths(input.Inventory); err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	normalizedDefinition, normalizedSpec, err := c.options.ContractValidator.normalizeBinding(input.Definition, input.Spec)
 	if err != nil {
 		var refusal *PrivilegedRouteOwnerDecision
 		if errors.As(err, &refusal) {
-			return nil, &CompileError{Code: ErrContractValidation, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + refusal.Error(), cause: refusal}
+			return nil, nil, nil, &CompileError{Code: ErrContractValidation, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + refusal.Error(), cause: refusal}
 		}
 		code := ErrContractValidation
 		var bindingErr *cueBindingError
 		if errors.As(err, &bindingErr) && bindingErr.profileMismatch {
 			code = ErrProfileMismatch
 		}
-		return nil, &CompileError{Code: code, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + err.Error(), cause: err}
+		return nil, nil, nil, &CompileError{Code: code, Path: "input.binding", Message: "CUE #KitSpecBinding rejected definition/spec: " + err.Error(), cause: err}
+	}
+	if intentOnly {
+		input.Inventory = c.placeholderInventory(normalizedSpec)
 	}
 	normalizedInventory, err := c.options.ContractValidator.normalizeInventory(input.Inventory)
 	if err != nil {
-		return nil, fail(ErrContractValidation, "input.inventory", "CUE #InventoryFacts rejected inventory: %v", err)
+		return nil, nil, nil, &CompileError{Code: ErrContractValidation, Path: "input.inventory", Message: "CUE #InventoryFacts rejected inventory: " + err.Error(), cause: err}
 	}
 	normalizedInput := Input{Definition: normalizedDefinition, Spec: normalizedSpec, Inventory: normalizedInventory}
 	profile, spec, err := validateInputs(normalizedInput)
 	if err != nil {
-		return nil, err
+		return nil, nil, nil, err
 	}
 	resolved, err := resolveContracts(profile, spec, c.catalog)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return profile, spec, resolved, nil
+}
+
+// Compile resolves one profile-bound desired spec and its observed inventory.
+// The returned plan contains no plaintext secret values and its planHash covers
+// the complete plan except the planHash field itself.
+func (c *Compiler) Compile(input Input) (ResolvedPlan, error) {
+	return c.compile(input, false)
+}
+
+func (c *Compiler) compile(input Input, intentOnly bool) (ResolvedPlan, error) {
+	sourceIntentHash, err := canonicalHash(input.Spec, true)
+	if err != nil {
+		return nil, fmt.Errorf("source intent hash: %w", err)
+	}
+	profile, spec, resolved, err := c.validateAndResolveInputs(input, intentOnly)
 	if err != nil {
 		return nil, err
 	}

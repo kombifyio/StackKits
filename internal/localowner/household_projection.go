@@ -297,7 +297,7 @@ func (s *Service) ProjectHouseholdUser(ctx context.Context, request HouseholdPro
 		}
 		// Every enrollment operation addresses this UUID too. Both a new
 		// pending account and a migrated account need a fresh transient link.
-		member, err = s.projectedSubjectEnrollment(ctx, client, *user)
+		member, err = s.projectedSubjectEnrollment(ctx, client, *user, request.User.ApproveExpiredReissue)
 		if err != nil {
 			return HouseholdUser{}, err
 		}

@@ -2279,6 +2279,100 @@
         "interruptedUpgradeFailedClosed": true,
         "interruptedUpgradeRecovered": true
       }
+    },
+    {
+      "id": "v0.71.8-media-restore-1",
+      "proof": "media-restore",
+      "release": "v0.71.8",
+      "result": "passed",
+      "startedAt": "2026-12-27T06:01:38.950212Z",
+      "finishedAt": "2026-12-27T06:20:54.132431Z",
+      "installedVersion": "0.71.8",
+      "archive": {
+        "name": "stackkits-basement-kit_0.71.8_linux_amd64.tar.gz",
+        "sha256": "0e8c3fda98ec387a79519c183ea09b4b26bd28127c716889ba9c1346a5e2a98a"
+      },
+      "releaseChecksumsSha256": "a2041a468c52815f853caf1f7a965b7ce0a8094b636516a05303ce60a0ce3ede",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-media": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "9f83d8a249b5a4ecff1c86954d24d4844579612016b067a1c9c24cacc8a0ecc7"
+      },
+      "facts": {
+        "originalSha256": "4019cec4c3f185b5eb6418e57167827ebae5456fda61f5650e01c7017e339d8e",
+        "changedSha256": "fe6f61bcf798fe92a6499438767e18d2de579f3240b0c366384d1a38d35e6a49",
+        "restoredSha256": "4019cec4c3f185b5eb6418e57167827ebae5456fda61f5650e01c7017e339d8e",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false,
+        "restoreStatus": "activated",
+        "ownerSignIn": "verified"
+      }
+    },
+    {
+      "id": "v0.71.8-network-restore-1",
+      "proof": "network-restore",
+      "release": "v0.71.8",
+      "result": "passed",
+      "startedAt": "2026-12-27T06:24:13.575320Z",
+      "finishedAt": "2026-12-27T06:41:19.314539Z",
+      "installedVersion": "0.71.8",
+      "archive": {
+        "name": "stackkits-basement-kit_0.71.8_linux_amd64.tar.gz",
+        "sha256": "0e8c3fda98ec387a79519c183ea09b4b26bd28127c716889ba9c1346a5e2a98a"
+      },
+      "releaseChecksumsSha256": "a2041a468c52815f853caf1f7a965b7ce0a8094b636516a05303ce60a0ce3ede",
+      "guest": {
+        "osId": "ubuntu",
+        "osVersion": "24.04",
+        "arch": "amd64",
+        "virtualization": "kvm",
+        "fresh": true
+      },
+      "phases": {
+        "install": "passed",
+        "init": "passed",
+        "generate": "passed",
+        "apply": "passed",
+        "setup-network": "passed",
+        "verify": "passed",
+        "backup": "passed",
+        "restore": "passed"
+      },
+      "cleanup": "passed",
+      "failure": null,
+      "evidence": {
+        "logSha256": "ba2da7af86df5a98139ff8523b8b01caa6ccedaf7cb23e1ddba205bd0c7fc095"
+      },
+      "facts": {
+        "originalSha256": "cc629fd43d6567165c4c646646dbabf52bbc8807dba2f4e72040abf7db0772a8",
+        "changedSha256": "f2a6ec95271bfe838add2411d6253204eba643614fb0f2e289271588b8380955",
+        "restoredSha256": "cc629fd43d6567165c4c646646dbabf52bbc8807dba2f4e72040abf7db0772a8",
+        "interruptedRestoreRecovered": true,
+        "applyAfterRestore": "passed",
+        "verifyAfterRestore": "passed",
+        "driftAfterRestore": false,
+        "restoreStatus": "activated",
+        "ownerSignIn": "verified"
+      }
     }
   ],
   "snapshots": {

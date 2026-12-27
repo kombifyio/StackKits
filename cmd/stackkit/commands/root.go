@@ -167,7 +167,11 @@ func Execute() error {
 		machineOutputCommandActive = false
 	}()
 	cmd, err := rootCmd.ExecuteC()
-	handWorkspaceToOwner(getWorkDir())
+	var candidateRejected *applyCandidateRejection
+	candidateResult := cmd == resolveCmd && commandRequestsMachineOutput(cmd)
+	if !candidateResult && !errors.As(err, &candidateRejected) {
+		handWorkspaceToOwner(getWorkDir())
+	}
 	if err != nil && !commandRequestsMachineOutput(cmd) {
 		_, detail := commandFailureDetail(cmd, err)
 		rootCmd.PrintErrf("[%s] %s Next: %s\n", detail.ReasonCode, detail.Message, detail.UserGuidance[0])
@@ -229,6 +233,7 @@ func init() {
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(newImageCommand())
 	rootCmd.AddCommand(newBundleCommand())
+	rootCmd.AddCommand(newBlueprintCommand())
 	rootCmd.AddCommand(prepareCmd)
 	rootCmd.AddCommand(generateCmd)
 	rootCmd.AddCommand(planCmd)
@@ -339,7 +344,8 @@ func startLifecycleHeartbeat(startedMessage, waitingMessage string) func() {
 	printInfo("%s", startedMessage)
 	ctx, cancel := context.WithCancel(context.Background())
 	started := time.Now()
-	go func() {
+	var wg sync.WaitGroup
+	wg.Go(func() {
 		ticker := time.NewTicker(lifecycleHeartbeatEvery)
 		defer ticker.Stop()
 		for {
@@ -350,8 +356,12 @@ func startLifecycleHeartbeat(startedMessage, waitingMessage string) func() {
 				printInfo("%s (%s elapsed)", waitingMessage, time.Since(started).Round(time.Second))
 			}
 		}
-	}()
-	return cancel
+	})
+	return func() {
+		cancel()
+		// Finish any in-flight print before Cobra resets the output flags.
+		wg.Wait()
+	}
 }
 
 func initDeployLogger() {

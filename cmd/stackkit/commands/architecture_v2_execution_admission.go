@@ -3,6 +3,7 @@ package commands
 import (
 	"errors"
 	"fmt"
+	"github.com/kombifyio/stackkits/internal/architecturev2"
 	"github.com/kombifyio/stackkits/internal/config"
 	"github.com/kombifyio/stackkits/internal/runtimeexecutor/opentofu"
 	"github.com/kombifyio/stackkits/internal/runtimeprofile"
@@ -156,13 +157,22 @@ func admitApplyBeforeDeployObservability(wd, requestedSpecPath string) error {
 
 	rawSpec, sourceVersion, handled, err := classifyArchitectureV2ExecutionSpec(wd, requestedSpecPath)
 	if err != nil {
+		if handled && len(rawSpec) > 0 {
+			if candidateErr := newArchitectureV2ExecutionGate().admitApplyCandidate(rawSpec, nil); candidateErr != nil {
+				return candidateErr
+			}
+		}
 		return err
 	}
 	if !handled {
 		return fmt.Errorf("apply: required local StackSpec could not be classified before deploy observability")
 	}
 	if sourceVersion == stackspecmigration.SourceVersionV1 {
-		return newArchitectureV2ExecutionGate().rejectV1Execution(rawSpec, architectureV2Apply)
+		v1Err := newArchitectureV2ExecutionGate().rejectV1Execution(rawSpec, architectureV2Apply)
+		if len(architecturev2.CandidateIssues(v1Err)) != 0 {
+			return &applyCandidateRejection{v1Err}
+		}
+		return v1Err
 	}
 	if !sourceVersion.IsV2() {
 		return fmt.Errorf("apply: required local StackSpec has unsupported version %q", sourceVersion)
@@ -184,18 +194,18 @@ func classifyArchitectureV2ExecutionSpec(wd, requestedSpecPath string) ([]byte, 
 	document, readErr := stackspecmigration.Read(rawSpec)
 	if readErr != nil {
 		if claimsNonLegacyAPIVersion(rawSpec) {
-			return nil, "", true, fmt.Errorf("architecture v2 execution classification: %w", readErr)
+			return rawSpec, "", true, fmt.Errorf("architecture v2 execution classification: %w", readErr)
 		}
-		return nil, "", true, fmt.Errorf("StackSpec execution classification: %w", readErr)
+		return rawSpec, "", true, fmt.Errorf("StackSpec execution classification: %w", readErr)
 	}
 	if document.Version == stackspecmigration.SourceVersionV1 {
 		return rawSpec, document.Version, true, nil
 	}
 	if !document.Version.IsV2() || document.V2 == nil {
-		return nil, "", true, fmt.Errorf("architecture v2 execution classification returned no canonical v2 identity")
+		return rawSpec, "", true, fmt.Errorf("architecture v2 execution classification returned no canonical v2 identity")
 	}
 	if err := runtimeprofile.AdmitSpec(document.V2.DataProfile); err != nil {
-		return nil, "", true, err
+		return rawSpec, document.Version, true, err
 	}
 	return rawSpec, document.Version, true, nil
 }
